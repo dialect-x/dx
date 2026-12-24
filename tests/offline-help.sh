@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 set -euC -o pipefail
+unset CDPATH
+package=false
+if [[ ${1-} == --package ]]; then
+  [[ $# == 2 && -n $2 ]] || exit 2
+  package=true
+  shift
+fi
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 root=$(cd -- "${1:-$repo}" && pwd)
 work=$(mktemp -d)
@@ -12,6 +19,13 @@ echo node >> "${0%/*}/calls"
 exit 45
 BLOCK
 chmod +x "$work/bin/node"
+if $package; then
+  [[ -f $root/lib/help.wasm && ! -e $root/tools/bootstrap.sh ]]
+  for file in help.mjs builtin-help.mjs checkout-catalog.mjs; do
+    [[ ! -e $root/tools/$file ]] || { echo "Unexpected packaged helper $file" >&2; exit 1; }
+  done
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then export PATH="$work/bin:$PATH"; fi
+fi
 
 # Plain names need only Bash and the installed filenames.
 (
@@ -127,6 +141,7 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
     capture bad-command help --sexp run
     capture hidden-member help --sexp std/array/copy-range
     capture parent-member help --sexp std/../dx
+    capture missing-term help --search missing-dx-help-term
     capture no-matches help --sexp --search absent-symbol-for-test
   ) &
   structured=$!
@@ -167,6 +182,42 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
   wait "$symbols"
   wait "$structured"
   wait "$local_pages"
+fi
+if $package; then
+  pages+=(package)
+  (
+    unset DX_COMPILER
+    export DX_CACHE_DIR=$work/queries
+    cd "$work/pages"
+    # A relative launcher must not print a directory selected through CDPATH.
+    (cd "${root%/*}" && CDPATH=. bash "${root##*/}/dx" help test) > relative 2> relative.err
+    [[ ! -s relative.err ]]
+    cmp relative topic-test.out
+    # Check the module index independently of both installed help paths.
+    for path in "$root"/std/*.dx; do
+      [[ $path != *.test.dx ]] || continue
+      name=${path##*/}
+      printf 'std/%s\n' "${name%.dx}"
+    done | LC_ALL=C sort > installed
+    select_forms() { "$root/dx" select --forms "$1" - < "$2"; }
+    select_forms '(form fn)' local-catalog.out > local-fns
+    select_forms '(form location)' unsaved-search.out > search-location
+    select_forms '(child (form member) (form location))' unsaved.out > locations
+    select_forms '(child (form member) (form doc))' unsaved.out > docs
+    buffer='builtin "helper"/buffer'
+    "$root/dx" select --spans '(form fn)' - < "$buffer" > functions
+    "$root/dx" select --spans '(name (form fn))' - < "$buffer" > names
+    offsets=()
+    while read -r tag line start end; do
+      [[ $tag == '(location' && $end == *')' ]]
+      offsets+=("${end%?}")
+    done < locations
+    "$root/dx" type --with-definition - --offsets "${offsets[@]}" < "$buffer" > definitions
+    select_forms '(enclosing (form member) (child (form member) (clause :effects [])))' catalog.out > bounded
+    select_forms '(child (form member) (text))' bounded > paths
+    select_forms '(child (form member "std/f64//") (form builtin))' catalog.out > division
+    bash "$repo/tests/help-examples.sh" "$root"
+  )
 fi
 # A seeded checkout uses the same reader as a package without rebuilding the compiler.
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh && -f $root/lib/dx.wasm ]]; then
@@ -231,8 +282,6 @@ ENGINE
     grep -Fq 'Missing symbol absent.' "$work/diagnostic"
   )
 fi
-[[ ! -e $work/bin/calls ]] || { echo 'Offline help started Node' >&2; exit 1; }
-
 # The verifier gets its own working compiler after the offline invocations have finished.
 if [[ $# != 0 ]]; then export DX_COMPILER="$root/lib/dx.wasm"; fi
 export DX_CACHE_DIR="$work/verify"
@@ -243,3 +292,4 @@ else
   "$root/dx" build "$repo/verify/help.dx" -o "$work/help.wasm"
   wasmtime run --dir "$work/pages::." "$work/help.wasm" ${pages[@]+"${pages[@]}"}
 fi
+[[ ! -e $work/bin/calls ]] || { echo 'Offline help started Node' >&2; exit 1; }

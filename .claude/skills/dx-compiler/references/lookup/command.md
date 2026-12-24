@@ -44,7 +44,7 @@ When changing the documentation reader’s imports, check the combined `build-in
 Run `tests/commands.sh --native offline-help` to exercise concurrent starts, reuse after unrelated source edits and invalidation after a reader edit.
 Capture new help cases in [offline-help.sh](../../../../../tests/offline-help.sh) and check the pages in [the dX verifier](../../../../../verify/help.dx).
 Use [the shared inputs](../../../../../tests/help-inputs.sh) for edits that compare help locations with selector spans and type queries.
-Run `bash tests/offline-help.sh BUNDLE` for the same checks against an installed reader with Node blocked.
+Run `bash tests/offline-help.sh --package BUNDLE` for the installed reader, selector, type queries and compiled examples with Node blocked on Linux amd64.
 Keep the plain `std` index usable with only Bash on the search path.
 The [offline test](../../../../../tests/offline-help.sh) checks prefix order and test exclusion before preparing any reader.
 Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to check installed listings, module and file help before Node joins the path.
@@ -56,7 +56,7 @@ The [capture script](../../../../../tests/offline-help.sh) blocks Node and suppl
 The [dX verifier](../../../../../verify/help.dx) checks the captured streams and exit statuses using the selected compiler.
 When adding a direct help alias, reuse `command_forms` and check both flags against the topic page.
 Keep the dispatch limited to commands that accept help flags so `dx search --help` remains a literal search.
-Run `node tests/help.mjs BUNDLE` after packaging to check the same pages, compile all the examples and exercise the generic array operations.
+Run `node tests/help.mjs` only for checkout and fallback coverage.
 Check selection for a caller with its own `lib/dx.wasm`.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.
 In a source checkout, [localCompiler](../../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.

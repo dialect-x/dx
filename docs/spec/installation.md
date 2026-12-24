@@ -19,7 +19,9 @@ Plain results list each matching name and its first documentation line in source
 If nothing matches, the command reports the source and term on stderr and exits with status 2.
 Each local member carries `(location LINE FORM-OFFSET NAME-OFFSET)` in its structured output.
 The line counts from one and both offsets count UTF-16 units from zero in the original source.
-The [help tests](../../tests/help.mjs) compare form positions with selector spans and name positions with compiler definitions.
+The [packaged help checks](../../tests/offline-help.sh) use the installed selector to recover form and name spans.
+The [dX verifier](../../verify/help.dx) compares the positions and checks definitions queried at the reported name offsets.
+On Linux amd64 the full packaged help suite runs with Node blocked.
 Use `(clause :effects [])` in a structural selector to find groups with an explicit empty host bound.
 Select quoted strings with `(text)` or match a decoded value with `(text "name")` while retaining the original source spelling.
 Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.

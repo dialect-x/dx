@@ -9,7 +9,7 @@ mkdir "$work/installed tools" "$work/project" "$work/home"
 tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
-node "$(dirname -- "$0")/help.mjs" "$bundle"
+bash "$tests/offline-help.sh" --package "$bundle"
 [[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]]
 # Exercise the installed bundle’s own cache even when the caller redirects builds.
 unset DX_COMPILER DX_CACHE_DIR
@@ -37,10 +37,7 @@ DX
 check_pipeline general
 check_resident_replies
 printf '%s\n' build build | expect $'{"ok":true}\n{"ok":true}' dx build --module --stdio answer.dx
-expect 42 node -e '
-  const wasm = new WebAssembly.Module(require("node:fs").readFileSync("answer.wasm"))
-  console.log(new WebAssembly.Instance(wasm).exports.value())
-'
+expect 42 wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --invoke value answer.wasm
 dx recover answer.wasm value > recovered.dx
 dx build --module recovered.dx
 cmp answer.wasm recovered.wasm

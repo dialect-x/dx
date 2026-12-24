@@ -5,7 +5,8 @@ import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:f
 import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 
-const root = resolve(process.argv[2] || '.')
+if (process.argv.length > 2) throw new Error('Use bash tests/offline-help.sh --package BUNDLE for release checks')
+const root = resolve('.')
 function run(args, status = 0, input = '') {
   const env = {...process.env, DX_COMPILER: '/missing/compiler.wasm'}
   // Offline help must ignore compiler cache configuration even for declaration queries.
@@ -23,29 +24,23 @@ assert.equal(relative.status, 0, relative.stderr)
 assert.equal(relative.stderr, '')
 assert.equal(relative.stdout, run(['help', 'test']))
 // The declaration checks below also run before the first seed is installed.
-if (process.argv[2] || existsSync(join(root, 'lib/dx.wasm'))) {
+if (existsSync(join(root, 'lib/dx.wasm'))) {
   execFileSync('bash', [fileURLToPath(new URL('offline-help.sh', import.meta.url)), root], {stdio: 'inherit'})
 }
 const modules = readdirSync(join(root, 'std')).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
   .map(name => name.slice(0, -3)).sort()
 assert.deepEqual(run(['help', 'std']).trim().split('\n').slice(2), modules.map(name => 'std/' + name))
-if (process.argv[2]) {
-  for (const file of ['help.mjs', 'builtin-help.mjs']) assert.ok(!existsSync(join(root, 'tools', file)))
-  assert.equal(run(['help', '--search', 'missing-dx-help-term'], 2),
-    'No standard library documentation matches missing-dx-help-term.\n')
-} else {
-  // Hold a host diagnostic in the pipe until the module returns to the event loop.
-  const delayed = spawnSync(process.execPath, ['--input-type=module', '-e', `
-  process.stderr.cork()
-  await import(process.argv[1])
-  process.stderr.uncork()
-  `, pathToFileURL(join(root, 'tools/help.mjs')).href, '--search', 'missing-dx-help-term'], {encoding: 'utf8'})
-  assert.equal(delayed.status, 2)
-  assert.equal(delayed.stdout, '')
-  assert.equal(delayed.stderr, 'No standard library documentation matches missing-dx-help-term.\n')
-}
+// Hold a host diagnostic in the pipe until the module returns to the event loop.
+const delayed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+process.stderr.cork()
+await import(process.argv[1])
+process.stderr.uncork()
+`, pathToFileURL(join(root, 'tools/help.mjs')).href, '--search', 'missing-dx-help-term'], {encoding: 'utf8'})
+assert.equal(delayed.status, 2)
+assert.equal(delayed.stdout, '')
+assert.equal(delayed.stderr, 'No standard library documentation matches missing-dx-help-term.\n')
 
-// Check the fallback before seed installation and keep the full catalog for package selectors.
+// Check the fallback before seed installation.
 const catalog = run(['help', '--sexp', 'std'])
 assert.deepEqual([...catalog.matchAll(/^\(module "std\/(.+)"$/gm)].map(match => match[1]), modules)
 if (!existsSync(join(root, 'lib/dx.wasm'))) {
@@ -61,16 +56,14 @@ if (!existsSync(join(root, 'lib/dx.wasm'))) {
   assert.ok(symbol.includes('(doc ' + JSON.stringify(detail.trimEnd().split(/\n\n(.*)/s)[1]) + ')'))
 }
 
-// Keep the release selector and type queries independent of the offline verifier.
 const local = mkdtempSync(join(tmpdir(), 'dx builtin helper-'))
-let localCatalog, buffer, unsaved, locations
 try {
   execFileSync('bash', [fileURLToPath(new URL('help-inputs.sh', import.meta.url))], {cwd: local})
   const path = join(local, 'array.dx')
-  localCatalog = run(['help', '--sexp', '--file', path])
-  buffer = readFileSync(join(local, 'buffer'))
-  unsaved = run(['help', '--sexp', '--file', '-'], 0, buffer)
-  locations = [...unsaved.matchAll(/\(location (\d+) (\d+) (\d+)\)/g)].map(m => m.slice(1).map(Number))
+  const localCatalog = run(['help', '--sexp', '--file', path])
+  const buffer = readFileSync(join(local, 'buffer'))
+  const unsaved = run(['help', '--sexp', '--file', '-'], 0, buffer)
+  const locations = [...unsaved.matchAll(/\(location (\d+) (\d+) (\d+)\)/g)].map(m => m.slice(1).map(Number))
   assert.deepEqual(locations, [[2, 8, 12], [2, 26, 50]])
   if (!existsSync(join(root, 'lib/dx.wasm'))) {
     const source = readFileSync(path)
@@ -83,42 +76,4 @@ try {
   }
 } finally {
   rmSync(local, {recursive: true, force: true})
-}
-
-// The release test supplies the bundle root and its compiler.
-// The checkout help checks also run before a seed is installed.
-if (process.argv[2]) checkExamples()
-
-function checkExamples() {
-  const work = mkdtempSync(join(tmpdir(), 'dx-help-'))
-  try {
-    const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
-    const select = (query, input = catalog) => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
-      {...options, input, encoding: 'utf8'})
-    assert.equal(select('(form fn)', localCatalog), '(fn (keep A) [(x A)] A :effects [])\n(fn count [] i32/T)\n')
-    const matches = run(['help', '--sexp', '--file', '-', '--search', 'keep'], 0, buffer)
-    assert.equal(select('(form location)', matches), '(location 2 26 50)\n')
-    assert.equal(select('(child (form member) (form location))', unsaved),
-      '(location 2 8 12)\n(location 2 26 50)\n')
-    assert.equal(select('(child (form member) (form doc))', unsaved), '(doc "🦊")\n(doc "")\n')
-    const query = args => execFileSync(join(root, 'dx'), args, {...options, input: buffer, encoding: 'utf8'})
-    for (const [selector, field] of [['(form fn)', 1], ['(name (form fn))', 2]]) {
-      const spans = query(['select', '--spans', selector, '-'])
-      assert.deepEqual([...spans.matchAll(/\(span ".*?" (\d+) /g)].map(m => Number(m[1])), locations.map(x => x[field]))
-    }
-    const offsets = locations.map(x => String(x[2]))
-    assert.deepEqual(JSON.parse(query(['type', '--with-definition', '-', '--offsets', ...offsets])), [
-      {type: '(-> i32/T)', definition: '<stdin>:2:7'},
-      {type: '(-> A A)', definition: '<stdin>:3:3'},
-    ])
-    const bounded = select('(enclosing (form member) (child (form member) (clause :effects [])))')
-    const paths = select('(child (form member) (text))', bounded).trimEnd().split('\n').map(JSON.parse)
-    assert.ok(paths.includes('std/argument/help') && paths.includes('std/argument/parse'))
-    for (const [, signature] of bounded.matchAll(/^    (\(fn .*)$/gm)) assert.match(signature, / :effects \[\]\)$/)
-    assert.equal(select('(child (form member "std/f64//") (form builtin))'),
-      '(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n')
-    execFileSync('bash', [fileURLToPath(new URL('help-examples.sh', import.meta.url)), root], {stdio: 'inherit'})
-  } finally {
-    rmSync(work, {recursive: true, force: true})
-  }
 }

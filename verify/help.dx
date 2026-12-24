@@ -170,6 +170,8 @@
       (require (text/= (page "bad-command" :error true) (page "bad-format" :error true)) "catalog usage")
       (require (text/= (page "hidden-member" :error true) (page "private" :error true)) "catalog hidden member")
       (require (text/= (page "parent-member" :error true) (page "parent-module" :error true)) "catalog parent path")
+      (require (text/= (page "missing-term" :error true)
+        "No standard library documentation matches missing-dx-help-term.\n") "plain empty search")
       (require (text/= (page "no-matches" :error true)
         "No standard library documentation matches absent-symbol-for-test.\n") "catalog empty search"))))
 
@@ -221,6 +223,28 @@
       (expect "unsaved-search" (text/format header second ")\n"))
       (expect "partial" "<stdin>\n\n(fn keep [] text/T)\n    Keeps spacing.  \n(struct Empty [])\n  Tail.\n"))))
 
+(fn/private package-queries [] unit/T
+  (let/* [
+    (paths (text/lines (read "paths")))
+    (signatures (forms (read "bounded") "    (fn "))]
+    (do
+      (require (equal/same (forms (read "installed") "std/") (forms (page "index") "std/")) "installed module names")
+      (require (text/= (read "local-fns") "(fn (keep A) [(x A)] A :effects [])\n(fn count [] i32/T)\n") "public signatures")
+      (require (text/= (read "search-location") "(location 2 26 50)\n") "search location")
+      (require (text/= (read "locations") "(location 2 8 12)\n(location 2 26 50)\n") "selected locations")
+      (require (text/= (read "docs") "(doc \"🦊\")\n(doc \"\")\n") "selected docs")
+      (require (text/= (read "functions") "(span \"-\" 8 25)\n(span \"-\" 26 70)\n") "function spans")
+      (require (text/= (read "names") "(span \"-\" 12 13)\n(span \"-\" 50 54)\n") "name spans")
+      (require (text/= (read "definitions") (text/format
+        "[{\"type\":\"(-> i32/T)\",\"definition\":\"<stdin>:2:7\"},"
+        "{\"type\":\"(-> A A)\",\"definition\":\"<stdin>:3:3\"}]\n")) "types at reported offsets")
+      (array/for-each (array/literal text/T "std/argument/help" "std/argument/parse") (lambda [path]
+        (require (array/any paths (lambda [line] (text/= line (json/quote path)))) path)))
+      (require (= (array/length signatures) (array/length paths)) "bounded signatures")
+      (array/for-each signatures (lambda [line]
+        (require (text/ends-with line " :effects [])") line)))
+      (require (text/= (read "division") "(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n") "built-in division"))))
+
 ; Verifies offline command pages captured from a checkout or installed launcher.
 (fn main [] unit/T
   (let/* [
@@ -231,7 +255,16 @@
     (type (array/literal text/T "--with-definition " "--offsets " "--select"))]
     (do
       (match (cli/args)
-        ((:array "modules") (do (modules) (catalog) (file-pages) (unsaved)))
+        ((:array "modules" :rest extra)
+          (do
+            (modules)
+            (catalog)
+            (file-pages)
+            (unsaved)
+            (match extra
+              ((:array "package") (package-queries))
+              ((:array) ())
+              (_ (require false "package arguments")))))
         ((:array) ())
         (_ (require false "verifier arguments")))
       (require (text/contains (page "upgrade" :error true) "managed installation") "upgrade")
