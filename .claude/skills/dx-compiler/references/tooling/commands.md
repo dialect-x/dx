@@ -177,13 +177,13 @@ Run `node tests/launcher.mjs --compiler FILE.wasm --listings` with the target Ba
 Before Bash 5, `read -n 0` consumes the first line.
 Exercise `launcher`, `local-compiler`, `deps` and `dx-test` together when changing workspace handling.
 Define shared launcher functions before the first command that can call them.
-When moving a private compiler build, run `local-compiler` and `search-cache` to exercise early dispatch with an unavailable cache.
+When moving a private compiler build, run `local-compiler` and `search-reuse` to exercise early dispatch with an unavailable cache.
 Pass the requested workspace unchanged to the filesystem so it follows a link before processing a subsequent `..` component.
 When inspecting WAT, match complete immediates in both flat and parenthesized instructions.
 
 | Change | Focused command |
 | --- | --- |
-| Search or shared compiler startup | `tests/commands.sh search cold-tools search-cache dx-test check-edits` |
+| Search or shared compiler startup | `tests/commands.sh search cold-tools search-reuse search-cache dx-test check-edits` |
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
 | External scripts, deep expressions, effects and mapped traps | `tests/commands.sh --compiler dx.wasm script` |
 | Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |

@@ -47,7 +47,7 @@ A hint includes the full entry path so files with the same basename can safely s
 The key only chooses a candidate.
 The launcher verifies every input and any private copy of a saved command.
 If the hint points elsewhere, the launcher retries the canonical path key.
-The [search cache checks](../../tests/search-cache.mjs) and [compiler selection checks](../../tests/local-compiler.mjs) exercise this retry without Node.
+The [search cache checks](../../tests/commands/search-reuse.sh) and [compiler selection checks](../../tests/local-compiler.mjs) exercise this retry without Node.
 
 [Checkout compiler selection](../../tools/local-compiler.mjs) shares the verified command bytes with the build cache and the digest with the test runner for the current invocation.
 When a self-build reproduces the seed byte for byte, the [build cache](../../tools/standalone-cache.mjs) can refer to the verified seed without storing another copy.

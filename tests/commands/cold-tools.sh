@@ -1,44 +1,15 @@
 #!/usr/bin/env bash
 # Checks tool builds from empty caches and invalidation without a JavaScript host.
 set -euo pipefail
-if [[ $# != 2 || $1 != --compiler || ! -f $2 ]]; then
-  echo 'Expected --compiler FILE.wasm' >&2
-  exit 2
-fi
-[[ $(uname -sm) == 'Linux x86_64' ]] || exit 0
-type -P wasm-tools sha256sum >/dev/null || exit 0
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx search cache XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-mkdir "$work"/{tree,lib,blocked,bin,engine,compiler,std,tools}
-for dir in compiler std tools; do
-  cp -R "$repo/$dir/." "$work/$dir/"
-  chmod u+w "$work/$dir"
-done
-cp "$repo/dx" "$work/dx"
-cp "$2" "$work/lib/dx.wasm"
-cd -P "$work"
-work=$PWD
+source "$(dirname -- "$0")/tool-checkout.sh"
+"$verified" || exit 0
+cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
-export COLD_NODE_LOG="$work/node-called"
-export PATH="$work/blocked:$PATH" DX_CACHE_DIR="$work/cold search"
+export DX_CACHE_DIR="$work/cold search"
 mkdir "$DX_CACHE_DIR"
-printf '#!/bin/sh\ntouch "$COLD_NODE_LOG"\nexit 91\n' >blocked/node
-chmod +x blocked/node
-for path in tree/file tree/.hidden tree/_build; do printf needle >"$path"; done
 input=$'(fn needle [] unit/T ())\n'
 printf %s "$input" >stdin
 
-invoke() {
-  local code=$1 expected=$2 status=0
-  shift 2
-  "$work/dx" "$@" >out 2>err || status=$?
-  if [[ $status != "$code" || -e node-called ]] || ! printf %s "$expected" | cmp - out; then
-    printf 'Unexpected result (%s) for %s\n' "$status" "$*" >&2
-    cat err >&2
-    exit 1
-  fi
-}
 search=(search needle -)
 line() {
   invoke 0 "-:$1:$input" "${search[@]}" <stdin
