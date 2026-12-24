@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh expression-depth constructor-depth` to exercise [deep inputs generated in dX](tests/fixtures/script-depth.dx) without Node.
-The groups compare the complete effect and position reports and execute normal and early-return paths on the default Wasm stack.
+Run `tests/commands.sh script` to [check external projects](tests/commands/script.sh) without Node.
+The checks cover imported diagnostics, repeated session requests, CLI arguments and streams, clock access and generated Wasm.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the remaining [external script checks](tests/script.mjs) to the launcher and remove their JavaScript runner.
-Keep imported diagnostics, session replies, argument and stream handling, clock access and output checks intact.
+Keep [changed command checks](docs/spec/compiler-tests.md) focused when a new fixture consumer joins a shared input.
+Check additions alongside new script groups and retain full coverage when a mapping is removed or redirected.
 
 ## Bootstrap details
 

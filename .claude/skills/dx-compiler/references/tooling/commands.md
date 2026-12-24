@@ -191,7 +191,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Per-fence cache reuse and imported helper edits | `tests/commands.sh markdown-cache` |
 | Saved Markdown discovery, replay and formatting | `tests/commands.sh markdown-fences` |
 | General runner cache and test replay | `tests/commands.sh doc-test dx-test` |
-| External scripts, deep expressions, effects and mapped traps | `tests/commands.sh --compiler dx.wasm script` |
+| External scripts, imported diagnostics, sessions and clock access | `tests/commands.sh --compiler dx.wasm script` |
 | Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
