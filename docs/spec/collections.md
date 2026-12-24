@@ -127,4 +127,8 @@ The existing iterator representation keeps its direct pull operation and avoids 
 
 [Iterator batches](../../.claude/skills/dx/references/standard-library/iterators.md) collect consecutive items into independent arrays on demand with `iter/chunks`.
 For overlapping runs, `iter/windows` yields complete windows and advances by one item between results.
+Use `iter/runs-by` for maximal runs of equal keys in input order.
+It computes each key once and requires only `equal/Eq`.
+The iterator consumes one item past a run when available and stores that item and its key for the next pull.
+An empty input yields no runs and the first end of input permanently exhausts the source for this iterator.
 The [cursor tests](../../tests/cursor.test.dx) verify exact pull counts, early termination, nonpositive sizes and a short final batch.

@@ -51,6 +51,8 @@ The [JSON Lines filter](app/json-field.dx) accepts `--default JSON` to replace m
 Use `--pointer` with [json-csv](app/json-csv.dx) to select [nested values](docs/guide/filters.md#stream-json-lines-and-csv) and `--missing TEXT` to fill absent cells.
 Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) with `./dx run app/csv-json.dx` or supply column names for headerless data.
 Use `--no-header` for the reverse direction and [command/map](.claude/skills/dx/references/commands/supplied-arguments.md#transform-one-argument) to transform a single parsed argument.
+Group adjacent items by a computed key with [iter/runs-by](.claude/skills/dx/references/standard-library/iterators.md).
+Each pull consumes a finite run and buffers at most one item from the next run.
 Run `tests/commands.sh --native csv-json formats` to check the filters without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -58,9 +60,9 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Add `iter/runs-by` for lazily grouping consecutive items with equal keys into fresh arrays.
-Compute each key once, buffer at most one item beyond the current run and keep separated occurrences in separate groups.
-Test empty input, early termination and retained groups alongside the [iterator operations](std/iter.dx).
+Move the [iterator selection model](tests/iterators.mjs) into dX and run it from the [named selection tests](tests/selection.test.dx).
+Keep the independent recursive enumeration for every combination and permutation size through seven input positions.
+Exercise both standalone and in-memory compilers and check repeated exhaustion.
 
 ## Bootstrap details
 

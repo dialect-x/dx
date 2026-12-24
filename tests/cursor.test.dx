@@ -1,3 +1,4 @@
+(import std/array)
 (import std/iter)
 (import std/lookahead)
 (import std/option)
@@ -17,6 +18,33 @@
 
 (fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
   (method iter/Cursor next cursor))
+
+(test "runs-by reads one item ahead and saves its key across pulls"
+  (let/* [
+    (c (new Countdown 5 0))
+    (calls (array/literal _ 0))
+    (runs (iter/runs-by (iter/of-cursor c) (lambda [n]
+      (do (array/set calls 0 (+ 1 (array/get calls 0))) (> n 3)))))]
+    (and
+      (= (get c pulls) 0)
+      (match (array/of-iter (iter/take runs 1)) ((:array (:array 5 4)) true) (_ false))
+      (= (get c pulls) 3)
+      (= (array/get calls 0) 3)
+      (match (iter/next runs) ((Some (:array 3 2 1)) true) (_ false))
+      (= (get c pulls) 6)
+      (= (array/get calls 0) 5)
+      (match (iter/next runs) ((None) true) (_ false))
+      (match (iter/next runs) ((None) true) (_ false))
+      (= (get c pulls) 6))))
+
+(test "runs-by remembers an empty source without computing a key"
+  (let/* [
+    (c (new Countdown 0 0))
+    (runs (iter/runs-by (iter/of-cursor c) (lambda [_] i32/T (trap))))]
+    (and
+      (match (iter/next runs) ((None) true) (_ false))
+      (match (iter/next runs) ((None) true) (_ false))
+      (= (get c pulls) 1))))
 
 (test "a cursor and its iterators share position without pulling ahead"
   (let/* [

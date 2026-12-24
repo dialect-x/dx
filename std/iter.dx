@@ -1,5 +1,6 @@
 (import std/array)
 (import std/bitset)
+(import std/equal)
 (import std/hash)
 (import std/list)
 (import std/map)
@@ -421,6 +422,37 @@
                   ((Some _) candidate))))))))))
 
 (struct/private Prefix [(mut active bool/T)])
+
+(enum/private (RunStart Item Key) (Initial) (Buffered Item Key) (End))
+
+(fn/private (gather-run Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key)) (current Key)
+  (out (vector/T Item))] (RunStart Item Key)
+  (match (next items)
+    ((None) (variant _ End))
+    ((Some item)
+      (let k (key item)
+        (if (equal/same current k)
+          (do
+            (vector/push out item)
+            (gather-run items key current out))
+          (variant _ Buffered item k))))))
+
+; Groups adjacent items with equal keys into fresh nonempty arrays.
+; Computes each key once and retains the first item of the next run with its key.
+; Each pull needs a finite run and consumes at most one item beyond it.
+(fn (runs-by Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key))] (T (array/T Item))
+  (unfold (variant (RunStart Item Key) Initial)
+    (lambda [state]
+      (let/* [
+        ([first current] (match state
+          ((Initial) (let item (try/option (next items)) (pair/make item (key item))))
+          ((Buffered item k) (pair/make item k))
+          ((End) (return (variant _ None)))))
+        (out ((vector/create Item)))]
+        (do
+          (vector/push out first)
+          (let following (gather-run items key current out)
+            (variant _ Some (pair/make (array/of-vector out) following))))))))
 
 ; Groups consecutive items into fresh arrays of at most `size` elements.
 ; Keeps a short final batch and stops without reading ahead.

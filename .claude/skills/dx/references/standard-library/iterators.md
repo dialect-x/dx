@@ -33,6 +33,23 @@ This self-hosted script prints arguments in pairs and puts a final unpaired argu
       (cli/println (text/join batch " ")))))
 ```
 
+Use `(iter/runs-by items key)` to group adjacent items with equal keys.
+A later occurrence starts a new run if another key intervenes.
+Each pull returns a fresh nonempty array and buffers the first item of the next run with its key.
+Continue through the grouping iterator to keep that buffered item.
+The first pull waits for a key change or the end of the input, so every run must be finite.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "adjacent signs form separate runs"
+  (let numbers (iter/of-array (array/literal _ -3 -1 0 4 -2))
+    (match (array/of-iter (iter/runs-by numbers (lambda [n] (< n 0))))
+      ((:array (:array -3 -1) (:array 0 4) (:array -2)) true)
+      (_ false))))
+```
+
 Use `(iter/windows items size)` for overlapping runs of exactly `size` items.
 For example, `(iter/windows (iter/range 1 5) 3)` yields the arrays `[1 2 3]` and `[2 3 4]`.
 The first pull fills the window and each later pull advances by one item.
