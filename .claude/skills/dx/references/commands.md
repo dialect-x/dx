@@ -43,4 +43,5 @@
 - [Shell completion](commands/completion.md)
 - [Arguments, streams and file access](commands/streams.md)
 - [Creating, listing and walking directories](commands/directories.md)
+- [Removing entries and creating symbolic links](commands/directories.md#removing-entries-and-creating-symbolic-links)
 - [Loopback TCP, child processes and captured output](commands/processes.md)

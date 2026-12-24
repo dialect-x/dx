@@ -76,6 +76,7 @@ tests/fixtures/compile-values/values.dx compile-values compile-session
 tests/fixtures/compile-workspace/exchange.dx compile-workspace
 tests/fixtures/compile-workspace/units.wast compile-workspace
 tests/fixtures/default.dx derived-traits
+tests/fixtures/directory-entries.dx directory-entries
 tests/fixtures/environment/empty.wast environment
 tests/fixtures/environment/wasi.wast environment
 tests/fixtures/function-imports.dx library-effects script component-imports component-boolean

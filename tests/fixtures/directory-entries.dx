@@ -1,0 +1,56 @@
+(import std/cli)
+(import std/result)
+(import std/text)
+
+(fn/private expect [(action text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected result for " action)) (cli/exit 1))))
+
+(fn/private failed [(value (result/T unit/T i32/T))] bool/T
+  (match value ((Err 0) (trap)) ((Err _) true) ((Ok _) false)))
+
+(fn/private contents [(path text/T)] bool/T
+  (match (cli/read-file-text path) ((Ok value) (text/= value "héllo 🌱")) (_ false)))
+
+(fn/private denied [] unit/T
+  (do
+    (expect "read" (contents "資料/λ"))
+    (expect "read-only unlink" (failed (cli/unlink "資料/λ")))
+    (expect "read-only remove" (failed (cli/remove-directory "empty")))
+    (expect "read-only symlink" (failed (cli/symlink "λ" "資料/alias")))))
+
+(fn/private create [] unit/T
+  (do
+    (expect "nonempty" (failed (cli/remove-directory "資料")))
+    (expect "unlink directory" (failed (cli/unlink "empty")))
+    (expect "remove file" (failed (cli/remove-directory "資料/λ")))
+    (expect "NUL file" (failed (cli/unlink "資料/λ\u0000extra")))
+    (expect "NUL directory" (failed (cli/remove-directory "empty\u0000extra")))
+    (expect "NUL target" (failed (cli/symlink "λ\u0000extra" "資料/bad")))
+    (expect "NUL link" (failed (cli/symlink "λ" "資料/bad\u0000extra")))
+    (expect "symlink" (! (failed (cli/symlink "./λ" "資料/🌱"))))
+    (expect "duplicate" (failed (cli/symlink "other" "資料/🌱")))
+    (expect "relative target" (contents "資料/🌱"))
+    (expect "dangling" (! (failed (cli/symlink "absent" "link"))))))
+
+(fn/private remove [] unit/T
+  (do
+    (expect "unlink symlink" (! (failed (cli/unlink "資料/🌱"))))
+    (expect "preserved target" (contents "資料/λ"))
+    (expect "unlink dangling" (! (failed (cli/unlink "link"))))
+    (expect "unlink file" (! (failed (cli/unlink "資料/λ"))))
+    (expect "missing file" (failed (cli/unlink "資料/λ")))
+    (expect "remove empty" (! (failed (cli/remove-directory "資料"))))
+    (expect "missing directory" (failed (cli/remove-directory "資料")))))
+
+; Exercises the first grant, a read-only descriptor and a second writable descriptor.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "read") (denied))
+    ((:array "create") (create))
+    ((:array "remove") (remove))
+    ((:array "second")
+      (do
+        (expect "unlink-at" (! (failed (cli/unlink-at 4 "file"))))
+        (expect "remove-directory-at" (! (failed (cli/remove-directory-at 4 "empty"))))
+        (expect "symlink-at" (! (failed (cli/symlink-at 4 "λ" "alias"))))))
+    (_ (cli/exit 2))))

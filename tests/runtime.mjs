@@ -3952,6 +3952,8 @@ ${types}
     path_filestat_get() { throw new Error("unexpected file status lookup") },
     path_create_directory() { throw new Error("unexpected directory creation") },
     path_rename() { throw new Error("unexpected file rename") },
+    path_remove_directory() { throw new Error("unexpected directory removal") },
+    path_symlink() { throw new Error("unexpected symbolic link creation") },
     path_unlink_file() { throw new Error("unexpected file removal") },
     fd_close() { throw new Error("unexpected file close") },
     fd_readdir() { throw new Error("unexpected directory read") },

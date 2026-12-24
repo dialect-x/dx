@@ -113,9 +113,11 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh repository-queries` to compare 20 batched UTF-16 offsets with individual checker replies on four [repository sources](tests/fixtures/repository-queries.dx).
-Run `tests/commands.sh local-definitions` for 105 [resident queries](docs/spec/tests.md) and 14 standalone commands without Node.
+Use [cli/unlink, cli/remove-directory and cli/symlink](.claude/skills/dx/references/commands/directories.md#removing-entries-and-creating-symbolic-links) to change a single directory entry under a write grant.
+Each has a descriptor-first `-at` variant and returns a WASI error on failure.
 
+Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
+Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.

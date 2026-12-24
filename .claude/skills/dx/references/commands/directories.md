@@ -25,6 +25,23 @@ The host may replace an existing file or empty directory.
 A nonempty destination directory causes an error and leaves the source in place.
 The result is `(result/T unit/T i32/T)` with a WASI error number on failure.
 
+## Removing entries and creating symbolic links
+
+Use a write grant for these operations.
+Each returns `(result/T unit/T i32/T)` with a WASI error number on failure.
+The `-at` variants take the directory descriptor first.
+
+| First grant | Explicit descriptor | Effect |
+| --- | --- | --- |
+| `(cli/unlink "notes")` | `(cli/unlink-at fd "notes")` | Removes a file or a symbolic link and leaves a link’s target intact. |
+| `(cli/remove-directory "drafts")` | `(cli/remove-directory-at fd "drafts")` | Removes an empty directory and fails if it still has entries. |
+| `(cli/symlink "./notes" "latest")` | `(cli/symlink-at fd "./notes" "latest")` | Creates the link `latest` with target text `./notes`. |
+
+The target comes first and can name a file that does not exist yet.
+A relative target is interpreted from the link’s parent when the link is followed.
+Creating a link fails if the link path already exists.
+Neither removal operation walks a directory tree.
+
 ## Listing directories
 
 `(cli/read-directory path)` returns `(result/T (array/T directory/Entry) directory/Error)`.

@@ -83,6 +83,9 @@ if [[ $mode == portable ]]; then
   (match (cli/write-file "new" (byte-array/literal 42)) ((Err _) true) (_ false))
   (match (cli/replace-file "new" (byte-array/literal 42)) ((Err _) true) (_ false))
   (match (cli/rename "new" "other") ((Err _) true) (_ false))
+  (match (cli/unlink "files.dx") ((Err _) true) (_ false))
+  (match (cli/remove-directory "new") ((Err _) true) (_ false))
+  (match (cli/symlink "files.dx" "alias") ((Err _) true) (_ false))
   (do (cli/println "denied") true)))
 (test "close" (and
   (= (close 1) 0)

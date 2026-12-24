@@ -54,6 +54,12 @@
 ; Removes one file entry relative to a directory.
 (import/fn path-unlink-file "wasi_snapshot_preview1" "path_unlink_file" [i32/T i32/T i32/T] i32/T)
 
+; Removes an empty directory relative to a directory descriptor.
+(import/fn path-remove-directory "wasi_snapshot_preview1" "path_remove_directory" [i32/T i32/T i32/T] i32/T)
+
+; Creates a symbolic link with separate target and link path buffers.
+(import/fn path-symlink "wasi_snapshot_preview1" "path_symlink" [i32/T i32/T i32/T i32/T i32/T] i32/T)
+
 ; Requests one page of directory records.
 ; Resumes at the supplied cookie and reports the number of bytes written.
 (import/fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
@@ -264,6 +270,44 @@
 ; Renames a file or directory under the first grant using the exact destination path.
 (fn rename [(source text/T) (destination text/T)] (result/T unit/T i32/T)
   (rename-at 3 source destination))
+
+; Removes a file or symbolic link relative to a granted directory.
+; Removing a link leaves its target intact.
+(fn unlink-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+  (let/* [
+    (n (try/result (path-argument path 16)))
+    (error (path-unlink-file directory 16 n))]
+    (if (= error 0) (variant _ Ok ()) (raise error))))
+
+; Removes a file or symbolic link under the first grant.
+(fn unlink [(path text/T)] (result/T unit/T i32/T)
+  (unlink-at 3 path))
+
+; Removes one empty directory relative to a granted directory.
+; Returns a WASI error if any entries remain.
+(fn remove-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+  (let/* [
+    (n (try/result (path-argument path 16)))
+    (error (path-remove-directory directory 16 n))]
+    (if (= error 0) (variant _ Ok ()) (raise error))))
+
+; Removes one empty directory under the first grant.
+(fn remove-directory [(path text/T)] (result/T unit/T i32/T)
+  (remove-directory-at 3 path))
+
+; Creates a symbolic link at `path` relative to a granted directory.
+; Stores `target` as supplied, even when it names a missing entry.
+(fn symlink-at [(directory i32/T) (target text/T) (path text/T)] (result/T unit/T i32/T)
+  (let/* [
+    (n (try/result (path-argument target 16)))
+    (offset (+ 16 n))
+    (m (try/result (path-argument path offset)))
+    (error (path-symlink 16 n directory offset m))]
+    (if (= error 0) (variant _ Ok ()) (raise error))))
+
+; Creates a symbolic link at `path` under the first grant with the supplied target text.
+(fn symlink [(target text/T) (path text/T)] (result/T unit/T i32/T)
+  (symlink-at 3 target path))
 
 ; Controls the lifetime of a file reader.
 ; Opens a path under the granted directory and returns a handle for explicit closing.

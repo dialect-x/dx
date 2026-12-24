@@ -503,6 +503,10 @@ Repeated paths keep separate source text, locations and input hashes.
 The [batch checks](../../tests/dx-test.mjs) compare Wasmtime output for each module, listing and diagnostic with a fresh WASI instance of the same compiler.
 For documentation the instance reads one block on its own input stream.
 
+Run `tests/commands.sh --native directory-entries` to exercise [file and link removal, empty directories and symbolic links](../../.claude/skills/dx/references/commands/directories.md#removing-entries-and-creating-symbolic-links).
+The [fixture](../../tests/fixtures/directory-entries.dx) checks read-only and writable grants, distinct descriptors, multibyte paths, embedded NULs and preservation of link targets.
+The command import checks require each operation alone to retain exactly its own WASI function.
+
 Run `tests/commands.sh repository-queries` to compare batched UTF-16 offsets with one-based line and scalar column requests without Node.
 The [dX fixture](../../tests/fixtures/repository-queries.dx) finds each unique source fragment and resolves the token on the same line.
 It checks 20 types and definitions in `tools/find-files.dx`, `std/map.dx`, `std/fold.dx` and `std/lookup.dx`.

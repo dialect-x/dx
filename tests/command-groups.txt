@@ -158,5 +158,6 @@ native capabilities bash tests/capabilities.sh
 all packaging script tests/commands/packaging.sh --native
 all proposals script tests/commands/proposals.sh --native
 all descriptors bash tests/commands/descriptors.sh
+all directory-entries script tests/commands/directory-entries.sh --native
 all directory script tests/commands/directory.sh --native
 all environment script tests/commands/environment.sh --native
