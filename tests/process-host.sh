@@ -106,6 +106,26 @@ printf ignored | timeout 10 ./feed empty cat >out
 printf '\000\377\n' >expected
 timeout 10 ./feed bytes cat <&- >feed-closed-stdin.out
 cmp feed-closed-stdin.out expected
+# Simulate a cache worker releasing descriptor zero between staging stdin and opening the output pipe.
+cat >release.c <<'C'
+#include <string.h>
+#include <unistd.h>
+int __real_memfd_create(const char *, unsigned);
+int __wrap_memfd_create(const char *name, unsigned flags) {
+  int fd = __real_memfd_create(name, flags);
+  if (fd > 0 && !strcmp(name, "dx-stdin")) close(STDIN_FILENO);
+  return fd;
+}
+C
+cat >release-cc <<'SH'
+#!/usr/bin/env bash
+exec "$REAL_CC" "$@" -Wl,--wrap=memfd_create "$RELEASE_SOURCE"
+SH
+chmod +x release-cc
+REAL_CC=${CC:-cc} RELEASE_SOURCE="$work/release.c" CC="$work/release-cc" \
+  "$repo/dx" build --allow-run /bin/sh feed.dx --format native -o feed-reuse
+DX_NATIVE_CACHE=0 timeout 10 ./feed-reuse bytes cat </dev/null >feed-reuse.out
+cmp feed-reuse.out expected
 "$repo/dx" run --allow-run /bin/sh feed.dx bytes cat >run-feed.out
 cmp run-feed.out expected
 [[ $("$repo/dx" run feed.dx bytes cat) == denied ]]

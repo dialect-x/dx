@@ -79,14 +79,15 @@ static int32_t launch(char **argv, int32_t limit, const char *input, size_t leng
   if (!error) {
     error = posix_spawn_file_actions_init(&actions);
     if (!error) {
-      if (source >= 0) {
+      // The pipe reader may occupy descriptor zero until we install the child's stdin.
+      if (limit >= 0) error = posix_spawn_file_actions_addclose(&actions, output[0]);
+      if (!error && source >= 0) {
         error = posix_spawn_file_actions_adddup2(&actions, source, STDIN_FILENO);
         if (!error && source != STDIN_FILENO)
           error = posix_spawn_file_actions_addclose(&actions, source);
       }
       if (!error && limit >= 0) {
-        error = posix_spawn_file_actions_addclose(&actions, output[0]);
-        if (!error) error = posix_spawn_file_actions_adddup2(&actions, output[1], STDOUT_FILENO);
+        error = posix_spawn_file_actions_adddup2(&actions, output[1], STDOUT_FILENO);
         if (!error && output[1] != STDOUT_FILENO)
           error = posix_spawn_file_actions_addclose(&actions, output[1]);
       }
