@@ -93,7 +93,7 @@ Put the selection after `--modules`, `--runtime` or `--abi` when using those Was
 
 Treat developer feedback time as a standing engineering goal.
 Start with the affected test group.
-For edits to Wasm group fixtures, run `tests/run-wasm.sh --changed` to [select the groups from Git](docs/spec/compiler-tests.md) before integration.
+For Wasm fixtures, [preview affected groups](docs/spec/compiler-tests.md) with `tests/run-wasm.sh --list --changed` and omit `--list` to run them.
 For declared WasmGC array changes, start with `tests/run-wasm.sh cli-array-recovery` and include `gc-recovery` and `cli-recovery` at integration.
 For example, run `tests/run-wasm.sh iterators` for iterator changes or `tests/run-wasm.sh float-recovery` for float round trips.
 Use `data-runs` for floating-point and vector data, `module-inputs` for dependency replacement, `inference` for generic expressions, `record-fields` for contextual constructors and `i31-keys` for map aliases.

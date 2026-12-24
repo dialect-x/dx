@@ -16,6 +16,10 @@ Append `--jobs N` to limit concurrency.
 A missing entry point, duplicate group or empty selection fails before any group starts.
 
 Run `tests/run-wasm.sh --changed` for edits inside `tests/wasm/GROUP/`.
+Use `tests/run-wasm.sh --list --changed` to preview the same selection without building a compiler or running a test.
+The preview prints one group per line and nothing for an empty selection.
+A broad change prints `@full` or, with `--adapter FILE.wasm` before `--list`, `@runtime`.
+These markers identify suites that include checks beyond the focused group inventory.
 The runner compares the working tree with `HEAD`, adds untracked fixtures and runs each affected group once.
 Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.

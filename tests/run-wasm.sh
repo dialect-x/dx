@@ -10,7 +10,7 @@ compiler=
 selection=()
 usage() {
   echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--list | [--jobs N] [GROUP ...]]' >&2
-  echo '       tests/run-wasm.sh [--compiler FILE.wasm | --adapter FILE.wasm] --changed [BASE]' >&2
+  echo '       tests/run-wasm.sh [--compiler FILE.wasm | --adapter FILE.wasm] [--list] --changed [BASE]' >&2
   echo '       tests/run-wasm.sh --shared [--compiler FILE.wasm | --adapter FILE.wasm] [--list | --jobs N]' >&2
   echo '       tests/run-wasm.sh (--modules | --runtime) [--compiler FILE.wasm]' >&2
   echo '       tests/run-wasm.sh --abi [--compiler FILE.wasm] [--optimized]' >&2
@@ -32,6 +32,13 @@ if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
 has_checker() {
   [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx && -f tests/wasm/$1/run.sh ]]
 }
+
+preview=no
+if [[ ${1-} == --list && ${2-} == --changed ]]; then
+  [[ $mode == full ]] || usage
+  preview=yes
+  shift
+fi
 
 # Validate the entire selection before starting any compiler or worker.
 if [[ $mode == shared || ${1-} == --list ]]; then
@@ -115,6 +122,15 @@ if [[ ${1-} == --changed ]]; then
     if [[ ${selection[0]-} == --adapter ]]; then mode=runtime; fi
     break
   done <"$work/changed"
+  if [[ $preview == yes ]]; then
+    # A full run also includes checks outside the focused group inventory.
+    if [[ $broad == yes ]]; then
+      printf '@%s\n' "$mode"
+    elif (( $# )); then
+      printf '%s\n' "$@"
+    fi
+    exit 0
+  fi
   if [[ $broad == no && $# == 0 ]]; then
     echo 'No changed Wasm checks'
     exit 0

@@ -102,15 +102,15 @@ The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exer
 The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tests/run-wasm.sh --changed`, including consumers of shared fixtures.
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
-Use `tests/run-wasm.sh data-runs` for [scalar and SIMD data checks](docs/spec/runtime-tests.md) against independent Wasm stores.
+Preview the [affected Wasm groups](docs/spec/compiler-tests.md) with `tests/run-wasm.sh --list --changed` before building a compiler.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Preview the Wasm checks selected from Git before building a compiler.
-Distinguish an empty selection from a fallback to the full suite and keep preview and execution in sync.
+Add `command/try-map` for typed argument conversions that can return a diagnostic.
+Use it for explicit CSV column names and check that omitted inputs skip the conversion.
 
 ## Bootstrap details
 

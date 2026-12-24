@@ -174,14 +174,19 @@ rm "$inventory"
   rm tests/$'other\nscript.sh'
   if bash "$runner" --changed missing-revision 2>/dev/null; then exit 1; fi
   git restore --staged --worktree tests/first.sh tests/second.sh
+  bash "$wasm" --list --changed > ../empty-wasm
+  [[ ! -s ../empty-wasm ]]
   bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
   : > tests/wasm/wasi.wast
+  bash "$wasm" --list --changed > ../planned
+  printf 'bytes\nnew-group\n' | cmp - ../planned
   bash "$wasm" --compiler "$candidate" --changed > ../consumers
   printf 'bytes passed\nnew-group passed\n' | cmp - ../consumers
   rm tests/wasm/wasi.wast
   git mv tests/wasm/{bytes,new-group}/input.dx
   : > tests/wasm/wasi.wast
   printf 'edited\n' >> tests/wasm/bytes/check.dx
+  bash "$wasm" --adapter "$candidate" --list --changed HEAD | cmp - ../planned
   bash "$wasm" --adapter "$candidate" --changed HEAD > ../moved
   printf 'bytes passed\nnew-group passed\n' | cmp - ../moved
   : > tests/wasm/calls/$'new\nfixture.dx'
@@ -191,6 +196,12 @@ rm "$inventory"
   grep -qx 'calls failed (8)' ../partial-errors
   : > tests/wasm/trace.dx
   status=0
+  bash "$wasm" --list --changed 2> ../why-full | grep -qx '@full'
+  bash "$wasm" --adapter "$candidate" --list --changed 2> ../why-runtime | grep -qx '@runtime'
+  grep -q 'trace.dx' ../why-full
+  grep -q 'trace.dx' ../why-runtime
+  if bash "$wasm" --list --changed missing-revision 2>/dev/null; then exit 1; fi
+  if bash "$wasm" --shared --list --changed 2>/dev/null; then exit 1; fi
   calls="$work/shared-calls" bash "$wasm" --adapter "$candidate" --changed > ../shared 2> ../notice || status=$?
   [[ $status == 39 && ! -s ../shared ]]
   grep -qx 'tests/runtime.mjs' ../shared-calls
