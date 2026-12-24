@@ -1,0 +1,140 @@
+(import counter)
+(import std/array)
+(import std/cli)
+(import std/digraph)
+(import std/iter)
+(import std/text)
+(import std/wasm)
+
+; Creates an empty directed graph.
+(import/fn create "trees" "create" [] (digraph/T i32/T))
+; Checks strong connectivity.
+(import/fn connected "trees" "connected" [(digraph/T i32/T)] bool/T)
+; Counts vertices.
+(import/fn size "trees" "size" [(digraph/T i32/T)] i32/T)
+; Adds an isolated vertex.
+(import/fn node "trees" "node" [(digraph/T i32/T) i32/T] bool/T)
+; Adds a directed edge.
+(import/fn edge "trees" "edge" [(digraph/T i32/T) i32/T i32/T] bool/T)
+; Traverses from a single root.
+(import/fn walk "trees" "walk" [(digraph/T i32/T) i32/T bool/T] (iter/T i32/T))
+; Traverses from two possibly identical roots.
+(import/fn many "trees" "many" [(digraph/T i32/T) i32/T i32/T bool/T] (iter/T i32/T))
+; Lists adjacent vertices in insertion order.
+(import/fn adjacent "trees" "adjacent" [(digraph/T i32/T) i32/T bool/T] (iter/T i32/T))
+; Advances a cursor or returns the exhaustion sentinel.
+(import/fn pull "trees" "pull" [(iter/T i32/T)] i32/T)
+; Starts a child expansion counter.
+(import/fn counter "trees" "counter" [] counter/T)
+; Reads the number of expansions.
+(import/fn count "trees" "count" [counter/T] i32/T)
+; Traverses a binary tree with observable expansion.
+(import/fn tree "trees" "tree" [counter/T i32/T] (iter/T i32/T))
+; Counts the nodes in a deep chain.
+(import/fn chain "trees" "chain" [i32/T] i32/T)
+; Counts S-expression nodes converted from JSON.
+(import/fn nodes "trees" "nodes" [] i32/T)
+; Checks rejection of a malformed node tag.
+(import/fn invalid "trees" "invalid" [] bool/T)
+; Checks that a cyclic tree reaches the depth limit.
+(import/fn cycle "trees" "cycle" [] bool/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Traversal check failed for " label)) (cli/exit 1))))
+
+(fn/private sequence [(cursor (iter/T i32/T)) (values (array/T i32/T))] bool/T
+  (and (array/all values (lambda [n] (= n (pull cursor)))) (= (pull cursor) -1)))
+
+; Computes reflexive transitive closure independently of the graph implementation.
+(fn/private closure [(g (digraph/T i32/T)) (mask i32/T)] (array/T (array/T bool/T))
+  (let rows (array/init 3 (lambda [i]
+    (array/init 3 (lambda [j]
+      (let present (!= 0 (i32/& mask (i32/<< 1 (+ (* 3 i) j))))
+        (do
+          (if present (do (edge g i j) ()) ())
+          (or (= i j) present)))))))
+    (do
+      (iter/for-each (iter/range 0 3) (lambda [k]
+        (array/for-each rows (lambda [row]
+          (if (array/get row k)
+            (iter/for-each (iter/range 0 3) (lambda [j]
+              (if (array/get (array/get rows k) j) (array/set row j true) ())))
+            ())))))
+      rows)))
+
+; Removes one expected vertex per pull so duplicates and unbounded traversals fail immediately.
+(fn/private remaining [(cursor (iter/T i32/T)) (vertices i32/T)] bool/T
+  (let n (pull cursor)
+    (if (= n -1) (= vertices 0)
+      (and (>= n 0) (< n 3)
+        (let bit (i32/<< 1 n)
+          (and (!= 0 (i32/& bit vertices)) (remaining cursor (i32/^ vertices bit))))))))
+
+(fn/private traverse [(g (digraph/T i32/T)) (rows (array/T (array/T bool/T)))
+  (a i32/T) (b i32/T) (back bool/T)] bool/T
+  (let/* [
+    (cursor (many g a b back))
+    (reaches (lambda [(start i32/T) (n i32/T)]
+      (if back (array/get (array/get rows n) start) (array/get (array/get rows start) n))))
+    (rest (iter/fold (iter/range 0 3) 0 (lambda [bits n]
+      (if (and (!= n a) (!= n b) (or (reaches a n) (reaches b n)))
+        (i32/| bits (i32/<< 1 n)) bits))))]
+    (and (= (pull cursor) a) (or (= a b) (= (pull cursor) b)) (remaining cursor rest))))
+
+(fn/private graph [(mask i32/T)] unit/T
+  (let/* [
+    (g (create))
+    (_ (iter/for-each (iter/range 0 3) (lambda [n] (do (node g n) ()))))
+    (rows (closure g mask))
+    (strong (array/all rows (lambda [row] (array/all row (lambda [cell] cell)))))]
+    (do
+      (expect (text/format "connectivity " mask) (if strong (connected g) (! (connected g))))
+      (iter/for-each (iter/range 0 3) (lambda [a]
+        (iter/for-each (iter/range 0 3) (lambda [b]
+          (array/for-each (array/literal _ false true) (lambda [back]
+            (expect (text/format "graph " mask " roots " a " " b " reverse " back)
+              (traverse g rows a b back)))))))))))
+
+(fn/private insertion [] unit/T
+  (let g (create)
+    (do
+      (expect "empty graph" (and (! (connected g)) (= (pull (walk g 0 false)) -1)))
+      (expect "isolated vertex" (and (node g 0) (connected g) (! (node g 0))
+        (sequence (walk g 0 false) (array/literal _ 0))))
+      (array/for-each (array/literal _
+        (array/literal _ 1 3) (array/literal _ 1 2) (array/literal _ 3 4)
+        (array/literal _ 2 4) (array/literal _ 4 1) (array/literal _ 4 4))
+        (lambda [pair]
+          (let/* [
+            (u (array/get pair 0))
+            (v (array/get pair 1))]
+            (expect "duplicate edge" (and (edge g u v) (! (edge g u v)))))))
+      (expect "disconnected" (and (= (size g) 5) (! (connected g))))
+      (expect "neighbors" (sequence (adjacent g 1 false) (array/literal _ 3 2)))
+      (expect "predecessors" (sequence (adjacent g 4 true) (array/literal _ 3 2 4)))
+      (expect "forward" (sequence (walk g 1 false) (array/literal _ 1 3 2 4)))
+      (expect "reverse from four" (sequence (walk g 4 true) (array/literal _ 4 3 2 1)))
+      (expect "reverse from one" (sequence (walk g 1 true) (array/literal _ 1 4 3 2))))))
+
+(fn/private expansion [] unit/T
+  (let/* [
+    (c (counter))
+    (cursor (tree c 4))]
+    (do
+      (expect "lazy root" (and (= (count c) 0) (= (pull cursor) 1) (= (count c) 0)))
+      (expect "first expansion" (and (= (pull cursor) 2) (= (count c) 1)))
+      (expect "children" (and (sequence cursor (array/literal _ 4 5 3 6 7)) (= (count c) 7)))
+      (expect "deep chain" (= (chain 20000) 20001))
+      (expect "JSON nodes" (= (nodes) 7))
+      (expect "invalid tag" (invalid))
+      (expect "cycle" (cycle)))))
+
+; Checks every directed graph on three vertices and the observable order of tree expansion.
+(fn main [] unit/T
+  (do
+    (expect "import-free provider" (match (cli/read-file-bytes "trees.wasm" 1048576)
+      ((Ok bytes) (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))
+      (_ false)))
+    (iter/for-each (iter/range 0 512) graph)
+    (insertion)
+    (expansion)))

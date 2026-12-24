@@ -47,9 +47,10 @@ if [[ $group == branch-hints ]]; then
 fi
 build_checker() {
   local source
+  for source in "$@"; do cp "tests/wasm/$group/$source" "$work/"; done
   # Some checkers use import syntax newer than the seed that builds the adapter client.
   if [[ $kind == --adapter ]]; then
-    for source in check.dx "$@"; do cp "tests/wasm/$group/$source" "$work/"; done
+    cp "tests/wasm/$group/check.dx" "$work/"
     compile_fixture --command check.dx "$@" std/*.dx >"$work/check.wasm"
   else
     build_driver "$group/check"
@@ -58,7 +59,6 @@ build_checker() {
 if [[ $group == bytes ]]; then
   build_checker header.dx order.dx variable.dx
   cp tests/wasm/bytes/{pattern,field,leb}.dx "$work/"
-  if [[ $kind != --adapter ]]; then cp tests/wasm/bytes/header.dx "$work/"; fi
   compile_fixture pattern.dx header.dx >"$work/pattern.wasm"
   compile_fixture field.dx std/*.dx >"$work/field.wasm"
   compile_fixture leb.dx std/*.dx >"$work/leb.wasm"
@@ -70,6 +70,13 @@ if [[ $group == bytes ]]; then
       --preload "leb=$work/leb.wasm" "$work/check.wasm"
   } >"$work/field.wast"
   wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/field.wast"
+  exit 0
+fi
+if [[ $group == trees ]]; then
+  build_checker counter.dx
+  cp tests/wasm/trees/provider.dx "$work/"
+  compile_fixture provider.dx counter.dx std/*.dx >"$work/trees.wasm"
+  "${engine[@]}" --dir "$work::." --preload "trees=$work/trees.wasm" "$work/check.wasm"
   exit 0
 fi
 if [[ $group == csv ]]; then

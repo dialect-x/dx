@@ -100,14 +100,16 @@ The [trait object checks](docs/spec/compiler-tests.md) exercise inherited method
 The [CSV host checks](docs/spec/xml.md) pass malformed text across modules and compare encoded records with Python without Node.
 The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exercise packed matches, both byte orders and signed and unsigned LEB128 without Node.
 The [focused Wasm runner](.claude/skills/dx-compiler/references/migration/wasm.md) shares the command worker pool for Node-free groups and honors `--jobs` while reporting in request order.
+The [graph checks](.claude/skills/dx/references/standard-library/graphs.md) compare 9,216 multi-root traversals against transitive closure and verify lazy tree expansion without Node.
+
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the graph and tree traversal checks to dX on both compiler interfaces without Node.
-Preserve the independent reachability model, lazy traversal checks and deep chain coverage.
+Move the argument checks to dX on both compiler interfaces without Node.
+Keep coverage for optional arguments, Unicode input, generated help and command-specific completions.
 
 ## Bootstrap details
 

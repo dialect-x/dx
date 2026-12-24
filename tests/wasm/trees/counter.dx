@@ -1,0 +1,2 @@
+; Counts calls to the child iterator factory.
+(struct T [(mut n i32/T)])

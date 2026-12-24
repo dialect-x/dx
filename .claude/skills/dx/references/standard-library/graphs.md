@@ -6,6 +6,7 @@ Import `std/digraph`.
 Use `((digraph/create text/T))` to create a mutable `(digraph/T text/T)`.
 Keys must implement `hash/Hash` and remain stable while stored.
 Keep node records separately when they carry mutable data.
+Run `tests/run-wasm.sh trees` to compare forward and reverse traversals with [transitive closure](../../../../../tests/wasm/trees/check.dx) on all 512 directed graphs with three vertices.
 
 - `digraph/add-node` registers an isolated node.
   `digraph/connect` adds a directed edge and registers both endpoints.

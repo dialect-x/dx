@@ -1,0 +1,78 @@
+(import counter)
+(import std/digraph)
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/sexp)
+(import std/json)
+(import std/result)
+
+; Creates an empty directed graph.
+(fn create [] (digraph/T i32/T) (digraph/create))
+
+; Checks strong connectivity.
+(fn connected [(g (digraph/T i32/T))] bool/T (digraph/is-strongly-connected g))
+
+; Counts vertices.
+(fn size [(g (digraph/T i32/T))] i32/T (digraph/size g))
+
+; Adds an isolated vertex.
+(fn node [(g (digraph/T i32/T)) (n i32/T)] bool/T (digraph/add-node g n))
+
+; Adds a directed edge.
+(fn edge [(g (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T (digraph/connect g a b))
+
+; Traverses from a single root.
+(fn walk [(g (digraph/T i32/T)) (n i32/T) (back bool/T)] (iter/T i32/T)
+  (if back (digraph/reverse-breadth-first g n) (digraph/breadth-first g n)))
+
+; Traverses from two possibly identical roots.
+(fn many [(g (digraph/T i32/T)) (a i32/T) (b i32/T) (back bool/T)] (iter/T i32/T)
+  (let starts (array/literal i32/T a b)
+    (if back (digraph/reverse-breadth-first-many g starts) (digraph/breadth-first-many g starts))))
+
+; Lists adjacent vertices in insertion order.
+(fn adjacent [(g (digraph/T i32/T)) (n i32/T) (back bool/T)] (iter/T i32/T)
+  (iter/of-array (if back (digraph/predecessors g n) (digraph/neighbors g n))))
+
+; Advances a cursor or returns the exhaustion sentinel.
+(fn pull [(it (iter/T i32/T))] i32/T (option/value-or (iter/next it) -1))
+
+; Starts a child expansion counter.
+(fn counter [] counter/T (new counter/T 0))
+
+; Reads the number of expansions.
+(fn count [(c counter/T)] i32/T (get c n))
+
+; Traverses a binary tree with observable expansion.
+(fn tree [(c counter/T) (limit i32/T)] (iter/T i32/T)
+  (iter/of-tree 1
+    (lambda [n]
+      (do (set c n (+ 1 (get c n)))
+        (if (< n limit) (iter/range (* 2 n) (+ 2 (* 2 n))) (iter/range 0 0))))))
+
+; Counts the nodes in a deep chain.
+(fn chain [(limit i32/T)] i32/T
+  (iter/fold (iter/of-tree 0 (lambda [n] (iter/range (+ n 1) (if (< n limit) (+ n 2) 0))))
+    0 (lambda [acc _] (+ acc 1))))
+
+; Counts S-expression nodes converted from JSON.
+(fn nodes [] i32/T
+  (let value (match (json/read "{\"x\":[true,null]}") ((Ok v) v) (_ (trap)))
+    (match (sexp/of-json value)
+      ((Ok tree) (iter/fold (sexp/walk tree) 0 (lambda [n _] (+ n 1))))
+      (_ (trap)))))
+
+; Checks rejection of a malformed node tag.
+(fn invalid [] bool/T
+  (match (sexp/write (variant sexp/T Node "bad) (tag" (array/literal sexp/T)))
+    ((Err (InvalidTag _)) true)
+    (_ false)))
+
+; Checks that a cyclic tree reaches the depth limit.
+(fn cycle [] bool/T
+  (let/* [
+    (children (array/literal sexp/T (variant sexp/T String "")))
+    (node (variant sexp/T Node "loop" children))]
+    (do (array/set children 0 node)
+      (match (sexp/write node) ((Err (TooDeep)) true) (_ false)))))
