@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Checks provider selection and host requirements through the public commands.
+set -euo pipefail
+exec python3 -I - "${1:-dx}" <<'PY'
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+dx = os.path.abspath(sys.argv[1])
+native = 'host/viewport-native.json'
+browser = 'host/viewport-browser.json'
+
+
+def features(*names):
+    return [arg for name in names for arg in ('--feature', name)]
+
+
+def run(status, *args, invalid=False):
+    result = subprocess.run([dx, *args], input=b'', capture_output=True)
+    assert result.returncode == status, (args, result.returncode, result.stdout, result.stderr)
+    if invalid:
+        assert not result.stdout, (args, result.stdout)
+        return result.stderr.decode('utf-8', errors='replace')
+    assert not result.stderr, (args, result.stderr)
+    return result.stdout.decode('utf-8', errors='replace')
+
+
+def check_providers(root):
+    viewport = root / 'app/viewport'
+    command = ['deps', '--workspace', root, '--json', '--target', 'widget', '--resolve']
+    linux = ['linux-x86-64', 'component', *features('wasmtime-48', 'component-model')]
+    web = ['browser', 'core', *features('function-references')]
+    providers = ['--provider', native, '--provider', browser]
+    grant = ['--grant', 'width']
+
+    def widget(status, *options):
+        ready = status == 'ready'
+        report = json.loads(run(0 if ready else 1, *command, *options, viewport))
+        resolution = report['resolution']
+        bindings = resolution['bindings']
+        assert len(bindings) == 1
+        assert resolution['ready'] is ready
+        assert bindings[0]['status'] == status
+        assert bindings[0]['module'] == next(item['module'] for item in report['imports'] if item['retained'])
+        return bindings[0]
+
+    # Compare the complete support table, including row order, against the documentation.
+    matrix = run(0, 'run', '--read-dir', 'host', 'tools/provider-matrix.dx',
+                 'viewport-browser.json', 'viewport-native.json', 'solver/provider.json')
+    section = Path('host/README.md').read_bytes().decode('utf-8').split('### Provider support matrix\n\n')[1]
+    assert matrix == section.split('\n\n')[0] + '\n'
+    shutil.copytree('app/viewport', viewport, copy_function=shutil.copyfile)
+    shutil.copytree('wit/viewport', root / 'wit/viewport', copy_function=shutil.copyfile)
+    pure = json.loads(run(0, 'deps', '--workspace', '.', '--json', '--target', 'motion',
+                          '--resolve', *web, 'app/motion'))
+    assert pure['resolution']['bindings'] == []
+    assert pure['resolution']['ready'] is True
+    assert widget('missing', *web, *grant)['selected'] is None
+    denied = widget('ungranted', *web, *providers)
+    assert denied['selected'] == 'viewport-browser'
+    assert denied['candidates'][0]['ungranted'] == ['width']
+    assert widget('ready', *web, *providers, *grant)['selected'] == denied['selected']
+    assert widget('ready', *linux, *providers, *grant)['selected'] == 'viewport-wasmtime'
+    absent = widget('incompatible', 'linux-arm64', 'component', *features('wasmtime-48', 'component-model'),
+                    '--provider', native, *grant)
+    assert absent['candidates'][0]['reasons'] == ['platform linux-x86-64 does not match linux-arm64']
+    wrong = widget('incompatible', 'browser', 'component', '--provider', browser, *grant)
+    assert wrong['candidates'][0]['reasons'] == [
+        'ABI core does not match component', 'missing feature function-references']
+    shown = run(1, *(arg for arg in command if arg != '--json'), *web, '--provider', browser, viewport)
+    assert '(interface "dx:viewport/metrics@0.1.0" ungranted' in shown
+    assert '(provider "viewport-browser" (ungranted "width"))' in shown
+
+    # An edited manifest takes effect even on a core cache hit.
+    second = root / 'alternative.json'
+    manifest = json.loads(Path(browser).read_bytes())
+    manifest['id'] = 'another'
+    extra = ['--provider', second]
+    with second.open('x', encoding='utf-8') as file:
+        json.dump(manifest, file, separators=(',', ':'), ensure_ascii=False)
+    ambiguous = widget('ambiguous', *web, *providers, *extra, *grant)
+    assert widget('ambiguous', *web, *extra, *providers, *grant) == ambiguous
+    manifest['module'] = 'dx:viewport/metrics@0.1.1'
+    second.write_text(json.dumps(manifest, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
+    reason = widget('incompatible', *web, *extra)['candidates'][0]['reasons'][0]
+    assert re.search(r'0\.1\.1.*0\.1\.0', reason), reason
+    second.write_bytes(b'{}')
+    error = run(1, *command, *web, *extra, viewport, invalid=True)
+    assert re.search(r'alternative\.json: .*missing field', error), error
+    alias = root / 'alias.json'
+    alias.symlink_to(second)
+    error = run(1, *command, *web, '--provider', alias, viewport, invalid=True)
+    assert 'regular provider file' in error, error
+    run(2, *command, 'browser', invalid=True)
+
+    # WIT signedness changes without a core type change.
+    wit = root / 'wit/viewport/0.1.0/widget.wit'
+    wit.write_bytes(wit.read_bytes().replace(b'width: func() -> s32', b'width: func() -> u32', 1))
+    mismatch = widget('incompatible', *web, '--provider', browser, *grant)
+    reason = mismatch['candidates'][0]['reasons'][0]
+    assert re.search(r'signature of width .*s32.*u32', reason), reason
+
+    # A compatible version can be substituted when only one interface version exists in the world.
+    # Check the actual public WIT against the declaration before reporting either ABI ready.
+    entry = viewport / 'widget.dx'
+    entry.write_bytes(entry.read_bytes().replace(b'metrics@0.1.0', b'metrics@0.1.1', 1))
+    for target in (web, linux):
+        error = run(1, *command, *target, *providers, *grant, viewport, invalid=True)
+        assert 'no exact WIT interface for retained core import dx:viewport/metrics@0.1.1#width' in error, error
+
+    # An imported resource can require host behavior without listing a freestanding function.
+    wit.write_bytes(b'''package dx:viewport@0.1.0;
+    interface metrics { resource window; }
+    world widget { import metrics; export center: func(x: s32) -> s32; }''')
+    entry.write_bytes(b'''(import/fn drop "dx:viewport/metrics@0.1.0" "[resource-drop]window" [i32/T] unit/T)
+(fn center [(x i32/T)] i32/T (do (drop x) x))''')
+    error = run(1, *command, *linux, viewport, invalid=True)
+    assert re.search(r'no exact WIT function.*resource-drop', error), error
+
+    # Type-only world imports do not require a second provider or permission.
+    solver = ['deps', '--workspace', '.', '--json', '--target', 'verify', '--resolve', *linux,
+              *features('gc', 'tail-call', 'function-references', 'z3'), '--provider', 'host/solver/provider.json']
+    plan = json.loads(run(0, *solver, '--grant', 'solver', 'verify/integer'))['resolution']
+    assert [item['selected'] for item in plan['bindings']] == ['solver-z3']
+    plan = json.loads(run(1, *solver, 'verify/integer'))['resolution']
+    assert plan['bindings'][0]['status'] == 'ungranted'
+
+
+with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
+    check_providers(Path(directory))
+PY

@@ -15,6 +15,8 @@ app/label/label.dx component-string
 app/latest-event.dx codec
 app/list-directory.dx directory
 app/median.dx median
+app/motion/dx.lib component motion provider
+app/motion/motion.dx component motion provider
 app/number-lines.dx lines
 app/query.dx codec
 app/reindent.dx lines
@@ -22,6 +24,10 @@ app/repeat.dx integer-options decimal-options
 app/shared/csv-input.dx formats csv-json
 app/shared/json-file.dx json-directory formats
 app/uuid.dx codec
+host/README.md provider
+host/solver/provider.json provider
+host/viewport-browser.json component-imports provider
+host/viewport-native.json provider
 pkg/analysis/batch.dx lint
 pkg/analysis/batch.test.dx lint
 pkg/analysis/binding.dx lint
@@ -102,6 +108,7 @@ tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
 tests/help-catalog.sh offline-help
 tests/median.dx median
+tools/provider-matrix.dx provider
 tools/test-report.bash completion
 verify/array-law.dx array-law
 verify/ascii-law.dx ascii-law
@@ -129,3 +136,4 @@ verify/text-size.dx text-pool
 verify/utf16-law.dx utf16-law
 verify/utf16.test.dx utf16-law
 wit/label/0.1.0/label.wit component-string
+wit/motion/0.1.0/simulation.wit component motion provider

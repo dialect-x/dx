@@ -1,6 +1,6 @@
 all motion script tests/commands/motion.sh
 all component script tests/commands/component.sh
-all provider node tests/provider.mjs
+all provider script tests/commands/provider.sh
 all frame-page node --test host/gpu/web/frame.test.mjs
 all component-imports script tests/commands/component-imports.sh
 all component-boolean script tests/commands/component-boolean.sh
