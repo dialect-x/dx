@@ -1,0 +1,49 @@
+; Allocates all 10001 bytes from the generated segment.
+(import/fn packed "packed" "packed" [] byte-array/T)
+; Allocates a run whose alternating literals truncate to the same byte.
+(import/fn repeated "packed" "repeated" [] byte-array/T)
+; Returns the allocated length.
+(import/fn size "packed" "size" [byte-array/T] i32/T)
+; Reads a byte as an unsigned integer.
+(import/fn read "packed" "read" [byte-array/T i32/T] i32/T)
+; Clears the first byte.
+(import/fn change "packed" "change" [byte-array/T] unit/T :wasm/type (FnRef byte-array/T unit/T))
+
+(fn/private contents [(xs byte-array/T) (constant bool/T) (i i32/T) (n i32/T)] bool/T
+  (or (= i n)
+    (and (= (read xs i) (if constant 255 (i32/rem (+ i 255) 256)))
+      (contents xs constant (+ i 1) n))))
+
+; Mutates one allocation, requests another and verifies every byte of the untouched allocation.
+(fn fresh [(constant bool/T)] bool/T
+  (let/* [
+    (first (if constant (repeated) (packed)))
+    (second (if constant (repeated) (packed)))
+    (n (if constant 10002 10001))]
+    (and (! (ref/same first second))
+      (do (change first) (= (read first 0) 0))
+      (= (read (if constant (repeated) (packed)) 0) 255)
+      (= (size second) n)
+      (contents second constant 0 n))))
+
+; Checks records kept inside the provider that defines their nominal type.
+(import/fn check-items "dynamic" "check-items" [] bool/T)
+; Builds packed chunks inside a lambda.
+(import/fn bytes "dynamic" "bytes" [i32/T] byte-array/T)
+; Returns the unsigned byte at an index.
+(import/fn byte "dynamic" "byte" [byte-array/T i32/T] i32/T)
+; Returns while evaluating the first chunk.
+(import/fn early "dynamic" "early" [] i32/T)
+; Checks and clears the ordered host calls.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks reference identity and evaluation order across the second copy at index 10001.
+(fn records [] bool/T
+  (and (check-items) (matches (array/literal i32/T 1 2 3))))
+
+; Checks truncation at both chunk edges and a return before the final observation.
+(fn chunks [] bool/T
+  (let xs (bytes 511)
+    (and (matches (array/literal i32/T -1 256 511))
+      (= (byte xs 0) 255) (= (byte xs 9999) 0) (= (byte xs 10000) 0) (= (byte xs 10001) 255)
+      (= (early) 42) (matches (array/literal i32/T 4)))))

@@ -160,6 +160,7 @@ cmp shared-adapter shared-command
 printf 'bytes passed\nnew-group passed\n' | cmp - shared-command
 bash "$wasm" --exports --list | grep -qx export-bytes
 bash "$wasm" --exports --compiler "$candidate" | grep -qx 'export-bytes passed'
+bash "$wasm" --compiler "$candidate" export-bytes | grep -qx 'export-bytes passed'
 grep -qx export-bytes 'sample suite/export-calls'
 rm 'sample suite/export-calls'
 if bash "$wasm" --exports --adapter "$candidate" --list 2>/dev/null; then exit 1; fi

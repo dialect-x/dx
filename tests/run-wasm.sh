@@ -185,6 +185,12 @@ case $mode in
       native=yes
       for group in "$@"; do
         if [[ $checked == no ]] && ! has_checker "$group"; then
+          if [[ ${selection[0]} == --compiler && -f tests/wasm-groups.txt ]]; then
+            if (( ! ${#companions[@]} )); then read_inventory; fi
+            for pair in "${companions[@]}"; do
+              if [[ ${pair#* } == "$group" ]] && has_checker "${pair%% *}"; then continue 2; fi
+            done
+          fi
           native=no
           break
         fi

@@ -1,0 +1,67 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private copies [(token text/T) (count i32/T)] text/T
+  (text/join (array/init count (lambda [_] token)) " "))
+
+(fn/private packed [] text/T
+  (text/format
+    "(passive-data seed [42])\n"
+    "(global (mut initial) i32/T 0)\n"
+    "(fn packed [] byte-array/T (byte-array/literal " (text/join (array/init 10001 (lambda [i] (text/format (- i 513)))) " ") "))\n"
+    "(fn repeated [] byte-array/T (byte-array/literal " (copies "511 -1" 5001) "))\n"
+    "(fn load [] byte-array/T (byte-array/from-data seed 0 1))\n"
+    "(fn boot [] unit/T\n"
+    "  (do\n"
+    "    (global/set initial (+ (byte-array/get (load) 0) (byte-array/get (packed) 0)))\n"
+    "    (data/drop seed)))\n"
+    "(start boot)\n"
+    "(fn saved [] i32/T (global/get initial))\n"
+    "(fn size [(b byte-array/T)] i32/T (byte-array/length b))\n"
+    "(fn read [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))\n"
+    "(fn change [(b byte-array/T)] unit/T (byte-array/set b 0 0))\n"))
+
+(fn/private dynamic [] text/T
+  (text/format
+    "(import std/text)\n"
+    "(import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n"
+    "(struct Item [(n i32/T)])\n"
+    "(fn items [(x Item)] (array/T Item)\n"
+    "  (array/literal Item (new Item (observe 1)) " (copies "x" 9999) "\n"
+    "    (new Item (observe 2)) (new Item (observe 3)) x))\n"
+    "(fn make [] Item (new Item 0))\n"
+    "(fn at [(xs (array/T Item)) (i i32/T)] Item (array/get xs i))\n"
+    "(fn number [(x Item)] i32/T (get x n))\n"
+    "(fn check-items [] bool/T\n"
+    "  (let/* [\n"
+    "    (x (make))\n"
+    "    (xs (items x))]\n"
+    "    (and\n"
+    "      (ref/same (at xs 1) x) (ref/same (at xs 9999) x) (ref/same (at xs 10002) x)\n"
+    "      (= (number (at xs 0)) 1) (= (number (at xs 10000)) 2) (= (number (at xs 10001)) 3))))\n"
+    "(fn bytes [(n i32/T)] byte-array/T\n"
+    "  (let pack (lambda [(last i32/T)] byte-array/T\n"
+    "    (byte-array/literal (observe -1) " (copies "0" 9999) " (observe 256) (observe last)))\n"
+    "    (pack n)))\n"
+    "(fn byte [(xs byte-array/T) (i i32/T)] i32/T (byte-array/get xs i))\n"
+    "(fn early [] i32/T\n"
+    "  (do (byte-array/literal (observe 4) " (copies "0" 9999) " (return 42) (observe 5)) 0))\n"
+    "(fn formatted [] i32/T (text/code-unit-length (text/format " (copies "\"x\"" 10001) ")))\n"))
+
+; Generates constants and effectful literals crossing the fixed-array instruction limit.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array mode kind)
+      (let constant (text/= kind "large-packed")
+        (do
+          (cli/print (if constant (packed) (dynamic)))
+          (if (text/= mode "literal-array-command")
+            (do
+              (array/for-each (if constant
+                (array/literal text/T "packed" "repeated" "load" "saved" "size" "read" "change")
+                (array/literal text/T "items" "make" "at" "number" "bytes" "byte" "early" "formatted" "check-items"))
+                (lambda [name] (cli/println (text/format "(export \"" name "\" " name ")"))))
+              (cli/println "(fn main [] unit/T ())"))
+            ()))))
+    (_ (trap))))

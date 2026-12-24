@@ -23,6 +23,7 @@ data-runs module data-command
 integer-data module integer-command
 scalar-memory module scalar-command
 bulk-memory module bulk-command
+literal-arrays module literal-array-command
 arrays module
 base64 module
 utf8 module

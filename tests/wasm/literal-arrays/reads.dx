@@ -1,0 +1,95 @@
+; Records each observed operand in the host.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+; Compares and resets the recorded operands.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+; Starts at 42 and changes after the first pick.
+(global (mut value) i32/T 42)
+
+; Saves the value before a later initializer changes the global.
+(fn pick [] i32/T
+  (array/get (array/literal i32/T (observe 1) (global/get value)
+    (do (global/set value 7) (observe 2))) 1))
+
+; Combines signed and unsigned reads after byte truncation.
+(fn packed [] i32/T
+  (+ (byte-array/get (byte-array/literal -1 (observe 3)) 0)
+    (byte-array/get-signed (byte-array/literal (observe 4) 511) 1)))
+
+; Reads a dynamic index after observing the element.
+(fn bounds [(n i32/T)] i32/T (array/get (array/literal i32/T (observe 5)) n))
+
+; Writes through a dynamic index before reading back the element.
+(fn singleton [(i i32/T)] i32/T
+  (let slot (array/literal i32/T (observe 11))
+    (do (array/set slot i (observe 12)) (array/get slot 0))))
+
+; Discards an invalid read that must still trap.
+(fn invalid-singleton [] i32/T
+  (let slot (array/literal i32/T (observe 13))
+    (do (array/get slot 1) 42)))
+
+; Evaluates a potentially trapping initializer before overwriting its value.
+(fn overwritten [(n i32/T)] i32/T
+  (let slot (array/literal i32/T (i32/div (observe 14) n))
+    (do (array/set slot 0 (observe 15)) (array/get slot 0))))
+
+; Reads past the last packed element.
+(fn invalid [] i32/T (byte-array/get (byte-array/literal (observe 6)) 1))
+
+; Selects the first element after a division that can trap.
+(fn trapped [(n i32/T)] i32/T
+  (array/get (array/literal i32/T (observe 7) (i32/div 42 n) (observe 8)) 0))
+
+; Computes the length after evaluating both sides of a division.
+(fn length [(n i32/T)] i32/T
+  (byte-array/length (byte-array/literal (observe 9) (i32/div 1 n) (observe 10))))
+
+; Applies a function selected directly from a literal.
+(fn call [] i32/T
+  (apply (array/get (array/literal (-> i32/T) (lambda [] 42) (lambda [] 0)) 0)))
+
+; Provides a passive segment for discarded constructions.
+(passive-data seed [1 2 3 4])
+
+; Checks that equal literals allocate distinct mutable arrays.
+(fn check [] bool/T
+  (let/* [
+    (a (array/literal i32/T 1))
+    (b (array/literal i32/T 1))
+    (x (byte-array/literal 1))
+    (y (byte-array/literal 1))]
+    (do (array/set a 0 2) (byte-array/set x 0 3)
+      (and (! (ref/same a b)) (! (ref/same x y))
+        (= (array/get b 0) 1) (= (byte-array/get y 0) 1)))))
+
+; Discards an integer array made from a data segment.
+(fn from-array [(n i32/T)] unit/T (do (array/from-data i32/T seed 0 n) ()))
+
+; Discards packed bytes made from a data segment.
+(fn from-bytes [(n i32/T)] unit/T (do (byte-array/from-data seed 0 n) ()))
+
+; Discards an integer array of the requested length.
+(fn repeat-array [(n i32/T)] unit/T (do (array/repeat 0 n) ()))
+
+; Discards packed bytes of the requested length.
+(fn repeat-bytes [(n i32/T)] unit/T (do (byte-array/repeat 0 n) ()))
+
+; Discards the length after checking a nullable reference.
+(fn checked [(xs (Nullable byte-array/T))] unit/T
+  (do (byte-array/length (do (observe 1) (ref/require-non-null xs))) (observe 2) ()))
+
+; Discards a text length after indexing an array.
+(fn at [(i i32/T)] unit/T
+  (do (text/code-unit-length (array/get (array/literal text/T "a") (observe i))) ()))
+
+; Checks both picks, packed reads, bounds failures and the division trap.
+(fn picks [] bool/T (matches (array/literal i32/T 1 2 1 2 3 4 5 5 6 7 7 8)))
+
+; Checks the evaluation order when only the length survives.
+(fn length-order [] bool/T (matches (array/literal i32/T 9 9 10)))
+
+; Checks the trapping and successful writes to single-element arrays.
+(fn writes [] bool/T (matches (array/literal i32/T 11 12 11 12 13 14 14 15)))
+
+; Checks the operands of discarded lengths including the trapping indices.
+(fn discarded [] bool/T (matches (array/literal i32/T 1 0 3)))

@@ -30,7 +30,7 @@ Missing record patterns show enum constructors with parentheses, constrained pay
 The emitter packs constant byte literals by their low eight bits and uses a single fill for uniform values.
 Larger payloads share passive data across reachable functions while every evaluation allocates a fresh array.
 Global and table initializers use only constant instructions.
-The [runtime checks](../../tests/literal-array.mjs) exercise large literals, mutation, dropped user data and evaluation order.
+The [runtime checks](../../tests/wasm/literal-arrays/run.sh) exercise large literals, mutation, dropped user data and evaluation order.
 
 The [pipeline tests](../../compiler/pipeline.test.dx) compare an empty command with one containing unused local globals, host callbacks and a recursive function reference.
 The checker validates their initializers and signatures before pruning.

@@ -1,0 +1,84 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+; Emit a plan for byte comparisons without running a separate compiler process per expression.
+(fn/private command [(name text/T) (reference text/T) (forms text/T)] unit/T
+  (do
+    (save name (text/format forms "\n(fn main [] unit/T ())\n"))
+    (cli/println (text/format name " " reference))))
+
+(fn/private size [(name text/T) (reference text/T) (expression text/T)] unit/T
+  (command name reference (text/format "(fn size [] i32/T " expression ")\n(export \"size\" size)")))
+
+(fn/private discard [(name text/T) (expression text/T)] unit/T
+  (do
+    (save name (text/format "(fn main [] unit/T (do " expression " ()))"))
+    (cli/println (text/format name " empty"))))
+
+(fn/private comparisons [] unit/T
+  (let/* [
+    (packed "(byte-array/literal 0 1 2 3 4 5 6 7 8 9 10 11 255)")
+    (large (text/format "(array/literal i32/T " (text/join (array/repeat "1 " 10000) "") "2)"))
+    (pair "(array/literal i32/T 40 2)")
+    (bytes "(byte-array/literal 40 2)")]
+    (do
+      (command "empty" "-" "")
+      (array/for-each (array/literal text/T "source-map" "base64" "sha256") (lambda [name]
+        (command name "empty" (text/format "(import std/" name ")"))))
+      (command "dead" "empty" (text/format "(fn dead [] byte-array/T " packed ")"))
+      (discard "packed" packed)
+      (discard "discard-large" large)
+      (discard "pair" pair)
+      (discard "bytes" bytes)
+      (size "two" "-" "2")
+      (size "thirteen" "-" "13")
+      (size "unsigned" "-" "255")
+      (size "signed" "-" "-1")
+      (size "count" "-" "10001")
+      (size "packed-size" "thirteen" (text/format "(byte-array/length " packed ")"))
+      (size "packed-read" "unsigned" (text/format "(byte-array/get " packed " 12)"))
+      (size "packed-signed" "signed" (text/format "(byte-array/get-signed " packed " 12)"))
+      (size "large-size" "count" (text/format "(array/length " large ")"))
+      (size "large-read" "two" (text/format "(array/get " large " 10000)"))
+      (size "pair-size" "two" (text/format "(array/length " pair ")"))
+      (size "bytes-size" "two" (text/format "(byte-array/length " bytes ")"))
+      (size "pair-read" "two" (text/format "(array/get " pair " 1)")))))
+
+; Compare the discarded length with an empty body and pass a real value across the module boundary.
+(fn/private probe [(name text/T) (input text/T) (result text/T) (operation text/T) (value text/T)] unit/T
+  (let/* [
+    (base (text/format "(fn size [(xs " input ")] i32/T (" operation " xs))\n"
+      "(fn probe [(xs " input ")] unit/T "))
+    (body (text/format base "(do (size xs) ()))\n"))
+    (export-probe "(export \"probe\" probe)\n")
+    (empty (text/format name "-empty"))]
+    (do
+      (command empty "-" (text/format base "())\n" export-probe))
+      (command (text/format name "-probe") empty (text/format body export-probe))
+      (save name (text/format body "(fn sample [] " result " " value ")\n"
+        (match (cli/args)
+          ((:array "literal-array-command") (text/format export-probe "(export \"sample\" sample)\n(fn main [] unit/T ())"))
+          (_ ""))))
+      (save (text/format name "-client") (text/format
+        "(import/fn sample \"provider\" \"sample\" [] " result ")\n"
+        "(import/fn probe \"provider\" \"probe\" [" input "] unit/T :wasm/type (FnRef " input " unit/T))\n"
+        "(fn main [] unit/T (probe (sample)))")))))
+
+; Generates command comparisons and linked clients for four reference types.
+(fn main [] unit/T
+  (do
+    (match (cli/args) ((:array "literal-array-command") (comparisons)) (_ ()))
+    (probe "typed" "(array/T i32/T)" "(array/T i32/T)" "array/length" "(array/literal i32/T 1)")
+    (probe "erased" "arrayref" "(array/T i32/T)" "array/length" "(array/literal i32/T 2)")
+    (probe "packed-array" "byte-array/T" "byte-array/T" "byte-array/length" "(byte-array/literal 3)")
+    (probe "string" "text/T" "text/T" "text/code-unit-length" "\"dx\"")))
