@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -20,6 +20,15 @@ try {
   checkClosures(file, helper, wasm, map)
   checkTraps(file, helper, wasm, map)
   checkSpecializations(file, helper, wasm, map)
+  // A leading dash in the filename selects the portable path on Linux too.
+  writeFileSync(join(work, '-trap #.dx'), '(fn main [] unit/T (trap))', {flag: 'wx'})
+  mkdirSync(join(work, 'bin/sub'))
+  symlinkSync('bin/sub', join(work, 'linked'))
+  execFileSync(dx, ['build', '--source-map', './-trap #.dx', '-o', 'linked/test.wasm'], {cwd: work})
+  assert.deepEqual(JSON.parse(readFileSync(join(work, 'bin/sub/test.wasm.map'))).sources, ['../../-trap%20%23.dx'])
+  const trap = spawnSync(dx, ['run', '--source-map', './-trap #.dx'], {cwd: work, encoding: 'utf8'})
+  assert.notEqual(trap.status, 0)
+  assert.match(trap.stderr, /dX source locations\n  0: -trap%20%23\.dx:1:20\n$/)
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

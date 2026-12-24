@@ -40,7 +40,8 @@ A workspace build resolves library sources from the physical workspace root and 
 A run reports those paths relative to the caller's working directory.
 For a library, the compiler resolves the manifest, optional lockfile and imports on every invocation.
 Adding a manifest takes precedence over an existing loose command in the cache.
-The [mapper](../../tools/mapped.dx) reads the original compiler frames followed by the decimal offsets reported by the trace reader or the embedded runner.
+Both launchers pass the original compiler response to the [dX mapper](../../tools/mapped.dx) for builds and trap reports.
+The mapper reads the original compiler frames followed by the decimal offsets reported by the trace reader or the embedded runner.
 It resolves source paths relative to the physical working directory without reopening the sources.
 A successful run skips this step entirely.
 
@@ -81,7 +82,7 @@ The [call position benchmark](../../bench/emission.md#repeated-call-positions) c
 
 The standalone compiler supports `dx build FILE --source-map` and `dx run --source-map FILE`.
 [Instruction markers](../../compiler/line-map.dx) survive closure capture insertion and resolve after function index encoding.
-The launcher uses the selected compiler to build the [source map reader](../../tools/source-map.dx).
+The portable launcher builds the mapper with the selected compiler in a checkout and uses the bundled command in a release.
 Ordinary builds omit markers and mapped builds append a sidecar URL without changing the instruction bytes.
 
 Mapped standalone builds add function names to the same Wasm name section as an explicit module name.

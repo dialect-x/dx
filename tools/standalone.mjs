@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
+import {lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -412,10 +412,35 @@ export function printWat(binary, output) {
   }
 }
 
-async function mapCommand(compiler, layout, binary, paths, markers, destination, frames) {
-  const {sourceMap} = await import('./source-map.mjs')
-  const reader = toolModule(compiler, fileURLToPath(new URL('./source-map.dx', import.meta.url)))
-  sourceMap(reader, binary, paths, markers, name => definitionPath(name, layout), destination, frames)
+function stageTool(compiler, work, name, checkout) {
+  const entry = fileURLToPath(new URL('./' + name + '.dx', import.meta.url))
+  const path = join(work, name + '.wasm')
+  const tool = statSync(new URL('./bootstrap.sh', import.meta.url), {throwIfNoEntry: false})
+    ? cached(compiler, entry, sourceLayout(entry), 'build', [], {checkout}).bytes
+    : readFileSync(new URL('../lib/' + name + '.wasm', import.meta.url))
+  writeFileSync(path, tool, {flag: 'wx'})
+  return path
+}
+
+// Pass the original compiler frames to the same dX mapper as the native launcher.
+function mapCommand(compiler, work, root, input, destination, checkout) {
+  const directory = realpathSync.native(destination ? dirname(destination) : '.')
+  const temp = mkdtempSync(join(destination ? directory : work, '.dx-map-'))
+  try {
+    const mapper = stageTool(compiler, temp, 'mapped', checkout)
+    const args = ['run', '-W', compilerFeatures, mapper, root, dirname(standard), directory]
+    if (destination) args.push(basename(destination))
+    const pair = execFileSync('wasmtime', args, {input, maxBuffer: 256 * 1024 * 1024})
+    if (!destination) return process.stderr.write(pair)
+    const split = pair.indexOf(10) + 1
+    if (!split || split === pair.length) throw new Error('Invalid mapped build response')
+    writeFileSync(join(temp, 'map'), pair.subarray(0, split), {flag: 'wx'})
+    writeFileSync(join(temp, 'module'), pair.subarray(split), {flag: 'wx'})
+    renameSync(join(temp, 'map'), destination + '.map')
+    renameSync(join(temp, 'module'), destination)
+  } finally {
+    rmSync(temp, {recursive: true, force: true})
+  }
 }
 
 /** Checks or builds one entry with the already selected compiler. */
@@ -454,19 +479,17 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     const query = options.includes('--module') ? 'module' : 'build'
     const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, query, [],
       {checkout, streamTool: options.includes('--stream-tool')})
-    const [command, names, markers] = mapped
-      ? compilerFrames(compileStandalone(compiler, entry, 'mapped-' + query, {layout}), 3, 'mapped build')
-      : []
+    const mapping = mapped && compileStandalone(compiler, entry, 'mapped-' + query, {layout})
+    const command = mapped && compilerFrames(mapping, 3, 'mapped build')[0]
     const bytes = layout.stdin ? compileStandalone(compiler, entry, query, {layout}) : mapped ? command : snapshot.bytes
     writeFileSync(output, bytes, {flag: 'wx'})
     const imports = await commandImports(compiler, bytes, output)
     if (mapped) {
-      const paths = JSON.parse(names)
-      // Builds publish both artifacts here while runs defer mapping until a trap.
-      if (destination) await mapCommand(compiler, layout, bytes, paths, markers, destination)
+      const work = dirname(output)
+      if (destination) mapCommand(compiler, work, layout.root, mapping, destination, checkout)
       else {
-        writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, layout, paths}), {flag: 'wx'})
-        writeFileSync(join(dirname(output), 'markers'), markers, {flag: 'wx'})
+        writeFileSync(join(work, 'mapping.json'), JSON.stringify({compiler, root: layout.root}), {flag: 'wx'})
+        writeFileSync(join(work, 'mapping.bin'), mapping, {flag: 'wx'})
       }
     }
     if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
@@ -475,11 +498,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
       needs('dx_process_v1', 'run') || needs('dx_process_v1', 'capture'),
       imports.some(i => i.module === 'dx_tcp_v1')]
     if (format === 'trace' && !flags.some(Boolean)) {
-      const tracer = fileURLToPath(new URL('./trace.dx', import.meta.url))
-      const tool = statSync(new URL('./bootstrap.sh', import.meta.url), {throwIfNoEntry: false})
-        ? cached(compiler, tracer, sourceLayout(tracer), 'build', [], {checkout}).bytes
-        : readFileSync(new URL('../lib/trace.wasm', import.meta.url))
-      writeFileSync(join(dirname(output), 'trace.wasm'), tool, {flag: 'wx'})
+      stageTool(compiler, dirname(output), 'trace', checkout)
     }
     if (snapshot && (format === 'module' || (format === 'run' && !flags.some(Boolean)))) save(snapshot)
     console.log(...flags)
@@ -490,9 +509,8 @@ if (import.meta.main) {
   const args = process.argv.slice(2)
   if (args.length === 2 && args[0] === '--trace') {
     const work = args[1]
-    const {compiler, layout, paths} = JSON.parse(readFileSync(join(work, 'mapping.json')))
-    await mapCommand(compiler, layout, readFileSync(join(work, 'command.wasm')), paths,
-      readFileSync(join(work, 'markers')), null, join(work, 'frames'))
+    const {compiler, root} = JSON.parse(readFileSync(join(work, 'mapping.json')))
+    mapCommand(compiler, work, root, Buffer.concat(['mapping.bin', 'frames'].map(name => readFileSync(join(work, name)))))
   } else if (args.length === 5 && args[0] === '--scalar-stdin') {
     const [, compiler, root, query, path] = args
     const layout = {stdin: true, root, file: '<stdin>'}

@@ -38,9 +38,6 @@
         value "%21" "!") "%27" "'") "%28" "(") "%29" ")") "%2A" "*"))
     (_ (trap))))
 
-(fn/private encode [(value text/T)] byte-array/T
-  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
-
 ; Assigns one index per resolved path in the order retained instructions first use it.
 (fn source-index [(paths (array/T text/T)) (root text/T) (repo text/T)
   (directory text/T) (sources (vector/T text/T))] (-> i32/T i32/T)
@@ -66,7 +63,7 @@
     (mappings (match (map/instructions data rows index)
       ((Ok s) s)
       ((Err error) (do (cli/eprintln error) (cli/exit 1) (trap)))))
-    (section (map/url-section (encode (component (text/format name ".map")))))
+    (section (map/url-section (component (text/format name ".map"))))
     (urls (text/join (array/map (array/of-vector sources) json/quote) ","))]
     (do
       (cli/println (text/format "{\"version\":3,\"file\":" (json/quote name)

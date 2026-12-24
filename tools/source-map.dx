@@ -2,28 +2,14 @@
 (import std/leb128)
 (import std/option)
 (import std/order)
-(import std/pair)
 (import std/result)
 (import std/source-map :as sm)
 (import std/text)
-(import std/utf8)
 (import std/wasm :as w)
-(import std/transfer)
-
-(export "memory" (memory transfer/page)) ; Shares the transfer page.
-(export "buffer" transfer/byte-buffer) ; Allocates the input.
-(export "copy-input" transfer/read-bytes) ; Loads one page of input.
-(export "units" transfer/unit-count) ; Counts the output code units.
-(export "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
-(export "size" transfer/byte-count) ; Counts the encoded section bytes.
-(export "copy-bytes" transfer/write-bytes) ; Copies a page of binary output.
-
-(fn/private decode [(data byte-array/T)] text/T
-  (match (utf8/decode data) ((Ok value) value) (_ (trap))))
 
 ; Encodes a UTF-8 URL as a sourceMappingURL custom section.
-(fn url-section [(url byte-array/T)] byte-array/T
-  (let payload (match (w/encode-name (decode url)) ((Ok data) data) (_ (trap)))
+(fn url-section [(url text/T)] byte-array/T
+  (let payload (match (w/encode-name url) ((Ok data) data) (_ (trap)))
     (match (w/encode-custom-section "sourceMappingURL" payload)
       ((Ok bytes) bytes)
       (_ (trap)))))
@@ -55,9 +41,6 @@
         (if (< source 0) (new Marker ordinal offset source 0 0)
           (new Marker ordinal offset source (word input) (word input)))))))]
     (if (= (get input at) (byte-array/length bytes)) items (trap))))
-
-; Resolves the path of a retained marker in first-use order.
-(import/fn source-index "map" "source" [i32/T] i32/T)
 
 (struct/private Builder [(rows (array/T Marker)) (record (-> i32/T i32/T bool/T)) (mut previous i32/T)])
 
@@ -156,28 +139,3 @@
           (one-based (get point line)) ":" (one-based (get point column)))))))]
     (variant _ Ok (if (= (array/length lines) 0) ""
       (text/format "dX source locations\n" (text/join lines "\n"))))))
-
-; Resolves the host path only for a frame that survives lookup.
-(import/fn source-path "map" "path" [i32/T] text/T)
-(export "decode-path" decode) ; Decodes a source path for reuse across frames.
-
-(fn/private reply [(answer (result/T text/T text/T))] (pair/T bool/T text/T)
-  (match answer
-    ((Ok value) (pair/make true value))
-    ((Err error) (pair/make false error))))
-
-(fn/private prepare [(data byte-array/T) (rows (array/T Marker)) (count i32/T)] (pair/T bool/T text/T)
-  (let indices (array/repeat -1 count)
-    (reply (instructions data rows (lambda [i]
-      (let known (array/get indices i)
-        (if (>= known 0) known
-          (let index (source-index i) (do (array/set indices i index) index)))))))))
-
-; Returns success with mappings or failure with a diagnostic.
-(export/values "prepare" prepare)
-
-(fn/private trace [(data byte-array/T) (rows (array/T Marker)) (frames byte-array/T)] (pair/T bool/T text/T)
-  (reply (locations data rows (utf8/decode-lossy frames) source-path)))
-
-; Returns a trapped command's source locations or a diagnostic.
-(export/values "trace" trace)

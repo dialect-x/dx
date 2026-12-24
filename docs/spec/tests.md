@@ -425,7 +425,7 @@ The [launcher checks](../../tests/local-compiler.mjs) cover mixed suites, docume
 
 The [test compiler](../../tools/test-compiler.mjs) keys a suite by its resolved source directory and the supplied file name.
 A directory link shares the suite with its physical path.
-The [source map writer](../../tools/source-map.mjs) computes relative URLs from the physical output directory, including when a link names that directory.
+The [source map writer](../../tools/mapped.dx) computes relative URLs from the physical output directory, including when a link names that directory.
 
 The [bootstrap heap](../../tools/standalone.mjs) increases on large Linux hosts for compiler builds, compiler tests and inspections of compiler sources.
 The [launcher tests](../../tests/local-compiler.mjs) exercise the memory threshold, parent limits and limits at the cgroup mount root.

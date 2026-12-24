@@ -1178,7 +1178,7 @@ function checkDirectBuilds() {
         checkMappedLibrary(true)
         const program = '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))'
         writeFileSync(path, program, {flag: 'wx'})
-        // Exercise the independent map writer at the same physical output path.
+        // Exercise the portable launcher at the same physical output path.
         const pair = [output, output + '.map']
         const referencePair = (entry, ...flags) => {
           const binary = join(cache, 'reference.wasm')

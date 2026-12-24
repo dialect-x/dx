@@ -64,14 +64,15 @@ Run `bench/binary-emission.sh` to [measure ten binary emission fixtures](bench/e
 Use `bench/recover.sh` to [measure Wasm recovery](bench/emission.md#wasm-source-recovery) with and without transfer costs.
 List every segment of a Wasm source map with [dx locate --segments](.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace).
 Use `dx locate --json` with point queries or `--segments` for [JSON Lines output](.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace).
+The portable and native launchers now share the [dX mapper](tools/mapped.dx) for mapped builds and trap reports.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Share the [dX source map writer](tools/mapped.dx) with the portable command path and retire the duplicate JavaScript writer.
-Check mapped builds and trap reports, including relative URLs through linked output directories.
+Add reverse source lookup to `dx locate` so a debugger can find Wasm offsets for a source URL and line.
+Check repeated offsets, unmapped gaps and multiple files in plain text and JSON Lines.
 
 ## Bootstrap details
 
