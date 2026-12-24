@@ -1,0 +1,31 @@
+(import std/iter)
+
+; Observes the memory that receives the active and passive segments.
+(import/memory bytes "env" "bytes" 1)
+; Reads the local memory after copies and fills.
+(import/fn read "client" "read" [i32/T] i32/T)
+; Writes one or more bytes of the local memory.
+(import/fn fill "client" "fill" [i32/T i32/T i32/T] unit/T :wasm/type (FnRef i32/T i32/T i32/T unit/T))
+
+; Checks the segment and start function effects in the imported memory.
+(fn started [] bool/T
+  (and (= (memory/load-byte bytes 0) 0) (= (memory/load-byte bytes 1) 77)
+    (= (memory/load-byte bytes 2) 20) (= (memory/load-byte bytes 3) 30) (= (memory/load-byte bytes 4) 0)))
+
+; Checks the initialized prefix and the last byte that a partial copy would overwrite.
+(fn copied [] bool/T
+  (and (= (memory/load-byte bytes 1) 10) (= (memory/load-byte bytes 2) 20)
+    (= (memory/load-byte bytes 3) 30) (= (memory/load-byte bytes 4) 40) (= (memory/load-byte bytes 65535) 0)))
+
+; Initializes eight consecutive bytes in the local memory.
+(fn prepare [] unit/T
+  (iter/for-each (iter/range 0 8) (lambda [i] (fill i (+ i 1) 1))))
+
+; Compares each byte in the affected prefix after a memory operation.
+(fn prefix [(a i32/T) (b i32/T) (c i32/T) (d i32/T) (e i32/T) (f i32/T) (g i32/T) (h i32/T)] bool/T
+  (and (= (read 0) a) (= (read 1) b) (= (read 2) c) (= (read 3) d)
+    (= (read 4) e) (= (read 5) f) (= (read 6) g) (= (read 7) h)))
+
+; Checks the result before and after trapping copies and fills.
+(fn filled [] bool/T
+  (and (prefix 1 254 254 254 254 6 5 6) (= (read 65535) 255)))

@@ -102,15 +102,15 @@ The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exer
 The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tests/run-wasm.sh --changed`, including consumers of shared fixtures.
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
-Run `tests/run-wasm.sh integer-data` to compare active and passive [packed integer data](docs/spec/runtime-tests.md) against independent byte values without Node.
+Run `tests/run-wasm.sh scalar-memory bulk-memory` for [linear memory checks](docs/spec/runtime-tests.md) without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the scalar memory checks to dX for modules and exported commands.
-Preserve little-endian loads, signed and unsigned extensions, address overflow traps and early exits.
+Include the corresponding command exports when selecting changed Wasm fixtures with the command compiler.
+Preview and run the registered export checks independently without Node.
 
 ## Bootstrap details
 

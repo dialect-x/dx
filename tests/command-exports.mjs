@@ -10,9 +10,7 @@ import {checkAggregates} from './aggregate.mjs'
 import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
-import {checkScalarMemory} from './scalar-memory.mjs'
 import {checkArrayData} from './array-data.mjs'
-import {checkBulkMemory} from './bulk-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -184,12 +182,6 @@ function checkSegments(check) {
   }, true)
 }
 
-function memoryBinaries(input, names) {
-  const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
-  writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
-  return [emit()]
-}
-
 async function checkAtomics() {
   function compile(input, modules = new Map()) {
     for (const [name, contents] of modules) {
@@ -239,7 +231,7 @@ ${live}`)
   assert.equal(api.read(), 42)
   assert.equal(api.literal(15), 57)
 
-  checkBulkMemory(memoryBinaries)
+  execFileSync('bash', ['tests/wasm/group.sh', 'bulk-command', ...selected], {stdio: 'inherit'})
   writeFileSync(join(cwd, 'payload.dx'), `(memory heap 1)
 (passive-data seed [10 "é" 20])
 (data used heap 0 [70])
@@ -1378,7 +1370,7 @@ async function checkConditionalDepth(build) {
 const checks = new Map([
   ['memory', checkMemory],
   ['atomic-memory', checkAtomics],
-  ['scalar-memory', () => checkScalarMemory(memoryBinaries)],
+  ['scalar-memory', () => execFileSync('bash', ['tests/wasm/group.sh', 'scalar-command', ...selected], {stdio: 'inherit'})],
   ['data', checkData],
   ['data-runs', () => execFileSync('bash', ['tests/wasm/group.sh', 'data-command', ...selected], {stdio: 'inherit'})],
   ['integer-data', () => execFileSync('bash', ['tests/wasm/group.sh', 'integer-command', ...selected], {stdio: 'inherit'})],

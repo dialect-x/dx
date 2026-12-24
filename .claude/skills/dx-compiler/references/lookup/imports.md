@@ -8,7 +8,7 @@ To inspect the scanner with a typed callback and no host imports, run the follow
 ./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit pattern scan-with | wasm-tools print -
 ```
 
-Run `node tests/command-exports.mjs --compiler FILE.wasm scalar-memory` for all scalar access widths against host memory.
+Run `tests/run-wasm.sh scalar-memory` for all scalar access widths against host memory and `bash tests/wasm/group.sh scalar-command --compiler FILE.wasm` for the command exports.
 Keep the opcode space, value type, natural alignment exponent and operand count together in `memory-op/maybe-find`.
 Atomic opcodes overlap scalar memory opcodes, so use the instruction kind when checking options and results.
 Run `node tests/command-exports.mjs --compiler FILE.wasm atomic-memory` for worker waits, packed updates and host comparisons at both address widths.

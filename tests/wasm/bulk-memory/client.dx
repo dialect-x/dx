@@ -1,0 +1,18 @@
+; Reads one byte from the memory declared in the operation fixture.
+(fn read [(p i32/T)] i32/T (memory/load-byte heap p))
+; Accumulates argument visits in decimal order.
+(global (mut trace) i32/T 0)
+; Reports all visits without resetting the trace.
+(fn events [] i32/T (global/get trace))
+(fn/private mark [(digit i32/T) (v i32/T)] i32/T
+  (do (global/set trace (+ (* (events) 10) digit)) v))
+; Copies one byte after visiting all three operands.
+(fn ordered [] unit/T (memory/copy heap heap (mark 1 0) (mark 2 1) (mark 3 1)))
+; Returns before the value or count is evaluated.
+(fn stop-first [] i32/T (memory/fill heap (return 41) (mark 8 0) (mark 9 1)))
+; Returns after evaluating only the destination.
+(fn stop-middle [] i32/T (memory/copy heap heap (mark 4 0) (return 42) (mark 9 1)))
+; Returns after evaluating the destination and value.
+(fn stop-last [] i32/T (memory/fill heap (mark 5 0) (mark 6 0) (return 43)))
+; Traps after all operand effects have occurred.
+(fn failing [] unit/T (memory/fill heap (mark 1 65536) (mark 2 0) (mark 3 1)))

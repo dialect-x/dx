@@ -1,0 +1,4 @@
+; Discards a passive segment that starts empty.
+(fn discard [] unit/T (data/drop s))
+; Declares an empty segment referenced only by data/drop.
+(passive-data s [])

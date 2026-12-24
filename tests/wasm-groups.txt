@@ -21,6 +21,8 @@ i31-keys module
 bytes module
 data-runs module
 integer-data module
+scalar-memory module
+bulk-memory module
 arrays module
 base64 module
 utf8 module

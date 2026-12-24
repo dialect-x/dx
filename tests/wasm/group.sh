@@ -77,6 +77,8 @@ case $group in
   order) suite=link ;;
   data-command) suite=data-runs ;;
   integer-command) suite=integer-data ;;
+  scalar-command) suite=scalar-memory ;;
+  bulk-command) suite=bulk-memory ;;
 esac
 if [[ ! $suite =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$suite/run.sh ]]; then
   echo "Unknown Wasm group $group" >&2

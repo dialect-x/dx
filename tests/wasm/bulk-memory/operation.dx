@@ -1,0 +1,6 @@
+; Holds the bytes used for overlapping copies and fills.
+(memory heap 1)
+; Copies bytes within the same memory.
+(fn copy [(d i32/T) (s i32/T) (n i32/T)] unit/T (memory/copy heap heap d s n))
+; Repeats the low byte over the given range.
+(fn fill [(d i32/T) (v i32/T) (n i32/T)] unit/T (memory/fill heap d v n))

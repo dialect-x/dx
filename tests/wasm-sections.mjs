@@ -1,13 +1,11 @@
 import {checkCallbackRecovery} from './callback-recovery.mjs'
 import {foreignText} from './fixture.mjs'
-import {checkScalarMemory} from './scalar-memory.mjs'
-import {bulkFunctions, checkBulkMemory} from './bulk-memory.mjs'
 import {boundContinuationWat} from './continuation-recovery.mjs'
 import {checkReferenceArrayRecovery, checkReferenceFields, checkNestedArrays} from './reference-array-recovery.mjs'
 import {checkTypedTables} from './table-recovery.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {writeFileSync} from 'node:fs'
+import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {checkGcRecovery, checkNumericRecords, checkNumericArrays, checkByteArrays, checkFunctionArrays, checkTypedArrays, checkArrayBoundary} from './gc-recovery.mjs'
 import {checkAtomicEncodings, checkAtomicRecovery} from './atomic-recovery.mjs'
@@ -539,7 +537,7 @@ function checkDefinedMemories(moduleBinaries) {
     assert.deepEqual(Object.keys(api), ['bytes'])
     assert.equal(api.bytes.buffer.byteLength, 0)
   }
-  for (const bytes of moduleBinaries('(memory heap 1)' + bulkFunctions)) {
+  for (const bytes of moduleBinaries(readFileSync(new URL('./wasm/bulk-memory/operation.dx', import.meta.url), 'utf8'))) {
     const [, , offset, length] = knownSections(bytes).find(([id]) => id === 10)
     assert.deepEqual(Array.from(bytes.subarray(offset, offset + length)), [
       2, 14, 0, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, 10, 0, 0, 0x41, 0, 0x0b,
@@ -718,8 +716,6 @@ export function checkWasmSections(compile, work) {
   assert.deepEqual(Object.keys(api), ['n', 'slots', 'answer', 'heap', 'pause', 'again'])
   assert.equal(api.answer, api.again)
   assert.equal(api.answer(), api.n.value)
-  checkScalarMemory(input => moduleBinaries(input))
-  checkBulkMemory(input => moduleBinaries(input))
   checkActiveData(moduleBinaries)
   checkDefinedMemories(moduleBinaries)
   const header = [0, 97, 115, 109, 1, 0, 0, 0]

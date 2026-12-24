@@ -67,5 +67,9 @@ The WAST runner registers each command directly because Wasmtime command preload
 The [diagnostic tests](../../compiler/diagnostic.test.dx) reject invalid typed runs even in unused segments.
 
 The [linear memory tests](../../tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.
+Run `tests/run-wasm.sh scalar-memory bulk-memory` for the [scalar layouts](../../tests/wasm/scalar-memory/check.dx) and [bulk operations](../../tests/wasm/bulk-memory/check.wast) without Node.
+The scalar checks read the stored bits from the host memory at an unaligned address and at the end of the page.
+The bulk checks retain the same memory across traps and instantiate the same binary with a new memory after dropping a segment.
+Use `bash tests/wasm/group.sh scalar-command --compiler FILE.wasm` or `bulk-command` in place of `scalar-command` to check command exports.
 The [host checks](../../tests/signatures.mjs) inspect the largest static offsets and verify that effective addresses trap on overflow.
 The [decimal tests](../../tests/decimal.test.dx) cover exact exponent cancellation, long fractional tails and underflow.
