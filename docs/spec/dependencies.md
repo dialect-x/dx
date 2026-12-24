@@ -48,6 +48,7 @@ When two fetches install the same digest, both use the winning directory and ver
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.
 A locked fetch skips publication and needs write access only to the dependency cache inside the project.
+Run [`tests/commands.sh git-graph`](../../tests/commands/git-graph.sh) without Node to check shared dependency identity, offline builds and changes to imported data.
 Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
 ## Namespace aliases and binders

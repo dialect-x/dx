@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh http` without Node to check [HTTP request handling](docs/spec/http.md) in summary, echo and replay modes.
-Nine requests must finish while the input pipe remains open.
+Run `tests/commands.sh git-graph` without Node to check [shared Git dependencies](docs/spec/dependencies.md), offline builds and lockfile updates.
+The graph test verifies that a CSV-only update changes the dependency snapshot and the application output.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [Git dependency graph checks](tests/git-graph.mjs) off Node.
-Keep shared library identity, offline builds, lockfile consistency and data-only dependency updates covered.
+Move the [pinned library checks](tests/git-libraries.mjs) off Node.
+Keep both Git object formats, failed updates and offline rebuilds covered.
 
 ## Bootstrap details
 

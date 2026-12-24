@@ -57,7 +57,7 @@ all arithmetic-map node tests/arithmetic-map.mjs --compiler @compiler
 all search node tests/search.mjs --compiler @compiler
 all select node tests/select.mjs --compiler @compiler
 all deps node tests/deps.mjs --compiler @compiler
-all git-graph node tests/git-graph.mjs --compiler @compiler
+all git-graph script tests/commands/git-graph.sh --compiler
 all git-libraries node tests/git-libraries.mjs --compiler @compiler
 all codec script tests/commands/codec.sh
 all json-directory script tests/commands/json-directory.sh
