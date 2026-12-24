@@ -67,8 +67,25 @@ printf 'Selected %d of %d suites\n' "${#selected[@]}" "$((${#files[@]}-1))" >&2
 if [[ $list == yes ]]; then
   printf '%s\n' "${selected[@]}"
 else
-  # Keep a single suite on the discovery path so its listing is refreshed too.
   jobs=()
-  if (( ${#selected[@]} == 1 )); then jobs=(--jobs 1); fi
+  if (( ${#selected[@]} == 1 )); then
+    file=${selected[0]}
+    dir=.
+    if [[ $file == */* ]]; then dir=${file%/*}; fi
+    if [[ ! -e $dir/dx.lib && ! -L $dir/dx.lib ]]; then
+      # A focused loose run updates its module cache independently of the discovery listing.
+      ./dx test --compiler "$compiler" --list -- "$file" >/dev/null 2>"$work/list-error" &
+      listing=$!
+      status=0
+      ./dx test --compiler "$compiler" -- "$file" || status=$?
+      if ! wait "$listing" && (( status == 0 )); then
+        cat "$work/list-error" >&2
+        exit 1
+      fi
+      exit "$status"
+    fi
+    # Library suites still need workspace discovery.
+    jobs=(--jobs 1)
+  fi
   ./dx test --compiler "$compiler" "${jobs[@]}" -- "${selected[@]}"
 fi

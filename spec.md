@@ -102,15 +102,15 @@ The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exer
 The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tests/run-wasm.sh --changed`, including consumers of shared fixtures.
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
-The [native test helpers](docs/spec/tests.md#native-test-discovery) now track their verified source dependencies so unrelated library edits skip the refresh.
+The [changed-suite runner](docs/spec/tests.md#native-test-discovery) refreshes the listing alongside a single loose test run and waits for both.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Reduce startup work when `tests/changed.sh` selects one suite.
-Preserve dependency discovery, failure diagnostics and subsequent selection after a successful run.
+Check packed integer data in dX across all four widths.
+Compare both segment kinds with independently encoded bytes through both module compilers and exported command memory.
 
 ## Bootstrap details
 

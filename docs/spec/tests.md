@@ -18,6 +18,9 @@ Pass `--compiler FILE.wasm` to reuse a current command, then optionally `--list`
 The selector includes untracked files, staged edits and both paths of a move.
 It keeps suites with missing, stale or unreadable listings and runs all suites on compiler or test infrastructure changes.
 When a compiler edit or a missing cache selects every suite, `--list` skips building the checkout compiler.
+When exactly one loose suite is selected, the runner refreshes its listing in parallel with the focused test and waits for both.
+The test runs once and provides the diagnostic if both operations fail.
+Library suites retain workspace discovery.
 A verified listing describes dependencies, so a clean selection says nothing about a previous failure.
 Use the full suite at integration and keep explicit Markdown, command and Wasm checks separate.
 

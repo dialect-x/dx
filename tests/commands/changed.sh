@@ -35,6 +35,17 @@ echo '(' >compiler/lookup.dx
 bash tests/changed.sh --list >"$work/broad"
 printf '%s\n' example/{first,second}.test.dx | cmp - "$work/broad"
 rm compiler/lookup.dx
+# The parallel listing must be available immediately after accepting the edit.
+git add example/leaf.dx
+git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm edit
+"${changed[@]}" --list >"$work/accepted"
+[[ ! -s $work/accepted ]]
+echo '(fn value [] i32/T false)' >|example/leaf.dx
+if "${changed[@]}" >"$work/type" 2>&1; then exit 1; fi
+[[ $(grep -c 'function result expects i32/T, got bool/T' "$work/type") == 1 ]]
+echo '(fn value [] i32/T 1)' >|example/leaf.dx
+if "${changed[@]}" >"$work/failing" 2>&1; then exit 1; fi
+grep -qx '0 passed, 1 failed, 0 file errors' "$work/failing"
 echo '(test "new suite" true)' >example/third.test.dx
 "${changed[@]}" --list >"$work/new"
 printf '%s\n' example/{first,third}.test.dx | cmp - "$work/new"
