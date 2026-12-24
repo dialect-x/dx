@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [portable test runner](docs/spec/tests.md#portable-test-execution) now captures guest output from saved tests, stdin and seeded properties on Linux amd64 with Bash 5.
-The [guest output checks](tests/guest-output.sh) compare both streams and status before and after installing the native host.
-The [capture module](tools/test-capture.wat) preserves arbitrary bytes and partial lines before a trap.
+The [portable test runner](docs/spec/tests.md#portable-test-execution) handles Markdown examples on Linux amd64 with Bash 5.
+The [package checks](tests/guest-output.sh) compare portable and native output for single fences, filtered pages and mixed directory requests.
+Several broken examples in one page produce separate source diagnostics and count as one file error.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run Markdown tests through the portable table adapter without Node or a native test host.
-Check single and multiple fences, mixed file and directory selections, filtering and source locations.
-Keep Wasmtime diagnostics separate from the reporter's per-fence error files.
+Run `dx test --stdio FILE` for loose suites without Node or a native test host in Linux amd64 packages.
+Use the compiler's resident test protocol and keep guest output separate from the request stream.
+Check live edits, filtered listings, seeded properties and recovery from compile errors and traps with Node blocked.
 
 ## Bootstrap details
 

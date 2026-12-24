@@ -114,7 +114,6 @@ test_request() {
     fi
   done
   if (( has_page )); then
-    (( ! portable_tests )) || return 1
     label=${test_roots[0]} unsaved=page
     if (( list )); then listing=page; fi
     return 0

@@ -174,7 +174,9 @@ A false result or a trap prints the original expression and its location.
 Remaining tests continue.
 Exit status is 0 on success, 1 on test or file errors or no matches and 2 for invalid options.
 
-The runner compiles each suite with dX and executes it with Wasmtime on native Linux amd64 installations or Node in the portable runner.
+On Linux amd64, dX compiles and runs tests with Wasmtime on native installations.
+With Bash 5, the [portable runner](../../../../../docs/spec/tests.md#portable-test-execution) also handles saved tests, stdin and Markdown pages, including tests that print or exit through `std/cli`.
+Portable installations still use Node for resident test sessions and suites that need other host imports.
 Each test gets a fresh module instance, including fresh globals and memory.
 A module start function runs on each instantiation.
 A function called `main` is not invoked automatically.
@@ -231,7 +233,7 @@ Restart a native session after adding or removing the manifest or replacing a gr
 Under memory pressure the runner can use a separate compiler process for each cache miss.
 The native host gives WASI tests empty stdin so a guest cannot consume the next session request.
 It captures output separately for each test and includes both streams in the JSON reply.
-The portable runner uses a child process for selections that retain WASI imports.
+The Node session runner uses a child process for selections that retain WASI imports.
 
 ## Testing source examples
 

@@ -6,8 +6,8 @@ portable_case() {
   while :; do
     status=0
     "${wasm_runner[@]}" "${preload[@]}" --invoke run case.wat "$index" "$seed" \
-      </dev/null >| result 2>| error || status=$?
-    mapfile -t row < result || return 2
+      </dev/null >| case.stdout 2>| case.stderr || status=$?
+    mapfile -t row < case.stdout || return 2
     # Guest streams span property cases and precede the result, even on a trap.
     if (( capture )); then
       at=1
@@ -35,7 +35,7 @@ portable_case() {
     else
       [[ ${#row[@]} == 1 ]] || return 2
       if [[ -z $reason ]]; then
-        case $(<error) in
+        case $(<case.stderr) in
           *unreachable*) reason=unreachable ;;
           *'integer divide by zero'*) reason='divide by zero' ;;
           *'integer overflow'*) reason='divide result unrepresentable' ;;
@@ -94,7 +94,7 @@ portable_suite() (
 # Stage all rows before reporting so an unsupported module can redirect the entire request.
 portable_report() {
   local suite
-  if [[ $1 == --batch ]]; then shift 4; else set -- "$stage"; fi
+  if [[ $1 == --batch || $1 == --page ]]; then shift 4; else set -- "$stage"; fi
   : >| "$stage/rows" || return 2
   for suite in "$@"; do
     portable_suite "$suite" >> "$stage/rows" || return 2
