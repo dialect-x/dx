@@ -135,6 +135,7 @@ Check the group with Node blocked using both `--compiler` and `--adapter`, then 
 List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree and add `command-runner` to verify execution order.
 
+Start with `tests/commands.sh --list --changed` for edits to [registered command scripts](tests/command-scripts.txt) and omit `--list` to run them.
 Use `tests/commands.sh --list` for focused command checks.
 On Linux amd64, use `tests/commands.sh --native check-session` for resident checker edits and `tests/commands.sh --native build-session` for build and publication changes.
 Use `tests/commands.sh --compiler FILE.wasm --list` for standalone groups such as `command-references`, which checks that unused library imports leave stripped Wasm unchanged.

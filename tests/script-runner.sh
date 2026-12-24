@@ -155,6 +155,25 @@ rm "$inventory"
   git add -f .
   git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
   : > spec.md
+  bash "$runner" --list --changed > ../empty
+  [[ ! -s ../empty ]]
+  printf '\n' >> tests/second.sh
+  git add tests/second.sh
+  printf '\n' >> tests/first.sh
+  bash "$runner" --list --changed HEAD > ../focused
+  printf 'first\nsecond\n' | cmp - ../focused
+  bash "$runner" --native --compiler "$candidate" --changed > ../selected
+  printf '%s\n' "$candidate" --native second 'dX command checks passed' | cmp - ../selected
+  git restore cache
+  : > tests/$'other\nscript.sh'
+  status=0
+  calls="$work/broad" bash "$runner" --native --compiler "$candidate" --changed HEAD > ../out 2> ../why || status=$?
+  [[ $status == 39 && ! -s ../out ]]
+  printf '%s\n' "$PWD/tests/commands.mjs" --native --compiler "$candidate" | cmp - ../broad
+  grep -q 'full command suite' ../why
+  rm tests/$'other\nscript.sh'
+  if bash "$runner" --changed missing-revision 2>/dev/null; then exit 1; fi
+  git restore --staged --worktree tests/first.sh tests/second.sh
   bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
   : > tests/wasm/wasi.wast
   bash "$wasm" --compiler "$candidate" --changed > ../consumers

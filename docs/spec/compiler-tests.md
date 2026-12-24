@@ -2,6 +2,13 @@
 
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
+Use [`tests/changed.sh`](tests.md#native-test-discovery) for regular dX tests, including transitive library changes.
+For edits to [command scripts](../../tests/command-scripts.txt), preview the selected groups with `tests/commands.sh --list --changed` or run them with `tests/commands.sh --changed`.
+Put options such as `--native` or `--compiler FILE.wasm` before `--changed` and an optional base commit after it.
+The command runner includes staged, unstaged and untracked paths and skips the project overview, specification, agent instructions and Markdown under docs and skills.
+A deleted script or any other unrecognized input selects the full command suite, which still requires Node.
+Keep full integration checks for shared changes.
+
 Run `tests/run-wasm.sh --shared` for every `module` group in the [Wasm inventory](../../tests/wasm-groups.txt) without Node.
 Use `--shared --list` to validate the selection before building a compiler.
 Both `--shared --compiler FILE.wasm` and `--shared --adapter FILE.wasm` use the same groups in inventory order.

@@ -12,6 +12,8 @@ full_suite() {
 unset DX_COMPILER
 native=false
 timings=false
+preview=false
+changed=
 jobs=
 names=()
 scripts=()
@@ -34,6 +36,15 @@ select_script() {
 while (( $# )); do
   case $1 in
     --native) native=true ;;
+    --list) preview=true ;;
+    --changed)
+      if (( ${#names[@]} || $# > 2 )) || [[ ${2-} == -* ]]; then
+        echo 'Use --changed [BASE] after options and without explicit groups' >&2
+        exit 2
+      fi
+      original=("${original[@]:0:${#original[@]}-$#}")
+      changed=$(git -C "$repo" rev-parse --verify "${2-HEAD}^{commit}")
+      break ;;
     --timings) timings=true ;;
     --compiler|--compiler=*)
       if [[ $1 == --compiler ]]; then shift; compiler=${1-}; else compiler=${1#*=}; fi
@@ -55,11 +66,39 @@ while (( $# )); do
   esac
   shift
 done
-(( ${#names[@]} )) || full_suite
+if [[ -z $changed ]]; then
+  if "$preview" || (( ! ${#names[@]} )); then full_suite; fi
+fi
 
 work=$(mktemp -d)
 work=$(cd "$work" && pwd)
 trap 'wait || true; rm -rf -- "$work"' EXIT
+if [[ -n $changed ]]; then
+  git -C "$repo" diff --no-renames --name-only -z "$changed" -- > "$work/changes"
+  git -C "$repo" ls-files --others --exclude-standard -z >> "$work/changes"
+  while IFS= read -r -d '' path; do
+    case $path in
+      spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) continue ;;
+    esac
+    matched=false
+    while read -r name script flag; do
+      if [[ $script == "$path" && -f $repo/$script ]]; then
+        select_script "$name"
+        matched=true
+      fi
+    done < "$repo/tests/command-scripts.txt"
+    if ! "$matched"; then
+      printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
+      rm -rf -- "$work"
+      full_suite
+    fi
+  done < "$work/changes"
+  if (( ! ${#names[@]} )); then
+    if ! "$preview"; then echo 'No changed command checks'; fi
+    exit 0
+  fi
+  if "$preview"; then printf '%s\n' "${names[@]}"; exit 0; fi
+fi
 cd "$repo"
 if [[ -z ${DX_COMPILER-} ]]; then
   if [[ ! -f lib/dx.wasm ]]; then
