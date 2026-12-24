@@ -1,0 +1,48 @@
+; Checks and clears calls made to the raw host functions.
+(import/fn matches "trace" "matches" [(array/T i32/T)] bool/T)
+; Names the typed callbacks.
+(type/alias Step (FnRef i32/T i32/T))
+; Reads the original table.
+(import/table slots "client" "slots" Step 2)
+; Writes through its second export.
+(import/table dispatch "client" "dispatch" Step 2)
+; Reads the private callback retained by an initializer.
+(import/global callback "client" "callback" (FnRef i32/T))
+; Writes through the counter alias.
+(import/global (mut total) "client" "total" i32/T)
+; Checks the memory size in pages.
+(import/memory buffer "client" "buffer" 1)
+; Receives the failure through the re-export.
+(import/tag issue "client" "issue" [i32/T])
+; Distinguishes another tag with the same signature.
+(import/tag other "client" "other" [i32/T])
+; Raises the original failure.
+(import/fn fail "client" "fail" [] unit/T :wasm/type (FnRef unit/T))
+
+; Calls both slots before overwriting the first through the second export.
+(fn tables [] bool/T
+  (and
+    (= (table/size slots) 2)
+    (= (apply (table/get slots 0) 3) 4)
+    (= (apply (table/get slots 1) 3) 6)
+    (do (table/set dispatch 0 (table/get dispatch 1))
+      (= (apply (table/get slots 0) 3) 6))))
+
+; Checks the forwarded tag and its payload.
+(fn failure [] bool/T
+  (try (do (fail) false)
+    (catch other [_] false)
+    (catch issue [n] (= n 42))))
+
+; Writes the counter and checks the private callback and exported memory.
+(fn storage [] bool/T
+  (do
+    (global/set total 29)
+    (and (= (apply (global/get callback)) 37) (= (memory/size buffer) 1))))
+
+; Checks the two normalized flags followed by calls to the unit entry points.
+(fn entries [] bool/T (matches (array/literal _ 0 1 -1 -1)))
+; Checks one host effect for each native or boxed call.
+(fn calls [] bool/T (matches (array/literal _ -1 -1 -1 -1 -1)))
+; Checks all normalized boolean arguments and their accompanying inputs.
+(fn reads [] bool/T (matches (array/literal _ 1 8 0 0 1 2 1 0 0 6 0 9)))

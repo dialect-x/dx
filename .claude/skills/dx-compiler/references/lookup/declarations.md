@@ -81,9 +81,9 @@ For an unchanged native signature, compare the function itself across re-exports
 Use `binary/FunctionSlot` to distinguish provisional host slots from local slots that move past the final imports.
 Trace `emit/import-order` and `binary/write-imports` to see how host calls, references, names and exports acquire their final indices.
 Test with getters that return different functions for the same field and call them in reverse declaration order.
-Run the `order` group in `tests/command-exports.mjs` alongside `link` to check that pruning preserves the remaining lookups.
+Run `tests/run-wasm.sh order link` to check that pruning preserves the remaining lookups.
 Test an incompatible import without a call site in a plain module and check unused imports separately in a command.
-Check reference identity across re-exports and both reference forms in `tests/command-exports.mjs`.
+Check reference identity across re-exports and both reference forms with `tests/run-wasm.sh export-interface export-command`.
 Also check their static types because `ref/func` erases the native signature and `ref/values` preserves it.
 
 ## Checking a local import graph

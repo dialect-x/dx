@@ -55,7 +55,7 @@ Use `tests/run-wasm.sh indirect-command` to compare ordinary and native entry po
 Group calls by their emitted signature when testing type reuse so unrelated changes in type numbering do not invalidate the check.
 Use the written type for a call-site diagnostic and its underlying type for comparison through aliases.
 Use `tests/run-wasm.sh elements-command` for table and array identity, alias resolution, multibyte indices and per-instance drops.
-Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/command-exports.mjs`.
+Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/run-wasm.sh export-command active-command binding-command`.
 Trace `emit/retain-externals` for the global, table and tag indices used by explicit exports.
 Queue exported globals and tables before draining reachable functions because an initializer or segment can be the only reference to a function.
 Test a table alias by setting an entry through one label and invoking it through another.

@@ -1,0 +1,104 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/pair)
+(import std/text)
+(import std/wasm)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Export interface check failed for " label)) (cli/exit 1))))
+
+(fn/private check-import [(imports (list/T wasm/Import)) (module text/T) (name text/T)] unit/T
+  (expect (text/format module " import " name)
+    (list/any imports (lambda [item]
+      (and (text/= (get item module) module) (text/= (get item name) name)
+        (match (get item descriptor)
+          ((:or (Function _) (ExactFunction _)) true)
+          (_ false)))))))
+
+(fn/private check-imports [(imports (list/T wasm/Import)) (command bool/T)] unit/T
+  (do
+    (expect "import count" (= (list/length imports) (if command 3 5)))
+    (check-import imports "host" "flag")
+    (check-import imports "host" "mark")
+    (check-import imports "host" "read")
+    (if command ()
+      (do
+        (check-import imports "unreachable" "many")
+        (check-import imports "unreachable" "lost")))))
+
+(fn/private find-export [(exports (list/T wasm/Export)) (name text/T)] (option/T wasm/Export)
+  (list/find exports (lambda [item] (text/= (get item name) name))))
+
+(fn/private check-export [(exports (list/T wasm/Export)) (name text/T) (kind wasm/ExternalKind)] unit/T
+  (expect (text/format "export name and kind for " name)
+    (match (find-export exports name)
+      ((Some item)
+        (match (pair/make kind (get item kind))
+          ((:or [(Function) (Function)] [(Global) (Global)] [(Tag) (Tag)] [(Table) (Table)] [(Memory) (Memory)]) true)
+          (_ false)))
+      (_ false))))
+
+(fn/private check-exports [(exports (list/T wasm/Export)) (command bool/T)] unit/T
+  (let/* [
+    (functions (array/literal text/T
+      "read" "read-again" "read-fn" "read-values" "direct" "retained" "inline" "parts" "same" "native"
+      "boxed" "plain" "void" "host" "倍" "alias" "value" "flag" "manually" "bump" "fail"))
+    (globals (array/literal text/T "answer" "count" "total" "wide" "callback"))
+    (tags (array/literal text/T "problem" "issue" "other"))
+    (tables (array/literal text/T "slots" "dispatch"))]
+    (do
+      (expect "export count" (= (list/length exports)
+        (+ (+ (array/length functions) (array/length globals))
+          (+ (+ (array/length tags) (array/length tables)) (if command 2 1)))))
+      (if command (check-export exports "_start" (variant wasm/ExternalKind Function)) ())
+      (array/for-each functions (lambda [name] (check-export exports name (variant wasm/ExternalKind Function))))
+      (array/for-each globals (lambda [name] (check-export exports name (variant wasm/ExternalKind Global))))
+      (array/for-each tags (lambda [name] (check-export exports name (variant wasm/ExternalKind Tag))))
+      (array/for-each tables (lambda [name] (check-export exports name (variant wasm/ExternalKind Table))))
+      (check-export exports "buffer" (variant wasm/ExternalKind Memory)))))
+
+(fn/private index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+  (match (find-export exports name)
+    ((Some item) (get item index))
+    (_ (trap))))
+
+(fn/private check-identities [(exports (list/T wasm/Export))] unit/T
+  (do
+    (expect "alias and 倍" (= (index exports "alias") (index exports "倍")))
+    (expect "parts and same" (= (index exports "parts") (index exports "same")))
+    (expect "read and read-again" (= (index exports "read") (index exports "read-again")))
+    (expect "count and total" (= (index exports "count") (index exports "total")))
+    (expect "slots and dispatch" (= (index exports "slots") (index exports "dispatch")))
+    (expect "problem and issue" (= (index exports "problem") (index exports "issue")))
+    (expect "distinct problem and other tags" (!= (index exports "problem") (index exports "other")))))
+
+(fn/private check-factories [(bytes byte-array/T) (exports (list/T wasm/Export)) (import-count i32/T)] unit/T
+  (let/* [
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (check (lambda [(factory text/T) (name text/T)]
+      (let body (array/get bodies (- (index exports factory) import-count))
+        (expect (text/format factory " returns " name)
+          (match (wasm/body-instructions bytes body)
+            ((Ok (Link (RefFunc target) (Link (End) (Empty)))) (= target (index exports name)))
+            (_ false))))))]
+    (do
+      (check "read-fn" "read")
+      (check "read-values" "read")
+      (check "native" "parts"))))
+
+; Verifies the exact Wasm import and export lists and the indices of shared exports.
+(fn main [] unit/T
+  (let/* [
+    (group (array/get (cli/args) 0))
+    (command (text/= group "export-command"))
+    (bytes (match (cli/read-file-bytes "main.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (imports (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))]
+    (do
+      (expect "fixture group" (or command (text/= group "export-interface")))
+      (check-imports imports command)
+      (check-exports exports command)
+      (check-identities exports)
+      (check-factories bytes exports (list/length imports)))))

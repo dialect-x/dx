@@ -50,6 +50,7 @@
       (new Row "linked-globals" (variant Area Wasm) "Imported globals and startup aliases")
       (new Row "startup" (variant Area Wasm) "Dependency and host startup per instance")
       (new Row "export-declarations" (variant Area Wasm) "Export declarations and diagnostic locations")
+      (new Row "export-interface" (variant Area Wasm) "Export identity, shared state and host calls")
       (new Row "passive-elements" (variant Area Wasm) "Shared passive elements in tables and arrays")
       (new Row "array-data" (variant Area Wasm) "Passive array segments and trapping initialization")
       (new Row "literals" (variant Area Wasm) "Scalar folding, UTF-16 guards and traps")

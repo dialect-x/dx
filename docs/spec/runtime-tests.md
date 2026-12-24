@@ -51,7 +51,8 @@ The [binary check](../../tests/wasm/global-initializers/check.dx) verifies that 
 The [operand checks](../../tests/signatures.mjs) reject a narrow import in a wide constant expression.
 
 The [indirect call tests](../../tests/standalone/table.test.dx) pass nullable functions and caught exceptions through erased tables and exercise 100,000 tail calls with an exact i64 result.
-The [host checks](../../tests/command-exports.mjs) compare zero-result and ordinary unit exports, observe function identity and check native result order.
+Run `tests/run-wasm.sh export-interface export-command` to [compare zero-result and ordinary unit exports](../../tests/wasm/export-interface/results.wast), shared state and native result order.
+The [binary checker](../../tests/wasm/export-interface/inspect.dx) compares alias and callback indices and verifies that only the module retains the two unused imports.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) distinguish native result lists from ordinary result types and locate aliased call annotations.
 
 The [propagation tests](../../tests/propagation.test.dx) exercise generic recovery with a new error type while [compiler checks](../../tests/propagation.mjs) reject changed success types and invalid raises in unused generic functions.
