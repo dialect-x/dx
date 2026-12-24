@@ -1,7 +1,7 @@
-link module
+link module order
 constants module
 function-refs module
-depth module
+depth module binding-depth
 calls module
 arithmetic module
 wide module
@@ -12,17 +12,17 @@ booleans module
 trait-objects module
 module-name module
 packed-refs module
-extern-refs module
+extern-refs module extern
 ascii module
 module-inputs module
 inference module
 record-fields module
 i31-keys module
 bytes module
-data-runs module
-integer-data module
-scalar-memory module
-bulk-memory module
+data-runs module data-command
+integer-data module integer-command
+scalar-memory module scalar-command
+bulk-memory module bulk-command
 arrays module
 base64 module
 utf8 module

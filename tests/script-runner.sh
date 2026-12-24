@@ -101,11 +101,13 @@ case $2 in
           sleep 0.01
         done
         exit 92 ;;
+      export-bytes) echo export-bytes >> export-calls ;;
       calls) echo 'unexpected call' >&2; exit 8 ;;
       new-group) : > released ;;
     esac ;;
   --adapter)
     case $1 in
+      export-bytes) exit 91 ;;
       bytes) : > first ;;
       new-group) test -f first ;;
     esac ;;
@@ -130,21 +132,28 @@ printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --adapter 
 
 # Only shared groups run, and a malformed inventory must fail before the first job.
 inventory='sample suite/tests/wasm-groups.txt'
-printf '%s\n' 'bytes module' 'calls focused' 'other command' 'new-group module' > "$inventory"
+printf '%s\n' 'bytes module export-bytes' 'calls focused' 'other command' 'new-group module' > "$inventory"
 bash "$wasm" --shared --list > shared-list
 printf 'bytes\nnew-group\n' | cmp - shared-list
 bash "$wasm" --shared --adapter "$candidate" --jobs 1 > shared-adapter
 bash "$wasm" --shared --compiler "$candidate" --jobs 2 > shared-command
 cmp shared-adapter shared-command
 printf 'bytes passed\nnew-group passed\n' | cmp - shared-command
-for row in 'other module' 'bytes module' 'bad unknown'; do
+bash "$wasm" --exports --list | grep -qx export-bytes
+bash "$wasm" --exports --compiler "$candidate" | grep -qx 'export-bytes passed'
+grep -qx export-bytes 'sample suite/export-calls'
+rm 'sample suite/export-calls'
+if bash "$wasm" --exports --adapter "$candidate" --list 2>/dev/null; then exit 1; fi
+for row in 'other module' 'bytes module' 'bad unknown' 'new-group focused alias' \
+    'new-group module bytes' 'new-group module bad extra'; do
   printf '%s\n' 'bytes module' "$row" >| "$inventory"
   if bash "$wasm" --shared --compiler "$candidate" >| unexpected 2>/dev/null; then exit 1; fi
   [[ ! -s unexpected && ! -e calls ]]
 done
 printf 'calls focused\n' >| "$inventory"
 if bash "$wasm" --shared --list 2>/dev/null; then exit 1; fi
-rm "$inventory"
+if bash "$wasm" --exports --list 2>/dev/null; then exit 1; fi
+printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "$inventory"
 
 # Exercise change discovery in an isolated repository with a space in its path.
 (
@@ -179,14 +188,18 @@ rm "$inventory"
   bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
   : > tests/wasm/wasi.wast
   bash "$wasm" --list --changed > ../planned
-  printf 'bytes\nnew-group\n' | cmp - ../planned
+  printf 'bytes\nexport-bytes\nnew-group\n' | cmp - ../planned
   bash "$wasm" --compiler "$candidate" --changed > ../consumers
-  printf 'bytes passed\nnew-group passed\n' | cmp - ../consumers
+  sed 's/ passed$//' ../consumers | cmp - ../planned
+  printf 'export-bytes\n' | cmp - export-calls
+  rm export-calls
   rm tests/wasm/wasi.wast
   git mv tests/wasm/{bytes,new-group}/input.dx
   : > tests/wasm/wasi.wast
   printf 'edited\n' >> tests/wasm/bytes/check.dx
-  bash "$wasm" --adapter "$candidate" --list --changed HEAD | cmp - ../planned
+  bash "$wasm" --compiler "$candidate" --list --changed HEAD | cmp - ../planned
+  bash "$wasm" --adapter "$candidate" --list --changed HEAD > ../adapter-plan
+  printf 'bytes\nnew-group\n' | cmp - ../adapter-plan
   bash "$wasm" --adapter "$candidate" --changed HEAD > ../moved
   printf 'bytes passed\nnew-group passed\n' | cmp - ../moved
   : > tests/wasm/calls/$'new\nfixture.dx'
@@ -194,6 +207,7 @@ rm "$inventory"
   bash "$wasm" --compiler "$candidate" --changed > ../partial 2> ../partial-errors || status=$?
   [[ $status == 1 ]]
   grep -qx 'calls failed (8)' ../partial-errors
+  rm export-calls
   : > tests/wasm/trace.dx
   status=0
   bash "$wasm" --list --changed 2> ../why-full | grep -qx '@full'

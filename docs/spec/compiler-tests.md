@@ -15,12 +15,20 @@ Both `--shared --compiler FILE.wasm` and `--shared --adapter FILE.wasm` use the 
 Append `--jobs N` to limit concurrency.
 A missing entry point, duplicate group or empty selection fails before any group starts.
 
+Run `tests/run-wasm.sh --exports` to check the command builds of shared fixtures without Node.
+Use `--exports --list` to print the registered command names or `--exports --compiler FILE.wasm --jobs N` to reuse a build with a worker limit.
+The optional third column on a `module` row names its command check.
+Command names and group names must be unique across the inventory.
+The broader `tests/commands.sh command-exports` suite still includes JavaScript checks.
+
 Run `tests/run-wasm.sh --changed` for edits inside `tests/wasm/GROUP/`.
 Use `tests/run-wasm.sh --list --changed` to preview the same selection without building a compiler or running a test.
 The preview prints one group per line and nothing for an empty selection.
 A broad change prints `@full` or, with `--adapter FILE.wasm` before `--list`, `@runtime`.
 These markers identify suites that include checks beyond the focused group inventory.
 The runner compares the working tree with `HEAD`, adds untracked fixtures and runs each affected group once.
+With the command compiler, an edit to `tests/wasm/scalar-memory/check.dx` selects both `scalar-memory` and `scalar-command`.
+With `--adapter FILE.wasm` the same edit selects only `scalar-memory`.
 Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.
 A group needs both `check.dx` and `run.sh` so edits to its build steps and assertions select the same checks.

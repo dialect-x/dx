@@ -47,6 +47,8 @@ Put each Node-free driver in `tests/wasm/GROUP/check.dx` and its build and execu
 The [shared runner](../../../../../tests/wasm/group.sh) sources the script after defining the compiler and Wasmtime helpers.
 The focused runner requires both files so an incomplete migration keeps using the previous driver.
 Keeping both files in the group lets `tests/run-wasm.sh --changed` select edits to either one.
+If a group also checks an exported command, add the command name after `module` in [the inventory](../../../../../tests/wasm-groups.txt) and handle it in the same `run.sh`.
+Run `tests/run-wasm.sh --exports` to check the command variants, then compare `--list --changed` with and without `--adapter FILE.wasm` for a fixture edit.
 For shared fixtures, add the repository path followed by its space-separated consumer groups to `tests/wasm/inputs.txt`.
 The runner copies each listed fixture into the group's private `$work` directory and selects the same groups when the fixture changes.
 Mixed requests still go to the shared runner as a whole.

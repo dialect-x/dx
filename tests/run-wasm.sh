@@ -4,13 +4,14 @@ cd "$(dirname "$0")/.."
 unset DX_COMPILER
 mode=full
 case ${1-} in
-  --abi|--runtime|--modules|--shared) mode=${1#--}; shift ;;
+  --abi|--runtime|--modules|--shared|--exports) mode=${1#--}; shift ;;
 esac
 compiler=
 selection=()
 usage() {
   echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--list | [--jobs N] [GROUP ...]]' >&2
   echo '       tests/run-wasm.sh [--compiler FILE.wasm | --adapter FILE.wasm] [--list] --changed [BASE]' >&2
+  echo '       tests/run-wasm.sh --exports [--compiler FILE.wasm] [--list | --jobs N]' >&2
   echo '       tests/run-wasm.sh --shared [--compiler FILE.wasm | --adapter FILE.wasm] [--list | --jobs N]' >&2
   echo '       tests/run-wasm.sh (--modules | --runtime) [--compiler FILE.wasm]' >&2
   echo '       tests/run-wasm.sh --abi [--compiler FILE.wasm] [--optimized]' >&2
@@ -40,38 +41,57 @@ if [[ ${1-} == --list && ${2-} == --changed ]]; then
   shift
 fi
 
+# The optional third column names the command build of the same fixture.
+companions=()
+read_inventory() {
+  local name scope companion item seen=' '
+  inventory=()
+  while read -r name scope companion || [[ -n $name ]]; do
+    for item in "$name" ${companion:+"$companion"}; do
+      if [[ ! $item =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || $seen == *" $item "* ]]; then
+        echo "Invalid or duplicate Wasm group $item" >&2
+        exit 1
+      fi
+      seen+="$item "
+    done
+    if [[ -n $companion ]]; then
+      [[ $scope == module ]] || { echo "Expected module for export group $companion" >&2; exit 1; }
+      companions+=("$name $companion")
+    fi
+    case $scope in
+      module) ;;
+      focused) if [[ $mode != full ]]; then continue; fi ;;
+      command) if [[ $mode != full || ${selection[0]-} == --adapter ]]; then continue; fi ;;
+      *) echo "Unknown Wasm group scope for $name" >&2; exit 1 ;;
+    esac
+    if [[ $mode == exports && -z $companion ]]; then continue; fi
+    if [[ $mode != full ]] && ! has_checker "$name"; then
+      echo "Missing check.dx or run.sh for shared Wasm group $name" >&2
+      exit 1
+    fi
+    if [[ $mode == exports ]]; then name=$companion; fi
+    inventory+=("$name")
+  done < tests/wasm-groups.txt
+  (( ${#inventory[@]} )) || { echo 'No Wasm groups selected' >&2; exit 1; }
+}
+
 # Validate the entire selection before starting any compiler or worker.
-if [[ $mode == shared || ${1-} == --list ]]; then
-  [[ $mode == shared || $mode == full ]] || usage
+checked=no
+if [[ $mode == shared || $mode == exports || ${1-} == --list ]]; then
+  [[ $mode == shared || $mode == exports || $mode == full ]] || usage
   case ${1-} in
     --list) (( $# == 1 )) || usage ;;
     --jobs) (( $# == 2 )) || usage ;;
     *) (( $# == 0 )) || usage ;;
   esac
-  inventory=()
-  while read -r name scope || [[ -n $name ]]; do
-    case $scope in
-      module) ;;
-      focused) if [[ $mode == shared ]]; then continue; fi ;;
-      command) if [[ $mode == shared || ${selection[0]-} == --adapter ]]; then continue; fi ;;
-      *) echo "Unknown Wasm group scope for $name" >&2; exit 1 ;;
-    esac
-    if [[ $mode == shared ]] && ! has_checker "$name"; then
-      echo "Missing check.dx or run.sh for shared Wasm group $name" >&2
-      exit 1
-    fi
-    case " ${inventory[*]} " in
-      *" $name "*) echo "Duplicate Wasm group $name" >&2; exit 1 ;;
-    esac
-    inventory+=("$name")
-  done < tests/wasm-groups.txt
-  (( ${#inventory[@]} )) || { echo 'No Wasm groups selected' >&2; exit 1; }
+  read_inventory
   if [[ ${1-} == --list ]]; then
     printf '%s\n' "${inventory[@]}"
     exit 0
   fi
   set -- "$@" "${inventory[@]}"
   mode=full
+  checked=yes
 fi
 
 jobs=
@@ -93,6 +113,7 @@ if [[ ${1-} == --changed ]]; then
   base=$(git rev-parse --verify "${2-HEAD}^{commit}")
   git diff --no-renames --name-only -z "$base" -- >"$work/changed"
   git ls-files --others --exclude-standard -z >>"$work/changed"
+  read_inventory
   broad=no
   set --
   while IFS= read -r -d '' path; do
@@ -112,7 +133,13 @@ if [[ ${1-} == --changed ]]; then
       complete=yes
       for group in "${consumers[@]}"; do
         if ! has_checker "$group"; then complete=no; break; fi
-        case " $* " in *" $group "*) ;; *) set -- "$@" "$group" ;; esac
+        case " $* " in *" $group "*) continue ;; esac
+        set -- "$@" "$group"
+        if [[ ${selection[0]-} != --adapter ]]; then
+          for pair in "${companions[@]}"; do
+            if [[ ${pair%% *} == "$group" ]]; then set -- "$@" "${pair#* }"; fi
+          done
+        fi
       done
       if [[ $complete == yes ]]; then continue; fi
     fi
@@ -122,6 +149,7 @@ if [[ ${1-} == --changed ]]; then
     if [[ ${selection[0]-} == --adapter ]]; then mode=runtime; fi
     break
   done <"$work/changed"
+  checked=yes
   if [[ $preview == yes ]]; then
     # A full run also includes checks outside the focused group inventory.
     if [[ $broad == yes ]]; then
@@ -156,7 +184,7 @@ case $mode in
       # Keep mixed requests in the shared scheduler until all groups have dX drivers.
       native=yes
       for group in "$@"; do
-        if ! has_checker "$group"; then
+        if [[ $checked == no ]] && ! has_checker "$group"; then
           native=no
           break
         fi

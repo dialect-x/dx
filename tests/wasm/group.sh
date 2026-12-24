@@ -71,15 +71,14 @@ build_generated() {
 
 # Command checks reuse the same module fixtures with explicit exports.
 suite=$group
-case $group in
-  binding-depth) suite=depth ;;
-  extern) suite=extern-refs ;;
-  order) suite=link ;;
-  data-command) suite=data-runs ;;
-  integer-command) suite=integer-data ;;
-  scalar-command) suite=scalar-memory ;;
-  bulk-command) suite=bulk-memory ;;
-esac
+if [[ $kind == --compiler ]]; then
+  while read -r name scope companion || [[ -n $name ]]; do
+    if [[ $scope == module && -n $companion && $companion == "$group" ]]; then
+      suite=$name
+      break
+    fi
+  done < tests/wasm-groups.txt
+fi
 if [[ ! $suite =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$suite/run.sh ]]; then
   echo "Unknown Wasm group $group" >&2
   exit 2
