@@ -1,0 +1,84 @@
+(import std/array)
+(import std/text)
+
+; Lists callback workloads in reporting order.
+(fn shapes [] (array/T text/T)
+  (array/literal _ "calls" "local" "named" "generic" "chain" "nested" "direct" "results"))
+
+; Lists the measured sizes or returns an empty array for an unknown workload.
+(fn sizes [(shape text/T)] (array/T i32/T)
+  (match shape
+    ("calls" (array/literal _ 1 32 128))
+    ((:or "local" "named" "generic") (array/literal _ 16 64 128))
+    ("chain" (array/literal _ 32 256 1024))
+    ("nested" (array/literal _ 16 64 256))
+    ((:or "direct" "results") (array/literal _ 64 256 1024))
+    (_ (array/literal _))))
+
+; Finds the one-based column of the first callback parameter on line three.
+(fn column [(source text/T) (typed bool/T)] i32/T
+  (let line (array/get (text/split source "\n") 2)
+    (match (text/index-of line (if typed "(n i32/T)" "[n]"))
+      ((Some offset) (+ offset 2))
+      (_ (trap)))))
+
+(fn/private binding [(shape text/T) (annotated bool/T) (i i32/T)] text/T
+  (let/* [
+    (boolean (and (text/= shape "generic") (= (i32/& i 1) 1)))
+    (parameter (if (or annotated (text/= shape "results"))
+      (if boolean "(n bool/T)" "(n i32/T)") "n"))
+    (result (match shape
+      ("generic" "")
+      ("results" (if annotated "i32/T " ""))
+      (_ "i32/T ")))
+    (body (if boolean "(if n 42 0)" "(+ n 1)"))]
+    (text/format "(step" i " (lambda [" parameter "] " result body "))")))
+
+(fn/private invoke [(shape text/T) (i i32/T)] text/T
+  (if (text/= shape "generic")
+    (if (= (i32/& i 1) 1)
+      (text/format "(through :x true :f step" i ")")
+      (text/format "(through step" i " 41)"))
+    (text/format "(run step" i ")")))
+
+; The result workload fixes each parameter type and varies only the return annotations.
+(fn/private bindings [(shape text/T) (size i32/T) (annotated bool/T) (edit i32/T)] text/T
+  (let/* [
+    (steps (array/init size (lambda [i] (binding shape annotated i))))
+    (receiver (if (text/= shape "local") "\n    (run (lambda [(f (-> i32/T i32/T))] (f 41)))" ""))
+    (body (if (text/= shape "results") (text/format "(step0 " edit ")")
+      (text/format "(do " edit " " (text/join (array/init size (lambda [i] (invoke shape i))) " ") ")")))
+    (helper (match shape
+      ("generic" "\n(fn (through A B) [(f (-> A B)) (x A)] B (f x))")
+      ("named" "\n(fn run [(f (-> i32/T i32/T))] i32/T (f 41))")
+      ("local" "\n")
+      (_ "")))]
+    (text/format "(fn answer [] i32/T\n  (let/* [\n    " (text/join steps "\n    ") receiver
+      "]\n    " body "))" helper "\n(fn main [] unit/T (do (answer) ()))")))
+
+(fn/private argument [(shape text/T) (size i32/T) (edit i32/T)] text/T
+  (match shape
+    ("calls" (text/of-i32 edit))
+    ("chain"
+      (let steps (array/init (- size 1) (lambda [i] (text/format " (v" (+ i 1) " v" i ")")))
+        (text/format "(let/* [(v0 " edit ")" (text/join steps "") "] v" (- size 1) ")")))
+    ((:or "nested" "direct")
+      (text/format (text/join (array/repeat "(let x " size) "") edit (text/join (array/repeat " x)" size) "")))
+    (_ (trap))))
+
+; Generates one callback inference case with a changing integer literal.
+(fn program [(shape text/T) (size i32/T) (annotated bool/T) (edit i32/T)] text/T
+  (match shape
+    ((:or "local" "named" "generic" "results") (bindings shape size annotated edit))
+    (_
+      (let/* [
+        (param (if annotated "(n i32/T)" "n"))
+        (value (argument shape size edit))]
+        (if (text/= shape "direct")
+          (text/format "(fn answer [(flag bool/T)] i32/T\n  (let offset 0\n    (let step (lambda [" param
+            "] i32/T (+ n 1))\n      (+ offset (step (if flag " value " 0))))))\n(fn main [] unit/T (do (answer true) ()))")
+          (let/* [
+            (call (text/format "(let step (lambda [" param "] (+ n 1)) (through " value " step))"))
+            (count (if (text/= shape "calls") size 1))]
+            (text/format "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n(fn answer [] i32/T\n  (do "
+              (text/join (array/repeat call count) "\n    ") "))\n(fn main [] unit/T (do (answer) ()))")))))))

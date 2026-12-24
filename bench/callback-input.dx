@@ -1,0 +1,170 @@
+(import callback-case :as cases)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/equal)
+(import std/result)
+(import std/text)
+
+; Reads the WASI monotonic clock into the command's scratch memory.
+(import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
+
+; Checks one source revision with the checkout adapter.
+(import/fn check "current" "check-files" [text/T (array/T text/T) (array/T text/T)] (result/T text/T text/T))
+
+; Checks one source revision with the comparison adapter.
+(import/fn base-check "base" "check-files" [text/T (array/T text/T) (array/T text/T)] (result/T text/T text/T))
+
+; Checks a failing source in an independent checkout instance.
+(import/fn repeat-check "control" "check-files" [text/T (array/T text/T) (array/T text/T)] (result/T text/T text/T))
+
+; Checks a failing source in an independent comparison instance.
+(import/fn repeat-base "base-control" "check-files" [text/T (array/T text/T) (array/T text/T)] (result/T text/T text/T))
+
+; Queries the checkout adapter at the given parameter.
+(import/fn query "current" "query-files" [text/T (array/T text/T) (array/T text/T) i32/T i32/T bool/T] (result/T text/T text/T))
+
+; Queries the comparison adapter at the given parameter.
+(import/fn base-query "base" "query-files" [text/T (array/T text/T) (array/T text/T) i32/T i32/T bool/T] (result/T text/T text/T))
+
+; Builds a command with the checkout adapter.
+(import/fn build "current" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T] (result/T byte-array/T text/T))
+
+; Builds a command with the comparison adapter.
+(import/fn base-build "base" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T] (result/T byte-array/T text/T))
+
+(struct/private Run [(base bool/T) (typed bool/T) (times (array/T i64/T))])
+(struct/private Case [(shape text/T) (size i32/T) (entry text/T) (paths (array/T text/T))])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private now [] i64/T
+  (if (= (clock 1 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (trap)))
+
+(fn/private program [(job Case) (run Run) (edit i32/T)] text/T
+  (cases/program (get job shape) (get job size) (get run typed) edit))
+
+(fn/private inspect [(job Case) (run Run) (sources (array/T text/T))] (result/T text/T text/T)
+  (if (get run base)
+    (base-check (get job entry) (get job paths) sources)
+    (check (get job entry) (get job paths) sources)))
+
+(fn/private accept [(answer (result/T text/T text/T))] unit/T
+  (match answer
+    ((Ok "") ())
+    ((Ok _) (fail "Unexpected check result"))
+    ((Err why) (fail why))))
+
+; Alternates the entire adapter and annotation order on every revision.
+(fn/private measure [(job Case) (runs (array/T Run)) (count i32/T) (round i32/T) (index i32/T)] unit/T
+  (if (= round (+ count 5)) ()
+    (if (= index (array/length runs)) (measure job runs count (+ round 1) 0)
+      (let/* [
+        (at (if (= (i32/& round 1) 0) index (- (- (array/length runs) 1) index)))
+        (run (array/get runs at))
+        (sources (array/literal _ (program job run (+ 100 round))))
+        (start (now))
+        (answer (inspect job run sources))
+        (elapsed (i64/- (now) start))]
+        (do
+          (accept answer)
+          (if (< round 5) () (array/set (get run times) (- round 5) elapsed))
+          (measure job runs count round (+ index 1)))))))
+
+(fn/private expect [(job Case) (run Run) (source text/T) (line i32/T) (column i32/T) (expected text/T)] unit/T
+  (let sources (array/literal _ source)
+    (match (if (get run base)
+      (base-query (get job entry) (get job paths) sources line column false)
+      (query (get job entry) (get job paths) sources line column false))
+      ((Ok actual) :when (text/= actual expected) ())
+      ((Ok actual) (fail (text/format (get job shape) " expected " expected " at " line ":" column ", got " actual)))
+      ((Err why) (fail why)))))
+
+(fn/private verified [(job Case) (run Run)] text/T
+  (let/* [
+    (shape (get job shape))
+    (source (program job run 41))
+    (column (cases/column source (or (get run typed) (text/= shape "results"))))
+    (_ (accept (inspect job run (array/literal _ source))))
+    (_ (expect job run source 3 column "i32/T"))]
+    (match shape
+      ((:or "local" "named" "generic")
+        (let/* [
+          (size (get job size))
+          (last (+ size 2))
+          (at (+ column (- (text/code-unit-length (text/of-i32 (- size 1))) 1)))
+          (kind (if (text/= shape "generic") "bool/T" "i32/T"))
+          (next (program job run 42))]
+          (do
+            (expect job run source last at kind)
+            (accept (inspect job run (array/literal _ next)))
+            (expect job run next last at kind)
+            next)))
+      (_ source))))
+
+(fn/private verify [(job Case) (run Run) (errors (array/T text/T))] byte-array/T
+  (let/* [
+    (source (verified job run))
+    (sources (array/literal _ source))
+    (output (if (get run base)
+      (base-build (get job entry) (get job paths) sources true)
+      (build (get job entry) (get job paths) sources true)))
+    (bad (match (text/split-once source "(+ n 1)")
+      ((Some [before after]) (text/format before "(+ n false)" after))
+      (_ (trap))))
+    (input (array/literal _ bad))
+    (why (match (inspect job run input)
+      ((Err reason) :when (! (text/= reason "")) reason)
+      (_ (do (fail "Missing error after successful check") (trap)))))
+    (slot (if (get run typed) 1 0))
+    (prior (array/get errors slot))]
+    (do
+      (match (if (get run base)
+        (repeat-base (get job entry) (get job paths) input)
+        (repeat-check (get job entry) (get job paths) input))
+        ((Err again) :when (text/= again why) ())
+        (_ (fail "Fresh check changed the diagnostic")))
+      (if (or (text/= prior "") (text/= prior why)) (array/set errors slot why)
+        (fail "Adapters disagree on the diagnostic"))
+      (match output ((Ok bytes) bytes) ((Err reason) (do (fail reason) (trap)))))))
+
+(fn/private median [(run Run)] text/T
+  (let/* [
+    (times (array/sorted (get run times)))
+    (ns (array/get times (i32/>>> (array/length times) 1)))
+    (scale (i64/from-i32 1000))
+    (us (i64// (i64/+ ns (i64/from-i32 500)) scale))
+    (fraction (text/of-i64 (i64/+ scale (i64/% us scale))))]
+    (text/format (text/of-i64 (i64// us scale)) "." (text/slice-code-units fraction 1 4))))
+
+(fn/private row [(shape text/T) (size i32/T) (count i32/T) (paired bool/T)] unit/T
+  (let/* [
+    (entry "callback-inputs.dx")
+    (job (new Case shape size entry (array/literal _ entry)))
+    (runs (array/init (if paired 4 2) (lambda [i]
+      (new Run (and paired (< i 2)) (= (i32/& i 1) 1) (array/repeat (i64/from-i32 0) count)))))
+    (errors (array/repeat "" 2))
+    (_ (measure job runs count 0 0))
+    (commands (array/map runs (lambda [run] (verify job run errors))))]
+    (if (array/all commands (lambda [bytes] (equal/same bytes (array/get commands 0))))
+      (cli/println (text/format shape " " size " " (text/join (array/map runs median) " ")))
+      (fail (text/format shape " command output changed")))))
+
+; Times callback inference and compares inferred and annotated commands outside the timer.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array samples mode shape)
+      (let/* [
+        (paired (text/= mode "paired"))
+        (count (match (text/parse-i32 samples)
+          ((Some n) :when (and (> n 0) (= (i32/& n 1) 1) (< n 2147483548)) n)
+          (_ (do (fail "Expected a positive odd sample count") (trap)))))
+        (shapes (if (text/= shape "") (cases/shapes) (array/literal _ shape)))]
+        (do
+          (if (and (! (text/= shape "")) (= (array/length (cases/sizes shape)) 0)) (fail "Unknown workload") ())
+          (cli/println (text/format "median ms per changed source, " count " samples"))
+          (cli/println (if paired "shape size base-inferred base-typed inferred typed" "shape size inferred typed"))
+          (array/for-each shapes (lambda [name]
+            (array/for-each (cases/sizes name) (lambda [size] (row name size count paired))))))))
+    (_ (cli/exit 2))))

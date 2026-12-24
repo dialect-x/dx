@@ -33,6 +33,22 @@
         ((Err "expected one source per path") true)
         (_ false)))))
 
+(test "source arrays check and query fresh entry revisions"
+  (let/* [
+    (paths (array/literal text/T "app.dx"))
+    (sources (array/literal text/T "(fn f [(x i32/T)] i32/T x)"))
+    (files (adapter/files))
+    (_ (adapter/put files "app.dx" (array/get sources 0)))
+    (input (adapter/open "app.dx" (adapter/loader files (adapter/files)) true))]
+    (and
+      (match (adapter/check-files "app.dx" paths sources) ((Ok "") true) (_ false))
+      (match (adapter/query-files "app.dx" paths sources 1 9 false) ((Ok "i32/T") true) (_ false))
+      (equal/same (adapter/query-files "app.dx" paths sources 1 25 true) (adapter/query input 1 25 true))
+      (match (adapter/check-files "app.dx" paths (array/literal _ "(fn f [] i32/T false)")) ((Err _) true) (_ false))
+      (match (adapter/query-files "app.dx" paths (array/literal _) 1 9 false)
+        ((Err "expected one source per path") true)
+        (_ false)))))
+
 (fn/private pending-id [(session adapter/Workspace)] text/T
   (match (json/read (adapter/evaluation-request session))
     ((Ok request) (match (json/field request "id") ((Some (String id)) id) (_ (trap))))

@@ -329,14 +329,27 @@
       (put table (array/get paths index) (array/get sources index))
       (supply-files table paths sources (+ index 1)))))
 
+(fn/private workspace-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Workspace text/T)
+  (if (= (array/length paths) (array/length sources))
+    (let table (files)
+      (do
+        (supply-files table paths sources 0)
+        (variant _ Ok (loader table (files)))))
+    (variant _ Err "expected one source per path")))
+
+; Checks an entry from parallel arrays of paths and source texts and returns empty text on success.
+(fn check-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+  (result/T text/T text/T)
+  (check (open entry (try/result (workspace-of paths sources)) true)))
+
+; Queries a type or definition at a one-based position in the supplied entry.
+(fn query-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))
+  (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
+  (query (open entry (try/result (workspace-of paths sources)) true) line column definition))
+
 ; Builds a command or plain module from parallel arrays of paths and source texts.
 ; Includes standard modules under their std/ paths.
 (fn build-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T)) (command bool/T)]
   (result/T byte-array/T text/T)
-  (if (= (array/length paths) (array/length sources))
-    (let/* [
-      (table (files))
-      (_ (supply-files table paths sources 0))
-      (workspace (loader table (files)))]
-      (if command (build-command entry workspace true) (compile-module entry workspace true)))
-    (variant _ Err "expected one source per path")))
+  (let workspace (try/result (workspace-of paths sources))
+    (if command (build-command entry workspace true) (compile-module entry workspace true))))

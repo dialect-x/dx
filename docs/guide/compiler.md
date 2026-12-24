@@ -50,6 +50,13 @@ The driver reads a fresh snapshot of `compiler/` and `std/` on each invocation.
 Wasmtime preloads the adapter and links its `build-files` export to the driver.
 Use a matching pair if the interface changes.
 
+Other dX clients can pass the same entry path, path array and source array to `check-files` and `query-files`.
+Each call opens a fresh workspace and requires one source per path.
+Supply standard modules under their `std/` paths.
+A successful check returns empty text and a failed check returns the diagnostic in `Err`.
+For a query, append a one-based line, a one-based Unicode scalar column and a boolean selecting a definition (`true`) or type (`false`).
+See the [callback driver](../../bench/callback-input.dx) for WasmGC import signatures.
+
 ```sh
 tools/bootstrap.sh --command edited.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm
 tools/bootstrap.sh --module edited-adapter.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm

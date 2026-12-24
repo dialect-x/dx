@@ -14,6 +14,13 @@ tools/bootstrap.sh --module "$module" "$seed"
 cmp "$command" "$seed"
 cmp "$module" "$adapter"
 
+# Check all four timing columns and the edited generic parameter types without Node.
+DX_COMPILER="$command" bash bench/callback-input.sh 1 "$module" generic > "$work/generic"
+grep -Fqx 'shape size base-inferred base-typed inferred typed' "$work/generic"
+for size in 16 64 128; do
+  grep -Eq "^generic $size( [0-9]+[.][0-9]{3}){4}$" "$work/generic"
+done
+
 # Exercise the module clients with only the bootstrap tools on PATH.
 if ! bash tests/run-wasm.sh --modules --compiler "$command" 2> "$work/modules.err"; then
   cat "$work/modules.err" >&2

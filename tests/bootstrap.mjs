@@ -92,6 +92,7 @@ async function verify() {
   for (const file of ['effect.sh', 'effect-mutation.sh', 'effect-replay.sh', 'effect-environment.wast', 'effect-exchange.wast']) {
     hostChecks.add(join(repo, 'verify', file))
   }
+  hostChecks.add(join(repo, 'bench/callback-input.sh'))
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
   // Quoted data imports are source inputs to the self-hosted test suites.
   const fixtures = join(repo, 'tests/fixtures')
