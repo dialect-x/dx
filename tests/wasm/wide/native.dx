@@ -1,0 +1,110 @@
+(import std/array)
+(import std/i64 :as n)
+(import std/pair)
+(import std/wide)
+
+; Holds expected results computed independently of the two-word operations.
+(struct Expected [
+  (sum wide/T) (difference wide/T) (product wide/T) (signed wide/T) (unsigned wide/T)])
+
+; Stores sixteen little-endian base-256 digits.
+(type/alias Digits (array/T i32/T))
+
+(fn/private digits [(lo i64/T) (hi i64/T)] Digits
+  (array/init 16 (lambda [i]
+    (let shift (i64/from-i32 (* 8 (i32/& i 7)))
+      (i32/& (i64/low-bits (i64/>>> (if (< i 8) lo hi) shift)) 255)))))
+
+(fn/private word [(d Digits) (start i32/T) (count i32/T)] i64/T
+  (if (= count 0) (i64/from-i32 0)
+    (i64/| (i64/from-i32 (array/get d start))
+      (i64/<< (word d (+ start 1) (- count 1)) (i64/from-i32 8)))))
+
+; Each product column sums at most sixteen products of two bytes.
+(fn/private column [(a Digits) (b Digits) (i i32/T) (j i32/T) (sum i32/T)] i32/T
+  (if (< j 0) sum
+    (column a b i (- j 1) (+ sum (* (array/get a j) (array/get b (- i j)))))))
+
+(fn/private carry [(out Digits) (value (-> i32/T i32/T)) (i i32/T) (extra i32/T)] wide/T
+  (if (= i 16) (pair/make (word out 0 8) (word out 8 8))
+    (let v (+ extra (value i))
+      (do
+        (array/set out i (i32/& v 255))
+        ; Arithmetic shift propagates a negative borrow as well as positive carry.
+        (carry out value (+ i 1) (i32/>> v 8))))))
+
+(fn/private evaluate [(value (-> i32/T i32/T))] wide/T
+  (carry (array/repeat 0 16) value 0 0))
+
+(fn/private product [(a Digits) (b Digits)] wide/T
+  (evaluate (lambda [i] (column a b i i 0))))
+
+(fn/private extend [(x i64/T)] Digits
+  (digits x (i64/from-i32 (if (i64/< x (i64/from-i32 0)) -1 0))))
+
+(fn/private reference [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] Expected
+  (let/* [
+    (a (digits al ah))
+    (b (digits bl bh))
+    (zero (i64/from-i32 0))]
+    (new Expected
+      (evaluate (lambda [i] (+ (array/get a i) (array/get b i))))
+      (evaluate (lambda [i] (- (array/get a i) (array/get b i))))
+      (product a b)
+      (product (extend al) (extend bl))
+      (product (digits al zero) (digits bl zero)))))
+
+; Checks the ordering and bits of both words.
+(fn same [(x wide/T) (y wide/T)] bool/T
+  (and (i64/= (get x first) (get y first)) (i64/= (get x second) (get y second))))
+
+; Accepts the four input words and all expected results for a case.
+(type/alias Check (-> i64/T i64/T i64/T i64/T Expected bool/T))
+
+(fn/private test-case [(check Check) (al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] bool/T
+  (check al ah bl bh (reference al ah bl bh)))
+
+(fn/private next [(x i64/T)] i64/T
+  (i64/+ (i64/* x (i64/literal "6364136223846793005")) (i64/literal "1442695040888963407")))
+
+(fn/private samples [(check Check) (seed i64/T) (left i32/T)] bool/T
+  (if (= left 0) true
+    (let/* [
+      (al (next seed))
+      (ah (next al))
+      (bl (next ah))
+      (bh (next bl))]
+      (and (test-case check al ah bl bh) (samples check bh (- left 1))))))
+
+; Exercises all edge pairs twice and a reproducible sequence of complete inputs.
+(fn cases [(check Check)] bool/T
+  (let edges (array/literal i64/T
+    (i64/from-i32 0) (i64/from-i32 1) (i64/from-i32 -1)
+    (i64/literal "4294967295") (i64/literal "4294967296")
+    (i64/literal "9223372036854775807") (i64/literal "-9223372036854775808"))
+    (and
+      (array/all edges (lambda [a]
+        (array/all edges (lambda [b]
+          (and (test-case check a b b a)
+            (test-case check a (i64/from-i32 -1) b (i64/from-i32 0)))))))
+      (samples check (i64/from-i32 1729) 1000))))
+
+(fn/private check [(al n/T) (ah n/T) (bl n/T) (bh n/T) (expected Expected)] bool/T
+  (let/* [
+    (a (pair/make al ah))
+    (b (pair/make bl bh))]
+    (and (same (i64/add128 al ah bl bh) (get expected sum))
+      (same (wide/+ a b) (get expected sum))
+      (same (n/sub128 al ah bl bh) (get expected difference))
+      (same (wide/- a b) (get expected difference))
+      (same (n/mul-wide al bl) (get expected signed))
+      (same (wide/mul-signed al bl) (get expected signed))
+      (same (i64/mul-wide-unsigned al bl) (get expected unsigned))
+      (same (wide/mul-unsigned al bl) (get expected unsigned))
+      (same (|> al (n/add128 ah bl bh)) (get expected sum))
+      (same (|> al (i64/sub128 ah bl bh)) (get expected difference))
+      (same (|> al (i64/mul-wide bl)) (get expected signed))
+      (same (|> al (n/mul-wide-unsigned bl)) (get expected unsigned)))))
+
+; Checks native instructions, pipelines and portable functions on the same inputs.
+(fn run [] bool/T (cases check))

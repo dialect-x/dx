@@ -1,0 +1,18 @@
+(import std/wide :as w)
+(import std/pair)
+(fn/private add [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
+  (w/+ (pair/make al ah) (pair/make bl bh)))
+(fn/private sub [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
+  (w/- (pair/make al ah) (pair/make bl bh)))
+(fn/private mul [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
+  (w/* (pair/make al ah) (pair/make bl bh)))
+; Adds two pairs of words.
+(export/values "add" add)
+; Subtracts two pairs of words.
+(export/values "sub" sub)
+; Multiplies two pairs of words.
+(export/values "mul" mul)
+; Returns the signed product.
+(export/values "signed" w/mul-signed)
+; Returns the unsigned product.
+(export/values "unsigned" w/mul-unsigned)

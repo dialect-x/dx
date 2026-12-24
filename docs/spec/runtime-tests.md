@@ -36,6 +36,10 @@ The [namespace tests](../../tests/namespace.test.dx) exercise same-named declara
 The [export checks](../../tests/command-exports.mjs) combine local and imported globals with the same name in a Wasm initializer.
 The [resident checker](../../tests/check-session.mjs) drops an alias suggestion when the dependency makes a function private or changes it to a global.
 
+Run `tests/run-wasm.sh wide` to compare [two-word arithmetic](../../tests/wasm/wide/native.dx) against digit-by-digit addition, subtraction and multiplication in base 256.
+The [portable checker](../../tests/wasm/wide/check.dx) receives both words through multi-value exports with native wide instructions disabled.
+The native run checks direct and piped calls on the same 98 edge cases and 1,000 generated inputs.
+
 The [global initializer checks](../../tests/command-exports.mjs) compare wide arithmetic against an independent integer calculation and verify that data and element offsets use the initialized global.
 A private function stored in a global and a table has the same identity through both paths.
 The [operand checks](../../tests/signatures.mjs) reject a narrow import in a wide constant expression.

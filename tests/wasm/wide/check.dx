@@ -1,0 +1,23 @@
+(import native :as oracle)
+(import std/wide)
+
+; Receives the sum as two results.
+(import/values add "provider" "add" [i64/T i64/T i64/T i64/T] wide/T)
+; Receives the difference as two results.
+(import/values sub "provider" "sub" [i64/T i64/T i64/T i64/T] wide/T)
+; Receives the low two words of a product.
+(import/values mul "provider" "mul" [i64/T i64/T i64/T i64/T] wide/T)
+; Receives the complete signed product.
+(import/values signed "provider" "signed" [i64/T i64/T] wide/T)
+; Receives the complete unsigned product.
+(import/values unsigned "provider" "unsigned" [i64/T i64/T] wide/T)
+
+(fn/private check [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T) (expected oracle/Expected)] bool/T
+  (and (oracle/same (add al ah bl bh) (get expected sum))
+    (oracle/same (sub al ah bl bh) (get expected difference))
+    (oracle/same (mul al ah bl bh) (get expected product))
+    (oracle/same (signed al bl) (get expected signed))
+    (oracle/same (unsigned al bl) (get expected unsigned))))
+
+; Tests the portable exports without enabling native wide instructions.
+(fn run [] bool/T (oracle/cases check))

@@ -13,7 +13,6 @@ import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
 import {scalarResult, unary64, conversionCases} from './scalar.mjs'
 import {checkVectorEmission} from './vector-emission.mjs'
-import {checkNativeWide} from './wide.mjs'
 import {loadAdapter, rebuild} from './rebuild.mjs'
 import {checkPropagation as checkPropagationCases} from './propagation.mjs'
 
@@ -1410,12 +1409,14 @@ function checkNativeArithmetic() {
       (if (flag/! active) (global/get base)
         (long/* (global/get base) (long/from-i32 (i32x4/extract-lane v 2)))))))`,
     [[0, 0], [-1, 1], [513, 1]], {standard: true, results: [2n, 510n, 2n]})
-  checkNativeWide(source => {
-    writeFileSync(entry, source)
-    const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: 'run'})
-    execFileSync('wasm-tools', ['validate', '--features', 'wide-arithmetic'], {input: bytes})
-    return bytes
-  }, work)
+  writeFileSync(entry, readFileSync(new URL('./wasm/wide/native.dx', import.meta.url)))
+  const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: 'run'})
+  execFileSync('wasm-tools', ['validate', '--features', 'wide-arithmetic'], {input: bytes})
+  const file = join(work, 'wide-arithmetic.wasm')
+  writeFileSync(file, bytes)
+  const result = execFileSync('wasmtime', ['run', '-W', 'wide-arithmetic=y', '--invoke', 'run', file],
+    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})
+  assert.equal(result.trim(), '1')
 }
 
 function checkNumericConversions() {
