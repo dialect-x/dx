@@ -42,17 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-[Module help](docs/spec/documentation.md) now uses dX and Wasmtime before and after compiler installation.
-The checkout includes two [offline commands](tools/offline) reproducible with `tools/offline-help.sh --check PINNED.wasm`.
-Run `./dx help std` with just Bash or `./dx help std/array/maybe-get` with Wasmtime.
+[Module help](docs/spec/documentation.md) uses dX and Wasmtime before and after compiler installation.
+Run `bash tests/help-examples.sh BUNDLE --sources` to [compare installed examples](verify/help-operation.dx) with their templates or omit `--sources` to compile and exercise them too.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Replace the remaining JavaScript built-in example generator used by documentation and launcher tests.
-Verify the installed examples against the source templates independently of the packager and keep the [operation checks](tests/help-examples.sh) runnable without Node.
+Move the remaining [catalog comparisons](tests/doc-test.mjs) to dX and Wasmtime.
+Compare the live and offline renderers in plain and structured modes, including Unicode search, built-in signatures and UTF-16 positions.
 
 ## Bootstrap details
 

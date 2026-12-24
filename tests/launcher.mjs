@@ -1,6 +1,5 @@
 import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, nestedMembers, indexedExpressions, indexedImports, nestedSequences, orderedExpressions, orderedImports, nestedEntries, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
-import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
 import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
 import {PassThrough, Readable} from 'node:stream'
@@ -4074,17 +4073,7 @@ async function checkLauncher() {
   for (const file of ['reader.mjs', 'select.mjs', 'span.dx', 'type.mjs', 'wasm-to-dx.mjs', 'wasm-to-dx.dx']) {
     assert.equal(existsSync(join(checkout, 'tools', file)), false, file)
   }
-  const operations = join(checkout, 'tools/operation')
-  const expected = []
-  for (const module of readdirSync(join(checkout, 'std'))) {
-    const name = basename(module, '.dx')
-    for (const [index, source] of builtins(name).entries()) {
-      const file = name + '-' + index + '.dx'
-      expected.push(file)
-      assert.equal(readFileSync(join(operations, file), 'utf8'), source, file)
-    }
-  }
-  assert.deepEqual(readdirSync(operations).sort(), expected.sort())
+  execFileSync('bash', [join(repo, 'tests/help-examples.sh'), checkout, '--sources'], {stdio: 'inherit'})
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['test-import.dx', 'test-output.dx', 'test-record.dx'])
   const list = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8')

@@ -1,11 +1,10 @@
-import {builtins} from '../tools/builtin-help.mjs'
 import {catalogReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {testCachePath} from '../tools/test-compiler.mjs'
 import {guidePages} from './guide.mjs'
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -58,6 +57,12 @@ try {
   assert.throws(() => reader.examples(markdown, 42), TypeError)
   assert.deepEqual(reader.examples(markdown, 'missing'), [])
 
+  const examples = join(cwd, 'builtins')
+  mkdirSync(examples)
+  execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+    '--dir', examples, '--dir', join(repo, 'tools/builtin'), join(repo, 'tools/offline/operation-example.wasm')])
+  const builtins = name => readdirSync(examples).filter(file => file.startsWith(name + '-')).sort()
+    .map(file => readFileSync(join(examples, file), 'utf8'))
   // Keep the pre-seed renderer in sync even when a query includes both source and built-in operations.
   const doc = '; @module\r\n; Index.\r\n\r\n; Keeps "x".\r\n; Uses ΟΣ.\r\n(fn get [] i32/T 1)\r\n'
   function checkoutCatalog(source, name, {symbol = '', term, sexp, local, extra = []}) {

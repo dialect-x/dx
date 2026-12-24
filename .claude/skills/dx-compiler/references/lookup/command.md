@@ -38,7 +38,8 @@ The launcher test compares the full output, including source signatures, documen
 The installed [help command](../../../../../pkg/help.dx) uses the same catalog reader for a single module on stdin.
 The distributor expands the examples once and the installed reader consumes numbered files in declaration order.
 Run `bash tests/help-examples.sh BUNDLE` to check the installed examples and execute the array checks in Wasmtime.
-Update the expected counts there when adding a numbered example to [the generator](../../../../../tools/operation-example.dx).
+Run `bash tests/help-examples.sh BUNDLE --sources` for the independent [template comparison](../../../../../verify/help-operation.dx) alone.
+When adding a numbered example to [the generator](../../../../../tools/operation-example.dx), update the verifier and the expected counts in the shell test.
 The [checkout helper](../../../../../tools/checkout-help.sh) prepares the same examples with the seed on Linux amd64.
 When changing the documentation reader’s imports, check the combined `build-inputs` reports with [the dX unpacker](../../../../../tools/help-build.dx).
 Run `tests/commands.sh --native offline-help` to exercise concurrent starts, reuse after unrelated source edits and invalidation after a reader edit.

@@ -2,6 +2,7 @@
 # Checks the operation examples shipped with an installed command.
 set -euCo pipefail
 unset CDPATH GLOBIGNORE
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 root=$(cd -- "$1" && pwd -P)
 work=$(mktemp -d)
 work=$(cd -- "$work" && pwd -P)
@@ -11,6 +12,12 @@ unset DX_COMPILER
 operation=$root/tools/operation
 features=gc=y,function-references=y,tail-call=y,exceptions=y
 fail() { echo "Documentation example failed: $*" >&2; exit 1; }
+
+# Check installed bytes with a different algorithm from the template generator.
+wasmtime run -W "$features" --dir "$repo/verify::." --dir "$root/std::std" "$root/lib/dx.wasm" \
+  --std-preopen --entry help-operation.dx build </dev/null > "$work/check.wasm"
+wasmtime run -W "$features" --dir "$repo/tools/builtin::." --dir "$operation::examples" "$work/check.wasm"
+if [[ ${2-} == --sources ]]; then exit 0; fi
 
 # Numeric templates share a module while each array example exports its own check.
 check_module() {

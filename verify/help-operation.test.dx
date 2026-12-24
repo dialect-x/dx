@@ -1,0 +1,19 @@
+(import help-operation :as operation)
+
+(test "operation comparison checks every prefix and the surrounding source"
+  (let/* [
+    (source "(fn f [] i32/T (i32/+ 1 2))")
+    (matches (lambda [(actual text/T)] (operation/matches source actual "i32" "i64")))]
+    (and
+      (matches "(fn f [] i64/T (i64/+ 1 2))")
+      (! (matches source))
+      (! (matches "(fn f [] i64/T (i32/+ 1 2))"))
+      (! (matches "(fn f [] i64/T (i64/- 1 2))"))
+      (! (matches "(fn f [] i64/T (i64/+ 1 2))\n")))))
+
+(test "array examples change the receiver while retaining other types"
+  (let source "(array/get xs 0) i32/T"
+    (and
+      (operation/matches source "(immutable-array/get xs 0) i32/T" "array" "immutable-array")
+      (operation/matches source source "array" "array")
+      (! (operation/matches source "(immutable-array/get xs 0) i64/T" "array" "immutable-array")))))

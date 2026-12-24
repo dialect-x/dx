@@ -10,7 +10,9 @@ The [glossary](../../docs/glossary.md) connects terms to examples and implementa
 The [bootstrap checks](../../tests/bootstrap.mjs) discover guide examples in nested directories.
 
 [Checked dX examples](../../tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](../../pkg/catalog.dx).
-The [release checks](../../tests/help-examples.sh) compile the examples and exercise the generic array calls with concrete types.
+The [operation verifier](../../verify/help-operation.dx) compares the source spans between corresponding namespace prefixes in each template and installed example.
+It checks the expected filenames and directory count so missing and unexpected files fail the comparison.
+The [release checks](../../tests/help-examples.sh) also compile the examples and exercise the generic array calls with concrete types.
 They check the expected count for each module so a missing final example fails just like a gap in the sequence.
 
 The formatter and test runner share the [dX documentation reader](../../pkg/documentation/README.md) for closed Markdown fences and marked source examples.
