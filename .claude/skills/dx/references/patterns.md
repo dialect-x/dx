@@ -106,7 +106,8 @@ Use `(array/literal _ ...)` where the surrounding type or sibling items supply t
 When deferring an operand, test source-order effects and an early exit with `./dx test tests/array-literals.test.dx`.
 Keep parsing, help generation and [completion](commands/completion.md) pure in `std/argument`.
 Verify the Bash adapter with `bash tests/completion.bash` including split equals signs and an empty final word.
-Test with `tests/run-wasm.sh args` and check actual help, error streams and exit codes with `node tests/test-report.mjs`.
+Test with `tests/run-wasm.sh args` and check actual help, error streams and exit codes with `bash tests/test-report.sh`.
+Use `tests/commands.sh test-report` to compare the command and adapter group names against the focused runner as well.
 Use [process/capture](commands/processes.md#capturing-stdout) for bounded binary output.
 
 Use [process/run](commands/processes.md#child-processes) with separate arguments for external tools.

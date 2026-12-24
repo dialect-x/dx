@@ -1,0 +1,123 @@
+; @module
+; Verifies captured test-report commands against each other and the focused runner.
+
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn/private (require A E) [(value (result/T A E)) (name text/T)] A
+  (match value
+    ((Ok item) item)
+    (_ (do (cli/eprintln (text/format "Cannot decode " name)) (cli/exit 1) (trap)))))
+
+(fn/private read [(name text/T)] text/T
+  (require (cli/read-file-text name) name))
+
+(fn/private check [(ok bool/T) (name text/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected output for " name "\n" (read name))) (cli/exit 1))))
+
+(fn/private exact [(name text/T) (expected text/T)] unit/T
+  (check (text/= (read name) expected) name))
+
+(fn/private contains [(name text/T) (part text/T)] unit/T
+  (check (text/contains (read name) part) name))
+
+(fn/private excludes [(name text/T) (part text/T)] unit/T
+  (check (! (text/contains (read name) part)) name))
+
+(fn/private lines [(name text/T)] (array/T text/T)
+  (text/split (text/trim-end (read name)) "\n"))
+
+(fn/private inventory [] unit/T
+  (let/* [
+    (names (array/sorted (lines "names")))
+    (adapter (array/filter names (lambda [name]
+      (and (! (text/starts-with name "cli-")) (! (text/= name "wasm-sections"))))))]
+    (do
+      (check (text/= (text/join names "\n") (text/join (array/sorted (lines "command")) "\n")) "command")
+      (check (text/= (text/join adapter "\n") (text/join (array/sorted (lines "adapter")) "\n")) "adapter"))))
+
+(fn/private protocol [(line text/T)] text/T
+  (let/* [
+    (row (require (json/read line) "selection"))
+    (source (require (json/decode-field row "text" json/decode-text) "text"))]
+    (require (json/decode-text (require (json/read source) "source")) "name")))
+
+(fn/private catalog [] unit/T
+  (let/* [
+    (names (text/format (text/join (array/map (lines "selection") protocol) "\n") "\n"))
+    (header "name,area,coverage\n")
+    (csv "csv,streams,\"CSV records, fields and streams\"\n")]
+    (do
+      (check (text/= names "jsonrpc\nwebsocket\n") "selection")
+      (exact "protocols" names)
+      (exact "trailing" names)
+      (exact "mixed" (text/format (read "streams") names))
+      (check (text/starts-with (read "csv") header) "csv")
+      (contains "csv" csv)
+      (excludes "csv" "jsonrpc")
+      (exact "empty-filter" (read "csv"))
+      (exact "row" (text/format header csv))
+      (exact "filtered" "websocket\n")
+      (exact "name" "csv\n")
+      (exact "description" "CSV records, fields and streams\n")
+      (exact "override" (read "description")))))
+
+(fn/private help [] unit/T
+  (do
+    (exact "greet" "greet 1.0\n")
+    (exact "version" "test-report 0.1.0\n")
+    (exact "show-version" (read "version"))
+    (exact "list-version" (read "version"))
+    (exact "help-long" (read "help"))
+    (exact "list-help-long" (read "list-help"))
+    (contains "help" "Commands:\n  list\n      List test groups. Defaults to --format=csv.\n  show\n")
+    (contains "help" "-V, --version")
+    (contains "help" "-f, --format <FORMAT>")
+    (excludes "help" "--filter")
+    (contains "list-help" "(choices: collections, encoding, streams, protocols, wasm)")
+    (contains "list-help" "-s, --filter <TEXT>\n      Only show names containing TEXT. (default: \"\")")
+    (contains "list-help" "Shared options:\n  -V, --version\n      Show version and exit.\n  -f, --format")
+    (check (text/starts-with (read "show-help") "Usage: test-report show [OPTIONS] <group>") "show-help")
+    (exact "complete-repeat" "protocols\u0000")
+    (exact "complete-list" "protocols\u0000")
+    (exact "complete-show" "jsonrpc\u0000")))
+
+(fn/private errors [] unit/T
+  (do
+    (contains "greet-short" "unknown option '-V'")
+    (contains "greet-typo" "Did you mean '--help'?")
+    (contains "version-value" "--version does not take a value")
+    (contains "version-literal" "invalid group '--version'")
+    (contains "area" "invalid area 'unknown'")
+    (contains "area" "\nTry 'test-report list --help'")
+    (exact "extra-area" (read "area"))
+    (contains "missing" "missing argument <COMMAND>")
+    (contains "unknown" "unknown command 'unknown'\nTry 'test-report --help'")
+    (contains "filter" "unknown option '-s'")
+    (contains "show-filter" "unknown option '-s'\nTry 'test-report show --help'")
+    (contains "group" "missing argument <group>")
+    (contains "literal" "invalid group '--help'")
+    (contains "absent" "invalid group 'absent'")
+    (contains "absent" "jsonrpc")
+    (check (text/starts-with (read "bad-format") "test-report: invalid --format") "bad-format")
+    (check (text/starts-with (read "bad-local") "test-report list: invalid --format") "bad-local")
+    (contains "after-end" "invalid group '-fnames'")
+    (exact "command-typo" "test-report: unknown command 'lsit'\nDid you mean 'list'?\nTry 'test-report --help' for usage.\n")
+    (exact "option-typo" "test-report list: unknown option '--fomrat'\nDid you mean '--format'?\nTry 'test-report list --help' for usage.\n")
+    (contains "filter-typo" "Did you mean '--filter'?")
+    (excludes "show-typo" "Did you mean")
+    (excludes "global-typo" "Did you mean")))
+
+; Checks names, formats, completions and diagnostics in a granted output directory.
+(fn main [] unit/T
+  (do
+    (catalog)
+    (help)
+    (errors)
+    (match (cli/args)
+      ((:array "--inventory") (inventory))
+      ((:array) ())
+      (_ (cli/exit 2)))))

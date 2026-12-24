@@ -44,16 +44,17 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
-[Markdown diagnostics](docs/spec/tests.md#unsaved-native-tests) now report a single page location for a fence error and retain the module path for import errors.
+Run `bash tests/test-report.sh` to verify the [report CLI](docs/spec/self-checks.md) with Node blocked.
+The `test-report` command group also compares both inventories with the focused runner.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run the [test report checks](tests/test-report.mjs) through dX and Wasmtime.
-Keep the [focused runner](tests/focused.mjs) as an independent inventory for command and adapter groups.
-Verify names, CSV, completion bytes and diagnostics through the ordinary command.
+Move the [calendar command checks](tests/calendar.mjs) to dX and Wasmtime.
+Cross-check the expected UTC instants against the independent reference before retiring the JavaScript fixture.
+Cover leap dates, fractional seconds, daylight saving gaps and repeated times with a reproducible zone file.
 
 ## Bootstrap details
 
