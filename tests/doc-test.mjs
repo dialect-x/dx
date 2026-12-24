@@ -48,78 +48,10 @@ try {
   assert.throws(() => reader.examples(markdown, 42), TypeError)
   assert.deepEqual(reader.examples(markdown, 'missing'), [])
 
-  const check = (...paths) => spawnSync(join(repo, 'tools/check-docs.sh'), paths, {cwd, encoding: 'utf8'})
-  const combined = (...args) => {
-    const {status, stdout, stderr} = check('--links', '--all-first', ...args)
-    return [status, stdout, stderr]
-  }
-  writeFileSync(join(cwd, 'valid.dx'), '#!/usr/bin/env dx\n; Reads.\n(fn read [] i32/T 1)', {flag: 'wx'})
-  const valid = check('valid.dx')
-  assert.equal(valid.status, 0, valid.stderr)
-  assert.equal(valid.stdout, '1 documented dX declarations\n')
-  writeFileSync(join(cwd, 'bad.dx'), '; @module\r\n; Attached.\r\n(fn f [] unit/T ())\r\n(struct Empty [])', {flag: 'wx'})
-  const rejected = check('bad.dx')
-  assert.equal(rejected.status, 1)
-  assert.equal(rejected.stdout, '')
-  assert.equal(rejected.stderr, 'bad.dx:1: expected a detached module header\n' +
-    'bad.dx:3: expected a documentation summary for fn\nbad.dx:4: expected a documentation summary for struct\n')
-
   mkdirSync(join(cwd, 'guide'))
   const helper = join(cwd, 'guide/helper.dx')
   writeFileSync(helper, '(fn n [] i32/T 42)')
-  const index = join(cwd, 'index.md')
-  writeFileSync(index, '# Start\n[notes](guide/notes.md#tpoic)\n', {flag: 'wx'})
-  writeFileSync(entry, '# Topic\n[back](../index.md#start) and [gone](missing.md)\n', {flag: 'wx'})
-  const broken = check('--links')
-  assert.equal(broken.status, 1)
-  assert.equal(broken.stdout, '')
-  assert.equal(broken.stderr, 'guide/notes.md:2: missing.md: missing file or directory\n' +
-    'index.md:2: guide/notes.md#tpoic: missing heading in guide/notes.md (did you mean #topic?)\n')
-  // A failed full check keeps file order and suppresses errors from the selection and index.
-  const last = join(cwd, 'last.md')
-  writeFileSync(last, '[gone](gone.md)\n', {flag: 'wx'})
-  assert.deepEqual(combined('--from', 'absent.md', 'index.md', 'unknown'),
-    [1, '', broken.stderr + 'last.md:1: gone.md: missing file or directory\n'])
-  rmSync(last)
-  writeFileSync(index, '# Start\n[bad](guide/helper.dx#L2)\n')
-  const bounds = check('--links', 'index.md')
-  assert.equal(bounds.status, 1)
-  assert.equal(bounds.stderr, 'index.md:2: guide/helper.dx#L2: invalid source line\n')
-  writeFileSync(index, '# Start\n[notes](guide/notes.md#topic)\n[source](guide/helper.dx#L1)\n')
-  const focused = check('--links', 'index.md')
-  assert.equal(focused.status, 0, focused.stderr)
-  assert.equal(focused.stdout, '2 local links, 2 fragments in 1 Markdown file\n')
-  assert.deepEqual(combined('index.md'), [1, '', 'guide/notes.md:2: missing.md: missing file or directory\n'])
-
-  const readme = join(cwd, 'guide/README.md')
-  writeFileSync(readme, '# Guide\n[notes](notes.md#topic)\n[back](../index.md)\n', {flag: 'wx'})
-  writeFileSync(entry, '# Topic\n[back](../index.md#start)\n')
-  writeFileSync(index, '# Start\n[guide](guide)\n![preview](guide/notes.md)\n')
-  const through = check('--links', '--from', './index.md', '--depth', '2', file)
-  assert.equal(through.status, 0, through.stderr)
-  assert.equal(through.stdout, '1 local link, 1 fragment in 1 Markdown file\n')
-  const orphan = join(cwd, 'guide/alone.md')
-  writeFileSync(orphan, '[self](#alone)\n\n# Alone\n', {flag: 'wx'})
-  const tooFar = check('--links', '--from', 'index.md', '--depth', '1', 'guide')
-  assert.equal(tooFar.status, 1)
-  assert.equal(tooFar.stderr, 'guide/alone.md: unreachable from index.md\n' +
-    'guide/notes.md: 2 links from index.md (maximum 1)\n')
-  const all = '6 local links, 3 fragments in 4 Markdown files\n'
-  // Routes can cross unselected pages and only the selected pages require a route.
-  assert.deepEqual(combined('--from', './index.md', '--depth', '2', file, 'guide/./notes.md'),
-    [0, all + through.stdout, ''])
-  assert.deepEqual(combined('--from', 'index.md', '--depth', '1', 'guide'), [1, all, tooFar.stderr])
-  const depthOnly = check('--links', '--depth', '1')
-  assert.equal(depthOnly.status, 1)
-  assert.equal(depthOnly.stderr, '--depth requires --from\n')
-  assert.deepEqual(combined('--depth', '1'), [1, all, depthOnly.stderr])
-  const missing = check('--links', '--from', 'guide/helper.dx', 'index.md')
-  assert.equal(missing.status, 1)
-  assert.equal(missing.stderr, 'guide/helper.dx: expected a Markdown index\n')
-  assert.deepEqual(combined('--from', 'guide/helper.dx', 'absent', 'index.md'),
-    [1, all, 'absent: expected a Markdown file or directory\n' + missing.stderr])
-
-  writeFileSync(entry, source)
+  writeFileSync(entry, source, {flag: 'wx'})
   assert.match(run(1, 'guide').stderr, /No tests found/)
   assert.equal(run(0, '--jobs', '2', '--list', file).stdout,
     file + ':19:3 same\n' + file + ':25:3 same\n')

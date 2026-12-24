@@ -4,6 +4,7 @@
 
 The [dX link checker](../../pkg/README.md#checking-markdown-links) resolves local Markdown links, heading fragments and source lines.
 Run `tools/check-docs.sh --links` in a complete checkout or pass specific pages for a focused check.
+Run `tests/commands.sh documentation` for [declaration summaries, broken links and route diagnostics](../../tests/commands/documentation.sh).
 
 The [documentation index](../../docs/index.md) links to short language and compiler guides.
 The [glossary](../../docs/glossary.md) connects terms to examples and implementation files.

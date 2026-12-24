@@ -41,6 +41,8 @@ pkg/analysis/lint.dx lint
 pkg/analysis/lint.test.dx lint
 pkg/analysis/snapshot.dx lint
 pkg/check-flow.dx lint
+pkg/check-docs.dx documentation
+pkg/check-links.dx documentation
 pkg/flow-lint.test.dx lint
 pkg/flow-source.dx lint
 pkg/flow-source.test.dx lint
@@ -108,6 +110,7 @@ tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
 tests/help-catalog.sh offline-help
 tests/median.dx median
+tools/check-docs.sh documentation
 tools/provider-matrix.dx provider
 tools/test-report.bash completion
 verify/array-law.dx array-law

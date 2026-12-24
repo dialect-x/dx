@@ -184,6 +184,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Change | Focused command |
 | --- | --- |
 | Search or shared compiler startup | `tests/commands.sh search cold-tools search-reuse search-cache dx-test check-edits` |
+| Declaration summaries and Markdown links | `tests/commands.sh documentation` |
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
 | External scripts, deep expressions, effects and mapped traps | `tests/commands.sh --compiler dx.wasm script` |
 | Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |
