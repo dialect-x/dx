@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh position-queries` for [offset, selector, reference and rename checks](tests/commands/position-queries.sh) without Node.
-The checker stays open while an edit moves the imported declaration to another line.
+Run `tests/commands.sh type-reports` for [S-expression type reports](tests/commands/type-reports.sh) without Node.
+The checks cover piped input, resident queries and the effects of callback fields and returned functions.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move [S-expression type reports](tests/type-query.mjs) to dX.
-Compare standalone output with resident replies, preserve stdin bytes and verify the effect rows on record callbacks and returned functions.
+Move [type query diagnostics](tests/type-query.mjs) for invalid columns and missing answers to dX.
+Check both help flags and distinguish a missing type in a checker reply from a failed command.
 
 ## Bootstrap details
 

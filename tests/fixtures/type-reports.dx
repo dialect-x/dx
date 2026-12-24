@@ -1,0 +1,102 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+(fn/private make-location [(path text/T)] text/T
+  (match (cli/read-stdin-text)
+    ((Ok contents)
+      (match (array/find-index (text/split contents "\n") (lambda [line] (text/starts-with line "(fn (make ")))
+        ((Some i) (text/format path ":" (+ i 1) ":6"))
+        ((None) (trap))))
+    (_ (trap))))
+
+(fn/private forms [(name text/T) (rows (array/T text/T))] unit/T
+  (let report (text/join rows "\n")
+    (do
+      (file/line name report)
+      (file/line (text/format name "-json") (json/quote report)))))
+
+(fn/private imported [(span text/T) (target text/T)] text/T
+  (text/format "(type \"p/make\" (span " span ") :type (-> i32/T bool/T (p/T i32/T bool/T))"
+    " :result (p/T i32/T bool/T) :definition " target ")"))
+
+(fn/private records [] unit/T
+  (do
+    (file/save "records" (text/join (array/literal text/T
+      "(struct Data [(count i32/T)])"
+      "(struct Job [(run (-> i32/T))])"
+      "(fn count [(data Data)] i32/T (get data count))"
+      "(fn apply-job [(data Data) (job Job)] i32/T (+ (count data) (apply (get job run))))"
+      "(fn later [(data Data)] (-> i32/T) (lambda [] (count data)))"
+      "(fn run [(data Data) (f (-> Data i32/T))] i32/T (apply f data))") "\n"))
+    (file/line "report" (text/join (array/literal text/T
+      "(type \"count\" (span 66 71) :type (-> Data i32/T) :result i32/T)"
+      "(type \"apply-job\" (span 114 123) :type (-> Data Job i32/T :effects [(row (get 1 run))]) :result i32/T)"
+      "(type \"later\" (span 198 203) :type (-> Data (-> i32/T :effects []) :effects []) :result (-> i32/T :effects []))"
+      "(type \"run\" (span 259 262) :type (-> Data (-> Data i32/T :effects [(row 1)]) i32/T :effects [(row 1)]) :result i32/T)") "\n"))))
+
+; Pairs a checker request with its exact JSON response.
+(struct Query [(request text/T) (reply text/T)])
+
+(fn/private query [(mode text/T) (position text/T) (answer text/T)] Query
+  (new Query (text/format mode " " position)
+    (text/format "{\"ok\":true,\"" mode "\":" (json/quote answer) "}")))
+
+(fn/private positions [(path text/T)] unit/T
+  (let items (array/literal Query
+    (query "type" "2 14" "i32/T")
+    (query "type" "3 14" "(-> i32/T i32/T)")
+    (query "type" "3 41" "i32/T")
+    (query "type" "3 48" "i32/T")
+    (query "type" "4 7" "(p/T i32/T bool/T)")
+    (query "type" "5 8" "(-> i32/T i32/T)")
+    (query "type" "6 14" "bool/T")
+    (query "type" "6 36" "i32/T")
+    (query "type" "6 41" "i32/T")
+    (query "type" "7 28" "i32/T")
+    (query "type" "7 30" "bool/T")
+    (query "definition" "3 48" (text/format path ":2:14"))
+    (query "definition" "3 53" (text/format path ":3:41"))
+    (query "definition" "5 8" (text/format path ":3:13"))
+    (query "definition" "5 16" (text/format path ":4:6"))
+    (query "definition" "6 41" (text/format path ":6:36"))
+    (query "definition" "7 52" (text/format path ":7:30")))
+    (do
+      (file/line "sample.requests" (text/join (array/map items (lambda [item] (get item request))) "\n"))
+      (file/line "sample.expected" (text/join (array/map items (lambda [item] (get item reply))) "\n")))))
+
+; Writes exact source spans, inferred effects and definition paths for the report checks.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array root pair)
+      (let/* [
+        (path (text/format root "/sample.dx"))
+        (input (json/quote (text/format path ":2:14")))
+        (location (make-location pair))
+        (target (json/quote location))]
+        (do
+          (file/save "sample.dx" (file/sample))
+          (forms "entries" (array/literal text/T
+            "(type \"answer\" (span 28 34) :type (-> i32/T i32/T) :result i32/T)"
+            "(type \"shadow\" (span 177 183) :type (-> bool/T i32/T) :result i32/T)"
+            "(type \"unpack\" (span 221 227) :type (-> bool/T) :result bool/T)"))
+          (file/line "absent" "\"\"")
+          (file/line "unpack" "\"unpack\"")
+          (file/save "unsaved" "; 🙂\r\n(fn value [] i32/T 7)")
+          (file/line "unsaved-forms" (text/format
+            "(type \"fn\" (span 7 9) :type () :definition ())\n"
+            "(type \"value\" (span 10 15) :type (-> i32/T) :result i32/T :definition \"<stdin>:2:5\")"))
+          (file/line "offsets" "[{\"type\":null,\"definition\":null},{\"type\":\"(-> i32/T)\",\"definition\":\"<stdin>:2:5\"}]")
+          (file/line "stdin-definition" "<stdin>:2:5")
+          (file/line "refs" "[{\"start\":10,\"end\":15,\"definition\":\"<stdin>:2:5\"}]")
+          (file/line "pair" location)
+          (file/line "definitions" (text/format "[{\"start\":125,\"end\":131,\"definition\":" target
+            "},{\"start\":253,\"end\":259,\"definition\":" target "}]"))
+          (forms "imported" (array/literal text/T (imported "125 131" target) (imported "253 259" target)))
+          (file/line "inputs" (text/format "(type \"input\" (span 37 42) :type i32/T :definition " input ")\n"
+            "(type \"input\" (span 103 108) :type i32/T :definition " input ")"))
+          (records)
+          (positions path))))
+    (_ (cli/exit 2))))

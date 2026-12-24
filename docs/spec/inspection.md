@@ -62,7 +62,7 @@ Use `dx type --sexp FILE --select QUERY` to pipe checked types into structural s
 Each match includes its quoted spelling, original UTF-16 span and type from one snapshot.
 An outer arrow also exposes its result before any effect bound.
 Add `--with-definition` to include the resolved location.
-The [CLI tests](../../tests/type-query.mjs) cover stdin, paths with spaces, missing answers and queries over the result.
+The [CLI tests](../../tests/commands/type-reports.sh) cover stdin, paths with spaces, missing answers and queries over the result.
 Position queries skip projected callback inference for records proven to contain only data.
 
 [`dx type`](../../.claude/skills/dx/references/commands/types.md) shows specialized signatures at the names of checked array reads and writes, text operations and scalar arithmetic.

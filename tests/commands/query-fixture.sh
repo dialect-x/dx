@@ -1,4 +1,4 @@
-# Shares checker sessions between the local and repository query groups.
+# Shares checker sessions across query groups.
 query_dx=$PWD/dx
 pid=
 cleanup() {
@@ -45,4 +45,37 @@ check_replies() {
     printf '%s\n' "$reply"
   done <"$work/$name.requests" >"$work/$name.actual"
   diff -u "$work/$name.expected" "$work/$name.actual"
+}
+
+# Run these comparisons from the private fixture directory.
+invoke() {
+  local status=0 expected=$1
+  shift
+  "$query_dx" "$@" >|actual 2>|error || status=$?
+  if [[ $status != "$expected" ]]; then cat error >&2; exit 1; fi
+  if (( expected )); then
+    [[ ! -s actual ]]
+  else
+    [[ ! -s error ]] || { cat error >&2; exit 1; }
+  fi
+}
+check() {
+  local file=$1
+  shift
+  invoke 0 "$@"
+  diff -u "$file" actual
+}
+reject() {
+  local status=$1 message=$2
+  shift 2
+  invoke "$status" "$@"
+  grep -Fq -- "$message" error || { cat error >&2; exit 1; }
+}
+ask() {
+  local field=$1 file=$2 reply
+  shift 2
+  printf '%s\n' "$*" >&3
+  IFS= read -r -t 20 reply <&4 || { echo "Missing reply for $*" >&2; exit 1; }
+  printf '{"ok":true,"%s":%s}\n' "$field" "$(<"$file")" >|expected
+  printf '%s\n' "$reply" | diff -u expected -
 }

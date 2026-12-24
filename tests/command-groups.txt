@@ -64,6 +64,7 @@ all script script tests/commands/script.sh --compiler
 all position-queries script tests/commands/position-queries.sh --compiler
 all repository-queries script tests/commands/repository-queries.sh --compiler
 all snapshots script tests/commands/snapshots.sh --compiler
+all type-reports script tests/commands/type-reports.sh --compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler
 all derived-traits script tests/commands/derived-traits.sh --compiler
 all packed-view script tests/commands/packed-view.sh --compiler

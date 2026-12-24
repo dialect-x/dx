@@ -2,34 +2,13 @@
 (import std/cli)
 (import std/json)
 (import std/text)
-(import std/utf8)
+(import query-file :as file)
 
 ; Keeps the CRLF separators and the supplementary character before both uses.
 (fn/private calls [(name text/T)] text/T
   (text/format "(import helper :as h)\r\n(fn/private value [] i32/T 1)\r\n"
     "(fn use [] i32/T (let _ \"😀\" (+ (value) (h/value))))\r\n"
     "(fn shadow [(" name " (-> i32/T))] i32/T (" name "))"))
-
-(fn/private sample [] text/T
-  (text/join (array/literal text/T
-    "(import std/pair :as p)"
-    "(fn answer [(input i32/T)] i32/T"
-    "  (let/* [((step (-> i32/T _)) (lambda [n] (+ input n)))"
-    "    (pair (p/make 41 true))]"
-    "    (step (get pair first))))"
-    "(fn shadow [(x bool/T)] i32/T (let x 42 x))"
-    "(fn unpack [] bool/T (let [n flag] (p/make 1 true) flag))") "\n"))
-
-(fn/private save [(path text/T) (contents text/T)] unit/T
-  (match (utf8/encode contents)
-    ((Ok bytes)
-      (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
-        ((Ok _) ())
-        ((Err code) (do (cli/eprintln (text/format path " errno " code)) (trap)))))
-    (_ (trap))))
-
-(fn/private line [(path text/T) (contents text/T)] unit/T
-  (save path (text/format contents "\n")))
 
 (fn/private row [(path text/T) (line i32/T) (col i32/T) (start i32/T) (name text/T)] text/T
   (text/format "{\"path\":" (json/quote path) ",\"line\":" line ",\"column\":" col
@@ -63,17 +42,17 @@
         (_ location))))
     (offsets (batch (array/literal text/T (point b) (point "null") (point c) (point b))))]
     (do
-      (line (text/format mode "-matches") matches)
-      (line (text/format mode "-offsets") offsets)
+      (file/line (text/format mode "-matches") matches)
+      (file/line (text/format mode "-offsets") offsets)
       (if (text/= mode "both") (return ()) ())
-      (line (text/format mode "-single") (batch (array/literal text/T external)))
-      (line (text/format mode "-local") (batch (array/literal text/T first use param last)))
-      (line (text/format mode "-batch") (batch (array/literal text/T
+      (file/line (text/format mode "-single") (batch (array/literal text/T external)))
+      (file/line (text/format mode "-local") (batch (array/literal text/T first use param last)))
+      (file/line (text/format mode "-batch") (batch (array/literal text/T
         (point b) "null" (point b) (point a) (point a) (point c) (point c))))
       (if (text/= mode "definition")
         (do
-          (line "fn-refs" (batch (array/literal text/T first use)))
-          (line "param-refs" (batch (array/literal text/T param last))))
+          (file/line "fn-refs" (batch (array/literal text/T first use)))
+          (file/line "param-refs" (batch (array/literal text/T param last))))
         ()))))
 
 ; Writes source bytes and independent expected answers for file, offset and selection queries.
@@ -86,23 +65,23 @@
         (b (text/format root "/helper.dx:1:5"))
         (c (text/format path ":4:14"))]
         (do
-          (save "calls.dx" (calls "value"))
-          (save "preview" (calls "action"))
-          (save "sample.dx" (sample))
-          (save "helper.dx" "(fn value [] i32/T 2)")
-          (save "edited" "\n  (fn value [] i32/T 2)")
-          (save "imported" (row path 3 41 95 "h/value"))
-          (save "selected" (text/format (row path 2 13 35 "value") (row path 3 33 87 "value")
+          (file/save "calls.dx" (calls "value"))
+          (file/save "preview" (calls "action"))
+          (file/save "sample.dx" (file/sample))
+          (file/save "helper.dx" "(fn value [] i32/T 2)")
+          (file/save "edited" "\n  (fn value [] i32/T 2)")
+          (file/save "imported" (row path 3 41 95 "h/value"))
+          (file/save "selected" (text/format (row path 2 13 35 "value") (row path 3 33 87 "value")
             (row path 4 14 121 "value") (row path 4 40 147 "value")))
-          (line "type" "(-> i32/T)")
-          (line "definition" b)
-          (line "param" c)
-          (line "fn-target" (json/quote a))
-          (line "param-target" (json/quote c))
-          (line "import-target" (json/quote b))
-          (line "moved-target" (json/quote (text/format root "/helper.dx:2:7")))
-          (line "hole" "[{\"start\":84,\"end\":85,\"type\":\"i32/T\",\"definition\":null}]")
-          (line "empty" "[]")
+          (file/line "type" "(-> i32/T)")
+          (file/line "definition" b)
+          (file/line "param" c)
+          (file/line "fn-target" (json/quote a))
+          (file/line "param-target" (json/quote c))
+          (file/line "import-target" (json/quote b))
+          (file/line "moved-target" (json/quote (text/format root "/helper.dx:2:7")))
+          (file/line "hole" "[{\"start\":84,\"end\":85,\"type\":\"i32/T\",\"definition\":null}]")
+          (file/line "empty" "[]")
           (array/for-each (array/literal text/T "type" "definition" "both")
             (lambda [mode] (responses mode (json/quote a) (json/quote b) (json/quote c)))))))
     (_ (cli/exit 2))))

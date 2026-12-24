@@ -14,38 +14,6 @@ wasmtime run -W gc=y,function-references=y,tail-call=y --dir . expect.wasm "$wor
 entry=$work/calls.dx
 cp calls.dx original
 
-invoke() {
-  local status=0 expected=$1
-  shift
-  "$query_dx" "$@" >|actual 2>|error || status=$?
-  if [[ $status != "$expected" ]]; then cat error >&2; exit 1; fi
-  if (( expected )); then
-    [[ ! -s actual ]]
-  else
-    [[ ! -s error ]] || { cat error >&2; exit 1; }
-  fi
-}
-check() {
-  local file=$1
-  shift
-  invoke 0 "$@"
-  diff -u "$file" actual
-}
-reject() {
-  local status=$1 message=$2
-  shift 2
-  invoke "$status" "$@"
-  grep -Fq -- "$message" error || { cat error >&2; exit 1; }
-}
-ask() {
-  local field=$1 file=$2 reply
-  shift 2
-  printf '%s\n' "$*" >&3
-  IFS= read -r -t 20 reply <&4 || { echo "Missing reply for $*" >&2; exit 1; }
-  printf '{"ok":true,"%s":%s}\n' "$field" "$(<"$file")" >|expected
-  printf '%s\n' "$reply" | diff -u expected -
-}
-
 flags=(--compiler "$compiler")
 selector='(atom value)'
 scoped='(inside (form fn use) (atom h/value))'

@@ -50,7 +50,6 @@ async function request(path, mode, line, column) {
   assert.equal(done, false, 'checker exited before replying')
   const reply = JSON.parse(value)
   assert.equal(reply.ok, true, value)
-  if (mode.includes('--sexp')) return reply.forms
   assert.ok(reply[mode] === null || typeof reply[mode] === 'string', value)
   return reply[mode] ?? ''
 }
@@ -95,55 +94,6 @@ try {
       assert.equal(absent.stderr, 'absent.dx: not found\n')
     }
   }
-  const names = '(name (form fn))'
-  const entries = run(0, 'type', '--sexp', file, '--select', names).stdout
-  assert.equal(await request(file, 'type --sexp', '--select', names), entries.trimEnd())
-  assert.equal(await request(file, 'type --sexp', '--select', '(atom absent)'), '')
-  function pipe(input, ...args) {
-    const result = spawnSync(join(repo, 'dx'), args, {cwd, input, encoding: 'utf8'})
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stderr, '')
-    return result.stdout
-  }
-  assert.equal(pipe(source, 'type', '--sexp', '-', '--select', names), entries)
-  assert.equal(pipe(entries, 'select', '--forms', '(child (clause :result bool/T) (text))', '-'), '"unpack"\n')
-  assert.equal(run(0, 'type', '--sexp', file, '--select', '(atom absent)').stdout, '')
-  assert.match(run(2, 'type', '--sexp', file, '--offsets', '1').stderr, /--sexp/)
-  assert.match(run(1, 'type', '--sexp', file, '--select', '(form fn)').stderr, /returns atoms/)
-  const unsaved = '; 🙂\r\n(fn value [] i32/T 7)'
-  assert.equal(pipe(unsaved, 'type', '--sexp', '--with-definition', '-', '--select', '(any (atom fn) (atom value))'),
-    '(type "fn" (span 7 9) :type () :definition ())\n' +
-    '(type "value" (span 10 15) :type (-> i32/T) :result i32/T :definition "<stdin>:2:5")\n')
-  assert.deepEqual(JSON.parse(pipe(unsaved, 'type', '--with-definition', '-', '--offsets', '7', '10')), [
-    {type: null, definition: null}, {type: '(-> i32/T)', definition: '<stdin>:2:5'},
-  ])
-  assert.equal(pipe(unsaved, 'definition', '-', '2', '5'), '<stdin>:2:5\n')
-  assert.deepEqual(JSON.parse(pipe(unsaved, 'references', '-', '--select', '(atom value)')),
-    [{start: 10, end: 15, definition: '<stdin>:2:5'}])
-  const standard = JSON.parse(run(0, 'definition', file, '--select', '(atom p/make)').stdout)
-  const forms = run(0, 'type', '--sexp', '--with-definition', file, '--select', '(atom p/make)').stdout.trimEnd().split('\n')
-  for (const mode of ['type --sexp --with-definition', 'type --with-definition --sexp']) {
-    assert.equal(await request(file, mode, '--select', '(atom p/make)'), forms.join('\n'))
-  }
-  assert.equal(standard.length, 2)
-  assert.equal(forms.length, standard.length)
-  forms.forEach((row, i) => assert.ok(row.endsWith(' :definition ' + JSON.stringify(standard[i].definition) + ')'), row))
-  const id = source.indexOf('input')
-  const records = `(struct Data [(count i32/T)])
-(struct Job [(run (-> i32/T))])
-(fn count [(data Data)] i32/T (get data count))
-(fn apply-job [(data Data) (job Job)] i32/T (+ (count data) (apply (get job run))))
-(fn later [(data Data)] (-> i32/T) (lambda [] (count data)))
-(fn run [(data Data) (f (-> Data i32/T))] i32/T (apply f data))`
-  const report = pipe(records, 'type', '--sexp', '-', '--select', names)
-  assert.deepEqual(report.trimEnd().split('\n').map(row => row.slice(row.indexOf(':type'))), [
-    ':type (-> Data i32/T) :result i32/T)',
-    ':type (-> Data Job i32/T :effects [(row (get 1 run))]) :result i32/T)',
-    ':type (-> Data (-> i32/T :effects []) :effects []) :result (-> i32/T :effects []))',
-    ':type (-> Data (-> Data i32/T :effects [(row 1)]) i32/T :effects [(row 1)]) :result i32/T)',
-  ])
-  assert.ok(run(0, 'type', '--with-definition', '--sexp', file, '--select', '(atom input)').stdout.startsWith(
-    `(type "input" (span ${id} ${id + 5}) :type i32/T :definition ${JSON.stringify(join(cwd, file) + ':2:14')})\n`))
   const query = (status, line, column) => run(status, 'type', file, String(line), String(column))
   async function position(path, mode, line, column) {
     const answer = await request(path, mode, line, column)
@@ -151,20 +101,6 @@ try {
     return answer
   }
   const typeAt = (line, column) => position(join(cwd, file), 'type', line, column)
-  for (const [line, column, type] of [
-    [2, 14, 'i32/T'], [3, 14, '(-> i32/T i32/T)'], [3, 41, 'i32/T'],
-    [3, 48, 'i32/T'], [4, 7, '(p/T i32/T bool/T)'], [5, 8, '(-> i32/T i32/T)'],
-    [6, 14, 'bool/T'], [6, 36, 'i32/T'], [6, 41, 'i32/T'],
-    [7, 28, 'i32/T'], [7, 30, 'bool/T'],
-  ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
-  const definitionAt = (line, column) => position(join(cwd, file), 'definition', line, column)
-  for (const [line, column, row, col] of [
-    [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
-    [6, 41, 6, 36], [7, 52, 7, 30],
-  ]) assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
-  const pair = join(repo, 'std/pair.dx')
-  const pairLine = readFileSync(pair, 'utf8').split('\n').findIndex(line => line.startsWith('(fn (make ')) + 1
-  assert.equal(run(0, 'definition', file, '4', '13').stdout, pair + ':' + pairLine + ':6\n')
   const edited = join(cwd, 'std', 'map.dx')
   mkdirSync(join(cwd, 'std'))
   writeFileSync(edited, '(fn get [] i32/T missing)')
