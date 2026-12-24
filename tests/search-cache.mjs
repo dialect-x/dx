@@ -1,7 +1,7 @@
 // Exercise real builds without mutating the working compiler or its cache.
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {closeSync, openSync, constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
@@ -20,155 +20,6 @@ const options = {cwd: work, encoding: 'utf8'}
 const expected = 'tree/file:1:needle\n'
 const run = () => execFileSync(dx, args, options)
 
-// Start both matchers with an empty cache and no JavaScript host.
-function checkColdTools(entry, env) {
-  if (process.arch !== 'x64' || spawnSync('bash', ['-c', 'type -P wasm-tools']).status !== 0) return
-  const input = '(fn needle [] unit/T ())\n'
-  const cold = (args, cache) => spawnSync(entry, args, {...options, input, env: {...env, DX_CACHE_DIR: cache}})
-  const search = ['search', 'needle', '-']
-  const cache = mkdtempSync(join(work, 'cold search '))
-  const stdin = join(cache, 'stdin')
-  writeFileSync(stdin, input, {flag: 'wx'})
-  function rejected(diagnostic) {
-    const fd = openSync(stdin, 'r')
-    try {
-      const result = spawnSync(entry, search, {...options, stdio: [fd, 'pipe', 'pipe'], env: {...env, DX_CACHE_DIR: cache}})
-      assert.equal(result.status, 2, result.stderr)
-      assert.match(result.stderr, diagnostic)
-      assert.equal(result.stdout, '')
-      assert.equal(readFileSync(fd, 'utf8'), input)
-    } finally {
-      closeSync(fd)
-    }
-  }
-  function line(number) {
-    const result = cold(search, cache)
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stdout, '-:' + number + ':' + input)
-  }
-  const pipeline = join(work, 'compiler/pipeline.dx')
-  const source = readFileSync(pipeline, 'utf8')
-  utimesSync(pipeline, 1, 1)
-  line(1)
-  // A same-size edit late in the proof must invalidate the tool even with restored timestamps.
-  try {
-    assert.ok(source.startsWith('('))
-    writeFileSync(pipeline, ')' + source.slice(1))
-    utimesSync(pipeline, 1, 1)
-    rejected(/pipeline\.dx/)
-  } finally {
-    writeFileSync(pipeline, source)
-  }
-  line(1)
-  const tool = join(work, 'tools/search.dx')
-  const original = readFileSync(tool, 'utf8')
-  try {
-    writeFileSync(tool, original.replace('start start 1 0', 'start start 2 0'))
-    utimesSync(tool, 1, 1)
-    line(2)
-    writeFileSync(tool, '(')
-    utimesSync(tool, 1, 1)
-    rejected(/search\.dx/)
-  } finally {
-    writeFileSync(tool, original)
-  }
-  line(1)
-  // A worker can print all the expected bytes and still report failure.
-  const bin = mkdtempSync(join(work, 'failed checksum '))
-  const sum = execFileSync('bash', ['-c', 'type -P sha256sum'], {encoding: 'utf8', env}).trim()
-  writeFileSync(join(bin, 'sha256sum'), `#!/bin/sh
-"$SUM" "$@" || exit 1
-for path do
-  if [ "$path" = "$FAIL_INPUT" ]; then exit 1; fi
-done
-`, {flag: 'wx', mode: 0o755})
-  const runtime = execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8', env}).trim()
-  writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
-case " $* " in
-  *" --entry lookup.dx build ") echo 'uncached build' >&2; exit 1 ;;
-esac
-exec "$RUNTIME" "$@"
-`, {flag: 'wx', mode: 0o755})
-  for (const file of [join(work, 'lib/dx.wasm'), tool, pipeline]) {
-    const failed = spawnSync(entry, search, {...options, input,
-      env: {...env, DX_CACHE_DIR: cache, PATH: bin + ':' + env.PATH, SUM: sum, FAIL_INPUT: file, RUNTIME: runtime}})
-    assert.equal(failed.status, 2, failed.stderr)
-    assert.match(failed.stderr, /uncached build/)
-    assert.equal(failed.stdout, '')
-  }
-  // A warm formatter still executes Wasmtime but needs no host reader or compiler.
-  const preview = mkdtempSync(join(work, 'cold format '))
-  const format = ['fmt', '--check', '-']
-  const first = cold(format, preview)
-  assert.equal(first.status, 0, first.stderr)
-  const engine = mkdtempSync(join(work, 'format runtime '))
-  writeFileSync(join(engine, 'wasmtime'), `#!/bin/sh
-case " $* " in
-  *" check <stdin> "|*" needle - "|*" forms (form fn needle) - ") exec "$RUNTIME" "$@" ;;
-  *) echo 'unexpected compiler launch' >&2; exit 92 ;;
-esac
-`, {flag: 'wx', mode: 0o755})
-  const second = spawnSync(entry, format, {...options, input: '(do\n1)', env: {...env,
-    DX_CACHE_DIR: preview, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
-  assert.equal(second.status, 1, second.stderr)
-  assert.equal(second.stderr, '<stdin>\n')
-  // A selected command gets its own proof and must observe replacement of the compiler.
-  const selected = join(work, 'selected.wasm')
-  copyFileSync(compiler, selected, constants.COPYFILE_EXCL)
-  const args = ['search', '--compiler', selected, 'needle', '-']
-  const query = ['select', '--compiler', selected]
-  const match = '(atom needle)'
-  const form = '(form fn needle)'
-  const select = (...args) => cold([...query, ...args], cache)
-  const firstQuery = select('--forms', form, '-')
-  assert.equal(firstQuery.status, 0, firstQuery.stderr)
-  assert.equal(firstQuery.stdout, input)
-  const cached = spawnSync(entry, [...query, '--forms', form, '-'], {...options, input, env: {...env,
-    DX_CACHE_DIR: cache, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
-  assert.equal(cached.status, 0, cached.stderr)
-  assert.equal(cached.stdout, input)
-  assert.equal(select('--spans', match, '-').stdout, '(span "-" 4 10)\n')
-  assert.deepEqual(JSON.parse(select('--json', match, '-').stdout),
-    {path: '-', line: 1, column: 5, start: 4, end: 10, text: 'needle'})
-  assert.equal(select('--source', '(replace (atom needle) next)', '-').stdout, input.replace('needle', 'next'))
-  const path = 'tree/file'
-  // Exercise directory grants with and without an explicit compiler while Node is blocked.
-  const roots = ['tree', 'tree', '-', 'tree']
-  for (const flags of [[], ['--compiler', selected]]) {
-    const list = cold(['select', ...flags, '--forms', '(file "file")', ...roots], cache)
-    assert.equal(list.status, 0, list.stderr)
-    assert.equal(list.stdout, '"tree/file"\n'.repeat(3))
-  }
-  const ordered = select(match, path, '-', path)
-  assert.equal(ordered.status, 0, ordered.stderr)
-  assert.equal(ordered.stdout, 'tree/file:1:1: needle\n-:1:5: needle\ntree/file:1:1: needle\n')
-  const missing = select(match, path, 'absent.dx')
-  assert.equal(missing.status, 2)
-  assert.equal(missing.stdout, 'tree/file:1:1: needle\n')
-  assert.match(missing.stderr, /absent\.dx/)
-  assert.equal(select('(atom absent)', path, '-').status, 1)
-  assert.equal(select('--forms', '(remove (atom needle))', '-').stderr, '--forms requires a read-only query\n')
-  const built = cold(args, cache)
-  assert.equal(built.status, 0, built.stderr)
-  assert.equal(built.stdout, '-:1:' + input)
-  const run = () => spawnSync(entry, args, {...options, input: 'first\nneedle', env: {...env,
-    DX_CACHE_DIR: cache, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
-  const reused = run()
-  assert.equal(reused.status, 0, reused.stderr)
-  assert.equal(reused.stdout, '-:2:needle\n')
-  writeFileSync(selected, 'different compiler')
-  const rejectedSelector = select('--forms', form, '-')
-  assert.equal(rejectedSelector.status, 2, rejectedSelector.stderr)
-  assert.equal(rejectedSelector.stdout, '')
-  const stale = run()
-  assert.equal(stale.status, 2, stale.stderr)
-  assert.equal(stale.stdout, '')
-  assert.match(stale.stderr, /unexpected compiler launch/)
-  const result = cold(['select', '--forms', '(form fn needle)', '-'], mkdtempSync(join(work, 'cold select ')))
-  assert.equal(result.status, 0, result.stderr)
-  assert.equal(result.stdout, input)
-}
-
 // A hint miss must leave the canonical proof usable without Node.
 function checkToolKey() {
   if (process.platform !== 'linux' || spawnSync('bash', ['-c', 'type -P sha256sum']).status !== 0) return
@@ -185,7 +36,6 @@ function checkToolKey() {
 exit 91
 `, {flag: 'wx', mode: 0o755})
   env.PATH = bin + ':' + env.PATH
-  checkColdTools(entry, env)
   assert.equal(search(), expected)
   const session = ['search', '--stdio', 'tree', '--', 'file']
   assert.equal(execFileSync(entry, session, {...options, env, input: 'needle\nmissing\n'}),

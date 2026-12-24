@@ -61,7 +61,7 @@ It streams matches in sorted depth-first order and reports the failing path on a
 The first unreadable directory stops the query before any of its entries are published.
 A [mixed list](launcher.md) can share one dX process across regular files and directories.
 With an explicit compiler the launcher builds the same dX selector for directories, regular files and stdin, including mixed lists and single-input patch previews.
-The [cache checks](../../tests/search-cache.mjs) run each output mode with Node blocked and reject stale commands after compiler replacement.
+The [cache checks](../../tests/commands/cold-tools.sh) run each output mode with Node blocked and reject stale commands after compiler replacement.
 The launcher uses the dX selector for all edits.
 The [JavaScript reader](../../tools/select.mjs) remains in the checkout for independent comparisons and is omitted from distributions.
 The [selector command parser](../../tools/selector-command.dx) checks flag combinations before parsing the query and validates the operation before reading source bytes.

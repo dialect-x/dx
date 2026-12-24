@@ -115,7 +115,7 @@ For example, `./dx search -l 'std/digraph'` checks clients and references after 
 Verify both the new name and absence of the old one.
 Use `tests/commands.sh search` for the matcher and launcher.
 For changes to shared file batches or directory traversal, run `./dx test tools/source-batch.test.dx` and `tests/commands.sh search select launcher`.
-For compiler startup changes, run `tests/commands.sh search-cache` in addition.
+For compiler startup changes, run `tests/commands.sh cold-tools search-cache` in addition.
 It exercises real builds on an isolated copy, including failed builds, edits, reverts and concurrent cold starts.
 Use the [cached search benchmark](../../../../bench/launch.md#cached-repository-search) to measure the public command and verify output across repeated runs.
 

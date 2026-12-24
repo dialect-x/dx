@@ -65,6 +65,7 @@ all command-runner node tests/command-runner.mjs
 all compression script tests/commands/compression.sh
 all http script tests/commands/http.sh
 all libraries script tests/commands/libraries.sh
+all cold-tools script tests/commands/cold-tools.sh --compiler
 all search-cache node tests/search-cache.mjs
 all source-ranges node tests/source-ranges.mjs
 all supervise node tests/supervise.mjs
