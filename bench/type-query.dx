@@ -1,0 +1,99 @@
+(import sample)
+(import type-case :as cases)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/text)
+(import std/utf8)
+
+; Selects one of the real position entry points without translating a point to a batch.
+(enum Request (Check) (Point cases/Hit) (Offset cases/Hit) (Batch (array/T cases/Hit)))
+
+; Returns the checked payload of a successful request or stops on a protocol failure.
+(type/alias Query (-> Request json/T))
+
+; Stops the driver before publishing any timing data.
+(fn fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+; Reads a complete fixture from a preopened directory.
+(fn read [(dir i32/T) (name text/T)] text/T
+  (match (cli/read-file-text-at dir name)
+    ((Ok s) s)
+    (_ (do (fail (text/format "Cannot read " name)) (trap)))))
+
+; Compares every result, including the order and length of a batch.
+(fn valid [(request Request) (answer json/T)] bool/T
+  (match request
+    ((Check) (match answer ((Null) true) (_ false)))
+    ((:or (Point hit) (Offset hit))
+      (match answer ((String value) (text/= value (get hit expected))) (_ false)))
+    ((Batch hits)
+      (match answer
+        ((Array values)
+          (and (= (array/length values) (array/length hits))
+            (array/all (array/map-indexed values (lambda [i item]
+              (match item
+                ((String value) (text/= value (get (array/get hits i) expected)))
+                (_ false)))) (lambda [ok] ok))))
+        (_ false)))))
+
+(fn/private measure [(query Query) (request Request)] i64/T
+  (let/* [
+    (start (sample/now))
+    (reply (query request))
+    (elapsed (i64/- (sample/now) start))]
+    (if (valid request reply) elapsed
+      (do (fail "Unexpected type query result") (trap)))))
+
+(fn/private median [(samples (array/T i64/T))] text/T
+  (sample/milliseconds (array/get (array/sorted samples) (i32/>>> (array/length samples) 1))))
+
+; Rotates the batch to avoid satisfying different measurements from one cached request.
+(fn rotate [(hits (array/T cases/Hit)) (shift i32/T)] (array/T cases/Hit)
+  (let n (array/length hits)
+    (array/init n (lambda [i] (array/get hits (i32/% (+ i shift) n))))))
+
+(fn/private batches [(query Query) (hits (array/T cases/Hit)) (times (array/T i64/T))] text/T
+  (let/* [
+    (n (array/length hits))
+    (samples (array/init n (lambda [i] (measure query (variant _ Batch (rotate hits i))))))
+    (total (array/fold times (i64/from-i32 0) (lambda [a b] (i64/+ a b))))]
+    (text/format "Individual requests total " (sample/milliseconds total) " ms\n"
+      "One batch of " n " positions median " (median samples) " ms\n")))
+
+; Runs the same visit order and validations in both the adapter and resident drivers.
+(fn run [(entry text/T) (source text/T) (offsets bool/T) (check bool/T) (query Query)] unit/T
+  (let/* [
+    (input (match (cases/fixture source (text/= entry "compiler/position.dx"))
+      ((Ok fixture) fixture) ((Err why) (do (fail why) (trap)))))
+    (one (lambda [(hit cases/Hit)]
+      (measure query (if offsets (variant _ Offset hit) (variant _ Point hit)))))
+    (first (array/repeat (i64/from-i32 0) 3))
+    (visits (array/repeat (i64/from-i32 0) 15))
+    (repeats (array/repeat (i64/from-i32 0) 15))
+    (initial (if check
+      (text/format "Check including startup (ms) " (sample/milliseconds (measure query (variant _ Check))) "\n") ""))
+    (_ (iter/for-each (iter/range 0 7) (lambda [round]
+      (iter/for-each (iter/range 0 3) (lambda [i]
+        (let/* [
+          (hit (array/get (get input visits) i))
+          (visit (one hit))
+          (repeat (one hit))
+          (at (+ (* (- round 2) 3) i))]
+          (if (= round 0) (array/set first i visit)
+            (if (< round 2) ()
+              (do (array/set visits at visit) (array/set repeats at repeat))))))))))
+    (fresh (get input fresh))
+    (times (array/map fresh one))
+    (report (text/format initial (if offsets (batches query fresh times) "")
+      "Uncached position median " (median times) " ms\n"
+      (if check "First visits after check (ms) " "First visit including startup (ms) ")
+      "[" (text/join (array/map first sample/milliseconds) ", ") "]\n"
+      "Median of 15 warm queries in " entry "\n"
+      "Revisited position " (median visits) " ms\nSame position " (median repeats) " ms\n"))]
+    (match (utf8/encode report)
+      ((Ok bytes) (match (cli/with-create-new "report" (lambda [writer] (cli/write-chunk writer bytes)))
+        ((Ok _) ()) (_ (fail "Cannot save timings"))))
+      (_ (trap)))))

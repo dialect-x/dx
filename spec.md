@@ -77,14 +77,16 @@ Cached [rename previews](docs/spec/positions.md) reuse the original parsed depen
 Use [dx rename --edits](.claude/skills/dx/references/commands/types.md) for checked UTF-16 replacements in files, stdin and resident editor sessions.
 Use [prepare-editor](docs/guide/compiler.md) to edit in-memory files and inspect types and definitions on the last accepted revision.
 The [snapshot](bench/edits.md#in-memory-document-edits), [command edit](bench/builds.md#editing-one-imported-function), [expression](bench/workloads.md#expression-evaluation) and [resident query](bench/queries.md) benchmarks run without Node.
+Use [open-positions](docs/guide/compiler.md) for point, offset and batch lookups with a shared [bounded cache](.claude/skills/dx/references/standard-library/maps.md#bounded-caches).
+The [type query benchmark](bench/locations.md#local-and-batched-positions) measures resident and in-memory lookups without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move [type query measurements](bench/locations.md#renaming-and-type-queries) to dX for both resident sessions and in-memory adapters.
-Compare line and column requests, UTF-16 offsets and reordered batches on both fixture sizes.
+Move the [test runner benchmark](bench/tests.md) to dX.
+Check test names and output across worker counts, compiler rebuilds, unchanged runs and single-file edits.
 
 ## Bootstrap details
 

@@ -1,0 +1,25 @@
+(import type-case :as cases)
+(import type-query :as driver)
+(import std/array)
+(import std/json)
+(import std/line-index)
+
+(test "type locations count supplementary scalars once and UTF-16 units twice"
+  (let input "; 🙂\r\n  x🙂y"
+    (match (cases/locate input (line-index/create input) "  x🙂y" "x🙂y" "text/T")
+      ((Ok (:array a b c))
+        (and
+          (= (get a line) 2) (= (get a column) 3) (= (get a offset) 8)
+          (= (get b column) 4) (= (get b offset) 9)
+          (= (get c column) 5) (= (get c offset) 11)))
+      (_ false))))
+
+(test "type batch validation rejects unrotated, short and mistyped answers"
+  (let/* [
+    (hits (array/literal cases/Hit (new cases/Hit 1 1 0 "i32/T") (new cases/Hit 2 1 8 "text/T")))
+    (request (variant driver/Request Batch (driver/rotate hits 1)))]
+    (and
+      (driver/valid request (variant _ Array (array/literal json/T (variant _ String "text/T") (variant _ String "i32/T"))))
+      (! (driver/valid request (variant _ Array (array/literal json/T (variant _ String "i32/T") (variant _ String "text/T")))))
+      (! (driver/valid request (variant _ Array (array/literal json/T (variant _ String "text/T")))))
+      (! (driver/valid request (variant _ Array (array/literal json/T (variant _ String "text/T") (variant _ Null))))))))

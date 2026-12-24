@@ -64,6 +64,15 @@ Each successful batch returns JSON text with one string or `null` per offset in 
 The callback holds its own snapshot and can answer more batches after the caller edits the source array.
 The [definition benchmark](../../bench/definition-batch.dx) shows the callback type and a first batch.
 
+Use `open-positions` for a mix of line and column queries, individual offsets and batches.
+Pass the entry, paths, sources and a boolean selecting whether to verify all bodies before the first lookup.
+Match the result with `(Ok [point [offset batch]])`.
+Call `point` with a one-based line and Unicode scalar column, `offset` with a UTF-16 offset or `batch` with an array of offsets.
+Append a boolean to each call to select definitions when true or types when false.
+Single lookups return an empty string for a miss and batches return JSON with nulls.
+The callbacks share the checked graph and a [cache](../../.claude/skills/dx/references/standard-library/maps.md#bounded-caches) of the 64 most recently used replies.
+The [type driver](../../bench/type-adapter.dx) shows the import signature and callback order.
+
 For sequential edits, call `prepare-editor` with the entry, paths and sources.
 It checks the entry and returns a pair of callbacks in `Ok` or a diagnostic in `Err`.
 Match the success case with `(Ok [edit inspect])`.

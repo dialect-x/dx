@@ -60,7 +60,7 @@ Compare the exact source and diagnostics against the CLI after the snapshot requ
 Keep the reader document from the entry before namespace and trait expansion.
 Cache its parent index on the prepared graph so edits invalidate it with the symbol table.
 Compare the resulting spans and answers with `dx select --json` and `--offsets` on a fixed revision.
-Use `node bench/type-query.mjs --adapter ADAPTER.wasm` to measure unseen positions separately from cached replies.
+Use `bench/type-query.sh --adapter ADAPTER.wasm` to measure unseen positions separately from cached replies.
 Keep the position cache tied to the exact prepared program and symbol index.
 Editor lookups retain one successful checking pass and replay source reports onto fresh cursors.
 Preserve reports for aliases, inferred placeholders and other symbols that disappear from checked bodies.

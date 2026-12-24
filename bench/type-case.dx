@@ -1,0 +1,48 @@
+(import rename)
+(import std/array)
+(import std/line-index)
+(import std/result)
+(import std/text)
+
+; Addresses one scalar in a written identifier by position or UTF-16 offset.
+(struct Hit [(line i32/T) (column i32/T) (offset i32/T) (expected text/T)])
+
+; Keeps repeated visits separate from the remaining unqueried positions.
+(struct T [(visits (array/T Hit)) (fresh (array/T Hit))])
+
+; Resolves a unique fixture fragment and enumerates the scalar boundaries of its name.
+(fn locate [(source text/T) (index line-index/T) (fragment text/T) (name text/T) (expected text/T)]
+  (result/T (array/T Hit) text/T)
+  (let/* [
+    (start (try/result (rename/anchor source fragment name)))
+    (point (line-index/position index start))
+    (line (get point line))
+    (width (- (line-index/column-at name (text/code-unit-length name)) 1))]
+    (variant _ Ok (array/init width (lambda [i]
+      (let column (+ (get point column) i)
+        (match (line-index/maybe-offset index line column)
+          ((Some at) (new Hit line column at expected))
+          (_ (trap)))))))))
+
+; Selects three repeated visits and every other column in the first two names.
+(fn fixture [(source text/T) (large bool/T)] (result/T T text/T)
+  (let/* [
+    (index (line-index/create source))
+    (find (lambda [(fragment text/T) (name text/T) (kind text/T)] (locate source index fragment name kind)))
+    (a (try/result (if large
+      (find "(written (get (get input document)" "written" "(array/T reader/Form)")
+      (find "(Err problem)" "problem" "directory/WalkError"))))
+    (b (try/result (if large
+      (find "(starts (array/map forms" "starts" "(array/T i32/T)")
+      (find "(suffixes (array/T text/T))" "suffixes" "(array/T text/T)"))))
+    (c (try/result (if large
+      (find "(target (array/get answers" "target" "text/T")
+      (find "list-files [(first bool/T)" "first" "bool/T"))))
+    (d (try/result (if large
+      (find "(name (try/result (spelling-at" "name" "text/T")
+      (find "(root text/T)" "root" "text/T"))))
+    (visits (array/literal _ (array/get a 2) (array/get c 0) (array/get d 0)))
+    (n (- (array/length a) 1))
+    (fresh (array/init (+ n (array/length b)) (lambda [i]
+      (if (< i n) (array/get a (if (< i 2) i (+ i 1))) (array/get b (- i n))))))]
+    (variant _ Ok (new T visits fresh))))

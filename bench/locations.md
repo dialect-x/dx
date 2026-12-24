@@ -17,7 +17,7 @@ Passing two adapters alternates their order between requests.
 
 ### Local and batched positions
 
-Run `node bench/type-query.mjs` to measure three distinct local type queries in `tools/find-files.dx`.
+Run `bench/type-query.sh` to measure three distinct local type queries in `tools/find-files.dx`.
 The first request includes startup.
 The next two first visits run the checker in the open session.
 After two rounds, the benchmark reports medians for 15 revisits and 15 immediate repeats.
@@ -27,20 +27,23 @@ Add `--offsets` to address the same tokens by their zero-based UTF-16 offsets wi
 This also compares the total latency of the 14 individual requests with the median latency of a single batch.
 Each batch rotates the same positions to avoid reusing a cached reply and checks all answers in request order.
 
-Run `node bench/type-query.mjs --adapter ADAPTER.wasm` for the same requests against an in-memory compiler built from `compiler/adapter.dx`.
-The first request includes reading the adapter and packing the tool and standard library sources.
+Run `bench/type-query.sh --adapter ADAPTER.wasm` for the same requests against an in-memory compiler built from `compiler/adapter.dx`.
+Rebuild older adapters to expose [open-positions](../docs/guide/compiler.md).
+Wasmtime loads the adapter before timing begins.
+The first request includes reading the tool and standard library sources and opening the entry.
+Keep these startup measurements separate from older Node runs that included loading the adapter.
 Unseen positions reuse the checked graph and its source reports after a successful check or lookup.
 Repeated requests measure the snapshot reply cache.
 
-Add `--large` to `node bench/type-query.mjs --adapter ADAPTER.wasm` to query `compiler/position.dx` and its dependencies.
+Add `--large` to `bench/type-query.sh --adapter ADAPTER.wasm` to query `compiler/position.dx` and its dependencies.
 Add `--check` to start with whole-program validation and time the first cursor move separately.
 Compare the combined cost of checking and moving the cursor as well as each phase.
 Compare the initial visit separately from previously unseen positions in the same snapshot.
-The first operation includes module startup, source transfer and checking.
+The large fixture contributes 12 previously unseen columns and rotates all 12 batch orders in offset mode.
 The unseen positions bypass the reply cache while reusing the checked graph.
 Repeated visits measure the reply cache itself.
 
-A changed entry or imported file invalidates both the replies and the checked graph.
+The adapter snapshot stays immutable, so open a new snapshot after changing an entry or import.
 
 ### Earlier position cache measurements
 

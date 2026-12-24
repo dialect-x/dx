@@ -1,0 +1,47 @@
+(import type-query :as driver)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/text)
+
+(struct/private State [(mut started bool/T)])
+
+(fn/private line [(request driver/Request)] text/T
+  (match request
+    ((Check) "check")
+    ((Point hit) (text/format "type " (get hit line) " " (get hit column)))
+    ((Offset hit) (text/format "type --offset " (get hit offset)))
+    ((Batch hits) (text/format "type --offsets " (text/join
+      (array/map hits (lambda [hit] (text/of-i32 (get hit offset)))) " ")))))
+
+(fn/private payload [(reply json/T) (request driver/Request)] json/T
+  (match (json/field reply "ok")
+    ((Some (Bool true)) :when (match reply
+      ((Object fields) (= (array/length fields) (match request ((Check) 1) (_ 2))))
+      (_ false))
+      (match request
+        ((Check) (variant _ Null))
+        (_ (match (json/field reply (match request ((Batch _) "types") (_ "type")))
+          ((Some value) value)
+          (_ (do (driver/fail "Missing type answer") (trap)))))))
+    (_ (do (driver/fail (text/format "Rejected " (line request))) (trap)))))
+
+; Starts the checker on the first timed request and reads one reply per line.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array entry offsets check)
+      (let/* [
+        (lines (cli/stdin-lines))
+        (state (new State false))]
+        (driver/run entry (driver/read 3 "entry.dx") (text/= offsets "yes") (text/= check "yes")
+          (lambda [request]
+            (do
+              (if (get state started) () (do (cli/println "start") (set state started true)))
+              (cli/println (line request))
+              (match (iter/next lines)
+                ((Some (Ok s)) (match (json/read s)
+                  ((Ok answer) (payload answer request))
+                  (_ (do (driver/fail "Invalid checker reply") (trap)))))
+                (_ (do (driver/fail "Missing checker reply") (trap)))))))))
+    (_ (cli/exit 2))))

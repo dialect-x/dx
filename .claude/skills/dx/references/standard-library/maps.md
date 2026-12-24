@@ -33,6 +33,32 @@ The outer option records whether the key exists.
 With optional values, `(Some (None))` means the key exists and stores `None`.
 See the [lookup tests](../../../../../tests/lookup.test.dx) for custom keys and nested options.
 
+## Bounded caches
+
+Use [std/lru](../../../../../std/lru.dx) to limit the number of entries in a mutable cache.
+Reading a key with `get` or updating its value with `put` makes it the most recently used key.
+Use `peek` to inspect a value without changing eviction order.
+A miss leaves the order alone.
+
+```dx
+(import std/lru)
+
+(test "a cache hit keeps the first entry alive"
+  (let cache ((lru/create text/T i32/T) 2)
+    (do
+      (lru/put cache "first" 1)
+      (lru/put cache "second" 2)
+      (lru/get cache "first")
+      (lru/put cache "third" 3)
+      (and
+        (= (lru/size cache) 2)
+        (match (lru/peek cache "second") ((None) true) (_ false))
+        (lru/remove cache "first")))))
+```
+
+A nonpositive capacity disables storage.
+The limit counts keys and places no bound on the size of any single value.
+
 ## Layered lookup
 
 Use `lookup/of` to give different sources the same read-only [trait view](../types/views.md#generic-trait-views).

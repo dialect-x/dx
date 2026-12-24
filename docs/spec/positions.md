@@ -38,7 +38,7 @@ A later build or revision still requires a complete check.
 
 Successful editor checks and position queries share checked bodies on the same snapshot.
 The [pipeline tests](../../compiler/pipeline.test.dx) cover both request orders, failed checks and invalid exports that still permit symbol lookup.
-Use `node bench/type-query.mjs --large --check --adapter ADAPTER.wasm` to time the check and the first cursor move separately.
+Use `bench/type-query.sh --large --check --adapter ADAPTER.wasm` to time the check and the first cursor move separately.
 
 The resident checker and in-memory compiler reuse checked function and test bodies across cursor moves.
 The [symbol index](../../compiler/symbol.dx) records type and definition reports for the entry before specialization can erase written names.

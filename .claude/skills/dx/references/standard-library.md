@@ -14,7 +14,7 @@
 - [Shared folds, combinations and permutations](standard-library/folds.md)
 - [Iterators and mutable cursors](standard-library/iterators.md)
 - [Lookahead and buffered streams](standard-library/lookahead.md)
-- [Maps, sets and ordering](standard-library/maps.md)
+- [Maps, bounded caches, sets and ordering](standard-library/maps.md)
 - [Options and results](standard-library/results.md)
 
 ## Text, files and encodings

@@ -1,0 +1,73 @@
+(import std/hash)
+(import std/map)
+(import std/option)
+
+(type/alias/private (Link K V) (Nullable (Entry K V)))
+(struct/private (Entry K V) [(key K) (mut value V) (mut older (Link K V)) (mut newer (Link K V))])
+
+; Retains a bounded set of key-value pairs in order of most recent access.
+(struct/opaque (T K V) [(limit i32/T) (entries (map/T K (Entry K V))) (mut oldest (Link K V)) (mut newest (Link K V))])
+
+; Creates an empty cache that stores at most limit entries.
+; A nonpositive limit disables storage.
+(fn (create (K hash/Hash) V) [(limit i32/T)] (T K V)
+  (new (T K V) limit ((map/create K (Entry K V))) (ref/null (Entry K V)) (ref/null (Entry K V))))
+
+; Counts the entries currently held by the cache.
+(fn (size K V) [(cache (T K V))] i32/T
+  (map/size (get cache entries)))
+
+(fn/private (detach K V) [(cache (T K V)) (entry (Entry K V))] unit/T
+  (do
+    (match (get entry older)
+      (null (set cache oldest (get entry newer)))
+      ((non-null prev) (set prev newer (get entry newer))))
+    (match (get entry newer)
+      (null (set cache newest (get entry older)))
+      ((non-null next) (set next older (get entry older))))))
+
+(fn/private (append K V) [(cache (T K V)) (entry (Entry K V))] unit/T
+  (do
+    (set entry older (get cache newest))
+    (set entry newer (ref/null (Entry K V)))
+    (match (get cache newest)
+      (null (set cache oldest (ref/nullable entry)))
+      ((non-null prev) (set prev newer (ref/nullable entry))))
+    (set cache newest (ref/nullable entry))))
+
+(fn/private (touch K V) [(cache (T K V)) (entry (Entry K V))] unit/T
+  (if (ref/same (ref/nullable entry) (get cache newest)) ()
+    (do (detach cache entry) (append cache entry))))
+
+; Looks up a value without changing the eviction order.
+(fn (peek (K hash/Hash) V) [(cache (T K V)) (key K)] (option/T V)
+  (match (map/get (get cache entries) key)
+    ((Some entry) (variant _ Some (get entry value)))
+    (_ (variant _ None))))
+
+; Looks up a value and makes a hit the most recently used entry.
+(fn (get (K hash/Hash) V) [(cache (T K V)) (key K)] (option/T V)
+  (match (map/get (get cache entries) key)
+    ((Some entry) (do (touch cache entry) (variant _ Some (get entry value))))
+    (_ (variant _ None))))
+
+; Removes a key and reports whether it was present.
+(fn (remove (K hash/Hash) V) [(cache (T K V)) (key K)] bool/T
+  (match (map/take (get cache entries) key)
+    ((Some entry) (do (detach cache entry) true))
+    (_ false)))
+
+; Inserts or refreshes a value and evicts the least recently used key if the cache was full.
+(fn (put (K hash/Hash) V) [(cache (T K V)) (key K) (value V)] unit/T
+  (if (<= (get cache limit) 0) ()
+    (match (map/get (get cache entries) key)
+      ((Some entry) (do (set entry value value) (touch cache entry)))
+      (_ (let fresh (new (Entry K V) key value (ref/null (Entry K V)) (ref/null (Entry K V)))
+        (do
+          (if (= (size cache) (get cache limit))
+            (match (get cache oldest)
+              ((non-null old) (do (remove cache (get old key)) ()))
+              (null (trap)))
+            ())
+          (map/put (get cache entries) key fresh)
+          (append cache fresh)))))))

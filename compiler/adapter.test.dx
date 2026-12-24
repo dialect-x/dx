@@ -90,6 +90,37 @@
           (match (inspect (array/literal i32/T)) ((Ok "[]") true) (_ false))))
       (_ false))))
 
+(test "position callbacks distinguish query modes, reordered batches and changed argument arrays"
+  (let/* [
+    (paths (array/literal _ "sample.dx"))
+    (sources (array/literal _ "(fn foo [(x i32/T)] i32/T (do x x ))"))
+    (offsets (array/literal _ 30 0))]
+    (match (adapter/open-positions "sample.dx" paths sources false)
+      ((Ok [point [offset batch]])
+        (do
+          (array/set sources 0 "invalid")
+          (and
+            (match (point 1 31 false) ((Ok "i32/T") true) (_ false))
+            (match (point 1 31 true) ((Ok "sample.dx:1:11") true) (_ false))
+            (match (offset 30 false) ((Ok "i32/T") true) (_ false))
+            (match (offset 30 true) ((Ok "sample.dx:1:11") true) (_ false))
+            (match (batch offsets true) ((Ok "[\"sample.dx:1:11\",null]") true) (_ false))
+            (match (batch offsets false) ((Ok "[\"i32/T\",null]") true) (_ false))
+            (do
+              (array/set offsets 0 0)
+              (array/set offsets 1 30)
+              (match (batch offsets false) ((Ok "[null,\"i32/T\"]") true) (_ false)))
+            (match (batch (array/literal _ 30 0) false) ((Ok "[\"i32/T\",null]") true) (_ false))
+            (match (offset -1 false) ((Err _) true) (_ false))
+            (match (offset 30 false) ((Ok "i32/T") true) (_ false)))))
+      (_ false))))
+
+(test "position snapshots can verify all bodies before the first query"
+  (match (adapter/open-positions "bad.dx" (array/literal _ "bad.dx")
+    (array/literal _ "(fn bad [] i32/T false)") true)
+    ((Err _) true)
+    (_ false)))
+
 (test "prepared queries keep the checked snapshot across batches"
   (let/* [
     (entry "sample.dx")

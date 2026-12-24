@@ -8,6 +8,7 @@
 (import std/array)
 (import std/byte-array)
 (import std/line-index)
+(import std/lru)
 (import std/map)
 (import std/option)
 (import std/pair)
@@ -403,6 +404,41 @@
           (let value (open entry workspace true)
             (do (set session input (variant _ Some value)) value))))
         (rename-offset input true at replacement))))))
+
+; Groups coordinate, single-offset and batched-offset queries on the same prepared entry.
+(type/alias Positions (pair/T
+  (-> i32/T i32/T bool/T (result/T text/T text/T))
+  (pair/T
+    (-> i32/T bool/T (result/T text/T text/T))
+    (-> (array/T i32/T) bool/T (result/T text/T text/T)))))
+
+(fn/private cached-position [(answers (lru/T text/T (result/T text/T text/T))) (key text/T)
+  (query (-> (result/T text/T text/T)))] (result/T text/T text/T)
+  (match (lru/get answers key)
+    ((Some answer) answer)
+    (_ (let answer (query)
+      (do (lru/put answers key answer) answer)))))
+
+; Opens one snapshot and optionally checks all bodies before the first lookup.
+; Keeps the 64 most recent distinct replies across all three callbacks.
+; Match the result with `(Ok [point [offset batch]])`.
+; The final boolean of each callback selects definitions when true and types otherwise.
+(fn open-positions [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T)) (verify bool/T)]
+  (result/T Positions text/T)
+  (let/* [
+    (workspace (try/result (workspace-of paths sources)))
+    (prepared (try/result (if verify (checked entry workspace) (open entry workspace true))))
+    (answers ((lru/create text/T (result/T text/T text/T)) 64))
+    (point (lambda [(line i32/T) (column i32/T) (definition bool/T)]
+      (cached-position answers (text/format "point " definition " " line " " column)
+        (lambda [] (pipeline/query prepared line column definition)))))
+    (offset (lambda [(at i32/T) (definition bool/T)]
+      (cached-position answers (text/format "offset " definition " " at)
+        (lambda [] (pipeline/query-offset prepared at definition)))))
+    (batch (lambda [(offsets (array/T i32/T)) (definition bool/T)]
+      (cached-position answers (text/format "batch " definition " " (text/join (array/map offsets text/of-i32) " "))
+        (lambda [] (pipeline/query-offsets prepared offsets definition)))))]
+    (variant _ Ok (pair/make point (pair/make offset batch)))))
 
 ; Checks a fresh snapshot and returns a reusable batch query over its UTF-16 offsets.
 ; The callback selects definitions when true and types otherwise, returning JSON with nulls for misses.

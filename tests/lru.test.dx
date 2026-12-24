@@ -1,0 +1,65 @@
+(import std/iter)
+(import std/lru)
+
+(test "cache hits promote the oldest key while peeks and misses leave the order unchanged"
+  (let cache ((lru/create text/T i32/T) 3)
+    (do
+      (lru/put cache "a" 1)
+      (lru/put cache "b" 2)
+      (lru/put cache "c" 3)
+      (and
+        (match (lru/get cache "a") ((Some 1) true) (_ false))
+        (match (lru/get cache "a") ((Some 1) true) (_ false))
+        (match (lru/peek cache "b") ((Some 2) true) (_ false))
+        (match (lru/get cache "absent") ((None) true) (_ false))
+        (do
+          (lru/put cache "d" 4)
+          (and
+            (= (lru/size cache) 3)
+            (match (lru/get cache "b") ((None) true) (_ false))
+            (match (lru/get cache "c") ((Some 3) true) (_ false))))))))
+
+(test "cache replacement and removal maintain both ends and the middle"
+  (let cache ((lru/create i32/T i32/T) 3)
+    (do
+      (lru/put cache 1 10)
+      (lru/put cache 2 20)
+      (lru/put cache 3 30)
+      (lru/put cache 1 11)
+      (lru/put cache 4 40)
+      (and
+        (match (lru/peek cache 1) ((Some 11) true) (_ false))
+        (! (lru/remove cache 2))
+        (lru/remove cache 1)
+        (lru/remove cache 4)
+        (lru/remove cache 3)
+        (= (lru/size cache) 0)
+        (do (lru/put cache 5 50) (match (lru/get cache 5) ((Some 50) true) (_ false)))))))
+
+(test "cache capacity stays bounded through map growth and repeated eviction"
+  (let cache ((lru/create i32/T i32/T) 64)
+    (do
+      (iter/for-each (iter/range 0 2000) (lambda [i] (lru/put cache i i)))
+      (and
+        (= (lru/size cache) 64)
+        (match (lru/get cache 1935) ((None) true) (_ false))
+        (match (lru/get cache 1936) ((Some 1936) true) (_ false))
+        (match (lru/get cache 1999) ((Some 1999) true) (_ false))))))
+
+(test "singleton and disabled caches"
+  (let/* [
+    (single ((lru/create i32/T text/T) 1))
+    (off ((lru/create i32/T text/T) 0))
+    (negative ((lru/create i32/T text/T) -1))]
+    (do
+      (lru/put single 1 "one")
+      (lru/put single 2 "two")
+      (lru/put off 1 "off")
+      (lru/put negative 1 "negative")
+      (and
+        (= (lru/size off) 0)
+        (= (lru/size negative) 0)
+        (= (lru/size single) 1)
+        (! (lru/remove single 1))
+        (lru/remove single 2)
+        (= (lru/size single) 0)))))
