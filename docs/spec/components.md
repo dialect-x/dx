@@ -38,6 +38,7 @@ The launcher caches the decoded record under `dx-component-v1` using the compile
 It rechecks the record digest, the source digests and any files that were absent during compilation before reuse.
 A WIT edit needs no new core compilation but always goes through component encoding and validation.
 The [report command](../../tools/component-report.dx) reads the declarations, explicit provider manifests and the public WIT graph of the encoded component.
+After reading the manifests it joins the remaining lines with [text/join-iter](../../.claude/skills/dx/references/standard-library/text.md) to preserve blank lines in the WIT graph.
 It shares [provider checks](../../tools/provider-report.dx) with the portable launcher.
 The native installer removes the JavaScript component launcher from the staged toolchain.
 

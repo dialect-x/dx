@@ -51,21 +51,17 @@ The [JSON Lines filter](app/json-field.dx) accepts `--default JSON` to replace m
 Use `--pointer` with [json-csv](app/json-csv.dx) to select [nested values](docs/guide/filters.md#stream-json-lines-and-csv) and `--missing TEXT` to fill absent cells.
 Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) with `./dx run app/csv-json.dx` or supply column names for headerless data.
 Use `--no-header` for the reverse direction and [command/map](.claude/skills/dx/references/commands/supplied-arguments.md#transform-one-argument) to transform a single parsed argument.
-Group adjacent items by a computed key with [iter/runs-by](.claude/skills/dx/references/standard-library/iterators.md) or use `iter/dedup-by` to yield the first item of each run immediately.
-Use `iter/pairwise` for overlapping pairs of consecutive items.
-Run `bench/byte-size.sh` to [measure byte literal commands](bench/size.md#constant-byte-literals) and check fresh allocation with Wasmtime.
-Use `bench/enum-size.sh` to [measure derived enum operations](bench/enums.md) without Node.
-Use `iter/intersperse` to insert a separator between successive items without consuming the whole stream.
-Run `./dx test tests/selection.test.dx tests/queue.test.dx` for exhaustive small [selection](tests/selection-model.dx) and [queue](tests/queue-model.dx) comparisons in dX.
-Run `tests/commands.sh --native csv-json formats` to check the filters without Node.
+The [iterator guide](.claude/skills/dx/references/standard-library/iterators.md) covers grouping runs, dropping adjacent duplicates, forming pairs and inserting separators.
+Use [text/join-iter](.claude/skills/dx/references/standard-library/text.md) to join the remaining fields of a text iterator.
+Run [byte literal](bench/size.md#constant-byte-literals) and [enum size](bench/enums.md) benchmarks with `bench/byte-size.sh` and `bench/enum-size.sh` without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Add `text/join-iter` for the remaining fields of a text iterator and use it in the component report.
-Check empty fields, split surrogate pairs and exact cursor consumption.
+Move the [generic layout benchmark](bench/generics.md) to dX.
+Preserve rotating adapter order, warmup rounds and the exact expanding layout diagnostic.
 
 ## Bootstrap details
 

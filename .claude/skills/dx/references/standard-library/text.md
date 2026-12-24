@@ -125,7 +125,20 @@ An empty separator splits by Unicode scalar value and keeps each unpaired surrog
 For example, splitting `"A🙂"` on `""` gives two fields.
 Use `(text/join fields separator)` to put a separator between successive fields.
 Joining the split fields with the original separator reconstructs the input.
+Use `text/join-iter` to consume the remaining fields of a finite iterator.
+It keeps nonempty fragments in a builder until it constructs the final text.
+Empty fields still count when placing separators.
 Literal splitting, replacement and joining preserve the UTF-16 units outside each match, even if a host supplies only half of a surrogate pair as the separator.
+
+```dx
+(import std/array)
+(import std/iter)
+(import std/text)
+
+(test "join remaining lines after a header"
+  (let lines (iter/of-array (array/literal _ "header" "one" "" "three"))
+    (text/= (text/join-iter (iter/skip lines 1) "\n") "one\n\nthree")))
+```
 
 Use `(text/replace source search replacement)` to substitute nonoverlapping literal matches from left to right.
 An empty search returns the original text and an empty replacement deletes each match.

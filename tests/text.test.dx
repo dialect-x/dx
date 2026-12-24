@@ -4,6 +4,29 @@
 (import std/text)
 (import std/u16-array :as units)
 
+(test "join-iter consumes only remaining fields and preserves empty positions"
+  (let fields (iter/of-array (array/literal _ "skip" "" "a" "" "" "b" ""))
+    (and
+      (match (iter/next fields) ((Some "skip") true) (_ false))
+      (text/= (text/join-iter fields ",") ",a,,,b,")
+      (match (iter/next fields) ((None) true) (_ false))
+      (text/= (text/join-iter fields ",") "")
+      (text/= (text/join-iter (iter/of-array (array/literal _ "one")) ",") "one"))))
+
+(test "join-iter handles long streams of empty fields without growing the stack"
+  (let fields (iter/map (iter/range 0 100000) (lambda [_] ""))
+    (= (text/code-unit-length (text/join-iter fields ",")) 99999)))
+
+(test "join-iter preserves surrogate halves in fields and separators"
+  (let/* [
+    (high (ref/cast text/T (units/literal 55357)))
+    (low (ref/cast text/T (units/literal 56898)))
+    (join (lambda [(sep text/T)] (text/join-iter (iter/of-array (array/literal _ high low)) sep)))]
+    (and
+      (text/= (join "") "🙂")
+      (text/= (join low) (ref/cast text/T (units/literal 55357 56898 56898)))
+      (text/= (join high) (ref/cast text/T (units/literal 55357 55357 56898))))))
+
 (test "formatting copies text after evaluating every operand and validates the joined result"
   (let/* [
     (storage (units/literal 65))

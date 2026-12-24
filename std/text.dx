@@ -559,6 +559,24 @@
       (end (copy-units (array/get fields index) out start))]
       (join-fields fields separator out (+ index 1) end))))
 
+(fn/private join-rest [(fields (iter/T text/T)) (separator text/T) (out Builder)] text/T
+  (match (iter/next fields)
+    ((None) (of-builder out))
+    ((Some field)
+      (do
+        (append out separator)
+        (append out field)
+        (join-rest fields separator out)))))
+
+; Joins the remaining fields of a finite iterator with a separator between successive fields.
+; Preserves empty fields and all UTF-16 units without collecting the fields into an array.
+(fn join-iter [(fields (iter/T text/T)) (separator text/T)] text/T
+  (match (iter/next fields)
+    ((None) "")
+    ((Some first)
+      (let out (builder)
+        (do (append out first) (join-rest fields separator out))))))
+
 ; Combines text fields into one string.
 ; Inserts the separator between consecutive fields and preserves every UTF-16 unit.
 (fn join [(fields (array/T text/T)) (separator text/T)] text/T

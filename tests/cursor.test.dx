@@ -19,6 +19,12 @@
 (fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
   (method iter/Cursor next cursor))
 
+(test "join-iter stops at the first end of input"
+  (let/* [
+    (c (new Countdown 3 0))
+    (fields (iter/map (iter/of-cursor c) (lambda [n] (text/format n))))]
+    (and (text/= (text/join-iter fields "|") "3|2|1") (= (get c pulls) 4))))
+
 (test "intersperse reads ahead only when yielding a separator"
   (let/* [
     (c (new Countdown 2 0))

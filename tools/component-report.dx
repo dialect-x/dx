@@ -51,7 +51,7 @@
         (files ((vector/create provider/File)))
         (selected (try/result (selection flags input files)))]
         (provider-report/report artifact target world entry hosts selected (array/of-vector files)
-          (text/join (array/of-iter input) "\n"))))
+          (text/join-iter input "\n"))))
     (_ (raise "Invalid component report arguments"))))
 
 ; Prints the requested dependency report and fails if a provider is missing or incompatible.
