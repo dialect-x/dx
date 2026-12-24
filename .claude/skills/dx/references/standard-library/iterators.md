@@ -67,6 +67,21 @@ Asking for another item during an infinite run of equal keys will wait forever.
       (_ false))))
 ```
 
+Use `iter/pairwise` for adjacent pairs such as consecutive readings.
+The first pull reads at most two items and later pulls read at most one.
+Empty inputs and singletons yield no pairs.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "neighboring pairs share the middle reading"
+  (let readings (iter/of-array (array/literal _ 5 9 7))
+    (match (array/of-iter (iter/pairwise readings))
+      ((:array [5 9] [9 7]) true)
+      (_ false))))
+```
+
 Use `(iter/windows items size)` for overlapping runs of exactly `size` items.
 For example, `(iter/windows (iter/range 1 5) 3)` yields the arrays `[1 2 3]` and `[2 3 4]`.
 The first pull fills the window and each later pull advances by one item.

@@ -211,6 +211,19 @@
 (fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
   (zip-with left right (lambda [a b] (pair/make a b))))
 
+; Yields overlapping pairs of adjacent items in source order.
+; Reads up to two items for the first pair and one more for each later pair.
+(fn (pairwise Item) [(items (T Item))] (T (pair/T Item Item))
+  (unfold (variant (option/T Item) None)
+    (lambda [previous]
+      (let/* [
+        (left (match previous
+          ((Some item) item)
+          ((None) (try/option (next items)))))
+        (following (next items))
+        (right (try/option following))]
+        (variant _ Some (pair/make (pair/make left right) following))))))
+
 (fn/private (fill-row A) [(streams (array/T (T A))) (row (array/T A)) (at i32/T)] bool/T
   (if (= at (array/length streams)) true
     (match (next (array/get streams at))

@@ -129,6 +129,8 @@ Iterators and lookahead cursors share this contract.
 The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
 
 [Iterator batches](../../.claude/skills/dx/references/standard-library/iterators.md) collect consecutive items into independent arrays on demand with `iter/chunks`.
+For overlapping pairs, `iter/pairwise` reuses the right item as the next left item without allocating a window array.
+It consumes at most two items on the first pull and one per subsequent pull until permanent exhaustion.
 For overlapping runs, `iter/windows` yields complete windows and advances by one item between results.
 Use `iter/runs-by` for maximal runs of equal keys in input order.
 It computes each key once and requires only `equal/Eq`.

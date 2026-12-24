@@ -19,6 +19,31 @@
 (fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
   (method iter/Cursor next cursor))
 
+(test "pairwise consumes short inputs once without yielding a pair"
+  (iter/all (iter/range 0 2) (lambda [size]
+    (let/* [
+      (c (new Countdown size 0))
+      (pairs (iter/pairwise (iter/of-cursor c)))]
+      (and
+        (= (get c pulls) 0)
+        (match (iter/next pairs) ((None) true) (_ false))
+        (match (iter/next pairs) ((None) true) (_ false))
+        (= (get c pulls) (+ size 1)))))))
+
+(test "pairwise pulls only through the right item and stops permanently"
+  (let/* [
+    (c (new Countdown 3 0))
+    (pairs (iter/pairwise (iter/of-cursor c)))]
+    (and
+      (= (get c pulls) 0)
+      (match (iter/next pairs) ((Some [3 2]) true) (_ false))
+      (= (get c pulls) 2)
+      (match (iter/next pairs) ((Some [2 1]) true) (_ false))
+      (= (get c pulls) 3)
+      (match (iter/next pairs) ((None) true) (_ false))
+      (match (iter/next pairs) ((None) true) (_ false))
+      (= (get c pulls) 4))))
+
 (test "dedup-by emits immediately and computes one key per consumed item"
   (let/* [
     (c (new Countdown 5 0))

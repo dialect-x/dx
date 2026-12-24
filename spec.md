@@ -52,6 +52,7 @@ Use `--pointer` with [json-csv](app/json-csv.dx) to select [nested values](docs/
 Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) with `./dx run app/csv-json.dx` or supply column names for headerless data.
 Use `--no-header` for the reverse direction and [command/map](.claude/skills/dx/references/commands/supplied-arguments.md#transform-one-argument) to transform a single parsed argument.
 Group adjacent items by a computed key with [iter/runs-by](.claude/skills/dx/references/standard-library/iterators.md) or use `iter/dedup-by` to yield the first item of each run immediately.
+Use `iter/pairwise` for overlapping pairs of consecutive items.
 Run `./dx test tests/selection.test.dx tests/queue.test.dx` for exhaustive small [selection](tests/selection-model.dx) and [queue](tests/queue-model.dx) comparisons in dX.
 Run `tests/commands.sh --native csv-json formats` to check the filters without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
@@ -60,8 +61,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Add `iter/pairwise` to yield overlapping pairs without allocating a window array.
-Check exact pull counts, empty and singleton inputs and reference identity.
+Move the byte literal size benchmark to dX and compare the complete command sizes for all 40 cases.
+Keep the fresh allocation check and run the benchmark with Node blocked.
 
 ## Bootstrap details
 

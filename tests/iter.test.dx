@@ -2,6 +2,17 @@
 (import std/iter)
 (import std/text)
 
+(test "pairwise preserves shared references and stable earlier pairs"
+  (let/* [
+    (a (array/literal _ 1))
+    (b (array/literal _ 1))
+    (c (array/literal _ 1))
+    (pairs (iter/pairwise (iter/of-array (array/literal _ a b c))))]
+    (match (array/of-iter pairs)
+      ((:array [first second] [third fourth])
+        (and (ref/same first a) (ref/same second b) (ref/same third b) (ref/same fourth c)))
+      (_ false))))
+
 (test "dedup-by retains the first item of each run including keys that return"
   (let values (array/literal text/T "a" "b" "cd" "e" "f")
     (match (array/of-iter (iter/dedup-by (iter/of-array values) (lambda [s] (text/code-unit-length s))))
