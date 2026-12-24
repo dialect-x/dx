@@ -177,8 +177,19 @@ printf '%s\n' '{"servers":[{"port":443}]}' '{"servers":[]}' | ./dx run app/json-
 This prints `443`.
 The command parses the pointer once before reading stdin.
 An empty pointer selects the entire line's JSON value.
-Missing keys, out-of-range indices and paths through scalars produce no output for that line.
+By default missing keys, out-of-range indices and paths through scalars produce no output for that line.
 A duplicate match or invalid array index stops processing and reports the line and token numbers.
+
+Pass `--default JSON` to emit one value for every input line, even when a key or path is missing.
+A selected `null` remains `null`.
+Quote JSON strings twice so the shell passes the double quotes to the command.
+
+```sh
+printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run app/json-field.dx --default '"unknown"' id
+# 42
+# "unknown"
+# null
+```
 
 To write a CSV table, give the [JSON Lines to CSV filter](../../app/json-csv.dx) the keys in column order.
 

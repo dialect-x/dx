@@ -129,6 +129,8 @@ check_json_field() {
   "$@" -h > out
   "$@" --help | cmp - out
   grep -Fq 'Object key to select.' out
+  grep -Fq -- '--default <JSON>' out
+  "$@" --default '[' --pointer '~' --help | cmp - out
   printf '{"-h":42}\n' | "$@" -- -h > out
   printf '42\n' | cmp - out
   "$@" </dev/null > out 2> err || status=$?
@@ -158,18 +160,36 @@ check_json_field() {
   status=0
   "$@" --pointer '/🍋/~2' </dev/null > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
-  printf 'invalid JSON Pointer at UTF-16 offset 4\n' | cmp - err
+  printf "%s\n" 'json-field: invalid JSON Pointer at UTF-16 offset 4' "Try 'json-field --help' for usage." | cmp - err
   status=0
-  printf '%s\n' '{"a":{"k":1}}' '{"a":{"k":2,"\u006b":3}}' '{"a":{"k":4}}' |
-    "$@" --pointer /a/k > out 2> err || status=$?
-  [[ $status == 1 ]]
-  printf '1\n' | cmp - out
-  printf 'line 2: duplicate field at token 2\n' | cmp - err
+  printf 'not JSON\n' | "$@" --default '["🙂",]' k > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  printf "%s\n" 'json-field: invalid --default JSON at UTF-16 offset 6' "Try 'json-field --help' for usage." | cmp - err
+  printf '%s\n' '{}' '{"k":null}' '{"k":false}' '{"k":0}' '{"k":""}' |
+    "$@" --default $'{\n "id": 9007199254740993\n}' k > out
+  printf '%s\n' '{"id":9007199254740993}' null false 0 '""' | cmp - out
+  printf '%s\n' '{"a":[null]}' '{"a":[]}' '{"a":true}' '{}' |
+    "$@" --pointer /a/0 --default='"missing"' > out
+  printf '%s\n' null '"missing"' '"missing"' '"missing"' | cmp - out
   status=0
-  printf '%s\n' '{"00":"ok"}' '[false]' | "$@" --pointer /00 > out 2> err || status=$?
+  printf '{}\n{\n' | "$@" --default null k > out 2> err || status=$?
   [[ $status == 1 ]]
-  printf '"ok"\n' | cmp - out
-  printf 'line 2: invalid array index at token 1\n' | cmp - err
+  printf 'null\n' | cmp - out
+  printf 'line 2, column 2: invalid JSON\n' | cmp - err
+  local fallback
+  for fallback in '' --default=null; do
+    status=0
+    printf '%s\n' '{"a":{"k":1}}' '{"a":{"k":2,"\u006b":3}}' '{"a":{"k":4}}' |
+      "$@" --pointer /a/k ${fallback:+"$fallback"} > out 2> err || status=$?
+    [[ $status == 1 ]]
+    printf '1\n' | cmp - out
+    printf 'line 2: duplicate field at token 2\n' | cmp - err
+    status=0
+    printf '%s\n' '{"00":"ok"}' '[false]' | "$@" --pointer /00 ${fallback:+"$fallback"} > out 2> err || status=$?
+    [[ $status == 1 ]]
+    printf '"ok"\n' | cmp - out
+    printf 'line 2: invalid array index at token 1\n' | cmp - err
+  done
 }
 json_script="$repo/app/json-field.dx"
 check_json_field "$repo/dx" run "$json_script"

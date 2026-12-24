@@ -4,16 +4,18 @@
 (import std/json-pointer :as pointer)
 (import std/option)
 (import std/result)
+(import std/text)
 
 (enum/private Selection (Key text/T) (Pointer pointer/T))
+(struct/private Query [(selection Selection) (fallback (option/T text/T))])
 (enum/private Problem (Syntax json/LinePosition) (Encoding i64/T) (Lookup i64/T pointer/Error))
 
-(fn/private emit-field [(selection Selection) (previous i64/T) (line text/T)] (result/T i64/T Problem)
+(fn/private emit-field [(query Query) (previous i64/T) (line text/T)] (result/T i64/T Problem)
   (let/* [
     (number (i64/+ previous (i64/literal "1")))
     (value (try/result (json/read line) :map-error (lambda [at]
       (variant Problem Syntax (json/line-position number line at)))))
-    (field (match selection
+    (field (match (get query selection)
       ((Key name) (json/field value name))
       ((Pointer path)
         (match (pointer/resolve path value)
@@ -21,15 +23,18 @@
           ((Err (:or (MissingField _) (MissingIndex _) (NotContainer _))) (variant _ None))
           ((Err error) (raise (variant _ Lookup number error)))))))]
     (match field
-      ((None) (variant _ Ok number))
+      ((None)
+        (do
+          (match (get query fallback) ((Some output) (cli/println output)) ((None) ()))
+          (variant _ Ok number)))
       ((Some item)
         (match (json/write item)
           ((Ok output) (do (cli/println output) (variant _ Ok number)))
           ((Err _) (raise (variant _ Encoding number))))))))
 
-(fn/private run [(selection Selection)] unit/T
+(fn/private run [(query Query)] unit/T
   (match (cli/fold-stdin-lines (i64/literal "0")
-    (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field selection n line)))
+    (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field query n line)))
     ((Ok _) ())
     ((Err error)
       (do
@@ -45,22 +50,34 @@
           ((Io _) (cli/eprintln "could not read stdin")))
         (cli/exit 1)))))
 
-(fn/private choose [(pointer bool/T) (key text/T)] unit/T
-  (if pointer
-    (match (pointer/try-parse key)
-      ((Ok path) (run (variant _ Pointer path)))
-      ((Err at)
-        (do
-          (cli/eprint "invalid JSON Pointer at UTF-16 offset ")
-          (cli/eprintln at)
-          (cli/exit 2))))
-    (run (variant _ Key key))))
+; Prepares a single output line once for every missing selection.
+; @example
+; ```dx
+; (test "a fallback containing line breaks occupies one JSON line"
+;   (match (fallback "[\n  null,\n  9007199254740993\n]")
+;     ((Ok "[null,9007199254740993]") true)
+;     (_ false)))
+; ```
+(fn/private fallback [(source text/T)] (result/T text/T text/T)
+  (let value (try/result (json/read source)
+    :map-error (lambda [at] (text/format "invalid --default JSON at UTF-16 offset " at)))
+    (result/map-error (json/write value) (lambda [_] "cannot encode --default JSON"))))
+
+(fn/private choose [(pointer bool/T) (key text/T) (missing (option/T text/T))] (result/T Query text/T)
+  (let/* [
+    (selection (if pointer
+      (variant Selection Pointer (try/result (pointer/try-parse key)
+        :map-error (lambda [at] (text/format "invalid JSON Pointer at UTF-16 offset " at))))
+      (variant Selection Key key)))
+    (output (try/result (option/try-map missing fallback)))]
+    (variant _ Ok (new Query selection output))))
 
 ; Selects a field or follows a JSON Pointer in each JSON value on stdin.
-; Skips missing values and stops on malformed input or an ambiguous path.
+; Skips missing values unless a default is supplied and stops on malformed input or an ambiguous path.
 (fn main [] unit/T
-  (cli/parse-as "json-field" "Print one value from each matching JSON line."
-    (command/combine
+  (run (cli/parse-as "json-field" "Print one value from each matching JSON line."
+    (command/validate (command/combine3
       (command/flag "pointer" :help "Interpret the key as a JSON Pointer such as /servers/0/host.")
       (command/required "key" "Object key to select.")
-      choose)))
+      (command/option "default" :label "JSON" :help "Print this JSON value for missing fields or paths.")
+      choose)))))

@@ -42,6 +42,11 @@ Construction preserves missing field names and leaves array index checks to look
 The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds and deep traversal.
 The [token writer proof](../../verify/pointer-law.md) checks how the emitted copy and escape paths preserve separators.
 
+The [JSON Lines filter](../../app/json-field.dx) parses its pointer and compacts an optional [default value](../guide/filters.md#stream-json-lines-and-csv) once before reading stdin.
+A missing key, absent array element or traversal through a scalar uses the default when supplied.
+Explicit nulls pass through unchanged.
+Invalid index syntax and ambiguous pointer matches still fail at the offending line.
+
 [`json/try-format`](../../.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
 [format-json](../../app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
 Each replacement is independent and requires an explicit write flag.
