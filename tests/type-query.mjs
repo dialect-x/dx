@@ -498,24 +498,6 @@ try {
   const explicit = functions.split('\n')[12]
   assert.equal(await definitionAt(13, explicit.indexOf('inc)') + 1), join(cwd, file) + ':3:13')
   assert.equal(await definitionAt(13, explicit.lastIndexOf('inc') + 1), join(cwd, file) + ':13:16')
-  const choices = [
-    '(enum Answer (Yes) (No) (Both bool/T i32/T))',
-    '(fn value [] Answer (variant Answer Both true 42))',
-    '(fn read [(a Answer)] i32/T (match a ((Both _ n) n) (_ 0)))',
-    '(fn build [] (-> bool/T i32/T Answer) (variant/fn Answer Both))',
-    '(enum Other (Both))',
-    '(fn other [] Other (variant _ Both))',
-  ]
-  writeFileSync(join(cwd, file), choices.join('\n'))
-  assert.equal(await typeAt(1, choices[0].indexOf('Yes') + 1), '(-> Answer)')
-  assert.equal(query(0, 2, choices[1].indexOf('Both') + 1).stdout, '(-> bool/T i32/T Answer)\n')
-  assert.equal(await typeAt(3, choices[2].indexOf('Both') + 1), '(-> bool/T i32/T Answer)')
-  assert.equal(await definitionAt(3, choices[2].lastIndexOf('n)') + 1),
-    join(cwd, file) + ':3:' + (choices[2].indexOf('_ n') + 3))
-  for (const [line, row] of [[2, 1], [3, 1], [4, 1], [6, 5]]) {
-    assert.equal(await definitionAt(line, choices[line - 1].indexOf('Both') + 1),
-      join(cwd, file) + ':' + row + ':' + (choices[row - 1].indexOf('Both') + 1))
-  }
   const defaults = [
     '(import std/option :as o)',
     '(type/alias (Maybe A) (o/T A))',

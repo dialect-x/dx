@@ -21,16 +21,31 @@
     "  (let/* [(first id) (second first)]"
     "    (second (second 42))))"))
 
-(fn/private cases [(path text/T)] unit/T
+(fn/private choices [] (array/T text/T)
+  (array/literal text/T
+    "(enum Answer (Yes) (No) (Both bool/T i32/T))"
+    "(fn value [] Answer (variant Answer Both true 42))"
+    "(fn read [(a Answer)] i32/T (match a ((Both _ n) n) (_ 0)))"
+    "(fn build [] (-> bool/T i32/T Answer) (variant/fn Answer Both))"
+    "(enum Other (Both))"
+    "(fn other [] Other (variant _ Both))"))
+
+(fn/private column [(lines (array/T text/T)) (line i32/T) (name text/T)] i32/T
+  (match (text/last-index-of (array/get lines (- line 1)) name)
+    ((Some at) (+ at 1))
+    ((None) (trap))))
+
+(fn/private emit [(lines (array/T text/T)) (path text/T) (kind text/T)
+  (line i32/T) (name text/T) (answer text/T)] unit/T
+  (if (text/= path "")
+    (cli/println (text/format kind " " line " " (column lines line name)))
+    (cli/println (text/format "{\"ok\":true,\"" kind "\":" (json/quote answer) "}"))))
+
+(fn/private locals [(path text/T)] unit/T
   (let/* [
     (lines (source))
-    (query (lambda [(line i32/T) (name text/T) (row i32/T) (column i32/T)] unit/T
-      (if (text/= path "")
-        (match (text/last-index-of (array/get lines (- line 1)) name)
-          ((Some at) (cli/println (text/format "definition " line " " (+ at 1))))
-          ((None) (trap)))
-        (cli/println (text/format "{\"ok\":true,\"definition\":"
-          (json/quote (text/format path ":" row ":" column)) "}")))))]
+    (query (lambda [(line i32/T) (name text/T) (row i32/T) (col i32/T)] unit/T
+      (emit lines path "definition" line name (text/format path ":" row ":" col))))]
     (do
       (query 3 "x" 2 15)
       (query 4 "x" 3 12)
@@ -44,10 +59,28 @@
       (query 13 "first" 13 12)
       (query 14 "second" 13 23))))
 
-; Emits the source, checker requests or expected declaration locations.
+(fn/private constructors [(path text/T)] unit/T
+  (let/* [
+    (lines (choices))
+    (both (lambda [(line i32/T) (location text/T)] unit/T
+      (emit lines path "definition" line "Both" (text/format path location))))]
+    (do
+      (emit lines path "type" 1 "Yes" "(-> Answer)")
+      (emit lines path "type" 3 "Both" "(-> bool/T i32/T Answer)")
+      (emit lines path "definition" 3 "n)" (text/format path ":3:47"))
+      (both 2 ":1:26")
+      (both 3 ":1:26")
+      (both 4 ":1:26")
+      (both 6 ":5:14"))))
+
+; Emits each source, its checker requests or the expected replies.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "source") (cli/print (text/join (source) "\n")))
-    ((:array "requests") (cases ""))
-    ((:array "expected" path) (cases path))
+    ((:array "local" "source") (cli/print (text/join (source) "\n")))
+    ((:array "local" "requests") (locals ""))
+    ((:array "local" "expected" path) (locals path))
+    ((:array "enum" "source") (cli/print (text/join (choices) "\n")))
+    ((:array "enum" "requests") (constructors ""))
+    ((:array "enum" "expected" path) (constructors path))
+    ((:array "enum" "column") (cli/println (text/format (column (choices) 2 "Both"))))
     (_ (cli/exit 2))))

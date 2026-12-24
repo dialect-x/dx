@@ -503,8 +503,10 @@ Repeated paths keep separate source text, locations and input hashes.
 The [batch checks](../../tests/dx-test.mjs) compare Wasmtime output for each module, listing and diagnostic with a fresh WASI instance of the same compiler.
 For documentation the instance reads one block on its own input stream.
 
-Run `tests/commands.sh local-definitions` to check shadowing, closure captures and function aliases without Node.
-The [dX fixture](../../tests/fixtures/local-definitions.dx) locates the final use on each line and checks its declaration against fixed source positions in one checker session.
+Run `tests/commands.sh local-definitions` to check shadowing, closure captures, function aliases and enum constructor resolution without Node.
+The [dX fixture](../../tests/fixtures/local-definitions.dx) locates the final use on each line and checks its declaration against fixed source positions.
+Two enums declare the same constructor name.
+The session checks each use against its own enum and the standalone type command checks the constructor signature.
 
 [Local inference checks](../../tests/commands/local-inference.sh) share the [inference suite](../../tests/step-inference.test.dx) with ordinary dX test discovery.
 The launcher checks both types and definitions in the same snapshot and exercises guest execution, exit status and source mapping.

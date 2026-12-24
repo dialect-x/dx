@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks shadowed locals, captures and function aliases in one checker session.
+# Checks shadowed locals, captures, function aliases and enum constructors.
 set -euCo pipefail
 [[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
 compiler=$2
@@ -10,8 +10,16 @@ trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
 ./dx build --compiler "$compiler" tests/fixtures/local-definitions.dx -o "$work/query.wasm"
 query=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/query.wasm")
-"${query[@]}" source >"$work/local.dx"
-"${query[@]}" expected "$work/local.dx" >"$work/expected"
-[[ $(wc -l <"$work/expected") == 11 ]]
-"${query[@]}" requests | ./dx check --compiler "$compiler" --stdio "$work/local.dx" >"$work/actual"
-diff -u "$work/expected" "$work/actual"
+check_session() {
+  local name=$1 count=$2
+  "${query[@]}" "$name" source >"$work/$name.dx"
+  "${query[@]}" "$name" expected "$work/$name.dx" >"$work/$name.expected"
+  [[ $(wc -l <"$work/$name.expected") == "$count" ]]
+  "${query[@]}" "$name" requests | ./dx check --compiler "$compiler" --stdio "$work/$name.dx" >"$work/$name.actual"
+  diff -u "$work/$name.expected" "$work/$name.actual"
+}
+check_session local 11
+check_session enum 7
+column=$("${query[@]}" enum column)
+./dx type --compiler "$compiler" "$work/enum.dx" 2 "$column" >"$work/type"
+printf '%s\n' '(-> bool/T i32/T Answer)' | cmp - "$work/type"
