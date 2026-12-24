@@ -4,23 +4,25 @@
 
 ## Command size
 
-Run `node bench/command-size.mjs` to build and execute an empty command, a greeting and variants with unused globals or unused JSON and WebSocket imports.
+Run `bench/command-size.sh` to build and execute an empty command, a greeting and variants with unused globals or unused JSON and WebSocket imports.
 Add `--optimize` to compare external pruning and size optimization with `wasm-opt`.
 Add `--native` on Linux x86-64 with the Wasmtime SDK installed to measure the standalone greeting too.
 Every stage checks stdout and exit status.
-The report includes the code section size and the count of result blocks in the disassembly.
+The [dX driver](command-size.dx) reads the code section length and interface from each module and counts result blocks in the `wasm-tools print` disassembly.
+The command writes tab-separated rows to stdout and the optional native size to stderr.
 The benchmark checks exports, compares binaries with and without an explicit export policy and requires all greetings to be the same size at each stage.
 The default greeting must remain byte-identical in both variants.
 One adds unused numeric and text globals and a callback to an unavailable host function.
 The other imports JSON and WebSocket modules without calling them.
-
-The optimized checks enable the features needed by the fixtures so both Wasmtime and Node can read the resulting import sections.
 
 The [discard checks](../tests/discard.mjs) compare discarded branches with equivalent commands that omit the unused work.
 Removing a branch with a host call in the condition reduced the fixture from 150 to 85 bytes.
 A nested conditional with no observable effects shrank from 94 bytes to the same 49 bytes as an empty command.
 
 ### Recorded greeting sizes
+
+At `764d55dc` on Linux amd64 the empty command was 49 bytes and each greeting was 1,681 bytes.
+Binaryen 132 produced 1,723 bytes with `--remove-unused-module-elements` and 1,408 bytes with `-Oz`.
 
 At `8a9bf15e`, the self-hosted compiler produced a 49-byte empty command and a 1,486-byte greeting with or without unused globals and imports.
 Binaryen 132 produced a 1,256-byte greeting with `-Oz`.

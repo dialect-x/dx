@@ -190,4 +190,4 @@ Check both direct and computed multi-result handlers with `tests/run-wasm.sh con
 When adding an instruction, check whether it embeds expressions outside `CheckedExpr.operands`, as suspension handlers do.
 When rebuilding a body, test two distinct handlers and a normal result so a traversal order error cannot silently swap them.
 Test a use reachable only through that edge and a dead sibling.
-Run `tests/commands.sh command-exports proposals source-map` and `node bench/command-size.mjs`.
+Run `tests/commands.sh command-exports proposals source-map` and `bench/command-size.sh`.

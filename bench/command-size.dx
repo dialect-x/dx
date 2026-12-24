@@ -1,0 +1,53 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+; Generates an empty command or a greeting with optional unused declarations.
+(fn program [(name text/T)] text/T
+  (if (text/= name "empty") "(fn main [] unit/T ())"
+    (let prefix (match name
+      ("hello" "")
+      ("globals" (text/format "(global unused text/T \"never loaded\")\n(global count i32/T 123)\n"
+        "(import/fn hidden \"absent\" \"hidden\" [bool/T] i32/T)\n(global callback funcref (ref/func hidden))\n"))
+      ("unused" "(import std/json)\n(import std/websocket)\n")
+      (_ (trap)))
+      (text/format prefix "(import std/cli)\n(fn main [] unit/T (cli/println \"Hello, world!\"))"))))
+
+; Counts result-bearing blocks in the unfolded wasm-tools disassembly.
+(fn blocks [(wat text/T)] i32/T
+  (array/count-if (text/split wat "\n") (lambda [line]
+    (text/starts-with (text/trim-start line) "block (result "))))
+
+(fn/private (require A E) [(value (result/T A E)) (file text/T)] A
+  (match value ((Ok v) v) (_ (do (cli/eprintln (text/format "Cannot read " file)) (trap)))))
+
+; Checks the interface retained after pruning unused declarations.
+(fn expected [(empty bool/T) (exports (array/T text/T)) (imports (array/T text/T))] bool/T
+  (if empty (and (= (array/length imports) 0) (match exports ((:array "_start") true) (_ false)))
+    (match (pair/make (array/sorted exports) (array/sorted imports))
+      ([(:array "_start" "memory") (:array "fd_write" "proc_exit")] true)
+      (_ false))))
+
+(fn/private report [(name text/T) (stage text/T) (path text/T)] unit/T
+  (let/* [
+    (bytes (require (cli/read-file-bytes path 16777216) path))
+    (exports (array/map (array/of-list (require (wasm/exports bytes) path)) (lambda [e] (get e name))))
+    (imports (array/map (array/of-list (require (wasm/imports bytes) path)) (lambda [i] (get i name))))
+    (sections (require (wasm/sections bytes) path))
+    (code (match (list/find sections (lambda [s] (= (get s id) 10))) ((Some s) (get s length)) (_ (trap))))
+    (count (blocks (require (cli/read-stdin-text) "disassembly")))]
+    (if (expected (text/= name "empty") exports imports)
+      (cli/println (text/format name "\t" stage "\t" (byte-array/length bytes) "\t" code "\t" count
+        "\t" (array/length exports) "\t" (array/length imports)))
+      (do (cli/eprintln (text/format "Unexpected import or export in " path)) (cli/exit 1)))))
+
+; Writes a fixture or checks one built command against its expected interface.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array name) (cli/println (program name)))
+    ((:array name stage path) (report name stage path))
+    (_ (cli/exit 2))))

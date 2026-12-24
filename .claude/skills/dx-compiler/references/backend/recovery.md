@@ -111,6 +111,6 @@ Share a call budget across branches to bound work on recursive and branching cal
 When constant folding removes the only runtime use in a fixture, pair the folded case with a dynamic operand and assert that the runtime feature survives.
 For source mappings, make the result observable and check that discarding the same call removes its mapping when no other use remains.
 
-For changes confined to command size, measure the affected fixture with `./dx build` before and after, then run `node bench/command-size.mjs`.
+For changes confined to command size, measure the affected fixture with `./dx build` before and after, then run `bench/command-size.sh`.
 The general benchmark builds libraries and skips command tree shaking.
 The [benchmark guide](../../../../../bench/README.md) defines what each timer includes.

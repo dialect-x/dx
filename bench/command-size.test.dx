@@ -1,0 +1,15 @@
+(import command-size :as size)
+
+(test "command size counts only blocks with a result"
+  (= (size/blocks "    block (result i32)\n  block\n  loop (result i32)\n  block (result i64)\n") 2))
+
+(test "command size rejects retained helpers and duplicate imports"
+  (let/* [
+    (exports (array/literal _ "memory" "_start"))
+    (imports (array/literal _ "proc_exit" "fd_write"))]
+    (and
+      (size/expected false exports imports)
+      (size/expected true (array/literal _ "_start") (array/literal text/T))
+      (! (size/expected true (array/literal _ "_start") imports))
+      (! (size/expected false (array/literal _ "_start" "memory" "helper") imports))
+      (! (size/expected false exports (array/literal _ "fd_write" "fd_write"))))))
