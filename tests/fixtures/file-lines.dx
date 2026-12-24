@@ -1,0 +1,22 @@
+(import std/cli)
+(import std/iter)
+(import std/option)
+(import std/result)
+
+; Returns an unstarted iterator to verify that it observes the handle closing.
+(fn/private borrow [(file cli/File)] (result/T (iter/T (result/T text/T cli/TextReadError)) i32/T)
+  (variant _ Ok (cli/file-lines file)))
+
+; Verifies that an iterator never reads from a reused descriptor.
+(fn main [] unit/T
+  (let/* [
+    (closed (match (cli/with-open-read "left" borrow) ((Ok stream) stream) (_ (trap))))
+    (file (match (cli/open-read "right") ((Ok handle) handle) (_ (trap))))
+    (current (cli/file-lines file))]
+    (if (and
+      (match (iter/next closed) ((Some (Err (Io 8))) true) (_ false))
+      (option/is-none (iter/next closed))
+      (match (iter/next current) ((Some (Ok "first")) true) (_ false))
+      (match (iter/next current) ((Some (Ok "second")) true) (_ false))
+      (option/is-none (iter/next current))
+      (match (cli/close-file file) ((Ok _) true) (_ false))) () (cli/exit 1))))

@@ -1,0 +1,50 @@
+(import std/cli)
+(import std/command)
+(import std/iter)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(type/alias/private Line (result/T text/T cli/TextReadError))
+(type/alias/private Lines (iter/T Line))
+(type/alias/private Status (result/T unit/T text/T))
+(struct/private Inputs [(left text/T) (right text/T) (separator text/T)])
+
+(fn/private inputs [(left text/T) (right text/T) (separator text/T)] (result/T Inputs text/T)
+  (if (and (text/= left "-") (text/= right "-")) (raise "only one input can be stdin")
+    (variant _ Ok (new Inputs left right separator))))
+
+(fn/private with-lines [(path text/T) (use (-> Lines Status))] Status
+  (if (text/= path "-") (use (cli/stdin-lines))
+    (match (cli/with-open-read path (lambda [file] (result/T Status i32/T)
+      (variant _ Ok (use (cli/file-lines file)))))
+      ((Ok outcome) outcome)
+      ((Err code) (raise (text/format path ": file error " code))))))
+
+(fn/private labeled [(path text/T) (lines Lines)] (iter/T (result/T text/T text/T))
+  (iter/map lines (lambda [line]
+    (result/map-error line (lambda [error]
+      (match error
+        ((Io code) (text/format path ": read error " code))
+        ((InvalidUtf8 at) (text/format path ": invalid UTF-8 at byte " at))))))))
+
+(fn/private paste [(args Inputs) (left Lines) (right Lines)] Status
+  (let rows (iter/try-zip-longest (labeled (get args left) left) (labeled (get args right) right))
+    (iter/fold-results rows () (lambda [_ row]
+      (let [a b] row
+        (cli/println (text/format (option/value-or a "") (get args separator) (option/value-or b ""))))))))
+
+; Prints two line streams side by side and fills missing fields with empty text.
+(fn main [] unit/T
+  (let/* [
+    (args (cli/parse-as "paste" "Join two files by line. Use - for stdin on either side."
+      (command/validate (command/combine3
+        (command/required "left" "Left input.")
+        (command/required "right" "Right input.")
+        (command/option-or "separator" "\t" "s" :help "Text between fields.")
+        inputs))))
+    (outcome (with-lines (get args left) (lambda [left]
+      (with-lines (get args right) (lambda [right] (paste args left right))))))]
+    (match outcome
+      ((Ok _) ())
+      ((Err why) (do (cli/eprintln (text/format "paste: " why)) (cli/exit 1))))))

@@ -10,6 +10,10 @@ The [source proof](../../verify/text-prefix.md) checks bounds and maximality ove
 The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
 The [file tests](../../tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 
+[Open file line iterators](../../.claude/skills/dx/references/commands/streams.md) borrow the file and check the handle on each read.
+The [paste command](../../app/paste.dx) uses `iter/try-zip-longest` to pair these lines and stops on the first error without waiting for the right stream when the left fails.
+Run `tests/commands.sh --native paste lines` for [pipe and file checks](../../tests/commands/paste.sh) including [handle lifetime](../../tests/fixtures/file-lines.dx).
+
 When reading a whole file or standard input, the [command library](../../std/cli.dx) tests groups of 32 bytes with four 64-bit loads.
 It widens ASCII runs directly into UTF-16 and feeds mixed regions to the streaming decoder.
 An ASCII byte cannot continue a multibyte sequence, so the reader checks for incomplete input before each direct copy.

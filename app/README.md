@@ -5,6 +5,7 @@ Build the [text extension](extension.dx) with `./dx build --module app/extension
 The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
 Build [one offline HTML file](../host/README.md#offline-scene-player) to play, pause and inspect its frames.
 
+Use [paste](paste.dx) to [join two inputs by line](../docs/guide/filters.md#join-two-inputs-by-line).
 Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](../docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](../docs/guide/filters.md#stream-json-lines-and-csv).
 
 ## Inspect a synthetic price chart

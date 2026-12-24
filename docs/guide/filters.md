@@ -14,6 +14,33 @@ This prints `1.2.0+linux`.
 Build metadata does not affect precedence, so the first version wins a tie.
 Empty input or a malformed line exits with status 1 without printing a winner.
 
+## Join two inputs by line
+
+Use [paste](../../app/paste.dx) to print corresponding lines from two UTF-8 files under the same directory grant.
+Supply `-` on either side to read that input from stdin.
+
+```sh
+(
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  printf 'red\nblue\n' > "$work/colors"
+  printf 'one\ntwo\nthree\n' | ./dx run --read-dir "$work" app/paste.dx - colors -s '|'
+)
+```
+
+```text
+one|red
+two|blue
+three|
+```
+
+The default separator is a tab.
+Use `--separator ''` to concatenate the fields directly.
+The command emits each row as soon as both fields are available and uses an empty field once either input ends.
+It accepts CR, LF and CRLF and emits one LF per row, including a final unterminated input line.
+A read failure stops output before the affected row and preserves earlier rows.
+Invalid UTF-8 diagnostics identify the input and its zero-based byte offset.
+
 ## Copy, encode and checksum bytes
 
 The [copy script](../../app/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.

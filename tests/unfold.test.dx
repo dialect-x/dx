@@ -19,6 +19,39 @@
 (fn/private exhausted [(xs (iter/T (result/T i32/T Failure)))] bool/T
   (match (iter/next xs) ((None) true) (_ false)))
 
+(test "try-zip-longest stops before the right pull when the left fails"
+  (let/* [
+    (left (new Counter 0))
+    (right (new Counter 0))
+    (rows (iter/try-zip-longest (stream left 2 true) (stream right 0 false)))]
+    (and
+      (= (get left calls) 0)
+      (= (get right calls) 0)
+      (match (iter/next rows) ((Some (Ok [(Some 4) (Some 0)])) true) (_ false))
+      (match (iter/next rows) ((Some (Err {position 3})) true) (_ false))
+      (option/is-none (iter/next rows))
+      (= (get left calls) 2)
+      (= (get right calls) 1))))
+
+(test "try-zip-longest keeps right values and a final error after left exhaustion"
+  (let/* [
+    (left (new Counter 0))
+    (right (new Counter 0))
+    (rows (iter/try-zip-longest (stream left 3 false) (stream right 2 true)))]
+    (and
+      (match (iter/next rows) ((Some (Ok [(None) (Some 4)])) true) (_ false))
+      (match (iter/next rows) ((Some (Err {position 3})) true) (_ false))
+      (option/is-none (iter/next rows))
+      (= (get left calls) 1)
+      (= (get right calls) 2))))
+
+(test "try-zip-longest ends cleanly after yielding the unmatched left item"
+  (let rows (iter/try-zip-longest (stream (new Counter 0) 2 false) (stream (new Counter 0) 3 false))
+    (and
+      (match (iter/next rows) ((Some (Ok [(Some 4) (None)])) true) (_ false))
+      (option/is-none (iter/next rows))
+      (option/is-none (iter/next rows)))))
+
 (test "try-unfold advances on demand and stops after one error"
   (let/* [
     (counter (new Counter 0))

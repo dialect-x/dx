@@ -53,6 +53,12 @@ The next pull skips a following LF, even across a read boundary.
 A clean EOF delivers a final unterminated line.
 On a read or UTF-8 failure, completed lines remain available, the partial line is discarded and the cursor yields one error before stopping.
 
+Use `(cli/file-lines file)` for the same line and error rules starting at the current position of an open `cli/File`.
+The iterator borrows the file and can read ahead by a chunk.
+Consume it inside `cli/with-open-read` and avoid other reads on that file while the iterator is active.
+A read after closing the file yields `Io 8` even if the host has reused the descriptor.
+The [paste command](../../../../../app/paste.dx) uses two line cursors with `iter/try-zip-longest` to preserve unmatched lines.
+
 Use `(cli/fold-stdin-lines initial step)` to process UTF-8 lines.
 The callback receives the accumulator and one line without its LF, CRLF or CR terminator.
 Empty input returns the initial value.

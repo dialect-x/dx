@@ -811,6 +811,12 @@
 (fn stdin-lines [] (iter/T (result/T text/T TextReadError))
   (text/try-lines (stdin-chunks)))
 
+; Reads lines lazily from the current position of an open file without closing it.
+; Consume the iterator before closing the file and avoid other reads while it buffers data.
+; A read or UTF-8 error is the final item.
+(fn file-lines [(file File)] (iter/T (result/T text/T TextReadError))
+  (text/try-lines (utf8/read-chunks (lambda [] (read-file file)))))
+
 (fn/private (fold-lines Acc E) [(lines (iter/T Chunk)) (initial Acc)
   (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
   (iter/try-fold lines initial
@@ -829,7 +835,7 @@
 ; Folds decoded lines and closes the file even when a step returns an error.
 (fn (fold-file-lines Acc E) [(path text/T) (initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
   (scoped-file (open-read path) (lambda [(file File)] (result/T Acc (LineError E))
-    (fold-lines (text/try-lines (text-chunks (get file fd))) initial step))
+    (fold-lines (file-lines file) initial step))
     (variant/fn (LineError E) Io)))
 
 ; Sends binary output through a pipe.

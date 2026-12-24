@@ -224,6 +224,28 @@
           (if (and (get cursor left-done) (get cursor right-done)) (variant _ None)
             (variant _ Some (pair/make a b)))))))))
 
+(fn/private (try-pull Item E) [(items (T (result/T Item E))) (done bool/T)] (result/T (option/T Item) E)
+  (if done (variant _ Ok (variant _ None))
+    (match (next items)
+      ((None) (variant _ Ok (variant _ None)))
+      ((Some (Ok item)) (variant _ Ok (variant _ Some item)))
+      ((Some (Err error)) (raise error)))))
+
+; Pairs successful items until both inputs end and uses None for each missing item.
+; Yields the first error once and stops without pulling right when left fails.
+(fn (try-zip-longest A B E) [(left (T (result/T A E))) (right (T (result/T B E)))]
+  (T (result/T (pair/T (option/T A) (option/T B)) E))
+  (try-unfold (pair/make false false)
+    (lambda [state]
+      (let/* [
+        ([left-done right-done] state)
+        (a (try/result (try-pull left left-done)))
+        (b (try/result (try-pull right right-done)))]
+        (if (and (option/is-none a) (option/is-none b))
+          (variant _ Ok (variant _ None))
+          (variant _ Ok (variant _ Some
+            (pair/make (pair/make a b) (pair/make (option/is-none a) (option/is-none b))))))))))
+
 ; Yields overlapping pairs of adjacent items in source order.
 ; Reads up to two items for the first pair and one more for each later pair.
 (fn (pairwise Item) [(items (T Item))] (T (pair/T Item Item))

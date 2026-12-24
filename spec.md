@@ -57,14 +57,15 @@ Run [byte literal](bench/size.md#constant-byte-literals) and [enum size](bench/e
 Compare [generic layout checks](bench/generics.md#generic-layouts) with `bench/generic-layout.sh ADAPTER.wasm ...`.
 Run the [prefix benchmark](bench/workloads.md#stored-prefix-lookup) with `./dx run --allow-clock bench/prefix.dx`.
 Use `iter/zip-longest` to [align unequal streams](.claude/skills/dx/references/standard-library/lookahead.md) without losing trailing items.
+Use [paste](docs/guide/filters.md#join-two-inputs-by-line) to pair lines with `cli/file-lines` and `iter/try-zip-longest`.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Expose a line iterator for an open file and use it with `iter/zip-longest` to stream two inputs side by side.
-Check unequal lengths, stdin, UTF-8 boundaries and file lifetime.
+Add `option/transpose` and `result/transpose` for nested optional and fallible values.
+Preserve payload identity and use the conversion when pulling a fallible iterator.
 
 ## Bootstrap details
 

@@ -109,6 +109,12 @@ The cursor pulls left before right and stops reading each input on its first `No
       (_ false))))
 ```
 
+Use `iter/try-zip-longest` when both streams yield results with the same error type.
+It yields successful pairs of options and stops after the first error.
+A left failure leaves the right cursor untouched for that row.
+A right failure consumes any left item already pulled for the row.
+See the [line joining example](../../../../../docs/guide/filters.md#join-two-inputs-by-line).
+
 `(iter/scan items initial step)` yields the accumulator after each input.
 For example, `(iter/scan (iter/range 1 4) 10 (lambda [sum n] (+ sum n)))` yields 11, 13 and 16.
 An empty source yields nothing.
