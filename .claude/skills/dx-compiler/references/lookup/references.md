@@ -16,13 +16,13 @@ Check the right spine again after specialization because a generic final field m
 For internal joins, trace `binding-results`, `emit-results` and `unpack-results` in `compiler/emit.dx`.
 Check the positions of references before forwarding a native result vector.
 The binding `[[a b] keep]` and the native result `[left c d]` both have three slots but place the pair reference at opposite ends.
-Run `node tests/command-exports.mjs --compiler FILE.wasm aggregates` to exercise both layouts.
+Run `tests/run-wasm.sh aggregate-command` to exercise both layouts.
 
 For named elements, trace `table-entry` and `named-reference` in `compiler/body.dx`.
 Exercise both a named element and a `ref/func` initializer because the two positions use different syntax.
 Trace `table-signature` in `compiler/body.dx` and `indirect` in `compiler/emit.dx`.
 Keep the call signature separate from the storage type because each slot of an erased table may have a different signature.
-Run `node tests/command-exports.mjs --compiler FILE.wasm indirect` to test host replacements and boolean normalization.
+Run `tests/run-wasm.sh indirect-command` to test host replacements and boolean normalization.
 Use a raw Wasm entry for a noncanonical boolean because a dX callback already normalizes its result.
 When testing indirect calls, mutate the table while evaluating the arguments to catch an early lookup.
 Run `./dx test --compiler FILE.wasm tests/native-impl.test.dx tests/native-results.test.dx` and `node tests/signatures.mjs --items`.
@@ -69,7 +69,7 @@ Keep zero and negative i32 values distinct from a null result.
 Look up captured locals by the identity of their binder token.
 Run `./dx test --filter 'scalar folding' compiler/body.test.dx` to exercise the evaluator directly.
 An unknown expression, a potentially trapping operation or an exhausted evaluation budget must fall back to ordinary emission.
-Use `node tests/command-exports.mjs --compiler FILE.wasm literal` for byte comparisons, UTF-16 bounds and guard traces.
+Use `tests/run-wasm.sh literal-command` for byte comparisons, UTF-16 bounds and guard traces.
 
 For an unused local, follow the reverse binding traversal in `compiler/demand.dx` and forward evaluation in `emit/local-steps`.
 Compare binder tokens by identity because shadowed names and generated tokens can share a spelling or source offset.

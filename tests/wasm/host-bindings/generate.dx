@@ -1,0 +1,31 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (pattern text/T) (call text/T) (body text/T)] unit/T
+  (let source (text/format
+    "(import std/pair)\n"
+    "(import/table slots \"host\" \"slots\" funcref 1)\n"
+    "(import/fn index \"host\" \"index\" [] i32/T)\n"
+    "(import/fn argument \"host\" \"argument\" [i32/T] i32/T)\n"
+    "(import/fn record \"host\" \"record\" [bool/T i64/T bool/T i32/T bool/T] unit/T)\n"
+    "(type/alias Reply (pair/T bool/T (pair/T i64/T (pair/T bool/T (pair/T i32/T bool/T)))))\n"
+    "(import/values supply \"host\" \"supply\" [i32/T] Reply)\n"
+    "(fn run [(n i32/T)] unit/T (let " pattern " " call " " body "))\n"
+    "(fn main [] unit/T ())\n(export \"run\" run)\n")
+    (match (utf8/encode source)
+      ((Ok bytes) (match (cli/write-file (text/format name ".dx") bytes) ((Ok _) ()) (_ (trap))))
+      (_ (trap)))))
+
+(fn/private cases [(prefix text/T) (call text/T)] unit/T
+  (do
+    (save (text/format prefix "-full") "[a [b [c [d e]]]]" call "(record a b c d e)")
+    (save (text/format prefix "-discard") "[_ [_ [_ [_ _]]]]" call "()")
+    (save (text/format prefix "-suffix") "[a [b [c rest]]]" call
+      "(record a b c (get rest first) (get rest second))")))
+
+; Generates the same three binding patterns for table and imported calls.
+(fn main [] unit/T
+  (do
+    (cases "table" "(table/call-values slots (index) [i32/T] Reply (argument n))")
+    (cases "import" "(supply (argument n))")))

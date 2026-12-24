@@ -30,6 +30,10 @@ Run `tests/run-wasm.sh match-results match-command` to [check one subject evalua
 Use `fresh-results fresh-command` to [check mixed-width results](../../tests/wasm/fresh-results/check.wast) and the exact effects before a trap or early return.
 The [block exit checks](../../tests/wasm/block-tails/check.dx) inspect direct, indirect and reference tail calls in `block-tails` and `block-tail-command`.
 
+Run `tests/run-wasm.sh native-bindings native-binding-command` to [check result forwarding](../../tests/wasm/native-bindings/check.dx) and callback counts on success and failure.
+Use `host-bindings host-binding-command` to [check named and table calls](../../tests/wasm/host-bindings/host.wast) with full, discarded and partially boxed results.
+The index expression clears the table slot and the argument restores it before dispatch.
+
 The [emission tests](../../tests/signatures.mjs) compare inferred constructors and callbacks with their fully specialized forms byte for byte.
 They check the bits of a signaling NaN and negative zero before comparing annotated global initializers with the same literals.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) check that type annotations preserve constant restrictions and unreachable operands still receive their declared types.

@@ -109,7 +109,7 @@ Exercise 127 and 128 parameters because the result also occupies a marker positi
 Check the type names as well as execution.
 Integer, boolean and unit results share storage but have distinct callback identities.
 For a host procedure stored in a table, check the result count as well as the types.
-Run `node tests/command-exports.mjs --compiler FILE.wasm indirect aggregates` to exercise zero native results and a single dX unit result.
+Run `tests/run-wasm.sh indirect-command aggregate-command` to exercise zero native results and a single dX unit result.
 Inspect the actual table entry from the host and call it through the erased table because a valid Wasm module can still trap at dispatch.
 
 When a WIT lift rejects two apparently identical core signatures, inspect their recursion groups with `wasm-tools print`.

@@ -258,120 +258,6 @@ function checkErrors() {
   }
 }
 
-function checkNativeBindings() {
-  for (const [output, expected] of [
-    ['x y', [7, 8]],
-    ['y x', [8, 7]],
-    ['x x', [7, 7]],
-    ['x (+ y 1)', [7, 9]],
-    ['(let x 3 x) y', [3, 8]],
-  ]) {
-    writeFileSync(entry, `(module/exports explicit)
-(import std/pair)
-(fn/private split [(n i32/T)] (pair/T i32/T i32/T) (new pair/T n (+ n 1)))
-(fn run [(n i32/T)] (pair/T i32/T i32/T)
-  (let/* [
-    ([x y] (split n))]
-    (new pair/T ${output})))
-(fn main [] unit/T ())
-(export/values "run" run)`)
-    const bytes = emit()
-    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
-    assert.equal(/\breturn_call /.test(wat), output === 'x y', output)
-    assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(7), expected)
-  }
-  const callback = `(type $f (func (param i32) (result i32 i64 i32)))`
-  const provider = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {
-    input: `(module ${callback}
-      (global $count (export "count") (mut i32) (i32.const 0))
-      (func (export "supply") (type $f)
-        global.get $count i32.const 1 i32.add global.set $count
-        local.get 0 i32.eqz if unreachable end
-        local.get 0 i64.const 11 i32.const 7))`,
-  }))).exports
-  for (const [name, pattern, body, expected, boxed] of [
-    ['all', '[a [b c]]', '(+ a (+ (i64/low-bits b) c))', 42, false],
-    ['skip', '[a [_ c]]', '(- a c)', 17, false],
-    ['discard', '[_ [_ _]]', '9', 9, false],
-    ['suffix', '[a rest]', '(+ a (get rest second))', 31, true],
-  ]) {
-    writeFileSync(entry, `(import std/pair)
-(type/alias Supply (FnRef i32/T [i32/T i64/T i32/T]))
-(fn run [(f Supply) (n i32/T)] i32/T
-  (let ${pattern} (apply f n) ${body}))
-(fn main [] unit/T ())
-(export "run" run)`)
-    const bytes = emit()
-    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
-    assert.equal(/struct\.new/.test(wat), boxed, name)
-    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    const before = provider.count.value
-    assert.equal(run(provider.supply, 24), expected)
-    assert.throws(() => run(provider.supply, 0), WebAssembly.RuntimeError)
-    assert.equal(provider.count.value, before + 2)
-  }
-}
-
-function checkHostBindings(indirect) {
-  const raw = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (rec (type (func (param i32) (result i32 i64 i32 i32 i32)))
-      (type (func (param i32 i64 i32 i64 i32 i64))))
-    (func (export "supply") (type 0)
-      local.get 0 i32.eqz if unreachable end
-      i32.const -7 i64.const 4294967297 i32.const 0 local.get 0 i32.const 9))`})
-  const {supply} = new WebAssembly.Instance(new WebAssembly.Module(raw)).exports
-  const slots = new WebAssembly.Table({element: 'anyfunc', initial: 1})
-  const events = []
-  const host = {
-    slots,
-    supply(n) {
-      events.push('supply')
-      return supply(n)
-    },
-    index() {
-      events.push('index')
-      slots.set(0, null)
-      return 0
-    },
-    argument(n) {
-      events.push(n)
-      slots.set(0, supply)
-      return n
-    },
-    record(...values) { events.push(values) },
-  }
-  const call = indirect ? '(table/call-values slots (index) [i32/T] Reply (argument n))' : '(supply (argument n))'
-  const order = n => indirect ? ['index', n] : [n, 'supply']
-  for (const [name, pattern, body, boxed] of [
-    ['full', '[a [b [c [d e]]]]', '(record a b c d e)', false],
-    ['discard', '[_ [_ [_ [_ _]]]]', '()', false],
-    ['suffix', '[a [b [c rest]]]', '(record a b c (get rest first) (get rest second))', true],
-  ]) {
-    writeFileSync(entry, `(import std/pair)
-(import/table slots "host" "slots" funcref 1)
-(import/fn index "host" "index" [] i32/T)
-(import/fn argument "host" "argument" [i32/T] i32/T)
-(import/fn record "host" "record" [bool/T i64/T bool/T i32/T bool/T] unit/T)
-(type/alias Reply (pair/T bool/T (pair/T i64/T (pair/T bool/T (pair/T i32/T bool/T)))))
-(import/values supply "host" "supply" [i32/T] Reply)
-(fn run [(n i32/T)] unit/T
-  (let ${pattern}
-    ${call}
-    ${body}))
-(fn main [] unit/T ())
-(export "run" run)`)
-    const bytes = emit()
-    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
-    assert.equal(/struct\.new/.test(wat), boxed, name)
-    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
-    run(42)
-    assert.deepEqual(events.splice(0), name === 'discard' ? order(42) :
-      [...order(42), [1, 4294967297n, 0, 42, 1]])
-    assert.throws(() => run(0), WebAssembly.RuntimeError)
-    assert.deepEqual(events.splice(0), order(0))
-  }
-}
-
 const checks = new Map([
   ['memory', 'memory-command'],
   ['atomic-memory', checkAtomics],
@@ -383,9 +269,9 @@ const checks = new Map([
   ['indirect', 'indirect-command'],
   ['match-results', 'match-command'],
   ['fresh-results', ['block-tail-command', 'fresh-command']],
-  ['native-bindings', checkNativeBindings],
-  ['table-bindings', () => checkHostBindings(true)],
-  ['import-bindings', () => checkHostBindings(false)],
+  ['native-bindings', 'native-binding-command'],
+  ['table-bindings', 'host-binding-command'],
+  ['import-bindings', 'host-binding-command'],
   ['extern', 'extern'],
   ['active-elements', 'active-command'],
   ['table-limits', 'limits-command'],

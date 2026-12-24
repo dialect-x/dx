@@ -36,6 +36,8 @@
       (new Row "block-tails" (variant Area Wasm) "Tail calls through labeled block exits")
       (new Row "fresh-results" (variant Area Wasm) "Fresh native results and evaluation order")
       (new Row "match-results" (variant Area Wasm) "Native match results and guard identity")
+      (new Row "host-bindings" (variant Area Wasm) "Table and imported result bindings")
+      (new Row "native-bindings" (variant Area Wasm) "Native result forwarding and callback bindings")
       (new Row "closures" (variant Area Wasm) "Closure identity, evaluation order and local returns")
       (new Row "result-inference" (variant Area Wasm) "Inferred results and host import compaction")
       (new Row "indirect-calls" (variant Area Wasm) "Indirect result signatures, tail dispatch and callback identity")

@@ -1,0 +1,68 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private write [(path text/T) (contents text/T)] unit/T
+  (match (utf8/encode contents)
+    ((Ok bytes)
+      (match (cli/write-file path bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+(fn/private program [(name text/T) (source text/T) (opcode text/T) (present bool/T) (checks text/T)] unit/T
+  (do
+    (write (text/format name ".dx") source)
+    (write (text/format name ".wast") checks)
+    (cli/println (text/format name " " opcode " " present))))
+
+(fn/private forwarding [(name text/T) (output text/T) (first i32/T) (second i32/T) (tail bool/T)] unit/T
+  (program name
+    (text/format
+      "(module/exports explicit)\n"
+      "(import std/pair)\n"
+      "(fn/private split [(n i32/T)] (pair/T i32/T i32/T) (new pair/T n (+ n 1)))\n"
+      "(fn run [(n i32/T)] (pair/T i32/T i32/T)\n"
+      "  (let/* [\n"
+      "    ([x y] (split n))]\n"
+      "    (new pair/T " output ")))\n"
+      "(fn main [] unit/T ())\n"
+      "(export/values \"run\" run)")
+    "[[:space:]]return_call[[:space:]]" tail
+    (text/format "(assert_return (invoke \"run\" (i32.const 7)) (i32.const " first ") (i32.const " second "))\n")))
+
+(fn/private callback [(name text/T) (pattern text/T) (body text/T) (expected i32/T) (boxed bool/T) (calls i32/T)] unit/T
+  (program name
+    (text/format
+      "(import std/pair)\n"
+      "(type/alias Supply (FnRef i32/T [i32/T i64/T i32/T]))\n"
+      "(fn run [(f Supply) (n i32/T)] i32/T\n"
+      "  (let " pattern " (apply f n) " body "))\n"
+      "(fn main [] unit/T ())\n"
+      "(export \"run\" run)")
+    "struct\\.new" boxed
+    (text/format
+      "(register \"native\")\n"
+      "(module (type $f (func (param i32) (result i32 i64 i32)))\n"
+      "  (import \"host\" \"supply\" (func $supply (type $f)))\n"
+      "  (import \"native\" \"run\" (func $run (param (ref $f) i32) (result i32)))\n"
+      "  (elem declare func $supply)\n"
+      "  (func (export \"run\") (param i32) (result i32)\n"
+      "    ref.func $supply local.get 0 call $run))\n"
+      "(assert_return (invoke \"run\" (i32.const 24)) (i32.const " expected "))\n"
+      "(assert_return (get $host \"count\") (i32.const " (- calls 1) "))\n"
+      "(assert_trap (invoke \"run\" (i32.const 0)) \"unreachable\")\n"
+      "(assert_return (get $host \"count\") (i32.const " calls "))\n")))
+
+; Generates native binding programs with their emission and runtime expectations.
+(fn main [] unit/T
+  (do
+    (forwarding "forward" "x y" 7 8 true)
+    (forwarding "swapped" "y x" 8 7 false)
+    (forwarding "repeated" "x x" 7 7 false)
+    (forwarding "computed" "x (+ y 1)" 7 9 false)
+    (forwarding "shadowed" "(let x 3 x) y" 3 8 false)
+    (callback "all" "[a [b c]]" "(+ a (+ (i64/low-bits b) c))" 42 false 2)
+    (callback "skip" "[a [_ c]]" "(- a c)" 17 false 4)
+    (callback "discard" "[_ [_ _]]" "9" 9 false 6)
+    (callback "suffix" "[a rest]" "(+ a (get rest second))" 31 true 8)))

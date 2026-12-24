@@ -33,14 +33,14 @@ For native result changes, run `tests/run-wasm.sh values-recovery` and `verify/a
 Check an interior slot with different types on either side, a retained pair suffix and an ignored call that throws.
 Run `tests/run-wasm.sh match-results fresh-results block-tails` for native results and tail calls.
 Use `match-command fresh-command block-tail-command` with the same runner for command exports.
-Run `node tests/command-exports.mjs --compiler "$(node tools/local-compiler.mjs)" native-bindings table-bindings import-bindings` for callbacks, table calls and named imports.
+Run `tests/run-wasm.sh native-bindings native-binding-command host-bindings host-binding-command` for callbacks, table calls and named imports.
 Return noncanonical boolean values from a raw Wasm provider and check the exact integers received by a host import.
 A branch on a nonzero value alone cannot detect missing normalization.
 Check the second recovery pass with `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" cli-recovery`.
 A temporary pair created by the emitter can introduce a nominal type absent from the input module.
 For a recovered conditional, compare bytes after the first and second rebuilds.
 
-Run `node tests/command-exports.mjs --compiler FILE.wasm command-results closures` for host results, signature inference and closure behavior.
+Run `tests/run-wasm.sh results-command closure-command` for host results, signature inference and closure behavior.
 
 Run `tests/run-wasm.sh --compiler FILE.wasm branch-command selection-command propagation-command fallback-command` after changing `fold/control`.
 When changing eager selection, keep `demand/children` and `emit/local-steps` in agreement about the retained operand.
@@ -81,7 +81,7 @@ Check an unread field with a trapping initializer in a command build.
 
 When lowering array literals, compare 10,000 and 10,001 elements in Node as well as Wasmtime.
 V8 rejects longer `array.new_fixed` instructions even when wasm-tools validates them.
-Run `node tests/command-exports.mjs --compiler FILE.wasm literal-arrays derivations aggregates binding-depth` for chunk boundaries, large enum tags, field access and nested binding effects.
+Run `tests/run-wasm.sh literal-array-command derivation-command aggregate-command binding-depth` for chunk boundaries, large enum tags, field access and nested binding effects.
 When optimizing an immediate literal read, compare against the constant command before requesting an array layout.
 Test a later operand that mutates the selected input and another that traps.
 

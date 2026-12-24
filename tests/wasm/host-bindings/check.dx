@@ -1,0 +1,17 @@
+; Records raw argument values and negative event identifiers.
+(import/fn mark "trace" "mark" [i32/T] i32/T)
+; Checks and clears the event log.
+(import/fn matches "trace" "matches" [(array/T i32/T)] bool/T)
+
+; Checks the raw integer encodings of all three normalized booleans.
+(fn record [(a i32/T) (b i64/T) (c i32/T) (d i32/T) (e i32/T)] i32/T
+  (if (and (= a 1) (i64/= b (i64/literal "4294967297")) (= c 0) (= d 42) (= e 1))
+    (mark -3) (trap)))
+
+; Checks that the index ran before the argument installed the callback.
+(fn indirect [(n i32/T) (used bool/T)] bool/T
+  (matches (if used (array/literal _ -1 n -3) (array/literal _ -1 n))))
+
+; Checks that the argument ran before the named import.
+(fn named [(n i32/T) (used bool/T)] bool/T
+  (matches (if used (array/literal _ n -2 -3) (array/literal _ n -2))))

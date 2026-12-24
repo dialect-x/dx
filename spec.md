@@ -113,7 +113,7 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [runtime checks](docs/spec/runtime-tests.md) cover per-instance startup, native result order and tail calls through labeled exits.
+The [runtime checks](docs/spec/runtime-tests.md) cover native result order, tail calls and callback bindings through tables and named imports.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -121,8 +121,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [native, table and import binding checks](tests/command-exports.mjs) to shared dX fixtures.
-Check when a result needs a box and preserve the order of callback effects and traps.
+Move the [export declaration and diagnostic checks](tests/command-exports.mjs) to dX.
+Preserve source locations, name collisions and the distinct export rules for modules and commands.
 
 ## Bootstrap details
 

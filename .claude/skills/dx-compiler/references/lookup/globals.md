@@ -31,7 +31,7 @@ Run `node tests/compile-snapshot.mjs ADAPTER.wasm` after rebuilding the in-memor
 
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
-Run `tests/run-wasm.sh extern-refs` and the `extern` group of `tests/command-exports.mjs` against the same host reference tests.
+Run `tests/run-wasm.sh extern-refs extern` against the same host reference tests.
 Keep `extern/T` outside GC equality and casts.
 Run the `constants` group to check reference globals and table initializers.
 Check the origin and mutability of each global read through nullable wrappers and nested arithmetic.
@@ -51,10 +51,10 @@ Run `tests/run-wasm.sh active-elements active-command passive-elements elements-
 Resolve passive entries with `body/resolve-elements` in the defining namespace and reuse the declaration token in `emit/element-slot`.
 Emit passive segments before declarative and active segments so their indices stay fixed as functions and tables become reachable.
 Run `node tests/signatures.mjs --tables` for typed entries, generic callbacks, immutable globals and control flow.
-Use the `indirect` group of `tests/command-exports.mjs` to compare ordinary and native entry points.
+Use `tests/run-wasm.sh indirect-command` to compare ordinary and native entry points.
 Group calls by their emitted signature when testing type reuse so unrelated changes in type numbering do not invalidate the check.
 Use the written type for a call-site diagnostic and its underlying type for comparison through aliases.
-Use `node tests/command-exports.mjs --compiler FILE.wasm passive-elements` for table and array identity, alias resolution, multibyte indices and per-instance drops.
+Use `tests/run-wasm.sh elements-command` for table and array identity, alias resolution, multibyte indices and per-instance drops.
 Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/command-exports.mjs`.
 Trace `emit/retain-externals` for the global, table and tag indices used by explicit exports.
 Queue exported globals and tables before draining reachable functions because an initializer or segment can be the only reference to a function.
