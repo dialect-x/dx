@@ -2,6 +2,7 @@
 # Checks mapped traps, guest output and source edits across execution hosts.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+if [[ -n ${TMPDIR-} && $TMPDIR != /* ]]; then export TMPDIR=$PWD/$TMPDIR; fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-run-map-XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 if [[ -n ${DX_COMPILER-} && $DX_COMPILER != /* ]]; then export DX_COMPILER=$PWD/$DX_COMPILER; fi
@@ -15,8 +16,20 @@ if [[ ${1-} == --native ]]; then hosts+=(native); fi
 run() {
   local wanted=$1 input=$2
   shift 2
-  status=0
-  "$repo/dx" run "$@" <"$input" >../out 2>../err || status=$?
+  # Capture all three pipes and distinguish a real exit 134 from signal termination.
+  status=$(python3 -I -S - "$input" "$repo/dx" run "$@" <<'PYTHON'
+from pathlib import Path
+import subprocess
+import sys
+
+result = subprocess.run(sys.argv[2:], input=Path(sys.argv[1]).read_bytes(), capture_output=True)
+if result.returncode < 0:
+    raise SystemExit(f"dx terminated by signal {-result.returncode}")
+Path('../out').write_bytes(result.stdout)
+Path('../err').write_bytes(result.stderr)
+print(result.returncode)
+PYTHON
+  ) || exit 1
   if [[ $wanted == failure && $status != 0 ]]; then return; fi
   if [[ $status != "$wanted" ]]; then
     printf 'Expected %s, got %s for run %s\n' "$wanted" "$status" "$*" >&2

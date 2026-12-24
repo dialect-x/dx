@@ -35,6 +35,9 @@ Have workers return their changes, verification results and unresolved assumptio
 Review each change against the original behavior and correct omissions before integration.
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
+Match the original stream types because seekable files can hide bugs in pipe handling.
+When checking child failures, distinguish signal termination from an ordinary exit with the same shell status.
+The [mapped run fixture](../../../tests/commands/run-map.sh) exercises both pipes and legitimate high exit codes.
 For editing commands, compare file bytes after each preview, rejection and write.
 For closed pipes, make the reader exit before the writer starts and check status and stderr with a [shared fixture](../../../tests/commands/edit-fixture.sh).
 When rejection must preserve stdin, let the command and a subsequent byte comparison inherit the same open file descriptor.
