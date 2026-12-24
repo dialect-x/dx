@@ -11,7 +11,7 @@ Build the in-memory compiler from the checkout with a trusted Wasm seed and run 
   set -eu
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
-  node tools/bootstrap.mjs --module "$work/adapter.wasm" lib/dx.wasm
+  tools/bootstrap.sh --module "$work/adapter.wasm" lib/dx.wasm
   node bench/enum-size.mjs "$work/adapter.wasm"
 )
 ```

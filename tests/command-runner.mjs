@@ -185,6 +185,14 @@ try {
     return adapter
   }
   assert.ok(!existsSync(checkAdapter()))
+  writeFileSync(join(cwd, 'tools/bootstrap.sh'), `
+    set -euC
+    [[ $1 == --module && $3 == "$DX_COMPILER" ]]
+    printf '%s' "$3" > built-native
+    printf '%s' "$3" > "$2"
+  `, {flag: 'wx'})
+  assert.ok(!existsSync(checkAdapter('--native')))
+  assert.equal(readFileSync(join(cwd, 'built-native'), 'utf8'), compiler)
   // A prebuilt adapter bypasses the exclusive bootstrap stub and remains owned by its caller.
   const shared = join(cwd, 'shared adapter.wasm')
   writeFileSync(shared, compiler, {flag: 'wx'})

@@ -59,7 +59,10 @@ Downloads from the latest release channel check `dx.wasm.sha256` before executio
 The [bootstrap test](../../tests/bootstrap.mjs) requires that candidate to reproduce its own bytes.
 It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
 The published `dx.wasm` is the tested standalone compiler command.
-The [bootstrap tool](../../tools/bootstrap.mjs) also accepts a trusted in-memory compiler with the current adapter interface and no host imports.
+The [single-output checks](../../tests/bootstrap-command.sh) build the WASI command and import-free adapter with `tools/bootstrap.sh --command` and `tools/bootstrap.sh --module` in an environment without Node.
+Both results must match the independently built compilers byte for byte.
+Only a validated result with the expected interface can be linked into a new destination.
+The [JavaScript bootstrap tool](../../tools/bootstrap.mjs) also accepts a trusted in-memory compiler with the current adapter interface and no host imports.
 It builds the WASI command by default or the import-free adapter with `--module`.
 An in-memory seed needs only Node.js for either output.
 A command seed runs under Wasmtime with a temporary copy of the dX sources.

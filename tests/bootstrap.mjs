@@ -166,13 +166,16 @@ async function verify() {
   if (direct) pending.unshift(async () => {
     const path = join(work, 'without node')
     mkdirSync(path)
-    for (const tool of ['bash', 'cmp', 'cp', 'link', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasmtime']) linkTool(tool, path)
+    for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'grep', 'link', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasm-tools', 'wasmtime']) linkTool(tool, path)
     const options = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
     writeFileSync(join(path, 'curl'), '#!/bin/bash\necho damaged\n', {mode: 0o755, flag: 'wx'})
     const bad = spawnSync('bash', ['tools/bootstrap.sh', verified], options)
     assert.equal(bad.status, 1, bad.stderr)
     assert.match(bad.stderr, /Compiler seed checksum mismatch/)
     assert.equal(existsSync(verified), false)
+    const single = spawn('bash', ['tests/bootstrap-command.sh', compiler, standaloneSeed], {...options, stdio: 'inherit'})
+    const [status] = await once(single, 'close')
+    assert.equal(status, 0, 'Single compiler bootstrap without Node failed')
     const commandSeed = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(seed)))
       .some(item => item.name === '_start') ? resolve(seed) : compiler
     const child = spawn('bash', ['tools/bootstrap.sh', verified, commandSeed], {...options, stdio: 'inherit'})

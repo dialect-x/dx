@@ -16,7 +16,7 @@ Use `--compiler` for `wasm-sections` and the `cli-` groups.
 Keep the command checks at integration to cover the launcher and file handling.
 
 ```sh
-node tools/bootstrap.mjs --module "$work/adapter.wasm" "$compiler"
+tools/bootstrap.sh --module "$work/adapter.wasm" "$compiler"
 tests/run-wasm.sh --adapter "$work/adapter.wasm" --list
 tests/run-wasm.sh --adapter "$work/adapter.wasm" gc-recovery
 tests/run-wasm.sh --adapter "$work/adapter.wasm" continuation-recovery values-recovery float-recovery

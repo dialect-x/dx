@@ -31,6 +31,17 @@ For an offline build, pass a new directory and a trusted WASI compiler command.
 tools/bootstrap.sh verified /path/to/seed.wasm
 ```
 
+To build just one compiler from a trusted WASI command on Linux amd64, add `--command` or `--module` and choose a new output file.
+These modes require wasm-tools and run the seed once with a private copy of the compiler and standard library sources.
+Omit the final seed argument to download the pinned command.
+Each build validates the result and checks the expected exports before creating the destination.
+Use the directory build above when you need to verify that successive generations reproduce the same bytes.
+
+```sh
+tools/bootstrap.sh --command next-command.wasm /path/to/seed.wasm
+tools/bootstrap.sh --module next-adapter.wasm /path/to/seed.wasm
+```
+
 For a fresh checkout, `tools/seed.sh` installs the pinned command directly at `lib/dx.wasm` without Node.
 The installer uses Bash, curl, link and either sha256sum or shasum.
 It refuses to replace an existing file.
@@ -41,7 +52,8 @@ Run `node tools/test-discovery.mjs` after installing the seed to build the dX te
 Directory tests reuse it while its source inputs match.
 Cached directory listings hash the saved source bytes and decode text only when a test or example needs it.
 Repeat preparation after editing the discovery module or its dependencies.
-For an offline build from a trusted local command or in-memory compiler, use the following commands instead.
+
+The Node.js bootstrap also accepts a trusted local command or in-memory compiler for offline builds.
 
 ```sh
 unset DX_COMPILER

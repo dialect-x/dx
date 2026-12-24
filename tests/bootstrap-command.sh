@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Exercises single compiler builds from a clean checkout without Node.
+set -euCo pipefail
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+seed=$1
+adapter=$2
+mkdir "$work/one pass"
+command="$work/one pass/command.wasm"
+module="$work/one pass/module.wasm"
+tools/bootstrap.sh --command "$command" "$seed"
+tools/bootstrap.sh --module "$module" "$seed"
+cmp "$command" "$seed"
+cmp "$module" "$adapter"
+
+reject() {
+  local expected=$1
+  shift
+  if tools/bootstrap.sh "$@" >| "$work/out" 2>| "$work/error"; then exit 1; fi
+  grep -Fq "$expected" "$work/error"
+}
+reject 'Usage:' --command
+reject 'Usage:' --module '' "$seed"
+reject 'Output already exists' --command "$command" missing.wasm
+reject 'Output already exists' --module "$module" missing.wasm
+cmp "$command" "$seed"
+cmp "$module" "$adapter"
+
+# A successful process exit cannot certify a valid compiler or the requested interface.
+mkdir "$work/bin"
+cat > "$work/bin/wasmtime" <<'SH'
+#!/bin/bash
+set -euC
+if [[ -n ${race-} ]]; then echo winner > "$race"; fi
+cat "$reply"
+exit "${status:-0}"
+SH
+chmod +x "$work/bin/wasmtime"
+export PATH="$work/bin:$PATH"
+bad=$work/bad.wasm
+reply=$module reject 'Expected a WASI compiler command' --command "$bad" "$seed"
+reply=$command reject 'Expected an import-free compiler module' --module "$bad" "$seed"
+wasm-tools parse -o "$work/imports.wasm" <<'WAT'
+(module
+  (import "host" "call" (func))
+  (func (export "build-command"))
+  (func (export "compile-module")))
+WAT
+reply=$work/imports.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
+if reply=$command status=1 tools/bootstrap.sh --command "$bad" "$seed"; then exit 1; fi
+[[ ! -e $bad ]]
+printf 'damaged' > "$work/invalid"
+if reply=$work/invalid tools/bootstrap.sh --command "$bad" "$seed" 2>| "$work/error"; then exit 1; fi
+[[ ! -e $bad ]]
+if reply=$command race=$bad tools/bootstrap.sh --command "$bad" "$seed" 2>| "$work/error"; then exit 1; fi
+[[ $(<"$bad") == winner ]]
+shopt -s nullglob
+staged=("$work"/.bootstrap-* "$work/one pass"/.bootstrap-*)
+(( ${#staged[@]} == 0 ))

@@ -177,7 +177,8 @@ try {
   if (emissions.every(name => names.includes(name))) {
     if (!adapter) {
       adapter = join(work, 'adapter.wasm')
-      execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', adapter, env.DX_COMPILER], {cwd: repo, env})
+      const [host, tool] = values.native ? ['bash', 'tools/bootstrap.sh'] : [process.execPath, 'tools/bootstrap.mjs']
+      execFileSync(host, [tool, '--module', adapter, env.DX_COMPILER], {cwd: repo, env})
     }
     for (const name of emissions) groups.get(name).push('--adapter', adapter)
   }
