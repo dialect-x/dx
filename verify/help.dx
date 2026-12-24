@@ -173,6 +173,54 @@
       (require (text/= (page "no-matches" :error true)
         "No standard library documentation matches absent-symbol-for-test.\n") "catalog empty search"))))
 
+(fn/private expect [(name text/T) (expected text/T) (error bool/T :default false)] unit/T
+  (require (text/= (page name :error error) expected) name))
+
+; Compare complete catalogs so private declarations, opaque fields and built-ins cannot leak into local help.
+(fn/private file-pages [] unit/T
+  (let/* [
+    (path "builtin \"helper\"/array.dx")
+    (signature "(fn (keep A) [(x A)] A :effects [])")
+    (doc "Keeps `x` unchanged.\n@returns a value like (fn pretend [] i32/T)")
+    (detail (text/format signature "\n\n" doc "\n"))
+    (header (text/format "(module " (json/quote path) "\n  (doc \"Local **tools**.\")\n"))
+    (member (text/format "  (member " (json/quote (text/format path "/keep")) "\n    " signature
+      "\n    (location 9 185 190)\n    (doc " (json/quote doc) "))"))
+    (one (text/format header member ")\n"))
+    (all (text/format header
+      "  (member " (json/quote (text/format path "/Box")) "\n    (struct/opaque Box)\n"
+      "    (location 6 79 94)\n    (doc \"Hides the representation.\"))\n"
+      member "\n  (member " (json/quote (text/format path "/count")) "\n    (fn count [] i32/T)\n"
+      "    (location 11 272 276)\n    (doc \"Counts items.\")))\n"))]
+    (do
+      (expect "local-page" (text/format path "\n\nLocal **tools**.\n\n"
+        "(struct/opaque Box)\n  Hides the representation.\n" signature
+        "\n  Keeps `x` unchanged.\n(fn count [] i32/T)\n  Counts items.\n"))
+      (expect "local-detail" detail)
+      (expect "stdin-detail" detail)
+      (expect "local-member" one)
+      (expect "local-search" one)
+      (expect "local-catalog" all)
+      (expect "stdin-catalog" (text/replace all "builtin \\\"helper\\\"/array.dx" "<stdin>"))
+      (expect "stdin-count" "<stdin>/count  Counts items.\n")
+      (expect "local-private" (text/format "Unknown symbol helper. Try dx help --file " (json/quote path) ".\n") :error true)
+      (expect "stdin-private" "No documentation in <stdin> matches helper.\n" :error true)
+      (expect "local-invalid" "builtin \"helper\"/invalid.dx: invalid UTF-8\n" :error true)
+      (expect "stdin-invalid" "<stdin>: invalid UTF-8\n" :error true)
+      (array/for-each (array/literal text/T "no-file" "extra-file" "no-term" "empty-term" "extra-term") (lambda [name]
+        (expect name (page "bad-file" :error true) :error true))))))
+
+; Count UTF-16 offsets across CRLF and a supplementary character before a multiline generic name.
+(fn/private unsaved [] unit/T
+  (let/* [
+    (header "(module \"<stdin>\"\n")
+    (first "  (member \"<stdin>/a\"\n    (fn a [] i32/T)\n    (location 2 8 12)\n    (doc \"🦊\"))\n")
+    (second "  (member \"<stdin>/keep\"\n    (fn (keep A) [(x A)] A)\n    (location 2 26 50)\n    (doc \"\"))")]
+    (do
+      (expect "unsaved" (text/format header first second ")\n"))
+      (expect "unsaved-search" (text/format header second ")\n"))
+      (expect "partial" "<stdin>\n\n(fn keep [] text/T)\n    Keeps spacing.  \n(struct Empty [])\n  Tail.\n"))))
+
 ; Verifies offline command pages captured from a checkout or installed launcher.
 (fn main [] unit/T
   (let/* [
@@ -183,7 +231,7 @@
     (type (array/literal text/T "--with-definition " "--offsets " "--select"))]
     (do
       (match (cli/args)
-        ((:array "modules") (do (modules) (catalog)))
+        ((:array "modules") (do (modules) (catalog) (file-pages) (unsaved)))
         ((:array) ())
         (_ (require false "verifier arguments")))
       (require (text/contains (page "upgrade" :error true) "managed installation") "upgrade")

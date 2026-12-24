@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [offline dX verifier](verify/help.dx) compares structured documentation with plain pages for a seeded Linux amd64 checkout and an installed package.
-The checks cover module and search order, signatures, escaped documentation and built-in examples with Node blocked.
-A fresh checkout still lists modules with Bash alone.
+The [offline dX verifier](verify/help.dx) checks local files and unsaved sources with Node blocked.
+The verifier and release queries use [identical inputs](tests/help-inputs.sh) for UTF-16 locations across CRLF and multiline declarations.
+The checks also cover escaped paths, private declarations, malformed UTF-8 and incomplete edits.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Move local file and stdin help checks into the offline dX verifier.
-Cover unsaved edits, source locations, malformed input and private declarations through the ordinary launcher.
-Keep the independent release checks that use locations for type queries and compile documentation examples.
+Replace JavaScript execution of packaged documentation examples with Wasmtime.
+Check the sequence and import requirements of all numbered examples and execute the array checks.
+Keep the installed launcher's source checks and module builds in the release test.
 
 ## Bootstrap details
 

@@ -30,11 +30,14 @@ chmod +x "$work/bin/node"
 
 # Keep stdout and stderr byte-exact, including empty streams and final newlines.
 capture() {
+  capture_input "$@" </dev/null
+}
+capture_input() {
   local file=$work/pages/$1 status=0
   shift
   PATH="$work/bin:$PATH" NODE_OPTIONS=--dx-help-needs-no-node \
     DX_COMPILER="$work/missing.wasm" DX_CACHE_DIR=${reader_cache:-relative} "$root/dx" "$@" \
-    </dev/null > "$file.out" 2> "$file.err" || status=$?
+    > "$file.out" 2> "$file.err" || status=$?
   printf '%s' "$status" > "$file.status"
 }
 # The launcher must restore case sensitivity even when Bash inherits nocasematch.
@@ -127,6 +130,34 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
     capture no-matches help --sexp --search absent-symbol-for-test
   ) &
   structured=$!
+  (
+    cd "$work/pages"
+    folder='builtin "helper"'
+    mkdir "$folder"
+    (cd "$folder" && bash "$repo/tests/help-inputs.sh")
+    path=$folder/array.dx
+    capture local-page help --file "$path"
+    capture local-detail help --file "$path" keep
+    capture local-member help --sexp --file "$path" keep
+    capture local-search help --sexp --file "$path" --search '@RETURNS'
+    capture local-catalog help --sexp --file "$path"
+    capture local-private help --file "$path" helper
+    capture local-invalid help --sexp --file "$folder/invalid.dx"
+    capture no-file help --file
+    capture extra-file help --file "$path" keep extra
+    capture_input stdin-count help --file - --search CoUnT < "$path"
+    capture_input stdin-private help --file - --search helper < "$path"
+    capture_input stdin-catalog help --sexp --file - < "$path"
+    capture_input stdin-detail help --file - keep < "$path"
+    capture_input stdin-invalid help --file - < "$folder/invalid.dx"
+    capture_input no-term help --file - --search < "$folder/invalid.dx"
+    capture_input empty-term help --file - --search '' < "$folder/invalid.dx"
+    capture_input extra-term help --file - --search keep extra < "$folder/invalid.dx"
+    capture_input unsaved help --sexp --file - < "$folder/buffer"
+    capture_input unsaved-search help --sexp --file - --search keep < "$folder/buffer"
+    capture_input partial help --file - < "$folder/partial"
+  ) &
+  local_pages=$!
   capture from-elements help --search from-elements
   capture search-maybe help --search MAYBE-GET
   capture xor help --search 'bitwise XOR'
@@ -135,6 +166,7 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
   wait "$modules"
   wait "$symbols"
   wait "$structured"
+  wait "$local_pages"
 fi
 # A seeded checkout uses the same reader as a package without rebuilding the compiler.
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh && -f $root/lib/dx.wasm ]]; then

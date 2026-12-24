@@ -183,6 +183,8 @@ The [offline checks](../../verify/help.dx) compare both output streams and exit 
 For a seeded Linux amd64 checkout or an installed bundle, the [runner](../../tests/offline-help.sh) prepares one reader before querying modules, symbols and search terms in parallel.
 The dX verifier checks private declaration filtering, effects, built-in examples and alternative spellings of a symbol path.
 It compares the plain module list and search order with the structured catalog and checks quoted documentation against plain module and symbol pages.
+For local files and unsaved edits it compares complete pages, including escaped paths, opaque types and UTF-16 locations.
+The [shared inputs](../../tests/help-inputs.sh) keep the bytes identical for the verifier and release type queries.
 The compiler resolves leading source positions in diagnostics from inspections, direct loose-file checks, command or module rebuilds and checked edits.
 It uses the same display roots as a definition.
 Paths quoted inside the message stay as written.

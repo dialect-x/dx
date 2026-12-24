@@ -61,86 +61,29 @@ if (!existsSync(join(root, 'lib/dx.wasm'))) {
   assert.ok(symbol.includes('(doc ' + JSON.stringify(detail.trimEnd().split(/\n\n(.*)/s)[1]) + ')'))
 }
 
-// A local file can share a standard module name without inheriting its built-ins.
-// Directory names may include words that are hidden in the rendered declarations.
+// Keep the release selector and type queries independent of the offline verifier.
 const local = mkdtempSync(join(tmpdir(), 'dx builtin helper-'))
-let localCatalog
+let localCatalog, buffer, unsaved, locations
 try {
+  execFileSync('bash', [fileURLToPath(new URL('help-inputs.sh', import.meta.url))], {cwd: local})
   const path = join(local, 'array.dx')
-  writeFileSync(path, `; @module
-; Local **tools**.
-
-(import unavailable)
-; Hides the representation.
-(struct/opaque Box [(secret i32/T)])
-; Keeps \`x\` unchanged.
-; @returns a value like (fn pretend [] i32/T)
-(fn (keep A) [(x A)] A :effects [] (helper x))
-(fn/private helper [(x i32/T)] i32/T x)
-(fn count [] i32/T 42) ; Counts items.
-(test "private test" true)
-`, {flag: 'wx'})
-  const summary = run(['help', '--file', path])
-  assert.ok(summary.startsWith(path + '\n\nLocal **tools**.\n'))
-  assert.ok(summary.includes('(fn count [] i32/T)\n  Counts items.'))
-  assert.doesNotMatch(summary.slice(path.length), /@returns|secret|helper|Built-in|unavailable|private test/)
-  const signature = '(fn (keep A) [(x A)] A :effects [])'
-  const markdown = 'Keeps `x` unchanged.\n@returns a value like (fn pretend [] i32/T)'
-  assert.equal(run(['help', '--file', path, 'keep']), signature + '\n\n' + markdown + '\n')
-  const input = readFileSync(path)
-  const start = input.toString().indexOf('(fn (keep')
-  const member = `  (member ${JSON.stringify(path + '/keep')}
-    ${signature}
-    (location 9 ${start} ${start + 5})
-    (doc ${JSON.stringify(markdown)}))`
-  const header = `(module ${JSON.stringify(path)}
-  (doc "Local **tools**.")`
-  assert.equal(run(['help', '--sexp', '--file', path, 'keep']), header + '\n' + member + ')\n')
   localCatalog = run(['help', '--sexp', '--file', path])
-  assert.equal(run(['help', '--sexp', '--file', path, '--search', '@RETURNS']), header + '\n' + member + ')\n')
-  assert.equal(run(['help', '--file', '-', '--search', 'CoUnT'], 0, input), '<stdin>/count  Counts items.\n')
-  assert.equal(run(['help', '--file', '-', '--search', 'helper'], 2, input),
-    'No documentation in <stdin> matches helper.\n')
-  for (const args of [['--search'], ['--search', ''], ['--search', 'keep', 'extra']]) {
-    assert.match(run(['help', '--file', '-', ...args], 2, Buffer.from([0xff])), /Usage: dx help/)
-  }
-  assert.ok(localCatalog.includes(member))
-  const stdinCatalog = run(['help', '--sexp', '--file', '-'], 0, input)
-  assert.equal(stdinCatalog, localCatalog.replaceAll(JSON.stringify(path).slice(1, -1), '<stdin>'))
-  assert.equal(run(['help', '--file', '-', 'keep'], 0, input), signature + '\n\n' + markdown + '\n')
-  assert.match(run(['help', '--file', '-'], 2, Buffer.from([0xff])), /<stdin>: invalid UTF-8/)
-  assert.match(localCatalog, /\(struct\/opaque Box\)/)
-  assert.doesNotMatch(stdinCatalog, /secret|helper|builtin|unavailable|private test/)
-  assert.match(run(['help', '--file', path, 'helper'], 2), /Unknown symbol helper/)
-  assert.match(run(['help', '--file', path + '.missing'], 2), /Failed to read file/)
-  assert.match(run(['help', '--file', local], 2), /directory/i)
-  const invalid = join(local, 'invalid.dx')
-  writeFileSync(invalid, Buffer.from([0xff]), {flag: 'wx'})
-  assert.match(run(['help', '--sexp', '--file', invalid], 2), /invalid UTF-8/)
-  for (const args of [[], [path, 'keep', 'extra']]) {
-    assert.match(run(['help', '--file', ...args], 2), /Usage: dx help/)
+  buffer = readFileSync(join(local, 'buffer'))
+  unsaved = run(['help', '--sexp', '--file', '-'], 0, buffer)
+  locations = [...unsaved.matchAll(/\(location (\d+) (\d+) (\d+)\)/g)].map(m => m.slice(1).map(Number))
+  assert.deepEqual(locations, [[2, 8, 12], [2, 26, 50]])
+  if (!existsSync(join(root, 'lib/dx.wasm'))) {
+    const source = readFileSync(path)
+    const stdin = run(['help', '--sexp', '--file', '-'], 0, source)
+    assert.equal(stdin, localCatalog.replaceAll(JSON.stringify(path).slice(1, -1), '<stdin>'))
+    assert.doesNotMatch(stdin, /secret|helper|builtin|unavailable|private test/)
+    assert.match(run(['help', '--file', '-'], 2, Buffer.from([0xff])), /<stdin>: invalid UTF-8/)
+    assert.equal(run(['help', '--file', '-'], 0, readFileSync(join(local, 'partial'))),
+      '<stdin>\n\n(fn keep [] text/T)\n    Keeps spacing.  \n(struct Empty [])\n  Tail.\n')
   }
 } finally {
   rmSync(local, {recursive: true, force: true})
 }
-
-// The second name starts on another line inside its generic parameter list.
-const buffer = '; 🦊\r\n  (fn a [] i32/T 1) (fn ( ; name follows\r\n  keep A) [(x A)] A x)'
-const unsaved = run(['help', '--sexp', '--file', '-'], 0, buffer)
-const locations = [...unsaved.matchAll(/\(location (\d+) (\d+) (\d+)\)/g)].map(m => m.slice(1).map(Number))
-assert.deepEqual(locations, [[2, 8, 12], [2, 26, 50]])
-
-// Both readers skip the shebang and stop at the first unbalanced form.
-const partial = [
-  '#!/usr/bin/env dx (fn hidden [] unit/T ())',
-  '\u0085;   Keeps spacing.  ',
-  '(fn keep [] text/T ";)")',
-  '(struct Empty [])\u3000; Tail.',
-  '(fn broken [] unit/T ()]',
-  '(fn unreachable [] unit/T ())',
-].join('\r\n')
-assert.equal(run(['help', '--file', '-'], 0, partial),
-  '<stdin>\n\n(fn keep [] text/T)\n    Keeps spacing.  \n(struct Empty [])\n  Tail.\n')
 
 // The release test supplies the bundle root and its compiler.
 // The checkout help checks also run before a seed is installed.
