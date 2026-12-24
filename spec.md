@@ -71,14 +71,15 @@ Use `dx locate --source URL LINE` to [find Wasm offsets for a source line](docs/
 The [command size benchmark](bench/size.md) compares default and explicit exports, unused declarations and optimized greetings without Node.
 Use [dx size](.claude/skills/dx/references/commands/wasm.md#measuring-wasm-sections) to measure core and component sections as a table or JSON Lines.
 Use `dx size --functions` to [list core function sizes](docs/spec/sections.md) with type indices and debug names.
+Use the adapter’s [prepare-queries callback](docs/guide/compiler.md) to [measure definition batches](bench/locations.md#batched-definition-locations) in dX.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [definition batch benchmark](bench/locations.md) to dX and compare multiple in-memory compiler adapters.
-Keep the short and long UTF-16 inputs, cache misses and per-position assertions.
+Move the [rename benchmark](bench/locations.md#renaming-and-type-queries) to dX.
+Keep independent edit checks and measure fresh replacement names against the same snapshot.
 
 ## Bootstrap details
 

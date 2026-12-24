@@ -1,0 +1,28 @@
+(import adapter)
+(import std/array)
+
+(test "prepared queries keep the checked snapshot across batches"
+  (let/* [
+    (entry "sample.dx")
+    (paths (array/literal _ entry))
+    (sources (array/literal _ "(fn foo [(x i32/T)] i32/T (do x x ))"))
+    (offsets (array/literal _ 32 0 30 32))]
+    (match (adapter/prepare-queries entry paths sources)
+      ((Ok query)
+        (do
+          (array/set sources 0 "(fn broken [] i32/T false)")
+          (and
+            (match (adapter/prepare-queries entry paths sources) ((Err _) true) (_ false))
+            (match (query offsets true)
+              ((Ok "[\"sample.dx:1:11\",null,\"sample.dx:1:11\",\"sample.dx:1:11\"]") true)
+              (_ false))
+            (match (query offsets false)
+              ((Ok "[\"i32/T\",null,\"i32/T\",\"i32/T\"]") true)
+              (_ false))
+            (match (query (array/literal i32/T) true) ((Ok "[]") true) (_ false)))))
+      (_ false))))
+
+(test "prepared queries reject unmatched paths before checking"
+  (match (adapter/prepare-queries "a.dx" (array/literal _ "a.dx") (array/literal text/T))
+    ((Err "expected one source per path") true)
+    (_ false)))

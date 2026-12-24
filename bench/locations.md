@@ -46,8 +46,12 @@ These older timings measure reply reuse alone.
 
 ## Batched definition locations
 
-Run `node bench/definition-batch.mjs BEFORE.wasm AFTER.wasm` with adapters built from `compiler/adapter.dx`.
+Run `bench/definition-batch.sh BEFORE.wasm AFTER.wasm` with adapters built from `compiler/adapter.dx`.
+Both adapters must export [prepare-queries](../docs/guide/compiler.md).
+Build a current adapter with `./dx build --module compiler/adapter.dx -o adapter.wasm`.
 A single adapter works for a baseline.
 The benchmark checks 128 reads of the same binding in a short function and again after 10,000 comment lines containing CRLF and a supplementary character.
 Each sample uses a newly checked snapshot and times the definition batch, including the first index build.
-The runner checks every location, reverses case order between rounds and reports nine samples after four warmup rounds.
+The [dX driver](definition-batch.dx) checks every location, reverses case order between rounds and reports nine samples after four warmup rounds.
+It times the WasmGC callback through JSON encoding and checks the returned array after stopping the clock.
+Compare runs of the same driver because the former JavaScript measurements included host transfers and JSON parsing.

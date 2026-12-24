@@ -57,6 +57,13 @@ A successful check returns empty text and a failed check returns the diagnostic 
 For a query, append a one-based line, a one-based Unicode scalar column and a boolean selecting a definition (`true`) or type (`false`).
 See the [callback driver](../../bench/callback-input.dx) for WasmGC import signatures.
 
+For repeated editor queries, call `prepare-queries` with the entry, paths and sources.
+The adapter checks the snapshot once and returns a callback in `Ok` or a diagnostic in `Err`.
+Pass the callback an array of zero-based UTF-16 offsets and a boolean selecting definitions or types.
+Each successful batch returns JSON text with one string or `null` per offset in the original order, including duplicates.
+The callback holds its own snapshot and can answer more batches after the caller edits the source array.
+The [definition benchmark](../../bench/definition-batch.dx) shows the callback type and a first batch.
+
 ```sh
 tools/bootstrap.sh --command edited.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm
 tools/bootstrap.sh --module edited-adapter.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm

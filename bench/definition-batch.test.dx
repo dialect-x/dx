@@ -1,0 +1,26 @@
+(import definition-batch :as batch)
+(import std/array)
+(import std/text)
+
+(test "definition offsets include both CRLF and both UTF-16 units of each supplementary scalar"
+  (let/* [
+    (input (batch/fixture 10000))
+    (offsets (get input offsets))
+    (source (get input source))]
+    (and
+      (= (array/length offsets) 128)
+      (= (array/get offsets 0) 170030)
+      (= (array/get offsets 127) 170284)
+      (array/all offsets (lambda [at] (= (text/code-unit-at source at) 120)))
+      (text/= (get input expected) "sample.dx:10001:11"))))
+
+(test "definition batches reject short replies, misses and one wrong location"
+  (let/* [
+    (input (batch/fixture 0))
+    (rows (array/repeat "\"sample.dx:1:11\"" 128))
+    (reply (lambda [] text/T (text/format "[" (text/join rows ",") "]")))]
+    (and
+      (batch/valid input (reply))
+      (! (batch/valid input "[\"sample.dx:1:11\"]"))
+      (do (array/set rows 127 "null") (! (batch/valid input (reply))))
+      (do (array/set rows 127 "\"sample.dx:1:12\"") (! (batch/valid input (reply)))))))

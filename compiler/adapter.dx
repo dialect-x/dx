@@ -342,6 +342,16 @@
   (result/T text/T text/T)
   (check (open entry (try/result (workspace-of paths sources)) true)))
 
+; Checks a fresh snapshot and returns a reusable batch query over its UTF-16 offsets.
+; The callback selects definitions when true and types otherwise, returning JSON with nulls for misses.
+(fn prepare-queries [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+  (result/T (-> (array/T i32/T) bool/T (result/T text/T text/T)) text/T)
+  (let/* [
+    (workspace (try/result (workspace-of paths sources)))
+    (prepared (try/result (open entry workspace true)))
+    (_ (try/result (pipeline/verify prepared)))]
+    (variant _ Ok (lambda [offsets definition] (pipeline/query-offsets prepared offsets definition)))))
+
 ; Queries a type or definition at a one-based position in the supplied entry.
 (fn query-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))
   (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
