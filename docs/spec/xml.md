@@ -29,9 +29,11 @@ Name selection consumes one header record and resolves it with `csv/try-columns`
 A missing or ambiguous requested name fails even if no data follows the header.
 A short data row supplies JSON `null` for each absent field.
 See the [filter examples](../guide/filters.md#write-a-csv-row).
-The [CSV to JSON Lines filter](../../app/csv-json.dx) requires a header of distinct nonempty names and an exact field count on every subsequent record.
-It checks names after CSV unquoting and reports the second occurrence of a duplicate.
-It writes one object per data record in header order with every value encoded as a string.
+The [CSV to JSON Lines filter](../../app/csv-json.dx) requires distinct nonempty names and an exact field count on every data record.
+By default it reads a header, checks names after CSV unquoting and reports the second occurrence of a duplicate.
+Explicit names are validated before reading stdin and make the first record data.
+Invalid arguments exit with status 2 and malformed records exit with status 1.
+It writes one object per data record in column order with every value encoded as a string.
 Both filters use the same [input stream](../../app/shared/csv-input.dx) and retain earlier output on failure.
 Run `tests/commands.sh --native csv-json` to check the [examples and diagnostics](../../tests/commands/csv-json.sh) and delivery before EOF.
 

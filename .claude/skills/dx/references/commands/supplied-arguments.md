@@ -47,6 +47,23 @@ Use `(command/complete parser words)` with the same version options to complete 
 The [shell protocol](completion.md) reserves `--dx-complete` at the process boundary.
 In a supplied array the same word follows ordinary option parsing.
 
+## Transform one argument
+
+Use `command/map` to turn a parser for one type into a parser for another without changing its declarations.
+The transformation runs only after successful decoding.
+Compose it with `command/validate` when the transformation returns a result.
+The [CSV to JSON Lines filter](../../../../../app/csv-json.dx) wraps that pair in `command/when-supplied` to validate explicit names only when present.
+
+```dx
+(import std/command)
+
+(test "a counted flag enables tracing from the second occurrence"
+  (let parser (command/map (command/counted-flag "verbose" "v") (lambda [n] (>= n 2)))
+    (match (command/parse "demo" "" parser (array/literal _ "-vv"))
+      ((Ok (Run true)) true)
+      (_ false))))
+```
+
 ## Validate combinations
 
 Use `command/validate` around a parser whose constructor returns `(result/T A text/T)`.

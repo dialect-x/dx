@@ -109,3 +109,17 @@ cat > effect.dx <<'DX'
 DX
 if "$dx" check effect.dx > out 2> err; then exit 1; fi
 grep -Fq 'cannot verify :effects []: answer -> command/parse -> touch -> sample.touch' err
+
+cat > mapped-effect.dx <<'DX'
+(import std/command)
+(import/fn touch "sample" "touch" [] i32/T)
+
+; Rejects an undeclared effect in a mapped argument.
+(fn answer [] i32/T :effects []
+  (let parser (command/map (command/integer-or "count" 7) (lambda [n] (+ n (touch))))
+    (match (command/parse "sample" "" parser (array/literal text/T))
+      ((Ok (Run n)) n)
+      (_ -1))))
+DX
+if "$dx" check mapped-effect.dx > out 2> err; then exit 1; fi
+grep -Fq 'cannot verify :effects []: answer -> command/parse -> result/map -> touch -> sample.touch' err

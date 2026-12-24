@@ -239,6 +239,10 @@ check_json_csv() {
   grep -Fq 'Scalar field, in output order.' out
   grep -Fq -- '--pointer' out
   grep -Fq -- '--missing <TEXT>' out
+  "$@" --no-header x </dev/null > out
+  [[ ! -s out ]]
+  printf '%s\n' '{}' '{"a":[null]}' | "$@" --pointer --no-header --missing NA /a/0 > out
+  printf '%s\n' NA '""' | cmp - out
   "$@" </dev/null > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
   grep -Fxq 'json-csv: missing argument <key>' err

@@ -5,6 +5,7 @@
 (import std/csv)
 (import std/iter)
 (import std/json)
+(import std/option)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -43,18 +44,28 @@
           (cli/println (text/format "{" (text/join entries ",") "}"))
           (variant _ Ok (i64/+ record (i64/from-i32 1))))))))
 
-(fn/private run [(rows (iter/T csv/Row))] (result/T i64/T Problem)
-  (match (iter/next rows)
-    ((None) (raise (header-error 1 "expected a CSV header")))
-    ((Some header)
-      (let names (try/result (keys header))
-        (iter/try-fold rows (i64/from-i32 2) (lambda [n fields] (emit names n fields)))))))
+(fn/private supplied [(names csv/Row)] (result/T csv/Row text/T)
+  (result/map-error (keys names) (lambda [problem]
+    (text/format "name " (get (get problem at) field) ": " (get problem message)))))
 
-; Streams CSV to JSON Lines with distinct nonempty header names and string values.
+(fn/private run [(rows (iter/T csv/Row)) (explicit (option/T csv/Row))] (result/T i64/T Problem)
+  (let/* [
+    (names (match explicit
+      ((Some values) values)
+      ((None)
+        (match (iter/next rows)
+          ((None) (raise (header-error 1 "expected a CSV header")))
+          ((Some header) (try/result (keys header)))))))
+    (start (match explicit ((Some _) 1) ((None) 2)))]
+    (iter/try-fold rows (i64/from-i32 start) (lambda [n fields] (emit names n fields)))))
+
+; Streams CSV to JSON Lines using explicit keys or a header of distinct nonempty names.
 (fn main [] unit/T
-  (do
-    (cli/parse-as "csv-json" "Write one JSON object per CSV row using the first record as keys." (command/empty))
-    (match (run (csv-input/rows))
+  (let names (cli/parse-as "csv-json" "Write one JSON object per CSV row. The first record supplies keys by default."
+    (command/when-supplied (command/validate (command/map
+      (command/rest "name" "Column names for headerless input, in field order.")
+      supplied))))
+    (match (run (csv-input/rows) names)
       ((Ok _) ())
       ((Err {at position message reason})
         (do

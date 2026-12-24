@@ -88,10 +88,29 @@ Each cell becomes a JSON string.
 Leading zeros, empty strings and the text `null` survive unchanged.
 The filter keeps header order and escapes newlines inside quoted names or values.
 
-Supply a nonempty header with distinct, nonempty names.
+By default the first record must supply distinct, nonempty names.
 Each data record must have the same number of fields as the header.
 A short or long record stops the filter at the first missing or extra field.
 The diagnostic counts the header as record one and previously emitted objects remain on stdout.
+
+For headerless data, list the column names as arguments.
+The first record then becomes data and a stream with no records produces no output.
+Use `--` before a name beginning with a dash.
+
+```sh
+printf '0012,"Ada, Jr."\n' | ./dx run app/csv-json.dx id name
+# {"id":"0012","name":"Ada, Jr."}
+```
+
+Pass `--no-header` to the [reverse filter](../../app/json-csv.dx) to emit only data rows.
+The following pipeline reverses the column order while keeping the leading zeros and quoting the comma.
+
+```sh
+printf '0012,"Ada, Jr."\n' |
+  ./dx run app/csv-json.dx id name |
+  ./dx run app/json-csv.dx --no-header name id
+# "Ada, Jr.",0012
+```
 
 ## Encode and validate JSON
 

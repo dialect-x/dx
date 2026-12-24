@@ -258,6 +258,12 @@
         (result/map (apply (get parser decode) opts) (variant/fn (option/T A) Some))
         (variant _ Ok (variant _ None))))))
 
+; Transforms a successfully decoded value while keeping the same argument declarations.
+; Help, completion and failed decoders skip the transformation.
+(fn (map A B) [(parser (Parser A)) (transform (-> A B))] (Parser B)
+  (new Parser (get parser specs)
+    (lambda [opts] (result/map (apply (get parser decode) opts) transform))))
+
 ; Requires a decoded group to produce a successful result.
 ; Reports its error message as an invalid argument combination and skips later decoders.
 (fn (validate A) [(parser (Parser (result/T A text/T)))] (Parser A)

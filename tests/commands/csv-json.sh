@@ -16,7 +16,23 @@ reject() {
 
 check_rows() {
   "$@" --help > help
-  grep -Fxq 'Usage: csv-json [OPTIONS]' help
+  grep -Fxq 'Usage: csv-json [OPTIONS] [name...]' help
+  "$@" id id --help | cmp - help
+  "$@" id name </dev/null > out
+  [[ ! -s out ]]
+  printf '0012,"Ada, Jr."\n3,\n' | "$@" id name > out
+  printf '%s\n' '{"id":"0012","name":"Ada, Jr."}' '{"id":"3","name":""}' | cmp - out
+  printf 'value\n' | "$@" -- --help > out
+  printf '%s\n' '{"--help":"value"}' | cmp - out
+  reject '1' 'record 1, field 2: expected 2 fields, got 1' '' "$@" id name
+  local status=0
+  printf '"unfinished' | "$@" id id > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  printf '%s\n' 'csv-json: name 2: duplicate column "id"' "Try 'csv-json --help' for usage." | cmp - err
+  status=0
+  "$@" '' </dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq 'csv-json: name 1: empty column name' err
   printf 'b,a\r\n' | "$@" > out
   [[ ! -s out ]]
   printf 'id,"a,b","two\nlines","a""b"\r\n0012,,"🙂\r\nz","x""y"\r\nnull,true,1e3,\\' |
@@ -41,6 +57,12 @@ script="$repo/app/csv-json.dx"
 check_rows "$repo/dx" run "$script"
 "$repo/dx" build "$script" -o filter.wasm
 check_rows wasmtime run filter.wasm
+
+# All fields are strings so projecting them back in the same order is lossless.
+"$repo/dx" build "$repo/app/json-csv.dx" -o projection.wasm
+printf '%s\n' '0012,"a,b","two' 'lines"' '3,"a""b",' > records
+wasmtime run filter.wasm id name note < records |
+  wasmtime run projection.wasm --no-header id name note | cmp - records
 
 # Leave the input open until the first complete row has arrived.
 (

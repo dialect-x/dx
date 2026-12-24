@@ -6,6 +6,7 @@ Declare typed inputs with [std/command](../../../../../std/command.dx).
 Use `cli/parse-as` to read process arguments and receive a typed value with no name lookup.
 Use [command/parse](supplied-arguments.md) for a supplied argument array or see [upgrading from v0.2.0](supplied-arguments.md#upgrading-from-v020).
 A single field works on its own.
+Use [command/map](supplied-arguments.md#transform-one-argument) to transform a single decoded value.
 Use `(command/combine a b make)`, `(command/combine3 a b c make)` or `(command/combine4 a b c d make)` to pass two to four typed values to a function in declaration order.
 See the [file finder](../../../../../tools/find-files.dx) for a flag, repeatable option and positional argument combined in one call.
 Its result becomes the combined parser's result, so you can nest combinations to construct records or call a handler directly.
