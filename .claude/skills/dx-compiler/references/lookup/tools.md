@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `tests/commands.sh --compiler "$PWD/dx.wasm" search select-directory select-output select-patch select-source select-spans select-typed` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
+Run `tests/commands.sh --compiler "$PWD/dx.wasm" search select-directory select-output select-patch select-source select-spans select-typed selector-rpc` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
 Use an absolute compiler path because the fixtures run outside the checkout.
 
 When adding an import to a bundled tool, include its sources in [distribute.sh](../../../../../tools/distribute.sh).

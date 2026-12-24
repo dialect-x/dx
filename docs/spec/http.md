@@ -50,7 +50,8 @@ A [rewrite or splice](../../.claude/skills/dx/references/commands/patch-api.md#p
 The handler bounds rule count, selector length, expression size, total matches and edited length before returning a preview.
 The [dX replacement checks](../../tests/fixtures/rpc-replace.dx) cover comments around the replacement, literal `(:use 1)` forms and oversized results.
 The [replay client](../../tests/fixtures/rpc-edit.dx) applies service spans backwards and checks the result against `dx select --write`.
-[Batch comparisons](../../tests/select.mjs) also verify the replacement index for each edit.
+[Batch comparisons](../../tests/fixtures/rpc-patch.dx) verify each replacement index, including slots for rules that match nothing.
+The service must preserve comments and line endings when a splice reuses a range of children.
 
 The [JSON-RPC handler](../../app/shared/rpc.dx) now answers `dx/select` queries on supplied source over standard streams, loopback TCP and HTTP.
 The reply contains only match spans so nested matches never duplicate source text.

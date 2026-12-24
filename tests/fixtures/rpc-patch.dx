@@ -1,0 +1,114 @@
+(import rpc-exchange :as rpc)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private padded [(source text/T) (size i32/T)] text/T
+  (text/format source (text/repeat " " (- size (text/code-unit-length source)))))
+
+(fn/private repeated [(count i32/T)] text/T
+  (text/format "(patch" (text/repeat " (replace (atom x) y)" count) ")"))
+
+(fn/private sized [(size i32/T)] text/T
+  (text/format "(patch (replace (atom " (text/repeat "x" (- size 7)) ") y))"))
+
+(fn/private args [(patch text/T) (source text/T)] text/T
+  (rpc/params (json/quote patch) source))
+
+(fn/private answer [(replacements (array/T text/T)) (edits text/T)] text/T
+  (text/format "{\"replacements\":" (rpc/values (array/map replacements json/quote)) ",\"edits\":" edits "}"))
+
+; Holds the replacement slots fixed even when a rule matches nothing.
+(fn/private examples [(batch rpc/T) (swap text/T)] unit/T
+  (do
+    (rpc/accept batch (args swap "🙂 x y x ; untouched\r\n")
+      (answer (array/literal text/T "x" "y") "[[3,4,1],[5,6,0],[7,8,1]]"))
+    (rpc/accept batch (args swap "no matches")
+      (answer (array/literal text/T "x" "y") "[]"))
+    (rpc/accept batch (args "(patch (replace (atom absent) never) (replace (enclosing (form g) (atom x)) ; skip\n [x  y]))" "(g x x) (g x)")
+      (answer (array/literal text/T "never" "[x  y]") "[[0,7,1],[8,13,1]]"))
+    (rpc/accept batch (args "(patch (replace (atom x) y) (replace (atom y) \"🙂\"))" "x y x")
+      (answer (array/literal text/T "y" "\"🙂\"") "[[0,1,0],[2,3,1],[4,5,0]]"))
+    (rpc/accept batch (args "(patch (remove (form old)) (replace (atom x) (old)))" "🙂 (old)x(old) ; keep\r\n")
+      (answer (array/literal text/T "" "(old)") "[[3,8,0],[8,9,1],[9,14,0]]"))
+    (rpc/accept batch (args "(patch (remove (atom x)))" "x")
+      (answer (array/literal text/T "") "[[0,1,0]]"))
+    (rpc/accept batch (args "(patch (replace (atom a) b :expect 2) (remove (atom b) :expect 0))" "a a")
+      (answer (array/literal text/T "b" "") "[[0,1,0],[2,3,0]]"))
+    (rpc/accept batch (args (text/format "(patch (replace (atom absent) keep) (rewrite (form h) (item (:use))) (remove (atom skip)) "
+      "(rewrite (form g) (box (:use -1))) (rewrite (form never) (unused (:use))) (replace (atom x) y))") "🙂 (g a) x (g b) skip (h C) (g d) (h E) x")
+      (answer (array/literal text/T "keep" "(item (h C))" "" "(box a)" "" "y" "(box b)" "(box d)" "(item (h E))")
+        "[[3,8,3],[9,10,5],[11,16,6],[17,21,2],[22,27,1],[28,33,7],[34,39,8],[40,41,5]]"))
+    (rpc/accept batch (args "(patch (rewrite (form g) (h (:use 2) (:use 1) (:use 2))))" "(g a b) (g (c   d) 🙂)")
+      (answer (array/literal text/T "(h b a b)" "(h 🙂 (c   d) 🙂)") "[[0,7,0],[8,22,1]]"))
+    (rpc/accept batch (args "(patch (rewrite (form g) (h (:use 1 .. -1))))" "(g a) (g b ; 🙂\r\n c d)")
+      (answer (array/literal text/T "(h a)" "(h b ; 🙂\r\n c d)") "[[0,5,0],[6,22,1]]"))
+    (rpc/accept batch (args "(patch (splice (form g) [(:use 1 .. -1)]) (remove (atom mark)))" "((g a) mark (g b ; 🙂\r\n c))")
+      (answer (array/literal text/T "a" "" "b ; 🙂\r\n c") "[[1,6,0],[7,11,1],[12,26,2]]"))
+    (rpc/accept batch (args "(patch (splice (atom x) [ ; note\r\ny z]) (splice (form missing) [a b]))" "x x")
+      (answer (array/literal text/T " ; note\r\ny z" "" " ; note\r\ny z") "[[0,1,0],[2,3,2]]"))
+    (rpc/accept batch (args "(patch (rewrite (form g) [(:use 1)] :expect 2))" "(g \"a\\u0062\") (g (f ; b\r\n 🙂))")
+      (answer (array/literal text/T "[\"a\\u0062\"]" "[(f ; b\r\n 🙂)]") "[[0,13,0],[14,30,1]]"))))
+
+(fn/private invalid [(batch rpc/T) (swap text/T)] unit/T
+  (let/* [
+    (params "Expected [patch, source] strings")
+    (overlap "Overlapping matches in <source>")
+    (merge "Replacement would merge with adjacent syntax")
+    (excess "Replacement result too large")]
+    (do
+      (rpc/reject batch "[]" params)
+      (rpc/reject batch (rpc/values (array/literal text/T (json/quote swap))) params)
+      (rpc/reject batch (text/format "[" (json/quote swap) ",1]") params)
+      (rpc/reject batch (args "(patch)" "")
+        "Expected (patch EDIT ...) with at least one replace, rewrite, splice or remove clause")
+      (rpc/reject batch (args swap "(") "<source>:1:1: unclosed delimiter, expected )")
+      (rpc/reject batch (args swap (text/repeat " " 65537)) "Source too long")
+      (rpc/reject batch (args (padded swap 4097) "x") "Patch too long")
+      (rpc/reject batch (args (repeated 33) "") "Too many selectors")
+      (rpc/reject batch (args (sized 1025) "") "Selector too long")
+      (rpc/reject batch (args "(patch (replace (atom x) y) (replace (atom x) y) (replace (atom x) y))" (text/repeat "x " 32768))
+        "Too many matches")
+      (rpc/reject batch (args "(patch (replace (atom x) a) (remove (atom missing) :expect 1))" "x")
+        "<source>: edit 2 expected 1 match, found 0")
+      (rpc/reject batch (args "(patch (replace (atom x) long))" (padded "x" 65536)) excess)
+      (rpc/reject batch (args "(patch (replace (atom x) a) (replace (at 0) b))" "x") overlap)
+      (rpc/reject batch (args "(patch (replace (form f) a) (replace (atom x) b))" "(f x)") overlap)
+      (rpc/reject batch (args "(patch (replace (form f) a) (replace (form g) b))" "(f)(g)") merge)
+      (rpc/reject batch (args "(patch (replace (atom x) a) (replace (atom missing) a b))" "x")
+        "Expected (replace SELECTOR FORM), (rewrite SELECTOR FORM), (splice SELECTOR [FORM ...]) or (remove SELECTOR) with optional :expect N")
+      (rpc/reject batch (args "(patch (remove (atom x)) (replace (form f) b))" "(f x)") overlap)
+      (rpc/reject batch (args "(patch (remove (form f)))" "x(f)y") merge)
+      (rpc/reject batch (args "(patch (rewrite (form g) [(:use 2 .. 1)]))" "(g x y)")
+        "<source>: reversed child range in rewrite at 0")
+      (rpc/reject batch (args "(patch (rewrite (form g) (:use 2)))" "(g a)")
+        "<source>: missing child in rewrite at 0")
+      (rpc/reject batch (args "(patch (rewrite (form g) [(:use 1)(:use 2)]))" "(g x y)") merge)
+      (rpc/reject batch (args "(patch (rewrite (form g) [(:use 1) (:use 2)]))" "(g x y) (g z)")
+        "<source>: missing child in rewrite at 8")
+      (rpc/reject batch (args "(patch (rewrite (atom x) [(:use) (:use)]))" (padded "x" 65534)) excess)
+      (rpc/reject batch (args "(patch (rewrite (atom x) (box (:use))))" (padded "x" 65536)) excess)
+      (rpc/reject batch (args "(patch (rewrite (form g) (a(:use 1))))" "(g b)") merge)
+      (rpc/reject batch (args "(patch (rewrite (form g) (no capture)))" "")
+        "Expected at least one (:use INDEX ...) in a rewrite")
+      (rpc/reject batch (args "(patch (splice (form g) []))" "")
+        "Expected a nonempty [FORM ...] in a splice")
+      (rpc/reject batch (args "(patch (splice (form g) [a b]))" "y(g)") merge)
+      (rpc/reject batch (args "(patch (splice (form g) [(:use 1)(:use 2)]))" "(g a b)") merge)
+      (rpc/reject batch (args "(patch (splice (atom x) [(:use) (:use)]))" (padded "x" 65535)) excess))))
+
+; Accepts each upper bound after the corresponding larger input failed.
+(fn main [] unit/T
+  (let/* [
+    (batch (rpc/start "dx/patch"))
+    (swap "(patch (replace (atom y) x) (replace (atom x) y))")]
+    (do
+      (examples batch swap)
+      (invalid batch swap)
+      (rpc/accept batch (args (padded swap 4096) (padded "x" 65536))
+        (answer (array/literal text/T "x" "y") "[[0,1,1]]"))
+      (rpc/accept batch (args (repeated 32) "")
+        (answer (array/init 32 (lambda [_] "y")) "[]"))
+      (rpc/accept batch (args (sized 1024) "")
+        (answer (array/literal text/T "y") "[]"))
+      (rpc/save batch "patch"))))

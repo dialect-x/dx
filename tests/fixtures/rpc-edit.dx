@@ -20,7 +20,7 @@
   (array/map (text/lines (read path)) (lambda [line]
     (match (json/read line) ((Ok row) row) (_ (trap))))))
 
-(fn/private edits [(reply json/T)] (array/T Edit)
+(fn/private replacements [(reply json/T)] (array/T Edit)
   (let/* [
     (value (field reply "replacement" json/decode-text))
     (spans (field reply "spans" (json/decode-array (json/decode-array json/decode-i32))))]
@@ -28,6 +28,18 @@
       (match span
         ((:array start end) (new Edit start end value))
         (_ (trap)))))))
+
+(fn/private edits [(reply json/T)] (array/T Edit)
+  (match (json/field reply "edits")
+    ((None) (replacements reply))
+    ((Some _)
+      (let/* [
+        (values (field reply "replacements" (json/decode-array json/decode-text)))
+        (items (field reply "edits" (json/decode-array (json/decode-array json/decode-i32))))]
+        (array/map items (lambda [item]
+          (match item
+            ((:array start end index) (new Edit start end (array/get values index)))
+            (_ (trap)))))))))
 
 ; Replays the last edit first to keep offsets into the original source valid.
 (fn/private apply-edit [(edit Edit) (source text/T)] text/T
@@ -38,7 +50,10 @@
   (let/* [
     (args (field request "params" (json/decode-array json/decode-text)))
     (source (array/get args 1))
-    (query (text/format "(replace " (array/get args 0) " " (array/get args 2) ")"))]
+    (query (match args
+      ((:array patch _) patch)
+      ((:array selector _ value) (text/format "(replace " selector " " value ")"))
+      (_ (trap))))]
     (do
       (file/save (text/format id ".source") source)
       (file/save (text/format id ".query") query)
@@ -69,14 +84,15 @@
               (if (agrees (array/get items i) (array/get preview i)) ()
                 (do (cli/eprintln (text/format "Preview differs from " id " at edit " i)) (trap))))))))))
 
-; Compares the first ten service replies with the corresponding command previews and writes.
+; Compares the service examples with command previews and writes before the limit tests.
 (fn main [] unit/T
   (match (cli/args)
     ((:array mode name)
       (let/* [
+        (count (match name ("replace" 10) ("patch" 13) (_ (trap))))
         (requests (rows (text/format name ".input")))
         (responses (rows (text/format name ".actual")))]
-        (iter/for-each (iter/range 0 10)
+        (iter/for-each (iter/range 0 count)
           (lambda [i]
             (let id (text/format name "-" i)
               (match mode

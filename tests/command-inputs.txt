@@ -106,6 +106,7 @@ tests/fixtures/position-queries.dx position-queries
 tests/fixtures/query-file.dx position-queries select-output select-patch selector-rpc type-reports
 tests/fixtures/rpc-edit.dx selector-rpc
 tests/fixtures/rpc-exchange.dx selector-rpc
+tests/fixtures/rpc-patch.dx selector-rpc
 tests/fixtures/rpc-query.dx selector-rpc
 tests/fixtures/rpc-replace.dx selector-rpc
 tests/fixtures/select-output.dx select-output

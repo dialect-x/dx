@@ -64,100 +64,6 @@ function checkReplacementPermissions() {
   }
 }
 
-function compareRpc() {
-  const rpc = join(dir, 'jsonrpc.wasm')
-  const build = spawnSync(dx, ['build', ...flags, 'app/jsonrpc.dx', '-o', rpc],
-    {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
-  assert.equal(build.status, 0, build.stderr)
-  compareRpcBatches(rpc)
-}
-
-function messages(rpc, method, requests) {
-  const input = requests.map((params, id) =>
-    JSON.stringify({jsonrpc: '2.0', method, params, id}) + '\n').join('')
-  const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,tail-call=y,function-references=y', rpc],
-    {input, encoding: 'utf8'})
-  assert.equal(result.status, 0, result.stderr)
-  const replies = result.stdout.trim().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(replies.map(r => r.id), requests.map((_, i) => i))
-  return replies
-}
-
-function compareRpcBatches(rpc) {
-  const swap = '(patch (replace (atom y) x) (replace (atom x) y))'
-  const cases = [
-    [swap, '🙂 x y x ; untouched\r\n'],
-    [swap, 'no matches'],
-    ['(patch (replace (atom absent) never) (replace (enclosing (form g) (atom x)) ; skip\n [x  y]))', '(g x x) (g x)'],
-    ['(patch (replace (atom x) y) (replace (atom y) "🙂"))', 'x y x'],
-    ['(patch (remove (form old)) (replace (atom x) (old)))', '🙂 (old)x(old) ; keep\r\n'],
-    ['(patch (remove (atom x)))', 'x'],
-    ['(patch (replace (atom a) b :expect 2) (remove (atom b) :expect 0))', 'a a'],
-    ['(patch (replace (atom absent) keep) (rewrite (form h) (item (:use))) (remove (atom skip)) ' +
-      '(rewrite (form g) (box (:use -1))) (rewrite (form never) (unused (:use))) (replace (atom x) y))',
-    '🙂 (g a) x (g b) skip (h C) (g d) (h E) x'],
-    ['(patch (rewrite (form g) (h (:use 2) (:use 1) (:use 2))))', '(g a b) (g (c   d) 🙂)'],
-    ['(patch (rewrite (form g) (h (:use 1 .. -1))))', '(g a) (g b ; 🙂\r\n c d)'],
-    ['(patch (splice (form g) [(:use 1 .. -1)]) (remove (atom mark)))', '((g a) mark (g b ; 🙂\r\n c))'],
-    ['(patch (splice (atom x) [ ; note\r\ny z]) (splice (form missing) [a b]))', 'x x'],
-    ['(patch (rewrite (form g) [(:use 1)] :expect 2))', '(g "a\\u0062") (g (f ; b\r\n 🙂))'],
-  ]
-  const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
-  const sized = n => '(patch (replace (atom ' + 'x'.repeat(n - 7) + ') y))'
-  const excessMatches = [repeated(3), 'x '.repeat(32768)]
-  const invalid = [
-    [], [swap], [swap, 1], ['(patch)', ''], [swap, '('], [swap, ' '.repeat(65537)],
-    [swap.padEnd(4097), 'x'], [repeated(33), ''], [sized(1025), ''],
-    excessMatches,
-    ['(patch (replace (atom x) a) (remove (atom missing) :expect 1))', 'x'],
-    ['(patch (replace (atom x) long))', 'x'.padEnd(65536)],
-    ['(patch (replace (atom x) a) (replace (at 0) b))', 'x'],
-    ['(patch (replace (form f) a) (replace (atom x) b))', '(f x)'],
-    ['(patch (replace (form f) a) (replace (form g) b))', '(f)(g)'],
-    ['(patch (replace (atom x) a) (replace (atom missing) a b))', 'x'],
-    ['(patch (remove (atom x)) (replace (form f) b))', '(f x)'],
-    ['(patch (remove (form f)))', 'x(f)y'],
-    ['(patch (rewrite (form g) [(:use 2 .. 1)]))', '(g x y)'],
-    ['(patch (rewrite (form g) (:use 2)))', '(g a)'],
-    ['(patch (rewrite (form g) [(:use 1)(:use 2)]))', '(g x y)'],
-    ['(patch (rewrite (form g) [(:use 1) (:use 2)]))', '(g x y) (g z)'],
-    ['(patch (rewrite (atom x) [(:use) (:use)]))', 'x'.padEnd(65534)],
-    ['(patch (rewrite (atom x) (box (:use))))', 'x'.padEnd(65536)],
-    ['(patch (rewrite (form g) (a(:use 1))))', '(g b)'],
-    ['(patch (rewrite (form g) (no capture)))', ''],
-    ['(patch (splice (form g) []))', ''],
-    ['(patch (splice (form g) [a b]))', 'y(g)'],
-    ['(patch (splice (form g) [(:use 1)(:use 2)]))', '(g a b)'],
-    ['(patch (splice (atom x) [(:use) (:use)]))', 'x'.padEnd(65535)],
-  ]
-  const replies = messages(rpc, 'dx/patch', [...cases, ...invalid,
-    [swap.padEnd(4096), 'x'.padEnd(65536)], [repeated(32), ''], [sized(1024), '']])
-  for (const [i, [patch, source]] of cases.entries()) {
-    writeFileSync(path, source)
-    const {edits, replacements} = replies[i].result
-    const preview = query(patch)
-    assert.deepEqual(edits.map(([start, end, rule]) => [start, end, replacements[rule]]),
-      preview.map(hit => [hit.start, hit.end, hit.replacement]))
-    const replay = edits.reduceRight((s, [start, end, rule]) =>
-      s.slice(0, start) + replacements[rule] + s.slice(end), source)
-    const result = command('select', '--write', patch, 'code.dx')
-    assert.equal(result.status, edits.length ? 0 : 1, result.stderr)
-    assert.equal(read(), replay)
-  }
-  assert.deepEqual(replies[2].result.replacements, ['never', '[x  y]'])
-  assert.deepEqual(replies[4].result.replacements, ['', '(old)'])
-  assert.deepEqual(replies[5].result, {replacements: [''], edits: [[0, 1, 0]]})
-  assert.deepEqual(replies[7].result, {
-    replacements: ['keep', '(item (h C))', '', '(box a)', '', 'y', '(box b)', '(box d)', '(item (h E))'],
-    edits: [[3, 8, 3], [9, 10, 5], [11, 16, 6], [17, 21, 2], [22, 27, 1], [28, 33, 7], [34, 39, 8], [40, 41, 5]],
-  })
-  for (const reply of replies.slice(cases.length, -3)) assert.equal(reply.error.code, -32602)
-  assert.equal(replies[cases.length + invalid.indexOf(excessMatches)].error.message, 'Too many matches')
-  assert.deepEqual(replies.at(-3).result.edits, [[0, 1, 1]])
-  assert.equal(replies.at(-2).result.replacements.length, 32)
-  assert.deepEqual(replies.at(-1).result.edits, [])
-}
-
 function checkReplacementTransfer() {
   const label = 'transfer.dx'
   const source = '(f x x y z x)'
@@ -586,7 +492,6 @@ try {
     const bounded = command('check', 'code.dx')
     assert.equal(bounded.status, 0, bounded.stderr)
   }
-  compareRpc()
   {
     writeFileSync(path, '🙂 x\r\n  x\r🙂🙂 x\nx')
     const select = selectionSession(session, [path])

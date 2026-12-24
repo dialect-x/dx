@@ -9,15 +9,16 @@ repo=$PWD
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 ./dx build --compiler "$compiler" app/jsonrpc.dx -o "$work/service.wasm"
-for fixture in query replace edit; do
+for fixture in query replace patch edit; do
   ./dx build --compiler "$compiler" "tests/fixtures/rpc-$fixture.dx" -o "$work/$fixture.wasm"
 done
 cd "$work"
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 "${engine[@]}" --dir . query.wasm
 "${engine[@]}" --dir . replace.wasm
-for name in table queries replace; do
-  cat "$name.input" | "${engine[@]}" service.wasm >"$name.actual" 2>"$name.error"
+"${engine[@]}" --dir . patch.wasm
+for name in table queries replace patch; do
+  cat "$name.input" | "${engine[@]}" service.wasm 2>"$name.error" | cat >"$name.actual"
   [[ ! -s $name.error ]] || { cat "$name.error" >&2; exit 1; }
   diff -u "$name.expected" "$name.actual"
 done
@@ -40,11 +41,16 @@ check_edits() {
     fi
     [[ ! -s err ]]
     code=0
-    "$repo/dx" select --compiler "$compiler" --json --write "$query" "$PWD/code.dx" </dev/null >|written 2>|err || code=$?
+    if [[ $name == patch ]]; then
+      "$repo/dx" select --compiler "$compiler" --write "$query" code.dx </dev/null >|written 2>|err || code=$?
+    else
+      "$repo/dx" select --compiler "$compiler" --json --write "$query" "$PWD/code.dx" </dev/null >|written 2>|err || code=$?
+      cmp "$id.preview" written
+    fi
     if [[ $code != "$status" || -s err ]]; then echo "Unexpected write for $id" >&2; cat err >&2; exit 1; fi
-    cmp "$id.preview" written
     cmp "$id.edited" code.dx
   done <"$name.cases"
   "${client[@]}" verify "$name"
 }
 check_edits replace
+check_edits patch

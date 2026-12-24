@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh selector-rpc` for [JSON-RPC selectors and replacements](tests/commands/selector-rpc.sh) without Node.
-The [dX client](tests/fixtures/rpc-edit.dx) checks every replacement span against the CLI preview and replays the edits in reverse.
+Run `tests/commands.sh selector-rpc` for [JSON-RPC selectors, replacements and batch edits](tests/commands/selector-rpc.sh) without Node.
+The [dX client](tests/fixtures/rpc-edit.dx) replays indexed replacements from the service and compares the result with CLI previews and writes.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move [JSON-RPC batch patches](tests/select.mjs) to the dX replay client.
-Preserve replacement indices, spliced source fragments, output limits and diagnostics for invalid patches.
+Check wide replacement transfer through the [reader module](tools/span.dx) with a dX client.
+Preserve the split surrogate pair and compare the interleaved replacements with the final edited source.
 
 ## Bootstrap details
 
