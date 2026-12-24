@@ -57,7 +57,9 @@ The [text tests](../../tests/text.test.dx) compose field operations and the [dec
 The [compiler checks](../../tests/signatures.mjs) verify the source location and argument type reported for invalid calls.
 
 The [data segment checks](../../tests/command-exports.mjs) compare builds with and without unused passive data and drop a segment through its declaring namespace.
-The [integer checks](../../tests/integer-data.mjs) compare packed bytes with independently encoded words.
+The [integer checks](../../tests/wasm/integer-data/check.dx) compare active and passive data with independently encoded bytes at all four integer widths.
+Run `tests/run-wasm.sh integer-data` to check modules or `bash tests/wasm/group.sh integer-command --compiler FILE.wasm` to check the command export.
+Each check includes the untouched byte before and after the combined segments and reports the first differing offset.
 The [floating-point and vector checks](../../tests/wasm/data-runs/check.dx) compare memory contents with [independent Wasm stores](../../tests/wasm/data-runs/reference.wat) for both float widths and all six lane shapes.
 Run `tests/run-wasm.sh data-runs` for module builds or `bash tests/wasm/group.sh data-command --compiler FILE.wasm` for exported command memories.
 A mismatch reports the first differing byte offset instead of the expected length.

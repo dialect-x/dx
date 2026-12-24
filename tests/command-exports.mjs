@@ -10,7 +10,6 @@ import {checkAggregates} from './aggregate.mjs'
 import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
-import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
 import {checkArrayData} from './array-data.mjs'
 import {checkBulkMemory} from './bulk-memory.mjs'
@@ -1382,7 +1381,7 @@ const checks = new Map([
   ['scalar-memory', () => checkScalarMemory(memoryBinaries)],
   ['data', checkData],
   ['data-runs', () => execFileSync('bash', ['tests/wasm/group.sh', 'data-command', ...selected], {stdio: 'inherit'})],
-  ['integer-data', () => checkIntegerData(memoryBinaries)],
+  ['integer-data', () => execFileSync('bash', ['tests/wasm/group.sh', 'integer-command', ...selected], {stdio: 'inherit'})],
   ['array-data', () => checkSegments(checkArrayData)],
   ['indirect', async () => {
     checkSegments(checkIndirect)

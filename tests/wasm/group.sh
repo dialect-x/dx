@@ -76,6 +76,7 @@ case $group in
   extern) suite=extern-refs ;;
   order) suite=link ;;
   data-command) suite=data-runs ;;
+  integer-command) suite=integer-data ;;
 esac
 if [[ ! $suite =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$suite/run.sh ]]; then
   echo "Unknown Wasm group $group" >&2

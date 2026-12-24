@@ -19,6 +19,7 @@
       (new Row "trees" (variant Area Collections) "Tree traversal, S-expressions and directed graphs")
       (new Row "bytes" (variant Area Encoding) "Packed integers in both byte orders and signed and unsigned LEB128")
       (new Row "data-runs" (variant Area Wasm) "Scalar and vector data against independent Wasm stores")
+      (new Row "integer-data" (variant Area Wasm) "Active and passive packed integer data")
       (new Row "text" (variant Area Encoding) "Text operations")
       (new Row "base64" (variant Area Encoding) "Canonical Base64 encoding and decoding")
       (new Row "utf8" (variant Area Encoding) "Incremental UTF-8 decoding")

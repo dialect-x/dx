@@ -1,6 +1,5 @@
 import {checkCallbackRecovery} from './callback-recovery.mjs'
 import {foreignText} from './fixture.mjs'
-import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
 import {bulkFunctions, checkBulkMemory} from './bulk-memory.mjs'
 import {boundContinuationWat} from './continuation-recovery.mjs'
@@ -719,7 +718,6 @@ export function checkWasmSections(compile, work) {
   assert.deepEqual(Object.keys(api), ['n', 'slots', 'answer', 'heap', 'pause', 'again'])
   assert.equal(api.answer, api.again)
   assert.equal(api.answer(), api.n.value)
-  checkIntegerData(input => moduleBinaries(input))
   checkScalarMemory(input => moduleBinaries(input))
   checkBulkMemory(input => moduleBinaries(input))
   checkActiveData(moduleBinaries)

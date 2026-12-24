@@ -75,6 +75,7 @@ if (names.length === 1 && names[0] === '--list') {
   try {
     let compile
     // Share compiled code across recovery fixtures and give each one a fresh instance.
+    if (names.includes('wasm-sections') && !names.includes('integer-data')) names.push('integer-data')
     const fullInterface = names.includes('wasm-interface')
     const precompile = fullInterface || names.some(name => Object.hasOwn(recoveryGroups, name)) ||
       names.includes('callback-recovery') || names.includes('gc-recovery') ||

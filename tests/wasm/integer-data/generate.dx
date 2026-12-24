@@ -1,0 +1,14 @@
+(import std/cli)
+(import std/text)
+
+; Emits identical active and passive segments with signed and unsigned boundary literals.
+(fn main [] unit/T
+  (let data (text/format "[7 \"é\""
+    " (:i8) (:i8 -1) (:i8x16 -128 255 -128 255 -128 255 -128 255 -128 255 -128 255 -128 255 -128 255)"
+    " (:i16) (:i16 -1) (:i16x8 -32768 65535 -32768 65535 -32768 65535 -32768 65535)"
+    " (:i32) (:i32 -1) (:i32x4 -2147483648 4294967295 -2147483648 4294967295)"
+    " (:i64) (:i64 \"9007199254740993\" -9007199254740991 9007199254740991)"
+    " (:i64x2 \"-9223372036854775808\" \"+18446744073709551615\")]")
+    (cli/println (text/format "(memory heap 1)\n(export \"heap\" (memory heap))\n"
+      "(data heap 1 " data ")\n(passive-data seed " data ")\n"
+      "(fn copy [] unit/T (memory/init heap seed 99 0 98))"))))
