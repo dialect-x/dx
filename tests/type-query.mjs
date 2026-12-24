@@ -100,7 +100,6 @@ try {
     compared++
     return answer
   }
-  const typeAt = (line, column) => position(join(cwd, file), 'type', line, column)
   const edited = join(cwd, 'std', 'map.dx')
   mkdirSync(join(cwd, 'std'))
   writeFileSync(edited, '(fn get [] i32/T missing)')
@@ -123,12 +122,6 @@ try {
   const read = '(fn read [(x (m/T i32/T bool/T))] bool/T (match (m/get x 0) ((Some y) y) (_ false)))'
   writeFileSync(consumer, '(import std/map :as m)\n' + read)
   assert.equal(await position(consumer, 'type', 2, read.indexOf('m/get') + 1), '(-> (m/T i32/T bool/T) i32/T (option/T bool/T))')
-  for (const column of ['0', '-1', '1.2', '2147483648']) assert.match(query(2, 1, column).stderr, /Usage/)
-  assert.equal(run(0, 'type', '-h').stdout, run(0, 'type', '--help').stdout)
-  for (const [line, column] of [[1, 2], [3, 17], [8, 1]]) {
-    assert.equal(await typeAt(line, column), '')
-  }
-  assert.match(query(1, 3, 17).stderr, /no type/)
   // Reuse compiled code while giving each dX lookup a fresh instance and its own grants.
   const command = new WebAssembly.Module(readFileSync(standalone))
   function runLookup(status, input, args, root) {

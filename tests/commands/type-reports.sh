@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks S-expression reports through pipes and one persistent checker.
+# Checks S-expression reports through pipes and persistent checkers.
 set -euCo pipefail
 [[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
 compiler=$2
@@ -38,4 +38,21 @@ cat records | check report type --sexp - --select "$names"
 check inputs type --with-definition --sexp sample.dx --select '(atom input)'
 check_replies sample
 check pair definition sample.dx 4 13
+stop_checker
+
+# A missing type is a successful null reply but a failed command.
+for column in 0 -1 1.2 2147483648; do
+  reject 2 Usage type sample.dx 1 "$column"
+  cp error "usage-$column"
+done
+invoke 0 type -h
+cp actual help
+check help type --help
+head -n 1 help >usage
+for diagnostic in usage-*; do diff -u usage "$diagnostic"; done
+start_checker
+ask type missing type 1 2
+ask type missing type 3 17
+ask type missing type 8 1
+reject 1 'sample.dx:3:17: no type at this position' type sample.dx 3 17
 stop_checker

@@ -517,6 +517,8 @@ The combined `dx calls --bindings` report must contain the exact standalone repo
 Run `tests/commands.sh type-reports` for [S-expression reports](../../tests/commands/type-reports.sh) without Node.
 The [dX fixture](../../tests/fixtures/type-reports.dx) checks spans, definition paths and effect rows for callback fields and returned functions.
 The runner pipes the report into `select --forms` and compares both flag orders in one checker session.
+Invalid columns must print the usage line from `type --help` and exit with status 2.
+For a valid position without a type, a fresh checker returns JSON null and the command exits with status 1.
 
 Run `tests/commands.sh position-queries` for [selector, offset and reference checks](../../tests/commands/position-queries.sh) without Node.
 The [dX fixture](../../tests/fixtures/position-queries.dx) specifies the expected spans and declarations for a function, an import and a parameter with the same name.

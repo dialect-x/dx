@@ -82,6 +82,7 @@
             "(type \"answer\" (span 28 34) :type (-> i32/T i32/T) :result i32/T)"
             "(type \"shadow\" (span 177 183) :type (-> bool/T i32/T) :result i32/T)"
             "(type \"unpack\" (span 221 227) :type (-> bool/T) :result bool/T)"))
+          (file/line "missing" "null")
           (file/line "absent" "\"\"")
           (file/line "unpack" "\"unpack\"")
           (file/save "unsaved" "; 🙂\r\n(fn value [] i32/T 7)")
