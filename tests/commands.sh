@@ -87,6 +87,17 @@ if [[ -n $changed ]]; then
         matched=true
       fi
     done < "$repo/tests/command-scripts.txt"
+    while read -r input consumers; do
+      [[ $input == "$path" && -f $repo/$input && -n $consumers ]] || continue
+      read -r -a groups <<< "$consumers"
+      for group in "${groups[@]}"; do
+        if ! select_script "$group"; then
+          echo "Unknown command group $group for $input" >&2
+          exit 1
+        fi
+      done
+      matched=true
+    done < "$repo/tests/command-inputs.txt"
     if ! "$matched"; then
       printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
       rm -rf -- "$work"

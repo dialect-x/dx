@@ -107,14 +107,15 @@ Use `dx lint --rule all` to [check unread names, units and encodings](pkg/analys
 Run `tests/commands.sh lint` to check the release examples directly against a checkout.
 The changed-suite runner verifies listings in parallel and restores discovery order before running tests.
 Use `tests/changed.sh --jobs 1 --list` to compare a serial preview.
+Use `tests/commands.sh --list --changed` to preview [affected command checks](docs/spec/compiler-tests.md) for analysis or median edits.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Make focused command checks easier to discover from the files they exercise.
-Start with changes to the analysis package and keep unrecognized inputs conservative.
+Report the reasons for a changed-suite selection so developers can distinguish edited dependencies from missing cache records.
+Keep the default output stable.
 
 ## Bootstrap details
 

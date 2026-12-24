@@ -5,6 +5,11 @@
 Use [`tests/changed.sh`](tests.md#native-test-discovery) for regular dX tests, including transitive library changes.
 For edits to [command scripts](../../tests/command-scripts.txt), preview the selected groups with `tests/commands.sh --list --changed` or run them with `tests/commands.sh --changed`.
 Put options such as `--native` or `--compiler FILE.wasm` before `--changed` and an optional base commit after it.
+The [command input list](../../tests/command-inputs.txt) maps an exact repository path to one or more shell groups.
+For example, editing `pkg/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
+Editing `app/median.dx` or `tests/median.dx` selects `median`.
+The runner schedules each group once even when several paths match.
+Keep shared files out of this list unless the mapped groups cover all their command checks.
 The command runner includes staged, unstaged and untracked paths and skips the project overview, specification, agent instructions and Markdown under docs and skills.
 A deleted script or any other unrecognized input selects the full command suite, which still requires Node.
 Keep full integration checks for shared changes.

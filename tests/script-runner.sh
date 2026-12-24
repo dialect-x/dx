@@ -5,6 +5,16 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
+# Check the real inventory before exercising selection in a disposable repository.
+registered=" "
+while read -r name rest; do registered+="$name "; done < "$repo/tests/command-scripts.txt"
+while read -r path consumers; do
+  [[ -f $repo/$path && -n $consumers ]] || { echo "Invalid command input $path" >&2; exit 1; }
+  read -r -a groups <<< "$consumers"
+  for group in "${groups[@]}"; do
+    [[ $registered == *" $group "* ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
+  done
+done < "$repo/tests/command-inputs.txt"
 cd "$work"
 mkdir -p 'sample suite/tests' bin
 cp "$repo/tests/"{commands,command-time,group-runner,run-wasm}.sh 'sample suite/tests/'
@@ -159,6 +169,8 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
 (
   cd 'sample suite'
   git init -q
+  printf '%s\n' 'one.dx first' 'both.dx second first' 'missing.dx absent' > tests/command-inputs.txt
+  : >one.dx
   printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
   git add -f .
@@ -166,6 +178,18 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   : > spec.md
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]]
+  printf '\n' >> one.dx
+  git add one.dx
+  : >both.dx
+  bash "$runner" --list --changed > ../mapped
+  printf 'first\nsecond\n' | cmp - ../mapped
+  git restore --staged --worktree one.dx
+  bash "$runner" --list --changed > ../shared-input
+  printf 'second\nfirst\n' | cmp - ../shared-input
+  : >missing.dx
+  if bash "$runner" --list --changed > ../unknown 2> ../invalid-map; then exit 1; fi
+  grep -Fq 'Unknown command group absent for missing.dx' ../invalid-map
+  rm missing.dx both.dx
   printf '\n' >> tests/second.sh
   git add tests/second.sh
   printf '\n' >> tests/first.sh
