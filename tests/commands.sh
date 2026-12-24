@@ -6,6 +6,13 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 (( $# )) || exec node "$repo/tests/commands.mjs"
 original=("$@")
 full_suite() {
+  local option
+  for option in "${original[@]}"; do
+    if [[ $option == --scripts ]]; then
+      echo 'Use --scripts with runner options only' >&2
+      exit 2
+    fi
+  done
   exec node "$repo/tests/commands.mjs" "${original[@]}"
 }
 
@@ -27,6 +34,7 @@ unset DX_COMPILER
 native=false
 timings=false
 preview=false
+all_scripts=false
 changed=
 jobs=
 names=()
@@ -82,6 +90,7 @@ while (( $# )); do
   case $1 in
     --native) native=true ;;
     --list) preview=true ;;
+    --scripts) all_scripts=true ;;
     --changed)
       if (( ${#names[@]} || $# > 2 )) || [[ ${2-} == -* ]]; then
         echo 'Use --changed [BASE] after options and without explicit groups' >&2
@@ -111,7 +120,21 @@ while (( $# )); do
   esac
   shift
 done
-if [[ -z $changed ]]; then
+if "$all_scripts"; then
+  if [[ -n $changed ]] || (( ${#names[@]} )); then
+    echo 'Use --scripts without --changed or group names' >&2
+    exit 2
+  fi
+  while read -r scope name kind script flag; do
+    [[ $kind == script ]] || continue
+    [[ $scope == all ]] || { echo "Invalid script scope for $name" >&2; exit 1; }
+    names+=("$name")
+    scripts+=("$script")
+    flags+=("$flag")
+  done < "$repo/tests/command-groups.txt"
+  (( ${#names[@]} )) || { echo 'No command scripts registered' >&2; exit 1; }
+  if "$preview"; then printf '%s\n' "${names[@]}"; exit 0; fi
+elif [[ -z $changed ]]; then
   if "$preview"; then list_groups; exit 0; fi
   if (( ! ${#names[@]} )); then full_suite; fi
 fi
@@ -164,6 +187,16 @@ if [[ -n $changed ]]; then
   if "$preview"; then printf '%s\n' "${names[@]}"; exit 0; fi
 fi
 cd "$repo"
+if "$all_scripts"; then
+  # Record even a fallback whose caller ignores the failed command.
+  cat > "$work/node" <<'SH'
+#!/bin/sh
+printf '%s\n' "$1" >> "${0%/*}/node-calls"
+exit 121
+SH
+  chmod +x "$work/node"
+  export PATH="$work:$PATH"
+fi
 if [[ -z ${DX_COMPILER-} ]]; then
   if [[ ! -f lib/dx.wasm ]]; then
     echo 'Missing compiler seed. Run tools/seed.sh or pass --compiler FILE.wasm.' >&2
@@ -198,6 +231,11 @@ if "$timings"; then
 else
   TIMEFORMAT=
   run_groups
+fi
+if "$all_scripts" && [[ -f $work/node-calls ]]; then
+  echo 'Unexpected Node calls during --scripts' >&2
+  cat "$work/node-calls" >&2
+  exit 1
 fi
 (( ! failed )) || exit 1
 echo 'dX command checks passed'

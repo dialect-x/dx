@@ -328,6 +328,31 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   if bash "$wasm" --compiler "$candidate" --changed missing-revision 2>/dev/null; then exit 1; fi
 )
 
+# Select every script once, retaining manifest order and native flags.
+bash "$runner" --list --scripts > script-list
+printf '%s\n' first second bad proof model script-runner slow silent command-exports | cmp - script-list
+for args in '--scripts first' 'first --scripts' '--scripts --changed' '--scripts after' 'after --scripts'; do
+  status=0
+  read -r -a flags <<< "$args"
+  bash "$runner" "${flags[@]}" 2>/dev/null || status=$?
+  [[ $status == 2 && ! -e calls ]]
+done
+cat >| 'sample suite/tests/command-groups.txt' <<'GROUPS'
+all before node before.mjs
+all first script tests/first.sh --native
+all second script tests/second.sh
+all model script tests/flags.sh --compiler
+native extra bash extra.sh
+GROUPS
+bash "$runner" --scripts --native "${selected[@]}" --jobs 2 > scripts
+printf '%s\n' "$candidate" --native second --compiler "$candidate" 'dX command checks passed' | cmp - scripts
+# An attempted fallback must fail this run even if a script ignores the error.
+printf '%s\n' 'node unexpected.mjs || true' >> 'sample suite/tests/second.sh'
+status=0
+bash "$runner" --scripts "${selected[@]}" > blocked 2> attempted || status=$?
+[[ $status == 1 && ! -e calls ]]
+grep -Fxq unexpected.mjs attempted
+
 # A mixed request must reach the full runner exactly once before any group starts.
 status=0
 bash "$runner" "${selected[@]}" first other > mixed || status=$?

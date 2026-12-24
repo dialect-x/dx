@@ -5,6 +5,12 @@
 Use [`tests/changed.sh`](tests.md#native-test-discovery) for regular dX tests, including transitive library changes.
 Run `tests/commands.sh --list` for the [ordered command inventory](../../tests/command-groups.txt) or add `--native` to include host checks.
 Both listings and full change previews run without Node or a compiler seed.
+Use `tests/commands.sh --scripts --list` to see all groups registered as `script`.
+On Linux amd64 with the build and test hosts installed, run `tests/commands.sh --scripts --native --timings` to check them together.
+The runner puts a failing `node` command first on `PATH` before preparing the compiler and reports even an ignored invocation.
+Use `--jobs N` to limit concurrency or `--compiler FILE.wasm` to reuse a specific compiler.
+Use `--scripts` separately from `--changed` and named groups.
+Keep `tests/commands.sh --native --timings` for full integration, including groups that still require Node.
 For edits to [command scripts](../../tests/command-groups.txt), preview the selected groups with `tests/commands.sh --list --changed` or run them with `tests/commands.sh --changed`.
 Put options such as `--native` or `--compiler FILE.wasm` before `--changed` and an optional base commit after it.
 The [command input list](../../tests/command-inputs.txt) maps an exact repository path to one or more shell groups.

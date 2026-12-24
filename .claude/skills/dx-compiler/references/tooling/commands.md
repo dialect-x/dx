@@ -7,6 +7,8 @@ When splitting the launcher, update [distribution](../../../../../tools/distribu
 Keep helpers used by focused tests above the early return in the test script.
 When changing how a test runner selects its compiler or forwards arguments, run `tests/commands.sh command-runner` to check the [isolated driver tests](../../../../../tests/command-runner.mjs) before full integration.
 Use [command-groups.txt](../../../../../tests/command-groups.txt) for the mixed runner's ordered inventory.
+Run `tests/commands.sh --scripts --list` to preview the script groups in that order.
+On Linux amd64 with the build and test hosts, use `tests/commands.sh --scripts --native --timings` to detect Node fallbacks across the entire selection.
 Each row lists the scope (`all`, `native` or `linux-amd64`), group name and runner with its arguments.
 Use `@compiler` for the selected compiler path and `@native` or `@timings` for conditional flags.
 The `emit` and `edit` runners select individual emission checks and checker scenarios.
