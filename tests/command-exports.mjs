@@ -18,6 +18,7 @@ const [, , flag, seed, ...groups] = process.argv
 if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const selected = ['--compiler', resolve(seed)]
+const jobs = groups[0] === '--jobs' ? groups.splice(0, 2) : []
 const compiled = new WebAssembly.Module(readFileSync(seed))
 const cwd = mkdtempSync(join(tmpdir(), 'dx exports '))
 process.env.DX_CACHE_DIR ||= join(cwd, '.cache')
@@ -211,7 +212,6 @@ ${live}`)
   assert.equal(api.read(), 42)
   assert.equal(api.literal(15), 57)
 
-  execFileSync('bash', ['tests/wasm/group.sh', 'bulk-command', ...selected], {stdio: 'inherit'})
   writeFileSync(join(cwd, 'payload.dx'), `(memory heap 1)
 (passive-data seed [10 "é" 20])
 (data used heap 0 [70])
@@ -1214,35 +1214,35 @@ async function checkConditionalDepth(build) {
 const checks = new Map([
   ['memory', checkMemory],
   ['atomic-memory', checkAtomics],
-  ['scalar-memory', () => execFileSync('bash', ['tests/wasm/group.sh', 'scalar-command', ...selected], {stdio: 'inherit'})],
+  ['scalar-memory', 'scalar-command'],
   ['data', checkData],
-  ['data-runs', () => execFileSync('bash', ['tests/wasm/group.sh', 'data-command', ...selected], {stdio: 'inherit'})],
-  ['integer-data', () => execFileSync('bash', ['tests/wasm/group.sh', 'integer-command', ...selected], {stdio: 'inherit'})],
-  ['array-data', () => execFileSync('bash', ['tests/wasm/group.sh', 'array-data-command', ...selected], {stdio: 'inherit'})],
-  ['indirect', () => execFileSync('bash', ['tests/wasm/group.sh', 'indirect-command', ...selected], {stdio: 'inherit'})],
+  ['data-runs', 'data-command'],
+  ['integer-data', 'integer-command'],
+  ['array-data', 'array-data-command'],
+  ['indirect', 'indirect-command'],
   ['match-results', checkMatchResults],
   ['fresh-results', checkFreshResults],
   ['native-bindings', checkNativeBindings],
   ['table-bindings', () => checkHostBindings(true)],
   ['import-bindings', () => checkHostBindings(false)],
-  ['extern', () => execFileSync('bash', ['tests/wasm/group.sh', 'extern', ...selected], {stdio: 'inherit'})],
+  ['extern', 'extern'],
   ['active-elements', checkActiveElements],
   ['table-limits', checkTableLimits],
-  ['passive-elements', () => execFileSync('bash', ['tests/wasm/group.sh', 'elements-command', ...selected], {stdio: 'inherit'})],
+  ['passive-elements', 'elements-command'],
   ['bindings', checkBindings],
   ['known-branches', () => residentBuilds(build => checkKnownBranches(build))],
   ['command-results', () => residentBuilds(checkCommandResults)],
   ['aggregates', () => residentBuilds(build => checkAggregates(build))],
   ['closures', () => residentBuilds(checkClosures)],
-  ['literal', () => execFileSync('bash', ['tests/wasm/group.sh', 'literal-command', ...selected], {stdio: 'inherit'})],
-  ['literal-arrays', () => execFileSync('bash', ['tests/wasm/group.sh', 'literal-array-command', ...selected], {stdio: 'inherit'})],
+  ['literal', 'literal-command'],
+  ['literal-arrays', 'literal-array-command'],
   ['derivations', () => residentBuilds(checkDerivations)],
-  ['binding-depth', () => execFileSync('bash', ['tests/wasm/group.sh', 'binding-depth', ...selected], {stdio: 'inherit'})],
+  ['binding-depth', 'binding-depth'],
   ['trait-reachability', () => residentBuilds(checkTraitReachability)],
   ['discarded-calls', () => residentBuilds(checkDiscardedCalls)],
   ['discard', () => residentBuilds(checkDiscard)],
   ['conditional-depth', () => residentBuilds(checkConditionalDepth)],
-  ['order', () => execFileSync('bash', ['tests/wasm/group.sh', 'order', ...selected], {stdio: 'inherit'})],
+  ['order', 'order'],
   ['exports', checkExports],
   ['globals', checkGlobals],
   ['boolean-globals', checkBooleanGlobals],
@@ -1264,10 +1264,18 @@ try {
 (table slots (FnRef i32/T i32/T) 2 :init (ref/func next))
 (elements slots 1 [twice])`, {flag: 'wx'})
   writeFileSync(entry, '', {flag: 'wx'})
+  // Use the full inventory by default and keep the original focused names for mixed requests.
+  const fixtures = new Set()
   for (const name of groups.length ? new Set(groups) : checks.keys()) {
     const check = checks.get(name)
     if (!check) throw new Error(`Unknown group ${name}. Choose from ${[...checks.keys()].join(', ')}`)
-    await check()
+    if (typeof check === 'string') fixtures.add(check)
+    else await check()
+    if (name === 'data') fixtures.add('bulk-command')
+  }
+  if (!groups.length || fixtures.size) {
+    const args = groups.length ? [...selected, ...jobs, ...fixtures] : ['--exports', ...selected, ...jobs]
+    execFileSync('bash', ['tests/run-wasm.sh', ...args], {stdio: 'inherit'})
   }
 } finally {
   compiler.close()

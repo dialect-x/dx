@@ -115,14 +115,15 @@ Use `tests/run-wasm.sh array-data array-data-command` to [check passive data](.c
 Use `tests/run-wasm.sh passive-elements elements-command` to [check shared elements](docs/spec/external.md) across tables, arrays and fresh instances.
 Run `tests/run-wasm.sh indirect-calls indirect-command` to [check indirect dispatch](docs/spec/emission-tests.md) through raw and typed tables without Node.
 Use `tests/run-wasm.sh literals literal-command` to [check constant folding](docs/spec/propagation.md) against explicit constants and ordered runtime effects.
+The [command export suite](docs/spec/compiler-tests.md) runs the registered fixtures together and honors the worker limit in `tests/commands.sh --jobs N command-exports`.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Use the shared Wasm inventory to schedule the migrated command export checks together.
-Keep focused names working, avoid double execution and measure end-to-end command test time on the development host.
+Move the [command result checks](tests/command-result.mjs) to dX fixtures.
+Preserve host result shapes and compare inferred signatures with explicit annotations.
 
 ## Bootstrap details
 

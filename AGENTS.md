@@ -135,6 +135,9 @@ Run `tests/run-wasm.sh --exports` for the command builds of shared fixtures with
 Register shared Wasm checks as `module` entries in [the Wasm inventory](tests/wasm-groups.txt) so the focused runner and the runtime suite exercise them.
 For dX groups, follow [the arithmetic driver](tests/wasm/arithmetic/check.dx) and its [build steps](tests/wasm/arithmetic/run.sh).
 Check the group with Node blocked using both `--compiler` and `--adapter`, then combine it with a JavaScript group to check the shared runner.
+For a command companion, add its name in the third column and run it directly with Node blocked.
+Use `export_provider` and `compile_provider` from [the group runner](tests/wasm/group.sh) to compare fresh and resident builds.
+The full command export suite schedules the inventory once, so remove separate invocations when moving a fixture.
 List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree and add `command-runner` to verify execution order.
 

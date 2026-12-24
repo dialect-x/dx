@@ -99,6 +99,10 @@ try {
   writeFileSync(join(cwd, 'tests/focused.mjs'), `
     console.log(JSON.stringify([...process.argv.slice(2)]))
   `, {flag: 'wx'})
+  copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/command-exports.mjs'), constants.COPYFILE_EXCL)
+  const exportsRun = run(...selected, '--jobs', '3', 'command-exports')
+  assert.equal(exportsRun.status, 0, exportsRun.stderr)
+  assert.deepEqual(JSON.parse(exportsRun.stdout.split('\n')[0]), ['--compiler', compiler, '--jobs', '3'])
   if (native.includes('check-session')) {
     copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/build-session.mjs'), constants.COPYFILE_EXCL)
     const split = run(...selected, '--native', '--jobs', '1', 'check-session', 'build-session')
