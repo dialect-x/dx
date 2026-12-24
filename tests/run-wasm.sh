@@ -433,13 +433,18 @@ fixture_source test '
 (fn difference [(a i32/T) (b i32/T)] i32/T (- a b))
 '
 
-node --input-type=module - "$work" "$compiler" "${fixtures[@]}" <<'JS'
+# Decode the complete batch in the private fixture directory before loading any module.
+run_compiler=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
+"${run_compiler[@]}" --dir tools::. --dir std::std "$compiler" --std-preopen --entry unpack-builds.dx build > "$work/unpack.wasm"
+entries=("${fixtures[@]/%/.dx}")
+"${run_compiler[@]}" --dir "$work::." --dir std::std "$compiler" --std-preopen --entry "${entries[0]}" module -- --batch "${entries[@]:1}" |
+  "${run_compiler[@]}" --dir "$work::." "$work/unpack.wasm" "${fixtures[@]/%/.wasm}"
+
+node --input-type=module - "$work" <<'JS'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {buildSiblings} from './tools/build-siblings.mjs'
 
-const [work, compiler, ...sources] = process.argv.slice(2)
-buildSiblings(compiler, work, 'module', sources, work)
+const work = process.argv[2]
 function load(name) {
   const bytes = readFileSync(work + '/' + name + '.wasm')
   return new WebAssembly.Instance(new WebAssembly.Module(bytes))

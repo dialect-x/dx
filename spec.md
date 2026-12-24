@@ -42,16 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [portable test runner](docs/spec/tests.md#portable-test-execution) now handles the filesystem calls in `std/cli` without Node on Linux amd64.
-The [package checks](tests/guest-output.sh) compare denied file access and closing guest output streams across portable and native runners.
+The [module checks](tests/run-wasm.sh) now build twelve sibling fixtures with the standalone compiler and the [dX batch decoder](tools/unpack-builds.dx).
+The [emission checks](docs/spec/emission.md) keep independent host assertions after decoding succeeds.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Build the sibling Wasm fixtures in `tests/run-wasm.sh --modules` through the standalone dX compiler and [dX batch decoder](tools/unpack-builds.dx).
-Remove the JavaScript batch builder while keeping the independent host checks.
-Verify module bytes against the existing fixtures and check a failed batch before running the host assertions.
+Move the scalar assertions in `tests/run-wasm.sh --modules` from JavaScript to a Wasmtime test script.
+Exercise the original module bytes, preserving signed and unsigned i31 boundaries, exact floating-point results and traps.
+Check the script independently with Node blocked and retain cross-call coverage for values passed between exports.
 
 ## Bootstrap details
 

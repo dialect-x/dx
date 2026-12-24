@@ -68,6 +68,8 @@ A provider can export a suspension tag to a separately compiled client without a
 Run `tests/run-wasm.sh --modules` to check module exports and imports.
 The [module fixtures](../../tests/run-wasm.sh) and [packaged commands](../../tools/distribute.sh) use [one compiler process](../../.claude/skills/dx-compiler/references/lookup/output.md) per set of sibling entries with the same directory grants.
 Each build checks a fresh graph and returns its own binary or diagnostic.
+Both paths pass the compiler stream to the [dX batch decoder](../../tools/unpack-builds.dx) in a private directory.
+A malformed frame or compiler diagnostic stops the batch before the host checks load any fixture.
 Run `tests/run-wasm.sh --abi --compiler FILE.wasm` to check independently compiled records, enums, arrays and callbacks.
 
 The standalone compiler writes the entry file's `module/name` into the Wasm name section.
