@@ -10,6 +10,8 @@ The [reachability checks](../../tests/command-reachability.mjs) verify that pure
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
 The [pipeline tests](../../compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.
 The [argument tests](../../tests/discards.test.dx) check evaluation order across skipped defaults.
+Run `tests/run-wasm.sh args` to check [optional calls](../../tests/wasm/args/provider.dx), parser diagnostics and completions across Wasm modules without Node.
+The [argument driver](../../tests/wasm/args/check.dx) generates insertions, deletions, replacements and transpositions at every position in a long option.
 
 The [pipeline tests](../../compiler/pipeline.test.dx) compare imported record shorthand with explicit option constructors and default values in both modules and commands.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) check field locations, partial type inference, opaque records and names visible in each failing file.

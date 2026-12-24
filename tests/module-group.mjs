@@ -18,7 +18,6 @@ import {checkJson} from './json.mjs'
 import {checkTextFields} from './text-fields.mjs'
 import {checkIterators} from './iterators.mjs'
 import {checkProcess} from './process.mjs'
-import {checkArgs} from './args.mjs'
 import {checkRandom} from './random.mjs'
 
 function dxGroup(name) {
@@ -67,6 +66,6 @@ export const moduleGroups = {
   iterators: (work, compile) => checkIterators(compile),
   trees: dxGroup('trees'),
   process: (work, compile) => checkProcess(compile, work),
-  args: (work, compile) => checkArgs(compile, work),
+  args: dxGroup('args'),
   random: (work, compile) => checkRandom(compile),
 }

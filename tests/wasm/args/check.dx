@@ -1,0 +1,193 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/wasm)
+
+; Combines three optional digits.
+(import/fn digits "args" "digits" [i32/T i32/T i32/T] i32/T)
+; Uses all three defaults.
+(import/fn defaults "args" "defaults" [] i32/T)
+; Skips the middle argument.
+(import/fn supplied "args" "supplied" [] i32/T)
+; Calls the function through a local binding.
+(import/fn passed "args" "passed" [] i32/T)
+; Combines inferred and explicit type arguments.
+(import/fn generic "args" "generic" [] i32/T)
+; Returns an exact wide default.
+(import/fn large "args" "large" [] i64/T)
+; Returns a fractional default.
+(import/fn decimal "args" "decimal" [] f64/T)
+; Counts code units in a default string.
+(import/fn characters "args" "characters" [] i32/T)
+; Allocates a command line.
+(import/fn make "args" "make" [i32/T] (array/T text/T))
+; Installs one foreign argument.
+(import/fn put "args" "put" [(array/T text/T) i32/T text/T] unit/T :wasm/type (FnRef (array/T text/T) i32/T text/T unit/T))
+; Parses a command line against the selected declaration.
+(import/fn parse "args" "parse" [i32/T (array/T text/T)] text/T)
+; Dispatches commands with shared and local options.
+(import/fn route "args" "route" [i32/T (array/T text/T)] text/T)
+; Completes a color option on a command or subcommand.
+(import/fn complete "args" "complete" [bool/T (array/T text/T)] (array/T text/T))
+; Counts returned suggestions.
+(import/fn size "args" "size" [(array/T text/T)] i32/T)
+; Reads a suggestion by position.
+(import/fn word "args" "word" [(array/T text/T) i32/T] text/T)
+; Counts UTF-16 code units.
+(import/fn units "args" "units" [text/T] i32/T)
+; Reads one code unit from a result.
+(import/fn unit "args" "unit" [text/T i32/T] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Argument check failed for " label)) (cli/exit 1))))
+
+(fn/private argv [(args (array/T text/T))] (array/T text/T)
+  (let result (make (array/length args))
+    (do
+      (iter/for-each (iter/range 0 (array/length args)) (lambda [i] (put result i (array/get args i))))
+      result)))
+
+(fn/private unpack [(value text/T)] text/T
+  (do
+    (expect "UTF-16 length" (= (units value) (text/code-unit-length value)))
+    (iter/for-each (iter/range 0 (units value)) (lambda [i]
+      (expect "UTF-16 unit" (= (unit value i) (text/code-unit-at value i)))))
+    value))
+
+(fn/private run [(mode i32/T) (args (array/T text/T))] text/T
+  (unpack (if (< mode 12) (parse mode (argv args)) (route mode (argv args)))))
+
+(fn/private exact [(mode i32/T) (args (array/T text/T)) (expected text/T)] unit/T
+  (let actual (run mode args)
+    (expect (text/format mode " " args " expected " expected " got " actual) (text/= actual expected))))
+
+(fn/private contains [(mode i32/T) (args (array/T text/T)) (expected text/T)] unit/T
+  (let actual (run mode args)
+    (expect (text/format mode " " args " missing " expected " in " actual) (text/contains actual expected))))
+
+(fn/private prefix [(mode i32/T) (args (array/T text/T)) (expected text/T)] unit/T
+  (let actual (run mode args)
+    (expect (text/format mode " " args " expected prefix " expected " got " actual) (text/starts-with actual expected))))
+
+(fn/private optional [] unit/T
+  (do
+    (expect "digits" (= (digits 7 8 9) 789))
+    (expect "defaults" (= (defaults) 123))
+    (expect "supplied" (= (supplied) 427))
+    (expect "indirect" (= (passed) 567))
+    (expect "generic" (= (generic) 42))
+    (expect "wide" (i64/= (large) (i64/literal "9007199254740993")))
+    (expect "fraction" (f64/= (decimal) (f64/literal 0.25)))
+    (expect "characters" (= (characters) 1))))
+
+(fn/private suggest [(typo text/T)] unit/T
+  (contains 0 (array/literal _ (text/format "--" typo)) "Did you mean '--verbose'?"))
+
+; Generates all single edits using ASCII and supplementary characters.
+(fn/private suggestions [] unit/T
+  (let/* [
+    (name "verbose")
+    (n (text/code-unit-length name))]
+    (do
+      (iter/for-each (iter/range 0 (+ n 1)) (lambda [i]
+        (let/* [
+          (left (text/slice-code-units name 0 i))
+          (right (text/slice-code-units name i n))]
+          (do
+            (suggest (text/format left "x" right))
+            (suggest (text/format left "🍋" right))
+            (if (< i n)
+              (let tail (text/slice-code-units name (+ i 1) n)
+                (do
+                  (suggest (text/format left tail))
+                  (suggest (text/format left "x" tail))
+                  (suggest (text/format left "🍋" tail)))) ())
+            (if (< (+ i 1) n)
+              (suggest (text/format left (text/slice-code-units name (+ i 1) (+ i 2))
+                (text/slice-code-units name i (+ i 1)) (text/slice-code-units name (+ i 2) n))) ())))))
+      (array/for-each (array/literal _ "--ver🍋oXe" "--verboXX" "--xverbos" "--verbsoeX" "-q" "--v" "--" "--missing")
+        (lambda [arg] (expect arg (! (text/contains (run 0 (array/literal _ arg)) "Did you mean")))))
+      (array/for-each (array/literal _ "-🙂" "-q" "--missing")
+        (lambda [arg] (contains 0 (array/literal _ arg) "unknown option"))))))
+
+(fn/private options [] unit/T
+  (do
+    (exact 0 (array/literal _ "-vvtλ" "a" "--verbose" "--tag=b=c" "-t" "-1" "--" "-h" "--" "🙂") "3|λ,b=c,-1|-1|a|-h,--,🙂")
+    (exact 0 (array/literal _ "-" "-t=" "--color=auto") "0|||-|")
+    (exact 0 (array/literal _ "--tag=" "-t=x" "y") "0|,x|x|y|")
+    (exact 0 (array/literal _ "--" "--help") "0||?|--help|")
+    (exact 0 (array/literal _ "-h") (run 0 (array/literal _ "--help")))
+    (prefix 0 (array/literal _ "-vh") "Usage: demo [OPTIONS] <file> [other...]")
+    (contains 0 (array/literal _ "--help") "-t, --tag <TEXT>")
+    (contains 0 (array/literal _ "--color" "bad" "file") "expected one of auto, never")
+    (contains 0 (array/literal _ "--tag") "missing value for --tag")
+    (contains 0 (array/literal _ "-t" "--") "missing value for --tag")
+    (contains 0 (array/literal _) "missing argument <file>")
+    (contains 0 (array/literal _ "--verbose=1") "does not take a value")
+    (contains 0 (array/literal _ "--help=x") "does not take a value")
+    (suggestions)
+    (iter/for-each (iter/range 1 9) (lambda [mode]
+      (contains mode (array/literal _ "--help") "invalid argument declaration")))
+    (contains 9 (array/literal _ "extra") "unexpected argument")
+    (exact 10 (array/literal _) "3|0")
+    (exact 10 (array/literal _ "-j-2" "--jobs=8") "8|2")
+    (exact 10 (array/literal _ "-j" "-2") "-2|1")
+    (array/for-each (array/literal _ "-3" "9" "blue" "2147483648" "") (lambda [value]
+      (contains 10 (array/literal _ (text/format "--jobs=" value)) "expected an integer in -2..8")))
+    (contains 10 (array/literal _ "-h") "range: -2..8, default: 3")
+    (iter/for-each (iter/range 11 16) (lambda [mode]
+      (contains mode (array/literal _ "-h") "invalid argument declaration")))))
+
+(fn/private commands [] unit/T
+  (do
+    (contains 16 (array/literal _) "missing argument <COMMAND>")
+    (contains 16 (array/literal _ "-h") "Commands:\n  run\n      Run a file.\n  build")
+    (prefix 16 (array/literal _ "run" "--help") "Usage: demo run [OPTIONS] <file>")
+    (contains 16 (array/literal _ "-v" "run") "unknown option '-v'")
+    (contains 16 (array/literal _ "build" "-v") "demo build: unknown option '-v'")
+    (contains 16 (array/literal _ "run") "missing argument <file>\nTry 'demo run --help'")
+    (contains 16 (array/literal _ "oops") "unknown command 'oops'")
+    (exact 16 (array/literal _ "run" "file" "--" "-h" "--verbose" "--") "1|-h,--verbose,--")
+    (exact 16 (array/literal _ "build") "2|")
+    (iter/for-each (iter/range 17 22) (lambda [mode]
+      (contains mode (array/literal _ "build") "invalid argument declaration")))
+    (exact 22 (array/literal _ "build") "2|0||3|0|?|")
+    (exact 22 (array/literal _ "-qqIrun" "-j2" "run" "-vq" "--include=b" "f" "-Ic" "-j" "8") "1|3|run,b,c|8|2|f|")
+    (exact 22 (array/literal _ "--jobs=4" "--include" "run" "build") "2|0|run|4|1|?|")
+    (exact 22 (array/literal _ "-q" "--" "run" "--help" "-q" "--") "1|1||3|0|--help|-q,--")
+    (exact 22 (array/literal _ "run" "--" "-q" "--help") "1|0||3|0|-q|--help")
+    (contains 22 (array/literal _ "-qh") "-j, --jobs <N>")
+    (contains 22 (array/literal _ "run" "-qh") "Shared options:\n  -q, --quiet\n      Quiet.\n  -I, --include")
+    (prefix 22 (array/literal _ "-j0" "run") "demo: invalid --jobs")
+    (prefix 22 (array/literal _ "run" "-j0") "demo run: invalid --jobs")
+    (contains 22 (array/literal _ "-I" "--") "missing value for --include")
+    (contains 22 (array/literal _ "-v" "run") "unknown option '-v'")
+    (contains 22 (array/literal _ "-q") "missing argument <COMMAND>")
+    ; Only the selected command installs its defaults.
+    (exact 23 (array/literal _ "run" "file") "-1")
+    (exact 23 (array/literal _ "build") "3")
+    (exact 23 (array/literal _ "build" "-j8") "8")))
+
+(fn/private completions [] unit/T
+  (array/for-each (array/literal _ "" "a" "au" "auto" "n" "never" "x") (lambda [start]
+    (let expected (array/filter (array/literal _ "auto" "never") (lambda [value] (text/starts-with value start)))
+      (array/for-each (array/literal _ false true) (lambda [multiple]
+        (let/* [
+          (input (if multiple (array/literal _ "run" "--color" start) (array/literal _ "--color" start)))
+          (words (complete multiple (argv input)))]
+          (expect (text/format "completion " input)
+            (and (= (size words) (array/length expected))
+              (iter/all (iter/range 0 (size words)) (lambda [i]
+                (text/= (unpack (word words i)) (array/get expected i)))))))))))))
+
+; Checks call defaults, parser diagnostics, command routing and completions across modules.
+(fn main [] unit/T
+  (do
+    (expect "import-free provider" (match (cli/read-file-bytes "args.wasm" 1048576)
+      ((Ok bytes) (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))
+      (_ false)))
+    (optional)
+    (options)
+    (commands)
+    (completions)))
