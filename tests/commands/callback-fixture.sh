@@ -1,13 +1,31 @@
 # Compares effect annotations and traces host calls in external callback fixtures.
 source "$repo/tests/commands/binary.sh"
 
+build_callback() {
+  printf stream | "$repo/dx" build --compiler "$compiler" --module "$1.dx" -o "$1.wasm" 2>&1 | cmp - /dev/null
+}
+
 check_erasure() {
-  local name=$1 variant
+  local name=$1
   sed 's/ :effects \[[^]]*\]//g' "$name.dx" >"plain-$name.dx"
-  for variant in "$name" "plain-$name"; do
-    printf stream | "$repo/dx" build --compiler "$compiler" --module "$variant.dx" -o "$variant.wasm" 2>&1 | cmp - /dev/null
-  done
+  if cmp -s "$name.dx" "plain-$name.dx"; then
+    echo "No callback annotations erased in $name.dx" >&2
+    return 1
+  fi
+  build_callback "$name"
+  build_callback "plain-$name"
   cmp "$name.wasm" "plain-$name.wasm"
+}
+
+reject_callback() {
+  local name=$1 position=$2 status=0
+  local args=(check --compiler "$compiler" "$name.dx")
+  if [[ $3 == module ]]; then
+    args=(build --compiler "$compiler" --module "$name.dx" -o "$name.wasm")
+  fi
+  "$repo/dx" "${args[@]}" </dev/null >"$name.out" 2>"$name.err" || status=$?
+  [[ $status == 1 && ! -s $name.out ]]
+  printf '%s:%s: %s\n' "$PWD/$name.dx" "$position" "$4" | cmp - "$name.err"
 }
 
 # Each call appends a digit for tick (1), read (2) or fetch (3).

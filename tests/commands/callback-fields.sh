@@ -117,14 +117,7 @@ for name in field-producer optional-fields field-writes payload constructor-alia
 done
 
 reject_export() {
-  local name=$1 position=$2 status=0
-  local args=(check --compiler "$compiler" "$name.dx")
-  if [[ $3 == module ]]; then
-    args=(build --compiler "$compiler" --module "$name.dx" -o "$name.wasm")
-  fi
-  "$repo/dx" "${args[@]}" </dev/null >"$name.out" 2>"$name.err" || status=$?
-  [[ $status == 1 && ! -s $name.out ]]
-  printf '%s:%s: cannot export a function with checked callback fields or payloads\n' "$PWD/$name.dx" "$position" | cmp - "$name.err"
+  reject_callback "$@" "cannot export a function with checked callback fields or payloads"
 }
 
 explicit_export() {

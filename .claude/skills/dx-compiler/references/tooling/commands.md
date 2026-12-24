@@ -204,6 +204,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Callback construction and invocation order | `tests/commands.sh callback-order` |
 | Returned closures and multi-result callbacks | `tests/commands.sh callback-results` |
 | Callback fields, enum payloads and export errors | `tests/commands.sh callback-fields` |
+| Bounded callback parameters and higher-order arguments | `tests/commands.sh callback-parameters` |
 | External scripts, effect paths and annotation erasure | `tests/commands.sh script-effects` |
 | Batch scheduling and deadline diagnostics | `tests/commands.sh batch-plan` |
 | Namespace traversal, module names and graph diagnostics | `tests/commands.sh dependency-graph` |

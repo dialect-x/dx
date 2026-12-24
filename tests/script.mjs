@@ -65,52 +65,6 @@ function exercise(command, script) {
     assert.deepEqual(JSON.parse(result.stdout), cases.map(([, type, binding]) =>
       ({type, definition: join(script, name) + ':' + binding})), name)
   }
-  const constrained = `(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))
-(fn run [(n i32/T)] i32/T (invoke (lambda [] (+ n 1))))`
-  write('constrained.dx', constrained)
-  write('ordinary.dx', constrained.replaceAll(' :effects []', ''))
-  write('alias.dx', constrained.replace('(invoke (lambda [] (+ n 1)))',
-    '(let local invoke (apply local (lambda [] (+ n 1))))'))
-  write('strengthened.dx', constrained.replaceAll(' :effects []', '').replace('(invoke (lambda [] (+ n 1)))',
-    '(let (local (-> (-> i32/T :effects []) i32/T)) invoke (local (lambda [] (+ n 1))))'))
-  const constrainedBytes = moduleBytes('constrained')
-  for (const name of ['ordinary', 'alias', 'strengthened']) {
-    assert.deepEqual(constrainedBytes, moduleBytes(name), name)
-  }
-  const constrainedModule = new WebAssembly.Module(constrainedBytes)
-  assert.equal(new WebAssembly.Instance(constrainedModule).exports.run(41), 42)
-
-  const higher = `(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
-(fn/private pass [(k (-> (-> i32/T :effects []) i32/T)) (n i32/T)] i32/T
-  (apply k (lambda [] (+ n 1))))
-(fn run [(n i32/T)] i32/T (pass invoke n))`
-  write('higher.dx', higher)
-  write('plain-higher.dx', higher.replaceAll(' :effects []', ''))
-  assert.equal(new WebAssembly.Instance(compareModules('higher')).exports.run(41), 42)
-  for (const [kind, argument, call] of [['->', 'read', '(f)'], ['FnRef', '(ref/func read)', '(apply f)']]) {
-    for (const mode of ['', 'optional', 'default']) {
-      const modifier = mode === 'default' ? ':default (variant _ None)' : ':optional'
-      const supplied = mode === 'default' ? `(variant option/T Some ${argument})` : argument
-      const permitted = mode ? `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(fn/private use [(callback (option/T (${kind} i32/T :effects [read])) ${modifier})] i32/T :effects [read]
-  (match callback ((Some f) ${call}) ((None) 0)))
-(fn run [] i32/T :effects [read] (+ (use) (use :callback ${supplied})))` : `(import/fn read "env" "read" [] i32/T)
-(fn/private use [(f (${kind} i32/T :effects [read]))] i32/T :effects [read] ${call})
-(fn run [] i32/T :effects [read] (use ${argument}))`
-      const base = (mode ? mode + '-' : '') + (kind === 'FnRef' ? 'native-permitted' : 'permitted')
-      write(base + '.dx', permitted)
-      const plain = permitted.replaceAll(' :effects [read]', '')
-      write('plain-' + base + '.dx', mode === 'default'
-        ? plain.replace(' ' + modifier, '').replace('(use)', '(use (variant option/T None))')
-        : plain)
-      const module = compareModules(base)
-      assert.equal(new WebAssembly.Instance(module, {env: {read: () => 42}}).exports.run(), 42)
-      write('export-' + base + '.dx', permitted + '\n(export "use" use)')
-      rejected('export-' + base + '.dx', /cannot export a function requiring a bounded callback/)
-    }
-  }
-
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))
@@ -123,17 +77,6 @@ function exercise(command, script) {
   assert.equal(widened.check(), 0)
   assert.equal(widened.local(), 0)
   assert.equal(widened.erased()(), 42)
-  write('export-helper.dx', higher + '\n(export "pass" pass)')
-  assert.match(invoke('check', ['export-helper.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
-  write('public.dx', constrained.replace('fn/private', 'fn'))
-  assert.match(invoke('build', ['--module', 'public.dx', '-o', 'public.wasm'], 1).stderr,
-    /cannot export a function requiring a bounded callback/)
-  write('explicit.dx', constrained + '\n(export "call" invoke)')
-  rejected('explicit.dx', /cannot export a function requiring a bounded callback/)
-  write('bad-callback.test.dx', `(import/fn read "env" "read" [] i32/T)
-${constrained}
-(test "unsafe" (= (invoke read) 42))`)
-  rejected('bad-callback.test.dx', /callback argument 'f' must be host-independent/)
   const range = `(import std/iter)
 (fn sum [] i32/T :effects []
   (iter/fold (iter/range 0 10) 0 (lambda [total item] (+ total item))))`
