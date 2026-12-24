@@ -13,6 +13,21 @@ exit 45
 BLOCK
 chmod +x "$work/bin/node"
 
+# Plain names need only Bash and the installed filenames.
+(
+  index=$work/'fresh checkout'
+  mkdir -p "$index"/{tools,std,bin}
+  cp "$root/dx" "$index/"
+  cp "$root/tools/command-help.sh" "$index/tools/"
+  ln -s "$BASH" "$index/bin/bash"
+  touch "$index"/std/{byte,byte-array,byte-array-get,byte.test,byte2,extra.test}.dx
+  printf '%s\n' 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.' '' \
+    std/byte std/byte-array std/byte-array-get std/byte2 > "$work/expected"
+  PATH=$index/bin "$index/dx" help std > "$work/names" 2> "$work/names.err"
+  [[ ! -s $work/names.err ]]
+  cmp "$work/expected" "$work/names"
+)
+
 # Keep stdout and stderr byte-exact, including empty streams and final newlines.
 capture() {
   local file=$work/pages/$1 status=0
@@ -118,11 +133,13 @@ ENGINE
     ./dx help --search 'Sums two values.' > "$work/after"
     grep -Fq 'std/i64/+' "$work/after"
     # An edited reader must replace the command even with unchanged size and timestamp.
-    sed 's/Use dx help/Try dx help/' pkg/help.dx > "$work/reader"
+    sed 's/Unknown symbol/Missing symbol/' pkg/help.dx > "$work/reader"
     touch -r pkg/help.dx "$work/reader"
     mv "$work/reader" pkg/help.dx
-    ./dx help std > "$work/names"
-    grep -Fq 'Try dx help std/MODULE' "$work/names"
+    status=0
+    ./dx help std/i64/absent 2> "$work/diagnostic" || status=$?
+    [[ $status == 2 ]]
+    grep -Fq 'Missing symbol absent.' "$work/diagnostic"
   )
 fi
 [[ ! -e $work/bin/calls ]] || { echo 'Offline help started Node' >&2; exit 1; }

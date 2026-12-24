@@ -76,6 +76,31 @@ unknown_topic() {
   exit 2
 }
 
+# A fresh checkout can list modules before it has a reader or a compiler.
+list_modules() {
+  local LC_ALL=C GLOBIGNORE= path name i count=0
+  local -a names=()
+  set +f
+  shopt -u failglob nocaseglob
+  shopt -s dotglob nullglob
+  for path in "$repo"/std/*.dx; do
+    name=${path##*/}
+    [[ $name != *.test.dx ]] || continue
+    name=${name%.dx}
+    # The glob is nearly sorted but byte-array.dx precedes byte.dx.
+    i=$count
+    while (( i > 0 )) && [[ ${names[i-1]} > $name ]]; do
+      names[i]=${names[i-1]}
+      i=$((i - 1))
+    done
+    names[i]=$name
+    count=$((count + 1))
+  done
+  printf 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n\n'
+  if (( count )); then printf 'std/%s\n' "${names[@]}"; fi
+  exit
+}
+
 # Reject invalid requests before building the reader or opening stdin.
 module_help() {
   local LC_ALL=C format=plain kind name symbol path i=0 status=0
@@ -111,7 +136,7 @@ module_help() {
       fi ;;
     std|std/*)
       if [[ $1 == std && $# == 1 ]]; then
-        if [[ $format == sexp ]]; then kind=library; else kind=names; fi
+        if [[ $format == sexp ]]; then kind=library; else list_modules; fi
       else
         if [[ $1 == std ]]; then
           [[ $# -le 3 && -n $2 ]] || unknown_topic
@@ -150,18 +175,6 @@ module_help() {
       "$help_command" library "$format" "${2-}" </dev/null || status=$?
     if [[ $status != 4 ]]; then exit "$status"; fi
     return 0
-  fi
-  if [[ $kind == names ]]; then
-    [[ $- != *f* ]] || return 0
-    local GLOBIGNORE=
-    shopt -u failglob nocaseglob
-    shopt -s dotglob nullglob
-    local -a files=("$repo"/std/*.dx)
-    [[ -n ${files[0]-} && ${#files[@]} -le 512 ]] || return 0
-    files=("${files[@]##*/}")
-    stream_arguments "${files[@]}" || return 0
-    # Sort after dropping the suffix so byte precedes byte-array.
-    exec "${plain_compiler[@]}" "$help_command" names "${files[@]%.dx}" </dev/null
   fi
   if [[ $kind != module && $path == - ]]; then
     [[ ! -d /dev/stdin ]] || return 0

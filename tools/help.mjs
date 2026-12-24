@@ -70,12 +70,7 @@ function help() {
     if (!matched) return fail('No standard library documentation matches ' + arg + '.')
     return
   }
-  if (topic === 'std' && topics.length === 1) {
-    if (sexp) return modules.forEach(name => showLibrary(name))
-    console.log('Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n')
-    for (const name of modules) console.log('std/' + name)
-    return
-  }
+  if (sexp && topic === 'std' && topics.length === 1) return modules.forEach(name => showLibrary(name))
   if (topic === 'std' && arg && topics.length <= 3) return showLibrary(arg, member)
   const path = /^std\/([^/]+)(?:\/(.+))?$/.exec(topic)
   if (path && topics.length <= (path[2] ? 1 : 2)) return showLibrary(path[1], path[2] ?? arg)

@@ -24,7 +24,7 @@ The variadic example includes its result type and required import in module help
 
 The launcher loads [command help](../../tools/command-help.sh) on demand for `dx help`, `dx help COMMAND` and its own usage errors.
 The overview and command pages share summaries and use the same syntax as the launcher diagnostics.
-These paths require only Bash.
+These paths and the plain `dx help std` module index require only Bash.
 
 The packaged [help command](../../pkg/help.dx) uses [the dX catalog](../../pkg/catalog.dx) to select declarations and render plain text and S-expressions.
 Wasmtime runs the command with the prepared examples in declaration order.

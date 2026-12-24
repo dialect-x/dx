@@ -74,8 +74,10 @@ Preparation leaves stdin untouched and ignores `DX_COMPILER`.
 The launcher checks module help syntax before starting the reader.
 Invalid requests, unknown modules, directories and missing files under accessible directories report status 2 without starting Node.
 
-With the reader ready, `dx help std` can list the current standard modules without Node or directory grants.
-The launcher passes names without their `.dx` suffix so a shorter name sorts before its extensions.
+`dx help std` lists the live standard modules using only Bash, even before seed installation.
+The launcher skips `.test.dx` files and sorts names after removing `.dx` so `byte` precedes `byte-array`.
+It runs before reader preparation and leaves stdin untouched.
+
 `dx help std/MODULE` and `dx help --file FILE` can show a module or a single symbol without Node.
 The [dX help command](../../pkg/help.dx) reads one source on stdin without directory grants.
 The launcher supplies the same built-in examples as the host reader when the request names a standard module.

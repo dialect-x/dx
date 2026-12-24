@@ -1,5 +1,5 @@
 ; @module
-; Shows documentation or the list of installed modules.
+; Shows documentation for local and installed modules.
 
 (import catalog)
 (import std/array)
@@ -63,16 +63,10 @@
       (fail (text/format "No standard library documentation matches " term "."))
       (array/for-each answers cli/println))))
 
-; Lists modules, searches the installed library or reads one source with its built-in examples.
+; Searches the installed library or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
     ((:array "library" format term) (library (text/= format "sexp") term))
-    ((:array "names" :rest modules)
-      (do
-        (array/sort modules)
-        (cli/println "Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n")
-        (array/for-each modules (lambda [name]
-          (if (text/ends-with name ".test") () (cli/println (text/format "std/" name)))))))
     ((:array format kind path query :rest examples)
       (let/* [
         (local (! (text/= kind "module")))

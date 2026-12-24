@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [shell bootstrap](tools/bootstrap.sh) replaces the JavaScript bootstrap CLI.
-Use a trusted command or pass a matching adapter and dX driver with `--from-adapter`.
-The [clean rebuild](tests/bootstrap.mjs) can still start from an adapter alone and independently reproduces both outputs through the in-memory API.
+The [plain module index](docs/spec/launcher.md) now runs with Bash alone.
+`dx help std` lists current modules in name order, skips test suites and works before installing a seed.
+Structured catalogs and symbol queries still use the documentation reader.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Make `dx help std` list module names in a fresh checkout without Node, Wasmtime or a compiler seed.
-Keep the listing in module name order and cover names that share a prefix.
-Preserve structured catalog output and symbol lookup.
+Move standard module and symbol help checks from JavaScript into the [offline dX verifier](verify/help.dx).
+Exercise both the seeded checkout and the packaged reader with Node blocked.
+Keep the JavaScript checks for unseeded declaration queries until their reader is replaced.
 
 ## Bootstrap details
 
