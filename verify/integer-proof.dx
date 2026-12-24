@@ -1,0 +1,114 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+(import abi-fixture :as fixture)
+(import integer-model :as model)
+(import integer-mutation :as mutation)
+
+(struct/private Case [(name text/T) (target text/T) (source text/T) (control bool/T) (optimized bool/T)])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private widen [(target text/T) (op text/T)] Case
+  (new Case target target (text/format "(fn check [(n i32/T)] i64/T (" op " n))") (text/= target "signed") false))
+
+(fn/private wrap [(target text/T) (op text/T)] Case
+  (new Case (text/format "wrap-" target) "round-trip"
+    (text/format "(fn check [(n i32/T)] i32/T (i64/low-bits (" op " n)))") false false))
+
+(fn/private low [(target text/T) (op text/T)] Case
+  (let name (text/format target "-low")
+    (new Case name name (text/format "(fn check [(n i64/T)] i64/T (" op " (i64/low-bits n)))") false false)))
+
+(fn/private wide [(target text/T) (op text/T) (optimized bool/T)] Case
+  (new Case (if optimized (text/format "opt-" target) target) target
+    (text/format "(import std/wide :as w)\n(import std/pair)\n"
+      "(fn/private check [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T\n"
+      "  (w/" op " (pair/make al ah) (pair/make bl bh)))\n"
+      "(export/values \"check\" check)") true optimized))
+
+(fn/private cases [(optimized bool/T)] (array/T Case)
+  (let/* [
+    (signed "i64/from-i32")
+    (unsigned "i64/from-i32-unsigned")]
+    (array/filter (array/literal Case
+      (widen "signed" signed) (wrap "signed" signed) (low "signed" signed)
+      (widen "unsigned" unsigned) (wrap "unsigned" unsigned) (low "unsigned" unsigned)
+      (wide "add" "+" false) (wide "add" "+" true)
+      (wide "subtract" "-" false) (wide "subtract" "-" true))
+      (lambda [c] (or optimized (! (get c optimized)))))))
+
+(fn/private plan [(c Case)] unit/T
+  (cli/println (text/format (get c name) " " (get c target) (if (get c control) " mutate" " prove"))))
+
+(fn/private alter [(target text/T)] unit/T
+  (match (mutation/alter (fixture/require (cli/read-stdin-text) "disassembly") (! (text/= target "signed")))
+    ((Some wat) (cli/println wat))
+    (_ (fail (text/format "Expected one instruction to mutate for " target)))))
+
+(fn/private constant [(value i64/T)] text/T
+  (text/format "(i64.const " value ")"))
+
+(fn/private assertion [(script text/Builder) (name text/T) (args text/T) (words (array/T i64/T)) (at i32/T) (signed bool/T)] unit/T
+  (text/append script (text/format (fixture/binary name false) "\n(assert_return (invoke \"check\" " args ") "
+    (constant (array/get words at)) (if signed "" (text/format " " (constant (array/get words (+ at 1))))) ")\n")))
+
+(fn/private replay [(script text/Builder) (c Case) (label text/T) (line text/T)] unit/T
+  (let/* [
+    (name (get c name))
+    (mutant (text/format name "-mutant"))
+    (signed (text/= (get c target) "signed"))
+    (fields (match (text/split line " ")
+      ((:array "sat" :rest values) values)
+      (_ (return (fail (text/format label " expected sat, received " line))))))
+    (words (array/map fields (lambda [field]
+      (match (text/parse-u64 field)
+        ((Some word) word)
+        (_ (do (fail (text/format "Invalid model word " field)) (trap)))))))]
+    (do
+      (if (mutation/single (fixture/read name) (fixture/read mutant) (! signed)) ()
+        (fail (text/format "Unexpected binary changes in " mutant)))
+      (if (model/valid (get c target) words) () (fail (text/format "Invalid model for " label)))
+      (let/* [
+        (count (if signed 1 4))
+        (inputs (array/init count (lambda [i]
+          (let word (array/get words i)
+            (if signed (text/format (i64/low-bits word)) (text/of-i64 word))))))
+        (args (text/join (array/map inputs (lambda [n]
+          (text/format (if signed "(i32.const " "(i64.const ") n ")"))) " "))]
+        (do
+          (assertion script name args words (if signed 2 6) signed)
+          (assertion script mutant args words count signed)
+          (cli/println (text/format label " mutant: sat, replayed " (text/join inputs ", "))))))))
+
+(fn/private check [(script text/Builder) (lines (array/T text/T)) (at i32/T) (c Case)] i32/T
+  (let/* [
+    (label (if (get c optimized) (text/format (get c target) " -O3") (get c name)))
+    (end (+ at (if (get c control) 2 1)))]
+    (do
+      (if (> end (array/length lines)) (fail (text/format "Missing answer for " label)) ())
+      (if (text/= (array/get lines at) "unsat") (cli/println (text/format label ": unsat"))
+        (fail (text/format label " expected unsat, received " (array/get lines at))))
+      (if (get c control) (replay script c label (array/get lines (+ at 1))) ())
+      end)))
+
+(fn/private verify [(items (array/T Case))] unit/T
+  (let/* [
+    (script (text/builder))
+    (lines (text/split (text/trim-end (fixture/require (cli/read-stdin-text) "solver answers")) "\n"))
+    (end (array/fold items 0 (lambda [at c] (check script lines at c))))]
+    (if (= end (array/length lines))
+      (fixture/require (cli/write-file "replay.wast" (fixture/require (utf8/encode (text/of-builder script)) "script")) "replay.wast")
+      (fail "Extra solver answers"))))
+
+; Generates integer fixtures, mutates disassemblies and checks solver replies before concrete replay.
+(fn main [] unit/T
+  (let args (cli/args)
+    (match args
+      ((:array "sources") (array/for-each (cases false) (lambda [c] (fixture/save (get c name) (get c source)))))
+      ((:array "alter" target) (alter target))
+      ((:array "plan" :rest flags) (array/for-each (cases (> (array/length flags) 0)) plan))
+      ((:array "verify" :rest flags) (verify (cases (> (array/length flags) 0))))
+      (_ (cli/exit 2)))))

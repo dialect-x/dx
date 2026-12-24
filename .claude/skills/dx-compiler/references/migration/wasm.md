@@ -58,8 +58,8 @@ Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module b
 Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links.
 Keep fixture stems unique across [ABI suites](../../../../../verify/abi.sh) because parallel batches unpack into one directory.
 Run `verify/abi.sh all` after adding fixtures to catch collisions across suites.
-Enable only the Wasm features the host accepts when optimizing modules in `verify/fixture.mjs`.
-With Binaryen 132, `--all-features` can produce compact imports that Node.js 26 rejects.
+Run [integer proofs](../../../../../verify/arithmetic.md) with `verify/integer.sh --compiler dx.wasm --optimized` after changing widening or two-word arithmetic.
+Check both the solver verdicts and concrete replay since a plausible counterexample can still report the wrong result for the altered module.
 For `command-exports`, `deps` and `type-query`, run `tests/commands.sh --compiler dx.wasm GROUP`.
 
 ## Reproducing the reference checks

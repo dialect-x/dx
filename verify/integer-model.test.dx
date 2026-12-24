@@ -1,0 +1,54 @@
+(import integer-model)
+(import std/array)
+
+(fn/private signed [(bits i64/T) (actual i64/T) (expected i64/T)] bool/T
+  (integer-model/valid "signed" (array/literal i64/T bits actual expected)))
+
+(test "signed models widen only negative i32 inputs and expose the unsigned mutant"
+  (let/* [
+    (min (i64/literal "2147483648"))
+    (negative (i64/literal "-2147483648"))
+    (max (i64/literal "4294967295"))
+    (zero (i64/from-i32 0))]
+    (and
+      (signed min min negative)
+      (signed max max (i64/from-i32 -1))
+      (! (signed zero zero zero))
+      (! (signed min negative negative))
+      (! (signed min min min))
+      (! (signed (i64/literal "4294967296") (i64/literal "4294967296") zero)))))
+
+(test "addition propagates a carry across four limbs and drops the overflow"
+  (let/* [
+    (max (i64/from-i32 -1))
+    (one (i64/from-i32 1))
+    (zero (i64/from-i32 0))]
+    (and
+      (integer-model/valid "add" (array/literal i64/T max max one zero zero max zero zero))
+      (! (integer-model/valid "add" (array/literal i64/T max max one zero zero zero zero zero)))
+      (! (integer-model/valid "add" (array/literal i64/T max max one zero zero max zero one)))
+      (! (integer-model/valid "add" (array/literal i64/T max max one zero zero max one zero))))))
+
+(test "subtraction propagates a borrow into the high word and wraps below zero"
+  (let/* [
+    (max (i64/from-i32 -1))
+    (one (i64/from-i32 1))
+    (zero (i64/from-i32 0))
+    (words (array/literal i64/T zero zero max zero one zero one max))]
+    (and
+      (integer-model/valid "subtract" words)
+      (! (integer-model/valid "add" words))
+      (! (integer-model/valid "signed" words))
+      (! (integer-model/valid "unknown" words))
+      (! (integer-model/valid "subtract" (array/literal i64/T zero zero max zero one zero one))))))
+
+(test "a carry or borrow can stop in the middle of a word"
+  (let/* [
+    (half (i64/literal "4294967295"))
+    (next (i64/literal "4294967296"))
+    (max (i64/from-i32 -1))
+    (one (i64/from-i32 1))
+    (zero (i64/from-i32 0))]
+    (and
+      (integer-model/valid "add" (array/literal i64/T max half one zero zero half zero next))
+      (integer-model/valid "subtract" (array/literal i64/T zero next max zero one next one half)))))

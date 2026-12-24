@@ -1,0 +1,21 @@
+(import integer-mutation :as mutation)
+(import std/byte-array)
+(import std/text)
+
+(test "the mutation requires a unique widening or comparison instruction"
+  (and
+    (match (mutation/alter "i64.extend_i32_s" false) ((Some s) (text/= s "i64.extend_i32_u")) (_ false))
+    (match (mutation/alter "i64.gt_u" true) ((Some s) (text/= s "i64.gt_s")) (_ false))
+    (match (mutation/alter "i64.lt_u i64.gt_u" true) ((None) true) (_ false))
+    (match (mutation/alter "i64.lt_s" true) ((None) true) (_ false))))
+
+(test "binary controls require exactly one opcode change and preserve length"
+  (let bytes (byte-array/literal 84 86 172)
+    (and
+      (mutation/single bytes (byte-array/literal 83 86 172) true)
+      (mutation/single bytes (byte-array/literal 84 85 172) true)
+      (mutation/single bytes (byte-array/literal 84 86 173) false)
+      (! (mutation/single bytes bytes false))
+      (! (mutation/single bytes (byte-array/literal 83 85 172) true))
+      (! (mutation/single bytes (byte-array/literal 84 86 173) true))
+      (! (mutation/single bytes (byte-array/literal 84 86 173 0) false)))))

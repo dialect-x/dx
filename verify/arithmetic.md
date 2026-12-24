@@ -6,24 +6,27 @@ Run `tests/run-wasm.sh wide` for the [executable checks](../tests/wide.mjs) of p
 
 ## Run the proofs
 
-Run from the checkout root with the [standalone dX toolchain](../README.md#quick-start), Node, wasm-tools, Cargo and the `z3` executable on the search path.
+Run from the checkout root with the [standalone dX toolchain](../README.md#quick-start), Wasmtime, wasm-tools, Cargo and the `z3` executable on the search path.
 Use the native [Rust host](../host/README.md#integer-verification) on Linux or Apple Silicon macOS.
 The ordinary compiler, runtime and dX tests do not need Z3 or its Python bindings.
 
 ```sh
 ./dx test --workspace . verify/integer
 cargo test --locked -p dx-solver
-node verify/integer.mjs
+./dx test verify/integer-model.test.dx verify/integer-mutation.test.dx
+verify/integer.sh
 ```
 
-Pass `--compiler FILE.wasm` to the [driver](integer.mjs) to use a specific standalone compiler.
+Pass `--compiler FILE.wasm` to the [runner](integer.sh) to use a specific standalone compiler.
 With Binaryen's `wasm-opt` on the search path, append `--optimized` to repeat the two-word proof and its negative controls after `-O3` inlining.
 
-The driver compiles the fixtures and validates each original and altered binary with wasm-tools.
+The [dX driver](integer-proof.dx) generates fixtures for a single batch compilation.
+The [negative controls](integer-mutation.dx) use wasm-tools to disassemble and reassemble each selected module.
+The runner validates each binary with wasm-tools and the driver checks that exactly the intended opcode byte changed.
 The [dX component](integer/verify.dx) reads the binary instructions and constructs a quantifier-free bit-vector formula for a counterexample.
 It asks the [solver interface](../wit/README.md#bit-vector-solver) whether the computed result can differ from the specification.
 Only `unsat` discharges an obligation.
-Every deliberate change must produce `sat` and a model whose results agree with execution of both binaries in V8.
+Every deliberate change must produce `sat` and a model whose results agree with execution of both binaries in Wasmtime.
 An unsupported module, trap, invalid model, unavailable solver, timeout or `unknown` result fails the run.
 
 ## Integer widening proof
@@ -53,7 +56,7 @@ The specification concatenates the high and low words of each input and performs
 The solver supplies four input words, two computed words and two specified words.
 Each pair is low word first.
 Changing the unsigned comparison to a signed comparison must produce a counterexample.
-The driver also checks the specified result with independent 128-bit modular arithmetic.
+The driver also checks the specified result with [independent 128-bit modular arithmetic](integer-model.dx) over four 32-bit limbs.
 
 ## Scope
 

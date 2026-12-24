@@ -1,0 +1,31 @@
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/text)
+
+(fn/private occurrences [(source text/T) (op text/T)] i32/T
+  (- (array/length (text/split source op)) 1))
+
+; Flips signedness on exactly one instruction in the independent disassembly.
+(fn alter [(wat text/T) (wide bool/T)] (option/T text/T)
+  (if wide
+    (if (= 1 (+ (occurrences wat "i64.lt_u") (occurrences wat "i64.gt_u")))
+      (variant _ Some (text/replace (text/replace wat "i64.lt_u" "i64.lt_s") "i64.gt_u" "i64.gt_s"))
+      (variant _ None))
+    (if (= 1 (occurrences wat "i64.extend_i32_s"))
+      (variant _ Some (text/replace wat "i64.extend_i32_s" "i64.extend_i32_u"))
+      (variant _ None))))
+
+(fn/private compare [(a byte-array/T) (b byte-array/T) (wide bool/T) (at i32/T) (changed bool/T)] bool/T
+  (if (= at (byte-array/length a)) changed
+    (let/* [
+      (x (byte-array/get a at))
+      (y (byte-array/get b at))]
+      (if (= x y) (compare a b wide (+ at 1) changed)
+        (and (! changed)
+          (if wide (and (or (= x 84) (= x 86)) (= y (- x 1))) (and (= x 172) (= y 173)))
+          (compare a b wide (+ at 1) true))))))
+
+; Requires the assembled control to differ by exactly the requested opcode byte.
+(fn single [(a byte-array/T) (b byte-array/T) (wide bool/T)] bool/T
+  (and (= (byte-array/length a) (byte-array/length b)) (compare a b wide 0 false)))
