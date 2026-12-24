@@ -41,7 +41,9 @@ The [specialization tests](../../tests/standalone/specialization.test.dx) read p
 
 The [pipeline tests](../../compiler/pipeline.test.dx) check invalid dependency exports after cursor queries and compare output bytes when a dependency exports an unused helper.
 The [position tests](../../compiler/position.test.dx) follow function names in `start`, `export` and `export/values`.
-The [host tests](../../tests/command-exports.mjs) exercise imported startup code, opaque state and independent function labels in command and library builds.
+Run `tests/run-wasm.sh startup startup-command` to [check imported startup code](../../tests/wasm/startup/run.sh), opaque state and independent function labels in command and library builds.
+Each new instance runs its initializer once before two calls to the entry point.
+A trapping initializer must fail during instantiation.
 
 The [import tests](../../tests/standalone/import.test.dx) run aliased operations, repeated imports, recursive arrays and early exits.
 The [pipeline tests](../../compiler/pipeline.test.dx) inspect nested captures, direct and indirect tail calls and shared UTF-16 literal data.

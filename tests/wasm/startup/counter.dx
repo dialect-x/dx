@@ -1,0 +1,18 @@
+; Holds the starting value.
+(struct/private Cell [(value i32/T)])
+; Wraps private storage.
+(struct/opaque Counter [(cell Cell)])
+; Stores the initial count.
+(global (mut initial) i32/T 0)
+; Counts the code units of one supplementary character.
+(fn/private initialize [] unit/T (global/set initial (text/code-unit-length "🙂")))
+; Initializes the dependency before the entry module runs.
+(start initialize)
+; Provides a different answer under the same export name.
+(fn/private hidden [] i32/T 99)
+; Exposes the dependency answer only when built directly.
+(export "名" hidden)
+; Captures the initialized value.
+(fn make [] Counter (new Counter (new Cell (global/get initial))))
+; Reads the captured value.
+(fn value [(counter Counter)] i32/T (get (get counter cell) value))

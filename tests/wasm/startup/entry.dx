@@ -1,0 +1,4 @@
+; Reports each invocation to the host.
+(import/fn record "host" "record" [i32/T] unit/T)
+; Records the entry result separately from startup.
+(fn main [] unit/T (record 42))

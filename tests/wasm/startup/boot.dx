@@ -1,0 +1,18 @@
+; Reports initialization to the host.
+(import/fn record "host" "record" [i32/T] unit/T)
+; Supplies three code units.
+(global title text/T "abc")
+; Copies the title.
+(global copy text/T (global/get title))
+; Starts with the copied text.
+(global (mut current) text/T (global/get copy))
+; Records both lengths and the original title length.
+(fn/private init [] unit/T
+  (let before (text/code-unit-length (global/get current))
+    (do
+      (global/set current "changed")
+      (record (+ before
+        (+ (text/code-unit-length (global/get current))
+          (text/code-unit-length (global/get title))))))))
+; Runs once per instance.
+(start init)

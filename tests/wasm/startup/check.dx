@@ -1,0 +1,14 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Checks that only the entry module contributes public names.
+(fn main [] unit/T
+  (let/* [
+    (command (text/= (array/get (cli/args) 0) "startup-command"))
+    (bytes (match (cli/read-file-bytes "app.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/exports bytes) ((Ok exports) exports) (_ (trap))))
+    (has (lambda [(name text/T)]
+      (list/any items (lambda [item] (text/= (get item name) name)))))]
+    (if (and (= (list/length items) (if command 2 1)) (has "名") (if command (has "_start") true))
+      () (do (cli/eprintln "Unexpected startup exports") (trap)))))

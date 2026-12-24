@@ -1,0 +1,12 @@
+; Limits the public surface to explicit exports.
+(module/exports explicit)
+; Uses the opaque counter.
+(import counter :as c)
+; Doubles the initialized count.
+(fn/private answer [] i32/T (twice (c/value (c/make))))
+; Calls the host under a Unicode name.
+(import/fn twice "host" "倍" [i32/T] i32/T)
+; Publishes the entry answer under the dependency label.
+(export "名" answer)
+; Provides the command entry point.
+(fn main [] unit/T ())

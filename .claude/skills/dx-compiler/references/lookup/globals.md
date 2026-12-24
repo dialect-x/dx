@@ -74,5 +74,5 @@ Check the signed constants at 63, 64 and 8,192 and the loader index after functi
 Retain direct reads for ordinary builds because a single load site can run in a hot loop.
 Compare the data counts in `compiler/pipeline.test.dx` and run `tests/text.test.dx` for repeated loads, aliases and data drops.
 Keep the data count and data section conditional on data because an initializer can run without text.
-Run `node tests/command-exports.mjs --compiler FILE.wasm` to exercise both cases and a startup trap.
+Run `tests/run-wasm.sh startup startup-command` to exercise both cases and a startup trap.
 Run `node tests/signatures.mjs --items` to exercise aliased declarations, interleaved text literals and unreachable globals.
