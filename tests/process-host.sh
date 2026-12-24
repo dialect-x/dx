@@ -65,6 +65,7 @@ done
 cat >bounds.dx <<'DX'
 (import std/cli)
 (import/fn feed "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
+(import/fn streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
 (memory arguments 1)
 (export "dx_process_memory" (memory arguments))
 (fn main [] unit/T
@@ -72,7 +73,11 @@ cat >bounds.dx <<'DX'
     (memory/store-byte arguments 0 47)
     (if (and (= (feed 2 -1 0) -2) (= (feed 2 0 -1) -2)
       (= (feed 2 0 65535) -2) (= (feed 2 65533 0) -2)
-      (= (feed 2 0 2147483647) -3))
+      (= (feed 2 0 2147483647) -3)
+      (= (streams 2 0 0 -1) -2) (= (streams 2 -1 0 0) -2)
+      (= (streams 2 0 -1 0) -2) (= (streams 2 0 65535 0) -2)
+      (= (streams 2 65528 0 1) -2) (= (streams 2 1 0 65528) -2)
+      (= (streams 2 2147483639 0 1) -2))
       () (cli/exit 1))))
 DX
 "$repo/dx" run --allow-run /bin/sh bounds.dx
@@ -141,6 +146,43 @@ head -c 262144 /dev/zero | tr '\000' '*' >>expected
 cmp feed-both.out expected
 printf inherited | ./capture -- /bin/sh -c cat >out
 [[ $(<out) == inherited ]]
+# Capture independent binary streams without forwarding diagnostics to the parent.
+fixture=$repo/tests/fixtures/process-streams.dx
+"$repo/dx" build --allow-run /bin/sh "$fixture" --format native -o streams
+printf 'data\n' | "$repo/dx" run --allow-run /bin/sh "$fixture" 5 8 -- /bin/sh -c \
+  'cat; echo warning >&2; exit 3' >out 2>err
+printf 'exit 3 5 8\ndata\nwarning\n' | cmp - out
+[[ ! -s err ]]
+[[ $("$repo/dx" run "$fixture" 0 0 -- /bin/sh -c 'exit 3' </dev/null) == denied ]]
+[[ $(./streams 0 0 -- /bin/echo </dev/null) == denied ]]
+[[ $(./streams 0 0 -- /bin/sh -c cat </dev/null) == 'exit 0 0 0' ]]
+[[ $(./streams 0 0 -- /bin/sh -c 'kill -TERM $$' </dev/null) == 'signal 15 0 0' ]]
+[[ $(./streams 3 0 -- /bin/sh -c 'printf %s "$1"' child 'a b' </dev/null) == $'exit 0 3 0\na b' ]]
+printf '\000\377\n' | ./streams 3 3 -- /bin/sh -c 'printf "\377\0Z" >&2; cat' >out 2>err
+printf 'exit 0 3 3\n\000\377\n\377\000Z' | cmp - out
+[[ ! -s err ]]
+# Write to both pipes concurrently before consuming the full binary input.
+head -c 262144 /dev/zero | tr '\000' '*' >payload
+timeout 10 ./streams 524288 262144 -- /bin/sh -c \
+  'head -c 262144 /dev/zero >&2 & head -c 262144 /dev/zero; wait; cat' <payload >out 2>err
+{
+  printf 'exit 0 524288 262144\n'
+  head -c 262144 /dev/zero
+  cat payload
+  head -c 262144 /dev/zero
+} | cmp - out
+[[ ! -s err ]]
+# Either stream can close first or exceed its own bound while its sibling stays open.
+[[ $(timeout 10 ./streams 0 1 -- /bin/sh -c 'exec 1>&-; printf x >&2' </dev/null) == $'exit 0 0 1\nx' ]]
+[[ $(timeout 10 ./streams 1 0 -- /bin/sh -c 'exec 2>&-; printf y' </dev/null) == $'exit 0 1 0\ny' ]]
+for channel in 1 2; do
+  for n in 0 8 65536; do
+    timeout 10 ./streams "$n" "$n" -- /bin/sh -c \
+      "head -c $n /dev/zero >&$channel; printf x >&$channel; while :; do :; done" </dev/null >out 2>err
+    printf 'overflow\n' | cmp - out
+    [[ ! -s err ]]
+  done
+done
 cat >repeat.dx <<'DX'
 (import std/cli)
 (import std/process)
@@ -152,6 +194,12 @@ cat >repeat.dx <<'DX'
         (_ (cli/exit 1)))
       (match (process/capture-input "/bin/sh" (array/literal text/T "-c" "cat") (byte-array/literal 1) 0)
         ((Err (OutputLimit)) ())
+        (_ (cli/exit 1)))
+      (match (process/capture-streams "/bin/sh" (array/literal text/T "-c" "echo x >&2") (byte-array/literal) 0 0)
+        ((Err (OutputLimit)) ())
+        (_ (cli/exit 1)))
+      (match (process/capture-streams "/missing" (array/literal text/T) (byte-array/literal) 0 0)
+        ((Err (Host _)) ())
         (_ (cli/exit 1)))
       (match (process/capture-input "/missing" (array/literal text/T) (byte-array/literal) 0)
         ((Err (Host _)) ())

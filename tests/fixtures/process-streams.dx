@@ -1,0 +1,33 @@
+(import std/cli)
+(import std/command)
+(import std/process)
+(import std/text)
+
+(fn/private run [(out-limit i32/T) (err-limit i32/T) (program text/T) (args (array/T text/T))] unit/T
+  (let input (match (cli/read-stdin-bytes 1048576) ((Ok data) data) (_ (trap)))
+    (match (process/capture-streams program args input out-limit err-limit)
+      ((Ok streams)
+        (let/* [
+          (out (get streams stdout))
+          (err (get streams stderr))
+          (status (match (get streams status)
+            ((Exited code) (text/format "exit " code))
+            ((Signaled signal) (text/format "signal " signal))))]
+          (do
+            (cli/println (text/format status " " (byte-array/length out) " " (byte-array/length err)))
+            (cli/write-bytes out)
+            (cli/write-bytes err))))
+      ((Err (Denied)) (cli/println "denied"))
+      ((Err (OutputLimit)) (cli/println "overflow"))
+      ((Err (InvalidArgument)) (cli/println "invalid"))
+      (_ (trap)))))
+
+; Reports the child status and byte counts followed by stdout and stderr in order.
+(fn main [] unit/T
+  (cli/parse-as "process-streams" "Check separate child output streams."
+    (command/combine4
+      (command/required-integer "stdout")
+      (command/required-integer "stderr")
+      (command/required "program")
+      (command/rest "args")
+      run)))

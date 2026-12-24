@@ -1,16 +1,26 @@
 (import std/process)
 (import std/result)
 
-; Builds binary stdin and reports the first captured byte or input error.
-(fn feed [(n i32/T) (limit i32/T)] i32/T
+(fn/private payload [(n i32/T)] byte-array/T
   (let data (byte-array/repeat 0 n)
     (do
       (if (> n 0) (byte-array/set data (- n 1) 255) ())
-      (match (process/capture-input "/bin/x" (array/literal text/T "" "λ") data limit)
-        ((Ok out) (byte-array/get (get out stdout) 0))
-        ((Err (InvalidArgument)) -2)
-        ((Err (OutputLimit)) -4)
-        (_ -1)))))
+      data)))
+
+; Builds binary stdin and reports the first captured byte or input error.
+(fn feed [(n i32/T) (limit i32/T)] i32/T
+  (match (process/capture-input "/bin/x" (array/literal text/T "" "λ") (payload n) limit)
+    ((Ok out) (byte-array/get (get out stdout) 0))
+    ((Err (InvalidArgument)) -2)
+    ((Err (OutputLimit)) -4)
+    (_ -1)))
+
+(type/alias Streams (result/T process/Streams process/Error)) ; Describes the result of capturing both streams.
+
+; Captures stdout and stderr from a direct invocation with binary stdin.
+(fn streams [(n i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] Streams
+  (process/capture-streams "/bin/x" (array/literal text/T "" "λ") (payload n) stdout-limit stderr-limit))
+
 (fn/private status [(r (result/T process/Status process/Error))] i32/T
   (match r
     ((Ok (Exited code)) code)
@@ -39,6 +49,12 @@
 
 ; Translates a captured status or error into a test code.
 (fn state [(r (result/T process/Output process/Error))] i32/T
+  (match r
+    ((Ok output) (status (variant (result/T process/Status process/Error) Ok (get output status))))
+    ((Err e) (status (variant (result/T process/Status process/Error) Err e)))))
+
+; Translates a separate-stream status or error into a test code.
+(fn streams-state [(r Streams)] i32/T
   (match r
     ((Ok output) (status (variant (result/T process/Status process/Error) Ok (get output status))))
     ((Err e) (status (variant (result/T process/Status process/Error) Err e)))))

@@ -1,6 +1,7 @@
 // Synchronous process adapter for the Linux command host.
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <spawn.h>
 #include <unistd.h>
@@ -11,25 +12,40 @@
 #include "run-paths.h"
 #endif
 
-// After posix_spawn returns the argument storage can hold the result.
-// Read one byte past the bound to distinguish exact fits from overflow.
-static int32_t drain_output(int fd, char *buffer, uint32_t limit) {
-  uint32_t used = 0;
-  char extra;
-  for (;;) {
-    ssize_t n = used == limit ? read(fd, &extra, 1)
-                             : read(fd, buffer + 4 + used, limit - used);
-    if (n < 0) {
+// Each captured stream has a length word followed by its reserved payload.
+// Read one chunk per ready stream so a busy writer cannot starve the other pipe.
+static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int32_t err_limit) {
+  struct pollfd pipes[2] = {{out, POLLIN, 0}, {err, POLLIN, 0}};
+  char *frames[2] = {buffer, err < 0 ? NULL : buffer + 4 + limit};
+  uint32_t limits[2] = {limit, (uint32_t)err_limit}, used[2] = {0, 0};
+  int count = err < 0 ? 1 : 2;
+  while (count) {
+    if (count == 2 && poll(pipes, 2, -1) < 0) {
       if (errno == EINTR) continue;
       return -256 - errno;
     }
-    if (!n) {
-      memcpy(buffer, &used, sizeof used);
-      return 0;
+    for (int i = 0; i < 2; ++i) {
+      if (pipes[i].fd < 0 || (count == 2 && !pipes[i].revents)) continue;
+      // Probe one byte past a full frame to distinguish exact fits from overflow.
+      char extra;
+      uint32_t left = limits[i] - used[i];
+      ssize_t n = left ? read(pipes[i].fd, frames[i] + 4 + used[i], left)
+                       : read(pipes[i].fd, &extra, 1);
+      if (n < 0) {
+        if (errno == EINTR) continue;
+        return -256 - errno;
+      }
+      if (!n) {
+        memcpy(frames[i], &used[i], sizeof used[i]);
+        pipes[i].fd = -1;
+        --count;
+      } else {
+        if (!left) return -4;
+        used[i] += n;
+      }
     }
-    if (used == limit) return -4;
-    used += n;
   }
+  return 0;
 }
 
 struct process_grants {
@@ -55,7 +71,7 @@ static int stage_input(int fd, const char *bytes, size_t size) {
   return 0;
 }
 
-static int32_t launch(char **argv, int32_t limit, const char *input, size_t length,
+static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char *input, size_t length,
                       const struct process_grants *grants) {
   bool allowed = false;
   for (const char *p = grants->paths; *p; p += strlen(p) + 1) {
@@ -72,8 +88,9 @@ static int32_t launch(char **argv, int32_t limit, const char *input, size_t leng
     if (source < 0) return -256 - errno;
     error = stage_input(source, input, length);
   }
-  int output[2] = {-1, -1};
+  int output[2] = {-1, -1}, diagnostic[2] = {-1, -1};
   if (!error && limit >= 0 && pipe2(output, O_CLOEXEC) < 0) error = errno;
+  if (!error && err_limit >= 0 && pipe2(diagnostic, O_CLOEXEC) < 0) error = errno;
   pid_t child;
   posix_spawn_file_actions_t actions;
   if (!error) {
@@ -81,6 +98,7 @@ static int32_t launch(char **argv, int32_t limit, const char *input, size_t leng
     if (!error) {
       // The pipe reader may occupy descriptor zero until we install the child's stdin.
       if (limit >= 0) error = posix_spawn_file_actions_addclose(&actions, output[0]);
+      if (!error && err_limit >= 0) error = posix_spawn_file_actions_addclose(&actions, diagnostic[0]);
       if (!error && source >= 0) {
         error = posix_spawn_file_actions_adddup2(&actions, source, STDIN_FILENO);
         if (!error && source != STDIN_FILENO)
@@ -91,6 +109,8 @@ static int32_t launch(char **argv, int32_t limit, const char *input, size_t leng
         if (!error && output[1] != STDOUT_FILENO)
           error = posix_spawn_file_actions_addclose(&actions, output[1]);
       }
+      if (!error && err_limit >= 0)
+        error = posix_spawn_file_actions_adddup2(&actions, diagnostic[1], STDERR_FILENO);
       if (!error) error = posix_spawn_file_actions_addclosefrom_np(&actions, 3);
       if (!error) error = posix_spawn(&child, argv[0], &actions, NULL, argv, grants->env);
       posix_spawn_file_actions_destroy(&actions);
@@ -98,13 +118,16 @@ static int32_t launch(char **argv, int32_t limit, const char *input, size_t leng
   }
   if (source >= 0) close(source);
   if (output[1] >= 0) close(output[1]);
+  if (diagnostic[1] >= 0) close(diagnostic[1]);
   if (error) {
     if (output[0] >= 0) close(output[0]);
+    if (diagnostic[0] >= 0) close(diagnostic[0]);
     return -256 - error;
   }
   int32_t failure = 0;
   if (limit >= 0) {
-    failure = drain_output(output[0], argv[0], limit);
+    failure = drain_output(output[0], diagnostic[0], argv[0], limit, err_limit);
+    if (diagnostic[0] >= 0) close(diagnostic[0]);
     close(output[0]);
     if (failure) kill(child, SIGKILL);
   }
@@ -119,10 +142,13 @@ static int32_t launch(char **argv, int32_t limit, const char *input, size_t leng
 }
 
 static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit,
-                           int32_t length, const struct process_grants *grants) {
+                           int32_t length, int32_t err_limit, const struct process_grants *grants) {
   if (!grants->paths[0]) return -1;
   if (size > 1048576 || length > INT32_MAX - (int32_t)size) return -3;
   if (!size || limit < -1 || limit > INT32_MAX - 4) return -2;
+  size_t capacity = limit < 0 ? 0 : (size_t)limit + 4;
+  if (err_limit >= 0) capacity += (size_t)err_limit + 4;
+  if (capacity > INT32_MAX) return -2;
   wasmtime_extern_t item;
   const char name[] = "dx_process_memory";
   if (!wasmtime_caller_export_get(caller, name, sizeof name - 1, &item)) return -2;
@@ -130,7 +156,7 @@ static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t lim
   char *buffer = NULL;
   if (item.kind == WASMTIME_EXTERN_MEMORY &&
       size + (size_t)(length < 0 ? 0 : length) <= wasmtime_memory_data_size(context, &item.of.memory) &&
-      (limit < 0 || (size_t)limit + 4 <= wasmtime_memory_data_size(context, &item.of.memory))) {
+      capacity <= wasmtime_memory_data_size(context, &item.of.memory)) {
     buffer = (char *)wasmtime_memory_data(context, &item.of.memory);
   }
   wasmtime_extern_delete(&item);
@@ -142,15 +168,18 @@ static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t lim
     argv[count++] = buffer + i;
   }
   argv[count] = NULL;
-  return launch(argv, limit, length < 0 ? NULL : buffer + size, length < 0 ? 0 : length, grants);
+  return launch(argv, limit, err_limit, length < 0 ? NULL : buffer + size, length < 0 ? 0 : length, grants);
 }
 
 static wasm_trap_t *process_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
   results[0].kind = WASMTIME_I32;
-  int32_t limit = args[1].of.i32, length = nargs == 3 ? args[2].of.i32 : -1;
-  results[0].of.i32 = nargs == 3 && (length < 0 || limit < 0) ? -2 :
-      run_process(caller, (uint32_t)args[0].of.i32, limit, length, data);
+  int32_t limit = args[1].of.i32, length = nargs >= 3 ? args[2].of.i32 : -1;
+  int32_t err_limit = nargs == 4 ? args[3].of.i32 : -1;
+  if ((nargs >= 3 && (length < 0 || limit < 0)) || (nargs == 4 && err_limit < 0))
+    results[0].of.i32 = -2;
+  else
+    results[0].of.i32 = run_process(caller, (uint32_t)args[0].of.i32, limit, length, err_limit, data);
   return NULL;
 }
 
@@ -163,6 +192,16 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
   type = wasm_functype_new_3_1(wasm_valtype_new_i32(), wasm_valtype_new_i32(),
                                wasm_valtype_new_i32(), wasm_valtype_new_i32());
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture", 7,
+    type, process_callback, grants, NULL), NULL);
+  wasm_functype_delete(type);
+  wasm_valtype_t *params[] = {wasm_valtype_new_i32(), wasm_valtype_new_i32(),
+                             wasm_valtype_new_i32(), wasm_valtype_new_i32()};
+  wasm_valtype_t *results[] = {wasm_valtype_new_i32()};
+  wasm_valtype_vec_t inputs, outputs;
+  wasm_valtype_vec_new(&inputs, 4, params);
+  wasm_valtype_vec_new(&outputs, 1, results);
+  type = wasm_functype_new(&inputs, &outputs);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-streams", 15,
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
 }

@@ -98,7 +98,7 @@ When building with `--format native`, the allowed paths are embedded in the bina
 
 The first implementation uses the Linux x86-64 embedded host with the Wasmtime C SDK and glibc's `posix_spawn_file_actions_addclosefrom_np`.
 Even a denied call needs that host.
-Standalone modules using `std/process` retain both `dx_process_v1.run(size, limit)` and `dx_process_v1.capture(size, limit, length)` and export `dx_process_memory`.
+Standalone modules using `std/process` retain all three `dx_process_v1` imports and export `dx_process_memory`.
 Runnable commands keep only the functions they call.
 Ordinary WASI Preview 1 runtimes need an additional adapter for these imports.
 Portable builds reject embedded grants.
@@ -136,7 +136,38 @@ The host drains the pipe before waiting and kills and reaps the direct child on 
 There is no timeout.
 A descendant holding stdout open can delay completion.
 
-The `run` import takes limit -1 for inherited stdout.
-The `capture` import requires a nonnegative limit and reads `length` input bytes immediately after the `size` bytes of packed arguments.
+The `run(size, limit)` import takes limit -1 for inherited stdout.
+The `capture(size, limit, length)` import requires a nonnegative limit and reads `length` input bytes immediately after the `size` bytes of packed arguments.
 For capture it reuses argument memory for a little-endian four-byte length followed by the payload.
 See [capture.dx](../../../../../app/capture.dx) for a complete command.
+
+## Capturing stdout and stderr
+
+Use `process/capture-streams` when a command writes data to stdout and diagnostics to stderr.
+Pass the absolute executable path, arguments, binary stdin, stdout limit and stderr limit in that order.
+The same `--allow-run` grant applies.
+The result is `(result/T process/Streams process/Error)`.
+Each successful result includes `status`, `stdout` and `stderr`, even for a nonzero exit code or a signal.
+The two byte arrays preserve each stream independently without recording the order between streams.
+
+```dx
+(import std/process)
+
+; Checks that the child emitted a diagnostic before exiting with status three.
+(fn reported [(program text/T) (input byte-array/T)] bool/T
+  (match (process/capture-streams program (array/literal text/T) input 65536 4096)
+    ((Ok {status (Exited 3) stderr diagnostic}) (> (byte-array/length diagnostic) 0))
+    (_ false)))
+```
+
+Each limit is inclusive and may be zero.
+The guest reserves both bounds and two length words up front, so the sum of the limits must be at most 2147483639.
+A negative or excessive bound returns `InvalidArgument`.
+If either stream exceeds its bound, the host kills and reaps the direct child and returns `OutputLimit` without partial output.
+A descendant holding either pipe open can delay normal completion.
+See the [binary stream fixture](../../../../../tests/fixtures/process-streams.dx) and [native checks](../../../../../tests/process-host.sh) for complete examples.
+
+The `capture-streams(size, stdout-limit, length, stderr-limit)` import uses the same argument and stdin layout as `capture`.
+The first length and payload start at byte zero.
+The stderr length starts at byte `4 + stdout-limit`, even when stdout is empty.
+Each length is an unsigned little-endian four-byte count followed by that stream’s bytes.

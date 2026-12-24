@@ -113,8 +113,9 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh callback-order` to [trace eager and conditional callback selection](docs/spec/contracts.md) without Node.
-The Wasm checks distinguish construction, condition evaluation and invocation even when the result is discarded.
+Use [process/capture-streams](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) to capture a child’s stdout and stderr with independent byte limits on Linux amd64.
+The existing capture operations still inherit stderr.
+Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.

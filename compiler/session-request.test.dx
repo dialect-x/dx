@@ -46,6 +46,8 @@
       (text/= (apply clock "now") "DXCLOCK1")
       (text/= (apply clock "bad") "DXBUILD1")
       (session-request/process-import "dx_process_v1" "capture")
+      (session-request/process-import "dx_process_v1" "capture-streams")
+      (! (session-request/process-import "other" "capture-streams"))
       (! (session-request/process-import "other" "capture"))
       (text/= (apply child "run" false) "DXPROC1 ")
       (text/= (apply child "run" true) "DXCPROC1")

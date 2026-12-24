@@ -338,7 +338,9 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run` and `dx_process_v1.capture`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture` and `dx_process_v1.capture-streams`.
+The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
+The other two operations inherit stderr.
 Run `tests/run-wasm.sh process` to check [argument packing, binary stdin and captured results](../../tests/wasm/process/check.dx) without spawning a child.
 The [test host](../../tests/wasm/process/host.dx) forwards calls through a table so the checker can inspect the provider’s memory after linking.
 The `clock-process-host` runner also links the monotonic clock after the launcher checks `--allow-clock`.

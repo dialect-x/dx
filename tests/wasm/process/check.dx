@@ -8,9 +8,11 @@
 
 ; Describes a captured process result shared with the provider.
 (type/alias Capture (result/T process/Output process/Error))
+; Describes a captured stdout and stderr result shared with the provider.
+(type/alias Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(import/table calls "dx_process_v1" "calls" funcref 2)
-; Contains the arguments, binary input and captured stdout.
+(import/table calls "dx_process_v1" "calls" funcref 3)
+; Contains the arguments, binary input and captured output.
 (import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
 (import/fn feed "provider" "feed" [i32/T i32/T] i32/T)
@@ -28,9 +30,14 @@
 (import/fn state "provider" "state" [Capture] i32/T)
 ; Reads a byte of captured output.
 (import/fn byte-at "provider" "byte-at" [Capture i32/T] i32/T)
+; Supplies binary input and captures both streams.
+(import/fn streams "provider" "streams" [i32/T i32/T i32/T] Streams)
+; Reads the status of a separate-stream capture.
+(import/fn streams-state "provider" "streams-state" [Streams] i32/T)
 
 ; Specifies one expected call and its simulated result.
-(struct Request [(args byte-array/T) (limit i32/T) (length i32/T) (response i32/T) (reported i32/T)])
+(struct Request [(args byte-array/T) (limit i32/T) (length i32/T) (response i32/T) (reported i32/T)
+  (stderr-limit i32/T) (stderr-reported i32/T)])
 ; Holds at most one outstanding request.
 (global (mut pending) (Nullable Request) (ref/null Request))
 
@@ -43,28 +50,32 @@
     (items (match (wasm/imports data) ((Ok entries) (array/of-list entries)) (_ (trap))))]
     (expect "import list" (match items
       ((:array {module "dx_process_v1" name "run" descriptor (Function _)}
-        {module "dx_process_v1" name "capture" descriptor (Function _)}) true)
+        {module "dx_process_v1" name "capture" descriptor (Function _)}
+        {module "dx_process_v1" name "capture-streams" descriptor (Function _)}) true)
       (_ false)))))
 
 (fn/private idle [] bool/T (ref/is-null (global/get pending)))
 
 (fn/private prepare [(args byte-array/T) (limit i32/T :default -1) (length i32/T :default -1)
-  (response i32/T :default 0) (reported i32/T :default 3)] unit/T
+  (response i32/T :default 0) (reported i32/T :default 3)
+  (stderr-limit i32/T :default -1) (stderr-reported i32/T :default 2)] unit/T
   (do
     (expect "missing host call" (idle))
-    (global/set pending (ref/nullable (new Request args limit length response reported)))))
+    (global/set pending (ref/nullable (new Request args limit length response reported stderr-limit stderr-reported)))))
 
-(fn/private request [(size i32/T) (limit i32/T) (length i32/T)] Request
+(fn/private request [(size i32/T) (limit i32/T) (length i32/T) (stderr-limit i32/T :default -1)] Request
   (let/* [
     (_ (expect "unexpected host call" (! (idle))))
     (r (ref/require-non-null (global/get pending)))
     (args (get r args))
+    (output-size (if (< stderr-limit 0) (+ 4 limit) (+ (+ 8 limit) stderr-limit)))
     (capacity (* 65536 (memory/size buffer)))]
     (do
       (global/set pending (ref/null Request))
       (expect "output limit" (= limit (get r limit)))
+      (expect "stderr limit" (= stderr-limit (get r stderr-limit)))
       (expect "input length" (= length (get r length)))
-      (expect "memory capacity" (and (>= capacity (+ 4 limit)) (>= capacity (+ size length))))
+      (expect "memory capacity" (and (>= capacity output-size) (>= capacity (+ size length))))
       (expect "argument length" (= size (byte-array/length args)))
       (expect "argument bytes" (iter/all (iter/range 0 size) (lambda [i]
         (= (memory/load-byte buffer i) (byte-array/get args i)))))
@@ -81,17 +92,36 @@
           (memory/store-byte buffer 6 10)))
       (get r response))))
 
+(fn/private check-input [(size i32/T) (length i32/T)] unit/T
+  (expect "stdin bytes" (iter/all (iter/range 0 length) (lambda [i]
+    (= (memory/load-byte buffer (+ size i)) (if (= (+ i 1) length) 255 0))))))
+
 (fn/private exchange [(size i32/T) (limit i32/T) (length i32/T)] i32/T
   (do
     (request size limit length)
-    (expect "stdin bytes" (iter/all (iter/range 0 length) (lambda [i]
-      (= (memory/load-byte buffer (+ size i)) (if (= (+ i 1) length) 255 0)))))
+    (check-input size length)
     (memory/store-i32 buffer 0 1)
     (memory/store-byte buffer 4 193)
     0))
 
-; Installs both callbacks before the first provider call.
-(elements calls 0 [spawn exchange])
+(fn/private frame [(offset i32/T) (limit i32/T) (reported i32/T) (bytes byte-array/T)] unit/T
+  (do
+    (memory/store-i32 buffer offset reported)
+    (iter/for-each (iter/range 0 (byte-array/length bytes)) (lambda [i]
+      (if (and (< i limit) (< i reported))
+        (memory/store-byte buffer (+ (+ offset 4) i) (byte-array/get bytes i))
+        ())))))
+
+(fn/private exchange-streams [(size i32/T) (stdout-limit i32/T) (length i32/T) (stderr-limit i32/T)] i32/T
+  (let r (request size stdout-limit length stderr-limit)
+    (do
+      (check-input size length)
+      (frame 0 stdout-limit (get r reported) (byte-array/literal 0 255 10))
+      (frame (+ 4 stdout-limit) stderr-limit (get r stderr-reported) (byte-array/literal 193 0))
+      (get r response))))
+
+; Installs all callbacks before the first provider call.
+(elements calls 0 [spawn exchange exchange-streams])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn/private ascii [(s text/T)] byte-array/T
@@ -125,7 +155,11 @@
     (expect "negative limit" (= (state (capture -1)) -2))
     (expect "oversized limit" (= (state (capture 2147483647)) -2))
     (expect "negative input limit" (= (feed 2 -1) -2))
-    (expect "oversized input limit" (= (feed 2 2147483644) -2))))
+    (expect "oversized input limit" (= (feed 2 2147483644) -2))
+    (expect "negative stdout limit" (= (streams-state (streams 2 -1 0)) -2))
+    (expect "negative stderr limit" (= (streams-state (streams 2 0 -1)) -2))
+    (expect "combined capture limit" (= (streams-state (streams 2 2147483639 1)) -2))
+    (expect "combined capture limit overflow" (= (streams-state (streams 2 2147483647 2147483647)) -2))))
 
 (fn/private arguments [] unit/T
   (let/* [
@@ -172,6 +206,50 @@
     (prepare (byte-array/literal 47 98 105 110 47 120 0 0 206 187 0) limit n)
     (expect "input capture" (= (feed n limit) expected))))
 
+(fn/private same-bytes [(actual byte-array/T) (expected byte-array/T)] bool/T
+  (let n (byte-array/length expected)
+    (and (= (byte-array/length actual) n)
+      (iter/all (iter/range 0 n) (lambda [i]
+        (= (byte-array/get actual i) (byte-array/get expected i)))))))
+
+(fn/private check-streams [(r Streams) (stdout byte-array/T) (stderr byte-array/T)] unit/T
+  (match r
+    ((Ok captured)
+      (do
+        (expect "captured stdout bytes" (same-bytes (get captured stdout) stdout))
+        (expect "captured stderr bytes" (same-bytes (get captured stderr) stderr))))
+    (_ (expect "capture succeeded" false))))
+
+(fn/private separate-output [] unit/T
+  (let/* [
+    (args (byte-array/literal 47 98 105 110 47 120 0 0 206 187 0))
+    (stdout (byte-array/literal 0 255 10))
+    (stderr (byte-array/literal 193 0))
+    (empty (byte-array/literal))
+    (_ (prepare args 13 262144 :response 271 :stderr-limit 400000))
+    (first (streams 262144 13 400000))]
+    (do
+      (expect "separate capture status" (= (streams-state first) 1015))
+      (check-streams first stdout stderr)
+      (prepare args 0 0 :reported 0 :stderr-limit 2)
+      (check-streams (streams 0 0 2) empty stderr)
+      (prepare args 3 0 :stderr-limit 0 :stderr-reported 0)
+      (check-streams (streams 0 3 0) stdout empty)
+      (prepare args 0 524288 :reported 0 :stderr-limit 0 :stderr-reported 0)
+      (check-streams (streams 524288 0 0) empty empty)
+      (prepare args 3 0 :reported 4 :stderr-limit 2)
+      (expect "oversized stdout frame" (= (streams-state (streams 0 3 2)) -4))
+      (prepare args 3 0 :stderr-limit 2 :stderr-reported 3)
+      (expect "oversized stderr frame" (= (streams-state (streams 0 3 2)) -4))
+      (prepare args 3 0 :reported -1 :stderr-limit 2)
+      (expect "negative stdout frame length" (= (streams-state (streams 0 3 2)) -4))
+      (prepare args 3 0 :stderr-limit 2 :stderr-reported -1)
+      (expect "negative stderr frame length" (= (streams-state (streams 0 3 2)) -4))
+      (prepare args 3 0 :response -4 :stderr-limit 2)
+      (expect "separate capture host limit" (= (streams-state (streams 0 3 2)) -4))
+      (memory/fill buffer 0 42 21)
+      (check-streams first stdout stderr))))
+
 ; Checks the process wire format without spawning a child.
 (fn main [] unit/T
   (do
@@ -186,4 +264,5 @@
     (input 0 1 193)
     (input 262144 1 193)
     (input 3 0 -4)
+    (separate-output)
     (expect "final callback" (idle))))

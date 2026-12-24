@@ -8,6 +8,9 @@
 ; Captures stdout with a binary stdin payload following the packed arguments.
 (import/fn exchange "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
 
+; Captures stdout and stderr with separate inclusive byte limits.
+(import/fn exchange-streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
+
 ; Stages a process request in linear memory.
 ; Reserves space for NUL-terminated arguments and captured output.
 (memory arguments 1)
@@ -27,6 +30,9 @@
 ; Inspects captured output after a child exits.
 ; Keeps raw stdout bytes alongside the termination status.
 (struct Output [(status Status) (stdout byte-array/T)])
+
+; Keeps independent binary snapshots of both streams and the child termination status.
+(struct Streams [(status Status) (stdout byte-array/T) (stderr byte-array/T)])
 
 (fn/private reserve [(size i32/T)] (result/T unit/T Error)
   (let extra (- (+ 1 (i32/>>> (- size 1) 16)) (memory/size arguments))
@@ -96,10 +102,10 @@
 (fn shell [(script text/T) (args (array/T text/T))] (result/T Status Error)
   (status (spawn (try/result (script-args script args)) -1)))
 
-(fn/private read-output [(out byte-array/T) (at i32/T)] byte-array/T
+(fn/private read-output [(start i32/T) (out byte-array/T) (at i32/T)] byte-array/T
   (if (= at (byte-array/length out)) out
-    (do (byte-array/set out at (memory/load-byte arguments (+ 4 at)))
-      (read-output out (+ at 1)))))
+    (do (byte-array/set out at (memory/load-byte arguments (+ start at)))
+      (read-output start out (+ at 1)))))
 
 (fn/private prepare [(limit i32/T)] (result/T unit/T Error)
   (if (or (< limit 0) (> limit 2147483643)) (raise (variant Error InvalidArgument))
@@ -110,7 +116,7 @@
     (state (try/result (status code)))
     (n (memory/load-i32 arguments 0))]
     (if (i32/greater-unsigned n limit) (raise (variant Error OutputLimit))
-      (variant result/T Ok (new Output state (read-output (byte-array/repeat 0 n) 0))))))
+      (variant result/T Ok (new Output state (read-output 4 (byte-array/repeat 0 n) 0))))))
 
 (fn/private collect [(size i32/T) (limit i32/T)] (result/T Output Error)
   (do (try/result (prepare limit))
@@ -135,6 +141,30 @@
     (_ (try/result (reserve (+ size n))))
     (_ (write-input size input 0))]
     (output (exchange size limit n) limit)))
+
+; Supplies exact stdin bytes and captures stdout and stderr separately.
+; Both limits are inclusive and nonnegative and their sum must fit 2147483639 bytes.
+; Exceeding either limit returns OutputLimit without partial output.
+(fn capture-streams [(program text/T) (args (array/T text/T)) (input byte-array/T)
+  (stdout-limit i32/T) (stderr-limit i32/T)] (result/T Streams Error)
+  (let/* [
+    (size (try/result (direct program args)))
+    (n (byte-array/length input))
+    (_ (if (> n (- 2147483647 size)) (raise (variant Error TooLarge)) ()))
+    (_ (if (or (< stdout-limit 0) (< stderr-limit 0) (> stdout-limit (- 2147483639 stderr-limit)))
+      (raise (variant Error InvalidArgument)) ()))
+    (second (+ 4 stdout-limit))
+    (_ (try/result (reserve (+ (+ 4 second) stderr-limit))))
+    (_ (try/result (reserve (+ size n))))
+    (_ (write-input size input 0))
+    (state (try/result (status (exchange-streams size stdout-limit n stderr-limit))))
+    (out (memory/load-i32 arguments 0))
+    (err (memory/load-i32 arguments second))]
+    (if (or (i32/greater-unsigned out stdout-limit) (i32/greater-unsigned err stderr-limit))
+      (raise (variant Error OutputLimit))
+      (variant result/T Ok (new Streams state
+        (read-output 4 (byte-array/repeat 0 out) 0)
+        (read-output (+ second 4) (byte-array/repeat 0 err) 0))))))
 
 ; Collects a program’s standard output.
 ; Runs an absolute path and reports OutputLimit if stdout exceeds the byte budget.

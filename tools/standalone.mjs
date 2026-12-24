@@ -495,7 +495,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
     const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
     const flags = [needs('wasi:clocks/monotonic-clock@0.2.0', 'now'),
-      needs('dx_process_v1', 'run') || needs('dx_process_v1', 'capture'),
+      needs('dx_process_v1', 'run') || needs('dx_process_v1', 'capture') || needs('dx_process_v1', 'capture-streams'),
       imports.some(i => i.module === 'dx_tcp_v1')]
     if (format === 'trace' && !flags.some(Boolean)) {
       stageTool(compiler, dirname(output), 'trace', checkout)
