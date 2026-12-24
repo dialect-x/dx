@@ -136,7 +136,10 @@ if [[ $mode == size ]]; then
     shift 2
   fi
   size_flags=()
-  if [[ ${1-} == --json ]]; then size_flags=("$1"); shift; fi
+  while [[ ${1-} == --json || ${1-} == --functions ]]; do
+    size_flags+=("$1")
+    shift
+  done
   if [[ ${1-} == -- && $# == 2 ]]; then shift
   elif [[ $# -gt 1 || ( ${1-} == -* && $1 != - ) ]]; then
     source "$repo/tools/command-help.sh" synopsis size >&2

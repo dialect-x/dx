@@ -37,6 +37,20 @@ The payload length includes the encoded custom name, which `wasm-tools objdump` 
 The [reader](../wasm-reader/metadata.md) checks framing and custom names before printing any rows.
 Use `wasm-tools validate` for full module validation.
 
+Use `./dx size --functions module.wasm` to measure each locally defined function of a core module.
+For example, to list the largest bodies first, run the following command.
+
+```sh
+./dx size --functions module.wasm | tail -n +2 | sort -k4,4nr
+```
+
+The columns are the function `index`, its `type` index, the body `offset`, its length in `bytes` and the debug `name`.
+Imported functions count toward the index and have no body row.
+The body starts at the local declarations and ends after the final instruction.
+Its length excludes the size prefix.
+A stripped module may have no [function names](../wasm-reader/names.md), in which case the last column is `null`.
+Use `--json --functions` for the same fields in JSON Lines.
+
 ## Source maps
 
 Use `./dx run --source-map FILE [ARG ...]` to append source locations to a Wasmtime trap.

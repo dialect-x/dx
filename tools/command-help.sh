@@ -9,7 +9,7 @@ command_forms() {
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
-    'dx size [--compiler FILE.wasm] [--json] [FILE.wasm | -]'
+    'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
     'dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]'
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio [DIR ...]'
@@ -49,7 +49,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
           'Use --locked to reproduce an existing lock without changing it.' ;;
         size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
-          'Read stdin when FILE is omitted or -. Use --json for one JSON object per section.' ;;
+          'Read stdin when FILE is omitted or -. Use --json for one JSON object per row.' \
+          'Use --functions to list core function body sizes.' ;;
         recover) printf '%s\n' \
           'Write dX source for the whole module or selected exports to stdout.' \
           'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).' \

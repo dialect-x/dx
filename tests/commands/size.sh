@@ -37,4 +37,19 @@ reject() {
 printf '\0asm\1\0\0\0\1\1\0\0\2\1\377' | reject 'invalid custom section name at byte 13'
 printf '\0asm\1\0\0\0\1\1\0\1\1\0' | reject 'section out of order at byte 11'
 printf '\0asm\1\0\0\0\1\2\0' | reject 'payload out of bounds at byte 10'
+# Only the function import shifts the first definition's index.
+wasm-tools parse - -o functions.wasm <<'WAT'
+(module
+  (import "host" "f" (func $f))
+  (import "host" "g" (global i32))
+  (func $first call $f)
+  (func (param i32) (local i32) local.get 0 local.set 1))
+WAT
+"$dx" size --functions functions.wasm > bodies
+printf 'index\ttype\toffset\tbytes\tname\n1\t0\t49\t4\t"first"\n2\t1\t54\t8\tnull\n' | cmp - bodies
+"$dx" size --functions --json < functions.wasm > json
+"$dx" size --json --functions functions.wasm | cmp - json
+"$dx" run "$repo/app/json-csv.dx" --no-header index type offset bytes name < json > rows
+printf '1,0,49,4,first\n2,1,54,8,\n' | cmp - rows
+"$dx" size --help | grep -Fq -- '--functions'
 "$dx" size --help | grep -Fq -- '--json'

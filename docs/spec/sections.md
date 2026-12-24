@@ -9,6 +9,11 @@ The [Wasm reader](../../std/wasm.dx) searches section lists directly and propaga
 The [command](../../tools/size.dx) resolves every custom name before writing a table or JSON Lines.
 The [section size checks](../../tests/commands/size.sh) compare offsets and sizes with `wasm-tools objdump` on a module whose start function traps.
 
+With `--functions`, the command reports each defined core body in module order.
+Both ordinary and exact function imports contribute to the index of the first definition.
+The byte range includes local declarations and instructions and excludes the length prefix.
+The [debug name index](../../.claude/skills/dx/references/wasm-reader/names.md) keeps names independent of exports.
+
 `wasm/defined-tables` reads the table section in declaration order, excluding imported tables.
 Each `DefinedTable` contains its reference type, limits and an optional list of initializer instructions including the final `End`.
 An explicit initializer starts with bytes `0x40 0x00` before the table type.

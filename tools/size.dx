@@ -2,6 +2,9 @@
 (import std/cli)
 (import std/command)
 (import std/json)
+(import std/list)
+(import std/map)
+(import std/pair)
 (import std/result)
 (import std/text)
 (import std/wasm)
@@ -46,20 +49,50 @@
         "start" "element" "code" "data" "data-count" "tag")))]
     (array/try-map (array/of-list directory) (lambda [s] (row bytes s labels machine)))))
 
+; Lists locally defined functions in module index order, counting only function imports.
+(fn functions [(bytes byte-array/T) (machine bool/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (definitions (try/result (wasm/defined-functions bytes) :map-error (lambda [error]
+      (match error
+        ((CountMismatch declarations bodies) (text/format "function count " declarations " differs from body count " bodies))
+        (_ "cannot read core function and code sections")))))
+    (imports (try/result (wasm/imports bytes) :map-error (lambda [_] "cannot read imports")))
+    (base (list/fold imports 0 (lambda [n item]
+      (match (get item descriptor)
+        ((:or (Function _) (ExactFunction _)) (+ n 1))
+        (_ n)))))
+    (names (try/result (wasm/function-names bytes) :map-error (lambda [_] "cannot read function names")))]
+    (variant _ Ok (array/map-indexed definitions (lambda [i definition]
+      (let/* [
+        (index (+ base i))
+        (signature (i64/from-i32-unsigned (get definition type-index)))
+        (body (get definition body))
+        (offset (get body offset))
+        (size (get body length))
+        (name (match (map/get names index) ((Some s) (json/quote s)) (_ "null")))]
+        (if machine
+          (text/format "{\"index\":" index ",\"type\":" signature ",\"offset\":" offset
+            ",\"bytes\":" size ",\"name\":" name "}")
+          (text/format index "\t" signature "\t" offset "\t" size "\t" name))))))))
+
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln (text/format "size: " message)) (cli/exit 1)))
 
-; Prints a tab-separated table or one JSON object per section.
+; Prints a tab-separated table or one JSON object per row.
 (fn main [] unit/T
-  (let machine (cli/parse-as "size" "Report Wasm section sizes from stdin."
-    (command/flag "json" :help "Print one JSON object per section."))
+  (let [machine bodies] (cli/parse-as "size" "Report Wasm sizes from stdin."
+    (command/combine
+      (command/flag "json" :help "Print one JSON object per row.")
+      (command/flag "functions" :help "List defined core function bodies.")
+      (lambda [json functions] (pair/make json functions))))
     (match (cli/read-stdin-bytes 268435456)
       ((Err (InputLimit)) (fail "input exceeds 256 MiB"))
       ((Err _) (fail "could not read Wasm input"))
       ((Ok bytes)
-        (match (report bytes machine)
+        (match (if bodies (functions bytes machine) (report bytes machine))
           ((Err message) (fail message))
           ((Ok rows)
             (do
-              (if machine () (cli/println "id\tsection\theader\tpayload\tbytes\tname"))
+              (if machine ()
+                (cli/println (if bodies "index\ttype\toffset\tbytes\tname" "id\tsection\theader\tpayload\tbytes\tname")))
               (array/for-each rows (lambda [line] (cli/println line))))))))))

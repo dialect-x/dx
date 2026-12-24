@@ -307,7 +307,7 @@
 (struct/private RecoveryNames [(locals NestedNames) (fields NestedNames)
   (functions (map/T i32/T text/T)) (memories (map/T i32/T text/T)) (tables (map/T i32/T text/T)) (globals (map/T i32/T text/T)) (tags (map/T i32/T text/T))
   (data (map/T i32/T text/T)) (elements (map/T i32/T text/T)) (aggregates (map/T i32/T text/T)) (taken (set/T text/T))])
-(struct/private ModuleNameEntries [(mut entries (vector/T NameEntry))])
+(struct/private ModuleNameEntries [(mut entries (vector/T NameEntry)) (identifiers bool/T)])
 (enum/private NameMapLookup (Index i32/T) (Within i32/T NameMapLookup)
   (SaveNestedMaps NestedNames) (SaveModuleNames ModuleNameEntries) (SaveEntries (vector/T NameEntry)))
 
@@ -342,7 +342,8 @@
             (updated (match lookup
               ((Index wanted) :when (and (= index wanted) (!= (text/code-unit-length label) 0))
                 (variant option/T Some label))
-              ((SaveModuleNames names) :when (function-identifier label)
+              ((SaveModuleNames names) :when (if (get names identifiers)
+                (function-identifier label) (!= (text/code-unit-length label) 0))
                 (do (vector/push (get names entries) (pair/make index label)) found))
               ((SaveEntries names) :when (!= (text/code-unit-length label) 0)
                 (do (vector/push names (pair/make index label)) found))
@@ -599,6 +600,14 @@
 ; Looks up the optional function name in debug metadata.
 (fn function-name [(bytes byte-array/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 1 index))
+
+; Indexes all nonempty function debug names, including imports, in one metadata pass.
+; Uses the last function name subsection, as function-name does.
+(fn function-names [(bytes byte-array/T)] (result/T (map/T i32/T text/T) NameSectionError)
+  (let/* [
+    (names (new ModuleNameEntries (vector/create) false))
+    (_ (try/result (debug-name bytes (variant NameQuery Indexed 1 (variant NameMapLookup SaveModuleNames names)))))]
+    (variant _ Ok (map/of-iter (iter/of-vector (get names entries))))))
 
 ; Identifies a parameter or local in one function.
 ; Resolves its optional debug name using both function and local indices.
@@ -9890,7 +9899,7 @@
       (_ true))))
 
 (fn/private module-names [(bytes byte-array/T) (directory (list/T Section)) (id i32/T)] (array/T NameEntry)
-  (let names (new ModuleNameEntries (vector/create))
+  (let names (new ModuleNameEntries (vector/create) true)
     (match (find-debug-name bytes directory
       (variant NameQuery Indexed id (variant NameMapLookup SaveModuleNames names)) (variant option/T None))
       ((Ok _) (array/of-vector (get names entries)))

@@ -37,6 +37,10 @@ The first defined function follows all imported functions.
 Local numbering starts at zero in each function, with parameters first.
 A missing entry or an empty name yields `Ok None`, even when the function has an export name.
 
+For a whole module, `(wasm/function-names bytes)` reads all nonempty labels into a map from function index to text in a single pass.
+Like the individual lookup it uses the last function name subsection, including when that subsection has no names.
+The [function size report](../commands/wasm.md#measuring-wasm-sections) uses this map to avoid scanning debug data for every function.
+
 The following lookups return the same result type.
 All indices start at zero.
 

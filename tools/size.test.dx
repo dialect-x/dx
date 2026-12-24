@@ -1,4 +1,5 @@
 (import size)
+(import std/map)
 (import std/wasm)
 
 (test "section reports keep repeated names, empty custom data and quoted characters"
@@ -18,6 +19,33 @@
     1 8 0 97 115 109 1 0 0 0 1 8 0 97 115 109 1 0 0 0) false)
     ((Ok (:array "1\tcore-module\t8\t10\t8\tnull" "1\tcore-module\t18\t20\t8\tnull")) true)
     (_ false)))
+
+(test "bulk function names preserve arbitrary debug labels and skip empty names"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    0 15 4 110 97 109 101 1 8 2 0 3 98 32 99 1 0)
+    (match (wasm/function-names bytes)
+      ((Ok names)
+        (and (= (map/size names) 1)
+          (match (map/get names 0) ((Some "b c") true) (_ false))
+          (match (wasm/function-name bytes 0) ((Ok (Some "b c")) true) (_ false))))
+      (_ false))))
+
+(test "the last function name subsection replaces all earlier labels"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    0 11 4 110 97 109 101 1 4 1 0 1 97
+    0 10 4 110 97 109 101 1 3 1 0 0)
+    (and
+      (match (wasm/function-names bytes) ((Ok names) (= (map/size names) 0)) (_ false))
+      (match (wasm/function-name bytes 0) ((Ok (None)) true) (_ false)))))
+
+(test "function sizes reject inconsistent counts and omit imported bodies"
+  (and
+    (match (size/functions (byte-array/literal 0 97 115 109 1 0 0 0 3 2 1 0) false)
+      ((Err "function count 1 differs from body count 0") true) (_ false))
+    (match (size/functions (byte-array/literal 0 97 115 109 1 0 0 0
+      2 7 1 1 97 1 98 0 0 3 2 1 0 10 4 1 2 0 11) true)
+      ((Ok (:array "{\"index\":1,\"type\":0,\"offset\":25,\"bytes\":2,\"name\":null}")) true)
+      (_ false))))
 
 (test "custom names cannot read beyond the section or the input"
   (and
