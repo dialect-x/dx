@@ -25,7 +25,7 @@ The [listener checks](../../tests/listener.mjs) compare replay and loopback byte
 
 [HTTP replay](../../app/http.dx) runs the server router on the first request from stdin without a socket grant.
 Use `--mode summary` for the default description, `--mode echo` for binary echo or `--mode replay` for the full router.
-[Stream checks](../../tests/http.mjs) separate malformed requests from application errors and verify completion before EOF.
+[Stream checks](../../tests/commands/http.sh) with `tests/commands.sh http` separate malformed requests from application errors and verify completion before EOF.
 [Listener checks](../../tests/listener.mjs) compare the raw response bytes for identical requests over stdin and TCP.
 
 The [HTTP router](../../app/shared/http-route.dx) now accepts a complete request independently of TCP framing and returns a complete encoded response.
