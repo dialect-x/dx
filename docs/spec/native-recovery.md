@@ -16,7 +16,7 @@ The [callback tests](../../tests/callback-recovery.mjs) link rebuilt children th
 
 [Named native callbacks](../../.claude/skills/dx/references/types/native.md) can take or return themselves and other callbacks in the same cycle.
 The checker follows one layer of a declared signature at a time and still rejects cycles of plain aliases.
-[Generic record checks](../../verify/generic-records.mjs) distinguish imported callback declarations even when the argument occupies no storage.
+[Generic record checks](../../verify/phantom-tag.dx) distinguish imported callback declarations even when the argument occupies no storage.
 [Continuation tests](../../tests/commands/proposals.sh) bind a prefix of a named callback and return the shorter continuation across a function boundary.
 
 [Callback recovery](../../.claude/skills/dx/references/wasm-reader/groups.md) now names recursive function signatures and retains each sibling's position in the recursion group.

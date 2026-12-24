@@ -1,0 +1,5 @@
+; Carries a type argument without storing it.
+(struct (Tag A) [(value i32/T)])
+
+; Embeds an enum identity in another phantom type.
+(enum (Mark A) (Only))

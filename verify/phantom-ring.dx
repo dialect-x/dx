@@ -1,0 +1,68 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(fn/private repeat [(part text/T) (count i32/T)] text/T
+  (text/join (array/repeat part count) ""))
+
+; Wraps a leaf in the callback chain used by the compact marker fixtures.
+(fn chain [(leaf text/T)] text/T
+  (text/format (repeat "(FnRef i32/T " 48) leaf (repeat ")" 48)))
+
+(fn/private producer [(leaf text/T)] text/T
+  (let/* [
+    (argument (chain leaf))
+    (head (text/format "(maker/Head " argument ")"))]
+    (text/format "(import app/ring :as maker)\n"
+      "(fn make [] " head " (new " head " (ref/null (maker/Tail " argument ")) 37))\n"
+      "(fn erased [] eq/T (eq/of-ref (make)))\n")))
+
+(fn/private consumer [] text/T
+  (let head (text/format "(r/Head " (chain "i32/T") ")")
+    (text/format "(import app/ring :as r)\n"
+      "(import/fn make \"provider\" \"make\" [] " head ")\n"
+      "(import/fn other \"other\" \"erased\" [] eq/T)\n"
+      "(fn read [] i32/T (get (make) value))\n"
+      "(fn accepts [(x eq/T)] bool/T (ref/test " head " x))\n"
+      "(fn own [] bool/T (accepts (eq/of-ref (make))))\n"
+      "(fn wrong [] bool/T (accepts (other)))\n")))
+
+; Generates the two producers or their independent reader and the nested size probe.
+(fn sources [(reader bool/T)] unit/T
+  (if reader
+    (do
+      (fixture/save "ring-read" (consumer))
+      (fixture/save "ring-nested" (text/format "(import std/option :as o)\n"
+        "(fn use [(x " (repeat "(-> (o/T " 256) "(-> i32/T)" (repeat ") i32/T)" 256) ")] unit/T ())\n")))
+    (do
+      (fixture/save "ring-int" (producer "i32/T"))
+      (fixture/save "ring-bool" (producer "bool/T")))))
+
+(fn/private check [(client text/T) (source text/T) (other text/T)] unit/T
+  (do
+    (fixture/register "provider" (text/format source "ring-int"))
+    (fixture/register "other" other)
+    (cli/println client)
+    (cli/println "(assert_return (invoke \"read\") (i32.const 37))")
+    (cli/println "(assert_return (invoke \"own\") (i32.const 1))")
+    (cli/println "(assert_return (invoke \"wrong\") (i32.const 0))")
+    (fixture/register "provider" other)
+    (fixture/reject client "provider::make")))
+
+; Checks recursive phantom identity and bounds the cost of retaining all nested option types.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let bytes (get (fixture/size "ring-nested") binary)
+    (do
+      (if (< bytes 65536) ()
+        (do (cli/eprintln (text/format "Nested option markers occupied " bytes " bytes")) (cli/exit 1)))
+      (cli/println (fixture/binary "ring-nested" false))
+      (array/for-each variants (lambda [source]
+        (do
+          (cli/println (fixture/binary (text/format source "ring-int") true))
+          (cli/println (fixture/binary (text/format source "ring-bool") true)))))
+      (array/for-each variants (lambda [target]
+        (let client (fixture/binary (text/format target "ring-read") false)
+          (array/for-each variants (lambda [source]
+            (array/for-each variants (lambda [other]
+              (check client source (text/format other "ring-bool"))))))))))))

@@ -1,0 +1,14 @@
+; Supplies a recursive type whose owner is part of the tag.
+(struct Node [(tail (Nullable Node))])
+
+; Names a nullary callback.
+(fn/type Read (FnRef i32/T))
+
+; Distinguishes two declarations with the same callback signature.
+(fn/type Next (FnRef i32/T))
+
+; Differs from the second marker in the final name chunk.
+(struct MarkerxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA [])
+
+; Shares a long prefix with the first marker.
+(struct MarkerxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxB [])

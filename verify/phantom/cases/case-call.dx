@@ -1,0 +1,7 @@
+(import app/box)
+
+; Fetches an integer predicate.
+(import/fn wrap "p" "wrap" [] (box/T (FnRef i32/T bool/T)))
+
+; Calls the predicate stored in the returned record.
+(fn run [(n i32/T)] bool/T (apply (get (wrap) value) n))

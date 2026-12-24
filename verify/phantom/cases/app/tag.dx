@@ -1,0 +1,2 @@
+; Retains the argument's identity without storing it.
+(struct (Tag A) [(value i32/T)])

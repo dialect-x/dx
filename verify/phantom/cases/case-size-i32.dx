@@ -1,0 +1,8 @@
+(import app/a)
+(import app/tag :as t)
+
+; Retains the node in both size measurements.
+(fn keep [(x a/Node)] a/Node x)
+
+; Constructs a record containing only an integer.
+(fn make [] (t/Tag i32/T) (new (t/Tag i32/T) 1))

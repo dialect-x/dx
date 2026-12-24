@@ -143,7 +143,7 @@ try {
   assert.equal(skipped.status, 2)
   assert.match(skipped.stderr, /--mutate requires the effect-model group/)
   // Every ABI verifier must receive the optimization flag with either compiler selection.
-  const abi = ['generic-records', 'native-callbacks']
+  const abi = ['multi-value', 'native-callbacks']
   for (const name of abi) copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'verify', name + '.mjs'), constants.COPYFILE_EXCL)
   const driverArgs = join(cwd, 'driver-args')
   writeFileSync(join(cwd, 'verify/abi.sh'), '#!/bin/bash\nprintf "%s\\n" "$@" > driver-args\n', {flag: 'wx', mode: 0o755})
@@ -153,6 +153,14 @@ try {
     const expected = args.length ? selected : ['--compiler', builtCommand()]
     assert.equal(readFileSync(driverArgs, 'utf8'), ['all', ...expected, '--optimized', ''].join('\n'))
     assert.deepEqual(result.stdout.trim().split('\n').map(line => JSON.parse(line)), abi.map(() => [...expected, '--optimized']))
+  }
+  // Wait for every verifier and propagate a failure from either end of the job list.
+  for (const [script, code, exit] of [['multi-value.mjs', 'process.exit(7)', 7], ['abi.sh', 'exit 9', 9]]) {
+    const path = join(cwd, 'verify', script)
+    const original = readFileSync(path, 'utf8')
+    writeFileSync(path, original + '\n' + code + '\n')
+    assert.equal(wasm('--abi', ...selected).status, exit)
+    writeFileSync(path, original)
   }
   for (const prefix of [[], ['--runtime'], ['--modules']]) assert.equal(wasm(...prefix, ...selected, '--optimized').status, 2)
   assert.equal(wasm('--abi', ...selected, '--optimized', 'extra').status, 2)

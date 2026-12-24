@@ -1,0 +1,2 @@
+; Associates a mutable counter with a phantom type.
+(struct (Id Tag) [(mut value i32/T)])

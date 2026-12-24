@@ -1,0 +1,133 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+(import abi-fixture :as fixture)
+(import phantom-ring)
+
+(fn/private arguments [(a text/T)] (array/T text/T)
+  (array/literal text/T
+    "(FnRef extern/T)"
+    "(FnRef [])"
+    "(FnRef [i32/T i64/T])"
+    "text/T"
+    "byte-array/T"
+    "(Nullable text/T)"
+    "(array/T text/T)"
+    (text/format a "/Node")
+    (text/format "(Nullable " a "/Node)")
+    "(Nullable b/Node)"
+    (text/format "(array/T (Nullable " a "/Node))")
+    (text/format "(Nullable (array/T " a "/Node))")
+    (text/format "(t/Mark " a "/Node)")
+    "(t/Mark b/Node)"
+    (text/format "(t/Tag " a "/Node)")
+    "(FnRef i32/T bool/T)"
+    "(FnRef bool/T i32/T)"
+    "(-> i32/T bool/T)"
+    "(Nullable (FnRef i32/T bool/T))"
+    (text/format "(FnRef " a "/Node bool/T)")
+    "(FnRef b/Node bool/T)"
+    "(FnRef (FnRef i32/T) bool/T i32/T)"
+    "(FnRef (FnRef i32/T bool/T) i32/T)"
+    (text/format a "/Read")
+    (text/format a "/Next")
+    "b/Read"
+    "(FnRef i32/T)"
+    (text/format "(Nullable " a "/Read)")
+    "(Nullable b/Read)"))
+
+; Force the compact encoding with wide signatures and long common prefixes.
+(fn/private compact [(a text/T) (b text/T)] (array/T text/T)
+  (let/* [
+    (long (text/format a "/Marker" (text/join (array/repeat "x" 64) "")))
+    (wide (text/format "(FnRef " (text/join (array/repeat "i32/T " 72) "")))
+    (leaves (array/literal text/T "i32/T" "bool/T" (text/format a "/Node") (text/format b "/Node")
+      (text/format wide "i32/T)") (text/format wide "bool/T)")
+      (text/format long "A") (text/format long "B")))]
+    (array/map leaves (lambda [leaf] (phantom-ring/chain leaf)))))
+
+(fn/private types [(deep bool/T) (client bool/T)] (array/T text/T)
+  (let args (if deep
+    (if client (compact "first" "second") (compact "a" "b"))
+    (arguments (if client "left" "a")))
+    (array/map args (lambda [arg] (text/format "(t/Tag " arg ")")))))
+
+; Fixed-width names let negative checks change a single import without changing its type.
+(fn/private field [(i i32/T)] text/T (text/format "make" (+ 100 i)))
+
+(fn/private provider [(items (array/T text/T))] text/T
+  (text/format "(import app/a) (import app/b) (import app/tag :as t)\n"
+    (text/join (array/map-indexed items (lambda [i type]
+      (text/format "(fn " (field i) " [] " type " (new " type " " (+ i 10) "))"))) "\n")
+    "\n(fn value [(i i32/T)] eq/T (match i "
+    (text/join (array/map-indexed items (lambda [i _]
+      (text/format "(" i " (eq/of-ref (" (field i) ")))"))) " ")
+    " (_ (trap))))\n"))
+
+(fn/private consumer [(items (array/T text/T)) (deep bool/T)] text/T
+  (text/format (if deep
+    "(import app/tag :as t) (import app/b :as second) (import app/a :as first)\n(fn pad [] (array/T bool/T) (array/literal bool/T))\n"
+    "(import app/a :as left) (import app/b) (import app/tag :as t)\n")
+    "(import/fn value \"p\" \"value\" [i32/T] eq/T)\n"
+    (text/join (array/init (array/length items) (lambda [at]
+      (let/* [
+        (i (if deep (- (- (array/length items) 1) at) at))
+        (type (array/get items i))]
+        (text/format "(import/fn factory" i " \"p\" \"" (field i) "\" [] " type ")\n"
+          "(fn " (field i) " [] " type " (factory" i "))\n"
+          "(fn read" i " [] i32/T (get (" (field i) ") value))\n"
+          "(fn check" i " [(n i32/T)] bool/T (ref/test " type " (if (= n -1) (eq/of-ref (" (field i) ")) (value n))))\n"
+          "(fn cast" i " [(n i32/T)] i32/T (get (ref/cast " type " (value n)) value))\n")))) "\n")))
+
+(fn/private stem [(deep bool/T)] text/T (if deep "tag-compact" "tag-reference"))
+
+; Generates independent providers and consumers whose imports use different aliases.
+(fn sources [] unit/T
+  (array/for-each (array/literal bool/T false true) (lambda [deep]
+    (do
+      (fixture/save (stem deep) (provider (types deep false)))
+      (fixture/save (text/format (stem deep) "-client") (consumer (types deep true) deep))))))
+
+; Include the namespace and both byte lengths to distinguish an import from an export.
+(fn/private encoded [(i i32/T)] text/T
+  (fixture/escaped (fixture/require (utf8/encode (text/format "\u0001p\u0007" (field i))) "factory")))
+
+(fn/private mismatch [(client text/T) (i i32/T) (j i32/T)] unit/T
+  (match (text/split client (encoded i))
+    ((:array before after)
+      (fixture/reject (text/format before (encoded j) after) (text/format "p::" (field j))))
+    (_ (do (cli/eprintln (text/format "Expected one import of " (field i))) (cli/exit 1)))))
+
+(fn/private expect [(call text/T) (value i32/T)] unit/T
+  (cli/println (text/format "(assert_return (invoke " call ") (i32.const " value "))")))
+
+(fn/private check [(client text/T) (indices (array/T i32/T)) (i i32/T) (deep bool/T)] unit/T
+  (do
+    (expect (text/format "\"read" i "\"") (+ i 10))
+    (expect (text/format "\"check" i "\" (i32.const -1)") 1)
+    (array/for-each indices (lambda [j]
+      (let/* [
+        (arg (text/format "\" (i32.const " j ")"))
+        (cast (text/format "\"cast" i arg))]
+        (do
+          (expect (text/format "\"check" i arg) (if (= i j) 1 0))
+          (if (= i j) (expect cast (+ i 10))
+            (do
+              (cli/println (text/format "(assert_trap (invoke " cast ") \"cast failure\")"))
+              (if (or deep (= j (if (= (+ i 1) (array/length indices)) 0 (+ i 1))))
+                (mismatch client i j) ())))))))))
+
+; Checks every pair of erased tags and rejects mismatched typed factories.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (array/for-each (array/literal bool/T false true) (lambda [deep]
+    (let indices (array/init (array/length (types deep false)) (lambda [i] i))
+      (array/for-each variants (lambda [source]
+        (do
+          (cli/println (fixture/binary (text/format source (stem deep)) false))
+          (cli/println "(register \"p\")")
+          (array/for-each variants (lambda [target]
+            (let client (fixture/binary (text/format target (stem deep) "-client") false)
+              (do
+                (cli/println client)
+                (array/for-each indices (lambda [i] (check client indices i deep))))))))))))))

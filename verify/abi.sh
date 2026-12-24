@@ -3,12 +3,12 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
-  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records} [--compiler FILE.wasm] [--optimized]' >&2
+  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records|phantom} [--compiler FILE.wasm] [--optimized]' >&2
   exit 2
 }
 case ${1-} in
-  all) suites=(nominal-records nominal-enums scalar-arrays) ;;
-  nominal-enums|nominal-records|scalar-arrays) suites=("$1") ;;
+  all) suites=(phantom nominal-records nominal-enums scalar-arrays) ;;
+  nominal-enums|nominal-records|phantom|scalar-arrays) suites=("$1") ;;
   *) usage ;;
 esac
 shift
@@ -44,7 +44,7 @@ optimize() {
   local name
   if [[ $optimized == --optimized ]]; then
     for name in "$@"; do
-      case $name in classify|marked|local|specialized|point-local) continue ;; esac
+      case $name in classify|marked|local|specialized|point-local|case-continuation|case-size-*|ring-nested) continue ;; esac
       BINARYEN_CORES=1 wasm-opt "$work/$name.wasm" -O3 --enable-gc --enable-reference-types \
         --enable-multivalue --enable-tail-call --enable-bulk-memory --enable-simd \
         --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int \
@@ -64,34 +64,38 @@ compile_group() {
   fi
   optimize "$first" "$@"
 }
+start_group() {
+  local root=$1 path name
+  local -a names=()
+  for path in "$root"/*.dx; do
+    name=${path##*/}
+    [[ $name != line-index.dx ]] || continue
+    names+=("${name%.dx}")
+  done
+  compile_group "$root" "${names[@]}" &
+  jobs+=("$!")
+}
 start_groups() {
-  local root path name
-  local -a names
+  local root
   cp "$1"/*.wast "$work/"
   for root in "$1"/*/; do
     [[ $root != */arrays/ ]] || continue
-    names=()
-    for path in "$root"*.dx; do
-      name=${path##*/}
-      [[ $name != line-index.dx ]] || continue
-      names+=("${name%.dx}")
-    done
-    compile_group "$root" "${names[@]}" &
-    jobs+=("$!")
+    start_group "$root"
   done
 }
 generated() {
-  local suite=$1 name
-  shift
+  local suite=$1 dir=$2 name
+  shift 2
   local -a names=("$@")
-  driver "$suite" sources > "$work/$suite.names"
+  "${run[@]}" --dir "$dir::." "$work/driver.wasm" "$suite" sources > "$work/$suite.names"
   while read -r name; do names+=("$name"); done < "$work/$suite.names"
-  compile_group "$work" "${names[@]}"
+  compile_group "$dir" "${names[@]}"
 }
 wait "$unpack"
 jobs=()
 for suite in "${suites[@]}"; do
   case $suite in
+    phantom) start_group verify/phantom/cases ;;
     nominal-enums) start_groups verify/nominal-enum ;;
     nominal-records)
       start_groups verify/nominal-record
@@ -103,14 +107,21 @@ done
 wait "$app"
 for suite in "${suites[@]}"; do
   case $suite in
+    phantom)
+      for group in maker reader tags; do
+        cp -R "verify/phantom/$group" "$work/$group"
+        generated "$group" "$work/$group" &
+        jobs+=("$!")
+      done
+      ;;
     nominal-records)
       driver "$suite" marked | wasm-tools parse - -o "$work/point-assembled.wasm"
       optimize point-assembled
-      generated "$suite" &
+      generated "$suite" "$work" &
       jobs+=("$!")
       ;;
     scalar-arrays)
-      generated "$suite" classify &
+      generated "$suite" "$work" classify &
       jobs+=("$!")
       ;;
   esac
@@ -120,7 +131,7 @@ verify_suite() {
   local suite=$1
   shift
   driver "$suite" script "$@" > "$work/$suite.wast"
-  wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/$suite.wast"
+  wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y,stack-switching=y "$work/$suite.wast"
 }
 jobs=()
 for suite in "${suites[@]}"; do

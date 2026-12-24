@@ -42,17 +42,19 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [nominal record checks](verify/abi.md#nominal-record-identity) now run with dX and Wasmtime, including independently assembled Wasm layouts.
-Run `verify/abi.sh all --compiler FILE.wasm --optimized` for all four combinations of raw and optimized record, enum and scalar array modules.
-The [bootstrap checks](tests/bootstrap-command.sh) run all three suites with Node absent.
+The [phantom argument checks](verify/phantom-tag.dx) now compare ordinary and compact generic markers across independent modules without Node.
+Run `verify/abi.sh all --compiler FILE.wasm --optimized` for all four combinations of raw and optimized providers and consumers.
+The [bootstrap checks](tests/bootstrap-command.sh) run all four dX suites with Node absent.
+The [complete ABI run](verify/abi.md) also exercises multi-value calls and native callbacks in parallel.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
-After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
+After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
+Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move phantom type argument checks from the [generic record verifier](verify/generic-records.mjs) to the shared dX and Wasmtime runner.
-Preserve mutation, alias and package identity, compact marker size bounds and continuation checks.
-Keep the separate multi-value calling convention checks running during the migration.
+Move the [multi-value pair checks](verify/multi-value.mjs) to dX and Wasmtime.
+Preserve raw host values, boolean normalization, exact i64 results and reference identity through imports, exports, tables and tail calls.
+Exercise incompatible signatures at link time and indirect calls at runtime.
 
 ## Bootstrap details
 

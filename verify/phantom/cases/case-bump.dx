@@ -1,0 +1,13 @@
+; Supplies a fresh erased counter.
+(import/fn make "source" "make" [] eq/T)
+
+; Attempts to mutate the other specialization.
+(import/fn wrong "other" "bump" [eq/T] i32/T)
+
+; Mutates a matching counter.
+(import/fn bump "own" "bump" [eq/T] i32/T)
+
+; Checks that a rejected update leaves the initial value untouched and matching writes persist.
+(fn run [] bool/T
+  (let counter (make)
+    (and (= (wrong counter) -1) (= (bump counter) 6) (= (bump counter) 7))))

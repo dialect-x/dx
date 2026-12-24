@@ -1,0 +1,5 @@
+; Declares the tail first to vary the order within the recursive group.
+(struct (Tail A) [(head (Nullable (Head A)))])
+
+; Reads the same head layout as the producer.
+(struct (Head A) [(tail (Nullable (Tail A))) (value i32/T)])

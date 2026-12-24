@@ -1,0 +1,208 @@
+// Check a pair object and its two-field Wasm calling convention independently.
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {mkdtempSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fixture} from './fixture.mjs'
+
+const work = mkdtempSync(join(tmpdir(), 'dx-multi-value-'))
+try {
+  const {build, peer} = fixture(work)
+  const compile = source => new WebAssembly.Module(build('(import std/pair :as p) ' + source))
+  // The result vector and raw Wasm parameter widths match in all three signatures.
+  // Only the dX marker distinguishes the boolean positions.
+  const splitTypes = `(type/alias Flag bool/T) (type/alias P (p/T i32/T i64/T))`
+  const splitSource = `
+    ${splitTypes}
+    (fn split [(b Flag) (n i32/T)] P
+      (p/make (if b n 0) (i64/literal "9007199254740993")))
+    (fn integers [(b i32/T) (n i32/T)] P (split (!= b 0) n))
+    (fn swapped [(n i32/T) (b Flag)] P (split b n))
+    (export/values "pick" split)
+    (export/values "ints" integers)
+    (export/values "other" swapped)`
+  const clientSource = `
+    ${splitTypes}
+    (import/values split "p" "pick" [bool/T i32/T] P)
+    (export "alias" split)
+    (export/values "again" split)
+    (fn factory [] non-null-funcref (ref/values split))
+    (fn raw [] non-null-funcref (ref/func split))
+    (fn direct [(b Flag)] i32/T (get (split b 17) first))
+    (fn tail [(b Flag) (n i32/T)] P
+      (if (= n 0) (split b 42) (tail b (- n 1))))
+    (export/values "loop" tail)
+    (table slots funcref 1 :init (ref/values split))
+    (export "slots" (table slots))
+    (fn indirect [(b Flag)] P (table/call-values slots 0 [Flag i32/T] P b 19))
+    (export/values "through" indirect)`
+  const splitProvider = new WebAssembly.Instance(compile(splitSource)).exports
+  const splitClient = compile(clientSource)
+  const link = pick => new WebAssembly.Instance(splitClient, {p: {pick}}).exports
+  const split = link(splitProvider.pick)
+  const wide = 9007199254740993n
+  assert.equal(split.direct(0), 0)
+  assert.equal(split.direct(1), 17)
+  assert.equal(split.alias, split.again)
+  assert.equal(split.alias, split.factory())
+  assert.equal(split.alias, split.raw())
+  assert.equal(split.alias, split.slots.get(0))
+  assert.deepEqual(split.loop(-1, 1000000), [42, wide])
+  assert.deepEqual(split.through(2), [19, wide])
+  assert.deepEqual(link(split.again).alias(1, -7), [-7, wide])
+  for (const wrong of [splitProvider.ints, splitProvider.other]) {
+    assert.throws(() => link(wrong), WebAssembly.LinkError)
+    split.slots.set(0, wrong)
+    assert.throws(() => split.through(1), WebAssembly.RuntimeError)
+  }
+  const integerClient = compile('(import/values pick "p" "pick" [i32/T i32/T] (p/T i32/T i64/T))')
+  assert.throws(() => new WebAssembly.Instance(integerClient, {p: splitProvider}), WebAssembly.LinkError)
+  const observed = []
+  const js = link((flag, n) => { observed.push([flag, n]); return [n, wide] })
+  assert.deepEqual(js.again(-2147483648, 23), [23, wide])
+  assert.deepEqual(js.through(0), [19, wide])
+  assert.deepEqual(observed, [[1, 23], [0, 19]])
+  const provider = new WebAssembly.Instance(compile(`
+    (type/alias P (p/T i32/T i64/T))
+    (fn make [(x i32/T)] P (p/make x (i64/literal "9007199254740993")))
+    (export/values "values" make)`)).exports
+  const module = compile(`
+    (type/alias P (p/T i32/T i64/T))
+    (import/fn make "p" "make" [i32/T] P)
+    (import/values split "p" "values" [i32/T] P)
+    (export "record" make)
+    (export/values "converted" make)
+    (export/values "raw" split)
+    (fn forward [(x i32/T)] P (make x))
+    (fn pack [(x i32/T)] P (split x))
+    (export/values "tail" forward)
+    (table slots funcref 1 :init (ref/values make))
+    (fn indirect [(x i32/T)] P (table/call-values slots 0 [i32/T] P x))
+    (fn callback [] (FnRef i32/T P) (ref/func make))
+    (fn first [(xs P)] i32/T (get xs first))`)
+  const item = provider.make(42)
+  let calls = 0
+  const {record, converted, raw, forward, pack, tail, first, indirect, callback} = new WebAssembly.Instance(module, {
+    p: {make(n) { assert.equal(n, 42); calls++; return item }, values: provider.values},
+  }).exports
+  assert.equal(record(42), item)
+  assert.equal(forward(42), item)
+  assert.deepEqual(converted(42), [42, 9007199254740993n])
+  assert.deepEqual(tail(42), [42, 9007199254740993n])
+  assert.equal(first(indirect(42)), 42)
+  assert.equal(callback()(42), item)
+  assert.equal(calls, 6)
+  assert.deepEqual(raw(17), [17, 9007199254740993n])
+  assert.equal(first(pack(31)), 31)
+  const instantiate = p => new WebAssembly.Instance(module, {p})
+  instantiate({make: provider.make, values: provider.values})
+  assert.throws(() => instantiate({make: provider.values, values: provider.values}), WebAssembly.LinkError)
+  assert.throws(() => instantiate({make: provider.make, values: provider.make}), WebAssembly.LinkError)
+
+  // Both sides of a single entry need conversion.
+  // Preserve the wide neighbor.
+  const flagProvider = new WebAssembly.Instance(compile(`
+    (fn pick [(b bool/T)] (p/T i64/T bool/T)
+      (p/make (i64/literal "9007199254740993") b))
+    (export/values "split" pick)`)).exports
+  const flagClient = compile(`
+    (import/values pick "p" "split" [bool/T] (p/T i64/T bool/T))
+    (export/values "pick" pick)`)
+  const connectFlags = p => new WebAssembly.Instance(flagClient, {p}).exports
+  assert.deepEqual(connectFlags(flagProvider).pick(-7), [wide, 1])
+  const flagHost = connectFlags({split(b) {
+    assert.equal(b, 1)
+    return [wide, -2147483648]
+  }})
+  assert.deepEqual(flagHost.pick(42), [wide, 1])
+  assert.deepEqual(connectFlags({split: flagHost.pick}).pick(1), [wide, 1])
+
+  const cases = [
+    ['bool/T i32/T', 'true 42', [1, 42]],
+    ['i32/T bool/T', '-7 true', [-7, 1]],
+    ['bool/T bool/T', 'true true', [1, 1]],
+    ['i32/T i32/T', '-7 42', [-7, 42]],
+  ]
+  const variants = cases.map(([args, fields]) => new WebAssembly.Instance(compile(`
+    (type/alias P (p/T ${args}))
+    (fn make [] P (p/make ${fields}))
+    (export/values "split" make)
+    (fn cast [(x eq/T)] P (ref/cast P x))`)).exports)
+  for (const [i, [args, , expected]] of cases.entries()) {
+    const [left, right] = args.split(' ')
+    const consumer = compile(`
+      (type/alias P (p/T ${args}))
+      (import/fn make "p" "make" [] P)
+      (fn read [] P (make))
+      (export/values "unpack" make)`)
+    const client = compile(`
+      (type/alias P (p/T ${args}))
+      (import/values read "p" "split" [] P)
+      (export "alias" read)
+      (export/values "again" read)
+      (fn factory [] non-null-funcref (ref/values read))
+      (table slots funcref 1 :init (ref/values read))
+      (export "slots" (table slots))
+      (fn direct [] P (read))
+      (fn indirect [] P (table/call-values slots 0 [] P))
+      (export/values "through" indirect)
+      (fn tail [(n i32/T)] P (if (= n 0) (read) (tail (- n 1))))
+      (export/values "loop" tail)
+      (fn first [(v P)] ${left} (get v first))
+      (fn second [(v P)] ${right} (get v second))`)
+    const connect = p => new WebAssembly.Instance(client, {p}).exports
+    let count = 0
+    const api = connect({split() { count++; return [-7, 42] }})
+    assert.equal(api.alias, api.again)
+    assert.equal(api.alias, api.factory())
+    assert.equal(api.alias, api.slots.get(0))
+    const fields = v => [api.first(v), api.second(v)]
+    assert.deepEqual(fields(api.direct()), expected)
+    assert.deepEqual(fields(api.indirect()), expected)
+    assert.deepEqual(api.through(), expected)
+    assert.deepEqual(api.alias(), expected)
+    assert.deepEqual(api.loop(1000000), expected)
+    assert.equal(count, 5)
+    assert.deepEqual(connect({split: () => [0, 0]}).again(), [0, 0])
+    for (const [j, p] of variants.entries()) {
+      const item = p.make()
+      if (i === j) {
+        new WebAssembly.Instance(consumer, {p})
+        const object = new WebAssembly.Instance(consumer, {p: {make: () => item}}).exports
+        assert.equal(object.read(), item)
+        assert.deepEqual(object.unpack(), expected)
+        assert.equal(variants[i].cast(item), item)
+        assert.deepEqual(connect(p).again(), expected)
+      } else {
+        assert.throws(() => new WebAssembly.Instance(consumer, {p}), WebAssembly.LinkError)
+        assert.throws(() => variants[i].cast(item), WebAssembly.RuntimeError)
+        assert.throws(() => connect(p), WebAssembly.LinkError)
+        api.slots.set(0, p.split)
+        assert.throws(() => api.indirect(), WebAssembly.RuntimeError)
+      }
+    }
+    if (left === 'bool/T' && right === 'i32/T') {
+      // Bypass the import wrapper to exercise normalization at the table call.
+      const binary = execFileSync('wasm-tools', ['parse', '-'], {input: `(module
+        (rec (type $s (func (result i32 i32))) (type (func (param i64 i32))))
+        (func (export "raw") (type $s) i32.const -7 i32.const 42))`})
+      api.slots.set(0, new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.raw)
+      assert.deepEqual(fields(api.indirect()), expected)
+    }
+  }
+  if (peer) {
+    const reference = source => new WebAssembly.Module(peer('(import std/pair :as p) ' + source))
+    const otherFlags = new WebAssembly.Instance(reference(splitSource)).exports
+    const otherClient = reference(clientSource)
+    for (const [client, provider] of [[splitClient, otherFlags], [otherClient, splitProvider]]) {
+      const connect = pick => new WebAssembly.Instance(client, {p: {pick}}).exports
+      assert.deepEqual(connect(provider.pick).alias(1, 42), [42, wide])
+      for (const wrong of [provider.ints, provider.other]) {
+        assert.throws(() => connect(wrong), WebAssembly.LinkError)
+      }
+    }
+  }
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}

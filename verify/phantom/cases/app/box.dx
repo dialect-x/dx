@@ -1,0 +1,2 @@
+; Stores a callback at its declared type.
+(struct (T A) [(value A)])

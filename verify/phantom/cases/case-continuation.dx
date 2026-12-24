@@ -1,0 +1,22 @@
+(import app/tag :as t)
+
+; Erases a marker for the expected continuation.
+(fn expected [] eq/T (eq/of-ref (new (t/Tag (cont/T i32/T bool/T)) 0)))
+
+; Erases a marker for the reversed continuation.
+(fn reversed [] eq/T (eq/of-ref (new (t/Tag (cont/T bool/T i32/T)) 0)))
+
+; Erases a marker for a native function with the same signature.
+(fn native [] eq/T (eq/of-ref (new (t/Tag (FnRef i32/T bool/T)) 0)))
+
+; Erases a marker for a closure with the same signature.
+(fn closure [] eq/T (eq/of-ref (new (t/Tag (-> i32/T bool/T)) 0)))
+
+; Distinguishes continuation signatures from other callable types.
+(fn probe [] i32/T
+  (match (expected)
+    ((:is (t/Tag (cont/T i32/T bool/T)) _)
+      (if (or (ref/test (t/Tag (cont/T i32/T bool/T)) (reversed))
+        (or (ref/test (t/Tag (cont/T i32/T bool/T)) (native))
+          (ref/test (t/Tag (cont/T i32/T bool/T)) (closure)))) -1 42))
+    (_ 0)))

@@ -1,0 +1,13 @@
+(import app/id)
+
+; Names the counter specialization.
+(type/alias Id (id/Id i32/T))
+
+; Creates a counter and erases its argument.
+(fn make [] eq/T (eq/of-ref (new Id 5)))
+
+; Updates only a counter of the expected specialization.
+(fn bump [(v eq/T)] i32/T
+  (match v
+    ((:is Id id) (do (set id value (+ (get id value) 1)) (get id value)))
+    (_ -1)))

@@ -83,7 +83,11 @@ For necessary GC allocations, use `checkWithGC` in the continuation fixtures.
 It validates with wasm-tools and executes on V8 builds with WasmFX.
 Report validation separately when execution is unavailable.
 
-For changes to Wasm function signatures or host entries, run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs`.
+For callback identities embedded in generic arguments, run `verify/abi.sh phantom --optimized`.
+For changes to Wasm function signatures or host entries, run `node verify/native-callbacks.mjs` and `node verify/multi-value.mjs`.
+When testing function identity, compare the emitted function indices for aliases, table initializers and returned references.
+Wasmtime 48.0.11 accepts a WAST expectation of `(ref.func 1)` for a function returning `(ref.func 0)`.
+Use a deliberately different index to verify that an identity check detects the mismatch.
 Include a provider that never takes a local reference to its exported function.
 Taking a reference can mask a missing signature marker by registering the type before export.
 Check mismatched providers in both directions for zero, one and two Wasm results.

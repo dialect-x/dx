@@ -40,9 +40,9 @@ Neither representation adds an instance field.
 
 Recompile both peers when exchanging types whose generic markers now use shared argument identities.
 The older flat marker and the reference to a shared identity have different Wasm recursion group types.
-The [generic record verifier](generic-records.mjs) checks independently emitted compact markers using raw and optimized modules.
+The [generic record verifier](phantom-tag.dx) checks independently emitted compact markers using raw and optimized modules.
 It distinguishes scalar types with the same storage, recursive argument owners, wide callback signatures and names that differ after a chunk boundary.
-A 256-level option signature emits under 64 KiB while retaining every intermediate wrapper type.
+The [recursive record checks](phantom-ring.dx) also require a 256-level option signature to fit in less than 64 KiB while retaining every intermediate wrapper type.
 The [recovery reader](../.claude/skills/dx/references/wasm-reader/groups.md) names shared markers and preserves their ordered references when rebuilding an exported type.
 
 The v0.2.0 compiler used `0xff` and the complete path for every owner.
@@ -99,7 +99,7 @@ Run `verify/abi.sh nominal-enums` for a recursive enum and record emitted in opp
 It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests.
 The [enum verifier](nominal-enum.dx) uses [independent source roots](nominal-enum) so identical package names can resolve to different declarations.
 Pass `--optimized` to check each producer and consumer in both forms.
-Use `verify/abi.sh all` to share the driver and batch decoder across records, enums and scalar arrays.
+Use `verify/abi.sh all` to share the driver and batch decoder across records, enums, scalar arrays and phantom type arguments.
 
 
 The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean.
@@ -110,9 +110,12 @@ The two-case `app/term` fixture’s type section grows from 30 bytes for an entr
 A single phantom scalar parameter takes it to 93 bytes.
 
 
-Run `node verify/generic-records.mjs` to check package records with scalar type arguments.
-Pass `--compiler FILE.wasm` to use the standalone compiler.
-It exercises reordered and phantom arguments and checks the caller observes mutation of the original record.
+Run `verify/abi.sh phantom --compiler FILE.wasm` to check package records with phantom type arguments without Node.
+The [mutation checks](phantom-case.dx) verify that a mismatched type leaves a shared counter untouched and matching updates persist across calls.
+The tag verifier redirects one fixed-width factory import to an incompatible export and requires a failure at that import.
+The consumer keeps its original type declarations and all other imports.
+
+Run `node verify/multi-value.mjs` for multi-value pair calls.
 The pair fixture links a one-object import and a two-result import, rejects swapped providers and checks ordinary calls, typed references, indirect calls, tail calls and re-exports.
 It uses an i64 above the exact JavaScript Number range so a width or field-order error is observable.
 

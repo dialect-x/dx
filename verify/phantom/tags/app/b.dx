@@ -1,0 +1,5 @@
+; Supplies a recursive type whose owner is part of the tag.
+(struct Node [(tail (Nullable Node))])
+
+; Names a nullary callback.
+(fn/type Read (FnRef i32/T))

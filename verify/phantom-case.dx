@@ -1,0 +1,40 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(fn/private mutate [(source text/T) (target text/T) (own text/T) (other text/T)] unit/T
+  (do
+    (fixture/register "source" (text/format source own))
+    (fixture/register "own" (text/format target own))
+    (fixture/register "other" (text/format target other))
+    (cli/println (fixture/binary (text/format target "case-bump") false))
+    (cli/println "(assert_return (invoke \"run\") (i32.const 1))")))
+
+(fn/private callbacks [(source text/T) (target text/T)] unit/T
+  (do
+    (fixture/register "p" (text/format source "case-wrap"))
+    (cli/println (fixture/binary (text/format target "case-call") false))
+    (cli/println "(assert_return (invoke \"run\" (i32.const -1)) (i32.const 0))")
+    (cli/println "(assert_return (invoke \"run\" (i32.const 7)) (i32.const 1))")
+    (fixture/reject (fixture/binary (text/format target "case-swapped") false) "p::wrap")))
+
+; Checks mutable phantom records, boxed callbacks and continuation arguments.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (do
+    (cli/println (fixture/binary "case-continuation" false))
+    (cli/println "(assert_return (invoke \"probe\") (i32.const 42))")
+    (array/for-each variants (lambda [prefix]
+      (array/for-each (array/literal text/T "case-i32" "case-bool" "case-wrap") (lambda [name]
+        (cli/println (fixture/binary (text/format prefix name) true))))))
+    (array/for-each variants (lambda [source]
+      (array/for-each variants (lambda [target]
+        (do
+          (mutate source target "case-i32" "case-bool")
+          (mutate source target "case-bool" "case-i32")
+          (callbacks source target))))))))
+
+; Compares the cost of a scalar and a nullable recursive phantom argument.
+(fn report [] unit/T
+  (cli/println (text/format "Phantom Tag type section: i32 " (get (fixture/size "case-size-i32") types)
+    " bytes, nullable app/a Node " (get (fixture/size "case-size-node") types) " bytes.")))

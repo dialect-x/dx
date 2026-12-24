@@ -1,0 +1,5 @@
+; Holds the ring value and an optional link to its tail.
+(struct (Head A) [(tail (Nullable (Tail A))) (value i32/T)])
+
+; Links back to a head with the same phantom argument.
+(struct (Tail A) [(head (Nullable (Head A)))])

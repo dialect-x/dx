@@ -31,10 +31,14 @@
       (text/append out (text/slice digits at (+ at 2)))
       (escape out digits (+ at 2)))))
 
+; Escapes bytes inside a Wasm text string.
+(fn escaped [(bytes byte-array/T)] text/T
+  (escape (text/builder) (hex/encode bytes) 0))
+
 ; Encodes the original module bytes for a Wasmtime test script.
 (fn binary [(name text/T) (named bool/T)] text/T
   (text/format "(module " (if named (text/format "$" name " ") "")
-    "binary \"" (escape (text/builder) (hex/encode (read name)) 0) "\")"))
+    "binary \"" (escaped (read name)) "\")"))
 
 ; Binds a previously instantiated module to an import namespace.
 (fn register [(key text/T) (name text/T)] unit/T

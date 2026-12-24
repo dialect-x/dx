@@ -2,6 +2,9 @@
 (import std/cli)
 (import nominal-enum)
 (import nominal-record)
+(import phantom-case)
+(import phantom-ring)
+(import phantom-tag)
 (import record-array)
 (import scalar-array)
 
@@ -22,4 +25,13 @@
       ((:array "nominal-records" "marked") (nominal-record/marked))
       ((:array "nominal-records" "script" :rest) (nominal-record/matrix variants))
       ((:array "nominal-records" "report") (nominal-record/report))
+      ((:array "tags" "sources") (phantom-tag/sources))
+      ((:array "maker" "sources") (phantom-ring/sources false))
+      ((:array "reader" "sources") (phantom-ring/sources true))
+      ((:array "phantom" "script" :rest)
+        (do
+          (phantom-case/matrix variants)
+          (phantom-ring/matrix variants)
+          (phantom-tag/matrix variants)))
+      ((:array "phantom" "report") (phantom-case/report))
       (_ (cli/exit 2)))))

@@ -1,0 +1,8 @@
+(import app/box)
+
+; Returns whether an integer is positive.
+(fn positive [(x i32/T)] bool/T (> x 0))
+
+; Stores a typed predicate in a generic record.
+(fn wrap [] (box/T (FnRef i32/T bool/T))
+  (new (box/T (FnRef i32/T bool/T)) (ref/func positive)))
