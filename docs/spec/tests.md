@@ -12,6 +12,7 @@ The selector runs regular dX suites with changed direct or transitive inputs, in
 Pass `--compiler FILE.wasm` to reuse a current command, then optionally `--list` to preview the selection and a base commit to compare against instead of `HEAD`.
 The selector includes untracked files, staged edits and both paths of a move.
 It keeps suites with missing, stale or unreadable listings and runs all suites on compiler or test infrastructure changes.
+When a compiler edit or a missing cache selects every suite, `--list` skips building the checkout compiler.
 A verified listing describes dependencies, so a clean selection says nothing about a previous failure.
 Use the full suite at integration and keep explicit Markdown, command and Wasm checks separate.
 

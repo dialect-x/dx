@@ -34,12 +34,14 @@ while IFS= read -r -d '' path; do
     compiler/*|tools/test-*|tools/compile-host.sh|dx|lib/*|tests/changed.sh) all=yes; break ;;
   esac
 done <"$work/changes"
-if [[ -z $compiler ]]; then
+if [[ ! -d $cache || -L $cache ]]; then all=yes; fi
+# A complete preview needs discovery only, even while the edited compiler cannot build.
+if [[ -z $compiler && ( $list == no || $all == no ) ]]; then
   compiler=$work/dx.wasm
   ./dx build --compiler lib/dx.wasm compiler/lookup.dx -o "$compiler"
 fi
 selected=("${files[@]:1}")
-if [[ $all == no && -d $cache && ! -L $cache ]]; then
+if [[ $all == no ]]; then
   # Reuse the listing reader with the same directory grants as dx test.
   roots=() grants=()
   declare -A seen=()

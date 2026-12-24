@@ -112,14 +112,15 @@ The [focused Wasm runner](tests/run-wasm.sh) discovers dX checkers directly and 
 The [array checks](docs/spec/collections.md) verify stable sorting, search costs and reference identity on both compiler interfaces without Node.
 The [Wasm runner](docs/spec/compiler-tests.md) selects affected fixture groups with `tests/run-wasm.sh --changed` and runs the full suite for shared inputs.
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale Wasm helpers without relinking an unchanged native test host.
+A full selection preview skips building the checkout compiler, so `tests/changed.sh --list` works during incomplete compiler edits.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Measure and reduce default compiler preparation for affected-suite runs on Linux amd64.
-Check compiler edits, changed dependencies and a warm unchanged checkout with Node blocked.
+Move the Base64 stream and whole-input checks to dX on both compiler interfaces without Node.
+Keep an independent reference for encoded bytes, chunk boundaries and invalid input positions.
 
 ## Bootstrap details
 

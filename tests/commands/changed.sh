@@ -29,6 +29,12 @@ printf '\n' >>example/leaf.dx
 grep -qx '1 passed, 0 failed, 0 file errors' "$work/edit"
 "${changed[@]}" --list >"$work/warm"
 echo example/first.test.dx | cmp - "$work/warm"
+# A compiler edit selects everything even without a buildable compiler.
+mkdir compiler
+echo '(' >compiler/lookup.dx
+bash tests/changed.sh --list >"$work/broad"
+printf '%s\n' example/{first,second}.test.dx | cmp - "$work/broad"
+rm compiler/lookup.dx
 echo '(test "new suite" true)' >example/third.test.dx
 "${changed[@]}" --list >"$work/new"
 printf '%s\n' example/{first,third}.test.dx | cmp - "$work/new"
