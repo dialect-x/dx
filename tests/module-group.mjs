@@ -1,7 +1,6 @@
 import {checkLink} from './link.mjs'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
-import {checkRandom} from './random.mjs'
 
 function dxGroup(name) {
   return (work, compile, selection) =>
@@ -10,7 +9,6 @@ function dxGroup(name) {
 
 const remaining = {
   link: (work, compile) => checkLink(compile),
-  random: (work, compile) => checkRandom(compile),
 }
 
 /** Runs shared modules in inventory order, using the dX driver for each migrated group. */

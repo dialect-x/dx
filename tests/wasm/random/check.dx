@@ -1,0 +1,170 @@
+(import api)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/random)
+(import std/pair)
+(import std/text)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Random check failed for " label)) (cli/exit 1))))
+
+; Computes a word by absolute index instead of advancing a source.
+(fn/private word [(seed i64/T) (index i32/T)] i64/T
+  (let/* [
+    (x (i64/- seed (i64/* (i64/from-i32 index) (i64/literal "7046029254386353131"))))
+    (a (i64/* (i64/^ x (i64/>>> x (i64/from-i32 30))) (i64/literal "-4658895280553007687")))
+    (b (i64/* (i64/^ a (i64/>>> a (i64/from-i32 27))) (i64/literal "-7723592293110705685")))]
+    (i64/^ b (i64/>>> b (i64/from-i32 31)))))
+
+; Tracks the expected number of consumed words independently of the provider.
+(struct Cursor [(seed i64/T) (mut index i32/T)])
+
+(fn/private accepted [(cursor Cursor) (width i64/T) (threshold i64/T)] i32/T
+  (do
+    (set cursor index (+ (get cursor index) 1))
+    (let bits (i64/& (word (get cursor seed) (get cursor index)) (i64/literal "4294967295"))
+      (if (i64/< bits threshold) (accepted cursor width threshold)
+        (i64/low-bits (i64/% bits width))))))
+
+; Uses a positive 64-bit width even when the interval covers all 32-bit integers.
+(fn/private offset [(cursor Cursor) (width i64/T)] i32/T
+  (accepted cursor width (i64/% (i64/literal "4294967296") width)))
+
+(fn/private below [(cursor Cursor) (bound i32/T)] i32/T
+  (offset cursor (i64/from-i32 bound)))
+
+(fn/private continuation [(cursor Cursor) (source random/T)] unit/T
+  (expect "next word" (i64/= (api/value (api/draw source))
+    (word (get cursor seed) (+ (get cursor index) 1)))))
+
+(fn/private prefix [(sample api/Sample) (selected (array/T i32/T)) (count i32/T) (cursor Cursor)] unit/T
+  (let items (api/picks sample)
+    (do
+      (expect "sample length" (= (api/size items) count))
+      (iter/for-each (iter/range 0 count) (lambda [i]
+        (expect "selected index" (= (api/item items i) (array/get selected i)))))
+      (continuation cursor (api/resume sample)))))
+
+; Replaces the selected slot in a shrinking pool with the first remaining index.
+(fn/private selections [(seed i64/T) (initial random/T) (length i32/T)] unit/T
+  (let/* [
+    (cursor (new Cursor seed 0))
+    (pool (array/init length (lambda [i] i)))
+    (selected (array/repeat 0 length))]
+    (do
+      (prefix (api/subset initial length 0) selected 0 cursor)
+      (iter/for-each (iter/range 0 length) (lambda [at]
+        (let/* [
+          (left (- length at))
+          (slot (+ at (if (= left 1) 0 (below cursor left))))
+          (count (+ at 1))]
+          (do
+            (array/set selected at (array/get pool slot))
+            (array/set pool slot (array/get pool at))
+            (prefix (api/subset initial length count) selected count cursor)
+            (if (= count 1)
+              (let choice (api/chosen initial length)
+                (do
+                  (expect "single choice" (= (api/number choice) (array/get selected 0)))
+                  (continuation cursor (api/after choice)))) ())))))
+      (prefix (api/shuffled initial length) selected length cursor))))
+
+(fn/private permutations [] unit/T
+  (let seen (array/repeat false 256)
+    (do
+      (iter/for-each (iter/range 0 256) (lambda [seed]
+        (let/* [
+          (items (api/picks (api/shuffled (api/seed (i64/from-i32 seed)) 4)))
+          (digits (array/init 4 (lambda [i] (api/item items i))))]
+          (do
+            (expect "four indices" (= (api/size items) 4))
+            (iter/for-each (iter/range 0 4) (lambda [i]
+              (expect "permutation" (= (array/count-if digits (lambda [n] (= n i))) 1))))
+            (array/set seen (array/fold digits 0 (lambda [key n] (+ (* key 4) n))) true)))))
+      (expect "all permutations" (= (array/count-if seen (lambda [b] b)) 24)))))
+
+(fn/private nested [(seed i64/T) (initial random/T)] unit/T
+  (let cursor (new Cursor seed 0)
+    (do
+      (iter/fold (iter/range 0 32) initial (lambda [state _]
+        (let/* [
+          (rows (api/rows state))
+          (length (below cursor 10))]
+          (do
+            (expect "row count" (= (api/count rows) length))
+            (iter/for-each (iter/range 0 length) (lambda [i]
+              (let/* [
+                (row (api/row rows i))
+                (size (below cursor 8))]
+                (do
+                  (expect "row length" (= (api/size row) size))
+                  (iter/for-each (iter/range 0 size) (lambda [j]
+                    (expect "row item" (= (api/item row j) (below cursor 1431655766)))))))))
+            (continuation cursor (api/remaining rows))
+            (api/remaining rows)))))
+      ())))
+
+(fn/private interval [(seed i64/T) (initial random/T) (min i32/T) (max i32/T)] unit/T
+  (let/* [
+    (cursor (new Cursor seed 0))
+    (width (i64/+ (i64/from-i32 1) (i64/- (i64/from-i32 max) (i64/from-i32 min))))]
+    (do
+      (iter/fold (iter/range 0 128) initial (lambda [state _]
+        (let pair (api/integer state min max)
+          (do
+            (expect "inclusive integer" (= (api/number pair) (+ min (offset cursor width))))
+            (continuation cursor (api/after pair))
+            (api/after pair)))))
+      ())))
+
+(fn/private samples [(seed i64/T) (initial random/T) (bound i32/T) (longest i32/T)] i32/T
+  (let cursor (new Cursor seed 0)
+    (get (iter/fold (iter/range 0 128) (pair/make initial longest) (lambda [acc i]
+      (let/* [
+        (start (get cursor index))
+        (expected (below cursor bound))
+        (used (- (get cursor index) start))
+        (pair (api/sample (get acc first) bound))]
+        (do
+          (if (= (api/number pair) expected) ()
+            (expect (text/format "seed " seed ", bound " bound ", draw " i) false))
+          (continuation cursor (api/after pair))
+          (pair/make (api/after pair) (if (> used (get acc second)) used (get acc second))))))) second)))
+
+(fn/private sequence [(seed i64/T) (first i64/T)] i32/T
+  (let initial (api/seed seed)
+    (do
+      (expect "known first word" (i64/= first (word seed 1)))
+      (iter/fold (iter/range 1 129) initial (lambda [state i]
+        (let pair (api/draw state)
+          (do
+            (expect "word" (i64/= (api/value pair) (word seed i)))
+            (api/rest pair)))))
+      (array/for-each (array/literal i32/T 0 1 2 3 4 7 8 9 32 137) (lambda [length]
+        (selections seed initial length)))
+      (nested seed initial)
+      (interval seed initial -2147483648 2147483647)
+      (interval seed initial -2147483648 0)
+      (interval seed initial -2147483648 -2147483648)
+      (interval seed initial 2147483647 2147483647)
+      (interval seed initial -8 8)
+      (interval seed initial -100 -3)
+      (interval seed initial -1 2147483647)
+      (array/for-each (array/literal i32/T 0 -1 -2147483648) (lambda [invalid]
+        (expect "invalid bound" (= (api/number (api/sample initial invalid)) -1))))
+      (array/fold (array/literal i32/T 1 2 3 17 65536 1073741825 1431655766 2147483647) 0
+        (lambda [longest bound] (samples seed initial bound longest))))))
+
+; Checks the complete stream for each seed, including multiple retries in one draw.
+(fn main [] unit/T
+  (do
+    (permutations)
+    (let longest (array/literal i32/T
+      (sequence (i64/from-i32 0) (i64/literal "-2152535657050944081"))
+      (sequence (i64/from-i32 1) (i64/literal "-7995527694508729151"))
+      (sequence (i64/from-i32 -1) (i64/literal "-1956407806741107680"))
+      (sequence (i64/literal "-9223372036854775808") (i64/literal "5196802822362493915"))
+      (sequence (i64/literal "9223372036854775807") (i64/literal "3055647633038352039"))
+      (sequence (i64/literal "7046029254386353131") (i64/from-i32 0)))
+      (expect "multiple rejections" (array/any longest (lambda [n] (>= n 3)))))))

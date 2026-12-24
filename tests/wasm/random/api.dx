@@ -1,0 +1,65 @@
+(import std/random)
+(import std/pair)
+
+; Creates a source with all 64 seed bits.
+(import/fn seed "random" "seed" [i64/T] random/T)
+
+; Draws the next word.
+(import/fn draw "random" "draw" [random/T] (pair/T i64/T random/T))
+
+; Extracts a drawn word.
+(import/fn value "random" "value" [(pair/T i64/T random/T)] i64/T)
+
+; Returns the source after a word.
+(import/fn rest "random" "rest" [(pair/T i64/T random/T)] random/T)
+
+; Samples a bounded integer or returns a negative sentinel.
+(import/fn sample "random" "sample" [random/T i32/T] (pair/T i32/T random/T))
+
+; Generates a value from an inclusive integer range.
+(import/fn integer "random" "integer" [random/T i32/T i32/T] (pair/T i32/T random/T))
+
+; Extracts a sampled integer.
+(import/fn number "random" "number" [(pair/T i32/T random/T)] i32/T)
+
+; Returns the source after an integer.
+(import/fn after "random" "after" [(pair/T i32/T random/T)] random/T)
+
+; Pairs nested rows with the remaining source.
+(type/alias Rows (pair/T (array/T (array/T i32/T)) random/T))
+
+; Generates rows of bounded integers with independently drawn lengths.
+(import/fn rows "random" "rows" [random/T] Rows)
+
+; Reports the number of rows.
+(import/fn count "random" "count" [Rows] i32/T)
+
+; Returns one generated row.
+(import/fn row "random" "row" [Rows i32/T] (array/T i32/T))
+
+; Measures an array.
+(import/fn size "random" "size" [(array/T i32/T)] i32/T)
+
+; Returns an element of an array.
+(import/fn item "random" "item" [(array/T i32/T) i32/T] i32/T)
+
+; Returns the source after the nested draws.
+(import/fn remaining "random" "remaining" [Rows] random/T)
+
+; Pairs selected indices with the remaining source.
+(type/alias Sample (pair/T (array/T i32/T) random/T))
+
+; Shuffles the indices.
+(import/fn shuffled "random" "shuffled" [random/T i32/T] Sample)
+
+; Selects a prefix without replacement.
+(import/fn subset "random" "subset" [random/T i32/T i32/T] Sample)
+
+; Chooses one index.
+(import/fn chosen "random" "chosen" [random/T i32/T] (pair/T i32/T random/T))
+
+; Returns the selected indices.
+(import/fn picks "random" "picks" [Sample] (array/T i32/T))
+
+; Returns the source after selecting indices.
+(import/fn resume "random" "resume" [Sample] random/T)

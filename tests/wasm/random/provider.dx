@@ -1,0 +1,86 @@
+(import std/array)
+(import std/random)
+(import std/gen)
+(import std/pair)
+(import std/option)
+
+; Creates a source with all 64 seed bits.
+(fn seed [(s i64/T)] random/T (random/of-i64 s))
+
+; Draws the next word.
+(fn draw [(s random/T)] (pair/T i64/T random/T) (random/next s))
+
+; Extracts a drawn word.
+(fn value [(p (pair/T i64/T random/T))] i64/T (get p first))
+
+; Returns the source after a word.
+(fn rest [(p (pair/T i64/T random/T))] random/T (get p second))
+
+; Samples a bounded integer or returns a negative sentinel.
+(fn sample [(s random/T) (bound i32/T)] (pair/T i32/T random/T)
+  (option/value-or (random/below s bound) (pair/make -1 s)))
+
+; Generates a value from an inclusive integer range.
+(fn integer [(s random/T) (min i32/T) (max i32/T)] (pair/T i32/T random/T)
+  (match (gen/try-draw (gen/integer min max) s)
+    ((Ok pair) pair)
+    ((Err _) (trap))))
+
+; Extracts a sampled integer.
+(fn number [(p (pair/T i32/T random/T))] i32/T (get p first))
+
+; Returns the source after an integer.
+(fn after [(p (pair/T i32/T random/T))] random/T (get p second))
+
+; Pairs nested rows with the remaining source.
+(type/alias Rows (pair/T (array/T (array/T i32/T)) random/T))
+
+; Generates rows of bounded integers with independently drawn lengths.
+(fn rows [(source random/T)] Rows
+  (match (gen/try-draw (gen/array (gen/array (gen/below 1431655766) 8) 10) source)
+    ((Ok pair) pair)
+    ((Err _) (trap))))
+
+; Reports the number of rows.
+(fn count [(rows Rows)] i32/T (array/length (get rows first)))
+
+; Returns one generated row.
+(fn row [(rows Rows) (i i32/T)] (array/T i32/T) (array/get (get rows first) i))
+
+; Measures an array.
+(fn size [(row (array/T i32/T))] i32/T (array/length row))
+
+; Returns an element of an array.
+(fn item [(row (array/T i32/T)) (i i32/T)] i32/T (array/get row i))
+
+; Returns the source after the nested draws.
+(fn remaining [(rows Rows)] random/T (get rows second))
+
+; Pairs selected indices with the remaining source.
+(type/alias Sample (pair/T (array/T i32/T) random/T))
+
+; Constructs consecutive indices.
+(fn indices [(length i32/T)] (array/T i32/T)
+  (array/init length (lambda [i] i)))
+
+; Shuffles the indices.
+(fn shuffled [(source random/T) (length i32/T)] Sample
+  (random/shuffled source (indices length)))
+
+; Selects a prefix without replacement.
+(fn subset [(source random/T) (length i32/T) (count i32/T)] Sample
+  (match (random/maybe-sample source (indices length) count)
+    ((Some pair) pair)
+    (_ (trap))))
+
+; Chooses one index.
+(fn chosen [(source random/T) (length i32/T)] (pair/T i32/T random/T)
+  (match (random/maybe-choose source (indices length))
+    ((Some pair) pair)
+    (_ (trap))))
+
+; Returns the selected indices.
+(fn picks [(sample Sample)] (array/T i32/T) (get sample first))
+
+; Returns the source after selecting indices.
+(fn resume [(sample Sample)] random/T (get sample second))

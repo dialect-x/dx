@@ -58,7 +58,7 @@ Sampling stops once the requested prefix is complete and leaves the input unchan
 Small samples track only displaced positions.
 A forced choice consumes no random words, so selecting a singleton preserves the state and sampling all but one item leaves the same state as a full shuffle.
 
-See [seeded tests](../commands/tests.md#seeded-tests) for the runner and [reference checks](../../../../../tests/random.mjs) for independent word and retry comparisons.
+See [seeded tests](../commands/tests.md#seeded-tests) for the runner and [reference checks](../../../../../tests/wasm/random/check.dx) for independent word and retry comparisons.
 
 ## Typed generators
 
