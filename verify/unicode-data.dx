@@ -1,0 +1,66 @@
+(import std/array)
+(import std/ascii)
+(import std/cli)
+(import std/hex :as digit)
+(import std/iter)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; The generator already checks the hashes of its seven input files.
+(fn/private check-vector [(name text/T) (bytes byte-array/T) (hash text/T)] unit/T
+  (if (text/= (sha256/hex bytes) hash) ()
+    (fail (text/format "SHA-256 mismatch for " name))))
+
+; Reads UCD records and checks the two additional conformance files before decoding.
+(fn lines [(path text/T)] (array/T text/T)
+  (let bytes (match (cli/read-file-bytes path 4194304)
+    ((Ok data) data)
+    (_ (do (fail (text/format "Cannot read " path)) (trap))))
+    (do
+      (match path
+        ("GraphemeBreakTest.txt" (check-vector path bytes "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec"))
+        ("NormalizationTest.txt" (check-vector path bytes "5019ffd530751a741900c849c0e010332f142a3612234639bd200b82138a87db"))
+        (_ ()))
+      (match (utf8/decode bytes)
+        ((Ok source) (text/lines source))
+        (_ (do (fail (text/format "Invalid UTF-8 in " path)) (trap)))))))
+
+; Parses a hexadecimal code point including surrogate values in category records.
+(fn hex [(source text/T)] i32/T
+  (let field (ascii/trim source)
+    (if (or (text/= field "") (> (text/code-unit-length field) 6)) (trap)
+      (iter/fold (iter/of-text field) 0 (lambda [n c]
+        (+ (* n 16) (match (digit/maybe-digit c) ((Some value) value) (_ (trap)))))))))
+
+(fn/private scalars [(values (iter/T i32/T))] text/T
+  (match (text/of-iter values) ((Ok s) s) (_ (trap))))
+
+; Decodes a space-separated sequence of Unicode scalars.
+(fn sequence [(source text/T)] text/T
+  (let field (ascii/trim source)
+    (if (text/= field "") ""
+      (scalars (iter/of-array (array/map (text/split field " ") hex))))))
+
+; Builds one block of 2048 consecutive scalars outside the surrogate range.
+(fn scalar-block [(start i32/T)] text/T
+  (scalars (iter/range start (+ start 2048))))
+
+(fn/private repeat [(code i32/T) (count i32/T)] text/T
+  (ref/cast text/T (u16-array/repeat code count)))
+
+(fn/private marks [(count i32/T)] text/T
+  (text/format "z" (repeat 769 count) "ﾞ"))
+
+; Exercises unpaired surrogates, long combining sequences and supplementary case contexts.
+(fn boundaries [] (array/T text/T)
+  (let/* [
+    (high (repeat 55296 1))
+    (low (repeat 56320 1))]
+    (array/literal text/T "" (text/join (array/literal text/T "a" high "Σ") "") (text/join (array/literal text/T "a" low "Σ") "")
+      (text/join (array/literal text/T "AΣ" high "B") "") (text/join (array/literal text/T "ﬃ" high "Ａ\u030a" low "①") "")
+      (sequence "10400 03A3 E0100 0041") (text/format "A" (repeat 837 8192) "Σ")
+      (marks 29) (marks 30) (marks 31) (marks 64))))

@@ -1,0 +1,71 @@
+(import std/unicode)
+(import std/grapheme)
+(import std/iter)
+
+; Holds the input and output buffers.
+(memory scratch 1)
+
+; Shares the buffer with the caller.
+(export "memory" (memory scratch))
+(fn/private send [(s text/T) (i i32/T)] i32/T
+  (if (= i (text/code-unit-length s)) i
+    (do
+      (memory/store-i16 scratch (* i 2) (text/code-unit-at s i))
+      (send s (+ i 1)))))
+
+; Copies input without replacing unpaired surrogates.
+(fn/private receive [(data u16-array/T) (i i32/T)] text/T
+  (if (= i (u16-array/length data)) (ref/cast text/T data)
+    (do
+      (u16-array/set data i (memory/load-u16 scratch (* i 2)))
+      (receive data (+ i 1)))))
+
+; Writes the grapheme boundaries and returns their count.
+(fn boundaries [(n i32/T)] i32/T
+  (let s (receive (u16-array/repeat 0 n) 0)
+    (iter/fold (grapheme/boundaries s) 0 (lambda [i offset]
+      (do (memory/store-i32 scratch (* i 4) offset) (+ i 1))))))
+
+; Applies `unicode/fold-case` and returns the output length in UTF-16 units.
+(fn fold-case [(n i32/T)] i32/T
+  (send (unicode/fold-case (receive (u16-array/repeat 0 n) 0)) 0))
+
+; Applies `unicode/uppercase` and returns the output length in UTF-16 units.
+(fn uppercase [(n i32/T)] i32/T
+  (send (unicode/uppercase (receive (u16-array/repeat 0 n) 0)) 0))
+
+; Applies `unicode/lowercase` and returns the output length in UTF-16 units.
+(fn lowercase [(n i32/T)] i32/T
+  (send (unicode/lowercase (receive (u16-array/repeat 0 n) 0)) 0))
+
+; Applies `unicode/nfd` and returns the output length in UTF-16 units.
+(fn nfd [(n i32/T)] i32/T
+  (send (unicode/nfd (receive (u16-array/repeat 0 n) 0)) 0))
+
+; Applies `unicode/nfc` and returns the output length in UTF-16 units.
+(fn nfc [(n i32/T)] i32/T
+  (send (unicode/nfc (receive (u16-array/repeat 0 n) 0)) 0))
+
+; Applies `unicode/nfkd` and returns the output length in UTF-16 units.
+(fn nfkd [(n i32/T)] i32/T
+  (send (unicode/nfkd (receive (u16-array/repeat 0 n) 0)) 0))
+
+; Applies `unicode/nfkc` and returns the output length in UTF-16 units.
+(fn nfkc [(n i32/T)] i32/T
+  (send (unicode/nfkc (receive (u16-array/repeat 0 n) 0)) 0))
+
+; Tests whether the buffer is in NFD.
+(fn is-nfd [(n i32/T)] bool/T
+  (unicode/is-nfd (receive (u16-array/repeat 0 n) 0)))
+
+; Tests whether the buffer is in NFC.
+(fn is-nfc [(n i32/T)] bool/T
+  (unicode/is-nfc (receive (u16-array/repeat 0 n) 0)))
+
+; Tests whether the buffer is in NFKD.
+(fn is-nfkd [(n i32/T)] bool/T
+  (unicode/is-nfkd (receive (u16-array/repeat 0 n) 0)))
+
+; Tests whether the buffer is in NFKC.
+(fn is-nfkc [(n i32/T)] bool/T
+  (unicode/is-nfkc (receive (u16-array/repeat 0 n) 0)))

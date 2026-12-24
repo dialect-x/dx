@@ -1,0 +1,2 @@
+; Returns the baseline value for stripped builds.
+(fn value [] i32/T 42)

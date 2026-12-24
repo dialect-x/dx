@@ -1,0 +1,59 @@
+(import std/array)
+(import std/bool)
+(import std/cli)
+(import std/equal)
+(import std/text)
+(import unicode-client :as unicode)
+(import std/vector)
+(import unicode-data :as data)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private grapheme-row [(row text/T)] unit/T
+  (let/* [
+    (source (text/builder))
+    (expected ((vector/create i32/T)))]
+    (do
+      (array/for-each (text/split row " ") (lambda [item]
+        (match item
+          ("÷" (vector/push expected (text/builder-length source)))
+          ("×" ())
+          (_ (text/append source (data/sequence item))))))
+      (let offsets (unicode/boundaries (text/of-builder source))
+        (if (equal/same offsets (array/of-vector expected)) ()
+          (fail (text/format "Unexpected grapheme boundaries for " row)))))))
+
+(fn/private check [(form text/T) (row text/T) (i i32/T) (source text/T) (expected text/T)
+  (actual text/T) (normalized bool/T)] unit/T
+  (if (and (text/= actual expected) (bool/= normalized (text/= source expected))) ()
+    (fail (text/format (if (text/= actual expected) "is-" "") form " failed in column " (+ i 1) " of " row))))
+
+; Canonical forms preserve compatibility distinctions in the first three columns.
+(fn/private column [(row text/T) (cols (array/T text/T)) (i i32/T)] unit/T
+  (if (= i 5) ()
+    (let s (array/get cols i)
+      (do
+        (check "nfd" row i s (array/get cols (if (< i 3) 2 4)) (unicode/nfd s) (unicode/is-nfd s))
+        (check "nfc" row i s (array/get cols (if (< i 3) 1 3)) (unicode/nfc s) (unicode/is-nfc s))
+        (check "nfkd" row i s (array/get cols 4) (unicode/nfkd s) (unicode/is-nfkd s))
+        (check "nfkc" row i s (array/get cols 3) (unicode/nfkc s) (unicode/is-nfkc s))
+        (column row cols (+ i 1))))))
+
+(fn/private normalization-row [(row text/T)] unit/T
+  (let fields (text/split row ";")
+    (column row (array/init 5 (lambda [i] (data/sequence (array/get fields i)))) 0)))
+
+(fn/private verify [(file text/T) (expected i32/T) (visit (-> text/T unit/T))] unit/T
+  (let count (array/fold (data/lines file) 0 (lambda [n line]
+    (let row (text/trim (match (text/split-once line "#") ((Some [body _]) body) (_ line)))
+      (if (or (text/= row "") (text/starts-with row "@")) n
+        (do (visit row) (+ n 1))))))
+    (if (= count expected) (cli/println (text/format "Verified " count " vectors from " file))
+      (fail (text/format file " expected " expected " vectors and found " count)))))
+
+; Checks grapheme offsets and all normalization forms and predicates against the Unicode 17 vectors.
+(fn main [] unit/T
+  (do
+    (verify "GraphemeBreakTest.txt" 766 grapheme-row)
+    (verify "NormalizationTest.txt" 20034 normalization-row)))

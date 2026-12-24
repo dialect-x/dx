@@ -1,0 +1,51 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/equal)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(fn/private names [] (array/T text/T)
+  (array/literal text/T "fold-case" "uppercase" "lowercase" "nfd" "nfc" "nfkd" "nfkc"
+    "is-nfd" "is-nfc" "is-nfkd" "is-nfkc" "boundaries"))
+
+(fn/private ensure [(condition bool/T) (message text/T)] unit/T
+  (if condition () (do (cli/eprintln message) (cli/exit 1))))
+
+(fn/private size [(name text/T)] i32/T (byte-array/length (fixture/read name)))
+
+(fn/private character [] unit/T
+  (let/* [
+    (original (fixture/read "base"))
+    (basic (size "basic"))
+    (digits (size "digits"))
+    (letters (size "letters"))
+    (both (size "both"))]
+    (do
+      (ensure (equal/same original (fixture/read "unused")) "Unused Unicode imports changed the binary")
+      (ensure (equal/same original (fixture/read "value")) "Unused character probes changed the binary")
+      (cli/println (text/format "Identical unused import build in bytes: " (byte-array/length original)))
+      (ensure (and (< basic digits) (< digits letters) (< letters both)) "Character tables should link independently")
+      (cli/println (text/format "Character probe sizes in bytes: { basic: " basic ", digits: " digits
+        ", letters: " letters ", both: " both " }")))))
+
+(fn/private conversion [] unit/T
+  (let all (size "all")
+    (do
+      (array/for-each (names) (lambda [name]
+        (let bytes (size name)
+          (do
+            (ensure (< bytes all) (text/format "Expected a smaller build for " name))
+            (cli/println (text/format name " " bytes " bytes"))))))
+      (ensure (and (< (size "nfd") (size "nfc")) (< (size "nfkd") (size "nfkc")))
+        "Decomposition should omit composition tables")
+      (ensure (and (< (size "is-nfd") (size "nfd")) (< (size "is-nfkd") (size "nfkd")))
+        "Decomposition predicates should omit decomposition tables")
+      (ensure (< (size "nfc") (size "nfkd")) "Canonical composition should omit compatibility tables"))))
+
+; Lists conversion exports or checks stripped probe builds for unwanted tables.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "exports") (array/for-each (names) cli/println))
+    ((:array "check") (do (character) (conversion)))
+    (_ (cli/exit 2))))

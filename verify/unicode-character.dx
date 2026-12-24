@@ -1,0 +1,50 @@
+(import std/array)
+(import std/bool)
+(import std/cli)
+(import std/text)
+(import unicode-data :as data)
+
+; Tests the separately emitted letter predicate.
+(import/fn letter "property" "is-letter" [i32/T] bool/T)
+; Tests the separately emitted decimal digit predicate.
+(import/fn digit "property" "is-digit" [i32/T] bool/T)
+; Tests the separately emitted whitespace predicate.
+(import/fn whitespace "property" "is-whitespace" [i32/T] bool/T)
+; Tests the separately emitted scalar predicate.
+(import/fn scalar "property" "is-scalar" [i32/T] bool/T)
+
+(fn/private check [(name text/T) (code i32/T) (actual bool/T) (expected bool/T)] unit/T
+  (if (bool/= actual expected) ()
+    (do (cli/eprintln (text/format name " mismatch at code point " code)) (cli/exit 1))))
+
+; White_Space includes separators, the five ASCII whitespace controls and NEXT LINE.
+(fn/private scan [(at i32/T) (end i32/T) (category text/T)] unit/T
+  (if (= at end) ()
+    (do
+      (check "is-letter" at (letter at) (text/starts-with category "L"))
+      (check "is-digit" at (digit at) (text/= category "Nd"))
+      (check "is-scalar" at (scalar at) (! (text/= category "Cs")))
+      (check "is-whitespace" at (whitespace at)
+        (or (text/starts-with category "Z") (and (>= at 9) (<= at 13)) (= at 133)))
+      (scan (+ at 1) end category))))
+
+; A Last record supplies the category of the entire range after its First record.
+(fn/private row [(at i32/T) (line text/T)] i32/T
+  (if (text/= line "") at
+    (let/* [
+      (fields (text/split line ";"))
+      (code (data/hex (array/get fields 0)))
+      (category (array/get fields 2))
+      (range (text/ends-with (array/get fields 1) ", Last>"))]
+      (do
+        (if (or (< code at) (> code 1114111)) (trap) ())
+        (scan at code (if range category "Cn"))
+        (scan code (+ code 1) category)
+        (+ code 1)))))
+
+; Compares all four predicates with UnicodeData categories including unassigned gaps.
+(fn main [] unit/T
+  (do
+    (scan (array/fold (data/lines "UnicodeData.txt") 0 row) 1114112 "Cn")
+    (array/for-each (array/literal text/T "is-letter" "is-digit" "is-whitespace" "is-scalar")
+      (lambda [name] (cli/println (text/format "Verified " name " over every code point"))))))

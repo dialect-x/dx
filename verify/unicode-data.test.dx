@@ -1,0 +1,23 @@
+(import std/array)
+(import std/text)
+(import unicode-data :as data)
+
+(test "Unicode boundary probes preserve lone surrogates and long combining sequences"
+  (let values (data/boundaries)
+    (and
+      (= (array/length values) 11)
+      (= (text/code-unit-at (array/get values 1) 1) 55296)
+      (= (text/code-unit-at (array/get values 2) 1) 56320)
+      (= (text/code-unit-at (array/get values 3) 2) 55296)
+      (= (text/code-unit-at (array/get values 4) 1) 55296)
+      (= (text/code-unit-at (array/get values 4) 4) 56320)
+      (= (text/code-unit-length (array/get values 5)) 6)
+      (= (text/code-unit-length (array/get values 6)) 8194)
+      (= (text/code-unit-length (array/get values 10)) 66))))
+
+(test "Unicode scalar blocks include both endpoints of the final supplementary block"
+  (let block (data/scalar-block 1112064)
+    (and
+      (= (text/code-unit-length block) 4096)
+      (text/= (text/slice-code-units block 0 2) (data/sequence "10F800"))
+      (text/= (text/slice-code-units block 4094 4096) (data/sequence "10FFFF")))))

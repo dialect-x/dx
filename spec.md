@@ -42,18 +42,18 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [integer proofs](verify/arithmetic.md) now run without Node.js.
-Run `verify/integer.sh --compiler FILE.wasm --optimized` to check widening and two-word arithmetic with Z3 and replay the negative controls in Wasmtime.
-The [ABI checks](verify/abi.md) also run without Node.js through `tests/run-wasm.sh --abi`.
+The [Unicode verifier](verify/unicode.md) now checks every code point, scalar block and official normalization and grapheme vector with dX and Wasmtime.
+Run `verify/unicode.sh UCD_DIRECTORY` with the nine pinned Unicode 17.0.0 files or pass `--compiler FILE.wasm` before the directory.
+The [ABI checks](verify/abi.md) and [integer proofs](verify/arithmetic.md) also run without Node.js.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [Unicode verifier](verify/unicode.mjs) to dX using the pinned Unicode 17 data as an independent reference.
-Start with exhaustive character properties and unused import checks.
-Preserve casing, normalization, grapheme conformance and size checks throughout the migration.
+Move execution of generated [effect model](verify/effects.md) programs from JavaScript to dX and Wasmtime.
+Start with direct host reads and ticks, including exact event order, counts and return values.
+Keep negative diagnostics and mutation checks working while migrating the remaining callback and exchange cases.
 
 ## Bootstrap details
 

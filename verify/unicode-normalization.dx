@@ -1,0 +1,164 @@
+(import std/array)
+(import std/bool)
+(import std/cli)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/text)
+(import unicode-client :as unicode)
+(import std/vector)
+(import unicode-data :as data)
+
+(type/alias/private Expansion (map/T i32/T (array/T i32/T)))
+(type/alias/private Pairs (map/T (pair/T i32/T i32/T) i32/T))
+(struct/private Reference [(ranks (array/T i32/T)) (canonical Expansion) (compatibility Expansion) (pairs Pairs)])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Unpaired UTF-16 units survive normalization and separate combining sequences.
+(fn/private code [(s text/T) (at i32/T)] i32/T
+  (option/value-or (text/scalar-at s at) (text/code-unit-at s at)))
+
+(fn/private width [(c i32/T)] i32/T (if (> c 65535) 2 1))
+
+; A singleton preserved by NFC can be recovered from its NFD prefix and final scalar.
+; The reverse index includes Hangul syllables and omits composition exclusions.
+(fn/private compositions [(index (map/T text/T i32/T))] Pairs
+  (let pairs ((map/create (pair/T i32/T i32/T) i32/T))
+    (do
+      (array/for-each (map/entries-unsorted index) (lambda [[nfd target]]
+        (let/* [
+          (last (- (text/code-unit-length nfd) 1))
+          (at (match (text/code-unit-at nfd last) ((:range 56320 57343) (- last 1)) (_ last)))
+          (first (code nfd 0))
+          (prefix (if (= at (width first)) first
+            (match (map/get index (text/slice-code-units nfd 0 at))
+              ((Some value) value)
+              (_ (trap)))))]
+          (map/put pairs (pair/make prefix (code nfd at)) target))))
+      pairs)))
+
+; Part 1 lists every scalar whose singleton normalization can change.
+(fn/private singletons [(lines (array/T text/T)) (i i32/T) (active bool/T)
+  (canonical Expansion) (compatibility Expansion) (index (map/T text/T i32/T))] unit/T
+  (let line (array/get lines i)
+    (if (text/starts-with line "@Part2") ()
+      (do
+        (if (and active (! (text/= line "")) (! (text/starts-with line "#")))
+          (match (text/split line ";")
+            ((:array source nfc nfd _ nfkd :rest)
+              (let/* [
+                (key (data/hex source))
+                (decomposition (data/sequence nfd))]
+                (do
+                  (map/put canonical key (array/of-iter (iter/of-text decomposition)))
+                  (map/put compatibility key (array/of-iter (iter/of-text (data/sequence nfkd))))
+                  (if (and (text/= source nfc) (! (text/= source nfd))) (map/put index decomposition key) ()))))
+            (_ (trap))) ())
+        (singletons lines (+ i 1) (or active (text/starts-with line "@Part1")) canonical compatibility index)))))
+
+(fn/private reference [] Reference
+  (let/* [
+    (ranks (array/repeat 0 1114112))
+    (canonical ((map/create i32/T (array/T i32/T))))
+    (compatibility ((map/create i32/T (array/T i32/T))))
+    (index ((map/create text/T i32/T)))]
+    (do
+      (array/for-each (data/lines "UnicodeData.txt") (lambda [line]
+        (match (text/split line ";")
+          ((:array field _ _ rank :rest)
+            (if (text/= rank "0") ()
+              (array/set ranks (data/hex field) (match (text/parse-i32 rank) ((Some n) n) (_ (trap))))))
+          ((:array "") ())
+          (_ (trap)))))
+      (singletons (data/lines "NormalizationTest.txt") 0 false canonical compatibility index)
+      (if (and (= (map/size canonical) 17086) (= (map/size index) 12133)) ()
+        (fail "Incomplete Unicode 17 singleton or composition index"))
+      (new Reference ranks canonical compatibility (compositions index)))))
+
+(fn/private expand [(table Expansion) (source text/T) (at i32/T) (out (vector/T i32/T))] (array/T i32/T)
+  (if (= at (text/code-unit-length source)) (array/of-vector out)
+    (let c (code source at)
+      (do
+        (match (map/get table c)
+          ((Some items) (vector/append-range out items 0 (array/length items)))
+          (_ (vector/push out c)))
+        (expand table source (+ at (width c)) out)))))
+
+; Insert each nonstarter after the last character of equal or lower combining class.
+(fn/private insert [(ranks (array/T i32/T)) (items (array/T i32/T)) (at i32/T) (c i32/T) (rank i32/T)] unit/T
+  (if (or (= at 0) (<= (array/get ranks (array/get items (- at 1))) rank))
+    (array/set items at c)
+    (do
+      (array/set items at (array/get items (- at 1)))
+      (insert ranks items (- at 1) c rank))))
+
+(fn/private reorder [(ranks (array/T i32/T)) (items (array/T i32/T)) (at i32/T)] unit/T
+  (if (= at (array/length items)) ()
+    (let/* [
+      (c (array/get items at))
+      (rank (array/get ranks c))]
+      (do
+        (if (= rank 0) () (insert ranks items at c rank))
+        (reorder ranks items (+ at 1))))))
+
+; Keep the starter and the last uncombined rank while compacting the ordered array.
+(fn/private compose [(refdata Reference) (items (array/T i32/T)) (i i32/T) (size i32/T)
+  (starter i32/T) (last i32/T)] i32/T
+  (if (= i (array/length items)) size
+    (let/* [
+      (c (array/get items i))
+      (rank (array/get (get refdata ranks) c))
+      (joined (if (and (>= starter 0) (or (= last 0) (< last rank)))
+        (map/get-or (get refdata pairs) (pair/make (array/get items starter) c) -1) -1))]
+      (if (>= joined 0)
+        (do
+          (array/set items starter joined)
+          (compose refdata items (+ i 1) size starter last))
+        (do
+          (array/set items size c)
+          (compose refdata items (+ i 1) (+ size 1) (if (= rank 0) size starter) rank))))))
+
+(fn/private agrees [(s text/T) (at i32/T) (expected (array/T i32/T)) (i i32/T) (end i32/T)] bool/T
+  (if (= i end) (= at (text/code-unit-length s))
+    (and (< at (text/code-unit-length s))
+      (let c (code s at)
+        (and (= c (array/get expected i)) (agrees s (+ at (width c)) expected (+ i 1) end))))))
+
+(fn/private check [(source text/T) (items (array/T i32/T)) (size i32/T)
+  (name text/T) (normalize (-> text/T text/T)) (test (-> text/T bool/T)) (context text/T)] unit/T
+  (let result (normalize source)
+    (do
+      (if (agrees result 0 items 0 size) () (fail (text/format name " mismatch in " context)))
+      (if (bool/= (test source) (text/= result source)) ()
+        (fail (text/format "is-" name " mismatch in " context)))
+      (if (and (test result) (text/= (normalize result) result)) ()
+        (fail (text/format name " idempotence failed in " context))))))
+
+(fn/private compare [(r Reference) (source text/T) (context text/T)] unit/T
+  (let/* [
+    (d (expand (get r canonical) source 0 ((vector/create i32/T))))
+    (kd (expand (get r compatibility) source 0 ((vector/create i32/T))))]
+    (do
+      (reorder (get r ranks) d 0)
+      (reorder (get r ranks) kd 0)
+      (check source d (array/length d) "nfd" unicode/nfd unicode/is-nfd context)
+      (check source kd (array/length kd) "nfkd" unicode/nfkd unicode/is-nfkd context)
+      (check source d (compose r d 0 0 -1 0) "nfc" unicode/nfc unicode/is-nfc context)
+      (check source kd (compose r kd 0 0 -1 0) "nfkc" unicode/nfkc unicode/is-nfkc context))))
+
+(fn/private blocks [(r Reference) (start i32/T)] unit/T
+  (if (= start 1114112) ()
+    (do
+      (if (= start 55296) () (compare r (data/scalar-block start) (text/format "block " start)))
+      (blocks r (+ start 2048)))))
+
+; Compares conversions, predicates and idempotence against the Unicode singleton vectors.
+(fn main [] unit/T
+  (let r (reference)
+    (do
+      (array/for-each (data/boundaries) (lambda [s] (compare r s "boundary input")))
+      (blocks r 0)
+      (cli/println "Verified normalization and idempotence over every Unicode scalar"))))

@@ -1,0 +1,135 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/option)
+(import std/text)
+(import unicode-client :as unicode)
+(import unicode-data :as data)
+
+; Empty mappings preserve the original input units, including unpaired surrogates.
+(struct/private Tables [(upper (array/T text/T)) (lower (array/T text/T)) (fold (array/T text/T))
+  (cased byte-array/T) (ignored byte-array/T)])
+
+(fn/private rows [(path text/T) (visit (-> (array/T text/T) unit/T))] unit/T
+  (array/for-each (data/lines path) (lambda [line]
+    (let body (match (text/split-once line "#") ((Some [prefix _]) prefix) (_ line))
+      (if (text/= (text/trim body) "") ()
+        (apply visit (array/map (text/split body ";") text/trim)))))))
+
+(fn/private mark [(flags byte-array/T) (field text/T)] unit/T
+  (match (text/split-once field "..")
+    ((Some [lo hi])
+      (let start (data/hex lo) (byte-array/fill flags start 1 (+ (- (data/hex hi) start) 1))))
+    (_ (byte-array/set flags (data/hex field) 1))))
+
+(fn/private insert [(table (array/T text/T)) (code i32/T) (value text/T)] unit/T
+  (if (text/= value "") () (array/set table code (data/sequence value))))
+
+(fn/private load [] Tables
+  (let/* [
+    (upper (array/repeat "" 1114112))
+    (lower (array/repeat "" 1114112))
+    (fold (array/repeat "" 1114112))
+    (cased (byte-array/create 1114112))
+    (ignored (byte-array/create 1114112))]
+    (do
+      (rows "UnicodeData.txt" (lambda [fields]
+        (let code (data/hex (array/get fields 0))
+          (do
+            (insert upper code (array/get fields 12))
+            (insert lower code (array/get fields 13))))))
+      ; Unconditional full mappings supersede the simple mappings for the default locale.
+      (rows "SpecialCasing.txt" (lambda [fields]
+        (match fields
+          ((:array id low _ high "")
+            (let code (data/hex id)
+              (do
+                (insert upper code high)
+                (insert lower code low))))
+          (_ ()))))
+      (rows "CaseFolding.txt" (lambda [fields]
+        (match fields
+          ((:array id (:or "C" "F") mapping :rest) (insert fold (data/hex id) mapping))
+          (_ ()))))
+      (let count (array/fold fold 0 (lambda [n value] (if (text/= value "") n (+ n 1))))
+        (if (= count 1585) ()
+          (do (cli/eprintln (text/format "Expected 1585 full folding mappings, found " count)) (cli/exit 1))))
+      (rows "DerivedCoreProperties.txt" (lambda [fields]
+        (match fields
+          ((:array range "Cased") (mark cased range))
+          ((:array range "Case_Ignorable") (mark ignored range))
+          (_ ()))))
+      (new Tables upper lower fold cased ignored))))
+
+(fn/private symbol [(source text/T) (at i32/T)] i32/T
+  (option/value-or (text/scalar-at source at) (text/code-unit-at source at)))
+
+(fn/private width [(code i32/T)] i32/T
+  (if (< code 65536) 1 2))
+
+(fn/private following [(tables Tables) (source text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length source)) false
+    (let code (symbol source at)
+      (if (= (byte-array/get (get tables ignored) code) 1)
+        (following tables source (+ at (width code)))
+        (= (byte-array/get (get tables cased) code) 1)))))
+
+; Track the previous non-ignorable character and look ahead only at a possible final sigma.
+(fn/private scan [(tables Tables) (map (array/T text/T)) (lower bool/T) (source text/T)
+  (at i32/T) (start i32/T) (previous bool/T) (out text/Builder)] unit/T
+  (if (= at (text/code-unit-length source))
+    (text/append out (text/slice-code-units source start at))
+    (let/* [
+      (code (symbol source at))
+      (next (+ at (width code)))
+      (final (and lower (= code 931) previous (! (following tables source next))))
+      (value (if final "ς" (array/get map code)))
+      (cased (if (= (byte-array/get (get tables ignored) code) 1)
+        previous (= (byte-array/get (get tables cased) code) 1)))]
+      (if (text/= value "")
+        (scan tables map lower source next start cased out)
+        (do
+          (text/append out (text/slice-code-units source start at))
+          (text/append out value)
+          (scan tables map lower source next next cased out))))))
+
+(fn/private check [(tables Tables) (map (array/T text/T)) (name text/T) (convert (-> text/T text/T))
+  (source text/T) (context text/T)] unit/T
+  (let/* [
+    (out (text/builder))
+    (_ (scan tables map (text/= name "lowercase") source 0 0 false out))
+    (expected (text/of-builder out))]
+    (do
+      (if (text/= (apply convert source) expected) ()
+        (do (cli/eprintln (text/format name " disagrees with Unicode data on " context)) (cli/exit 1)))
+      (if (text/= (apply convert expected) expected) ()
+        (do (cli/eprintln (text/format name " is not idempotent on " context)) (cli/exit 1))))))
+
+(fn/private mappings [(tables Tables) (source text/T) (context text/T)] unit/T
+  (do
+    (check tables (get tables upper) "uppercase" unicode/uppercase source context)
+    (check tables (get tables lower) "lowercase" unicode/lowercase source context)
+    (check tables (get tables fold) "fold-case" unicode/fold-case source context)))
+
+(fn/private blocks [(tables Tables) (start i32/T)] unit/T
+  (if (= start 1114112) ()
+    (if (= start 55296) (blocks tables 57344)
+      (let/* [
+        (source (data/scalar-block start))
+        (description (text/format "block " start))
+        (size (width start))
+        (contexts (text/join (array/init 2048 (lambda [i]
+          (let s (text/slice-code-units source (* i size) (* (+ i 1) size))
+            (text/format " " s "Σ AΣ" s "A")))) ""))]
+        (do
+          (mappings tables source description)
+          (check tables (get tables lower) "lowercase" unicode/lowercase contexts (text/format "sigma contexts in " description))
+          (blocks tables (+ start 2048)))))))
+
+; Verifies default casing, full folding, idempotence and both sides of final sigma over all scalars.
+(fn main [] unit/T
+  (let tables (load)
+    (do
+      (array/for-each (data/boundaries) (lambda [s] (mappings tables s "boundary input")))
+      (blocks tables 0)
+      (cli/println "Verified default casing, full folding, idempotence and sigma contexts over every scalar"))))

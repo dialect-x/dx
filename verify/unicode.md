@@ -12,7 +12,17 @@ Run `tools/unicode.sh` to download the pinned [Unicode 17.0.0 data](https://www.
 Pass a directory of local inputs to skip the download.
 Use `--write` before the optional directory when regenerating the tables.
 
-For the full check use Node with Unicode 17.0 and put all nine files in one directory.
+For the full check put all nine Unicode 17.0.0 files in one directory.
 Use the basenames from `UnicodeData.txt`, `CaseFolding.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt`, `DerivedNormalizationProps.txt`, `auxiliary/GraphemeBreakProperty.txt`, `emoji/emoji-data.txt`, `auxiliary/GraphemeBreakTest.txt` and `NormalizationTest.txt`.
-Run `node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY` to check input hashes, reproducibility, unused imports, character classification, casing and normalization against the reference data and runtime.
-The verifier also compares every extended grapheme boundary with the official test vectors, using UTF-16 offsets in the original input.
+Run [`verify/unicode.sh UCD_DIRECTORY`](unicode.sh) with Wasmtime to check input hashes and reproduce the tables before running the conformance checks.
+Use `verify/unicode.sh --compiler FILE.wasm UCD_DIRECTORY` to select a standalone compiler.
+
+The [character check](unicode-character.dx) compares all four predicates over every code point with the categories in `UnicodeData.txt`, including unassigned gaps and surrogate ranges.
+The [casing check](unicode-case.dx) builds independent mappings for simple and full case conversion, folding and both sides of final sigma.
+The [normalization check](unicode-normalization.dx) reconstructs decomposition and composition from the singleton vectors in Part 1 of `NormalizationTest.txt` and uses the combining classes in `UnicodeData.txt` for ordering.
+Both checks compare blocks of 2,048 scalars, check idempotence and exercise [boundary inputs](unicode-data.dx) including lone surrogates.
+
+The [vector check](unicode-vector.dx) verifies all four normalization forms and their predicates for every column of 20,034 rows.
+It also compares every extended grapheme boundary in 766 test vectors using UTF-16 offsets in the original input.
+The [client](unicode-client.dx) exchanges raw code units with the same separately compiled [conversion module](unicode-probe/conversion.dx) used for [size comparisons](unicode-size.dx).
+The size checks compare unused imports byte for byte and ensure that stripped builds drop unused tables.

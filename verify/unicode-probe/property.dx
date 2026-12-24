@@ -1,0 +1,16 @@
+(import std/character)
+
+; Returns the baseline value for stripped builds.
+(fn value [] i32/T 42)
+
+; Checks the letter predicate on an integer code point.
+(fn is-letter [(c i32/T)] bool/T (character/is-letter c))
+
+; Checks the digit predicate on an integer code point.
+(fn is-digit [(c i32/T)] bool/T (character/is-digit c))
+
+; Checks the whitespace predicate on an integer code point.
+(fn is-whitespace [(c i32/T)] bool/T (character/is-whitespace c))
+
+; Checks the scalar predicate on an integer code point.
+(fn is-scalar [(c i32/T)] bool/T (character/is-scalar c))

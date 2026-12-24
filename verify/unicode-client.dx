@@ -1,0 +1,84 @@
+(import std/array)
+
+; Exchanges UTF-16 code units with the independently emitted conversion module.
+(import/memory buffer "conversion" "memory" 1)
+; Computes grapheme offsets in the shared buffer.
+(import/fn offsets "conversion" "boundaries" [i32/T] i32/T)
+; Calls the emitted `fold-case` probe on the shared buffer.
+(import/fn probe-fold-case "conversion" "fold-case" [i32/T] i32/T)
+; Calls the emitted `uppercase` probe on the shared buffer.
+(import/fn probe-uppercase "conversion" "uppercase" [i32/T] i32/T)
+; Calls the emitted `lowercase` probe on the shared buffer.
+(import/fn probe-lowercase "conversion" "lowercase" [i32/T] i32/T)
+; Calls the emitted `nfd` probe on the shared buffer.
+(import/fn probe-nfd "conversion" "nfd" [i32/T] i32/T)
+; Calls the emitted `nfc` probe on the shared buffer.
+(import/fn probe-nfc "conversion" "nfc" [i32/T] i32/T)
+; Calls the emitted `nfkd` probe on the shared buffer.
+(import/fn probe-nfkd "conversion" "nfkd" [i32/T] i32/T)
+; Calls the emitted `nfkc` probe on the shared buffer.
+(import/fn probe-nfkc "conversion" "nfkc" [i32/T] i32/T)
+; Calls the emitted `is-nfd` probe on the shared buffer.
+(import/fn probe-is-nfd "conversion" "is-nfd" [i32/T] bool/T)
+; Calls the emitted `is-nfc` probe on the shared buffer.
+(import/fn probe-is-nfc "conversion" "is-nfc" [i32/T] bool/T)
+; Calls the emitted `is-nfkd` probe on the shared buffer.
+(import/fn probe-is-nfkd "conversion" "is-nfkd" [i32/T] bool/T)
+; Calls the emitted `is-nfkc` probe on the shared buffer.
+(import/fn probe-is-nfkc "conversion" "is-nfkc" [i32/T] bool/T)
+
+; Avoid scalar conversion so the library sees malformed UTF-16 unchanged.
+(fn/private send [(s text/T) (i i32/T)] i32/T
+  (if (= i (text/code-unit-length s)) i
+    (do
+      (memory/store-i16 buffer (* i 2) (text/code-unit-at s i))
+      (send s (+ i 1)))))
+
+(fn/private receive [(units u16-array/T) (i i32/T)] text/T
+  (if (= i (u16-array/length units)) (ref/cast text/T units)
+    (do
+      (u16-array/set units i (memory/load-u16 buffer (* i 2)))
+      (receive units (+ i 1)))))
+
+(fn/private result [(n i32/T)] text/T
+  (if (i32/greater-unsigned n 32768) (trap)
+    (receive (u16-array/repeat 0 n) 0)))
+
+; Reads the offsets written by the boundary iterator.
+(fn boundaries [(s text/T)] (array/T i32/T)
+  (let count (offsets (send s 0))
+    (if (i32/greater-unsigned count 16384) (trap)
+      (array/init count (lambda [i] (memory/load-i32 buffer (* i 4)))))))
+
+; Returns the text produced by the `fold-case` probe.
+(fn fold-case [(s text/T)] text/T (result (probe-fold-case (send s 0))))
+
+; Returns the text produced by the `uppercase` probe.
+(fn uppercase [(s text/T)] text/T (result (probe-uppercase (send s 0))))
+
+; Returns the text produced by the `lowercase` probe.
+(fn lowercase [(s text/T)] text/T (result (probe-lowercase (send s 0))))
+
+; Returns the text produced by the `nfd` probe.
+(fn nfd [(s text/T)] text/T (result (probe-nfd (send s 0))))
+
+; Returns the text produced by the `nfc` probe.
+(fn nfc [(s text/T)] text/T (result (probe-nfc (send s 0))))
+
+; Returns the text produced by the `nfkd` probe.
+(fn nfkd [(s text/T)] text/T (result (probe-nfkd (send s 0))))
+
+; Returns the text produced by the `nfkc` probe.
+(fn nfkc [(s text/T)] text/T (result (probe-nfkc (send s 0))))
+
+; Checks the input with the `is-nfd` probe.
+(fn is-nfd [(s text/T)] bool/T (probe-is-nfd (send s 0)))
+
+; Checks the input with the `is-nfc` probe.
+(fn is-nfc [(s text/T)] bool/T (probe-is-nfc (send s 0)))
+
+; Checks the input with the `is-nfkd` probe.
+(fn is-nfkd [(s text/T)] bool/T (probe-is-nfkd (send s 0)))
+
+; Checks the input with the `is-nfkc` probe.
+(fn is-nfkc [(s text/T)] bool/T (probe-is-nfkc (send s 0)))

@@ -16,7 +16,7 @@ The [word tests](../../tests/text.test.dx) cover every surrogate value next to a
 
 [Character classification](../../std/character.dx) recognizes Unicode 17.0.0 letters and decimal digits.
 Each predicate links only its own table.
-The [Unicode verifier](../../verify/unicode.mjs) compares all four character predicates over the full code point range.
+The [Unicode verifier](../../verify/unicode.md) compares all four character predicates over the full code point range.
 
 [Extended grapheme clusters](../../std/grapheme.dx) preserve original text and half-open UTF-16 offsets.
 The [rule generator](../../tools/grapheme-rule.dx) compiles the Unicode 17 rules into a forward scan with bounded state.
@@ -39,7 +39,7 @@ All three preserve unpaired UTF-16 units and omit normalization and locale tailo
 
 Run `tools/unicode.sh --write UCD_DIRECTORY` to regenerate the tables or omit the directory to fetch the pinned data.
 The generator checks the hashes of `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt`, `DerivedNormalizationProps.txt`, `CaseFolding.txt`, `GraphemeBreakProperty.txt` and `emoji-data.txt`.
-Run `node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY` with a Unicode 17.0 Node runtime to check reproducibility, every scalar, sigma contexts, idempotence and tree shaking.
+Run `verify/unicode.sh --compiler COMPILER.wasm UCD_DIRECTORY` with Wasmtime to check reproducibility, every scalar, sigma contexts, idempotence and tree shaking.
 The verification bridge passes raw UTF-16 units so malformed input reaches the implementation.
 
 Use `unicode/nfd` and `unicode/nfc` for canonical decomposition and composition.
