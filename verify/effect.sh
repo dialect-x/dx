@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the checker-only effect models through standalone source inspections.
+# Runs effect models through standalone source inspections.
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
@@ -34,18 +34,34 @@ run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-h
 "${run[@]}" --dir verify::. --dir std::std "$compiler" --std-preopen --entry effect-check.dx build > "$work/driver.wasm"
 "${run[@]}" --dir compiler::. "$work/driver.wasm" select "${models[@]}" > "$work/models"
 check() {
-  local name=$1
+  local name=$1 count=$2 mode=$3 denied runs
   "${run[@]}" --dir "$work::." "$work/driver.wasm" prepare "$name" > "$work/$name.requests"
   "${run[@]}" --dir "$work::." --dir std::std "$compiler" --std-preopen --entry "$name.dx" session -- --batch "$name.dx" \
-    < "$work/$name.requests" | "${run[@]}" --dir "$work::." "$work/driver.wasm" check "$name"
+    < "$work/$name.requests" | "${run[@]}" --dir "$work::." "$work/driver.wasm" check "$name" > "$work/$name.counts"
+  read -r denied runs < "$work/$name.counts"
+  echo "Host effect model ($name) agreed on $((count - denied)) accepted and $denied rejected programs"
+  if [[ $mode == run ]]; then
+    bash verify/effect-replay.sh run "$work" "$work/$name.dx.jsonl" "$count" "$runs"
+    echo "Matched results and host calls in $count Wasm modules over $runs executions ($name)"
+  fi
 }
 programs=0
+modules=0
+executions=0
 jobs=()
-while read -r name count; do
+while read -r name count mode; do
   programs=$((programs + count))
-  check "$name" </dev/null > "$work/$name.log" &
+  if [[ $mode == run ]]; then
+    if (( modules == 0 )); then bash verify/effect-replay.sh prepare-run "$work" "$compiler" </dev/null; fi
+    modules=$((modules + count))
+  fi
+  check "$name" "$count" "$mode" </dev/null > "$work/$name.log" &
   jobs+=("$!")
 done < "$work/models"
 for pid in "${jobs[@]}"; do wait "$pid"; done
-while read -r name count; do cat "$work/$name.log"; done < "$work/models"
-echo "Verified $programs programs across ${#jobs[@]} models with 0 executions of 0 Wasm modules"
+while read -r name count mode; do
+  read -r denied runs < "$work/$name.counts"
+  executions=$((executions + runs))
+  cat "$work/$name.log"
+done < "$work/models"
+echo "Verified $programs programs across ${#jobs[@]} models with $executions executions of $modules Wasm modules"

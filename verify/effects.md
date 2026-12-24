@@ -10,10 +10,11 @@ Use the [model index](models.md) to find a check by topic or selector and the [m
 
 ## Choose a compiler
 
-Run `verify/effect.sh` to check all nine [checker-only models](models.md#reachable-host-calls) with dX and Wasmtime.
+Run `verify/effect.sh` to check nine [checker-only models](models.md#reachable-host-calls) and replay three [pipeline models](control-flow.md#pipelines-and-early-exits) with dX and Wasmtime.
 Use `verify/effect.sh --model callbacks --model methods` to check a subset.
 The [driver](effect-check.dx) validates the mutation sites, generates each program once and checks the ordered replies against its predictions.
-It rejects selectors that need runtime execution.
+For each pipeline case it compiles the declared program on acceptance or the unbounded program on rejection.
+The [replay host](effect-replay.dx) checks the result, call count and arguments at each stage, including early exits.
 
 Use `node verify/effect.mjs` for the [full suite](effect.mjs), including executable models, or add `--mutate` to check mutations.
 Both runners build the checkout compiler by default and accept `--compiler FILE.wasm` to use a particular command.

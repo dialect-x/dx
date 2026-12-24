@@ -3,10 +3,13 @@
 set -euCo pipefail
 work=$2
 case $1 in
-  prepare)
-    ./dx build --compiler "$3" --module verify/effect-host.dx -o "$work/effect-host.wasm"
-    ./dx build --compiler "$3" --module verify/effect-witness.dx -o "$work/effect-witness.wasm"
-    ./dx build --compiler "$3" verify/effect-replay.dx -o "$work/effect-replay.wasm"
+  prepare|prepare-run)
+    build=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir verify::. --dir std::std "$3" --std-preopen --entry)
+    "${build[@]}" effect-host.dx module > "$work/effect-host.wasm"
+    if [[ $1 == prepare ]]; then
+      "${build[@]}" effect-witness.dx module > "$work/effect-witness.wasm"
+    fi
+    "${build[@]}" effect-replay.dx build > "$work/effect-replay.wasm"
     cp verify/effect-{environment,exchange}.wast "$work/"
     ;;
   run|witness)

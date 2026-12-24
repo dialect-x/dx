@@ -3,6 +3,20 @@
 (import std/json)
 (import std/text)
 
+(test "module replies require a successful build with Wasm and the inspected source"
+  (and
+    (match (reply/compiled "{\"wasm\":\"AGFzbQ==\",\"sources\":[\"a.dx\",\"b.dx\"],\"ok\":true}" "a.dx")
+      ((Some "AGFzbQ==") true)
+      (_ false))
+    (array/all (array/literal text/T
+      "{\"ok\":false,\"wasm\":\"x\",\"sources\":[\"a.dx\"]}"
+      "{\"ok\":true,\"wasm\":\"\",\"sources\":[\"a.dx\"]}"
+      "{\"ok\":true,\"wasm\":\"x\",\"wasm\":\"x\"}"
+      "{\"ok\":true,\"wasm\":\"x\",\"sources\":[\"b.dx\"]}"
+      "{\"ok\":true,\"wasm\":\"x\",\"sources\":[\"a.dx\",0]}"
+      "{\"ok\":true,\"wasm\":\"x\",\"sources\":[\"a.dx\"],\"extra\":0}")
+      (lambda [line] (match (reply/compiled line "a.dx") ((None) true) (_ false))))))
+
 (test "inspection replies preserve the exact report and inferred type in either field order"
   (and
     (reply/matches "{\"ok\":true,\"effects\":\"(effects\\n  item)\"}" "effects" "(effects\n  item)")

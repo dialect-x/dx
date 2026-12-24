@@ -13,6 +13,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 ## Reachable host calls
 
 Run `verify/effect.sh` without Node for `callbacks`, `methods`, `forwarding`, `choices`, `matches`, `derived`, `defaults`, `allowances` and `delegation`.
+It also compiles and replays `pipelines`, `pipelineApply` and `pipelineExits`.
 Repeat `--model NAME` to select a subset.
 
 | Check | `--model` selectors |

@@ -1,6 +1,23 @@
 (import std/array)
 (import std/json)
+(import std/option)
 (import std/text)
+
+; Returns the module only if the successful build lists the inspected source.
+(fn compiled [(line text/T) (file text/T)] (option/T text/T)
+  (match (json/read line)
+    ((Ok (Object fields)) :when (= (array/length fields) 3)
+      (let/* [
+        (row (variant json/T Object fields))
+        (_ (match (json/field row "ok") ((Some (Bool true)) ()) (_ (return (variant _ None)))))
+        (files (match (json/decode-field row "sources" (json/decode-array json/decode-text))
+          ((Ok paths) paths)
+          (_ (return (variant _ None)))))]
+        (match (json/field row "wasm")
+          ((Some (String encoded)) :when (and (! (text/= encoded "")) (array/any files (lambda [path] (text/= file path))))
+            (variant _ Some encoded))
+          (_ (variant _ None)))))
+    (_ (variant _ None))))
 
 ; Accepts an exact effect report or inferred type regardless of object member order.
 (fn matches [(line text/T) (key text/T) (expected text/T)] bool/T
