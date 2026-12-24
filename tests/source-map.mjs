@@ -16,6 +16,7 @@ try {
   const map = wasm + '.map'
   const helper = join(work, 'support.dx')
   checkModule(file, helper, wasm, map)
+  checkForwarding(file, wasm, map)
   checkBodies(file, helper, wasm, map)
   checkClosures(file, helper, wasm, map)
   checkTraps(file, helper, wasm, map)
@@ -63,6 +64,42 @@ function checkModule(file, helper, wasm, map) {
     const names = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(wasm))).map(x => x.name)
     assert.equal(names.includes('_start'), !flags.length)
     assert.equal(names.includes('answer'), !!flags.length)
+  }
+}
+
+function checkForwarding(file, wasm, map) {
+  const ordinary = wasm + '.plain'
+  const strip = path => execFileSync('wasm-tools', ['strip', '--all', path])
+  for (const late of [false, true]) {
+    const source = [
+      '(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T',
+      '  (step (step x)))',
+      '(fn/private relay [(x i32/T) (step (-> i32/T i32/T))] i32/T (twice x step))',
+      '(fn/private late [(x i32/T)] i32/T (relay x (lambda [y] (- y 2))))',
+      '(fn/private next [(x i32/T)] i32/T (late x))',
+      '(fn run [(n i32/T)] i32/T',
+      '  (+ (relay 1 (lambda [x] (+ x n))) ' + (late ? '(next n)' : '0') + '))',
+    ]
+    writeFileSync(file, source.join('\n'))
+    execFileSync(dx, ['build', '--module', file, '-o', ordinary])
+    execFileSync(dx, ['build', '--module', file, '--source-map', '-o', wasm])
+    assert.deepEqual(strip(wasm), strip(ordinary))
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm))).exports
+    for (const n of [10, 30]) assert.equal(run(n), 1 + 2 * n + (late ? n - 4 : 0))
+    const decoded = new SourceMap(JSON.parse(readFileSync(map)))
+    const wat = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
+    const twice = wat.split('(func $twice ')[1].split(/\n\(;@[\da-f]+\s+;\)  \)/)[0]
+    const calls = [...twice.matchAll(/^\(;@([\da-f]+)\s+;\) +((?:return_)?call(?:_ref)?) /gm)]
+    assert.deepEqual(calls.map(row => row[2]), late ? ['call_ref', 'return_call_ref'] : ['call', 'return_call'])
+    for (const [index, [, hex]] of calls.entries()) {
+      const offset = Number.parseInt(hex, 16)
+      const column = index ? 2 : 8
+      for (const relative of [0, 1]) {
+        const pos = decoded.findEntry(0, offset + relative)
+        assert.deepEqual([pos.generatedColumn, pos.originalLine, pos.originalColumn], [offset, 1, column])
+      }
+      assert.equal(decoded.findEntry(0, offset + 2).generatedColumn, offset + 2)
+    }
   }
 }
 

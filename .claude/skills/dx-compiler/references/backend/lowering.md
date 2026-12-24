@@ -155,6 +155,8 @@ After removing a result block, check each branch against its destination since t
 A direct call through a closure parameter still needs the environment from that invocation.
 Exercise two different captures of the same literal in [the closure fixture](../../../../../tests/fixtures/closure-capture.dx).
 When forwarding a known code address, delay the final choice until all reachable bodies have been lowered.
+Compare the mapped and ordinary code with [the forwarding check](../../../../../tests/source-map.mjs).
+Verify the location at both the opcode and its immediate after expansion of a deferred call or its fallback.
 Use named arguments to forward one closure to different destination slots and check that the call still reads the correct parameter.
 Check both a late reference to an earlier forwarder and a self-tail call replacing the parameter, since the loop branch bypasses `enqueue`.
 

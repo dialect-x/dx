@@ -55,7 +55,7 @@
 (struct/private StaticCode [(expr body/Expr) (mut index i32/T) (mut base i32/T)])
 (struct/private StaticArgument [(slot i32/T) (code StaticCode) (literal bool/T)])
 ; Each invocation still passes the actual environment, including newly captured values.
-(struct/private PendingCall [(code StaticCode) (tail bool/T) (fallback (array/T i32/T))])
+(struct/private PendingCall [(code StaticCode) (tail bool/T) (fallback (array/T i32/T)) (point i32/T)])
 ; Retain the function index even when closures load their code pointer from a global.
 (struct/private Adapter [(index i32/T) (slot i32/T)])
 
@@ -2304,12 +2304,14 @@
     (_ (raise (signature/problem (get state source) (get type token) "expected a callback")))))
 
 ; Markers travel with the instruction stream through callback capture insertion.
-(fn/private mark [(state State) (out (vector/T i32/T)) (form reader/Form)] unit/T
+(fn/private marker [(state State) (form reader/Form)] i32/T
   (match (get (get state plan) mapping)
-    ((Some table)
-      (let file (get state source)
-        (vector/push out (line-map/marker table file (get form start)))))
-    ((None) ())))
+    ((Some table) (line-map/marker table (get state source) (get form start)))
+    ((None) 0)))
+
+(fn/private mark [(state State) (out (vector/T i32/T)) (form reader/Form)] unit/T
+  (let point (marker state form)
+    (if (= point 0) () (vector/push out point))))
 
 (fn/private predicted-local [(plan Plan) (item symbol/Prediction) (i i32/T)] (option/T binary/Weighted)
   (let target (get item definition)
@@ -2572,11 +2574,11 @@
 
 ; Pattern bindings can use nullable storage for a non-null callback.
 (fn/private invoke-reference [(state State) (site reader/Form) (native bool/T) (local i32/T)
-  (base i32/T) (tail bool/T)] unit/T
+  (base i32/T) (tail bool/T) (point i32/T)] unit/T
   (let out (get state out)
     (do (read-slot state local)
       (if native () (do (gc out 2 base) (binary/unsigned out 0)))
-      (mark state out site)
+      (if (= point 0) () (vector/push out point))
       (instruction-hints state site)
       (vector/push out (if tail 21 20))
       (binary/unsigned out (if native base (- base 1)))
@@ -2588,15 +2590,16 @@
   (match (get state recursion)
     ((Some {entry (User _ (Some {slot slot code code}))})
       :when (and (! native) (= slot local) (= base (get code base)) (>= (get code index) 0)
-        (! (hinted-call site)) (match (get (get state plan) mapping) ((None) true) (_ false)))
+        (! (hinted-call site)))
       (let/* [
         (pending (get (get state plan) pending-calls))
+        (point (marker state site))
         (fallback ((vector/create i32/T)))]
         (do
-          (invoke-reference (with state {out fallback}) site native local base tail)
+          (invoke-reference (with state {out fallback}) site native local base tail point)
           (binary/defer-instructions (get state out) (vector/length pending))
-          (vector/push pending (new PendingCall code tail (array/of-vector fallback))))))
-    (_ (invoke-reference state site native local base tail))))
+          (vector/push pending (new PendingCall code tail (array/of-vector fallback) point)))))
+    (_ (invoke-reference state site native local base tail (marker state site)))))
 
 ; Resolve every use only after the last reachable caller has been lowered.
 (fn/private finish-calls [(plan Plan)] unit/T
@@ -2605,8 +2608,11 @@
       (binary/define-instructions (get plan heap)
         (if (< index 0) (get call fallback)
           (let out ((vector/create i32/T))
-            (do (vector/push out (if (get call tail) 18 16))
+            (do
+              (if (= (get call point) 0) () (vector/push out (get call point)))
+              (vector/push out (if (get call tail) 18 16))
               (binary/function-index out index)
+              (if (= (get call point) 0) () (vector/push out 256))
               (array/of-vector out)))))))))
 
 (fn/private same-reference [(first body/Expr) (second body/Expr)] bool/T
@@ -3467,7 +3473,7 @@
         (match (get (get item value) op)
           ((:or (Lambda _ _) (Function _ _))
             (match (get state plan)
-              ({delayed (None) mapping (None)}
+              ({delayed (None)}
                 (return (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1) true))))
               (_ (return (variant _ None)))))
           ((Local token)
