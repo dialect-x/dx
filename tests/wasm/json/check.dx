@@ -161,17 +161,14 @@
     (stable " { \"x\": 1.00, \"\\u0078\" : [-0E+03,9007199254740993] }" "{\"x\":1.00,\"x\":[-0E+03,9007199254740993]}")
     (stable "{\"\\\"\":\"\\t\\uD83D\\uDE42\"}" "{\"\\\"\":\"\\t🙂\"}")))
 
-(fn/private repeat [(s text/T) (count i32/T)] text/T
-  (text/join (array/repeat s count) ""))
-
 (fn/private large [] unit/T
   (let/* [
     (n 12000)
-    (nested (text/format (repeat "[" n) "true" (repeat "]" n)))
-    (object (text/format (repeat "{\"k\":" n) "false" (repeat "}" n)))
-    (wide (text/format "[" (repeat "null," n) "null]"))
-    (objects (text/format (repeat "{\"x\":" n) "null" (repeat "}" n)))
-    (numbers (text/format "[" (repeat "0," n) "-0]"))]
+    (nested (text/format (text/repeat "[" n) "true" (text/repeat "]" n)))
+    (object (text/format (text/repeat "{\"k\":" n) "false" (text/repeat "}" n)))
+    (wide (text/format "[" (text/repeat "null," n) "null]"))
+    (objects (text/format (text/repeat "{\"x\":" n) "null" (text/repeat "}" n)))
+    (numbers (text/format "[" (text/repeat "0," n) "-0]"))]
     (do
       (expect "nested arrays" (= (api/kind (iter/fold (iter/range 0 n) (api/value nested)
         (lambda [v _] (api/item v 0)))) 1))
@@ -184,7 +181,7 @@
 
 (fn/private numbers [] unit/T
   (array/for-each (array/literal _ "0" "-0" "7" "-307" "0.00" "-0.0100" "1E+003" "9e-0009"
-    "9007199254740993" "1e9999" (repeat "1" 50000))
+    "9007199254740993" "1e9999" (text/repeat "1" 50000))
     (lambda [token]
       (expect "preserved number token" (and (api/same (api/number token) token)
         (api/same (api/number (text/format " \t" token "\r\n")) token))))))

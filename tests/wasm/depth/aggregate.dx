@@ -1,14 +1,11 @@
 (import std/array)
 (import std/text)
 
-(fn/private repeat [(s text/T) (count i32/T)] text/T
-  (text/join (array/repeat s count) ""))
-
 (fn/private previous [(prefix text/T) (i i32/T) (base text/T)] text/T
   (if (= i 0) base (text/format prefix (- i 1))))
 
 (fn/private binder [(count i32/T)] text/T
-  (text/format (repeat "[_ " count) "leaf" (repeat "]" count)))
+  (text/format (text/repeat "[_ " count) "leaf" (text/repeat "]" count)))
 
 ; Emits the outermost constructor first so the marked operands run in descending order.
 (fn/private nested [(count i32/T) (prefix text/T) (constructor text/T)] text/T
@@ -18,7 +15,7 @@
       (let i (- (- count 1) index)
         (text/format (if inferred "" (text/format "(as " prefix i " "))
           "(" constructor " (mark " i ") ")))))]
-    (text/format (text/join openers "") "(mark 42)" (repeat (if inferred ")" "))") count))))
+    (text/format (text/join openers "") "(mark 42)" (text/repeat (if inferred ")" "))") count))))
 
 ; Builds annotated pair patterns, repeated generic applications and nested array ascriptions.
 (fn annotations [] text/T
@@ -28,21 +25,21 @@
     (bindings (array/init 100 (lambda [i]
       (text/format "((v" i " Layer" i ") (pair/make 0 " (previous "v" i "42") "))"))))
     (pattern (binder 100))
-    (close (repeat ")" 4000))]
+    (close (text/repeat ")" 4000))]
     (text/format
       "(import std/pair)\n" (text/join aliases "\n") "\n"
       "(import/fn mark \"test\" \"mark\" [i32/T] i32/T)\n"
       "(fn (identity A) [(x A)] A x)\n"
       "(fn (touch A) [(x A)] A (do (mark 3) x))\n"
-      "(fn touched [] i32/T " (repeat "(touch " 4000) "(mark 5)" close ")\n"
-      "(fn applied [] i32/T " (repeat "(apply touch " 4000) "(mark 6)" close ")\n"
-      "(fn native [] i32/T " (repeat "(apply (ref/func touch) " 4000) "(mark 8)" close ")\n"
+      "(fn touched [] i32/T " (text/repeat "(touch " 4000) "(mark 5)" close ")\n"
+      "(fn applied [] i32/T " (text/repeat "(apply touch " 4000) "(mark 6)" close ")\n"
+      "(fn native [] i32/T " (text/repeat "(apply (ref/func touch) " 4000) "(mark 8)" close ")\n"
       "(fn (other A) [(x A)] A (do (mark 4) x))\n"
       "(fn distinct [] i32/T (apply (ref/func touch) (apply (ref/func other) (mark 9))))\n"
       "(fn (first A) [(x A) (ignored i32/T)] A x)\n"
-      "(fn ascribed [] i32/T (array/get " (repeat "(as (array/T _) " 12000)
-      "(array/literal _ (mark 42))" (repeat ")" 12000) " 0))\n"
-      "(fn early [] i32/T (first " (repeat "(apply identity (identity " 2000)
+      "(fn ascribed [] i32/T (array/get " (text/repeat "(as (array/T _) " 12000)
+      "(array/literal _ (mark 42))" (text/repeat ")" 12000) " 0))\n"
+      "(fn early [] i32/T (first " (text/repeat "(apply identity (identity " 2000)
       "(as i32/T (return (mark 7)))" close " (mark 8)))\n"
       "(fn nested [] i32/T (let " pattern " " (nested 100 "Layer" "pair/make") " leaf))\n"
       "(fn deep [] i32/T (let/* [" (text/join bindings "\n") "] (let " pattern " v99 leaf)))")))
@@ -55,10 +52,10 @@
         "(type/alias Box" i " (Box " (previous "Box" i "i32/T") "))"))))
     (record (nested 160 "Row" "new pair/T"))
     (pattern (binder 160))
-    (unwrap (text/format (repeat "(open " 160) "value" (repeat ")" 160)))
-    (projection (text/format (repeat "(get " 160) "value" (repeat " second)" 160)))
-    (writes (repeat "(set c field " 4000))
-    (close (repeat ")" 4000))]
+    (unwrap (text/format (text/repeat "(open " 160) "value" (text/repeat ")" 160)))
+    (projection (text/format (text/repeat "(get " 160) "value" (text/repeat " second)" 160)))
+    (writes (text/repeat "(set c field " 4000))
+    (close (text/repeat ")" 4000))]
     (text/format
       "(import std/pair)\n"
       "(enum (Box A) (Wrap i32/T A))\n"

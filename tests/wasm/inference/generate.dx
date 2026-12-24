@@ -1,9 +1,8 @@
-(import std/array)
 (import std/cli)
 (import std/text)
 
 (fn/private repeat [(fragment text/T)] text/T
-  (text/join (array/repeat fragment 512) ""))
+  (text/repeat fragment 512))
 
 ; Builds two chains of 512 conditionals with opposite nesting directions.
 (fn main [] unit/T

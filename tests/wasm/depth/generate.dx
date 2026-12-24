@@ -5,15 +5,12 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private repeat [(s text/T) (count i32/T)] text/T
-  (text/join (array/repeat s count) ""))
-
 (fn/private applications [] text/T
   (let/* [
-    (close (repeat ")" 4000))
-    (specialized (repeat "(id ((id i32/T) " 2000))
-    (plain (repeat "(apply (lambda [x] x) " 4000))
-    (captured (repeat "(apply (lambda [x] (+ x step)) (apply (lambda [x] i32/T (return (+ x step))) " 2000))]
+    (close (text/repeat ")" 4000))
+    (specialized (text/repeat "(id ((id i32/T) " 2000))
+    (plain (text/repeat "(apply (lambda [x] x) " 4000))
+    (captured (text/repeat "(apply (lambda [x] (+ x step)) (apply (lambda [x] i32/T (return (+ x step))) " 2000))]
     (text/format "(fn (id A) [(x A)] A x)\n"
       "(fn specialized [] i32/T " specialized "42" close ")\n"
       "(fn plain [] i32/T " plain "17" close ")\n"

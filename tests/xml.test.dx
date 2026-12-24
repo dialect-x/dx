@@ -190,8 +190,8 @@
 (test "selection handles long paths and deeply nested content iteratively"
   (let/* [
     (depth 10000)
-    (opens (text/join (array/repeat "<x>" depth) ""))
-    (closes (text/join (array/repeat "</x>" depth) ""))
+    (opens (text/repeat "<x>" depth))
+    (closes (text/repeat "</x>" depth))
     (source (text/format opens "inside" closes))
     (x (new xml/ExpandedName "" "x"))]
     (and (match (xml/select source (array/repeat x depth))

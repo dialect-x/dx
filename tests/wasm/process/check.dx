@@ -170,7 +170,7 @@
       (iter/for-each (iter/range 0 20000) (lambda [i]
         (byte-array/copy large (* 4 i) emoji 0 4)))
       (prepare (direct large))
-      (expect "long argument" (= (run "/bin/x" (text/join (array/repeat "🙂" 20000) "")) 0))
+      (expect "long argument" (= (run "/bin/x" (text/repeat "🙂" 20000)) 0))
       (prepare (ascii "/bin/sh\u0000-c\u0000echo \"$1\"\u0000dx\u0000x; echo y\u0000"))
       (expect "positional shell argument" (= (shell "echo \"$1\"" "x; echo y") 0))
       (byte-array/copy empty 0 (ascii "/bin/x") 0 6)

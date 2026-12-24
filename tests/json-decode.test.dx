@@ -437,7 +437,7 @@
 
 (test "JSON object member ranges stop after a deeply nested value"
   (let/* [
-    (value (text/format (text/join (array/repeat "[{\"\":" 4096) "") "0" (text/join (array/repeat "}]" 4096) "")))
+    (value (text/format (text/repeat "[{\"\":" 4096) "0" (text/repeat "}]" 4096)))
     (source (text/format "{\"a\": " value " , \"b\":true}"))]
     (match (json/read-object source)
       ((Ok (:array first {key "b" value (Bool true)}))
@@ -465,7 +465,7 @@
 
 (test "array ranges stop at a deep value and distinguish identical neighbors"
   (let/* [
-    (deep (text/format (text/join (array/repeat "[" 4096) "") "0" (text/join (array/repeat "]" 4096) "")))
+    (deep (text/format (text/repeat "[" 4096) "0" (text/repeat "]" 4096)))
     (source (text/format "[" deep ", 7, 7 ]"))]
     (match (json/read-array source)
       ((Ok (:array first {value (Number "7") start 8196 end 8197} {value (Number "7") start 8199 end 8200}))

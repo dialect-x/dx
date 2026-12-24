@@ -1741,7 +1741,7 @@
 (test "deep choices report the innermost condition before either malformed arm"
   (let/* [
     (depth 2048)
-    (repeat (lambda [(s text/T)] (text/join (array/repeat s depth) "")))
+    (repeat (lambda [(s text/T)] (text/repeat s depth)))
     (check (lambda [(prefix text/T) (suffix text/T)]
       (reports (text/format "(fn f [(flag bool/T)] i32/T " (repeat prefix)
         "\n  (if 0 missing other)" (repeat suffix) ")")

@@ -40,8 +40,8 @@
 ; Force the compact encoding with wide signatures and long common prefixes.
 (fn/private compact [(a text/T) (b text/T)] (array/T text/T)
   (let/* [
-    (long (text/format a "/Marker" (text/join (array/repeat "x" 64) "")))
-    (wide (text/format "(FnRef " (text/join (array/repeat "i32/T " 72) "")))
+    (long (text/format a "/Marker" (text/repeat "x" 64)))
+    (wide (text/format "(FnRef " (text/repeat "i32/T " 72)))
     (leaves (array/literal text/T "i32/T" "bool/T" (text/format a "/Node") (text/format b "/Node")
       (text/format wide "i32/T)") (text/format wide "bool/T)")
       (text/format long "A") (text/format long "B")))]

@@ -31,7 +31,7 @@
 (test "canonical ordering preserves equal classes in both short and long disordered runs"
   (let check (lambda [(n i32/T)]
     (let/* [
-      (middle (text/join (array/repeat "\u0301\u0300" n) ""))
+      (middle (text/repeat "\u0301\u0300" n))
       (source (text/format "🙂\u0315" middle "\u0327!"))
       (target (text/format "🙂\u0327" middle "\u0315!"))]
       (and (text/= (unicode/nfd source) target)
@@ -109,7 +109,7 @@
 
 (test "case conversion keeps context and expansion offsets after a long unchanged prefix"
   (let/* [
-    (prefix (text/join (array/repeat "🙂中" 2048) ""))
+    (prefix (text/repeat "🙂中" 2048))
     (initial (text/format prefix "𐐨\u0345"))]
     (and
       (text/= (unicode/lowercase (text/format initial "Σ!İ𐐀")) (text/format initial "ς!i\u0307𐐨"))

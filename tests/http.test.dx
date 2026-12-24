@@ -254,7 +254,7 @@
 (test "HTTP counts every field even when short repeated names fit the byte budget"
   (let/* [
     (prefix "GET / HTTP/1.1\r\nHost: x\r\n")
-    (fields (text/join (array/repeat "X:\r\n" 127) ""))
+    (fields (text/repeat "X:\r\n" 127))
     (head (text/format prefix fields))]
     (and
       (match (wire/feed (wire/reader) (bytes (text/format head "\r\n")))

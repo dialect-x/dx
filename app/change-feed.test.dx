@@ -127,7 +127,7 @@
 (test "labels are bounded by UTF-8 bytes and never interpreted as paths"
   (let/* [
     (feed (change-feed/create))
-    (limit (text/join (array/repeat "🙂" 256) ""))]
+    (limit (text/repeat "🙂" 256))]
     (and
       (expect feed "POST" "/changes" 400)
       (expect feed "POST" "/changes" 400 :input (byte-array/literal 255))

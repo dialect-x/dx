@@ -17,7 +17,7 @@
     (if nested
       (text/format
         (text/join (array/init n (lambda [i] (text/format "(" (array/get names (- (- n 1) i)) " "))) "")
-        initial (text/join (array/repeat ")" n) ""))
+        initial (text/repeat ")" n))
       (text/format "(|> " initial
         (text/join (array/map names (lambda [name]
           (if wrapped (text/format " (" name ")") (text/format " " name)))) "") ")"))))

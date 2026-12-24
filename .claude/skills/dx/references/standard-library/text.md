@@ -123,6 +123,10 @@ Nonempty separators preserve empty fields and match without overlap.
 A single UTF-16 unit uses a direct scan while longer separators share one prefix table across fields.
 An empty separator splits by Unicode scalar value and keeps each unpaired surrogate in a separate field.
 For example, splitting `"A🙂"` on `""` gives two fields.
+Use `(text/repeat source count)` to concatenate copies of one string without building an array of strings.
+A zero count returns empty text.
+A negative count or a result exceeding 2,147,483,647 UTF-16 code units traps.
+
 Use `(text/join fields separator)` to put a separator between successive fields.
 Joining the split fields with the original separator reconstructs the input.
 Use `text/join-iter` to consume the remaining fields of a finite iterator.
@@ -134,6 +138,9 @@ Literal splitting, replacement and joining preserve the UTF-16 units outside eac
 (import std/array)
 (import std/iter)
 (import std/text)
+
+(test "repeat a label"
+  (text/= (text/repeat "🙂." 3) "🙂.🙂.🙂."))
 
 (test "join remaining lines after a header"
   (let lines (iter/of-array (array/literal _ "header" "one" "" "three"))

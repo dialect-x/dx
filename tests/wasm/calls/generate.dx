@@ -5,7 +5,7 @@
 (import std/utf8)
 
 (fn/private chain [(head text/T) (leaf text/T) (count i32/T)] text/T
-  (text/format (text/join (array/repeat head count) "") leaf (text/join (array/repeat ")" count) "")))
+  (text/format (text/repeat head count) leaf (text/repeat ")" count)))
 
 (fn/private save [(file text/T) (source text/T)] unit/T
   (match (utf8/encode source)

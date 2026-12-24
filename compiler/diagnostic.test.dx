@@ -1162,7 +1162,7 @@
         "opaque enum '(vault/T A)'"))))
 
 (fn/private copies [(token text/T) (n i32/T)] text/T
-  (text/join (array/repeat token n) ""))
+  (text/repeat token n))
 
 (test "deep literal substitution preserves the complete element type and the next source location"
   (let/* [

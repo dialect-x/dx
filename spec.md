@@ -113,7 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh reference-widening local-inference` to invoke an erased reference, query local bindings and check a mapped callback trap without Node.
+Use [text/repeat](docs/spec/codecs.md) to repeat a string without allocating an intermediate array of references.
+The operation preserves every UTF-16 code unit and rejects negative counts and overflowing lengths before allocation.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 

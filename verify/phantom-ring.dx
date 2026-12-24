@@ -3,12 +3,9 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(fn/private repeat [(part text/T) (count i32/T)] text/T
-  (text/join (array/repeat part count) ""))
-
 ; Wraps a leaf in the callback chain used by the compact marker fixtures.
 (fn chain [(leaf text/T)] text/T
-  (text/format (repeat "(FnRef i32/T " 48) leaf (repeat ")" 48)))
+  (text/format (text/repeat "(FnRef i32/T " 48) leaf (text/repeat ")" 48)))
 
 (fn/private producer [(leaf text/T)] text/T
   (let/* [
@@ -34,7 +31,7 @@
     (do
       (fixture/save "ring-read" (consumer))
       (fixture/save "ring-nested" (text/format "(import std/option :as o)\n"
-        "(fn use [(x " (repeat "(-> (o/T " 256) "(-> i32/T)" (repeat ") i32/T)" 256) ")] unit/T ())\n")))
+        "(fn use [(x " (text/repeat "(-> (o/T " 256) "(-> i32/T)" (text/repeat ") i32/T)" 256) ")] unit/T ())\n")))
     (do
       (fixture/save "ring-int" (producer "i32/T"))
       (fixture/save "ring-bool" (producer "bool/T")))))

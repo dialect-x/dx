@@ -574,8 +574,8 @@
         3 22 "i32/T" false)))
     (aliases (array/init 1023 (lambda [i] (text/format "(v" (+ i 1) " v" i ")"))))
     (nest (lambda [(prefix text/T) (suffix text/T)]
-      (check (text/format (text/join (array/repeat prefix 1024) "") "x"
-        (text/join (array/repeat suffix 1024) "")))))]
+      (check (text/format (text/repeat prefix 1024) "x"
+        (text/repeat suffix 1024)))))]
     (and
       (check (text/format "(let/* [(v0 41) " (text/join aliases " ") "] v1023)"))
       (nest "(let x " " x)")
@@ -1126,8 +1126,8 @@
   (let code (text/format
     "(fn inc [(n i32/T)] i32/T (+ n 1))\n"
     "(fn answer [] i32/T\n"
-    "  (let many (lambda [f x] " (text/join (array/repeat "(f (apply f " 2000) "")
-    "\n    x" (text/join (array/repeat "))" 2000) "") ") (many inc 0)))")
+    "  (let many (lambda [f x] " (text/repeat "(f (apply f " 2000)
+    "\n    x" (text/repeat "))" 2000) ") (many inc 0)))")
     (and (at code 4 5 "i32/T" false)
       (at code 4 5 "sample.dx:3:24"))))
 

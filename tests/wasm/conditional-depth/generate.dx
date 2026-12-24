@@ -1,10 +1,9 @@
-(import std/array)
 (import std/cli)
 (import std/text)
 (import std/utf8)
 
 (fn/private repeat [(value text/T)] text/T
-  (text/join (array/repeat value 2048) ""))
+  (text/repeat value 2048))
 
 (fn/private save [(name text/T) (body text/T)] unit/T
   (let source (text/format "(import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n"

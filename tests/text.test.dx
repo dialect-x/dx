@@ -4,6 +4,19 @@
 (import std/text)
 (import std/u16-array :as units)
 
+(test "repeat handles empty inputs, single copies and incomplete doublings"
+  (and
+    (text/= (text/repeat "" 2147483647) "")
+    (text/= (text/repeat "abc" 0) "")
+    (text/= (text/repeat "🙂" 1) "🙂")
+    (text/= (text/repeat "xy" 5) "xyxyxyxyxy")
+    (= (text/code-unit-length (text/repeat "🙂x" 100001)) 300003)))
+
+(test "repeat copies unpaired UTF-16 units across boundaries"
+  (let source (ref/cast text/T (units/literal 56898 55357))
+    (text/= (text/repeat source 3)
+      (ref/cast text/T (units/literal 56898 55357 56898 55357 56898 55357)))))
+
 (test "join-iter consumes only remaining fields and preserves empty positions"
   (let fields (iter/of-array (array/literal _ "skip" "" "a" "" "" "b" ""))
     (and
@@ -264,7 +277,7 @@
 
 (test "literal search separates a late periodic match from misses with the same ending"
   (let/* [
-    (periods (text/join (array/repeat "ab" 6144) ""))
+    (periods (text/repeat "ab" 6144))
     (prefix (text/slice-code-units periods 0 4096))
     (needle (text/format prefix "caab"))
     (source (text/format periods "caab!"))

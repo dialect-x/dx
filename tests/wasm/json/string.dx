@@ -36,7 +36,7 @@
 
 (fn/private quotes [] unit/T
   (let/* [
-    (many (text/join (array/repeat "🙂" 20000) ""))
+    (many (text/repeat "🙂" 20000))
     (mixed (text/format "α🙂/" (units 8232 8233)))
     (prefix (text/format (controls) (units 32 34) "\\\"" (units 35 92) "\\\\" (units 93 55296)))
     (suffix (units 57344 65536))]

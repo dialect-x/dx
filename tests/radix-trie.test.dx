@@ -110,7 +110,7 @@
 
 (test "long common edges split without recursive traversal of the call stack"
   (let/* [
-    (shared (text/join (array/repeat "a" 50000) ""))
+    (shared (text/repeat "a" 50000))
     (tree (trie/create))]
     (and
       (trie/insert tree (text/format shared "🍋"))

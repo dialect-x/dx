@@ -894,8 +894,8 @@
   (let/* [
     (history (pipeline/history))
     (depth 8192)
-    (left (text/join (array/repeat "(array/T " depth) ""))
-    (right (text/join (array/repeat ")" depth) ""))
+    (left (text/repeat "(array/T " depth))
+    (right (text/repeat ")" depth))
     (head (text/format "(fn use [(x " left))
     (prepare (lambda [(leaf text/T)]
       (let code (text/format head leaf right ")] unit/T ())")
@@ -922,10 +922,10 @@
 (test "deep annotations keep compound siblings across native layout lookups"
   (let/* [
     (depth 512)
-    (left (text/join (array/repeat "(FnRef " depth) ""))
+    (left (text/repeat "(FnRef " depth))
     (build (lambda [(header text/T) (sibling text/T) (leaf text/T)]
       (let code (text/format header "(fn use [(x " left leaf
-        (text/join (array/repeat (text/format " " sibling ")") depth) "") ")] unit/T ())")
+        (text/repeat (text/format " " sibling ")") depth) ")] unit/T ())")
         (match (source/single (source/create "app.dx" code))
           ((Ok input) (build/module (build/cache) input))
           (_ (trap))))))
@@ -941,10 +941,10 @@
 (test "deep native layouts keep leading siblings through nullable references"
   (let/* [
     (depth 512)
-    (suffix (text/join (array/repeat "))" depth) ""))
+    (suffix (text/repeat "))" depth))
     (build (lambda [(header text/T) (sibling text/T)]
       (let/* [
-        (prefix (text/join (array/repeat (text/format "(FnRef " sibling " (Nullable ") depth) ""))
+        (prefix (text/repeat (text/format "(FnRef " sibling " (Nullable ") depth))
         (code (text/format header "(fn use [(x " prefix "(FnRef i32/T)" suffix ")] unit/T ())"))]
         (match (source/single (source/create "app.dx" code))
           ((Ok input) (build/module (build/cache) input))
@@ -1672,7 +1672,7 @@
     (history (pipeline/history))
     (run "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
     (more (text/format "(fn extra [] i32/T 2) " run))
-    (gap (text/format ";" (text/join (array/repeat "0123456789abcdef" 65536) "") "\n"))
+    (gap (text/format ";" (text/repeat "0123456789abcdef" 65536) "\n"))
     (first (callback-edit history run "pure" gap))
     (_ (pipeline/check first))
     (edited (callback-edit history more "pure" gap))

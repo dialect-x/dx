@@ -63,7 +63,7 @@
       (let steps (array/init (- size 1) (lambda [i] (text/format " (v" (+ i 1) " v" i ")")))
         (text/format "(let/* [(v0 " edit ")" (text/join steps "") "] v" (- size 1) ")")))
     ((:or "nested" "direct")
-      (text/format (text/join (array/repeat "(let x " size) "") edit (text/join (array/repeat " x)" size) "")))
+      (text/format (text/repeat "(let x " size) edit (text/repeat " x)" size)))
     (_ (trap))))
 
 ; Generates one callback inference case with a changing integer literal.

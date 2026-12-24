@@ -88,8 +88,8 @@
 (fn/private script [(suite Suite) (name text/T) (entry text/T) (args (array/T text/T)) (record text/T) (output text/T)] unit/T
   (let/* [
     (stream (! (text/= record "")))
-    (input (bytes (if stream (text/join (array/repeat record 1024) "") "")))
-    (expected (bytes (if stream (text/join (array/repeat output 1024) "") output)))
+    (input (bytes (if stream (text/repeat record 1024) "")))
+    (expected (bytes (if stream (text/repeat output 1024) output)))
     (command (join (array/literal _ "run" entry) args))]
     (do
       (if stream

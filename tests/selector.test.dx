@@ -138,8 +138,8 @@
 
 (test "deeply nested alternatives compile without growing the call stack"
   (let expr (text/format
-    (text/join (array/repeat "(any (atom z) " 2048) "")
-    "(atom x)" (text/join (array/repeat ")" 2048) ""))
+    (text/repeat "(any (atom z) " 2048)
+    "(atom x)" (text/repeat ")" 2048))
     (let doc (read "z x")
       (and (= 2 (count doc expr)) (= 2 (count doc expr))))))
 
@@ -248,7 +248,7 @@
 (test "named searches preserve grouped names, shorthand fields and nested scopes across skipped forms"
   (let source (text/format
     "#! (fn check ignored)\r\n; (fn check index)\n"
-    (text/join (array/repeat "(skip \"(fn check index)\") " 100) "")
+    (text/repeat "(skip \"(fn check index)\") " 100)
     "(fn check (get item index) (fn check index)) (fn (check T) index)"
     "(; note\r\nfn, [check T] index) (fn {check} index) (fn \"check\" index)"
     "(new {:flag}) (new Item {:flag}) (|> x (with {:flag})) (with {:flag})"
@@ -305,7 +305,7 @@
 
 (test "deeply nested indexed queries visit every strict owner once"
   (let/* [
-    (source (text/format (text/join (array/repeat "(f " 4096) "") (text/join (array/repeat "x) " 4096) "")))
+    (source (text/format (text/repeat "(f " 4096) (text/repeat "x) " 4096)))
     (doc (read source))]
     (and
       (= 0 (count doc "(atom missing)"))
@@ -316,8 +316,8 @@
 
 (test "indexed child queries skip intervening siblings and grandchildren"
   (let/* [
-    (source (text/format "(f " (text/join (array/repeat "a " 16384) "")
-      (text/join (array/repeat "(g x) x " 2048) "") ")"))
+    (source (text/format "(f " (text/repeat "a " 16384)
+      (text/repeat "(g x) x " 2048) ")"))
     (doc (read source))]
     (and
       (= 0 (count doc "(atom missing)"))
@@ -518,11 +518,11 @@
         "(inside (form) (exact (Aa BB)))" "(exact ((Aa BB) Aa))")))))
 
 (test "deep exact groups use bounded call stack space"
-  (let value (text/format (text/join (array/repeat "[" 4096) "") "x" (text/join (array/repeat "]" 4096) ""))
+  (let value (text/format (text/repeat "[" 4096) "x" (text/repeat "]" 4096))
     (= (count (read value) (text/format "(exact " value ")")) 1)))
 
 (test "deep clause values use bounded call stack space"
-  (let value (text/format (text/join (array/repeat "[" 2048) "") "x" (text/join (array/repeat "]" 2048) ""))
+  (let value (text/format (text/repeat "[" 2048) "x" (text/repeat "]" 2048))
     (= (count (read (text/format "(a :data " value ")")) (text/format "(clause :data " value ")")) 1)))
 
 (test "invalid selectors and broken source return errors"

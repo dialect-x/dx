@@ -92,8 +92,8 @@
 (test "located errors follow a deep path without recursively scanning its subtrees"
   (let/* [
     (n 4096)
-    (prefix (text/join (array/repeat "[" n) ""))
-    (input (text/format prefix "null" (text/join (array/repeat "]" n) "")))
+    (prefix (text/repeat "[" n))
+    (input (text/format prefix "null" (text/repeat "]" n)))
     (cause (array/fold (array/repeat 0 n) (variant json/DecodeError Validation "stop")
       (lambda [rest i] (variant _ AtIndex i rest))))]
     (at input (reject input cause) prefix "null")))

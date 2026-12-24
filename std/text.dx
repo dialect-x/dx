@@ -577,6 +577,29 @@
       (let out (builder)
         (do (append out first) (join-rest fields separator out))))))
 
+; Doubles the initialized prefix until the remaining suffix fits in one copy.
+(fn/private repeat-rest [(out u16-array/T) (filled i32/T) (total i32/T)] text/T
+  (let left (- total filled)
+    (if (<= left filled)
+      (do (u16-array/copy out filled out 0 left) (ref/cast text/T out))
+      (do
+        (u16-array/copy out filled out 0 filled)
+        (repeat-rest out (+ filled filled) total)))))
+
+; Repeats the source count times, preserving every UTF-16 code unit.
+; Traps for a negative count or a result longer than 2147483647 code units.
+(fn repeat [(source text/T) (count i32/T)] text/T
+  (let size (text/code-unit-length source)
+    (match count
+      (0 "")
+      (1 source)
+      (_ :when (< count 0) (trap))
+      (_ :when (= size 0) "")
+      (_ :when (> count (i32/div-unsigned 2147483647 size)) (trap))
+      (_ (let total (* size count)
+        (let out (u16-array/repeat 0 total)
+          (repeat-rest out (copy-units source out 0) total)))))))
+
 ; Combines text fields into one string.
 ; Inserts the separator between consecutive fields and preserves every UTF-16 unit.
 (fn join [(fields (array/T text/T)) (separator text/T)] text/T

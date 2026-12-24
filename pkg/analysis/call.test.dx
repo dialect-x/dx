@@ -322,7 +322,7 @@
 (test "a return through deeply nested sequences still identifies its parameter"
   (let/* [
     (source (text/format "(fn pick [(x i32/T)] i32/T (return "
-      (text/join (array/repeat "(do 1 " 16384) "") "x" (text/join (array/repeat ")" 16384) "")
+      (text/repeat "(do 1 " 16384) "x" (text/repeat ")" 16384)
       "))\n(fn root [] i32/T (pick 7))\n"))
     (revision "\"sha256:fd019e5ea30c1a90755934e9493bf2cb366103b69f7ccd8e3e52691fc41465ab\"")
     (report (text/format

@@ -266,8 +266,8 @@
 (test "validation grows a mixed stack and reuses it after returning to the outer brace"
   (iter/all (iter/range 1 46) (lambda [n]
     (let/* [
-      (open (text/join (array/repeat "([{" n) ""))
-      (close (text/join (array/repeat "}])" n) ""))
+      (open (text/repeat "([{" n))
+      (close (text/repeat "}])" n))
       (item (text/format open "\n    :name [::name :9] \"}]\"    " close))
       (prefix (text/format "(new T {one " item " two " item " "))]
       (and
@@ -313,7 +313,7 @@
     (and
       (iter/all (iter/range 0 70) (lambda [n]
         (let/* [
-          (head (text/format prefix (text/join (array/repeat "({" n) "")))
+          (head (text/format prefix (text/repeat "({" n)))
           (expected (- (text/code-unit-length head) 1))
           (before (text/format head sibling sibling))]
           (and
@@ -323,7 +323,7 @@
             (same (text/format before ")"))
             (same (text/format before "\"bad\\q\" )"))
             (same (text/format before ": )"))
-            (same (text/format before (text/join (array/repeat "})" n) "") "])"))))))
+            (same (text/format before (text/repeat "})" n) "])"))))))
       (same "(new T {:true} ]")
       (same "{:true :9} [b }")
       (same "|> v (with {:9}) ]")
@@ -370,7 +370,7 @@
 
 (test "a sparse named read skips unrelated groups and retains nested occurrences once"
   (let/* [
-    (prefix (text/format "#!dx 🙂 (fn check ignored)\r\n" (text/join (array/repeat "(other x) " 64) "")))
+    (prefix (text/format "#!dx 🙂 (fn check ignored)\r\n" (text/repeat "(other x) " 64)))
     (start (text/code-unit-length prefix))
     (source (text/format prefix "(fn check (fn check x)) (other y)"))
     (groups (lambda [(form reader/Form)] (match (get form value) ((Group 40 _) true) (_ false))))]
@@ -386,7 +386,7 @@
 
 (test "dense named reads keep all occurrences and still check ambiguous field labels"
   (let/* [
-    (source (text/join (array/repeat "(f x)" 128) ""))
+    (source (text/repeat "(f x)" 128))
     (read (lambda [(suffix text/T)] (reader/read-candidates (text/format source suffix) "f" "x"
       (lambda [form] (match (get form value) ((Symbol "x") true) (_ false))))))]
     (and

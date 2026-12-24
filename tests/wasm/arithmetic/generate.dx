@@ -1,16 +1,12 @@
-(import std/array)
 (import std/cli)
 (import std/text)
 (import std/utf8)
 
-(fn/private repeat [(source text/T) (n i32/T)] text/T
-  (text/join (array/repeat source n) ""))
-
 (fn/private left [(value text/T)] text/T
-  (text/format (repeat "(i32/- (i32/+ " 6000) value (repeat " 3) 1)" 6000)))
+  (text/format (text/repeat "(i32/- (i32/+ " 6000) value (text/repeat " 3) 1)" 6000)))
 
 (fn/private right [(value text/T)] text/T
-  (text/format (repeat "(i32/- 1 " 12000) value (repeat ")" 12000)))
+  (text/format (text/repeat "(i32/- 1 " 12000) value (text/repeat ")" 12000)))
 
 (fn/private save [(file text/T) (source text/T)] unit/T
   (match (utf8/encode source)

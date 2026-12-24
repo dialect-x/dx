@@ -7,6 +7,11 @@ It backs up one unit only when the cut would split a surrogate pair.
 [Text tests](../../tests/text.test.dx) cover isolated units, complete pairs and both extremes of the signed limit.
 The [source proof](../../verify/text-prefix.md) checks bounds and maximality over arbitrary UTF-16 input.
 
+`text/repeat` copies the source’s UTF-16 units in order, including unpaired surrogates.
+Zero copies produce empty text and one copy returns the source.
+A negative count or a result exceeding 2,147,483,647 units traps before allocation.
+The [implementation](../../std/text.dx) doubles the filled prefix of a single buffer and copies only the remaining units on the final step.
+
 The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
 The [file tests](../../tests/wasm/scoped-file/reader.dx) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 

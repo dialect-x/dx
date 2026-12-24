@@ -113,7 +113,7 @@
 
 (test "ZIP name length is bounded in encoded bytes and the entry count excludes the ZIP64 sentinel"
   (let/* [
-    (prefix (text/join (array/repeat "β" 32767) ""))
+    (prefix (text/repeat "β" 32767))
     (valid (empty-entry (text/format prefix "a")))
     (invalid (empty-entry (text/format prefix "β")))]
     (and

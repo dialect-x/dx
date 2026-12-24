@@ -16,8 +16,8 @@
         (array/for-each values (lambda [b] (vector/push out (array/literal _ a b))))))
       (vector/push out (array/literal _ "" "x" "" "\"" ""))
       (vector/push out (array/literal _
-        (text/format (text/join (array/repeat "a" 80000) "") "\"")
-        (text/join (array/repeat "b" 80000) "")))
+        (text/format (text/repeat "a" 80000) "\"")
+        (text/repeat "b" 80000)))
       (array/of-vector out))))
 
 (fn/private same [(a csv/Row) (b csv/Row)] bool/T

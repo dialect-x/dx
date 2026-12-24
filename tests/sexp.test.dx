@@ -68,8 +68,8 @@
 
 (test "writer and reader allow 128 child edges and reject one more"
   (let/* [
-    (open (text/join (array/repeat "(a " 128) ""))
-    (close (text/join (array/repeat ")" 128) ""))
+    (open (text/repeat "(a " 128))
+    (close (text/repeat ")" 128))
     (s (text/format open "\"x\"" close))]
     (and
       (round-trip s s)
@@ -85,7 +85,7 @@
       ((Err "invalid JSON at UTF-16 offset 6") true)
       (_ false))
     (match (sexp/json-view (text/format
-      (text/join (array/repeat "{\"x\":" 64) "") "true" (text/join (array/repeat "}" 64) "")))
+      (text/repeat "{\"x\":" 64) "true" (text/repeat "}" 64)))
       ((Err "tree too deep") true)
       (_ false))))
 
@@ -103,7 +103,7 @@
 
 (test "direct JSON views agree with tagged trees through the depth limit"
   (let nested (lambda [(n i32/T) (value text/T)]
-    (text/format (text/join (array/repeat "[" n) "") value (text/join (array/repeat "]" n) "")))
+    (text/format (text/repeat "[" n) value (text/repeat "]" n)))
     (array/all (array/literal text/T
       "{\"a\\n\":true,\"a\\n\":[null,false,{},[],\"\\u0000🙂\\\"\",-0.30e+2]}"
       (nested 127 "false") (nested 127 "42") (nested 128 "false") (nested 128 "42")

@@ -1600,8 +1600,8 @@
 
 (test "deep callback choices in a throw preserve the innermost target on either side"
   (let/* [
-    (left (text/join (array/repeat "(if a (select (ref/func local) " 2048) ""))
-    (right (text/join (array/repeat " b) (ref/func local))" 2048) ""))
+    (left (text/repeat "(if a (select (ref/func local) " 2048))
+    (right (text/repeat " b) (ref/func local))" 2048))
     (effects (lambda [(name text/T)]
       (let prepared (editor (text/format
         "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
@@ -1950,8 +1950,8 @@
 
 (test "nested initializers preserve effects through callback factories"
   (let/* [
-    (prefix (text/join (array/repeat "(let (x i32/T) (do (let/* [(y 1)] " 128) ""))
-    (suffix (text/join (array/repeat ")) x)" 128) ""))
+    (prefix (text/repeat "(let (x i32/T) (do (let/* [(y 1)] " 128))
+    (suffix (text/repeat ")) x)" 128))
     (program (lambda [(bound text/T)] (editor (text/format
       "(import/fn read \"env\" \"read\" [] i32/T) "
       "(struct Box [(f (-> i32/T))]) "
@@ -2578,8 +2578,8 @@
 
 (test "recovering nested nominal identities preserves shared helper signatures"
   (let/* [
-    (nested (text/format (text/join (array/repeat "(-> (o/T " 24) "")
-      "(-> i32/T)" (text/join (array/repeat ") i32/T)" 24) "")))
+    (nested (text/format (text/repeat "(-> (o/T " 24)
+      "(-> i32/T)" (text/repeat ") i32/T)" 24)))
     (bytes (output (client (text/format "(import std/option :as o) (import dep :as d)\n"
       "(fn use [(x (d/Tag " nested ")) (y (o/T " nested "))] unit/T ())")
       "(struct (Tag T) [(tag i32/T)])") false))
@@ -3343,7 +3343,7 @@
 (test "declarations at the same offset in different files emit separate bodies"
   (let/* [
     (prefix "(import dep) ")
-    (padding (text/join (array/repeat " " (text/code-unit-length prefix)) ""))
+    (padding (text/repeat " " (text/code-unit-length prefix)))
     (entry (text/format prefix "(fn value [] i32/T 11) "
       "(fn add [] i32/T (+ (value) (dep/value)))"))
     (dependency "(fn value [] i32/T 31)")
@@ -3624,7 +3624,7 @@
       (text/format "(fn (pass A) [(x " pattern ")] " pattern " x) "
         "(fn echo [(x " type ")] " type " (pass x))")))
     (expand (lambda [(type text/T)]
-      (text/format (text/join (array/repeat "(FnRef " 32) "") type (text/join (array/repeat " i32/T)" 32) ""))))
+      (text/format (text/repeat "(FnRef " 32) type (text/repeat " i32/T)" 32))))
     (compact (lambda [(item text/T)]
       (text/format "(type/alias (Pick A B) A) " (callback-aliases 5 item) " "
         (build "(L5 A)" "(L5 i32/T)"))))
@@ -3648,8 +3648,8 @@
         (callback-aliases 10 (text/format left "A" right)) "\n"
         "(fn use [(x (L10 i32/T))] unit/T ())"))
       (prepared (editor code))
-      (expected (text/format "(-> " (text/join (array/repeat left 1024) "") "i32/T"
-        (text/join (array/repeat right 1024) "") " unit/T)"))]
+      (expected (text/format "(-> " (text/repeat left 1024) "i32/T"
+        (text/repeat right 1024) " unit/T)"))]
       (and
         (match (pipeline/query prepared 3 5 false) ((Ok answer) (text/= answer expected)) (_ false))
         (match (wasm/type-section (output prepared false))
@@ -3661,8 +3661,8 @@
 
 (test "layout expands callback aliases once per concrete argument"
   (let/* [
-    (open (text/join (array/repeat "(FnRef " 32) ""))
-    (close (text/join (array/repeat " i32/T)" 32) ""))
+    (open (text/repeat "(FnRef " 32))
+    (close (text/repeat " i32/T)" 32))
     (expanded (text/format open "i32/T" close))
     (echo (lambda [(t text/T)] (text/format "(fn echo [(x " t ")] " t " x)")))
     (compact (text/format (callback-aliases 5 "(FnRef A i32/T)") " " (echo "(L5 i32/T)")))
@@ -4444,8 +4444,8 @@
       (variant _ Ok "(struct (Box A) [(value A)])")))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
-    (input (text/format (text/join (array/repeat "(array/literal _ " 16) "")
-      "(new demo/Box (lambda [(n i32/T)] n))" (text/join (array/repeat ")" 16) "")))]
+    (input (text/format (text/repeat "(array/literal _ " 16)
+      "(new demo/Box (lambda [(n i32/T)] n))" (text/repeat ")" 16)))]
     (match (evaluation/evaluate input :imports imports)
       ((Err message) (text/starts-with message "cannot display evaluation result"))
       (_ false))))
@@ -4462,8 +4462,8 @@
 
 (test "hidden preview branches keep the active ancestor and number later visible siblings in order"
   (let/* [
-    (deep (lambda [(inner text/T)] (text/format (text/join (array/repeat "(array/T " 20) "") inner
-      (text/join (array/repeat ")" 20) ""))))
+    (deep (lambda [(inner text/T)] (text/format (text/repeat "(array/T " 20) inner
+      (text/repeat ")" 20))))
     (library (text/format
       "(struct Node [(child " (deep "Node") ") (later (array/T bool/T))]) "
       "(fn node [] Node (trap)) "
@@ -6385,7 +6385,7 @@
 
 (test "a repeated native specialization uses one loop and a final tail call"
   (let/* [
-    (body (text/join (array/repeat "(apply (ref/func id) " 10) ""))
+    (body (text/repeat "(apply (ref/func id) " 10))
     (code (text/format "(fn (id A) [(x A)] A x)\n(fn run [] i32/T " body "42)))))))))))"))
     (bytes (output (editor code) false))]
     (match (wasm/defined-functions bytes)

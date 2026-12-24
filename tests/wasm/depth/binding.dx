@@ -1,9 +1,6 @@
 (import std/array)
 (import std/text)
 
-(fn/private repeat [(piece text/T) (n i32/T)] text/T
-  (text/join (array/repeat piece n) ""))
-
 (fn/private program [(body text/T)] text/T
   (text/format "(module/exports explicit)\n" body "\n(export \"run\" run)\n(fn main [] unit/T ())"))
 
@@ -33,9 +30,9 @@
 (fn handlers [] text/T
   (program (text/format
     "(tag escape [i32/T])\n(fn run [(stop bool/T)] i32/T (block :done i32/T "
-    (repeat "(let/* [(x (block :next i32/T (try " 384)
+    (text/repeat "(let/* [(x (block :next i32/T (try " 384)
     "(try (if stop (throw escape 42) 7) (catch escape [n] (leave :done n)))"
-    (repeat " (catch escape [n] n)))) (y (+ x 1))] y)" 384) "))")))
+    (text/repeat " (catch escape [n] n)))) (y (+ x 1))] y)" 384) "))")))
 
 ; Shadows each block label through 640 layers of discarded and returned values.
 (fn transfers [] text/T
@@ -43,18 +40,18 @@
     (text/format "(block :skip unit/T (if (= n " (- 639 i) ") (leave :skip ()) ")))
     (program (text/format
       "(tag escape [i32/T])\n(fn run [(n i32/T)] i32/T (do "
-      (text/join skips "") "()" (repeat "))" 640) " "
-      (repeat "(block :done i32/T (try " 640) "(throw escape 42)"
-      (repeat " (catch escape [x] (leave :done x))))" 640) "))"))))
+      (text/join skips "") "()" (text/repeat "))" 640) " "
+      (text/repeat "(block :done i32/T (try " 640) "(throw escape 42)"
+      (text/repeat " (catch escape [x] (leave :done x))))" 640) "))"))))
 
 ; Alternates direct and explicit application of an unannotated callback.
 (fn nested [] text/T
   (program (text/format
     "(fn inc [(n i32/T)] i32/T (+ n 1))\n(fn run [] i32/T (let many (lambda [f x] "
-    (repeat "(f (apply f " 2000) "x" (repeat "))" 2000) ") (many inc 0)))")))
+    (text/repeat "(f (apply f " 2000) "x" (text/repeat "))" 2000) ") (many inc 0)))")))
 
 (fn/private through [(prefix text/T) (suffix text/T)] text/T
-  (text/format "(through " (repeat prefix 1024) "x" (repeat suffix 1024) " step)"))
+  (text/format "(through " (text/repeat prefix 1024) "x" (text/repeat suffix 1024) " step)"))
 
 ; Infers a callback from a sibling argument containing shared or deeply nested bindings.
 (fn siblings [] text/T

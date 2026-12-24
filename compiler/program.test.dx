@@ -301,8 +301,8 @@
     (match (check (nested-callback "(L14 bool/T)") "")
       ((Err problem)
         (let/* [
-          (open (text/join (array/repeat "(FnRef " 16384) ""))
-          (close (text/join (array/repeat " i32/T)" 16384) ""))]
+          (open (text/repeat "(FnRef " 16384))
+          (close (text/repeat " i32/T)" 16384))]
           (text/= (signature/format-error problem) (text/format
             "app.dx:16:41: function result expects " open "bool/T" close ", got " open "i32/T" close))))
       (_ false))))
@@ -312,7 +312,7 @@
     ((Err problem)
       (text/= (signature/format-error problem) (text/format
         "app.dx:16:35: function result expects bool/T, got "
-        (text/join (array/repeat "(FnRef " 16384) "") "i32/T" (text/join (array/repeat " i32/T)" 16384) ""))))
+        (text/repeat "(FnRef " 16384) "i32/T" (text/repeat " i32/T)" 16384))))
     (_ false)))
 
 (test "records accept 10000 fields and report the first excess field at its declaration"
@@ -325,7 +325,7 @@
           (_ false)))))))
 
 (test "enum payloads leave one WasmGC field for the case tag"
-  (let payload (text/join (array/repeat " i32/T" 9999) "")
+  (let payload (text/repeat " i32/T" 9999)
     (and
       (result/is-ok (check (text/format "(enum Wide (Empty) (Full" payload "))") ""))
       (match (check "(import dep)" (text/format "(enum Wide (Empty) (Full" payload "\n  i32/T bool/T))"))
@@ -893,7 +893,7 @@
 
 (test "a checked slot prefix inspects only the required units of a long literal"
   (let/* [
-    (value (text/join (array/repeat "A" 16384) ""))
+    (value (text/repeat "A" 16384))
     (head "(fn f [(x any/T)] i32/T (match x ")
     (prefix "((:is u16-array/T (:u16 (:or 2 (:range 64 65)) :rest)) 1) ")
     (literal (text/format "((:is text/T \"" value "\") 2) "))
@@ -1503,9 +1503,9 @@
   (let check-depth (lambda [(n i32/T) (out text/T) (accept bool/T)]
     (let/* [
       (prefix (text/format "(enum (Maybe A) (None) (Some A)) (fn f [(probe i32/T)] " out " "
-        (text/join (array/repeat "(let x " n) "") "(do "))
+        (text/repeat "(let x " n) "(do "))
       (code (text/format prefix "probe (variant Maybe None))"
-        (text/join (array/repeat " (do 0 x))" n) "") ")"))
+        (text/repeat " (do 0 x))" n) ")"))
       (file (source/create "test.dx" code))
       (input (match (source/single file) ((Ok graph) graph) (_ (trap))))
       (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
@@ -2649,8 +2649,8 @@
     (start "(new A :wasm/descriptor (new D (ref/nullable ")
     (code (text/format
       "(struct A [] :wasm/descriptor D) (struct D [(next (Nullable A))]) (wasm/rec [A D]) "
-      "(fn make [] A " (text/join (array/repeat start depth) "")
-      "(new A :wasm/descriptor (new D (ref/null A)))" (text/join (array/repeat ")))" depth) "") ")"))]
+      "(fn make [] A " (text/repeat start depth)
+      "(new A :wasm/descriptor (new D (ref/null A)))" (text/repeat ")))" depth) ")"))]
     (result/is-ok (check code ""))))
 
 (test "the attached descriptor must be exact at the constructed type"
@@ -4356,8 +4356,8 @@
     (run (lambda [(left text/T) (right text/T)]
       (check (text/format
         "(struct (P X Y) [(first X) (second Y)])\n"
-        "(enum (Node A) (End) (Branch (P " (text/join (array/repeat "(P " 8192) "") "\n"
-        "    " left (text/join (array/repeat " bool/T)" 8192) "") "\n"
+        "(enum (Node A) (End) (Branch (P " (text/repeat "(P " 8192) "\n"
+        "    " left (text/repeat " bool/T)" 8192) "\n"
         "    " right ")))") "")))
     (direct "(Node A)")
     (wrapped "(Node (array/T A))")]
@@ -13794,8 +13794,8 @@
   (let input (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) "
     "(fn make [(h (-> i32/T))] (-> i32/T) (lambda [] "
-    (text/join (array/repeat "(let h (if true h h) " 26) "")
-    "(h)" (text/join (array/repeat ")" 26) "") ")) "
+    (text/repeat "(let h (if true h h) " 26)
+    "(h)" (text/repeat ")" 26) ")) "
     "(fn discard [] i32/T :effects [] (let _ (make read) 0)) "
     "(fn run [] i32/T (apply (make read)))")
     (and (result/is-ok (check input ""))
@@ -15111,8 +15111,8 @@
     "(import/fn read \"env\" \"read\" [] i32/T) "
     "(fn make [(flag bool/T)] Job "
     "  (let task (variant Job Ok (lambda [] (read))) "
-    (text/join (array/repeat "(let task (if flag task task) " 26) "")
-    "(do task (if flag (return task) ()) task)" (text/join (array/repeat ")" 26) "") ")) "
+    (text/repeat "(let task (if flag task task) " 26)
+    "(do task (if flag (return task) ()) task)" (text/repeat ")" 26) ")) "
     "(fn run [(flag bool/T)] i32/T :effects [] (match (make flag) ((Err f) (f)) (_ 0)))")
     (and
       (result/is-ok (check source ""))
@@ -15524,8 +15524,8 @@
   (let/* [
     (depth 8192)
     (head "(import std/option :as o) (import std/result :as r) ")
-    (left (text/join (array/repeat "(o/T " depth) ""))
-    (right (text/join (array/repeat ")" depth) ""))
+    (left (text/repeat "(o/T " depth))
+    (right (text/repeat ")" depth))
     (fixed "(-> i32/T :effects [])")
     (named "(-> i32/T :effects [(row E)])")
     (accept (lambda [(payload text/T) (tail text/T)]
@@ -15542,9 +15542,9 @@
 (test "deep option annotations reject a bad inner effect at the written token"
   (let/* [
     (depth 8192)
-    (head (text/format "(import std/option :as o) (fn use [(x " (text/join (array/repeat "(o/T " depth) "")
+    (head (text/format "(import std/option :as o) (fn use [(x " (text/repeat "(o/T " depth)
       "(-> i32/T :effects ["))
-    (right (text/join (array/repeat ")" depth) ""))]
+    (right (text/repeat ")" depth))]
     (match (check (text/format head "unbound])" right ")] unit/T ())") "")
       ((Err {token {start offset} message "unknown host function unbound"})
         (= offset (text/code-unit-length head)))

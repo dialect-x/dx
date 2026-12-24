@@ -73,7 +73,7 @@
     (out ((vector/create Word)))
     (_ (enumerate out alphabet (array/literal text/T)))
     (words (array/of-vector out))
-    (long (text/join (array/repeat "ab" 50000) ""))]
+    (long (text/repeat "ab" 50000))]
     (do
       (if (= (array/length words) 156) () (trap))
       (array/for-each words (lambda [a]

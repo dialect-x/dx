@@ -85,7 +85,7 @@
     (p/between (p/literal "(") (p/defer nested) (p/literal ")"))))
 
 (fn/private nest [(n i32/T)] text/T
-  (text/format (text/join (array/repeat "(" n) "") "x" (text/join (array/repeat ")" n) "")))
+  (text/format (text/repeat "(" n) "x" (text/repeat ")" n)))
 
 (test "deferred grammar bounds recursion and resets depth for each run"
   (let grammar (nested)
@@ -238,7 +238,7 @@
       (match (p/run grammar (nest 129)) ((Err {offset 129 fatal true}) true) (_ false))
       (fatal (p/defer dynamic) (nest 128))
       (match (p/run grammar (nest 1)) ((Ok "x") true) (_ false))
-      (match (p/run (p/many (frame 1)) (text/join (array/repeat "1:x" 512) ""))
+      (match (p/run (p/many (frame 1)) (text/repeat "1:x" 512))
         ((Ok items) (= (array/length items) 512))
         (_ false)))))
 

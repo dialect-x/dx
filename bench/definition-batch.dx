@@ -17,10 +17,10 @@
 ; Places 128 reads of one binding after the requested number of CRLF comment lines.
 (fn fixture [(lines i32/T)] Input
   (let/* [
-    (comments (text/join (array/repeat "; 0123456789 🙂\r\n" lines) ""))
+    (comments (text/repeat "; 0123456789 🙂\r\n" lines))
     (prefix (text/format comments "(fn foo [(x i32/T)] i32/T (do "))
     (start (text/code-unit-length prefix))
-    (source (text/format prefix (text/join (array/repeat "x " 128) "") "))"))
+    (source (text/format prefix (text/repeat "x " 128) "))"))
     (offsets (array/init 128 (lambda [i] (+ start (* 2 i)))))]
     (new Input source offsets (text/format "sample.dx:" (+ lines 1) ":11"))))
 

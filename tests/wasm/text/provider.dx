@@ -125,6 +125,10 @@
 (fn/private raw [] text/T
   (ref/cast text/T (u16-array/literal 56320 97 55357 56898 55296)))
 
+; Checks repetition limits before allocating the output.
+(fn probe-repeat [(count i32/T)] i32/T
+  (text/code-unit-length (text/repeat "ab" count)))
+
 ; Exposes invalid scan offsets to Wasmtime assertions.
 (fn probe-scan [(at i32/T)] i32/T (scan (raw) 97 at))
 

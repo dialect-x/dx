@@ -1,3 +1,8 @@
+(assert_return (invoke "probe-repeat" (i32.const 3)) (i32.const 6))
+(assert_trap (invoke "probe-repeat" (i32.const -1)) "unreachable")
+(assert_trap (invoke "probe-repeat" (i32.const 1073741824)) "unreachable")
+(assert_trap (invoke "probe-repeat" (i32.const 2147483647)) "unreachable")
+
 ;; Reject invalid starts even if the scan could otherwise miss.
 (assert_trap (invoke "probe-scan" (i32.const -2147483648)) "unreachable")
 (assert_trap (invoke "probe-scan" (i32.const -1)) "unreachable")

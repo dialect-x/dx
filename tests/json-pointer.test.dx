@@ -209,10 +209,10 @@
 (test "a JSON Pointer traverses thousands of arrays without using the call stack"
   (let/* [
     (n 4096)
-    (source (text/join (array/repeat "/0" n) ""))
+    (source (text/repeat "/0" n))
     (key (parse source))
     (issue (new v/Issue (array/repeat (variant v/Segment Index 0) n) "deep"))
-    (input (text/format (text/join (array/repeat "[" n) "") "12" (text/join (array/repeat "]" n) "")))]
+    (input (text/format (text/repeat "[" n) "12" (text/repeat "]" n)))]
     (and
       (ref/same (text/of key) source)
       (match (pointer/of-tokens (array/repeat "0" n)) ((Ok p) (text/= (text/of p) source)) (_ false))

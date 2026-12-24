@@ -196,14 +196,11 @@
             (and (signature/same a b) (! (signature/same-types outer other)))))))
     (_ false)))
 
-(fn/private repeat [(s text/T) (count i32/T)] text/T
-  (text/join (array/repeat s count) ""))
-
 (test "deep annotations preserve native result order and reject an invalid inner slot first"
   (let/* [
     (depth 8192)
-    (prefix (repeat "(FnRef i32/T [" depth))
-    (suffix (repeat " bool/T])" depth))
+    (prefix (text/repeat "(FnRef i32/T [" depth))
+    (suffix (text/repeat " bool/T])" depth))
     (written (text/format prefix "i64/T" suffix))
     (head (text/format "(fn f [] " prefix))]
     (and
@@ -220,8 +217,8 @@
 (test "deep annotations follow the bound on the innermost arrow input and resume sibling results"
   (let/* [
     (depth 8192)
-    (head (text/format "(fn f [(x " (repeat "(-> " depth)))
-    (tail (text/format (repeat " bool/T)" depth) ")] unit/T ())"))
+    (head (text/format "(fn f [(x " (text/repeat "(-> " depth)))
+    (tail (text/format (text/repeat " bool/T)" depth) ")] unit/T ())"))
     (recognizes (lambda [(leaf text/T) (restricted bool/T)]
       (match (check (text/format head leaf tail))
         ((Ok {parameters (:array {type input})})
@@ -236,8 +233,8 @@
   (let/* [
     (depth 4096)
     (head (text/format "(trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
-      "(fn f [] (array/T " (repeat "(type/of Read Item " depth)))
-    (tail (text/format (repeat ")" depth) ") (trap))"))]
+      "(fn f [] (array/T " (text/repeat "(type/of Read Item " depth)))
+    (tail (text/format (text/repeat ")" depth) ") (trap))"))]
     (and
       (match (check (text/format head "i32/T" tail))
         ((Ok {result type}) (text/= (signature/render-type type) "(array/T i32/T)"))
@@ -390,8 +387,8 @@
     ((Ok {parameters (:array {type x})})
       (let depth 20000
         (text/= (signature/render-type (nest-result x x depth))
-          (text/format (text/join (array/repeat "(FnRef i32/T " depth) "") "i32/T"
-            (text/join (array/repeat ")" depth) "")))))
+          (text/format (text/repeat "(FnRef i32/T " depth) "i32/T"
+            (text/repeat ")" depth)))))
     (_ false)))
 
 (test "native callbacks preserve declaration identity through aliases and compare anonymous slots"

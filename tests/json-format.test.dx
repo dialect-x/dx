@@ -31,8 +31,8 @@
 
 (test "deep formatting bounds indentation and retains every bracket"
   (let/* [
-    (source (text/format (text/join (array/repeat "[" 512) "") "0" (text/join (array/repeat "]" 512) "")))
-    (spaces (text/join (array/repeat "  " 64) ""))]
+    (source (text/format (text/repeat "[" 512) "0" (text/repeat "]" 512)))
+    (spaces (text/repeat "  " 64))]
     (match (json/try-format source)
       ((Ok value)
         (and (text/contains value (text/format "\n" spaces "0\n"))

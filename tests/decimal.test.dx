@@ -34,7 +34,7 @@
       (lambda [value] (! (decimal/is-integer value))))))
 
 (test "a nonzero digit beyond binary64 precision still makes a fraction"
-  (! (decimal/is-integer (text/format "1." (text/join (array/repeat "0" 1000) "") "1"))))
+  (! (decimal/is-integer (text/format "1." (text/repeat "0" 1000) "1"))))
 
 (test "signed i32 decimal parsing round trips both limits and rejects overflow"
   (and
