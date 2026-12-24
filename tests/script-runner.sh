@@ -19,6 +19,15 @@ export PATH="$work/bin:$PATH" calls="$work/calls" DX_COMPILER=stale.wasm
 : > 'candidate compiler.wasm'
 cd 'sample suite/tests'
 printf '%s\n' 'first tests/first.sh --native' 'second tests/second.sh' 'bad tests/bad.sh' > command-scripts.txt
+printf '%s\n' 'slow tests/slow.sh' 'silent tests/silent.sh' >> command-scripts.txt
+cat > slow.sh <<'SH'
+for ((n=0; n<500; n++)); do
+  if [[ -f release ]]; then echo slow; exit 0; fi
+  sleep 0.01
+done
+exit 91
+SH
+printf '%s\n' 'exit 9' > silent.sh
 cat > first.sh <<'SH'
 set -eu
 test -f "$DX_COMPILER"
@@ -48,6 +57,21 @@ status=0
 bash "$runner" --jobs 0 second 2> invalid || status=$?
 [[ $status == 2 && ! -e calls ]]
 printf '%s\n' '--jobs requires a positive integer' | cmp - invalid
+
+# A free slot must run the third group while the first is still waiting.
+bash "$runner" "${selected[@]}" --timings --jobs=2 slow second silent > live 2> times &
+child=$!
+for ((n=0; n<500; n++)); do
+  if [[ -s times ]] && grep -Fq 'silent failed (9)' times; then break; fi
+  sleep 0.01
+done
+: > 'sample suite/release'
+status=0
+wait "$child" || status=$?
+[[ $status == 1 && ! -e calls ]]
+printf 'second\nslow\n' | cmp - live
+sed -E 's/ [0-9]+[.][0-9]{2}s$//' times > labels
+printf 'second\nsilent\nsilent failed (9)\nslow\ntotal\n' | cmp - labels
 
 # A mixed request must reach the full runner exactly once before any group starts.
 status=0

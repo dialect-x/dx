@@ -47,17 +47,16 @@ Pipe a draft page to `./dx test --stdin-file guide.md` to check it without savin
 Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to report invalid combinations before running a command.
 The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
 The [decimal filter](app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](app/format-json.dx) selects one mode before scanning files.
-Run `tests/commands.sh decimal-options formats` for [focused command checks](docs/spec/test-discovery.md) without Node.
-The [script inventory](tests/command-scripts.txt) also includes Markdown tests, argument parsers and the [runner checks](tests/script-runner.sh).
+Run `tests/commands.sh --timings decimal-options formats` for [focused command checks](docs/spec/test-discovery.md) without Node.
+The [script runner](tests/commands.sh) fills free worker slots on completion and reports results in request order unless timing is requested.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Support `--timings` for [standalone command groups](tests/command-scripts.txt) without Node.
-Report elapsed seconds for each group on completion and the total on stderr.
-Keep ordinary output in request order and test a slow first group, a fast second group and a silent failure.
+Extend the [Node-free command inventory](tests/command-scripts.txt) to the path, display, file and line groups.
+Check both default and native runs with Node blocked, including diagnostics and the installed command path where supported.
 
 ## Bootstrap details
 

@@ -104,9 +104,11 @@ Use `--list` without a seed to see the default groups.
 Pass `--compiler FILE.wasm` to select a particular build.
 
 Run `tests/commands.sh calendar formats` to check the two groups together without Node.
-The shell runner handles requests containing only [standalone scripts](../../tests/command-scripts.txt) with optional `--compiler`, `--native` and `--jobs` arguments.
-It reports each group once in request order and waits for the remaining groups after a failure.
-Other requests, including mixed groups, listings and timings, go to the [full runner](../../tests/commands.mjs) as a single invocation.
+The shell runner handles requests containing only [standalone scripts](../../tests/command-scripts.txt) with optional `--compiler`, `--native`, `--jobs` and `--timings` arguments.
+It runs each group once and waits for the remaining groups after a failure.
+By default it reports results in request order.
+With `--timings` each group reports as soon as it finishes and stderr includes elapsed seconds per group and for the whole run.
+Other requests, including mixed groups and listings, go to the [full runner](../../tests/commands.mjs) as a single invocation.
 
 The [standalone launcher checks](../../tests/launcher.mjs) compare warm and cold diagnostics for missing transitive dependencies and invalid generic declarations.
 Failed builds preserve the last successful output and restoring its inputs reuses the cached bytes.

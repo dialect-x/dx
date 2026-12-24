@@ -190,11 +190,12 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 When adding a command group, check the clean bootstrap copy for every script the group invokes.
 Run `node tests/bootstrap.mjs dx.wasm --candidate --native` with the optional shells available to exercise their completion adapters.
 
-The command runner and clean bootstrap default to at most 16 workers, bounded by available CPUs and one GiB of available memory per worker.
+The full command runner and clean bootstrap default to at most 16 workers, bounded by available CPUs and one GiB of available memory per worker.
+The [focused shell runner](../../../../../tests/commands.sh) defaults to the online processor count and starts a waiting group as soon as a worker finishes.
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
 Check completion order to see which group delayed the finish, since durations exclude time spent waiting for a worker.
-Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
+Run `tests/commands.sh script-runner` and `tests/commands.sh command-runner` after scheduling changes to check completion order, locking and failure handling.
 Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
 For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
