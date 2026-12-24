@@ -1,0 +1,111 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private write [(path text/T) (content text/T)] unit/T
+  (match (utf8/encode content)
+    ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private example [(id i32/T) (prefix text/T) (extra text/T) (expected text/T)] unit/T
+  (do
+    (write (text/format id ".dx") (text/format prefix extra))
+    (write (text/format id ".err") expected)
+    (cli/println (text/format id))))
+
+; Generates declaration checks and rejected builds with their exact source locations.
+(fn main [] unit/T
+  (let command (text/= (array/get (cli/args) 0) "build")
+    (if command
+      (let source (match (cli/read-file-text "command.dx") ((Ok source) source) (_ (trap)))
+        (do
+          (example 16 source "(import std/option :as o)\n(fn bad [] (o/T i32/T)\n  (let n (try/option (variant (o/T i32/T) None))\n    (variant o/T Some (if n 1 2))))"
+            "main.dx:66:27: argument 1 of 'if' expects bool/T, got i32/T\n")
+          (example 17 source "(fn bad [] i32/T (if true 1 false))"
+            "main.dx:63:29: argument 3 of 'if' expects i32/T, got bool/T\n")
+          (example 18 source "(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))"
+            "main.dx:63:61: function result expects (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]), got non-null-funcref\n")
+          (example 19 source "(fn bad [] Reply (apply (ref/func read) true 0))"
+            "main.dx:63:25: expected a function, got non-null-funcref\n")
+          (example 20 source "(import/values bad \"host\" \"bad\" [] i32/T)"
+            "main.dx:63:36: import/values requires a result pair\n")
+          (example 21 source "(import/values bad \"host\" \"bad\" [] unit/T)"
+            "main.dx:63:36: import/values requires a result pair\n")
+          (example 22 source "(import/values bad \"host\" \"bad\" [] (pair/T unit/T i32/T))"
+            "main.dx:63:44: invalid native result slot\n")
+          (example 23 source "(export \"\" twice)"
+            "main.dx:63:9: empty export name\n")
+          (example 24 source "(export \"_start\" twice)"
+            "main.dx:63:9: duplicate export _start\n")
+          (example 25 source "(export/values \"bad\" twice)"
+            "main.dx:24:31: export/values requires unit/T or a result pair\n")
+          (example 26 source "(export/values \"alias\" main)"
+            "main.dx:63:16: duplicate export alias\n")
+          (example 27 source "(export \"alias\" main)"
+            "main.dx:63:9: duplicate export alias\n")
+          (example 28 source "(export \"buffer\" main)"
+            "main.dx:63:9: duplicate export buffer\n")
+          (example 29 source "(export \"buffer\" (global count))"
+            "main.dx:63:9: duplicate export buffer\n")
+          (example 30 source "(export \"alias\" (global count))"
+            "main.dx:63:9: duplicate export alias\n")
+          (example 31 source "(export \"_start\" (global count))"
+            "main.dx:63:9: duplicate export _start\n")
+          (example 32 source "(export \"new\" (global missing))"
+            "main.dx:63:23: unknown global missing\n")
+          (example 33 source "(export/values \"new\" (global count))"
+            "main.dx:63:22: invalid export\n")
+          (example 34 source "(export \"problem\" (table h/slots))"
+            "main.dx:63:9: duplicate export problem\n")
+          (example 35 source "(export \"count\" (tag h/other))"
+            "main.dx:63:9: duplicate export count\n")
+          (example 36 source "(export \"new\" (tag absent))"
+            "main.dx:63:20: unknown tag absent\n")
+          (example 37 source "(export \"new\" (table absent))"
+            "main.dx:63:22: unknown table absent\n")
+          (example 38 source "(export \"new\" missing)"
+            "main.dx:63:15: unknown function missing\n")
+          (example 39 source "(export \"new\" (fn twice))"
+            "main.dx:63:15: invalid export\n")))
+      (let source (text/format
+        "(import helper :as h)\n"
+        "(fn/private value [] i32/T 42)\n"
+        "(memory buffer 1)\n"
+        "(export \"_start\" value)\n"
+        "(export \"\" value)\n"
+        "(export \"count\" (global h/wide))\n"
+        "(export \"handler\" (tag h/problem))\n"
+        "(export \"callbacks\" (table h/slots))\n"
+        "(export \"bytes\" (memory buffer))\n")
+        (do
+          (example 1 source ""
+            "")
+          (example 2 source "(export \"answer\" h/value)"
+            "")
+          (example 3 source "(fn public [] i32/T 42) (export \"public\" value)"
+            "main.dx:10:33: duplicate export public\n")
+          (example 4 source "(fn/private local [] i32/T 42) (export \"local\" local)"
+            "")
+          (example 5 source "(module/exports explicit) (fn local [] i32/T 42) (export \"local\" local)"
+            "")
+          (example 6 source "(test \"case\" true) (export \"dx.test:case\" value)"
+            "main.dx:10:28: duplicate export dx.test:case\n")
+          (example 7 source "(export \"🙂\" missing)"
+            "main.dx:10:13: unknown function missing\n")
+          (example 8 source "(fn (id A) [(x A)] A x) (export \"identity\" id)"
+            "main.dx:10:44: cannot export generic function id\n")
+          (example 9 source "(export \"bytes\" value)"
+            "main.dx:10:9: duplicate export bytes\n")
+          (example 10 source "(export \"callbacks\" (global h/wide))"
+            "main.dx:10:9: duplicate export callbacks\n")
+          (example 11 source "(export \"x\" (memory missing))"
+            "main.dx:10:21: unknown memory missing\n")
+          (example 12 source "(export \"x\" (global missing))"
+            "main.dx:10:21: unknown global missing\n")
+          (example 13 source "(export \"x\" (table missing))"
+            "main.dx:10:20: unknown table missing\n")
+          (example 14 source "(export \"x\" (tag missing))"
+            "main.dx:10:18: unknown tag missing\n")
+          (example 15 source "(export/values \"x\" value)"
+            "main.dx:2:22: export/values requires unit/T or a result pair\n"))))))

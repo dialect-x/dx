@@ -142,7 +142,8 @@ The [import checker](../../tests/wasm/link/check.dx) checks the original import 
 The copy can bind two different host functions so the test can detect a reversed call or export index.
 
 The [pipeline checks](../../compiler/pipeline.test.dx) preserve export diagnostics across position queries and count displayed columns after non-BMP text.
-The [command checks](../../tests/command-exports.mjs) locate invalid exports in plain modules and commands.
+Run `tests/run-wasm.sh export-declarations` to [check export names and diagnostic locations](../../tests/wasm/export-declarations/check.dx) in plain modules.
+The `export-errors` companion also checks that rejected commands report the exact location and message without emitting partial Wasm.
 The [evaluator](../../tests/launcher.mjs) recovers from out-of-range literals and invalid calls in one session.
 The [in-memory checks](../../tests/in-memory.mjs) instantiate empty modules and verify that comment-only input produces identical bytes.
 

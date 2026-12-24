@@ -1,0 +1,10 @@
+(fn value [] i32/T 42) ; Returns the imported answer.
+(global base i32/T 30) ; Supplies the imported base.
+(global wide i64/T (i64/literal "9007199254740993")) ; Preserves the low bit beyond binary64 precision.
+(type/alias Code i32/T) ; Names the exception payload.
+(tag problem [Code]) ; Carries the failure code.
+(tag other [Code]) ; Distinguishes tags with equal signatures.
+(fn/private next [(x i32/T)] i32/T (+ x 1))
+(fn/private twice [(x i32/T)] i32/T (+ x x))
+(table slots (FnRef i32/T i32/T) 2 :init (ref/func next)) ; Provides two typed callbacks.
+(elements slots 1 [twice]) ; Installs the doubling callback.

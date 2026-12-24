@@ -1,0 +1,62 @@
+(import helper :as h)
+(import std/pair)
+(type/alias Reply (pair/T bool/T (pair/T i64/T (pair/T bool/T i32/T)))) ; Names the mixed result vector.
+(import/values dormant "unreachable" "many" [] Reply) ; Tests removal of an unused native import.
+(import/values read "host" "read" [bool/T i32/T] Reply) ; Reads four native results.
+(fn read-fn [] non-null-funcref (ref/func read)) ; Returns the erased reader.
+(fn read-values [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/values read)) ; Returns the typed reader.
+(fn direct [(n i32/T)] i32/T
+  (let [first [wide [ok value]]] (read true n)
+    (if (and first ok) (+ (i64/low-bits wide) value) -1))) ; Combines the results after checking both flags.
+(fn retained [(n i32/T)] Reply (read false n)) ; Retains the result pair.
+(export/values "retained" retained) ; Exposes `retained`.
+(fn inline [] i32/T
+  (let [_ [_ [_ value]]] (apply (ref/values read) false 9) value)) ; Reads the last field through a typed reference.
+(export "read" read) ; Exposes `read`.
+(export/values "read-again" read) ; Exposes `read-again`.
+(export "read-fn" read-fn) ; Exposes `read-fn`.
+(export "read-values" read-values) ; Exposes `read-values`.
+(export "direct" direct) ; Exposes `direct`.
+(export "inline" inline) ; Exposes `inline`.
+(import/fn lost "unreachable" "lost" [] i32/T) ; Tests removal of an unused scalar import.
+(import/fn mark "host" "mark" [] unit/T) ; Records a call.
+(import/fn flag "host" "flag" [bool/T] bool/T) ; Normalizes a host boolean.
+(fn/private twice [(x i32/T)] i32/T (+ x x))
+(fn split [(x i32/T)] (pair/T i32/T (pair/T bool/T i32/T))
+  (do (mark) (new pair/T x (new pair/T true (+ x 1))))) ; Creates three result slots.
+(fn native [] (FnRef i32/T [i32/T bool/T i32/T]) (ref/values split)) ; Returns the native split function.
+(fn plain [] i32/T (get (split 42) first)) ; Projects an ordinary result.
+(fn main [] unit/T (mark)) ; Marks entry.
+(export/values "parts" split) ; Exposes `parts`.
+(export/values "same" split) ; Exposes `same`.
+(export "native" native) ; Exposes `native`.
+(export "boxed" split) ; Exposes `boxed`.
+(export "plain" plain) ; Exposes `plain`.
+(export/values "void" main) ; Exposes `void`.
+(export/values "host" mark) ; Exposes `host`.
+(export "倍" twice) ; Exposes `倍`.
+(export "alias" twice) ; Exposes `alias`.
+(export "value" h/value) ; Exposes `value`.
+(export "flag" flag) ; Exposes `flag`.
+(export "manually" main) ; Exposes `manually`.
+(global base i32/T 12) ; Provides the local base.
+(global answer i32/T (+ (global/get base) (global/get h/base))) ; Combines local and imported globals.
+(global (mut count) i32/T 5) ; Stores the shared counter.
+(global callback (FnRef i32/T) (ref/func only-here)) ; Retains a private function.
+(fn/private only-here [] i32/T 37)
+(fn bump [] unit/T (global/set count (+ (global/get count) 1))) ; Increments the shared counter.
+(export "answer" (global answer)) ; Exposes `answer`.
+(export "count" (global count)) ; Exposes `count`.
+(export "total" (global count)) ; Exposes `total`.
+(export "wide" (global h/wide)) ; Exposes `wide`.
+(export "callback" (global callback)) ; Exposes `callback`.
+(export "bump" bump) ; Exposes `bump`.
+(fn fail [] unit/T (throw h/problem 42)) ; Raises the imported tag.
+(export "fail" fail) ; Exposes `fail`.
+(export "problem" (tag h/problem)) ; Exposes `problem`.
+(export "issue" (tag h/problem)) ; Exposes `issue`.
+(export "other" (tag h/other)) ; Exposes `other`.
+(export "slots" (table h/slots)) ; Exposes `slots`.
+(export "dispatch" (table h/slots)) ; Exposes `dispatch`.
+(memory heap 1) ; Provides one memory page.
+(export "buffer" (memory heap)) ; Exposes `buffer`.

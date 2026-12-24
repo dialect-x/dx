@@ -72,10 +72,9 @@ Ordinals, offsets and coordinates start at zero.
 When offsets coincide use the last marker and retain the first as the default.
 Use the [source map reader](../../../../../tools/source-map.dx) from the same checkout as the compiler.
 
-Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports.
-Append one or more group names for a focused run.
-Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `boolean-globals`, `text`, `declarations`, `errors` and `startup`.
-Exercise both `declarations` and `errors` after changing `lookup/explicit-exports`.
+Run `tests/run-wasm.sh --exports` for the shared command fixtures and add `--list` to see their names.
+Pass a name directly to `tests/run-wasm.sh` for a focused run.
+Use `tests/run-wasm.sh export-errors` after changing `lookup/explicit-exports` or `export-declarations` alone for the module rules.
 Plain checks reserve implicit functions and test names while command builds reserve the generated entry point.
 Pass resolved global, table and tag targets into the emitter so validation and lowering use the same declaration.
 Use `bindings` to link providers and consumers across separate modules.

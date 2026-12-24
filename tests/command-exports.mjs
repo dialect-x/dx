@@ -1,4 +1,4 @@
-import {fixtureCommand, fixtureResult} from './fixture.mjs'
+import {fixtureCommand} from './fixture.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -16,68 +16,8 @@ const compiled = new WebAssembly.Module(readFileSync(seed))
 const cwd = mkdtempSync(join(tmpdir(), 'dx exports '))
 process.env.DX_CACHE_DIR ||= join(cwd, '.cache')
 const entry = join(cwd, 'main.dx')
-const source = `(import helper :as h)
-(import std/pair)
-(type/alias Reply (pair/T bool/T (pair/T i64/T (pair/T bool/T i32/T))))
-(import/values dormant "unreachable" "many" [] Reply)
-(import/values read "host" "read" [bool/T i32/T] Reply)
-(fn read-fn [] non-null-funcref (ref/func read))
-(fn read-values [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/values read))
-(fn direct [(n i32/T)] i32/T
-  (let [first [wide [ok value]]] (read true n)
-    (if (and first ok) (+ (i64/low-bits wide) value) -1)))
-(fn retained [(n i32/T)] Reply (read false n))
-(export/values "retained" retained)
-(fn inline [] i32/T
-  (let [_ [_ [_ value]]] (apply (ref/values read) false 9) value))
-(export "read" read)
-(export/values "read-again" read)
-(export "read-fn" read-fn)
-(export "read-values" read-values)
-(export "direct" direct)
-(export "inline" inline)
-(import/fn lost "unreachable" "lost" [] i32/T)
-(import/fn mark "host" "mark" [] unit/T)
-(import/fn flag "host" "flag" [bool/T] bool/T)
-(fn/private twice [(x i32/T)] i32/T (+ x x))
-(fn split [(x i32/T)] (pair/T i32/T (pair/T bool/T i32/T))
-  (do (mark) (new pair/T x (new pair/T true (+ x 1)))))
-(fn native [] (FnRef i32/T [i32/T bool/T i32/T]) (ref/values split))
-(fn plain [] i32/T (get (split 42) first))
-(fn main [] unit/T (mark))
-(export/values "parts" split)
-(export/values "same" split)
-(export "native" native)
-(export "boxed" split)
-(export "plain" plain)
-(export/values "void" main)
-(export/values "host" mark)
-(export "倍" twice)
-(export "alias" twice)
-(export "value" h/value)
-(export "flag" flag)
-(export "manually" main)
-(global base i32/T 12)
-(global answer i32/T (+ (global/get base) (global/get h/base)))
-(global (mut count) i32/T 5)
-(global callback (FnRef i32/T) (ref/func only-here))
-(fn/private only-here [] i32/T 37)
-(fn bump [] unit/T (global/set count (+ (global/get count) 1)))
-(export "answer" (global answer))
-(export "count" (global count))
-(export "total" (global count))
-(export "wide" (global h/wide))
-(export "callback" (global callback))
-(export "bump" bump)
-(fn fail [] unit/T (throw h/problem 42))
-(export "fail" fail)
-(export "problem" (tag h/problem))
-(export "issue" (tag h/problem))
-(export "other" (tag h/other))
-(export "slots" (table h/slots))
-(export "dispatch" (table h/slots))
-(memory heap 1)
-(export "buffer" (memory heap))`
+const fixturesRoot = new URL('./fixtures/command-exports/', import.meta.url)
+const source = readFileSync(new URL('command.dx', fixturesRoot), 'utf8')
 
 function exercise(bytes) {
   const module = new WebAssembly.Module(bytes)
@@ -186,78 +126,6 @@ function checkExports() {
   assert.deepEqual(build(selected, 'session.wasm', true), actual)
 }
 
-function checkDeclarations() {
-  const forms = `(import helper :as h)
-(fn/private value [] i32/T 42)
-(memory buffer 1)
-(export "_start" value)
-(export "" value)
-(export "count" (global h/wide))
-(export "handler" (tag h/problem))
-(export "callbacks" (table h/slots))
-(export "bytes" (memory buffer))`
-  for (const [extra, problem] of [
-    ['', null],
-    ['(export "answer" h/value)', null],
-    ['(fn public [] i32/T 42) (export "public" value)', /duplicate export public/],
-    ['(fn/private local [] i32/T 42) (export "local" local)', null],
-    ['(module/exports explicit) (fn local [] i32/T 42) (export "local" local)', null],
-    ['(test "case" true) (export "dx.test:case" value)', /duplicate export dx.test:case/],
-    ['(export "🙂" missing)', /:13: unknown function missing/],
-    ['(fn (id A) [(x A)] A x) (export "identity" id)', /generic function id/],
-    ['(export "bytes" value)', /:9: duplicate export bytes/],
-    ['(export "callbacks" (global h/wide))', /duplicate export callbacks/],
-    ['(export "x" (memory missing))', /:21: unknown memory missing/],
-    ['(export "x" (global missing))', /unknown global missing/],
-    ['(export "x" (table missing))', /unknown table missing/],
-    ['(export "x" (tag missing))', /unknown tag missing/],
-    ['(export/values "x" value)', /export\/values requires unit/],
-  ]) {
-    writeFileSync(entry, forms + '\n' + extra)
-    const {status, stderr} = fixtureResult(compiled, cwd, entry, 'check')
-    assert.equal(status, problem ? 1 : 0, extra + '\n' + stderr)
-    if (problem) assert.match(stderr.toString(), problem)
-  }
-}
-
-function checkErrors() {
-  for (const [extra, problem] of [
-    [`(import std/option :as o)
-(fn bad [] (o/T i32/T)
-  (let n (try/option (variant (o/T i32/T) None))
-    (variant o/T Some (if n 1 2))))`, /bool\/T.*i32\/T/],
-    ['(fn bad [] i32/T (if true 1 false))', /i32\/T.*bool\/T/],
-    ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],
-    ['(fn bad [] Reply (apply (ref/func read) true 0))', /non-null-funcref/],
-    ['(import/values bad "host" "bad" [] i32/T)', /import\/values requires/],
-    ['(import/values bad "host" "bad" [] unit/T)', /import\/values requires/],
-    ['(import/values bad "host" "bad" [] (pair/T unit/T i32/T))', /invalid native result slot/],
-    ['(export "" twice)', /:9: empty export name/],
-    ['(export "_start" twice)', /:9: duplicate export _start/],
-    ['(export/values "bad" twice)', /export\/values requires unit/],
-    ['(export/values "alias" main)', /duplicate export alias/],
-    ['(export "alias" main)', /duplicate export alias/],
-    ['(export "buffer" main)', /duplicate export buffer/],
-    ['(export "buffer" (global count))', /duplicate export buffer/],
-    ['(export "alias" (global count))', /duplicate export alias/],
-    ['(export "_start" (global count))', /duplicate export _start/],
-    ['(export "new" (global missing))', /unknown global missing/],
-    ['(export/values "new" (global count))', /invalid export/],
-    ['(export "problem" (table h/slots))', /duplicate export problem/],
-    ['(export "count" (tag h/other))', /duplicate export count/],
-    ['(export "new" (tag absent))', /unknown tag absent/],
-    ['(export "new" (table absent))', /unknown table absent/],
-    ['(export "new" missing)', /unknown function missing/],
-    ['(export "new" (fn twice))', /:15: invalid export/],
-  ]) {
-    writeFileSync(entry, source + '\n' + extra)
-    const {status, stdout, stderr} = fixtureResult(compiled, cwd, entry, 'build')
-    assert.equal(status, 1, stderr.toString())
-    assert.equal(stdout.length, 0)
-    assert.match(stderr.toString(), problem)
-  }
-}
-
 const checks = new Map([
   ['memory', 'memory-command'],
   ['atomic-memory', checkAtomics],
@@ -294,22 +162,13 @@ const checks = new Map([
   ['globals', ['initializer-command', 'linked-global-command', 'cell-command']],
   ['boolean-globals', 'boolean-command'],
   ['text', 'text-global-command'],
-  ['declarations', checkDeclarations],
-  ['errors', checkErrors],
+  ['declarations', 'export-declarations'],
+  ['errors', 'export-errors'],
   ['startup', 'startup-command'],
 ])
 
 try {
-  writeFileSync(join(cwd, 'helper.dx'), `(fn value [] i32/T 42)
-(global base i32/T 30)
-(global wide i64/T (i64/literal "9007199254740993"))
-(type/alias Code i32/T)
-(tag problem [Code])
-(tag other [Code])
-(fn/private next [(x i32/T)] i32/T (+ x 1))
-(fn/private twice [(x i32/T)] i32/T (+ x x))
-(table slots (FnRef i32/T i32/T) 2 :init (ref/func next))
-(elements slots 1 [twice])`, {flag: 'wx'})
+  writeFileSync(join(cwd, 'helper.dx'), readFileSync(new URL('helper.dx', fixturesRoot)), {flag: 'wx'})
   writeFileSync(entry, '', {flag: 'wx'})
   // Use the full inventory by default and keep the original focused names for mixed requests.
   const fixtures = new Set()
