@@ -70,7 +70,7 @@ The [editor tests](../../tests/editor.mjs) change imported signatures without ch
 
 An [irrefutable alias](../../.claude/skills/dx/references/language/control.md) binds a whole value alongside the parts selected by its pattern.
 The self-hosted compiler accepts `(:as pattern name)` in local bindings and parameter lists.
-The [call tests](../../tests/call.mjs) check identity, closure capture and single evaluation.
+The [call tests](../../tests/wasm/calls/alias.dx) check identity, closure capture and single evaluation.
 
 The self-hosted compiler accepts [handler patterns](../../.claude/skills/dx/references/wasm-interop/exceptions.md#handler-patterns) in `catch`, `catch/ref` and suspension handlers.
 Each tag payload retains one Wasm slot and the handler projects fields before executing its body.

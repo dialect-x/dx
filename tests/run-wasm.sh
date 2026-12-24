@@ -59,6 +59,18 @@ case $mode in
   modules) (( $# == 0 )) || usage ;;
   full)
     if (( $# )); then
+      # Keep mixed requests in the shared scheduler until all groups have dX drivers.
+      native=yes
+      for group in "$@"; do
+        case $group in arithmetic|calls) ;; *) native=no ;; esac
+      done
+      if [[ $native == yes ]]; then
+        for group in "$@"; do
+          bash tests/wasm/group.sh "$group" "${selection[@]}"
+          echo "$group passed"
+        done
+        exit 0
+      fi
       if [[ -n $jobs ]]; then set -- --jobs "$jobs" "$@"; fi
       node --disable-warning=ExperimentalWarning tests/focused.mjs "${selection[@]}" "$@"
       exit 0

@@ -1,0 +1,54 @@
+(import std/array)
+(import std/cli)
+
+; Checks the exact sequence of calls before clearing it.
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+; Applies a locally bound function repeatedly.
+(import/fn local "local" "run" [i32/T] i32/T)
+; Applies a captured callback repeatedly.
+(import/fn closure "deep" "closure-run" [i32/T] i32/T)
+; Applies a native reference repeatedly.
+(import/fn native "deep" "native-run" [] i32/T)
+; Evaluates the callee before the argument.
+(import/fn ordered "deep" "ordered" [] i32/T)
+; Exits during argument evaluation.
+(import/fn arg-exit "deep" "arg-exit" [] i32/T)
+; Exits before evaluating the argument.
+(import/fn callee-exit "deep" "callee-exit" [] bool/T)
+; Checks nested binding identity.
+(import/fn aliases "alias" "run" [] i32/T)
+; Checks aliased parameters.
+(import/fn parameters "alias" "parameters" [] i32/T)
+; Checks generic alias inference.
+(import/fn infer "alias" "infer" [] i32/T)
+; Runs two callbacks.
+(import/fn two "chain2" "run" [] i32/T)
+; Runs nine callbacks.
+(import/fn nine "chain9" "run" [] i32/T)
+; Runs ten callbacks.
+(import/fn ten "chain10" "run" [] i32/T)
+; Runs eleven callbacks.
+(import/fn eleven "chain11" "run" [] i32/T)
+
+(fn/private expect [(message text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln message) (cli/exit 1))))
+
+(fn/private chain [(count i32/T) (actual i32/T)] unit/T
+  (expect "Repeated callback order"
+    (and (= count actual) (matches (array/init (+ count 1) (lambda [i] i))))))
+
+; Verifies the return value and observed effects on both sides of loop lowering.
+(fn main [] unit/T
+  (do
+    (expect "Binding aliases" (and (= (aliases) 42) (matches (array/literal _ 1))))
+    (expect "Parameter aliases" (and (= (parameters) 50) (= (infer) 42)))
+    (expect "Local calls" (= (local 2) 8001))
+    (expect "Captured calls" (= (closure 2) 8000))
+    (expect "Native calls" (= (native) 4000))
+    (expect "Call order" (and (= (ordered) 3) (matches (array/literal _ 1 2))))
+    (expect "Argument exit" (and (= (arg-exit) 3) (matches (array/literal _ 1 3))))
+    (expect "Callee exit" (and (callee-exit) (matches (array/literal i32/T))))
+    (chain 2 (two))
+    (chain 9 (nine))
+    (chain 10 (ten))
+    (chain 11 (eleven))))

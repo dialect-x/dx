@@ -1,0 +1,33 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private repeat [(source text/T) (n i32/T)] text/T
+  (text/join (array/repeat source n) ""))
+
+(fn/private left [(value text/T)] text/T
+  (text/format (repeat "(i32/- (i32/+ " 6000) value (repeat " 3) 1)" 6000)))
+
+(fn/private right [(value text/T)] text/T
+  (text/format (repeat "(i32/- 1 " 12000) value (repeat ")" 12000)))
+
+(fn/private save [(file text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file file bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Writes deep expressions without requiring the driver itself to parse generated source.
+(fn main [] unit/T
+  (do
+    (save "deep.dx" (text/format
+      "(import/fn mark \"test\" \"mark\" [i32/T] i32/T)\n"
+      "(fn left [(x i32/T)] i32/T " (left "x") ")\n"
+      "(fn right [(x i32/T)] i32/T " (right "x") ")\n"
+      "(fn early [] i32/T " (left "(return 42)") ")\n"
+      "(fn late [] i32/T " (right "(return 43)") ")\n"
+      "(fn ordered [] i32/T (i32/+ (i32/- (mark 5) (mark 2)) (i32/* (mark 3) (mark 4))))\n"
+      "(fn interrupted [] i32/T (i32/+ (i32/- (mark 7) (return (mark 8))) (mark 9)))\n"))
+    (save "math.dx" "(fn + [(x i32/T) (y i32/T)] i32/T (i32/- x y))")
+    (save "shadow.dx" "(import math :as m)\n(fn nested [] i32/T (i32/* (m/+ 9 2) 6))")
+    (save "bad.dx" (text/format "(fn bad [] i32/T " (left "false") ")"))))

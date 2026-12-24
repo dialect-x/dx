@@ -89,7 +89,8 @@ if (names.length === 1 && names[0] === '--list') {
       if (name === 'wasm-interface' && included.length) {
         console.log('wasm-interface includes ' + included.join(', '))
       }
-      await groups[name](work, selected && precompile && name === 'depth' ? moduleCompiler(work, selected) : compile)
+      const build = selected && precompile && name === 'depth' ? moduleCompiler(work, selected) : compile
+      await groups[name](work, build, adapter ? ['--adapter', adapter] : ['--compiler', selected])
       console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))

@@ -88,14 +88,15 @@ The [payment benchmark](bench/builds.md#structured-text-and-dependency-edits) co
 The [core workload runner](bench/workloads.md#workloads) checks every emitted module and times map operations through typed imports in Wasmtime.
 The [benchmark drivers](bench/README.md) run without Node and check cached launch output, emitted modules and streaming results in dX.
 The [time zone installer](.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) checks and compiles pinned IANA releases with dX and supports offline archives.
+The [arithmetic and call checks](docs/spec/depth.md) run without Node through both the standalone compiler and the in-memory adapter.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run the [deep arithmetic checks](docs/spec/depth.md) with a dX driver through `tests/run-wasm.sh arithmetic` without Node.
-Keep coverage of evaluation order, early exits, shadowed operators and the invalid operand diagnostic.
+Move the [deep expression tests](docs/spec/depth.md) to the shared dX Wasm driver.
+Verify nested bindings, applications, annotations, record updates and nullable expressions on the default stack through both compiler interfaces.
 
 ## Bootstrap details
 

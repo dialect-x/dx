@@ -1,0 +1,21 @@
+(import std/iter)
+
+; Stores recorded operands until the next comparison.
+(memory records 1 1)
+(global (mut count) i32/T 0)
+
+; Records an operand in evaluation order and returns it unchanged.
+(fn mark [(n i32/T)] i32/T
+  (do
+    (memory/store-i32 records (* 4 (global/get count)) n)
+    (global/set count (+ 1 (global/get count)))
+    n))
+
+; Checks the exact number and order of calls before clearing the trace.
+(fn matches [(values (array/T i32/T))] bool/T
+  (let n (global/get count)
+    (do
+      (global/set count 0)
+      (and (= n (array/length values))
+        (iter/all (iter/range 0 n) (lambda [i]
+          (= (array/get values i) (memory/load-i32 records (* 4 i)))))))))

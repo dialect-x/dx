@@ -1,0 +1,36 @@
+(import std/cli)
+(import std/text)
+
+; Evaluates a left-nested subtraction and addition chain.
+(import/fn left "deep" "left" [i32/T] i32/T)
+; Evaluates a right-nested subtraction chain.
+(import/fn right "deep" "right" [i32/T] i32/T)
+; Returns from the leftmost operand.
+(import/fn early "deep" "early" [] i32/T)
+; Returns from the rightmost operand.
+(import/fn late "deep" "late" [] i32/T)
+; Evaluates four marked operands.
+(import/fn ordered "deep" "ordered" [] i32/T)
+; Returns between two marked operands.
+(import/fn interrupted "deep" "interrupted" [] i32/T)
+; Checks all observed operands and clears the trace.
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+; Calls an imported operator that shadows addition.
+(import/fn nested "shadow" "nested" [] i32/T)
+
+(fn/private expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
+  (if (= actual expected) ()
+    (do (cli/eprintln (text/format label " expected " expected ", got " actual)) (cli/exit 1))))
+
+; Checks deep evaluation, return propagation and the exact sequence of observable calls.
+(fn main [] unit/T
+  (do
+    (expect "left" (left 2) 12002)
+    (expect "right" (right 7) 7)
+    (expect "early" (early) 42)
+    (expect "late" (late) 43)
+    (expect "ordered" (ordered) 15)
+    (if (matches (array/literal _ 5 2 3 4)) () (do (cli/eprintln "Wrong operand order") (cli/exit 1)))
+    (expect "interrupted" (interrupted) 8)
+    (if (matches (array/literal _ 7 8)) () (do (cli/eprintln "Wrong early exit") (cli/exit 1)))
+    (expect "shadow" (nested) 42)))

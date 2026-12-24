@@ -24,7 +24,8 @@ const memory = adapter && memoryFixtures(adapter)
 const compile = memory?.compile ?? moduleCompiler(work, command, {precompile: true})
 for (const [name, check] of Object.entries(moduleGroups)) {
   // Exercise deeply nested programs on Wasmtime's default compiler stack.
-  check(work, command && name === 'depth' ? moduleCompiler(work, command) : compile)
+  const build = command && name === 'depth' ? moduleCompiler(work, command) : compile
+  check(work, build, adapter ? ['--adapter', adapter] : ['--compiler', command])
 }
 
 {

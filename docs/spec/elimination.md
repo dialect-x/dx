@@ -38,7 +38,7 @@ The [discard checks](../../tests/discard.mjs) compare commands with and without 
 
 The emitter resolves named functions through local bindings and sequences while preserving effects before argument evaluation.
 It can inline a small local lambda used once or pass captured values as extra parameters when several calls share the same body.
-Escaping callbacks keep their identity and [deep applications](../../tests/call.mjs) retain the counted loop.
+Escaping callbacks keep their identity and [deep applications](../../tests/wasm/calls/check.dx) retain the counted loop.
 
 The emitter can bind fields of a fresh record directly to locals and read one field without constructing the record.
 Initializers still run in written order, including unused fields that can trap or change state.

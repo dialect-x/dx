@@ -128,6 +128,8 @@ Keep the command run for filesystem, CLI and ABI coverage.
 Use `tests/run-wasm.sh --compiler FILE.wasm` for the full Wasm checks.
 
 Register shared Wasm checks in `tests/module-group.mjs` so the focused runner and the runtime suite exercise them.
+For dX groups, follow [the arithmetic driver](tests/wasm/arithmetic/check.dx) and register the group in both [the focused runner](tests/run-wasm.sh) and [the Wasmtime driver](tests/wasm/group.sh).
+Check the group with Node blocked using both `--compiler` and `--adapter`, then combine it with a JavaScript group to check the shared runner.
 List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree.
 

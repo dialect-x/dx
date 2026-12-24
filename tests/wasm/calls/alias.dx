@@ -1,0 +1,31 @@
+(import std/pair)
+; Records evaluation of the original binding.
+(import/fn mark "test" "mark" [i32/T] i32/T)
+; Holds the shared integer behind each alias.
+(struct Cell [(mut n i32/T)])
+; Checks identity and closure capture through nested aliases.
+(fn run [] i32/T
+  (let original (pair/make (new Cell 20) 2)
+    (let (:as [(:as {:n} cell) delta] whole) (do (mark 1) original)
+      (let/* [
+        (((:as {:n} again) Cell) (get whole first))
+        (read (lambda [] (+ n (get cell n))))]
+        (do
+          (set again n (+ n delta))
+          (if (and (ref/same whole original) (ref/same again cell)) (read) (trap)))))))
+(fn/private named [((:as {:n} cell) Cell)] i32/T
+  (+ n (get cell n)))
+(fn/private invoke [(f (-> Cell i32/T))] i32/T (f (new Cell 21)))
+; Exercises aliases in named and anonymous parameters.
+(fn parameters [] i32/T
+  (+ (named (new Cell 1))
+    (+ (invoke (lambda [(:as {:n} cell)] (+ n (get cell n))))
+      (apply (lambda [((:as {:n} cell) Cell)] (+ n (get cell n))) (new Cell 3)))))
+(fn/private (apply-to A B) [(f (-> A B)) (x A)] B (f x))
+; Infers generic pair types from an aliased callback argument.
+(fn infer [] i32/T
+  (let/* [
+    (((:as [a _] p) (pair/T _ _)) (pair/make 20 22))
+    ((:as [_ b] same) p)]
+    (apply-to (lambda [(:as [x _] arg)]
+      (if (ref/same same arg) (+ x b) (trap))) p)))

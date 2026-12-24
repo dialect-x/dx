@@ -1,0 +1,34 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/utf8)
+
+(fn/private chain [(head text/T) (leaf text/T) (count i32/T)] text/T
+  (text/format (text/join (array/repeat head count) "") leaf (text/join (array/repeat ")" count) "")))
+
+(fn/private save [(file text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file file bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Exercises local, captured and native calls at depth and around the loop threshold.
+(fn main [] unit/T
+  (let mark "(import/fn mark \"test\" \"mark\" [i32/T] i32/T)\n"
+    (do
+      (save "local.dx" (text/format
+        "(fn run [(delta i32/T)] i32/T (let f (lambda [(x i32/T)] (+ x delta)) " (chain "(f " "1" 4000) "))"))
+      (save "deep.dx" (text/format mark
+        "(fn/private inc [(x i32/T)] i32/T (+ x 1))\n"
+        "(fn closures [(f (-> i32/T i32/T))] i32/T " (chain "(f " "0" 4000) ")\n"
+        "(fn native [(f (FnRef i32/T i32/T))] i32/T " (chain "(apply f " "0" 4000) ")\n"
+        "(fn closure-run [(delta i32/T)] i32/T (closures (lambda [x] (+ x delta))))\n"
+        "(fn native-run [] i32/T (native (ref/func inc)))\n"
+        "(fn/private selected [] (FnRef i32/T i32/T) (do (mark 1) (ref/func inc)))\n"
+        "(fn ordered [] i32/T (apply (selected) (mark 2)))\n"
+        "(fn arg-exit [] i32/T (apply (selected) (return (mark 3))))\n"
+        "(fn callee-exit [] bool/T (apply (as (-> i32/T i32/T) (return true)) (mark 4)))"))
+      (iter/for-each (iter/of-array (array/literal _ 2 9 10 11)) (lambda [n]
+        (save (text/format "chain" n ".dx") (text/format mark
+          "(fn/private repeat [(f (-> i32/T i32/T))] i32/T " (chain "(f " "(mark 0)" n) ")\n"
+          "(fn run [] i32/T (repeat (lambda [n] (mark (+ n 1)))))")))))))

@@ -2,16 +2,21 @@
 
 [Specification](../../spec.md) · [Code generation](index.md#code-generation) · [Glossary](../glossary.md)
 
-The compiler handles [12,000 nested binary arithmetic operations](../../tests/arithmetic.mjs) on the default stack.
+The compiler handles [12,000 nested binary arithmetic operations](../../tests/wasm/arithmetic/generate.dx) on the default stack.
 The standalone checker tracks pending operands explicitly and the emitter evaluates each left operand before its right sibling.
 An early exit skips the remaining runtime work while the checker still validates both operands.
+Run `tests/run-wasm.sh arithmetic` to [check both nesting directions](../../tests/wasm/arithmetic/check.dx) without Node.
+The [trace module](../../tests/wasm/trace.dx) records operand order and counts calls so an extra evaluation also fails the check.
+Use `tests/run-wasm.sh --adapter FILE.wasm arithmetic` to compile the same inputs through the in-memory adapter.
 
-The standalone compiler handles [4,000 repeated calls](../../tests/call.mjs) through the same immutable unary closure or native function reference when the input and output types agree.
+The standalone compiler handles [4,000 repeated calls](../../tests/wasm/calls/generate.dx) through the same immutable unary closure or native function reference when the input and output types agree.
 It checks the innermost argument first and preserves each callback application.
 For ten or more calls it emits a counted loop followed by the final call, which can still be a tail call.
 A source map associates the loop instruction’s callback with the outermost application inside the loop.
 The final call has its own source location.
 The same instructions run with and without a source map.
+Run `tests/run-wasm.sh calls arithmetic` to check both groups without Node.
+The [call driver](../../tests/wasm/calls/check.dx) verifies every callback around the loop threshold at lengths 2, 9, 10 and 11.
 
 The [standalone compiler](../../tests/script.mjs) checks, reports and emits a chain of 4,000 field reads followed by a callback selection on the default Wasm stack.
 The receiver runs once and an early return skips all pending reads.

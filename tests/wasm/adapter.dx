@@ -1,0 +1,22 @@
+(import std/array)
+(import std/cli)
+(import std/result)
+(import std/text)
+
+; Compiles a standalone Wasm module from a fresh in-memory workspace.
+(import/fn build "adapter" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T]
+  (result/T byte-array/T text/T))
+
+(fn/private read [(path text/T)] text/T
+  (match (if (text/starts-with path "std/")
+    (cli/read-file-text-at 4 (text/slice-code-units path 4 (text/code-unit-length path)))
+    (cli/read-file-text path))
+    ((Ok source) source)
+    (_ (do (cli/eprintln (text/format "Cannot read fixture " path)) (cli/exit 2) (trap)))))
+
+; Emits the first file as a module with the remaining files available as imports.
+(fn main [] unit/T
+  (let paths (cli/args)
+    (match (build (array/get paths 0) paths (array/map paths read) false)
+      ((Ok bytes) (cli/write-bytes bytes))
+      ((Err message) (do (cli/eprintln message) (cli/exit 1))))))

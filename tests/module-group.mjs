@@ -3,8 +3,7 @@ import {checkLink} from './link.mjs'
 import {checkConstants} from './constant.mjs'
 import {checkFunctionReferences} from './function-reference.mjs'
 import {checkDepth} from './depth.mjs'
-import {checkCalls} from './call.mjs'
-import {checkArithmetic} from './arithmetic.mjs'
+import {execFileSync} from 'node:child_process'
 import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkLoops} from './loop.mjs'
@@ -32,6 +31,11 @@ import {checkProcess} from './process.mjs'
 import {checkArgs} from './args.mjs'
 import {checkRandom} from './random.mjs'
 
+function dxGroup(name) {
+  return (work, compile, selection) =>
+    execFileSync('bash', ['tests/wasm/group.sh', name, ...selection], {stdio: 'inherit'})
+}
+
 /**
  * Lists the runtime checks shared by the command and in-memory compiler.
  * Run tests/commands.sh test-report to check agreement with tools/test-group.dx.
@@ -41,8 +45,8 @@ export const moduleGroups = {
   constants: (work, compile) => checkConstants(compile),
   'function-refs': (work, compile) => checkFunctionReferences(compile),
   depth: (work, compile) => checkDepth(compile),
-  calls: (work, compile) => checkCalls(compile),
-  arithmetic: (work, compile) => checkArithmetic(compile),
+  calls: dxGroup('calls'),
+  arithmetic: dxGroup('arithmetic'),
   wide(work, compile) {
     checkWide(compile)
     checkNativeWide(compile, work)
