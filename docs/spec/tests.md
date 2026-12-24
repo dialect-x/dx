@@ -514,6 +514,8 @@ The session checks each use against its own enum and the standalone type command
 The [imported definition fixture](../../tests/fixtures/imported-definitions.dx) follows renamed imports and distinguishes repeated field names from local values.
 Standalone queries stop at an alias declaration and resolve the second field on a line to its own module.
 The same checks follow `Self`, static calls and default methods and distinguish two imported traits with identical signatures by module and line.
+For inline namespaces the fixture checks the same declaration coordinates through the resident checker and stdin lookups on CRLF source.
+The stdin checks also verify the exact status and diagnostic for private, unknown, unavailable and duplicate names.
 
 [Local inference checks](../../tests/commands/local-inference.sh) share the [inference suite](../../tests/step-inference.test.dx) with ordinary dX test discovery.
 The launcher checks both types and definitions in the same snapshot and exercises guest execution, exit status and source mapping.

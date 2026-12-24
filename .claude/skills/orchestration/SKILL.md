@@ -37,6 +37,8 @@ Have workers return their changes, verification results and unresolved assumptio
 Review each change against the original behavior and correct omissions before integration.
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
+For [position queries](../../../tests/fixtures/local-definitions.dx), compare the requested line and column even when answers agree.
+Two uses of the same type can resolve to the same declaration.
 For [callback traces](../../../tests/commands/callback-results.sh), check host calls after each invocation, including calls that discard a callback.
 Move an expected event across an invocation boundary and confirm the check fails even though the combined trace stays the same.
 For [line ending tests](../../../tests/commands/comment-examples.sh), capture fixture bytes before each invocation because text readers can silently normalize CRLF and CR to LF.

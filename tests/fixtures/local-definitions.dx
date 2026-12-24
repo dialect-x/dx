@@ -191,6 +191,32 @@
       (position path "definition" 13 51 (text/format path ":3:13"))
       (emit lines path "definition" 13 "inc" (text/format path ":13:16")))))
 
+(fn/private namespaces [] (array/T text/T)
+  (array/literal text/T
+    "(namespace client (import pkg/lib :as x) (fn use [] i32/T (x/id 42)))"
+    "(namespace pkg/lib :as m"
+    "  (struct/opaque T [(x i32/T)])"
+    "  (fn (id A) [(v A)] A v)"
+    "  (fn/private hidden [] i32/T 0)"
+    "  (fn visible [] i32/T (hidden)))"
+    "(fn use [(x m/T)] m/T (m/id x))"))
+
+; Uses the same declaration coordinates for resident queries and standalone stdin lookups.
+(fn/private declarations [(path text/T)] unit/T
+  (let/* [
+    (lines (namespaces))
+    (query (lambda [(line i32/T) (name text/T) (location text/T)] unit/T
+      (let target (text/format path location)
+        (if (text/= path "<stdin>") (cli/println target)
+          (match (text/index-of (array/get lines (- line 1)) name)
+            ((Some offset) (position path "definition" line (+ offset 1) target))
+            ((None) (trap)))))))]
+    (do
+      (query 1 "x/id" ":4:8")
+      (query 6 "hidden" ":5:15")
+      (query 7 "m/T" ":3:18")
+      (query 7 "m/id" ":4:8"))))
+
 ; Emits each source, its checker requests or the expected replies.
 (fn main [] unit/T
   (match (cli/args)
@@ -210,4 +236,7 @@
     ((:array "functions" "source") (cli/print (text/join (functions) "\n")))
     ((:array "functions" "requests") (signatures ""))
     ((:array "functions" "expected" path) (signatures path))
+    ((:array "inline" "source") (cli/print (text/join (namespaces) "\r\n")))
+    ((:array "inline" "requests") (declarations ""))
+    ((:array "inline" "expected" path) (declarations path))
     (_ (imported/generate (cli/args)))))
