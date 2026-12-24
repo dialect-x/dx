@@ -1,0 +1,27 @@
+(import std/pair)
+
+; Installs callbacks for the host to return.
+(import/table current "host" "current" funcref 1)
+; Obtains a callback for installation.
+(import/fn first "callbacks" "first" [] funcref)
+; Obtains a second reference to the installed callback.
+(import/fn second "callbacks" "second" [] funcref)
+; Reads the chosen callback.
+(import/fn run "callbacks" "run" [] funcref)
+; Reads the indirect multi-value result.
+(import/values fetch "callbacks" "fetch" [] (pair/T i32/T funcref))
+
+(fn/private invoke [(f funcref)] i32/T
+  (apply (ref/cast (FnRef i32/T i32/T) f) 41))
+
+; Checks the null state through both calling conventions.
+(fn empty [] bool/T
+  (and (ref/is-null (run))
+    (let [n f] (fetch) (and (= n 42) (ref/is-null f)))))
+
+; Populates the shared table and invokes every returned callback.
+(fn install [] bool/T
+  (do
+    (table/set current 0 (first))
+    (and (= (invoke (second)) 42) (= (invoke (run)) 42)
+      (let [n f] (fetch) (and (= n 42) (= (invoke f) 42))))))

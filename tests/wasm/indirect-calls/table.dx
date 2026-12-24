@@ -1,0 +1,27 @@
+(import std/pair)
+
+; Shares the two dispatch slots with the host.
+(import/table slots "host" "slots" funcref 2)
+
+; Supplies a single integer result.
+(fn step [(x i32/T)] i32/T (+ x 1))
+
+(fn/private split [(x i32/T)] (pair/T i32/T i32/T) (pair/make x 17))
+; Exposes an unmarked pair of integers.
+(export/values "parts" split)
+
+(fn/private flags [(x i32/T)] (pair/T bool/T i32/T) (pair/make (!= x 0) 17))
+; Exposes a marked boolean followed by an integer.
+(export/values "flags" flags)
+
+; Dispatches to the integer callback in slot zero.
+(fn call [(x i32/T)] i32/T (table/call slots 0 [i32/T] i32/T x))
+
+; Normalizes a raw boolean result from slot zero.
+(fn predicate [(x i32/T)] bool/T
+  (let value (table/call slots 0 [i32/T] bool/T x) value))
+
+; Verifies the second result before using the boolean in the first.
+(fn flag [(x i32/T)] bool/T
+  (let [active value] (table/call-values slots 1 [i32/T] (pair/T bool/T i32/T) x)
+    (and (= value 17) active)))

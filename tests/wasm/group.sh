@@ -26,7 +26,7 @@ compile_provider() {
   local entry=$1
   shift
   if [[ $group != "$suite" ]]; then
-    "${engine[@]}" --dir "$work::." "$selected" --entry "$entry.dx" build >"$work/$entry.wasm"
+    "${engine[@]}" --dir "$work::." --dir std::std "$selected" --std-preopen --entry "$entry.dx" build >"$work/$entry.wasm"
     printf 'build\n' | ./dx build --compiler "$selected" --stdio "$work/$entry.dx" -o "$work/$entry-resident.wasm" |
       grep -Fx '{"ok":true}' >/dev/null
     cmp "$work/$entry.wasm" "$work/$entry-resident.wasm"

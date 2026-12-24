@@ -1,0 +1,30 @@
+; Names the boolean type without changing its signature.
+(type/alias Flag bool/T)
+; Holds a predicate and a zero-result notification.
+(table erased funcref 2)
+; Holds the same predicate in a typed slot.
+(table typed (Nullable (FnRef Flag Flag)) 1)
+(elements erased 0 [negate (ref/values observe)])
+(elements typed 0 [negate])
+
+; Records the last notification.
+(global (mut seen) i32/T 0)
+(fn/private observe [(v i32/T)] unit/T (global/set seen v))
+(fn/private negate [(v Flag)] Flag (! v))
+
+; Negates a flag through the erased table.
+(fn direct [(v Flag)] Flag (table/call erased 0 [Flag] bool/T v))
+
+; Negates a flag through the typed table.
+(fn exact [(v Flag)] Flag (table/call typed 0 [bool/T] Flag v))
+
+; Normalizes the input with two negations.
+(fn nested [(v Flag)] Flag (! (table/call erased 0 [Flag] Flag v)))
+
+; Dispatches a zero-result notification.
+(fn send [(n i32/T)] unit/T (table/call erased 1 [i32/T] unit/T n))
+
+; Reads the last notification.
+(fn value [] i32/T (global/get seen))
+
+(export/values "notify" send)

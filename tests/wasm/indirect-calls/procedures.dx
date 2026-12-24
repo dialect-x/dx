@@ -1,0 +1,19 @@
+; Receives an event without a Wasm result.
+(import/fn log "host" "log" [i32/T] unit/T)
+; Exposes three representations of the imported procedure.
+(table entries funcref 3)
+; Preserves the import signature in an erased segment.
+(passive-elements erased [log])
+; Requests a native procedure with zero results.
+(passive-elements native (FnRef i32/T []) [log])
+; Requests an adapter returning one dX unit value.
+(passive-elements boxed (FnRef i32/T unit/T) [log])
+
+; Installs each representation into a separate slot.
+(fn install [] unit/T
+  (do
+    (table/init entries erased 0 0 1)
+    (table/init entries native 1 0 1)
+    (table/init entries boxed 2 0 1)))
+
+(export "entries" (table entries))

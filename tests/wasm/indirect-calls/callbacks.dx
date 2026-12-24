@@ -1,0 +1,30 @@
+(import std/pair)
+
+; Requests a callback with a null fallback.
+(import/fn choose "host" "choose" [i32/T funcref] funcref)
+; Returns a number and the current callback in two result slots.
+(import/values lookup "host" "lookup" [] (pair/T i32/T funcref))
+; Holds the imported multi-result function.
+(table registry funcref 1)
+(elements registry 0 [lookup])
+
+; Returns a reference to the private increment function.
+(fn first [] funcref (ref/func add))
+
+; Returns another reference to the same function.
+(fn second [] funcref (ref/func add))
+
+(fn/private add [(n i32/T)] i32/T (+ n 1))
+
+; Returns the host selection through a direct call.
+(fn run [] funcref (choose 7 (ref/null-func)))
+
+(fn/private fetch [] (pair/T i32/T funcref)
+  (table/call-values registry 0 [] (pair/T i32/T funcref)))
+
+(export/values "fetch" fetch)
+
+; Reports the host score when a callback is installed.
+(fn score [] i32/T
+  (let [n cb] (table/call-values registry 0 [] (pair/T i32/T funcref))
+    (if (ref/is-null cb) 0 n)))

@@ -1,0 +1,62 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/map)
+(import std/text)
+(import std/wasm)
+
+(struct/private Counts [(normal i32/T) (tail i32/T)])
+
+(fn/private record [(groups (map/T i32/T Counts)) (signature i32/T) (tail bool/T)] unit/T
+  (let counts (map/get-or groups signature (new Counts 0 0))
+    (map/put groups signature (if tail
+      (with counts {tail (+ 1 (get counts tail))})
+      (with counts {normal (+ 1 (get counts normal))})))))
+
+; Count dispatches by emitted signature regardless of numbering or function order.
+(fn/private count [(groups (map/T i32/T Counts)) (ops (list/T wasm/Instruction))] unit/T
+  (list/for-each ops (lambda [op]
+    (match op
+      ((CallIndirect _ signature _) (record groups signature false))
+      ((ReturnCallIndirect _ signature _) (record groups signature true))
+      ((:or (Block _ body) (Loop _ _ body) (TryTable _ _ body)) (count groups body))
+      ((If _ _ yes no)
+        (do (count groups yes) (match no ((Some body) (count groups body)) (_ ()))))
+      (_ ())))))
+
+(fn/private target [(bytes byte-array/T) (bodies (array/T wasm/CodeBody)) (name text/T)] i32/T
+  (let/* [
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (index (match (list/find exports (lambda [item] (text/= (get item name) name)))
+      ((Some {kind (Function) index i}) i)
+      (_ (trap))))
+    (imports (match (wasm/imports bytes)
+      ((Ok items) (list/length (list/filter items (lambda [item]
+        (match (get item descriptor) ((Function _) true) (_ false))))))
+      (_ (trap))))]
+    (match (wasm/body-instructions bytes (array/get bodies (- index imports)))
+      ((Ok (Link (RefFunc i) (Link (End) (Empty)))) i)
+      (_ (trap)))))
+
+(fn/private check [(name text/T) (flags bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes name 1048576) ((Ok data) data) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (groups ((map/create i32/T Counts)))
+    (_ (array/for-each bodies (lambda [body]
+      (match (wasm/body-instructions bytes body)
+        ((Ok ops) (count groups ops))
+        (_ (trap))))))
+    (entries (map/entries-unsorted groups))
+    (contains (lambda [(tail i32/T)] bool/T
+      (array/any entries (lambda [entry]
+        (let counts (get entry second)
+          (and (= (get counts normal) 1) (= (get counts tail) tail)))))))]
+    (if (and (contains 1)
+      (if flags (and (= (map/size groups) 2) (contains 2))
+        (and (= (map/size groups) 1) (= (target bytes bodies "first") (target bytes bodies "second")))))
+      () (do (cli/eprintln (text/format "Unexpected indirect dispatch or callback identity in " name)) (trap)))))
+
+; Checks tail calls and factory identities in both providers.
+(fn main [] unit/T
+  (do (check "callbacks.wasm" false) (check "flags.wasm" true)))
