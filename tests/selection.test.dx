@@ -1,6 +1,13 @@
+(import selection-model)
 (import std/array)
 (import std/equal)
 (import std/iter)
+
+(test "all 255 combinations through seven positions match recursive enumeration"
+  (= (selection-model/checked-rows false) 255))
+
+(test "all 16072 permutations through seven positions match recursive enumeration"
+  (= (selection-model/checked-rows true) 16072))
 
 (test "combinations and permutations follow input positions without sorting values"
   (let items (array/literal _ "z" "a" "b")

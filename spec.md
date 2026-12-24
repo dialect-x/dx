@@ -52,7 +52,7 @@ Use `--pointer` with [json-csv](app/json-csv.dx) to select [nested values](docs/
 Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) with `./dx run app/csv-json.dx` or supply column names for headerless data.
 Use `--no-header` for the reverse direction and [command/map](.claude/skills/dx/references/commands/supplied-arguments.md#transform-one-argument) to transform a single parsed argument.
 Group adjacent items by a computed key with [iter/runs-by](.claude/skills/dx/references/standard-library/iterators.md).
-Each pull consumes a finite run and buffers at most one item from the next run.
+Run `./dx test tests/selection.test.dx` to check all 255 combinations and 16,072 permutations through seven positions against a [recursive dX model](tests/selection-model.dx).
 Run `tests/commands.sh --native csv-json formats` to check the filters without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -60,9 +60,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [iterator selection model](tests/iterators.mjs) into dX and run it from the [named selection tests](tests/selection.test.dx).
-Keep the independent recursive enumeration for every combination and permutation size through seven input positions.
-Exercise both standalone and in-memory compilers and check repeated exhaustion.
+Move the [queue history model](tests/iterators.mjs) into dX and run it from the [named queue tests](tests/queue.test.dx).
+Preserve shortest failing histories and check object identity across the host boundary.
 
 ## Bootstrap details
 

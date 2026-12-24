@@ -1,0 +1,40 @@
+(import std/array)
+(import std/equal)
+(import std/iter)
+
+(struct/private Model [(ordered bool/T) (mut count i32/T)])
+
+; Extends prefixes independently of the iterator's position and cycle counters.
+(fn/private visit [(model Model) (cursor (iter/T (array/T i32/T))) (prefix (array/T i32/T))
+  (size i32/T) (depth i32/T)] bool/T
+  (if (= depth (array/length prefix))
+    (match (iter/next cursor)
+      ((None) false)
+      ((Some row)
+        (and (equal/same prefix row)
+          (do (set model count (+ 1 (get model count))) true))))
+    (let start (if (or (get model ordered) (= depth 0)) 0 (+ 1 (array/get prefix (- depth 1))))
+      (iter/all (iter/range start size) (lambda [i]
+        (if (and (get model ordered)
+          (iter/any (iter/range 0 depth) (lambda [j] (= i (array/get prefix j))))) true
+          (do
+            (array/set prefix depth i)
+            (visit model cursor prefix size (+ depth 1)))))))))
+
+(fn/private check [(model Model) (n i32/T) (k i32/T)] bool/T
+  (let/* [
+    (items (array/init n (lambda [i] i)))
+    (cursor (if (get model ordered) (iter/permutations items k) (iter/combinations items k)))]
+    (and
+      (visit model cursor (array/repeat 0 k) n 0)
+      (match (iter/next cursor) ((None) true) (_ false))
+      (match (iter/next cursor) ((None) true) (_ false)))))
+
+; Checks every selection size for zero through seven positions in lexicographic order.
+; Returns the verified row count or the negative one-based position of the first mismatch.
+(fn checked-rows [(ordered bool/T)] i32/T
+  (let model (new Model ordered 0)
+    (if (iter/all (iter/range 0 8) (lambda [n]
+      (iter/all (iter/range 0 (+ n 1)) (lambda [k] (check model n k)))))
+      (get model count)
+      (- -1 (get model count)))))

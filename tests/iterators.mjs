@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 
 /** Checks inferred item types and iteration order through host callbacks. */
 export function checkIterators(compile) {
@@ -173,7 +174,7 @@ export function checkIterators(compile) {
     assert.deepEqual(seen.splice(0), take ? [3] : [])
   }
   checkQueueModel(api)
-  checkSelections(api)
+  checkSelections(compile, api)
   assert.throws(() => api['reserved-vector'](-1), WebAssembly.RuntimeError)
   const reserved = api['reserved-vector'](8)
   assert.throws(() => api['vector-get'](reserved, 0), WebAssembly.RuntimeError)
@@ -360,28 +361,19 @@ function checkQueueModel(api) {
   }
 }
 
-// Generate the reference rows by extending prefixes with every legal next position.
-function checkSelections(api) {
-  for (let n = 0; n <= 7; n++) {
-    for (let k = 0; k <= n; k++) {
-      for (const ordered of [false, true]) {
-        const cursor = api.selections(n, k, ordered)
-        function visit(prefix) {
-          if (prefix.length === k) {
-            const row = api['pull-row'](cursor)
-            assert.ok(row, JSON.stringify({n, k, ordered, prefix}))
-            assert.deepEqual(Array.from({length: api.size(row)}, (_, i) => api.at(row, i)), prefix)
-            return
-          }
-          for (let i = 0; i < n; i++) {
-            if (ordered ? prefix.includes(i) : i <= prefix.at(-1)) continue
-            visit([...prefix, i])
-          }
-        }
-        visit([])
-        assert.equal(api['pull-row'](cursor), null)
-        assert.equal(api['pull-row'](cursor), null)
-      }
+// Run the same exhaustive dX model through both compilers and check row handles across the host boundary.
+function checkSelections(compile, api) {
+  const bytes = compile(readFileSync('tests/selection-model.dx', 'utf8'))
+  const model = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.equal(model['checked-rows'](0), 255)
+  assert.equal(model['checked-rows'](1), 16072)
+  for (const ordered of [0, 1]) {
+    const cursor = api.selections(2, 2, ordered)
+    for (const expected of ordered ? [[0, 1], [1, 0]] : [[0, 1]]) {
+      const row = api['pull-row'](cursor)
+      assert.deepEqual(Array.from({length: api.size(row)}, (_, i) => api.at(row, i)), expected)
     }
+    assert.equal(api['pull-row'](cursor), null)
+    assert.equal(api['pull-row'](cursor), null)
   }
 }
