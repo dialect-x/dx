@@ -1,0 +1,12 @@
+; Lets the checker observe the provider's memory after both instances have linked.
+(table calls funcref 2)
+; Exposes the dispatch table to the checker.
+(export "calls" (table calls))
+
+; Forwards a packed request to the run callback.
+(fn run [(size i32/T) (limit i32/T)] i32/T
+  (table/call calls 0 [i32/T i32/T] i32/T size limit))
+
+; Forwards a request with binary input to the capture callback.
+(fn capture [(size i32/T) (limit i32/T) (length i32/T)] i32/T
+  (table/call calls 1 [i32/T i32/T i32/T] i32/T size limit length))

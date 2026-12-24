@@ -1,0 +1,189 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+; Describes a captured process result shared with the provider.
+(type/alias Capture (result/T process/Output process/Error))
+; Connects the checker to the process callbacks.
+(import/table calls "dx_process_v1" "calls" funcref 2)
+; Contains the arguments, binary input and captured stdout.
+(import/memory buffer "provider" "dx_process_memory" 1)
+; Supplies a binary payload to capture.
+(import/fn feed "provider" "feed" [i32/T i32/T] i32/T)
+; Runs the direct request.
+(import/fn run "provider" "run" [text/T text/T] i32/T)
+; Runs the shell request.
+(import/fn shell "provider" "shell" [text/T text/T] i32/T)
+; Sends empty arguments up to the count limit.
+(import/fn many "provider" "many" [i32/T] i32/T)
+; Captures a direct call.
+(import/fn capture "provider" "capture" [i32/T] Capture)
+; Captures a shell call.
+(import/fn capture-shell "provider" "capture-shell" [i32/T] Capture)
+; Reads the status of a capture.
+(import/fn state "provider" "state" [Capture] i32/T)
+; Reads a byte of captured output.
+(import/fn byte-at "provider" "byte-at" [Capture i32/T] i32/T)
+
+; Specifies one expected call and its simulated result.
+(struct Request [(args byte-array/T) (limit i32/T) (length i32/T) (response i32/T) (reported i32/T)])
+; Holds at most one outstanding request.
+(global (mut pending) (Nullable Request) (ref/null Request))
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Process check failed for " label)) (cli/exit 1))))
+
+(fn/private imports [] unit/T
+  (let/* [
+    (data (match (cli/read-file-bytes "provider.wasm" 1048576) ((Ok bytes) bytes) (_ (trap))))
+    (items (match (wasm/imports data) ((Ok entries) (array/of-list entries)) (_ (trap))))]
+    (expect "import list" (match items
+      ((:array {module "dx_process_v1" name "run" descriptor (Function _)}
+        {module "dx_process_v1" name "capture" descriptor (Function _)}) true)
+      (_ false)))))
+
+(fn/private idle [] bool/T (ref/is-null (global/get pending)))
+
+(fn/private prepare [(args byte-array/T) (limit i32/T :default -1) (length i32/T :default -1)
+  (response i32/T :default 0) (reported i32/T :default 3)] unit/T
+  (do
+    (expect "missing host call" (idle))
+    (global/set pending (ref/nullable (new Request args limit length response reported)))))
+
+(fn/private request [(size i32/T) (limit i32/T) (length i32/T)] Request
+  (let/* [
+    (_ (expect "unexpected host call" (! (idle))))
+    (r (ref/require-non-null (global/get pending)))
+    (args (get r args))
+    (capacity (* 65536 (memory/size buffer)))]
+    (do
+      (global/set pending (ref/null Request))
+      (expect "output limit" (= limit (get r limit)))
+      (expect "input length" (= length (get r length)))
+      (expect "memory capacity" (and (>= capacity (+ 4 limit)) (>= capacity (+ size length))))
+      (expect "argument length" (= size (byte-array/length args)))
+      (expect "argument bytes" (iter/all (iter/range 0 size) (lambda [i]
+        (= (memory/load-byte buffer i) (byte-array/get args i)))))
+      r)))
+
+(fn/private spawn [(size i32/T) (limit i32/T)] i32/T
+  (let r (request size limit -1)
+    (do
+      (if (< limit 0) ()
+        (do
+          (memory/store-i32 buffer 0 (get r reported))
+          (memory/store-byte buffer 4 0)
+          (memory/store-byte buffer 5 255)
+          (memory/store-byte buffer 6 10)))
+      (get r response))))
+
+(fn/private exchange [(size i32/T) (limit i32/T) (length i32/T)] i32/T
+  (do
+    (request size limit length)
+    (expect "stdin bytes" (iter/all (iter/range 0 length) (lambda [i]
+      (= (memory/load-byte buffer (+ size i)) (if (= (+ i 1) length) 255 0)))))
+    (memory/store-i32 buffer 0 1)
+    (memory/store-byte buffer 4 193)
+    0))
+
+; Installs both callbacks before the first provider call.
+(elements calls 0 [spawn exchange])
+
+; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
+(fn/private ascii [(s text/T)] byte-array/T
+  (let/* [
+    (n (text/code-unit-length s))
+    (data (byte-array/repeat 0 n))]
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (byte-array/set data i (text/code-unit-at s i))))
+      data)))
+
+; Builds the expected wire bytes from independent UTF-8 literals.
+(fn/private direct [(arg byte-array/T)] byte-array/T
+  (let/* [
+    (n (byte-array/length arg))
+    (data (byte-array/repeat 0 (+ 12 n)))]
+    (do
+      (byte-array/copy data 0 (ascii "/bin/x") 0 6)
+      (byte-array/copy data 7 arg 0 n)
+      (byte-array/set data (+ 9 n) 206)
+      (byte-array/set data (+ 10 n) 187)
+      data)))
+
+(fn/private validate [] unit/T
+  (do
+    (expect "relative" (= (run "relative" "x") -2))
+    (expect "argument NUL" (= (run "/bin/x" "a\u0000b") -2))
+    (expect "path NUL" (= (run "/bin/x\u0000y" "") -2))
+    (expect "unpaired surrogate" (= (run "/bin/x" (ref/cast text/T (u16-array/literal 55296))) -2))
+    (expect "too many arguments" (= (many 4096) -3))
+    (expect "negative limit" (= (state (capture -1)) -2))
+    (expect "oversized limit" (= (state (capture 2147483647)) -2))
+    (expect "negative input limit" (= (feed 2 -1) -2))
+    (expect "oversized input limit" (= (feed 2 2147483644) -2))))
+
+(fn/private arguments [] unit/T
+  (let/* [
+    (emoji (byte-array/literal 240 159 153 130))
+    (large (byte-array/repeat 0 80000))
+    (empty (byte-array/repeat 0 (+ 7 4095)))]
+    (do
+      (iter/for-each (iter/range 0 20000) (lambda [i]
+        (byte-array/copy large (* 4 i) emoji 0 4)))
+      (prepare (direct large))
+      (expect "long argument" (= (run "/bin/x" (text/join (array/repeat "🙂" 20000) "")) 0))
+      (prepare (ascii "/bin/sh\u0000-c\u0000echo \"$1\"\u0000dx\u0000x; echo y\u0000"))
+      (expect "positional shell argument" (= (shell "echo \"$1\"" "x; echo y") 0))
+      (byte-array/copy empty 0 (ascii "/bin/x") 0 6)
+      (prepare empty)
+      (expect "maximum argument count" (= (many 4095) 0)))))
+
+(fn/private status [(response i32/T) (expected i32/T)] unit/T
+  (do
+    (prepare (direct (ascii "x")) :response response)
+    (expect "status" (= (run "/bin/x" "x") expected))))
+
+(fn/private output [] unit/T
+  (let args (ascii "/bin/x\u0000abc\u0000")
+    (do
+      (prepare args 200000 :response 37)
+      (let first (capture 200000)
+        (do
+          (expect "direct capture" (= (state first) 37))
+          (prepare (ascii "/bin/sh\u0000-c\u0000pwd\u0000dx\u0000") 3 :response 37)
+          (expect "shell capture" (= (state (capture-shell 3)) 37))
+          (prepare args 3 :response 37 :reported 4)
+          (expect "excess output" (= (state (capture 3)) -4))
+          (prepare args 100 :response -4 :reported 4)
+          (expect "host output limit" (= (state (capture 100)) -4))
+          (prepare args 100 :response -1 :reported 4)
+          (expect "host error" (= (state (capture 100)) -1))
+          (memory/fill buffer 4 42 3)
+          (expect "stdout snapshot" (and (= (byte-at first 0) 0)
+            (= (byte-at first 1) 255) (= (byte-at first 2) 10))))))))
+
+(fn/private input [(n i32/T) (limit i32/T) (expected i32/T)] unit/T
+  (do
+    (prepare (byte-array/literal 47 98 105 110 47 120 0 0 206 187 0) limit n)
+    (expect "input capture" (= (feed n limit) expected))))
+
+; Checks the process wire format without spawning a child.
+(fn main [] unit/T
+  (do
+    (imports)
+    (validate)
+    (arguments)
+    (status -1 -1)
+    (status -258 -1002)
+    (status 255 255)
+    (status 271 1015)
+    (output)
+    (input 0 1 193)
+    (input 262144 1 193)
+    (input 3 0 -4)
+    (expect "final callback" (idle))))

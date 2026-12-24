@@ -339,7 +339,9 @@ Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
 Both `process-host` and `clock-process-host` link `dx_process_v1.run` and `dx_process_v1.capture`.
-The latter also links the monotonic clock after the launcher checks `--allow-clock`.
+Run `tests/run-wasm.sh process` to check [argument packing, binary stdin and captured results](../../tests/wasm/process/check.dx) without spawning a child.
+The [test host](../../tests/wasm/process/host.dx) forwards calls through a table so the checker can inspect the provider’s memory after linking.
+The `clock-process-host` runner also links the monotonic clock after the launcher checks `--allow-clock`.
 The [process host](../../tools/process-host.h) supplies explicit binary input through a sealed anonymous file on descriptor zero after checking the executable grant.
 Each installed script runner reads its grants from descriptor 5 and closes it before starting the guest.
 Directory runners first read the preopen path and import selection as two NUL-terminated strings.

@@ -1,0 +1,52 @@
+(import std/process)
+(import std/result)
+
+; Builds binary stdin and reports the first captured byte or input error.
+(fn feed [(n i32/T) (limit i32/T)] i32/T
+  (let data (byte-array/repeat 0 n)
+    (do
+      (if (> n 0) (byte-array/set data (- n 1) 255) ())
+      (match (process/capture-input "/bin/x" (array/literal text/T "" "λ") data limit)
+        ((Ok out) (byte-array/get (get out stdout) 0))
+        ((Err (InvalidArgument)) -2)
+        ((Err (OutputLimit)) -4)
+        (_ -1)))))
+(fn/private status [(r (result/T process/Status process/Error))] i32/T
+  (match r
+    ((Ok (Exited code)) code)
+    ((Ok (Signaled signal)) (+ 1000 signal))
+    ((Err (Denied)) -1)
+    ((Err (InvalidArgument)) -2)
+    ((Err (TooLarge)) -3)
+    ((Err (OutputLimit)) -4)
+    ((Err (Host n)) (- 0 (+ 1000 n)))))
+
+; Requests a direct invocation with empty and non-ASCII arguments.
+(fn run [(path text/T) (arg text/T)] i32/T
+  (status (process/run path (array/literal text/T arg "" "λ"))))
+
+; Passes one positional parameter through the shell wrapper.
+(fn shell [(script text/T) (arg text/T)] i32/T
+  (status (process/shell script (array/literal text/T arg))))
+
+; Captures a direct invocation.
+(fn capture [(limit i32/T)] (result/T process/Output process/Error)
+  (process/capture "/bin/x" (array/literal text/T "abc") limit))
+
+; Captures a shell invocation.
+(fn capture-shell [(limit i32/T)] (result/T process/Output process/Error)
+  (process/capture-shell "pwd" (array/literal text/T) limit))
+
+; Translates a captured status or error into a test code.
+(fn state [(r (result/T process/Output process/Error))] i32/T
+  (match r
+    ((Ok output) (status (variant (result/T process/Status process/Error) Ok (get output status))))
+    ((Err e) (status (variant (result/T process/Status process/Error) Err e)))))
+
+; Reads one byte from the captured snapshot.
+(fn byte-at [(r (result/T process/Output process/Error)) (i i32/T)] i32/T
+  (match r ((Ok output) (byte-array/get (get output stdout) i)) (_ (trap))))
+
+; Requests a direct invocation with the selected number of empty arguments.
+(fn many [(n i32/T)] i32/T
+  (status (process/run "/bin/x" (array/repeat "" n))))

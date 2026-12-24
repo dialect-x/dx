@@ -8,7 +8,6 @@ import {checkExceptions} from './exception.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkWebSocket} from './websocket.mjs'
-import {checkProcess} from './process.mjs'
 import {checkRandom} from './random.mjs'
 
 function dxGroup(name) {
@@ -28,7 +27,6 @@ const remaining = {
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   'scoped-file': (work, compile) => checkScopedFile(compile),
   websocket: (work, compile) => checkWebSocket(compile),
-  process: (work, compile) => checkProcess(compile),
   random: (work, compile) => checkRandom(compile),
 }
 
