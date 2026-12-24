@@ -138,6 +138,7 @@ tests/fixtures/span/corpus.dx span-corpus
 tests/fixtures/span/host.dx span-pages span-corpus
 tests/help-catalog.sh offline-help
 tests/median.dx median
+tests/select.mjs select
 tests/source-ranges.mjs source-ranges
 tests/step-inference.test.dx local-inference
 tests/type-query.mjs type-query

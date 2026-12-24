@@ -17,7 +17,7 @@ const session = standaloneReader(flags[1])
 const repair = source => session.repair('code.dx', source)
 const read = () => readFileSync(path, 'utf8')
 function command(...args) {
-  if (['select', 'check', 'fix', 'fmt'].includes(args[0])) args.splice(1, 0, ...flags)
+  if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)
   return spawnSync(dx, args, {cwd: dir, encoding: 'utf8'})
 }
 function query(...args) {
@@ -903,57 +903,6 @@ try {
   writeFileSync(join(dir, 'large.dx'), large, {flag: 'wx'})
   const match = command('select', '(form fn name)', 'large.dx')
   assert.equal(match.stdout, 'large.dx:2:1: (fn name [] unit/T ())\n', match.stderr)
-  const compact = [
-    '(fn demo [] i32/T',
-    '  ; (let/* [(old 0)] old)',
-    '  (let/* [(s "(let/* [(x 1)] x)") (y (let/* [(x 2)] x))] y))',
-    '',
-  ]
-  const expanded = [
-    ...compact.slice(0, 2),
-    '  (let/* [',
-    '    (s "(let/* [(x 1)] x)")',
-    '    (y (let/* [',
-    '      (x 2)]',
-    '      x))]',
-    '    y))',
-    '',
-  ]
-  writeFileSync(path, compact.join('\r\n'))
-  assert.equal(command('fmt', '--check', 'code.dx').status, 1)
-  assert.equal(command('fmt', 'code.dx').status, 0)
-  assert.equal(read(), expanded.join('\r\n'))
-  assert.equal(command('fmt', '--check', 'code.dx').status, 0)
-  const malformed = '#!/usr/bin/env dx\r\n(let/* [(x 1)] 🙂]'
-  writeFileSync(path, malformed)
-  for (const mode of [[], ['--check']]) {
-    const failed = command('fmt', ...mode, 'code.dx')
-    assert.equal(failed.status, 1)
-    assert.equal(failed.stderr, "code.dx:2:17: expected ')', found ']'\n")
-    assert.equal(read(), malformed)
-  }
-  const guide = join(dir, 'example.md')
-  const blocks = ['  Keep prose.', '```dx', '(a', 'b', '```', '```js', '(a', 'b', '```', '']
-  writeFileSync(guide, blocks.join('\r\n'), {flag: 'wx'})
-  const second = join(dir, 'second file.dx')
-  writeFileSync(second, compact.join('\r\n'), {flag: 'wx'})
-  const paths = ['example.md', 'code.dx', 'second file.dx']
-  const diagnostic = "code.dx:2:17: expected ')', found ']'\n"
-  for (const mode of [[], ['--check']]) {
-    const failed = command('fmt', ...mode, ...paths)
-    assert.equal(failed.status, 1)
-    assert.equal(failed.stdout, '')
-    assert.equal(failed.stderr, mode.length ? 'example.md\n' + diagnostic + 'second file.dx\n' : diagnostic)
-    assert.equal(readFileSync(guide, 'utf8'), blocks.join('\r\n'))
-    assert.equal(read(), malformed)
-    assert.equal(readFileSync(second, 'utf8'), compact.join('\r\n'))
-  }
-  writeFileSync(path, expanded.join('\r\n'))
-  assert.equal(command('fmt', ...paths).status, 0)
-  blocks[3] = '  b'
-  assert.equal(readFileSync(guide, 'utf8'), blocks.join('\r\n'))
-  assert.equal(readFileSync(second, 'utf8'), expanded.join('\r\n'))
-  assert.equal(command('fmt', '--check', ...paths).status, 0)
   comparePatch('🙂 (g x x)(g x) ; hi\r\n', '(replace (enclosing (form g) (atom x)) [🙂])',
     '🙂 [🙂][🙂] ; hi\r\n')
   comparePatch('(g)(g)', '(replace (form g) atom)', /merge/)

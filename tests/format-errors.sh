@@ -75,6 +75,56 @@ printf %s "$markdown" | cmp - guide.MD
 run 0 guide.MD
 printf '📄\r\n~~~lisp\r\n(f\r\n  x)\r\n~~~\n~~~dx\n(g\n  x)\n~~~\n~~~js\n(h\nx)\n~~~' | cmp - guide.MD
 
+# Expand nested bindings without changing similar text inside a comment or string.
+prefix=$'(fn demo [] i32/T\r\n  ; (let/* [(old 0)] old)\r\n'
+compact=$prefix$'  (let/* [(s "(let/* [(x 1)] x)") (y (let/* [(x 2)] x))] y))\r\n'
+expanded=$prefix$'  (let/* [\r\n    (s "(let/* [(x 1)] x)")\r\n    (y (let/* [\r\n      (x 2)]\r\n      x))]\r\n    y))\r\n'
+printf %s "$compact" >code.dx
+run 1 --check code.dx
+printf 'code.dx\n' | cmp - err
+printf %s "$compact" | cmp - code.dx
+run 0 code.dx
+[[ ! -s err ]]
+printf %s "$expanded" | cmp - code.dx
+run 0 --check code.dx
+[[ ! -s err ]]
+
+malformed=$'#!/usr/bin/env dx\r\n(let/* [(x 1)] 🙂]'
+diagnostic="code.dx:2:17: expected ')', found ']'"
+printf %s "$malformed" >|code.dx
+run 1 code.dx
+printf '%s\n' "$diagnostic" | cmp - err
+printf %s "$malformed" | cmp - code.dx
+run 1 --check code.dx
+printf '%s\n' "$diagnostic" | cmp - err
+printf %s "$malformed" | cmp - code.dx
+
+# A malformed middle file must leave both neighbors untouched.
+guide=$'  Keep prose.\r\n```dx\r\n(a\r\nb\r\n```\r\n```js\r\n(a\r\nb\r\n```\r\n'
+printf %s "$guide" >example.md
+printf %s "$compact" >'second file.dx'
+paths=(example.md code.dx 'second file.dx')
+for mode in write check; do
+  if [[ $mode == write ]]; then
+    run 1 "${paths[@]}"
+    printf '%s\n' "$diagnostic" | cmp - err
+  else
+    run 1 --check "${paths[@]}"
+    printf '%s\n' example.md "$diagnostic" 'second file.dx' | cmp - err
+  fi
+  printf %s "$guide" | cmp - example.md
+  printf %s "$malformed" | cmp - code.dx
+  printf %s "$compact" | cmp - 'second file.dx'
+done
+printf %s "$expanded" >|code.dx
+run 0 "${paths[@]}"
+[[ ! -s err ]]
+printf '  Keep prose.\r\n```dx\r\n(a\r\n  b\r\n```\r\n```js\r\n(a\r\nb\r\n```\r\n' | cmp - example.md
+printf %s "$expanded" | cmp - code.dx
+printf %s "$expanded" | cmp - 'second file.dx'
+run 0 --check "${paths[@]}"
+[[ ! -s err ]]
+
 # Split a surrogate pair across the first 32768 UTF-16 units.
 printf -v padded '%32767s' ''
 padded=${padded// /x}🙂

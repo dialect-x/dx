@@ -57,7 +57,7 @@ Explicitly named symbolic links update their targets in place.
 On Linux the launcher rechecks each open destination before writing through its descriptor.
 
 [Batch formatting](../../.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
-The [editing checks](../../tests/select.mjs) cover failed batches and the [packaged launcher](../../tests/launcher.mjs) accepts paths containing spaces.
+The [formatter checks](../../tests/format-errors.sh) cover failed batches and the [packaged launcher](../../tests/launcher.mjs) accepts paths containing spaces.
 
 [Delimiter repair](../../.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
 The [repair command](../../tools/repair.dx) runs inside the bundled preview module and can also build independently with a selected compiler.

@@ -13,6 +13,8 @@ Select `launcher build-session search cold-tools search-reuse search-cache fix s
 Select `libraries` for sibling workspace grants, local dependency edits and diamond imports.
 Use `tests/commands.sh tree-tools` for [directory and manifest selection](../../tests/commands/tree-tools.sh) without Node.
 Select `tree-query dependency-graph test-report completion format-errors` for tagged trees, dependency inspection and scripting tools.
+Run `tests/commands.sh format-errors` for [formatter diagnostics and batch writes](../../tests/format-errors.sh) without Node.
+A malformed file must leave earlier and later files untouched, including Markdown fences and CRLF separators.
 Run `bash tests/test-report.sh` to [check the report CLI](../../tests/test-report.sh) with Node blocked.
 The [dX verifier](../../verify/test-report.dx) checks the selected protocol names, CSV quoting, NUL-terminated completions and diagnostics.
 The `test-report` command group compares the dX catalog with both [Wasm inventories](../../tests/wasm-groups.txt) without Node.
