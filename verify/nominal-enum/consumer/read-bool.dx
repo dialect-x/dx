@@ -1,0 +1,10 @@
+(import std/option :as o)
+
+; Imports a factory returning the boolean option constructor.
+(import/fn factory "p" "factory" [] (FnRef (o/T bool/T)))
+
+; Calls the returned function and reads its option.
+(fn read [] bool/T (match (apply (factory)) ((Some x) x) ((None) true)))
+
+; Casts either case and preserves the original reference.
+(fn narrow [(v eq/T)] eq/T (eq/of-ref (ref/cast (o/T bool/T) v)))

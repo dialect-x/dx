@@ -44,7 +44,7 @@ Imported payload-free enums use a sibling function type in their recursion group
 Its result types encode the case count in base four, least significant digit first.
 This preserves the distinction between different case counts without adding fields to instances.
 Changing the order of cases can change the meaning of a tag even when the count matches.
-Run `node verify/nominal-enums.mjs` to exercise independent producers and consumers.
+Run `verify/abi.sh nominal-enums` to exercise independent producers and consumers.
 
 ## Derived enumeration
 

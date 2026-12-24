@@ -1,0 +1,27 @@
+(import app/term :as expr)
+
+; Exchanges a term with the independently compiled provider.
+(import/fn echo "provider" "echo" [expr/Term] expr/Term)
+
+(enum/private Box (Value eq/T))
+
+; Follows branches to their leaf or an empty case.
+(fn unpack [(v expr/Term)] i32/T
+  (match v
+    ((Number n) n)
+    ((Branch node) (unpack (get node child)))
+    ((Empty) -1)))
+
+; Recognizes a matching term, node or array after erasure.
+(fn read [(v eq/T)] i32/T
+  (match (variant Box Value v)
+    ((Value (:is expr/Term term)) (unpack (echo term)))
+    ((Value (:is expr/Node n)) (unpack (get n child)))
+    ((Value (:is (array/T expr/Term) xs)) (unpack (array/get xs 0)))
+    (_ -2)))
+
+; Returns a matching term with its original identity or traps.
+(fn narrow [(v eq/T)] eq/T (eq/of-ref (ref/cast expr/Term v)))
+
+; Tests the nullable version of the imported term type.
+(fn optional [(v (Nullable eq/T))] bool/T (ref/test (Nullable expr/Term) v))

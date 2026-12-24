@@ -1,0 +1,4 @@
+(import app/term :as t)
+
+; Constructs a term with a phantom boolean argument.
+(fn leaf [] (t/Term bool/T) (variant t/Term Number 42))

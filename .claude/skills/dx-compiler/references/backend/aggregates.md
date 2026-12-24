@@ -86,7 +86,7 @@ For byte literal changes, run `node bench/byte-size.mjs`.
 Compare constant reads with the expected integer command for both signed and unsigned access.
 Comparing two literal reads can hide a redundant conversion shared by both.
 
-For scalar array identity, run `verify/scalar-arrays.sh --compiler FILE.wasm` and repeat with `--optimized` to check links in both directions.
+For scalar array identity, run `verify/abi.sh scalar-arrays --compiler FILE.wasm` and repeat with `--optimized` to check links in both directions.
 The [independent array layouts](../../../../../verify/abi.md#scalar-array-identity) must distinguish integer, boolean and unit arrays even though each stores i32 values.
 When changing record identity, run `node verify/nominal-records.mjs --compiler FILE.wasm`.
 The explicit path also works in an archive without a checkout seed.
@@ -104,7 +104,7 @@ Link the same declaration from independent builds and reject an identical layout
 A mixed recursion group can also contain an explicit function type in a marker position.
 Exercise that collision in the [binary tests](../../../../../compiler/binary.test.dx).
 
-For enum layout changes, run `node verify/nominal-enums.mjs` before and after editing the emitter.
+For enum layout changes, run `verify/abi.sh nominal-enums` before and after editing the emitter.
 Compare matching aliases with mismatched owners, names, case counts and phantom arguments.
 Check linking, casts and fresh allocations independently.
 

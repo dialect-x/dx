@@ -1,0 +1,29 @@
+(import app/other :as t)
+
+; Constructs a numeric leaf.
+(fn leaf [] t/Term (variant t/Term Number 42))
+
+; Constructs a branch containing a leaf.
+(fn branch [] t/Term (variant t/Term Branch (new t/Node (leaf))))
+
+; Constructs a term without a payload.
+(fn empty [] t/Term (variant t/Term Empty))
+
+; Wraps an empty term.
+(fn node [] t/Node (new t/Node (empty)))
+
+; Exchanges a term over a typed import.
+(fn echo [(v t/Term)] t/Term v)
+
+; Constructs a mutable array containing one leaf.
+(fn items [] (array/T t/Term) (array/literal t/Term (leaf)))
+
+; Erases each result for the independent cast checks.
+(fn value [(index i32/T)] eq/T
+  (match index
+    (0 (eq/of-ref (leaf)))
+    (1 (eq/of-ref (branch)))
+    (2 (eq/of-ref (empty)))
+    (3 (eq/of-ref (node)))
+    (4 (eq/of-ref (items)))
+    (_ (trap))))

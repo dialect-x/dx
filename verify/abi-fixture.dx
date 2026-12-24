@@ -1,0 +1,50 @@
+(import std/byte-array)
+(import std/cli)
+(import std/hex)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+; Unwraps a successful fixture operation or reports its path.
+(fn (require A E) [(input (result/T A E)) (path text/T)] A
+  (match input
+    ((Ok value) value)
+    (_ (do (cli/eprintln (text/format "Cannot process " path)) (cli/exit 1) (trap)))))
+
+; Reads a compiled fixture by its stem.
+(fn read [(name text/T)] byte-array/T
+  (require (cli/read-file-bytes (text/format name ".wasm") 1048576) name))
+
+(fn/private escape [(out text/Builder) (digits text/T) (at i32/T)] text/T
+  (if (= at (text/code-unit-length digits)) (text/of-builder out)
+    (do
+      (text/append out "\\")
+      (text/append out (text/slice digits at (+ at 2)))
+      (escape out digits (+ at 2)))))
+
+; Encodes the original module bytes for a Wasmtime test script.
+(fn binary [(name text/T) (named bool/T)] text/T
+  (text/format "(module " (if named (text/format "$" name " ") "")
+    "binary \"" (escape (text/builder) (hex/encode (read name)) 0) "\")"))
+
+; Binds a previously instantiated module to an import namespace.
+(fn register [(key text/T) (name text/T)] unit/T
+  (cli/println (text/format "(register \"" key "\" $" name ")")))
+
+; Requires linking to fail at the specified import.
+(fn reject [(consumer text/T) (field text/T)] unit/T
+  (cli/println (text/format "(assert_unlinkable " consumer " \"incompatible import type for \u0060" field "\u0060\")")))
+
+
+; Measures the type section payload and the complete binary in bytes.
+(struct Size [(types i32/T) (binary i32/T)])
+
+; Reads the type section size independently of the compiler.
+(fn size [(name text/T)] Size
+  (let/* [
+    (bytes (read name))
+    (sections (require (wasm/sections bytes) name))]
+    (match (list/find sections (lambda [s] (= (get s id) 1)))
+      ((Some section) (new Size (get section length) (byte-array/length bytes)))
+      (_ (trap)))))

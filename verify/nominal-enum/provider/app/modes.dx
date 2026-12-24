@@ -1,0 +1,2 @@
+; Defines a tag-only setting.
+(enum Mode (Low) (High))

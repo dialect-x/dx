@@ -1,0 +1,2 @@
+; Defines a term with a number or an empty case.
+(enum Term (Number i32/T) (Empty))

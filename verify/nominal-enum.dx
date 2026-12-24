@@ -1,0 +1,109 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(struct/private Clients [(cast text/T) (read text/T) (accepts text/T)])
+
+(fn/private template [(path text/T)] text/T
+  (fixture/require (cli/read-file-text path) path))
+
+(fn/private expect [(name text/T) (result i32/T)] unit/T
+  (cli/println (text/format "(assert_return (invoke \"" name "\") (i32.const " result "))")))
+
+(fn/private cast [(index i32/T) (matches bool/T)] unit/T
+  (let call (text/format "(invoke \"identity\" (i32.const " index "))")
+    (cli/println (if matches
+      (text/format "(assert_return " call " (i32.const 1))")
+      (text/format "(assert_trap " call " \"cast failure\")")))))
+
+; Check the leaf, branch, empty term, record and array in that order.
+(fn/private terms [(clients Clients) (matches bool/T)] unit/T
+  (do
+    (cli/println (get clients read))
+    (array/for-each (array/literal i32/T 0 1 2 3 4) (lambda [i]
+      (let expected (if matches (match i ((:or 2 3) -1) (_ 42)) -2)
+        (cli/println (text/format "(assert_return (invoke \"read\" (i32.const " i ")) (i32.const " expected "))")))))
+    (cli/println (get clients cast))
+    (cast 0 matches)
+    (cast 1 matches)
+    (cast 2 matches)))
+
+; Retain the correctly linked client while passing erased values from incompatible providers.
+(fn/private check [(clients Clients) (prefix text/T) (target text/T) (reader text/T)
+  (own text/T) (providers (array/T text/T)) (field text/T) (expected i32/T)] unit/T
+  (let/* [
+    (consumer (fixture/binary (text/format target reader) false))
+    (key (if (text/= field "echo") "provider" "p"))]
+    (do
+      (fixture/register key (text/format prefix own))
+      (cli/println consumer)
+      (cli/println "(register \"client\")")
+      (if (text/= field "echo") () (expect "read" expected))
+      (array/for-each providers (lambda [name]
+        (let/* [
+          (matches (text/= name own))
+          (provider (text/format prefix name))]
+          (do
+            (if matches ()
+              (do
+                (fixture/register key provider)
+                (fixture/reject consumer (text/format key "::" field))))
+            (fixture/register "values" provider)
+            (match field
+              ("echo" (terms clients matches))
+              ("factory" (do (cli/println (get clients cast)) (cast 0 matches) (cast 1 matches)))
+              ("make"
+                (do
+                  (cli/println (get clients accepts))
+                  (expect "fresh" 1)
+                  (expect "accepts" (if matches 1 0))
+                  (cli/println (get clients cast))
+                  (cast 0 matches)))
+              (_ (trap))))))))))
+
+(fn/private tags [(clients Clients) (source text/T) (target text/T)] unit/T
+  (let labels (array/literal text/T "tag-ib" "tag-bi" "tag-bb")
+    (array/for-each labels (lambda [type]
+      (do
+        (fixture/register "client" (text/format target type))
+        (array/for-each labels (lambda [actual]
+          (do
+            (fixture/register "values" (text/format source actual))
+            (cli/println (get clients accepts))
+            (expect "accepts" (if (text/= type actual) 1 0))))))))))
+
+; Compares recursive and fieldless variants across independent builds and optimization levels.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (clients (new Clients (template "cast.wast") (template "read.wast") (template "accepts.wast")))
+    (terms (array/literal text/T "term" "other" "extended"))
+    (options (array/literal text/T "option-bool" "option-i32"))
+    (modes (array/literal text/T "mode" "mode-owner" "mode-name" "mode-extra"))]
+    (do
+      (array/for-each variants (lambda [prefix]
+        (array/for-each (array/literal (array/T text/T) terms options modes (array/literal text/T "tag-ib" "tag-bi" "tag-bb"))
+          (lambda [names] (array/for-each names (lambda [name]
+            (cli/println (fixture/binary (text/format prefix name) true))))))))
+      (array/for-each variants (lambda [source]
+        (array/for-each variants (lambda [target]
+          (do
+            (check clients source target "reader" "term" terms "echo" 0)
+            (check clients source target "read-bool" "option-bool" options "factory" 1)
+            (check clients source target "read-i32" "option-i32" options "factory" 42)
+            (check clients source target "read-mode" "mode" modes "make" 2)
+            (tags clients source target)))))))))
+
+; Checks that the owner marker changes only the type section and reports the phantom cost.
+(fn report [] unit/T
+  (let/* [
+    (local (fixture/size "local"))
+    (marked (fixture/size "marked"))
+    (specialized (fixture/size "specialized"))]
+    (do
+      (if (!= (- (get marked binary) (get local binary)) (- (get marked types) (get local types)))
+        (do (cli/eprintln "Owner marker changed bytes outside the type section") (cli/exit 1)) ())
+      (cli/println (text/format "app/term + Term: type section " (get local types) " → " (get marked types)
+        " bytes; binary " (get local binary) " → " (get marked binary) " bytes."))
+      (cli/println (text/format "One phantom scalar argument: type section " (get marked types)
+        " → " (get specialized types) " bytes.")))))

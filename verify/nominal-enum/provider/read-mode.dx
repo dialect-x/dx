@@ -1,0 +1,13 @@
+(import app/modes :as m)
+
+; Imports the typed mode constructor.
+(import/fn make "p" "make" [] m/Mode)
+
+; Distinguishes the cases returned by the imported factory.
+(fn read [] i32/T (match (make) ((Low) 1) ((High) 2)))
+
+; Tests the exact package and declaration identity of the setting.
+(fn accepts [(v eq/T)] bool/T (ref/test m/Mode v))
+
+; Returns a matching setting without copying it or traps.
+(fn narrow [(v eq/T)] eq/T (eq/of-ref (ref/cast m/Mode v)))

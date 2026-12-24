@@ -6,7 +6,7 @@ The cast checker recognizes types with a stable Wasm identity.
 When extending it, first compare independent producer and consumer modules with the same and different source types.
 Include an unused type argument or an empty array to exercise identity independently of stored values.
 The compiler records package names during type resolution and emits the markers with each Wasm recursion group.
-[Cast eligibility](../../../../../compiler/reference.dx) · [Heap type emission](../../../../../compiler/layout.dx) · [Enum linking tests](../../../../../verify/nominal-enums.mjs)
+[Cast eligibility](../../../../../compiler/reference.dx) · [Heap type emission](../../../../../compiler/layout.dx) · [Enum linking tests](../../../../../verify/nominal-enum.dx)
 
 Use `(eq/of-ref obj)` to give a record, enum, array, text, `byte-array/T`, closure or i31 the common type `eq/T`.
 A nullable reference widens to `(Nullable eq/T)`.

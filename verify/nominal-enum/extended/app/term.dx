@@ -1,0 +1,5 @@
+; Defines the term in a recursive enum and record pair.
+(enum Term (Number i32/T) (Branch Node) (Empty) (Extra i64/T))
+
+; Wraps a child term for a branch.
+(struct Node [(child Term)])

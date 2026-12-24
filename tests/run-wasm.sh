@@ -55,10 +55,10 @@ fi
 export DX_CACHE_DIR="$work/cache"
 verify_abi() {
   local suite
-  for suite in nominal-records nominal-enums generic-records native-callbacks; do
+  for suite in nominal-records generic-records native-callbacks; do
     node --disable-warning=ExperimentalWarning "verify/$suite.mjs" "$@"
   done
-  verify/scalar-arrays.sh "$@"
+  verify/abi.sh all "$@"
 }
 case $mode in
   abi) verify_abi "${selection[@]}" "$@"; exit 0 ;;

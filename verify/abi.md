@@ -71,7 +71,7 @@ The [launcher checks](../tests/launcher.mjs) pass a record and a table between m
 
 ## Scalar array identity
 
-Run `verify/scalar-arrays.sh --compiler FILE.wasm` to exercise all seven scalar element types without Node.
+Run `verify/abi.sh scalar-arrays --compiler FILE.wasm` to exercise all seven scalar element types without Node.
 The [dX generator](scalar-array.dx) builds independent factories, nullable callbacks and consumers.
 For each of 49 pairs, a [Wasmtime client](scalar-array/pair.wast) tests the reference and checks that a cast preserves identity or traps.
 Each of the 42 mismatches must also reject the wrong factory and the wrong callback separately.
@@ -90,9 +90,11 @@ The [record verifier](nominal-records.mjs) compares eight independently compiled
 It varies the nullability of the record or inner-array element, checks imports in both parameter and result positions and tests mutation through the narrowed reference.
 Each linking fixture returns an empty array, so type recognition depends only on the Wasm type.
 
-Run `node verify/nominal-enums.mjs` for a recursive enum and record emitted in opposite declaration orders.
+Run `verify/abi.sh nominal-enums` for a recursive enum and record emitted in opposite declaration orders.
 It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests.
-An optimized producer must pass the same checks.
+The [enum verifier](nominal-enum.dx) uses [independent source roots](nominal-enum) so identical package names can resolve to different declarations.
+Pass `--optimized` to check each producer and consumer in both forms.
+Use `verify/abi.sh all` to share the driver and batch decoder with the scalar array checks.
 
 
 The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean.

@@ -1,0 +1,4 @@
+(import app/term :as e)
+
+; Constructs a term with a package identity marker.
+(fn leaf [] e/Term (variant e/Term Number 42))

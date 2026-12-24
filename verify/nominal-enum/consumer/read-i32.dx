@@ -1,0 +1,10 @@
+(import std/option :as o)
+
+; Imports a factory returning the integer option constructor.
+(import/fn factory "p" "factory" [] (FnRef (o/T i32/T)))
+
+; Calls the returned function and reads its option.
+(fn read [] i32/T (match (apply (factory)) ((Some x) x) ((None) 42)))
+
+; Casts either case and preserves the original reference.
+(fn narrow [(v eq/T)] eq/T (eq/of-ref (ref/cast (o/T i32/T) v)))

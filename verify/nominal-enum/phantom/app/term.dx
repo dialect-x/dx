@@ -1,0 +1,2 @@
+; Defines a term whose payload is independent of its type argument.
+(enum (Term A) (Number i32/T) (Empty))

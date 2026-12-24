@@ -1,0 +1,5 @@
+; Defines a term with a number or an empty case.
+(enum Term (Number i32/T) (Empty))
+
+; Constructs the entry-local size baseline.
+(fn leaf [] Term (variant Term Number 42))

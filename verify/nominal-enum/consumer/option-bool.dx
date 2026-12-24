@@ -1,0 +1,14 @@
+(import std/option :as o)
+
+; Constructs a populated option.
+(fn some [] (o/T bool/T) (variant o/T Some true))
+
+; Constructs an absent option.
+(fn none [] (o/T bool/T) (variant o/T None))
+
+; Returns a typed reference to the populated option constructor.
+(fn factory [] (FnRef (o/T bool/T)) (ref/func some))
+
+; Erases either case for the cast checks.
+(fn value [(index i32/T)] eq/T
+  (eq/of-ref (match index (0 (some)) (1 (none)) (_ (trap)))))

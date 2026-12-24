@@ -1,0 +1,19 @@
+(import std/array)
+(import std/cli)
+(import nominal-enum)
+(import scalar-array)
+
+; Writes fixture sources, a Wasmtime test script or the verified size report.
+(fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (variants (match args
+      ((:array _ "script" "--optimized") (array/literal text/T "" "opt-"))
+      (_ (array/literal text/T ""))))]
+    (match args
+      ((:array "scalar-arrays" "sources") (scalar-array/sources))
+      ((:array "scalar-arrays" "script" :rest) (scalar-array/matrix variants))
+      ((:array "scalar-arrays" "report") (scalar-array/report))
+      ((:array "nominal-enums" "script" :rest) (nominal-enum/matrix variants))
+      ((:array "nominal-enums" "report") (nominal-enum/report))
+      (_ (cli/exit 2)))))

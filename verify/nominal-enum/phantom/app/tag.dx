@@ -1,0 +1,2 @@
+; Carries two type arguments without storing payloads.
+(enum (Tag A B) (Only))

@@ -1,0 +1,7 @@
+(import app/modes :as settings)
+
+; Allocates a fresh high setting.
+(fn make [] settings/Mode (variant settings/Mode High))
+
+; Exposes the setting through the common erased factory signature.
+(fn value [(_index i32/T)] eq/T (eq/of-ref (make)))

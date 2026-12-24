@@ -1,0 +1,10 @@
+(import app/tag)
+
+; Constructs the only case at this specialization.
+(fn make [] (tag/Tag i32/T bool/T) (variant (tag/Tag i32/T bool/T) Only))
+
+; Tests both phantom arguments in declaration order.
+(fn accepts [(v eq/T)] bool/T (ref/test (tag/Tag i32/T bool/T) v))
+
+; Exposes the tag through the common erased factory signature.
+(fn value [(_index i32/T)] eq/T (eq/of-ref (make)))
