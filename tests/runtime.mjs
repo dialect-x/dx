@@ -23,9 +23,7 @@ if (!work || (!command && !adapter) || args.length) throw new Error('Usage: node
 const memory = adapter && memoryFixtures(adapter)
 const compile = memory?.compile ?? moduleCompiler(work, command, {precompile: true})
 for (const [name, check] of Object.entries(moduleGroups)) {
-  // Exercise deeply nested programs on Wasmtime's default compiler stack.
-  const build = command && name === 'depth' ? moduleCompiler(work, command) : compile
-  check(work, build, adapter ? ['--adapter', adapter] : ['--compiler', command])
+  check(work, compile, adapter ? ['--adapter', adapter] : ['--compiler', command])
 }
 
 {

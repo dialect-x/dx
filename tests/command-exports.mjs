@@ -1,7 +1,6 @@
 import {fixtureCommand, fixtureResult} from './fixture.mjs'
 import {checkImportOrder} from './link.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
-import {checkBindingDepth} from './depth.mjs'
 import {checkDerivations} from './derivation.mjs'
 import {checkLiteralArrays} from './literal-array.mjs'
 import {checkLiterals} from './literal.mjs'
@@ -1413,10 +1412,7 @@ const checks = new Map([
   ['literal', () => residentBuilds(checkLiterals)],
   ['literal-arrays', () => residentBuilds(checkLiteralArrays)],
   ['derivations', () => residentBuilds(checkDerivations)],
-  ['binding-depth', () => checkBindingDepth(source => {
-    writeFileSync(entry, source)
-    return build(selected, 'binding-depth.wasm')
-  })],
+  ['binding-depth', () => execFileSync('bash', ['tests/wasm/group.sh', 'binding-depth', ...selected], {stdio: 'inherit'})],
   ['trait-reachability', () => residentBuilds(checkTraitReachability)],
   ['discarded-calls', () => residentBuilds(checkDiscardedCalls)],
   ['discard', () => residentBuilds(checkDiscard)],

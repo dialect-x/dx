@@ -14,7 +14,7 @@ For example, `option/map` identifies the enum in both arms of `(if flag (variant
 [Nested initializers](../../bench/callbacks.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`.
 Callback inference shares the unconditional exit scan across nested initializers.
 A lambda whose body only traps needs a result annotation or a contextual result type.
-The [command tests](../../tests/depth.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
+The [command tests](../../tests/wasm/depth/check-binding.dx) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
 [Parameter](../../.claude/skills/dx/references/language/arguments.md#parameter-defaults) and [named field defaults](../../.claude/skills/dx/references/types/fields.md#field-defaults) accept `(variant _ Case)` for cases without payloads.
 Omission uses the declaring namespace’s constructor access.

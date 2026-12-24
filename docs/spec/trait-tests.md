@@ -62,6 +62,6 @@ A repeated constructor argument links its payload slots while each call retains 
 [Session tests](../../tests/session-edits.mjs) cover repeated and reordered array stores, an invalid store and recovery to a single concrete call.
 
 The [composition planner](../../compiler/composition.dx) uses an explicit stack for nested arguments and merges repeated callback types after checking their children.
-The [depth suite](../../tests/depth.mjs) executes 4,000 nested applications and compares inferred and explicit lambda inputs across long chains of aliases and nested initializers.
+The [depth suite](../../tests/wasm/depth/check.dx) executes 4,000 nested applications and compares inferred and explicit lambda inputs across long chains of aliases and nested initializers.
 [Position checks](../../compiler/position.test.dx) cover the deepest argument and distinguish captured parameters from delayed ones.
 [Session edits](../../tests/session-edits.mjs) exercise a switch from a single use to multiple specializations, a bad argument and recovery.

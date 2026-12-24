@@ -4,7 +4,7 @@
 
 The [checker](../../compiler/body.dx) reuses its binding work list for block and exception initializers.
 The [emitter](../../compiler/emit.dx) releases dispatch frames before compiling nested control flow.
-The [depth checks](../../tests/depth.mjs) exercise 384 protected bindings and an exit from the innermost handler.
+The [depth checks](../../tests/wasm/depth/binding.dx) exercise 384 protected bindings and an exit from the innermost handler.
 
 The [checker](../../compiler/body.dx) stores checked arguments directly and retries unresolved callback references in written order.
 The [argument tests](../../compiler/body.test.dx) verify which diagnostic wins when several references are deferred.
@@ -27,7 +27,7 @@ The [symbol index](../../compiler/symbol.dx) and [type resolver](../../compiler/
 
 The [constructor checker](../../compiler/body.dx) and [emitter](../../compiler/emit.dx) keep nested records and enum cases on their work lists through `ref/nullable`.
 [Inference](../../compiler/inference.dx) reuses a single substitution when a recursive field forwards the same type argument.
-The [depth checks](../../tests/depth.mjs) build 4,096 linked generic records and verify field order and early exits on the default stack.
+The [depth checks](../../tests/wasm/depth/generate.dx) build 4,096 linked generic records and verify field order and early exits on the default stack.
 
 The compiler reuses successfully checked record fields and enum cases for declarations without type arguments in the same pass.
 During resolution the checker records each name's position in the same table it uses to reject duplicates.

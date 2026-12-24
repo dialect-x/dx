@@ -51,7 +51,8 @@ A synthetic trap must have an exit type for the emitter to supply Wasm `unreacha
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
 Test `dx check` and `dx build` separately because the checker and emitter have independent work lists.
-For protected bindings, run `tests/run-wasm.sh depth` and `node tests/command-exports.mjs --compiler FILE.wasm binding-depth`.
+For protected bindings, run `tests/run-wasm.sh depth` and `bash tests/wasm/group.sh binding-depth --compiler FILE.wasm`.
+Both paths use the [same dX driver](../../../../../tests/wasm/depth/check-binding.dx) to check the exports of modules and executable commands.
 Keep a nested handler in the initializer and use the binding afterward so that a tail call cannot remove the test’s continuation.
 When scheduling an inner condition in `branch-steps`, preserve scalar folding before adding the outer `Open` frame.
 An unreachable import in a constant condition catches accidental changes to command dependencies.

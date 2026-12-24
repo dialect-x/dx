@@ -52,7 +52,7 @@ When labeled arguments conflict, dX checks them in written order and reports the
 ## Optimization checks
 
 The behavior exercised by [command reachability](../../tests/command-reachability.mjs) now runs under the standalone `command-references` and `command-exports` groups.
-The latter covers [large literals](../../tests/literal-array.mjs), [enum derivations](../../tests/derivation.mjs), [fresh field reads](../../tests/aggregate.mjs) and [deep bindings](../../tests/depth.mjs).
+The latter covers [large literals](../../tests/literal-array.mjs), [enum derivations](../../tests/derivation.mjs), [fresh field reads](../../tests/aggregate.mjs) and [deep bindings](../../tests/wasm/depth/check-binding.dx).
 The compiler compares unused length calls, field reads and discarded iterator construction with commands that omit them.
 
 [Trait and discard checks](../../tests/discard.mjs) compare stripped binaries with and without unused view specializations, host imports and collection dependencies.

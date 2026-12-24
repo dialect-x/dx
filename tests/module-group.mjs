@@ -2,7 +2,6 @@ import {checkScopedFile} from './scoped-file.mjs'
 import {checkLink} from './link.mjs'
 import {checkConstants} from './constant.mjs'
 import {checkFunctionReferences} from './function-reference.mjs'
-import {checkDepth} from './depth.mjs'
 import {execFileSync} from 'node:child_process'
 import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
@@ -44,7 +43,7 @@ export const moduleGroups = {
   link: (work, compile) => checkLink(compile),
   constants: (work, compile) => checkConstants(compile),
   'function-refs': (work, compile) => checkFunctionReferences(compile),
-  depth: (work, compile) => checkDepth(compile),
+  depth: dxGroup('depth'),
   calls: dxGroup('calls'),
   arithmetic: dxGroup('arithmetic'),
   wide(work, compile) {

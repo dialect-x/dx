@@ -1,0 +1,63 @@
+(import aggregate)
+(import binding)
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private repeat [(s text/T) (count i32/T)] text/T
+  (text/join (array/repeat s count) ""))
+
+(fn/private applications [] text/T
+  (let/* [
+    (close (repeat ")" 4000))
+    (specialized (repeat "(id ((id i32/T) " 2000))
+    (plain (repeat "(apply (lambda [x] x) " 4000))
+    (captured (repeat "(apply (lambda [x] (+ x step)) (apply (lambda [x] i32/T (return (+ x step))) " 2000))]
+    (text/format "(fn (id A) [(x A)] A x)\n"
+      "(fn specialized [] i32/T " specialized "42" close ")\n"
+      "(fn plain [] i32/T " plain "17" close ")\n"
+      "(fn captured [(step i32/T)] i32/T " captured "42" close ")")))
+
+(fn/private nullable [] text/T
+  (let/* [
+    (open (array/init 4096 (lambda [i] (text/format "(ref/nullable (new Link {before (mark " i ") tail "))))
+    (close (array/init 4096 (lambda [i] (text/format " after (mark " (+ 4096 i) ")}))"))))]
+    (text/format "(import/fn mark \"test\" \"mark\" [i32/T] i32/T)\n"
+      "(struct (Link T) [(after T) (tail (Nullable (Link T))) (before T)])\n"
+      "(fn/private count [(x (Nullable (Link i32/T))) (n i32/T)] i32/T\n"
+      "  (match x\n    (null n)\n    ((non-null link)\n"
+      "      (if (and (= (get link before) n) (= (get link after) (- 8191 n)))\n"
+      "        (count (get link tail) (+ n 1)) (trap)))))\n"
+      "(fn run [(stop bool/T)] i32/T\n  (count " (text/join open "")
+      "(if stop (return -1) (ref/null (Link i32/T)))" (text/join close "") " 0))")))
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file (text/format name ".dx") bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private versions [(name text/T) (source text/T)] unit/T
+  (let explicit (text/replace source "[n]" "[(n i32/T)]")
+    (do
+      (if (text/= source explicit) (trap) ())
+      (save name source)
+      (save (text/format name "-explicit") explicit))))
+
+; Emits the binding cases for both build modes and the remaining cases for module tests.
+(fn main [] unit/T
+  (do
+    (versions "initializers" (binding/initializers))
+    (save "handlers" (binding/handlers))
+    (save "transfers" (binding/transfers))
+    (save "nested" (binding/nested))
+    (match (cli/args)
+      ((:array "binding-depth") ())
+      ((:array "depth")
+        (do
+          (versions "siblings" (binding/siblings))
+          (save "applications" (applications))
+          (save "annotations" (aggregate/annotations))
+          (save "records" (aggregate/records))
+          (save "nullable" (nullable))))
+      (_ (cli/exit 2)))))

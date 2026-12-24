@@ -1,0 +1,26 @@
+(import std/cli)
+(import std/text)
+
+; Runs 1,024 initializers with a captured callback and an optional early return.
+(import/fn initialize "initializers" "run" [bool/T] i32/T)
+; Resumes a protected binding or leaves its outer block.
+(import/fn handle "handlers" "run" [bool/T] i32/T)
+; Exercises shadowed block labels and nested handlers.
+(import/fn transfer "transfers" "run" [i32/T] i32/T)
+; Alternates direct and explicit callback applications.
+(import/fn nested "nested" "run" [] i32/T)
+
+(fn/private expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
+  (if (= actual expected) ()
+    (do (cli/eprintln (text/format label " expected " expected ", got " actual)) (cli/exit 1))))
+
+; Checks the same explicit exports from standalone modules and executable commands.
+(fn main [] unit/T
+  (do
+    (expect "initializer effects" (initialize false) (+ (* 1024 100000) 23442))
+    (expect "initializer exit" (initialize true) (+ (* 1024 100) 17))
+    (expect "resume bindings" (handle false) 391)
+    (expect "handler exit" (handle true) 42)
+    (expect "matched label" (transfer 0) 42)
+    (expect "unmatched label" (transfer -1) 42)
+    (expect "inferred callback" (nested) 4000)))
