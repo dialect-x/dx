@@ -8,7 +8,7 @@ The mutation check still executes the first wrongly accepted witness and stops a
 
 ## Recursive helpers
 
-Run `node verify/effect.mjs --model callbacks --model methods` to compare callback arguments with static method calls.
+Run `verify/effect.sh --model callbacks --model methods` to compare callback arguments with static method calls.
 
 Each callback program has two helpers that take one callback.
 A helper may invoke its callback once before its final operation.

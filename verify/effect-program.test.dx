@@ -1,0 +1,44 @@
+(import effect-program :as program)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private parse [(source text/T)] json/T
+  (match (json/read source) ((Ok row) row) (_ (trap))))
+
+(fn/private summary [(row json/T) (source text/T) (execute bool/T)] text/T
+  (text/join (array/map (program/plan row source execute) (lambda [group]
+    (text/format (get group program) " "
+      (text/join (array/map (array/of-vector (get group queries)) program/command) ",")))) "\n"))
+
+(test "effect inspections distinguish the report, replay and bound revisions"
+  (let row (parse (text/format
+    "{\"report\":\"root effects\",\"unbounded\":\"free\",\"helperType\":\"helper\","
+    "\"reports\":{\"make\":\"make effects\",\"apply\":\"apply effects\"},"
+    "\"replay\":\"safe\",\"queries\":[[\"7 9\",\"a\"],[\"8 10\",\"b\"]]}"))
+    (text/= (summary row "bound" true)
+      "free effects root,type 3 5,effects make,effects apply\nsafe type 7 9,type 8 10,module\nbound check")))
+
+(test "only adjacent queries on identical revisions share an inspection"
+  (and
+    (text/= (summary (parse "{\"report\":\"x\",\"unbounded\":\"free\"}") "bound :effects []" true)
+      "free effects root\nbound module\nbound :effects [] check")
+    (text/= (summary (parse "{\"report\":\"x\",\"replay\":\"bound\"}") "bound" true)
+      "bound effects root,module,check")
+    (text/= (summary (parse "{\"report\":null}") "source" false) "source check")))
+
+(test "replay keeps explicit host setup and an empty denied set"
+  (let row (parse "{\"sameAsPrevious\":false,\"setup\":\"tick\",\"denied\":[],\"runs\":[{\"calls\":0,\"result\":9}]}")
+    (and (program/executable row)
+      (match (json/write (program/replay row "ABCD"))
+        ((Ok result) (text/= result (text/format
+          "{\"wasm\":\"ABCD\",\"sameAsPrevious\":false,\"setup\":\"tick\","
+          "\"denied\":[],\"runs\":[{\"calls\":0,\"result\":9}]}")))
+        (_ false)))))
+
+(test "a scalar prediction supplies one invocation without changing host defaults"
+  (let row (parse "{\"calls\":1,\"result\":7}")
+    (and (program/executable row) (! (program/executable (parse "{}")))
+      (match (json/write (program/replay row "ABCD"))
+        ((Ok result) (text/= result "{\"wasm\":\"ABCD\",\"runs\":[{\"calls\":1,\"result\":7}]}"))
+        (_ false)))))

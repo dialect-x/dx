@@ -10,7 +10,7 @@ Use the [model index](models.md) to find a check by topic or selector and the [m
 
 ## Choose a compiler
 
-Run `verify/effect.sh` to check 47 models with dX and Wasmtime, including [pipelines](control-flow.md#pipelines-and-early-exits) and [exception handlers](exceptions.md).
+Run `verify/effect.sh` for all 308 models with dX and Wasmtime, including [pipelines](control-flow.md#pipelines-and-early-exits) and [exception handlers](exceptions.md).
 Use `verify/effect.sh --list` for each selector, program count and mode.
 Use `verify/effect.sh --model callbacks --model caughtCases` to combine a checker-only model with an executable one.
 The [selector](effect-select.dx) validates the mutation sites and generates typed calls to the selected generators from the [model table](model.dx).
@@ -18,10 +18,10 @@ The [driver](effect-check.dx) generates each program once and checks the ordered
 For each pipeline case it compiles the declared program on acceptance or the unbounded program on rejection.
 The [replay host](effect-replay.dx) checks the result, call count and arguments at each stage, including early exits.
 
-Use `node verify/effect.mjs` for the [full suite](effect.mjs), including executable models, or add `--mutate` to check mutations.
+Use `node verify/effect.mjs --mutate` for the [mutation suite](effect.mjs), which checks the original programs before changing the compiler.
 Both runners build the checkout compiler by default and accept `--compiler FILE.wasm` to use a particular command.
 The selected command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
-Loading a missing writer or generator also requires streaming support for `module-inputs`.
+The mutation runner also needs streaming support for `module-inputs` to load a missing writer or generator.
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
 With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
@@ -47,7 +47,7 @@ Additional fields identify a source input as `fixture=PATH`, a generated library
 For example, `./dx run verify/site.dx --models imported-captures` locates `importedCaptures` in `verify/row.dx` and shows which file supplies its `data.dx` import.
 The command exits with status 1 when no line matches and status 2 when combined with `--check`.
 
-The host loads the selected generators before checking any program and reuses their output for mutations.
+The mutation runner loads the selected generators before checking any program and reuses their output for mutations.
 For an empty effect bound, a `path` of function names lets the [writer](writer.dx) predict both the root report and the full rejection.
 The path ends at a read by default.
 Set `unresolved` for an indirect call.
@@ -60,8 +60,8 @@ Use an empty array for acceptance and list every permitted message when several 
 The [diagnostic helpers](diagnostic.dx) cover calls from `root` and checks at a callback field, payload or argument.
 For example, use `(diagnostic/call expected "tick" "read" "relay")` when a read through `relay` violates a root that permits only ticks.
 
-Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
-The verifier loads the table from the [writer](writer.dx) and rejects duplicate registrations and unknown names before loading any generator.
+Repeat `--model` to run several checks together, for example `verify/effect.sh --model capturedEnums --model enumParameters`.
+Both runners reject duplicate registrations and unknown names before loading any generator.
 Repeated selectors run once in table order.
 The verifier reports unknown names once in the order they appeared on the command line.
 Even focused runs check that every registered mutation still matches one site in the compiler.
@@ -72,11 +72,11 @@ The standalone runner assigns independent models to workers in round-robin order
 It uses the processor count from `nproc` or `getconf` and defaults to eight workers when neither is available.
 Both runners accept `--jobs N` to change the limit or `--jobs 1` for serial execution.
 
-The full suite uses up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
+The mutation runner uses up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Parallel workers can finish revisions in a different order, which changes the order of printed witnesses.
 Compare complete witnesses by model or use `--jobs 1` to compare the combined logs byte for byte.
 
-The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
+In the mutation runner the first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private entry path and runs its cases in order.
 Each request supplies one complete entry source in memory.
 A worker submits the revisions of up to four consecutive cases so compilation can overlap reply checks.
@@ -137,7 +137,12 @@ Run `bash tests/effect-witness.sh FILE.wasm` for the [positive and negative cont
 
 ## Load generators and fixtures
 
-The verifier loads only the selected generators and shares the same cases across the original and mutated compilers.
+The standalone runner compiles one driver that imports only the selected generators.
+Before any worker starts, it writes each shared library once and rejects conflicting sources for the same file.
+A generator can also read a fixture directly through the separate test directory grant.
+The [inspection plan](effect-program.dx) groups adjacent queries by source and preserves setup calls, forbidden imports and module equality checks for replay.
+
+The mutation runner shares the same cases across the original and mutated compilers.
 The [tool loader](../tools/standalone-session.mjs) checks the writer and each selected generator against the current compiler and source files.
 The first miss starts one Wasmtime process for the remaining misses, so the writer can select generators without starting another compiler.
 Each output has an independent cache entry.

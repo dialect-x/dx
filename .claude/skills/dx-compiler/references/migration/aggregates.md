@@ -50,7 +50,7 @@ Test the declaration, initializer, binding and call separately.
 Ordinary aliases survive in the typed body while declaration aliases can disappear during checking.
 Keep the latter’s selected arrow on `symbol/Cursor` and preserve stricter bounds on the alias itself.
 Run the [position tests](../../../../../compiler/position.test.dx) and the annotation session after edits.
-Use `node verify/effect.mjs --compiler FILE.wasm --model forwarding` for recursive row dependencies.
+Use `verify/effect.sh --compiler FILE.wasm --model forwarding` for recursive row dependencies.
 Use `node verify/effect.mjs --adapter ADAPTER.wasm --model substitutions --mutate` to compare the row proof with the concrete traversal.
 Cache only abstract rows and substitute arguments separately at every call.
 Carry the type arguments from `body/Op.Function` through local references and seed the root instance with them when inferring a call-site row.

@@ -42,8 +42,8 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [standalone effect verifier](verify/effects.md) checks 7,898 programs across 47 models and replays 3,492 modules over 6,992 executions without Node.
-The [selector](verify/effect-select.dx) generates typed calls from the model table and imports only selected generator families.
+The [standalone effect verifier](verify/effects.md) checks all 67,744 programs across 308 models and replays 63,338 modules over 117,940 executions without Node.
+The ordinary `effect-model` command uses this runner and the [mutation suite](verify/mutations.md) still uses Node to coordinate modified compilers.
 Use `verify/effect.sh --list` for coverage and `--jobs N` to bound concurrent compiler sessions.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -51,8 +51,9 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Extend standalone replay to the remaining ordinary `Run` models in the [model table](verify/model.dx).
-Preserve extra queries, imported fixtures and forbidden-call predictions and compare the complete replies and replay inputs with the full verifier.
+Run the [callback mutations](verify/mutations.md#callback-identities-and-bounds) without Node.
+Use the original predictions to detect the missing report and replay the first unsound acceptance against the witness host.
+Keep the checkout compiler sources untouched.
 
 ## Bootstrap details
 

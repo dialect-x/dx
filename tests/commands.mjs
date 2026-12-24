@@ -30,7 +30,7 @@ groups.set('component', [process.execPath, 'tests/component.mjs'])
 groups.set('provider', [process.execPath, 'tests/provider.mjs'])
 groups.set('frame-page', [process.execPath, '--test', 'host/gpu/web/frame.test.mjs'])
 groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
-groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command])
+groups.set('effect-model', ['bash', 'verify/effect.sh', '--compiler', command])
 groups.set('compile-evaluator', [process.execPath, 'tests/compile-evaluator.mjs'])
 groups.set('compile-transport', [process.execPath, 'tests/compile-transport.mjs', command])
 groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
@@ -104,7 +104,7 @@ if (values.mutate) {
     console.error('--mutate requires the effect-model group')
     process.exit(2)
   }
-  groups.get('effect-model').push('--mutate')
+  groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command, '--mutate'])
 }
 const jobs = Number(values.jobs ?? bootstrapJobs())
 if (!Number.isSafeInteger(jobs) || jobs < 1) {

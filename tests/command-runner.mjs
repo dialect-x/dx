@@ -130,14 +130,15 @@ try {
   `, {flag: 'wx'})
   assert.deepEqual(JSON.parse(wasm('--runtime').stdout), ['--compiler', builtCommand()])
   mkdirSync(join(cwd, 'verify'))
-  // A mutation run extends the selected model group without adding another ordinary run.
+  // A mutation run includes the baseline and replaces the ordinary standalone invocation.
+  writeFileSync(join(cwd, 'verify/effect.sh'), 'printf "standalone %s\\n" "$@"\n', {flag: 'wx'})
   copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'verify/effect.mjs'), constants.COPYFILE_EXCL)
   for (const options of [[], ['--mutate']]) {
     const result = run(...selected, ...options, 'effect-model', 'effect-model')
     assert.equal(result.status, 0, result.stderr)
-    assert.deepEqual(result.stdout.trim().split('\n'), [
-      JSON.stringify(['--compiler', compiler, ...options]), 'dX command checks passed',
-    ])
+    const expected = options.length ? [JSON.stringify(['--compiler', compiler, ...options])] :
+      ['standalone --compiler', 'standalone ' + compiler]
+    assert.deepEqual(result.stdout.trim().split('\n'), [...expected, 'dX command checks passed'])
   }
   const skipped = run('--mutate', 'paths')
   assert.equal(skipped.status, 2)

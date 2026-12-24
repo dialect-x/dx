@@ -6,8 +6,8 @@ Find a check by topic or search this page for a selector from the [model table](
 Use `./dx run verify/site.dx --models TERM` to [find selectors by generator or fixture](effects.md#select-models).
 To start from checker code, [find mutation sites](mutations.md#find-mutation-sites) by compiler path or literal text.
 
-Run `node verify/effect.mjs --model nestedPropagation` from the repository root.
-Repeat `--model` to combine checks and add `--mutate` to [test a deliberate compiler error](mutations.md).
+Run `verify/effect.sh --model nestedPropagation` from the repository root.
+Use `node verify/effect.mjs --model nestedPropagation --mutate` to [test a deliberate compiler error](mutations.md).
 See [running the verifier](effects.md) for compiler selection, concurrency and replay.
 
 ## Reachable host calls

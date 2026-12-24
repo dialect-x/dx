@@ -8,7 +8,7 @@
     (table (model/table))
     (items (array/filter (get table models) (lambda [item]
       (match (get item name) ((:or "caughtCases" "caughtRecords" "callbacks") true) (_ false)))))
-    (code (effect-select/driver items))]
+    (code (match (effect-select/driver items) ((Ok value) value) (_ (trap))))]
     (and
       (= (array/length (text/split code "(import delivery)")) 2)
       (text/contains code "(import recursion)")
@@ -16,3 +16,22 @@
       (text/contains code "(\"caughtCases\" (delivery/encode (delivery/caught-cases)))")
       (text/contains code "(\"caughtRecords\" (delivery/encode (delivery/caught-records)))")
       (text/contains code "(\"callbacks\" (recursion/encode (recursion/callbacks)))"))))
+
+(test "driver setup shares imported libraries and keeps generator inputs separate"
+  (let/* [
+    (items (array/filter (get (model/table) models) (lambda [item]
+      (match (get item name) ((:or "resultFields" "resultWrites" "resultProducers" "alternatives") true) (_ false)))))
+    (code (match (effect-select/driver items) ((Ok value) value) (_ (trap))))]
+    (and
+      (= (array/length (text/split code "(effect-check/supply \"store.dx\" (result-storage/store))")) 2)
+      (text/contains code "(effect-check/supply \"factory.dx\" (effect-check/fixture \"tests/fixtures/result-factory.dx\"))")
+      (text/contains code "(record-call/alternatives (effect-check/fixture \"tests/fixtures/alternative-target.dx\"))"))))
+
+(test "shared imports with conflicting sources fail before driver compilation"
+  (let/* [
+    (item (array/get (get (model/table) models) 0))
+    (first (with item {support (variant _ Some (new model/Support "data.dx" "tests/fixtures/a.dx"))}))
+    (second (with item {support (variant _ Some (new model/Support "data.dx" "tests/fixtures/b.dx"))}))]
+    (match (effect-select/driver (array/literal _ first second))
+      ((Err "Conflicting import data.dx") true)
+      (_ false))))

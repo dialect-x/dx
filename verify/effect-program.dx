@@ -1,0 +1,97 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/vector)
+
+; Represents one compiler inspection together with the predicted answer.
+(enum Query (Effects text/T text/T) (Type text/T text/T) (Module) (Bound))
+
+; Groups adjacent queries on one source revision.
+(struct Group [(program text/T) (queries (vector/T Query))])
+
+(fn/private without-bound [(program text/T)] text/T
+  (match (text/split-once program " :effects []")
+    ((Some [before after]) (text/format before after))
+    (_ program)))
+
+(fn/private revision [(row json/T) (key text/T) (program text/T)] text/T
+  (match (json/field row key)
+    ((Some (String code)) code)
+    ((:or (None) (Some (Null))) (without-bound program))
+    (_ (trap))))
+
+; Orders reports, inferred types, executable builds and bound checks for one case.
+(fn plan [(row json/T) (program text/T) (execute bool/T)] (array/T Group)
+  (let/* [
+    (groups ((vector/create Group)))
+    (add (lambda [(code text/T) (query Query)]
+      (match (vector/maybe-get groups (- (vector/length groups) 1))
+        ((Some group) :when (text/= code (get group program)) (vector/push (get group queries) query))
+        (_ (vector/push groups (new Group code (vector/single query)))))))]
+    (do
+      (match (json/field row "report")
+        ((Some (String effects))
+          (let code (revision row "unbounded" program)
+            (do
+              (add code (variant _ Effects "root" effects))
+              (match (json/field row "helperType")
+                ((Some (String value)) (add code (variant _ Type "3 5" value)))
+                ((:or (None) (Some (Null))) ())
+                (_ (trap)))
+              (match (json/field row "reports")
+                ((Some (Object fields))
+                  (array/for-each fields (lambda [field]
+                    (match (get field value)
+                      ((String report) (add code (variant _ Effects (get field key) report)))
+                      (_ (trap))))))
+                ((:or (None) (Some (Null))) ())
+                (_ (trap))))))
+        ((:or (None) (Some (Null))) ())
+        (_ (trap)))
+      (match (json/field row "queries")
+        ((Some (Array queries))
+          (let code (match (json/field row "replay") ((Some (String value)) value) (_ (trap)))
+            (array/for-each queries (lambda [query]
+              (match query
+                ((Array (:array (String position) (String expected))) (add code (variant _ Type position expected)))
+                (_ (trap)))))))
+        ((:or (None) (Some (Null))) ())
+        (_ (trap)))
+      (if execute (add (revision row "replay" program) (variant _ Module)) ())
+      (add program (variant _ Bound))
+      (array/of-vector groups))))
+
+; Renders one command for the grouped source inspection protocol.
+(fn command [(query Query)] text/T
+  (match query
+    ((Effects name _) (text/format "effects " name))
+    ((Type position _) (text/format "type " position))
+    ((Module) "module")
+    ((Bound) "check")))
+
+; Checks that the model mode agrees with its execution predictions before compilation.
+(fn executable [(row json/T)] bool/T
+  (match (json/field row "runs")
+    ((Some _) true)
+    (_ (match (json/field row "calls") ((Some _) true) (_ false)))))
+
+(fn/private field [(row json/T) (name text/T)] json/Member
+  (match (json/field row name)
+    ((Some value) (new json/Member name value))
+    (_ (trap))))
+
+; Pairs the compiled module with all expected invocations and host restrictions.
+(fn replay [(row json/T) (wasm text/T)] json/T
+  (let/* [
+    (fields (vector/single (new json/Member "wasm" (json/of wasm))))
+    (runs (match (json/field row "runs")
+      ((Some values) values)
+      (_ (let run (variant json/T Object (array/literal _ (field row "calls") (field row "result")))
+        (variant json/T Array (array/literal _ run))))))]
+    (do
+      (array/for-each (array/literal text/T "sameAsPrevious" "setup" "denied") (lambda [key]
+        (match (json/field row key)
+          ((Some value) (vector/push fields (new json/Member key value)))
+          (_ ()))))
+      (vector/push fields (new json/Member "runs" runs))
+      (variant _ Object (array/of-vector fields)))))

@@ -54,9 +54,10 @@ if [[ $list == yes ]]; then
   exit 0
 fi
 "${build[@]}" build < "$work/driver.dx" > "$work/driver.wasm"
+"${run[@]}" --dir "$work::." --dir tests/fixtures::fixtures "$work/driver.wasm" setup
 check() {
   local name=$1 count=$2 mode=$3 denied runs
-  "${run[@]}" --dir "$work::." "$work/driver.wasm" prepare "$name" > "$work/$name.requests"
+  "${run[@]}" --dir "$work::." --dir tests/fixtures::fixtures "$work/driver.wasm" prepare "$name" > "$work/$name.requests"
   "${run[@]}" --dir "$work::." --dir std::std "$compiler" --std-preopen --entry "$name.dx" session -- --batch "$name.dx" \
     < "$work/$name.requests" | "${run[@]}" --dir "$work::." "$work/driver.wasm" check "$name" > "$work/$name.counts"
   read -r denied runs < "$work/$name.counts"

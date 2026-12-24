@@ -23,7 +23,7 @@ A cached row can overstate the requirements of a known case, so compare speciali
 
 For a deferred match, preserve each pattern around its target and check the subject against the lambda parameters by token identity.
 Preserve captured copies around the match in the effect view and leave copies of invocation arguments inside the lambda.
-Run `node verify/effect.mjs --model capturedEnums --model enumParameters` to test both paths with identical payload types.
+Run `verify/effect.sh --model capturedEnums --model enumParameters` to test both paths with identical payload types.
 Use `capturedResults` to compare eager setup with zero, one and two invocations.
 
 When several parameters need a proof, `effect/scan-inputs` shares a walk of the checked body.

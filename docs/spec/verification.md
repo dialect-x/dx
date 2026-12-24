@@ -3,19 +3,19 @@
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
 The [dX model table](../../verify/model.dx) selects effect generators and declares expected diagnostics, support files and compiler edits.
-The [verifier](../../verify/effect.mjs) checks every registered edit even when a focused run loads a single generator.
+The [selector](../../verify/effect-select.dx) checks every registered edit even when a focused run loads a single generator.
 
-The [effect verifier](../../verify/effect.mjs) sends adjacent queries about the same source together in an [internal batch session](../../compiler/lookup.dx).
+The [inspection plan](../../verify/effect-program.dx) groups adjacent queries about the same source in an [internal batch session](../../compiler/lookup.dx).
 The compiler checks one snapshot, preserves each individual reply and validates imports again on the next request.
 
 All [effect models](../../verify/effects.md#select-models) generate programs and predictions in dX.
 The [result failure models](../../verify/result-failure.dx) also select the [discarded callback](../../verify/result-failure.test.dx) that detects reuse across different error types.
 The host uses the original predictions for every compiler mutation.
 
-The [effect verifier](../../verify/effect.mjs) sends generated programs directly to the compiler for inspection and module emission.
+The [standalone verifier](../../verify/effect.sh) sends generated programs directly to the compiler for inspection and module emission.
 The [batch tests](../../tests/build-session.mjs) cover virtual entries, disk builds and changed imports.
 
-The [effect verifier](../../verify/effect.mjs) compiles stale [generator modules](../../verify/effects.md#load-generators-and-fixtures) in one compiler process.
+The [mutation runner](../../verify/effect.mjs) compiles stale [generator modules](../../verify/effects.md#load-generators-and-fixtures) in one compiler process.
 Each module keeps its own source checks and cached Wasm.
 
 The [dX verification models](../../verify/effects.md#load-generators-and-fixtures) pass typed JSON values to a shared [writer](../../verify/writer.dx).
@@ -23,7 +23,8 @@ The writer provides the model table before the verifier loads the selected gener
 A single `module-inputs` stream can compile the writer and then the selected generators under the same directory grants.
 Each request must name a sibling of the initial entry and checks all source digests again.
 
-The [command runner](../../tests/commands.mjs) can check all effect mutations in the same run as the ordinary models.
+The [command runner](../../tests/commands.mjs) runs `verify/effect.sh` for `effect-model` by default.
+With `--mutate` it runs the mutation suite once with its own baseline checks.
 Use `tests/commands.sh --mutate effect-model` for that group alone or add `--mutate` to [bootstrap](../../tests/bootstrap.mjs) with `--native` or `--commands-only`.
 The native bootstrap shares its verified adapter across the complete emission suite and effect mutations.
 With `--commands-only`, pass `--shared-adapter FILE.wasm` from the same build to reuse it while the selected command checks the original programs.
@@ -31,7 +32,8 @@ With `--commands-only`, pass `--shared-adapter FILE.wasm` from the same build to
 The [effect verifier](../../verify/effects.md#compare-compiler-revisions) supplies the same sealed standard library texts to fresh [compiler adapters](../../tools/in-memory.mjs).
 Each checker and witness has its own memory, file table and workspace.
 
-Each [effect verifier](../../verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants for ordinary checks and replays.
+Each standalone worker starts a Wasmtime compiler process per model with fixed directory grants.
+A [mutation worker](../../verify/effect.mjs) reuses its compiler process between models.
 The compiler starts a fresh session for each model.
 The verifier groups inspections, execution and the bound check for one case before moving to the next.
 Requests supply the entry source in memory and the compiler rechecks imports before reusing a reply.
@@ -44,7 +46,7 @@ The [session tests](../../tests/build-session.mjs) cover a denied switch, a chan
 The verifier compares observed host calls and results with each model’s independent predictions.
 With `--mutate`, models that make the same edit share one [compiler build](../../verify/effect-mutant.mjs).
 Each model checks its own programs and emits a counterexample with a fresh instance of the modified adapter.
-Use `node verify/effect.mjs --jobs 1` to run both the model checks and compiler builds serially.
+Use `node verify/effect.mjs --mutate --jobs 1` to run both the model checks and compiler builds serially.
 
 ## Callback verification
 

@@ -23,7 +23,9 @@ bash tests/run-wasm.sh --abi --compiler "$command"
 effects=(bash verify/effect.sh --compiler "$command")
 selected=$("${effects[@]}" --list --model caughtCases --model pipelineExits --model caughtCases)
 [[ $selected == $'pipelineExits 64 run\ncaughtCases 64 run' ]]
-"${effects[@]}"
+# Cover every mode and fixture source on the minimal PATH before the full command suite.
+"${effects[@]}" --model callbacks --model pipelineExits --model caughtCases --model alternatives \
+  --model resultProducers --model resultPayloads --model resultFields --model partial --model nestedPulls
 
 reject() {
   local expected=$1

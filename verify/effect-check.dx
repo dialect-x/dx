@@ -1,6 +1,8 @@
+(import effect-program :as program)
 (import effect-reply :as reply)
 (import model)
 (import std/array)
+(import std/bool)
 (import std/cli)
 (import std/iter)
 (import std/json)
@@ -27,53 +29,22 @@
 (fn/private source [(row json/T)] text/T
   (require (json/decode-field row "text" json/decode-text) "Missing program text"))
 
-(enum/private Query (Effects text/T) (Type text/T) (Module) (Bound))
-(struct/private Group [(program text/T) (queries (vector/T Query))])
-
-; Adjacent queries on the same source share one revision and one reply line.
-(fn/private plan [(row json/T) (execute bool/T)] (array/T Group)
-  (let/* [
-    (program (source row))
-    (groups ((vector/create Group)))
-    (add (lambda [(code text/T) (query Query)]
-      (match (vector/maybe-get groups (- (vector/length groups) 1))
-        ((Some group) :when (text/= code (get group program)) (vector/push (get group queries) query))
-        (_ (vector/push groups (new Group code (vector/single query)))))))
-    (unbounded (lambda []
-      (match (json/field row "unbounded")
-        ((Some (String code)) code)
-        (_ (match (text/split-once program " :effects []")
-          ((Some [before after]) (text/format before after))
-          (_ (trap)))))))]
-    (do
-      (match (json/field row "report")
-        ((Some (String effects))
-          (let code (unbounded)
-            (do
-              (add code (variant _ Effects effects))
-              (match (json/field row "helperType")
-                ((Some (String value)) (add code (variant _ Type value)))
-                (_ ())))))
-        ((None) ())
-        (_ (trap)))
-      (if execute
-        (add (match (json/field row "replay") ((Some (String code)) code) (_ (unbounded))) (variant _ Module))
-        ())
-      (add program (variant _ Bound))
-      (array/of-vector groups))))
-
-(fn/private command [(query Query)] text/T
-  (match query
-    ((Effects _) "effects root")
-    ((Type _) "type 3 5")
-    ((Module) "module")
-    ((Bound) "check")))
-
 (fn/private executable [(item model/T)] bool/T
-  (match (get item mode) ((Run) true) (_ false)))
+  (match (get item mode) ((Check) false) (_ true)))
 
 (fn/private save [(path text/T) (data text/T)] unit/T
   (require (cli/write-file path (require (utf8/encode data) path)) path))
+
+; Reads a generator input from the test fixtures directory granted after the work directory.
+(fn fixture [(path text/T)] text/T
+  (match (text/split-once path "tests/fixtures/")
+    ((Some ["" local]) (require (cli/read-file-text-at 4 local) path))
+    (_ (do (fail (text/format "Invalid fixture path " path)) (trap)))))
+
+; Publishes a shared import before starting any compiler session.
+(fn supply [(path text/T) (data text/T)] unit/T
+  (let bytes (require (utf8/encode data) path)
+    (require (cli/with-create-new path (lambda [out] (cli/write-chunk out bytes))) path)))
 
 ; Save the predictions once so the reply checker consumes the same cases as the compiler.
 (fn/private prepare [(item model/T) (generated json/T)] unit/T
@@ -85,12 +56,14 @@
     (do
       (if (= (array/length cases) (get item count)) () (fail (text/format "Unexpected case count in " name)))
       (array/for-each cases (lambda [row]
-        (if (set/insert seen (source row)) () (fail (text/format "Duplicate source in " name)))))
+        (do
+          (if (bool/= (program/executable row) (executable item)) () (fail (text/format "Unexpected execution mode in " name)))
+          (if (set/insert seen (source row)) () (fail (text/format "Duplicate source in " name))))))
       (save path (require (json/write (variant json/T Array cases)) path))
       (array/for-each cases (lambda [row]
-        (array/for-each (plan row (executable item)) (lambda [group]
+        (array/for-each (program/plan row (source row) (executable item)) (lambda [group]
           (cli/println (text/format "inspect-source " (json/quote (get group program)) "\t"
-            (text/join (array/map (array/of-vector (get group queries)) command) "\t"))))))))))
+            (text/join (array/map (array/of-vector (get group queries)) program/command) "\t"))))))))))
 
 (type/alias/private Replies (iter/T (result/T text/T cli/TextReadError)))
 
@@ -100,25 +73,22 @@
     ((Some (Err e)) (do (fail (cli/format-stdin-error e)) (trap)))
     (_ (do (fail (text/format "Missing compiler reply for " file)) (trap)))))
 
-(struct/private Replay [(wasm text/T) (runs json/T)] :derive [json/Encode])
-
-(fn/private compare [(file text/T) (lines Replies) (row json/T) (execute bool/T) (modules (vector/T Replay))] i32/T
+(fn/private compare [(file text/T) (lines Replies) (row json/T) (execute bool/T) (modules (vector/T json/T))] i32/T
   (let/* [
     (rejected (require (json/decode-field row "expected" json/decode-bool) "Missing bound prediction"))
     (diagnostics (require (json/decode-field row "diagnostics" (json/decode-array json/decode-text)) "Missing diagnostics"))
-    (verify (lambda [(query Query) (line text/T)]
+    (verify (lambda [(query program/Query) (line text/T)]
       (match query
-        ((Effects effects) (reply/matches line "effects" effects))
-        ((Type value) (reply/matches line "type" value))
+        ((Effects _ effects) (reply/matches line "effects" effects))
+        ((Type _ value) (reply/matches line "type" value))
         ((Bound) (reply/checked line file rejected diagnostics))
         ((Module)
           (match (reply/compiled line file)
             ((Some encoded)
-              (let runs (match (json/field row "runs") ((Some values) values) (_ (trap)))
-                (do (vector/push modules (new Replay encoded runs)) true)))
+              (do (vector/push modules (program/replay row encoded)) true))
             (_ false))))))]
     (do
-      (array/for-each (plan row execute) (lambda [group]
+      (array/for-each (program/plan row (source row) execute) (lambda [group]
         (let/* [
           (answers (text/split (next lines file) "\t"))
           (queries (get group queries))]
@@ -129,16 +99,16 @@
               (lambda [pair]
                 (let [query answer] pair
                   (if (verify query answer) ()
-                    (fail (text/format file " unexpected " (command query) " reply: " answer "\n" (get group program)))))))))))
+                    (fail (text/format file " unexpected " (program/command query) " reply: " answer "\n" (get group program)))))))))))
       (if rejected 1 0))))
 
-(fn/private replay [(file text/T) (modules (vector/T Replay))] i32/T
+(fn/private replay [(file text/T) (modules (vector/T json/T))] i32/T
   (let rows (array/of-vector modules)
     (do
       (save (text/format file ".jsonl")
         (text/format (text/join (array/map rows (lambda [row] (require (json/write row) file))) "\n") "\n"))
       (array/fold rows 0 (lambda [total row]
-        (match (get row runs) ((Array runs) (+ total (array/length runs))) (_ (trap))))))))
+        (match (json/field row "runs") ((Some (Array runs)) (+ total (array/length runs))) (_ (trap))))))))
 
 (fn/private check [(item model/T)] unit/T
   (let/* [
@@ -150,15 +120,16 @@
       ((Array values) :when (= (array/length values) (get item count)) values)
       (_ (do (fail (text/format "Invalid predictions for " name)) (trap)))))
     (lines (cli/stdin-lines))
-    (modules ((vector/create Replay)))
+    (modules ((vector/create json/T)))
     (denied (array/fold cases 0 (lambda [n row] (+ n (compare file lines row (executable item) modules)))))]
     (match (iter/next lines)
       ((None) (cli/println (text/format denied " " (if (executable item) (replay file modules) 0))))
       (_ (fail (text/format "Unexpected extra compiler reply for " file))))))
 
 ; Emits inspections from the selected generator and checks compiler replies before replay.
-(fn run [(generate (-> text/T json/T))] unit/T
+(fn run [(setup (-> unit/T)) (generate (-> text/T json/T))] unit/T
   (match (cli/args)
+    ((:array "setup") (setup))
     ((:array "prepare" name) (prepare (lookup name) (generate name)))
     ((:array "check" name) (check (lookup name)))
     (_ (cli/exit 2))))
