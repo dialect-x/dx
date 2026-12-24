@@ -136,7 +136,7 @@ struct batch {
   atomic_uint_fast64_t next;
   char **rows;
   int status, open_error;
-  char *listing;
+  char *listing, *rejection;
   struct pool pool;
   wasmtime_instance_pre_t *wasi;
 };
@@ -152,11 +152,11 @@ struct capture {
   size_t size;
 };
 
-static void append_capture(FILE *out, struct capture *capture) {
+static void append_bytes(FILE *out, const char *bytes, size_t size) {
   static const char digits[] = "0123456789abcdef";
   fputs(",\"", out);
-  for (size_t i = 0; i < capture->size; i++) {
-    unsigned char byte = capture->bytes[i];
+  for (size_t i = 0; i < size; i++) {
+    unsigned char byte = bytes[i];
     fputc(digits[byte >> 4], out);
     fputc(digits[byte & 15], out);
   }
@@ -254,16 +254,56 @@ static void run_test(FILE *out, struct batch *b, uint64_t index, uint64_t *count
   if (b->wasi) {
     for (int i = 0; i < 2; i++) require(!fclose(streams[i].stream));
     if (*count && (streams[0].size || streams[1].size)) {
-      append_capture(out, streams);
-      append_capture(out, streams + 1);
+      append_bytes(out, streams[0].bytes, streams[0].size);
+      append_bytes(out, streams[1].bytes, streams[1].size);
     }
     for (int i = 0; i < 2; i++) free(streams[i].bytes);
   }
   if (*count) fputc(']', out);
 }
 
-static bool supported_imports(wasmtime_module_t *module, bool pooled, wasm_engine_t *engine,
-                              wasmtime_instance_pre_t **wasi) {
+// Send rejected imports in declaration order for the dX reporter to classify.
+static char *import_report(const wasm_importtype_vec_t *imports) {
+  size_t size;
+  char *row = NULL;
+  FILE *out = open_memstream(&row, &size);
+  if (!out) return NULL;
+  fputs("{\"imports\":[", out);
+  for (size_t i = 0; i < imports->size; i++) {
+    const wasm_importtype_t *item = imports->data[i];
+    const wasm_name_t *owner = wasm_importtype_module(item), *field = wasm_importtype_name(item);
+    const char *kind;
+    switch (wasm_externtype_kind(wasm_importtype_type(item))) {
+      case WASM_EXTERN_FUNC: kind = "function"; break;
+      case WASM_EXTERN_TABLE: kind = "table"; break;
+      case WASM_EXTERN_MEMORY: kind = "memory"; break;
+      case WASM_EXTERN_GLOBAL: kind = "global"; break;
+      case WASM_EXTERN_TAG: kind = "tag"; break;
+      default: fclose(out); free(row); return NULL;
+    }
+    fprintf(out, "%s[\"%s\"", i ? "," : "", kind);
+    append_bytes(out, owner->data, owner->size);
+    append_bytes(out, field->data, field->size);
+    fputc(']', out);
+  }
+  fputs("]}\n", out);
+  if (!fclose(out)) return row;
+  free(row);
+  return NULL;
+}
+
+static bool preview_imports(const wasm_importtype_vec_t *imports) {
+  static const char preview[] = "wasi_snapshot_preview1";
+  for (size_t i = 0; i < imports->size; i++) {
+    const wasm_name_t *owner = wasm_importtype_module(imports->data[i]);
+    if (owner->size != sizeof preview - 1 || memcmp(owner->data, preview, sizeof preview - 1))
+      return false;
+  }
+  return true;
+}
+
+static bool prepare_imports(wasmtime_module_t *module, bool pooled, wasm_engine_t *engine,
+                              wasmtime_instance_pre_t **wasi, char **rejection) {
   wasm_importtype_vec_t imports;
   wasmtime_module_imports(module, &imports);
   bool supported = !pooled && !imports.size;
@@ -276,20 +316,18 @@ static bool supported_imports(wasmtime_module_t *module, bool pooled, wasm_engin
   }
   // Check names and signatures before starting any guest in a batch.
   if (!pooled && imports.size && wasi) {
-    static const char preview[] = "wasi_snapshot_preview1";
-    for (size_t i = 0; i < imports.size; i++) {
-      const wasm_name_t *owner = wasm_importtype_module(imports.data[i]);
-      if (owner->size != sizeof preview - 1 || memcmp(owner->data, preview, sizeof preview - 1)) {
-        wasm_importtype_vec_delete(&imports);
-        return false;
-      }
+    if (preview_imports(&imports)) {
+      wasmtime_linker_t *linker = wasmtime_linker_new(engine);
+      wasmtime_error_t *error = wasmtime_linker_define_wasi(linker);
+      if (!error) error = wasmtime_linker_instantiate_pre(linker, module, wasi);
+      wasmtime_linker_delete(linker);
+      if (error) wasmtime_error_delete(error);
+      else supported = true;
     }
-    wasmtime_linker_t *linker = wasmtime_linker_new(engine);
-    wasmtime_error_t *error = wasmtime_linker_define_wasi(linker);
-    if (!error) error = wasmtime_linker_instantiate_pre(linker, module, wasi);
-    wasmtime_linker_delete(linker);
-    if (error) wasmtime_error_delete(error);
-    else supported = true;
+    if (!supported) {
+      *rejection = import_report(&imports);
+      supported = *rejection != NULL;
+    }
   }
   wasm_importtype_vec_delete(&imports);
   return supported;
@@ -403,6 +441,7 @@ static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
 }
 
 struct compiled {
+  char *rejection;
   wasm_engine_t *engine;
   wasmtime_instance_pre_t *wasi;
   wasmtime_module_t *module;
@@ -437,6 +476,7 @@ static bool current(struct session *s) {
 static void release_module(struct compiled *m) {
   if (m->wasi) wasmtime_instance_pre_delete(m->wasi);
   if (m->module) wasmtime_module_delete(m->module);
+  free(m->rejection);
   free(m->bytes);
   *m = (struct compiled){0};
 }
@@ -886,7 +926,7 @@ static bool eval_value(struct worker w, wasm_engine_t *engine, struct eval_cache
       wasmtime_error_delete(error);
       return false;
     }
-    if (!supported_imports(m->module, m->pooled, NULL, NULL)) return false;
+    if (!prepare_imports(m->module, m->pooled, NULL, NULL, NULL)) return false;
   }
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
@@ -1257,7 +1297,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
     wasmtime_error_delete(error);
     return false;
   }
-  return supported_imports(s->active.module, pooled, engine, &s->active.wasi);
+  return prepare_imports(s->active.module, pooled, engine, &s->active.wasi, &s->active.rejection);
 }
 
 enum reply { DONE, REDIRECT, FAILED };
@@ -1294,7 +1334,9 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
     result = FAILED;
     struct timespec start, end;
     bool timed = s->focused && edit_size(s->active.size + s->pool.size) && !clock_gettime(CLOCK_MONOTONIC, &start);
-    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->pool,
+    if (s->active.rejection) {
+      if (fputs(s->active.rejection, w.send) < 0 || fflush(w.send)) goto done;
+    } else if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->pool,
                  s->active.wasi)) goto done;
     s->quick = timed && !clock_gettime(CLOCK_MONOTONIC, &end) &&
         (end.tv_sec - start.tv_sec) * 1000000000L + end.tv_nsec - start.tv_nsec < 10000000L;
@@ -1483,11 +1525,14 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   atomic_init(&suite->next, 0);
   // A name filter can leave some Markdown blocks with no test table.
   if (!error) suite->count = slots(suite->module);
+  if (!error && reporting && !suite->count && suite->listing && !strcmp(suite->listing, "[]")) return 0;
   if (error || (!page && !suite->count) ||
-      !supported_imports(suite->module, suite->pool.size != 0, s->engine, reporting ? &suite->wasi : NULL)) {
+      !prepare_imports(suite->module, suite->pool.size != 0, s->engine, reporting ? &suite->wasi : NULL,
+                         &suite->rejection)) {
     if (error) wasmtime_error_delete(error);
     return 2;
   }
+  if (suite->rejection) suite->count = 0;
   return 0;
 }
 
@@ -1533,13 +1578,16 @@ static int run_batch(FILE *out, struct session *s, int limit, int count, char **
   schedule(suites, count, limit);
   for (int i = 0; i < count; i++) {
     if (reporting && !write_listing(out, suites[i].listing)) goto done;
-    if (suites[i].count ? !report(out, &suites[i]) : fputs("[]\n", out) < 0) goto done;
+    if (suites[i].count) {
+      if (!report(out, &suites[i])) goto done;
+    } else if (fputs(suites[i].rejection ? suites[i].rejection : "[]\n", out) < 0) goto done;
   }
   status = 0;
 done:
   for (int i = 0; i < count; i++) {
     release_rows(&suites[i]);
     free(suites[i].listing);
+    free(suites[i].rejection);
     free(suites[i].pool.bytes);
     if (suites[i].wasi) wasmtime_instance_pre_delete(suites[i].wasi);
     if (suites[i].module) wasmtime_module_delete(suites[i].module);
@@ -1619,8 +1667,12 @@ int main(int argc, char **argv) {
     char *listing = NULL;
     if (compile_suite(s.engine, input, &s.active.module, &s.pool, reporter ? &listing : NULL, &error)) return 1;
     check(error, NULL);
-    if (supported_imports(s.active.module, s.pool.size != 0, s.engine, reporter ? &s.active.wasi : NULL)) {
+    if (reporter && listing && !strcmp(listing, "[]") && !slots(s.active.module)) {
+      status = write_listing(out, listing) && fputs("[]\n", out) >= 0 ? 0 : 1;
+    } else if (prepare_imports(s.active.module, s.pool.size != 0, s.engine, reporter ? &s.active.wasi : NULL,
+                          &s.active.rejection)) {
       if (reporter && !write_listing(out, listing)) status = 1;
+      else if (s.active.rejection) status = fputs(s.active.rejection, out) < 0;
       else status = execute(out, s.engine, s.active.module, s.seed, s.cases, s.pool, s.active.wasi) ? 0 : 1;
     }
     free(listing);

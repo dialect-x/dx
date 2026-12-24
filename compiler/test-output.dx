@@ -7,6 +7,7 @@
 (import std/result)
 (import std/text)
 (import std/utf8)
+(import test-import)
 
 (fn/private integer [(s text/T)] i32/T
   (match (text/parse-i32 s) ((Some n) n) (_ (trap))))
@@ -80,6 +81,21 @@
     ((Ok bytes) (utf8/decode-lossy bytes))
     (_ (trap))))
 
+; The native linker rejects mismatched signatures even when all names are available.
+(fn/private rejected [(imports (array/T json/T)) (i i32/T)] text/T
+  (if (= i (array/length imports)) "Incompatible WASI test import"
+    (match (array/get imports i)
+      ((Array (:array (String kind) (String owner) (String field)))
+        (match (test-import/missing kind (guest-text owner) (guest-text field))
+          ((Some message) message)
+          (_ (rejected imports (+ i 1)))))
+      (_ (trap)))))
+
+(fn/private result-row [(row json/T)] json/T
+  (match row
+    ((Object (:array {key "imports" value (Array items)})) (variant _ String (rejected items 0)))
+    (_ row)))
+
 ; Guest writes can end mid-line and must stay inside the current session reply.
 (fn/private guest [(suite Suite) (result json/T)] unit/T
   (match result
@@ -139,7 +155,7 @@
     (out (text/builder))
     (err (text/builder))
     (suite (new Suite file source seed cases (capture out) (capture err)))
-    (status (match (json/read results)
+    (status (match (result/map (json/read results) result-row)
       ((Ok (String message)) (do (text/append err (text/format file ": " message "\n")) 1))
       ((Ok (Array items)) :when (= (array/length tests) (array/length items))
         (summary (get suite out) (new Counts (array/length tests) (emit suite tests items 0 0) 0)))
@@ -158,7 +174,7 @@
 (fn/private saved [(prefix text/T) (file text/T) (run Run) (counts Counts)
   (block text/T :default "")] Counts
   (let tests (match (next-row run) ((Array items) items) (_ (trap)))
-    (match (next-row run)
+    (match (result-row (next-row run))
       ((String message)
         (do
           (cli/eprintln (text/format file ": " message))

@@ -177,8 +177,8 @@ Exit status is 0 on success, 1 on test or file errors or no matches and 2 for in
 On Linux amd64, dX compiles and runs tests with Wasmtime on native installations.
 With Bash 5, the [portable runner](../../../../../docs/spec/tests.md#portable-test-execution) also handles saved tests, stdin and Markdown pages, including tests that print or exit through `std/cli`.
 With procfs available, portable Linux amd64 packages can also keep a compiler worker open for `dx test --stdio`.
-The portable runner reports missing host imports directly, including in resident sessions.
-It still uses Node for valid WASI Preview 1 calls outside the portable adapter's subset.
+Both runners report missing host imports directly, including in resident sessions.
+The portable runner still uses Node for valid WASI Preview 1 calls outside the adapter's subset.
 Each test gets a fresh module instance, including fresh globals and memory.
 A module start function runs on each instantiation.
 A function called `main` is not invoked automatically.

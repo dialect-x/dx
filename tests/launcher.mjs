@@ -4067,7 +4067,7 @@ async function checkLauncher() {
   }
   assert.deepEqual(readdirSync(operations).sort(), expected.sort())
   linkEngineCache(home)
-  assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['test-output.dx', 'test-record.dx'])
+  assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['test-import.dx', 'test-output.dx', 'test-record.dx'])
   const list = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8')
   assert.equal(list, readFileSync(join(repo, 'tools/eval-helpers.txt'), 'utf8'))
   const helpers = list.trimEnd().split('\n').map(name => 'eval-' + name)

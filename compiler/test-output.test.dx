@@ -1,6 +1,15 @@
 (import test-output)
 (import std/json)
 (import std/text)
+(import test-import)
+
+(test "test imports distinguish available functions from globals and unknown fields"
+  (and
+    (match (test-import/missing "function" "wasi_snapshot_preview1" "clock_time_get") ((None) true) (_ false))
+    (match (test-import/missing "global" "wasi_snapshot_preview1" "fd_read")
+      ((Some "Missing test host global \"wasi_snapshot_preview1\" \"fd_read\"") true) (_ false))
+    (match (test-import/missing "function" "wasi_snapshot_preview1" "other")
+      ((Some "Missing test host function \"wasi_snapshot_preview1\" \"other\"") true) (_ false))))
 
 (test "test diagnostics locate the start of a differing surrogate pair"
   (text/= (test-output/comparison "text" "d83dde00d83dde42" "d83dde00d83dde43")

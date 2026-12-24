@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [portable test runner](docs/spec/tests.md#portable-test-execution) reports missing host imports directly in dX on Linux amd64.
-The [package checks](tests/portable-test.sh) cover filtered functions, imported globals and mixed results with Node blocked.
-The [live edit checks](tests/portable-check.sh) exercise repeated failures, listing and recovery in one compiler worker.
+Native and portable Linux amd64 test runners share [dX import diagnostics](compiler/test-import.dx) without Node.
+The [package checks](tests/guest-output.sh) compare missing imports across single files, batches and resident requests.
+The native host also rejects incompatible WASI signatures before execution.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Give native Linux amd64 packages the same missing test import diagnostics without Node.
-Share the dX classification rules across runners and preserve checks for incompatible WASI signatures.
-Compare single files, mixed batches and resident requests with the portable runner.
+Run tests that use the filesystem functions in `std/cli` through portable Linux amd64 packages without Node.
+Keep the test guest isolated from the project directory and the runner's files.
+Compare one-shot and resident behavior with native packages, including captured output after denied operations.
 
 ## Bootstrap details
 

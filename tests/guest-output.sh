@@ -68,8 +68,16 @@ check stdin '<stdin>' -
 check labeled other.test.dx --stdin-file other.test.dx
 check discovered output.test.dx .
 
-# Startup output precedes the arity marker and must survive a middle case trapping.
 if [[ $mode == portable ]]; then
+  cat > missing.dx <<'DX'
+(import std/cli)
+(import/fn pulse "démø" "line\n\"pulse" [] i32/T)
+(test "foreign" (do (cli/println "never") (= (pulse) 42)))
+(test "pure" true)
+DX
+  echo '(import/global seed "theme" "seed" i32/T) (test "reads" (= (global/get seed) 42))' > global.dx
+  echo '(test "after" true)' > after.dx
+  # Startup output precedes the arity marker and must survive a middle case trapping.
   cat > resident.dx <<'DX'
 (import std/cli)
 (import std/text)
@@ -83,7 +91,23 @@ if [[ $mode == portable ]]; then
   (match (cli/env "PATH") ((None) true) (_ false))))
 DX
 fi
-for file in output.test.dx resident.dx; do
+exercise missing 1 missing.dx
+[[ ! -s $mode-missing.out ]]
+grep -Fxq 'missing.dx: Missing test host function "démø" "line\n\"pulse"' "$mode-missing.err"
+if [[ $mode == native ]]; then
+  printf '%s\n' '(import/fn read "wasi_snapshot_preview1" "fd_read" [] i32/T)' \
+    '(test "invalid" (= (read) 42))' > mismatch.dx
+  if "$root/dx" test mismatch.dx > mismatch.out 2> mismatch.err; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s mismatch.out && $(<mismatch.err) == 'mismatch.dx: Incompatible WASI test import' ]]
+fi
+exercise pure 0 --filter pure missing.dx
+exercise empty 1 --filter absent global.dx
+grep -Fxq 'No tests match "absent"' "$mode-empty.err"
+exercise imports 1 missing.dx global.dx after.dx
+grep -Fxq 'global.dx: Missing test host global "theme" "seed"' "$mode-imports.err"
+grep -Fxq 'ok after.dx · after' "$mode-imports.out"
+grep -Fxq '1 passed, 0 failed, 2 file errors' "$mode-imports.out"
+for file in output.test.dx resident.dx missing.dx; do
   printf 'list\r\ntest\ntest\nlist\rtest' |
     "$root/dx" test --cases 3 --stdio "$file" > "$mode-$file.out" 2> "$mode-$file.err"
   [[ ! -s $mode-$file.err && $(wc -l < "$mode-$file.out") == 5 ]]
@@ -93,6 +117,8 @@ done
 [[ $(grep -Fc 'start:ok resident.dx · first\nstart:start:ok resident.dx · last' "$mode-resident.dx.out") == 3 ]]
 [[ $(grep -Fc '2 passed, 1 failed, 0 file errors' "$mode-resident.dx.out") == 3 ]]
 [[ $(grep -Fc 'FAIL bounds (array element access out of bounds)' "$mode-resident.dx.out") == 3 ]]
+
+[[ $(grep -Fc 'Missing test host function' "$mode-missing.dx.out") == 3 ]]
 
 cd ../pages
 # The reporter reserves each fence's error file for compiler diagnostics.

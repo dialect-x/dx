@@ -18,7 +18,7 @@ out=$work/dx-tools
 mkdir -p "$out"/{compiler,lib,std,tools/operation}
 cp -- "$1" "$out/lib/dx.wasm"
 cp -- "$repo"/{dx,install.sh,LICENSE,unicode-license.txt,AUTHORS.md} "$out/"
-cp -- "$repo"/compiler/{test-output,test-record}.dx "$out/compiler/"
+cp -- "$repo"/compiler/{test-import,test-output,test-record}.dx "$out/compiler/"
 standard=()
 for file in "$repo"/std/*.dx; do
   [[ $file == *.test.dx || ! -f $file || -L $file ]] || standard+=("$file")
@@ -59,10 +59,11 @@ compile_entry pkg check-flow build > "$out/lib/check-flow.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 compile_entry pkg help build > "$out/lib/help.wasm"
 
+compile_entry compiler test-wrapper build > "$out/lib/test-wrapper.wasm"
 compile_entry compiler test-output build > "$out/lib/test-output.wasm"
 
-entries=(test-files.dx test-wrapper.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
-outputs=(preview.wasm test-files.wasm test-wrapper.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
+entries=(test-files.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
+outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
 previous=
 while IFS= read -r name; do
   if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then

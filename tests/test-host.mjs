@@ -250,11 +250,9 @@ async function mixedInputs() {
   await list(1, 'errors.md', 'docs')
   await run(1, 'docs', 'errors.md')
   create('foreign.dx', '(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))')
-  const redirected = spawnSync(launcher, ['test', page, 'foreign.dx'], {cwd: project, env: blocked, encoding: 'utf8'})
-  assert.deepEqual([redirected.status, redirected.stdout, redirected.stderr], [45, '', ''])
+  await run(1, page, 'foreign.dx')
   create('docs/nested.md/foreign.test.dx', readFileSync(join(project, 'foreign.dx')))
-  const batch = spawnSync(launcher, ['test', page, 'docs/nested.md'], {cwd: project, env: blocked, encoding: 'utf8'})
-  assert.deepEqual([batch.status, batch.stdout, batch.stderr], [45, '', ''])
+  await run(1, page, 'docs/nested.md')
 }
 
 async function checkoutPages() {
@@ -297,13 +295,9 @@ async function checkoutPages() {
   writeFileSync(join(cwd, empty), '~~~dx\n(test "wrap" [seed] (= seed 2147483647))\n~~~\n')
   await compareAt(cwd, 1, '--cases', '2', '--seed', '2147483647', page, empty)
   await compareAt(cwd, 0, '--cases', '1', '--seed', '2147483647', page, empty)
-  // A host import on the last page must redirect the request before any results are published.
+  // A missing host import on the last page leaves earlier results intact.
   writeFileSync(join(cwd, empty), '~~~dx\n(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))\n~~~\n')
-  const foreign = environment => spawnSync(launcher, ['test', page, empty], {cwd, env: environment, encoding: 'utf8'})
-  const redirected = foreign(blocked)
-  assert.deepEqual([redirected.status, redirected.stdout, redirected.stderr], [45, '', ''])
-  const general = foreign(env)
-  assert.equal(general.status, 1)
+  const general = await compareAt(cwd, 1, page, empty)
   assert.match(general.stderr, /Missing test host function "extra" "read"/)
   assert.equal(general.stdout.match(/ok guide\.md · first/g)?.length, 1)
   await compareAt(cwd, 0, '--filter', 'first', page, empty)

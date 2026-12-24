@@ -83,12 +83,17 @@ The launcher publishes the digest and module together by rename under `dx-test-v
 On a later directory run, the [dX verifier](../../compiler/test-record.dx) checks the embedded input hashes, including the manifest and lockfile state, and compares the expanded source with the captured entry.
 A miss recompiles the suite before execution.
 If evaluation fails, the launcher replaces that suite's execution slot with its diagnostic before starting the other tests.
-The host checks every module before running any test so an unsupported import cannot produce a partial run.
+The host checks every module before scheduling any tests.
+A rejected suite keeps its position in the report while later suites run.
 A single pool of workers claims individual tests across the prepared suites within the job limit.
 Each worker tries the seeds of one property in order until the first failure or the case limit.
 A worker can move to the next suite while earlier tests finish.
 The host sends two lines per compiled suite through an in-memory stdin stream.
 The first contains the JSON test list and the second contains the corresponding array of results.
+If linking fails, the second line contains an object with an `imports` array of triples in declaration order.
+Each triple gives the kind followed by the hexadecimal UTF-8 bytes of the module and field names.
+The [shared dX classifier](../../compiler/test-import.dx) identifies the first unavailable import.
+If all names are available, the reporter diagnoses an incompatible WASI test import.
 The reporter reuses the engine in a fresh store with read-only access to the staged files.
 Only failures need source excerpts, so successful suites skip reading their source during reporting.
 Once execution starts, the [reporter](../../compiler/test-output.dx) combines results and diagnostics in discovery order and the launcher never retries the request.
@@ -114,14 +119,14 @@ An anonymous input has no sibling imports without a workspace.
 With `--stdin-file`, the compiler resolves imports relative to the supplied path and leaves the saved file unchanged.
 A single saved library file uses the discovery path so it gets the same import roots as a directory request.
 
-The [adapter generator](../../tools/test-wrapper.dx) reads the exported table name and the `dx.test-list` section for a one-shot suite.
+The [adapter generator](../../compiler/test-wrapper.dx) reads the exported table name and the `dx.test-list` section for a one-shot suite.
 It escapes the name byte by byte and adds only the comparison readers present in that module to the [Wasmtime wrapper](../../tools/test-case.wat).
 Each property case gets a fresh Wasmtime process and the reporter receives the original source positions, operand bits and UTF-16 code units.
 A failure stops the current property at its first failing seed.
 The launcher stages all results before printing so it can redirect an unsupported suite to the general runner without duplicating output.
 The runner sends Markdown fences to the reporter in source order alongside tests from directories and modules.
 It keeps Wasmtime warnings in `case.stderr` because the reporter reserves each fence's `error` file for compilation failures.
-The [import check](../../tools/test-capture.dx) inspects the selected module before starting any guest code.
+The [import check](../../compiler/test-capture.dx) inspects the selected module before starting any guest code.
 An import outside the WASI Preview 1 function set produces a JSON string in place of the result array.
 The reporter labels the first missing import with its file, kind, module and field and continues with later suites.
 Multiple failing fences in one Markdown page count as one file error.
@@ -134,7 +139,7 @@ Before invoking a case, the wrapper records its arity in bit zero and whether it
 The host can return the correct number of rows even when the last test traps.
 The [live edit checks](../../tests/portable-check.sh) verify that one worker handles a sequence of requests, including a broken import and recovery.
 
-The [dX adapter](../../tools/test-capture.dx) redirects WASI Preview 1 writes, exits and argument access to a [capture module](../../tools/test-capture.wat).
+The [dX adapter](../../compiler/test-capture.dx) redirects WASI Preview 1 writes, exits and argument access to a [capture module](../../tools/test-capture.wat).
 Guests see the program name `dx-test` and no user arguments.
 Wasmtime handles reads from empty stdin and supplies an empty environment.
 Neither the next session request nor the property seed is visible through those interfaces.
@@ -312,7 +317,7 @@ The compiler compares the manifest, the lockfile or its absence and the loaded s
 Editing the manifest in place keeps the same directory grant.
 Native Linux amd64 installations omit the portable test runner and pass zero helper arguments for resident tests.
 A changed directory grant or manifest layout produces a framed request to restart the session.
-An unsupported import fails that request and leaves subsequent listings and edits available.
+A missing import fails that request and leaves subsequent listings and edits available.
 A checkout with the portable helper can redirect a request before execution.
 
 Both native modes schedule independent tests concurrently, including tests in small modules.

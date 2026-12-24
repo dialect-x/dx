@@ -1678,7 +1678,7 @@ DX
   grep -Fq 'FAIL exit (exit 7)' error
   [[ $(<failed) == '0 passed, 1 failed, 0 file errors' ]]
   printf '%s\n' '(import/fn read "extra" "read" [] bool/T) (test "f" (read))' > foreign.dx
-  local denied='{"status":1,"stdout":"","stderr":"Cannot run this request with the native test host.\n"}'
+  local denied='{"status":1,"stdout":"","stderr":"foreign.dx: Missing test host function \"extra\" \"read\"\n"}'
   local listed='{"status":0,"stdout":"foreign.dx:1:53 f\n","stderr":""}'
   printf 'test\nlist\ntest\n' | expect "$denied"$'\n'"$listed"$'\n'"$denied" dx test --stdio foreign.dx
   printf '%s\n' '~~~dx' '(test "md" true)' '~~~' > guide.md

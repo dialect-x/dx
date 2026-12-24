@@ -13,7 +13,7 @@ host_identity() {
 inputs() (
   cd -- "$root" || exit 1
   export LC_ALL=C
-  host_inputs && sha256sum tools/{test-files,repository-path}.dx compiler/{test-output,test-record}.dx std/*.dx
+  host_inputs && sha256sum tools/{test-files,repository-path}.dx compiler/{test-import,test-output,test-record}.dx std/*.dx
 )
 outputs() (
   cd -- "$root" || exit 1

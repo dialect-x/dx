@@ -641,7 +641,7 @@ function checkSource(pack, read) {
   }
 }
 
-const compilerEntries = ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'tools/span.dx', 'compiler/adapter.dx', 'compiler/target-entry.dx', 'compiler/dependency-report.dx']
+const compilerEntries = ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'tools/span.dx', 'compiler/adapter.dx', 'compiler/target-entry.dx', 'compiler/dependency-report.dx', 'compiler/test-wrapper.dx']
 
 function checkGeneratedChecker(pack, read, host, sources) {
   const root = mkdtempSync(join(work, 'checker-'))

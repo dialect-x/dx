@@ -159,6 +159,7 @@ Create new files with exclusive writes (for example, Python `open(path, "x")` or
 If a path exists, inspect the file and its callers before editing.
 Untracked files can contain existing work.
 For scripted edits across files, transform each destination’s own contents and assert the expected context before writing.
+When moving a loose module, use `./dx select '(form import NAME)' OLD-DIR NEW-DIR` to find callers, including sibling test suites that omit the file extension.
 After a test migration, check the discovered names as well as the pass count.
 
 When adding a construct, give it a focused test in the implementation language and exercise its ordinary entry point.
