@@ -54,7 +54,7 @@ Resolve local dependencies first and reject conflicts before compilation.
 Keep revalidating the complete interface graph on each invocation while only the adapted core is cached.
 Include all interface inputs and adapter versions in any future component cache keys and session invalidation.
 
-The [scalar export test](../../tests/component.mjs) compares the core and component results and checks signature rejection.
+The [scalar export test](../../tests/commands/motion.sh) compares the core and component results and checks signature rejection.
 The [host test](../../tests/component-host.mjs) checks a required import with and without its grant.
 Keep GC objects internal and implement canonical ABI handling for strings, lists, results and resource lifetimes incrementally.
 Leave ordinary core modules and command builds independent of component tooling.

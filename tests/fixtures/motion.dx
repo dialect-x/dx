@@ -1,0 +1,29 @@
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Walks one unit at a time independently of the component's closed form.
+(fn/private walk [(position i32/T) (direction i32/T) (steps i32/T) (limit i32/T)] i32/T
+  (if (= steps 0) position
+    (let step (if (= position 0) 1 (if (= position limit) -1 direction))
+      (walk (+ position step) step (- steps 1) limit))))
+
+(fn/private check [(start i32/T) (velocity i32/T) (ticks i32/T) (limit i32/T)] unit/T
+  (let/* [
+    (direction (if (< velocity 0) -1 1))
+    (steps (* (* velocity direction) ticks))
+    (expected (walk start direction steps limit))]
+    (cli/println
+      (text/format "(assert_return (invoke \"position\" (i32.const " start ") (i32.const " velocity
+        ") (i32.const " ticks ") (i32.const " limit ")) (i32.const " expected "))"))))
+
+; Emits a WAST assertion for each small starting position, velocity and tick count.
+(fn main [] unit/T
+  (iter/for-each (iter/range 1 9)
+    (lambda [limit]
+      (iter/for-each (iter/range 0 (+ limit 1))
+        (lambda [start]
+          (iter/for-each (iter/range -12 13)
+            (lambda [velocity]
+              (iter/for-each (iter/range 0 11)
+                (lambda [ticks] (check start velocity ticks limit))))))))))

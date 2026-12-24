@@ -1,3 +1,4 @@
+all motion script tests/commands/motion.sh
 all component node tests/component.mjs
 all provider node tests/provider.mjs
 all frame-page node --test host/gpu/web/frame.test.mjs
