@@ -1,5 +1,6 @@
 (import std/array)
 (import std/iter)
+(import std/map)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -8,6 +9,22 @@
 ; Represents one CSV record.
 ; Keeps decoded fields in input order including empty strings.
 (type/alias Row (array/T text/T))
+
+; Identifies the first requested name absent from the header or present more than once.
+(enum ColumnError (Missing text/T) (Ambiguous text/T))
+
+; Resolves exact header names to zero-based indices in request order.
+; Repeated requests keep their positions and unrequested duplicates are ignored.
+(fn try-columns [(header Row) (names (array/T text/T))] (result/T (array/T i32/T) ColumnError)
+  (let indices ((map/create text/T i32/T))
+    (do
+      (iter/for-each (iter/range 0 (array/length header)) (lambda [i]
+        (map/update-or-insert indices (array/get header i) i (lambda [_] -1))))
+      (array/try-map names (lambda [name]
+        (match (map/get indices name)
+          ((None) (raise (variant ColumnError Missing name)))
+          ((Some -1) (raise (variant ColumnError Ambiguous name)))
+          ((Some i) (variant _ Ok i))))))))
 
 (fn/private needs-quotes [(s text/T) (at i32/T)] bool/T
   (if (= at (text/code-unit-length s)) false

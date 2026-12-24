@@ -58,8 +58,8 @@ Run `./dx run app/measure.dx -h` to see the available spellings.
 Try `./dx run app/measure.dx -ubytes '🍐'` for 4 or `./dx run app/measure.dx --unit=utf16 '🍐'` for 2.
 
 A single declaration can collect several values.
-The [CSV column filter](../../app/csv-columns.dx) passes `(command/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`.
-The handler receives an `(array/T i32/T)` with the column indices in command-line order.
+The [CSV column filter](../../app/csv-columns.dx) combines `command/integers` for repeated indices with `command/options` for repeated names.
+The handler receives both arrays in command-line order and requires exactly one of them to be nonempty.
 
 The [multilingual greeting](../../app/greet.dx) accepts typed language choices.
 Try `./dx run app/greet.dx -l -Lfr`.

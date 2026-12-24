@@ -63,6 +63,18 @@ A missing field becomes `null` and an empty field stays `""`.
 # ["red, green","apple","red, green",null]
 ```
 
+To select by name, pass `-n` or `--name` for each field you want.
+The first record supplies the header and is omitted from the output.
+Each requested name must match exactly one header field, including case.
+You can request the same field more than once.
+Use names or indices in a single invocation.
+
+```sh
+printf 'id,item,price\n42,apple,3\n8,pear\n' | ./dx run app/csv-columns.dx -n item --name=price
+# ["apple","3"]
+# ["pear",null]
+```
+
 ## Encode and validate JSON
 
 For [typed JSON output](../../.claude/skills/dx/references/standard-library/json.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.

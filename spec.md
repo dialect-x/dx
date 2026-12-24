@@ -44,18 +44,17 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
-Use `--resolve compatible` with the [zone command](app/zone.dx) or pass `(variant zoned/Policy Compatible)` to [zoned operations](std/zoned.dx) to move forward through gaps and select the first occurrence of repeated times.
-The library still rejects both by default.
-Run `./dx test tests/csv.test.dx` for the [CSV stream checks](docs/spec/xml.md) and `./dx run tests/csv-output.dx | python3 tests/csv-reference.py` for an independent writer comparison without Node.
+The [CSV column filter](app/csv-columns.dx) accepts repeated `--name` options to select fields by header.
+Use [csv/try-columns](std/csv.dx) to resolve exact names once before streaming data rows.
+Run `bash tests/commands/formats.sh` for the [format checks](tests/commands/formats.sh) without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Let the [CSV column filter](app/csv-columns.dx) select fields by header name as an alternative to numeric indices.
-Resolve names once from the first record, diagnose missing or ambiguous names and preserve requested order and nulls for short rows.
-Keep numeric selection streaming from the first record.
+Run the `formats` and `calendar` groups through [tests/commands.sh](tests/commands.sh) with Node blocked.
+Share group declarations with the existing runner and preserve compiler selection, error statuses and mixed group runs.
 
 ## Bootstrap details
 

@@ -5,12 +5,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 "$repo/dx" run "$repo/app/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
-node --input-type=module - <<'JS'
-import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-const lines = readFileSync('quoted', 'utf8').trimEnd().split('\n')
-assert.deepEqual(lines.map(line => JSON.parse(line)), ['', 'a"b', 'one\ntwo', '🙂'])
-JS
+printf '%s\n' '""' '"a\"b"' '"one\ntwo"' '"🙂"' | cmp - quoted
 
 printf '%s\n' ',"a,b","a""b","🙂' 'end",' > expected-csv
 "$repo/dx" run "$repo/app/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
@@ -22,13 +17,39 @@ check_csv_columns() {
   local status=0
   "$@" -h > out
   "$@" --help | cmp - out
-  grep -Fxq 'Usage: csv-columns [OPTIONS] --column <INDEX>' out
+  grep -Fxq 'Usage: csv-columns [OPTIONS]' out
   grep -Fq 'Diagnostic record and field numbers start at one.' out
-  grep -Fq -- '-c, --column <INDEX> (repeatable) (required)' out
+  grep -Fq -- '-c, --column <INDEX> (repeatable)' out
+  grep -Fq -- '-n, --name <NAME> (repeatable)' out
   grep -Fq 'range: 0..2147483647' out
   "$@" > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
-  grep -Fxq 'csv-columns: missing required option --column' err
+  grep -Fxq 'csv-columns: expected --column or --name' err
+  status=0
+  "$@" -c0 -nitem </dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  printf 'csv-columns: cannot combine --column and --name\n' | cmp - err
+  status=0
+  "$@" -nitem </dev/null > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'csv-columns: expected a CSV header\n' | cmp - err
+  printf 'id,"item,name",x,x\r\n42,"a,b"\r\n8\n9,\n' | "$@" -nitem,name --name=id -n 'item,name' > out
+  printf '%s\n' '["a,b","42","a,b"]' '[null,"8",null]' '["","9",""]' | cmp - out
+  printf 'id,"two\nlines"\n' | "$@" -n $'two\nlines' > out
+  [[ ! -s out ]]
+  status=0
+  printf 'id,item\n1,x\n' | "$@" -nItem > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf '%s\n' 'csv-columns: missing column "Item"' | cmp - err
+  status=0
+  printf 'id,"id"\n1,x\n' | "$@" -nid > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf '%s\n' 'csv-columns: ambiguous column "id"' | cmp - err
+  status=0
+  printf 'id\n42\n"x' | "$@" -nid > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '["42"]\n' | cmp - out
+  printf 'record 3, field 1: invalid CSV at UTF-16 offset 8\n' | cmp - err
   status=0
   "$@" -c0 --column=bad -c2 > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
@@ -234,12 +255,14 @@ if [[ ${1-} == --native ]]; then
 fi
 
 # Every 4096-byte stdin read ends at a different point in a Base64 group.
-node --input-type=module - <<'JS'
-import {writeFileSync} from 'node:fs'
-const data = Buffer.from(Array.from({length: 16385}, (_, i) => i & 255))
-writeFileSync('raw', data, {flag: 'wx'})
-writeFileSync('encoded', data.toString('base64'), {flag: 'wx'})
-JS
+python3 - <<'PY'
+import base64
+
+data = bytes(range(256)) * 64 + bytes(1)
+with open("raw", "xb") as raw, open("encoded", "xb") as encoded:
+    raw.write(data)
+    encoded.write(base64.b64encode(data))
+PY
 check_base64() {
   local status=0
   "$@" -h > out

@@ -16,6 +16,18 @@
     (ref/cast text/T (u16-array/literal 56320))
     (ref/cast text/T (u16-array/literal 34 97 56320 34))))
 
+(test "CSV header selection preserves repeated requests and ignores unrelated duplicates"
+  (let header (array/literal text/T "x" "name,full" "x" "" "🙂")
+    (and
+      (match (csv/try-columns header (array/literal _ "🙂" "" "name,full" "🙂"))
+        ((Ok (:array 4 3 1 4)) true) (_ false))
+      (match (csv/try-columns header (array/literal _ "X" "x"))
+        ((Err (Missing "X")) true) (_ false))
+      (match (csv/try-columns header (array/literal _ "x" "X"))
+        ((Err (Ambiguous "x")) true) (_ false))
+      (match (csv/try-columns header (array/literal text/T))
+        ((Ok (:array)) true) (_ false)))))
+
 (type/alias/private Rows (array/T (result/T csv/Row i64/T)))
 
 (fn/private check-stream [(chunks (array/T text/T)) (accept (-> Rows bool/T))] bool/T

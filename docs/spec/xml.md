@@ -23,6 +23,11 @@ The [column filter](../../app/csv-columns.dx) and [tape reader](../../pkg/techni
 
 The [complete CSV reader](../../.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) returns decoded fields with half-open UTF-16 ranges for each field and record.
 It uses the streaming parser for syntax and keeps blank records distinct from empty fields.
+The filter accepts repeated zero-based indices or repeated exact header names.
+Name selection consumes one header record and resolves it with `csv/try-columns` before emitting data.
+A missing or ambiguous requested name fails even if no data follows the header.
+A short data row supplies JSON `null` for each absent field.
+See the [filter examples](../guide/filters.md#write-a-csv-row).
 The [CSV tests](../../tests/csv.test.dx) compare field values and error offsets with the stream and recover the original field spellings.
 Run `./dx test tests/csv.test.dx` to check scalar boundaries, lazy reads, terminal errors and writer round trips.
 Run `./dx run tests/csv-output.dx | python3 tests/csv-reference.py` to check the [same corpus](../../tests/csv-fixture.dx) against Python’s CSV writer and strict reader without Node.
