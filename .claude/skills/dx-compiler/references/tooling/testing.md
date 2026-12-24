@@ -62,7 +62,8 @@ Pass a raw documentation block as `{block}` to [fixtureCommand](../../../../../t
 When a dX test needs private definitions in a module, include that file explicitly in the relevant command or bootstrap suite and verify its test name.
 [Directory discovery](../../../dx/references/commands/tests.md) only visits `*.test.dx` files.
 When extracting pure logic from a command, keep host calls such as `cli/exit` in the caller.
-Check stderr on a focused run because a reachable WASI import can trigger a host warning even when every test passes.
+When the checkout has a native test host, also check stderr with `node tools/test.mjs --compiler FILE.wasm SUITE.test.dx` while the bootstrap uses that fallback.
+A reachable WASI import can trigger a warning there even when the native run passes silently.
 The [discovery check](../../../../../tests/self-host-suite.mjs) expects empty stderr.
 
 For binary codec changes, compare the emitted bytes with an independent reference such as a published vector or DataView.

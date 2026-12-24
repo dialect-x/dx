@@ -1,0 +1,46 @@
+(import std/array)
+(import std/byte-array)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+(fn/private index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+  (match (list/find exports (lambda [item] (text/= (get item name) name)))
+    ((Some {kind (Function) index i}) i)
+    (_ -1)))
+
+(fn/private returns [(bytes byte-array/T) (bodies (array/T wasm/CodeBody)) (local i32/T) (expected i32/T)] bool/T
+  (match (array/maybe-get bodies local)
+    ((Some body)
+      (match (wasm/body-instructions bytes body)
+        ((Ok (Link (RefFunc i) (Link (End) (Empty)))) (= i expected))
+        (_ false)))
+    (_ false)))
+
+; These clients define one table and have no startup code that could replace its initial entry.
+(fn/private slot [(bytes byte-array/T) (exports (list/T wasm/Export)) (expected i32/T)] bool/T
+  (and
+    (match (list/find exports (lambda [item] (text/= (get item name) "slots")))
+      ((Some {kind (Table) index 0}) true) (_ false))
+    (match (wasm/defined-tables bytes)
+      ((Ok (Link {initializer (Some (Link (RefFunc i) (Link (End) (Empty))))} (Empty))) (= i expected))
+      (_ false))
+    (list/all (match (wasm/sections bytes) ((Ok items) items) (_ (return false))) (lambda [s] (!= (get s id) 8)))
+    (list/all (match (wasm/element-segments bytes) ((Ok items) items) (_ (return false)))
+      (lambda [s] (match (get s mode) ((Active _ _) false) (_ true))))))
+
+; Verifies that both aliases, returned references and the initial table slot share a function index.
+(fn matches [(bytes byte-array/T) (raw bool/T)] bool/T
+  (let/* [
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (return false))))
+    (imports (match (wasm/imports bytes) ((Ok items) items) (_ (return false))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (return false))))
+    (expected (index exports "alias"))
+    (count (list/length imports))]
+    (and
+      (list/all imports (lambda [entry] (match (get entry descriptor) ((Function _) true) (_ false))))
+      (>= expected 0)
+      (= expected (index exports "again"))
+      (returns bytes bodies (- (index exports "factory") count) expected)
+      (or (! raw) (returns bytes bodies (- (index exports "raw") count) expected))
+      (slot bytes exports expected))))

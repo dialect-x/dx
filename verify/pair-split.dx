@@ -1,0 +1,59 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(fn/private template [(file text/T)] text/T
+  (fixture/require (cli/read-file-text file) file))
+
+(fn/private expect [(call text/T) (value i32/T)] unit/T
+  (cli/println (text/format "(assert_return (invoke " call ") (i32.const " value ") (i64.const 9007199254740993))")))
+
+; Link the same client against the provider's two mismatches and its own reexport.
+(fn/private relink [(client text/T) (adapter text/T)] unit/T
+  (do
+    (array/for-each (array/literal text/T "ints" "other") (lambda [name]
+      (do
+        (cli/println (text/replace adapter "SELECT" name))
+        (fixture/reject client "p::pick")
+        (cli/println "(assert_trap (invoke \"replace\") \"indirect call type mismatch\")"))))
+    (cli/println (text/replace adapter "SELECT" "again"))
+    (cli/println client)
+    (expect "\"alias\" (i32.const 1) (i32.const -7)" -7)))
+
+(fn/private exchange [(client text/T) (integer text/T) (provider text/T) (adapter text/T)] unit/T
+  (do
+    (fixture/register "provider" provider)
+    (fixture/register "p" provider)
+    (fixture/reject integer "p::pick")
+    (cli/println client)
+    (cli/println "(register \"client\")")
+    (cli/println "(assert_return (invoke \"direct\" (i32.const 0)) (i32.const 0))")
+    (cli/println "(assert_return (invoke \"direct\" (i32.const 1)) (i32.const 17))")
+    (expect "\"alias\" (i32.const 1) (i32.const 42)" 42)
+    (expect "\"loop\" (i32.const -1) (i32.const 1000000)" 42)
+    (expect "\"through\" (i32.const 2)" 19)
+    (relink client adapter)))
+
+; Checks boolean markers, native result widths and table mutation across independent builds.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (host (template "split-host.wast"))
+    (adapter (template "split-adapter.wast"))]
+    (do
+      (array/for-each variants (lambda [source]
+        (cli/println (fixture/binary (text/format source "split-provider") true))))
+      (array/for-each variants (lambda [target]
+        (let/* [
+          (name (text/format target "split-client"))
+          (client (fixture/binary name false))
+          (integer (fixture/binary (text/format target "split-integer") false))]
+          (do
+            (fixture/check-identity name true)
+            (array/for-each variants (lambda [source]
+              (exchange client integer (text/format source "split-provider") adapter)))
+            (cli/println host)
+            (cli/println client)
+            (expect "\"again\" (i32.const -2147483648) (i32.const 23)" 23)
+            (expect "\"through\" (i32.const 0)" 19)
+            (cli/println "(assert_return (invoke $host \"calls\") (i32.const 2))"))))))))

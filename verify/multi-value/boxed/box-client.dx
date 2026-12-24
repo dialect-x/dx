@@ -1,0 +1,40 @@
+(import std/pair :as p)
+
+; Names the record shared by both calling conventions.
+(type/alias P (p/T i32/T i64/T))
+
+; Receives a single record.
+(import/fn make "p" "make" [i32/T] P)
+
+; Receives the two fields separately.
+(import/values split "p" "values" [i32/T] P)
+
+; Forwards the record without converting it.
+(export "record" make)
+
+; Unpacks the record into native results.
+(export/values "converted" make)
+
+; Forwards the native results.
+(export/values "raw" split)
+
+; Returns the original record from a tail call.
+(fn forward [(x i32/T)] P (make x))
+
+; Packs native results into a pair.
+(fn pack [(x i32/T)] P (split x))
+
+; Unpacks the forwarded record.
+(export/values "tail" forward)
+
+; Holds the multi-value adapter for the record constructor.
+(table slots funcref 1 :init (ref/values make))
+
+; Calls the adapter through the table.
+(fn indirect [(x i32/T)] P (table/call-values slots 0 [i32/T] P x))
+
+; Exposes the original constructor.
+(fn callback [] (FnRef i32/T P) (ref/func make))
+
+; Reads the first field after conversion.
+(fn first [(xs P)] i32/T (get xs first))

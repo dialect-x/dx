@@ -5,6 +5,12 @@
 The [Wasm reader](../../std/wasm.dx) searches section lists directly and propagates integer decoding errors at the read site.
 [Recovery tests](../../tests/gc-recovery.mjs) rebuild a function index reader twice and check the offset of a truncated index.
 
+`wasm/defined-tables` reads the table section in declaration order, excluding imported tables.
+Each `DefinedTable` contains its reference type, limits and an optional list of initializer instructions including the final `End`.
+An explicit initializer starts with bytes `0x40 0x00` before the table type.
+The reader bounds each expression to the table section and reports malformed prefixes, descriptors, instructions and trailing data through `TableError`.
+[Element segments](../../.claude/skills/dx/references/wasm-reader/elements.md) apply separately.
+
 [Binary recovery](../../tools/recover.dx) reads stdin without a directory grant.
 The [launcher](../../tools/stream.sh) prepares the reader with the selected compiler before consuming input.
 It verifies a cached reader or builds a private copy when cache verification is unavailable.

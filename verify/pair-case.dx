@@ -1,0 +1,137 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(struct/private Case [(name text/T) (left text/T) (right text/T) (x i32/T) (y i32/T) (marker text/T)])
+
+(fn/private cases [] (array/T Case)
+  (array/literal Case
+    (new Case "bi" "bool/T" "i32/T" 1 42 "i64 i32")
+    (new Case "ib" "i32/T" "bool/T" -7 1 "i32 i64")
+    (new Case "bb" "bool/T" "bool/T" 1 1 "i64 i64")
+    (new Case "ii" "i32/T" "i32/T" -7 42 "")))
+
+(fn/private literal [(n i32/T)] text/T
+  (if (= n 1) "true" (text/format n)))
+
+(fn/private generate [(c Case)] unit/T
+  (let/* [
+    (name (get c name))
+    (header (text/format "(import std/pair :as p)\n(type/alias P (p/T " (get c left) " " (get c right) "))\n"))]
+    (do
+      (fixture/save (text/format "pair-make-" name) (text/format header
+        "(global item P (new P " (literal (get c x)) " " (literal (get c y)) "))\n"
+        "(fn make [] P (global/get item))\n"
+        "(export/values \"split\" make)\n"
+        "(fn value [] eq/T (eq/of-ref (make)))\n"
+        "(fn cast [(x eq/T)] eq/T (eq/of-ref (ref/cast P x)))\n"))
+      (fixture/save (text/format "pair-object-" name) (text/format header
+        "(import/fn make \"p\" \"make\" [] P)\n"
+        "(fn read [] P (make))\n"
+        "(fn identity [] bool/T (ref/same (read) (make)))\n"
+        "(export/values \"unpack\" make)\n"))
+      (fixture/save (text/format "pair-use-" name) (text/format header
+        "(import/values read \"p\" \"split\" [] P)\n"
+        "(export \"alias\" read)\n"
+        "(export/values \"again\" read)\n"
+        "(fn factory [] non-null-funcref (ref/values read))\n"
+        "(table slots funcref 1 :init (ref/values read))\n"
+        "(export \"slots\" (table slots))\n"
+        "(fn direct [] P (read))\n"
+        "(fn indirect [] P (table/call-values slots 0 [] P))\n"
+        "(export/values \"through\" indirect)\n"
+        "(fn tail [(n i32/T)] P (if (= n 0) (read) (tail (- n 1))))\n"
+        "(export/values \"loop\" tail)\n"
+        "(fn first [(v P)] " (get c left) " (get v first))\n"
+        "(fn second [(v P)] " (get c right) " (get v second))\n"
+        "(fn fields [(v P)] P (p/make (first v) (second v)))\n"
+        "(fn direct-fields [] P (fields (direct)))\n"
+        "(fn indirect-fields [] P (fields (indirect)))\n"
+        "(export/values \"direct-values\" direct-fields)\n"
+        "(export/values \"indirect-values\" indirect-fields)\n")))))
+
+; Generates providers and both forms of consumer for each field ordering.
+(fn sources [] unit/T (array/for-each (cases) generate))
+
+(fn/private template [(path text/T)] text/T
+  (fixture/require (cli/read-file-text path) path))
+
+(fn/private render [(script text/T) (c Case)] text/T
+  (let/* [
+    (type "(type $split (func (result i32 i32)))")
+    (marker (get c marker))]
+    (text/replace script "@signature@" (if (text/= marker "") type
+      (text/format "(rec " type " (type (func (param " marker "))))")))))
+
+(fn/private expect [(call text/T) (c Case)] unit/T
+  (cli/println (text/format "(assert_return (invoke " call ") (i32.const " (get c x) ") (i32.const " (get c y) "))")))
+
+(fn/private host [(stem text/T) (c Case) (source text/T) (install text/T)] unit/T
+  (do
+    (fixture/check-identity stem false)
+    (cli/println (render source c))
+    (cli/println (fixture/binary stem true))
+    (cli/println "(register \"api\")")
+    (expect "\"direct-values\"" c)
+    (expect "\"indirect-values\"" c)
+    (expect "\"through\"" c)
+    (expect "\"alias\"" c)
+    (expect "\"loop\" (i32.const 1000000)" c)
+    (cli/println "(assert_return (invoke $host \"calls\") (i32.const 5))")
+    (cli/println (render install c))
+    (expect (text/format "$" stem " \"indirect-values\"") c)
+    (cli/println "(invoke $host \"zero\")")
+    (cli/println (text/format "(assert_return (invoke $" stem " \"again\") (i32.const 0) (i32.const 0))"))))
+
+; Compare the same erased reference before and after a cast in the observing module.
+(fn/private cast [] unit/T
+  (cli/println (text/format "(module "
+    "(import \"p\" \"value\" (func $value (result (ref eq))))"
+    "(import \"observer\" \"cast\" (func $cast (param (ref eq)) (result (ref eq))))"
+    "(func (export \"same\") (result i32) (local $v (ref eq))"
+    "(local.set $v (call $value)) (ref.eq (local.get $v) (call $cast (local.get $v)))))")))
+
+(fn/private pair [(source text/T) (actual Case) (expected Case) (stem text/T)
+  (object text/T) (client text/T) (install text/T)] unit/T
+  (do
+    (fixture/register "p" (text/format source "pair-make-" (get actual name)))
+    (cast)
+    (if (text/= (get actual name) (get expected name))
+      (do
+        (cli/println "(assert_return (invoke \"same\") (i32.const 1))")
+        (cli/println object)
+        (cli/println "(assert_return (invoke \"identity\") (i32.const 1))")
+        (expect "\"unpack\"" expected)
+        (cli/println client)
+        (expect "\"again\"" expected))
+      (do
+        (cli/println "(assert_trap (invoke \"same\") \"cast failure\")")
+        (fixture/reject object "p::make")
+        (fixture/reject client "p::split")
+        (cli/println (render install actual))
+        (cli/println (text/format "(assert_trap (invoke $" stem " \"indirect\") \"indirect call type mismatch\")"))))))
+
+; Checks pair identity, raw boolean normalization and typed table calls in each build direction.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (all (cases))
+    (source (template "pair-host.wast"))
+    (install (template "pair-install.wast"))]
+    (do
+      (array/for-each variants (lambda [prefix]
+        (array/for-each all (lambda [c]
+          (cli/println (fixture/binary (text/format prefix "pair-make-" (get c name)) true))))))
+      (array/for-each variants (lambda [target]
+        (array/for-each all (lambda [expected]
+          (let/* [
+            (name (get expected name))
+            (stem (text/format target "pair-use-" name))
+            (object (fixture/binary (text/format target "pair-object-" name) false))
+            (client (fixture/binary stem false))]
+            (do
+              (host stem expected source install)
+              (fixture/register "observer" (text/format target "pair-make-" name))
+              (array/for-each variants (lambda [prefix]
+                (array/for-each all (lambda [actual]
+                  (pair prefix actual expected stem object client install))))))))))))))

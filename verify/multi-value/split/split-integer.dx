@@ -1,0 +1,7 @@
+(import std/pair :as p)
+
+; Expects two integer parameters instead of a boolean and an integer.
+(import/values pick "p" "pick" [i32/T i32/T] (p/T i32/T i64/T))
+
+; Retains the import after optimization.
+(export/values "call" pick)

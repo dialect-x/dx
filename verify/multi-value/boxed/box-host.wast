@@ -1,0 +1,16 @@
+(module
+  @pair@
+  (import "provider" "make" (func $make (param i32) (result (ref $pair))))
+  (import "provider" "values" (func $values (param i32) (result i32 i64)))
+  (export "values" (func $values))
+  (global $item (mut (ref null $pair)) (ref.null $pair))
+  (global $count (mut i32) (i32.const 0))
+  (func $init (global.set $item (call $make (i32.const 42))))
+  (start $init)
+  (func $saved (export "saved") (result (ref $pair)) (ref.as_non_null (global.get $item)))
+  (func (export "calls") (result i32) (global.get $count))
+  (func (export "make") (param i32) (result (ref $pair))
+    (if (i32.ne (local.get 0) (i32.const 42)) (then unreachable))
+    (global.set $count (i32.add (global.get $count) (i32.const 1)))
+    (call $saved)))
+(register "p")

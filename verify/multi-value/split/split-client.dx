@@ -1,0 +1,44 @@
+(import std/pair :as p)
+
+; Names the boolean argument sent through the table.
+(type/alias Flag bool/T)
+
+; Names the boxed result used inside this module.
+(type/alias P (p/T i32/T i64/T))
+
+; Imports the two fields as separate native results.
+(import/values split "p" "pick" [bool/T i32/T] P)
+
+; Exports the imported function by name.
+(export "alias" split)
+
+; Reexports both results explicitly.
+(export/values "again" split)
+
+; Returns the native multi-value reference.
+(fn factory [] non-null-funcref (ref/values split))
+
+; Returns the ordinary function reference.
+(fn raw [] non-null-funcref (ref/func split))
+
+; Reads one field of the direct call.
+(fn direct [(b Flag)] i32/T (get (split b 17) first))
+
+; Calls the provider after a chain of tail calls.
+(fn tail [(b Flag) (n i32/T)] P
+  (if (= n 0) (split b 42) (tail b (- n 1))))
+
+; Exposes both final results.
+(export/values "loop" tail)
+
+; Holds the imported function for indirect calls.
+(table slots funcref 1 :init (ref/values split))
+
+; Permits a foreign module to replace the table entry.
+(export "slots" (table slots))
+
+; Calls the current slot with the original argument markers.
+(fn indirect [(b Flag)] P (table/call-values slots 0 [Flag i32/T] P b 19))
+
+; Exposes both indirect results.
+(export/values "through" indirect)

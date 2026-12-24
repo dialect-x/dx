@@ -119,15 +119,14 @@
                 (mismatch client i j) ())))))))))
 
 ; Checks every pair of erased tags and rejects mismatched typed factories.
-(fn matrix [(variants (array/T text/T))] unit/T
-  (array/for-each (array/literal bool/T false true) (lambda [deep]
-    (let indices (array/init (array/length (types deep false)) (lambda [i] i))
-      (array/for-each variants (lambda [source]
-        (do
-          (cli/println (fixture/binary (text/format source (stem deep)) false))
-          (cli/println "(register \"p\")")
-          (array/for-each variants (lambda [target]
-            (let client (fixture/binary (text/format target (stem deep) "-client") false)
-              (do
-                (cli/println client)
-                (array/for-each indices (lambda [i] (check client indices i deep))))))))))))))
+(fn matrix [(variants (array/T text/T)) (deep bool/T)] unit/T
+  (let indices (array/init (array/length (types deep false)) (lambda [i] i))
+    (array/for-each variants (lambda [source]
+      (do
+        (cli/println (fixture/binary (text/format source (stem deep)) false))
+        (cli/println "(register \"p\")")
+        (array/for-each variants (lambda [target]
+          (let client (fixture/binary (text/format target (stem deep) "-client") false)
+            (do
+              (cli/println client)
+              (array/for-each indices (lambda [i] (check client indices i deep))))))))))))

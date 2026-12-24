@@ -2089,6 +2089,30 @@
           (text/contains source "(export \"t\" (table t0))")))
       (_ false))))
 
+(test "local tables exclude imports and retain explicit function initializers"
+  (let bytes (binary (byte-array/literal
+    2 9 1 1 112 1 116 1 112 0 1
+    4 14 2 112 0 1 64 0 112 1 1 3 210 129 1 11))
+    (match (wasm/defined-tables bytes)
+      ((Ok (Link {type {nullable true heap (Func)} limits {maximum (None)} initializer (None)}
+        (Link {limits {minimum lo maximum (Some hi)}
+          initializer (Some (Link (RefFunc 129) (Link (End) (Empty))))} (Empty))))
+        (and (i64/= lo (i64/literal "1")) (i64/= hi (i64/literal "3"))))
+      (_ false))))
+
+(test "local table readers bound prefixes, descriptors and expressions to the table section"
+  (and
+    (match (wasm/defined-tables (binary (byte-array/literal)))
+      ((Ok (Empty)) true) (_ false))
+    (match (wasm/defined-tables (binary (byte-array/literal 4 3 1 64 1)))
+      ((Err (InvalidPrefix 11)) true) (_ false))
+    (match (wasm/defined-tables (binary (byte-array/literal 4 3 1 112 8)))
+      ((Err (InvalidDescriptor (InvalidLimitsFlags 12))) true) (_ false))
+    (match (wasm/defined-tables (binary (byte-array/literal 4 8 1 64 0 112 0 1 210 0 11 1 0)))
+      ((Err (Instructions _)) true) (_ false))
+    (match (wasm/defined-tables (binary (byte-array/literal 4 5 1 112 0 1 0)))
+      ((Err (TrailingBytes 14)) true) (_ false))))
+
 (test "element segments distinguish table offsets, function indices and reference expressions"
   (let bytes (binary (byte-array/literal 9 20 3
     2 3 65 7 11 0 1 129 1

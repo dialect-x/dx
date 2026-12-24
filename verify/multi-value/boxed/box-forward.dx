@@ -1,0 +1,10 @@
+(import std/pair :as p)
+
+; Accepts a boolean argument and a boolean in the second result slot.
+(import/values pick "p" "split" [bool/T] (p/T i64/T bool/T))
+
+; Exposes the normalized results.
+(export/values "pick" pick)
+
+; Supplies the normalized pair to a second copy of this module.
+(export/values "split" pick)

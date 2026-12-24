@@ -2,6 +2,13 @@
 
 [Documentation](../../../../../docs/index.md) · [Reading and recovering Wasm](../wasm-reader.md) · [Glossary](../../../../../docs/glossary.md)
 
+Use `wasm/defined-tables` to read the reference type, limits and optional initializer of each locally defined table.
+Count table imports before converting an exported table index to a local index.
+An explicit initializer such as `ref.func` includes the terminating `End`.
+An implicit default yields `None`.
+Active element segments and the start function can overwrite initial slots.
+The [function identity verifier](../../../../../verify/function-identity.dx) rules out both before comparing a slot with a returned function and its exported aliases.
+
 Use `wasm/element-segments` to read the active, passive and declarative segments in binary order.
 Match the `items` field on `(Functions indices)` for compact entries or `(Expressions sequences)` for instruction lists.
 An `(Active table offset)` mode carries its offset instruction list.

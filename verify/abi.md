@@ -9,7 +9,7 @@ This checks raw and optimized modules together in both directions and repeats th
 The ordinary standalone run does not need Binaryen.
 Each verifier accepts the same options for a focused run.
 
-The mixed pairs cover record factories, recursive enum values, generic type arguments, native callbacks and scalar arrays.
+The mixed pairs cover record factories, recursive enum values, generic type arguments, multi-value calls, native callbacks and scalar arrays.
 Tests use Wasm imports to reject incompatible providers at link time and erased references to exercise casts at runtime.
 
 ## Nominal record identity
@@ -99,7 +99,7 @@ Run `verify/abi.sh nominal-enums` for a recursive enum and record emitted in opp
 It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests.
 The [enum verifier](nominal-enum.dx) uses [independent source roots](nominal-enum) so identical package names can resolve to different declarations.
 Pass `--optimized` to check each producer and consumer in both forms.
-Use `verify/abi.sh all` to share the driver and batch decoder across records, enums, scalar arrays and phantom type arguments.
+Use `verify/abi.sh all` to share the driver and batch decoder across records, enums, scalar arrays, phantom type arguments and multi-value calls.
 
 
 The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean.
@@ -115,11 +115,6 @@ The [mutation checks](phantom-case.dx) verify that a mismatched type leaves a sh
 The tag verifier redirects one fixed-width factory import to an incompatible export and requires a failure at that import.
 The consumer keeps its original type declarations and all other imports.
 
-Run `node verify/multi-value.mjs` for multi-value pair calls.
-The pair fixture links a one-object import and a two-result import, rejects swapped providers and checks ordinary calls, typed references, indirect calls, tail calls and re-exports.
-It uses an i64 above the exact JavaScript Number range so a width or field-order error is observable.
-
-
 The generic record verifier checks every pair of phantom reference and callable arguments through two independent compilations using different import aliases.
 Nullable and array layers have separate prefix bytes.
 A named type argument encodes its kind, UTF-8 package path, declared name and ordered arguments.
@@ -132,6 +127,17 @@ Callable arguments start with a distinct byte for a closure (36), native functio
 The ordered constituent types include the final result and end with 0xfe.
 Native result vectors start with 39 and end with 0xfe even when empty.
 The fixture distinguishes nested signatures with different arities, calls a boxed callback across modules and runs the continuation comparison in Wasmtime with stack switching enabled.
+
+
+## Multi-value pairs
+
+Run `verify/abi.sh multi-value --optimized` for multi-value pair calls without Node.
+The [signature checks](pair-split.dx) link independently compiled providers in both directions and replace table slots with incompatible functions.
+The [identity checks](function-identity.dx) compare function indices in exports, returned references and table initializers.
+Their [regression test](function-identity.test.dx) substitutes an otherwise identical function at each location.
+The [four field orderings](pair-case.dx) exercise raw host results and boolean normalization through direct calls and mutable tables.
+The [boxed pair fixture](pair-box.dx) links a one-object import and a two-result import, rejects swapped providers and checks ordinary calls, typed references, indirect calls, tail calls and re-exports.
+It checks the exact i64 value 9007199254740993 alongside a narrower result to expose width and field-order errors.
 
 
 ## Native callbacks and closures

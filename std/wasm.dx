@@ -2085,6 +2085,45 @@
             (lambda [pos] (element-expression bytes pos end))))
             (variant result/T Ok (pair/make (new ElementSegment mode ty (variant ElementItems Expressions items)) stop))))))))
 
+; Describes a local table before active element segments are applied.
+(struct DefinedTable [(type RefType) (limits Limits) (initializer (option/T (list/T Instruction)))])
+
+; Locates a malformed table header, descriptor, initializer or section boundary.
+(enum TableError (Section FunctionSectionError) (InvalidPrefix i32/T) (InvalidDescriptor ImportError)
+  (Instructions InstructionError) (TrailingBytes i32/T))
+
+; Share the header with lazy source recovery, which only decodes selected initializers.
+(fn/private table-header [(bytes byte-array/T) (at i32/T) (end i32/T)]
+  (result/T (pair/T Descriptor bool/T) TableError)
+  (let/* [
+    (explicit (and (< at end) (= (byte-array/get bytes at) 64)))
+    (start (if explicit
+      (if (and (< (+ at 1) end) (= (byte-array/get bytes (+ at 1)) 0)) (+ at 2)
+        (return (variant result/T Err (variant TableError InvalidPrefix at)))) at))
+    (desc (try/result (table-descriptor bytes start end) :map-error (lambda [e] (variant TableError InvalidDescriptor e))))]
+    (variant result/T Ok (pair/make desc explicit))))
+
+(fn/private defined-table [(bytes byte-array/T) (at i32/T) (end i32/T)] (ReadStep DefinedTable TableError)
+  (let [desc explicit] (try/result (table-header bytes at end))
+    (match (get desc value)
+      ((Table ty limits)
+        (if explicit
+          (let [ops after] (try/result (instruction-sequence bytes (get desc end) end)
+            :map-error (lambda [e] (variant TableError Instructions e)))
+            (variant result/T Ok (pair/make (new DefinedTable ty limits (variant option/T Some ops)) after)))
+          (variant result/T Ok (pair/make (new DefinedTable ty limits (variant option/T None)) (get desc end)))))
+      (_ (trap)))))
+
+; Reads local tables in binary order, excluding imports.
+; An explicit initializer includes its terminating End instruction.
+(fn defined-tables [(bytes byte-array/T)] (result/T (list/T DefinedTable) TableError)
+  (let/* [
+    (directory (try/result (function-directory bytes) :map-error (lambda [e] (variant TableError Section e))))
+    (entries (try/result (function-entries bytes directory 4) :map-error (lambda [e] (variant TableError Section e))))
+    ([items stop] (try/result (vector-items (get entries start) (get entries count) ((list/empty DefinedTable))
+      (lambda [pos] (defined-table bytes pos (get entries end))))))]
+    (if (= stop (get entries end)) (variant result/T Ok items) (variant result/T Err (variant TableError TrailingBytes stop)))))
+
 ; Enumerates table initialization data.
 ; Reads each segment’s mode, reference type and items in binary order.
 (fn element-segments [(bytes byte-array/T)] (result/T (list/T ElementSegment) ElementError)
@@ -4576,11 +4615,7 @@
         ((Some definition) (variant result/T Ok definition))
         ((None)
           (let/* [
-            (explicit (and (< at end) (= (byte-array/get bytes at) 64)))
-            (start (if explicit
-              (if (and (< (+ at 1) end) (= (byte-array/get bytes (+ at 1)) 0)) (+ at 2)
-                (return (variant result/T Err fail))) at))
-            (desc (try/result (table-descriptor bytes start end) :map-error (lambda [_] fail)))
+            ([desc explicit] (try/result (table-header bytes at end) :map-error (lambda [_] fail)))
             (after (if explicit
               (let [_ stop] (try/result (scan-constant bytes (get desc end) end (list/empty)) :map-error (lambda [_] fail))
                 (+ stop 1)) (get desc end)))]

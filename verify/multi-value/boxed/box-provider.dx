@@ -1,0 +1,7 @@
+(import std/pair :as p)
+
+; Pairs the supplied integer with a value above the exact binary64 integer range.
+(fn make [(x i32/T)] (p/T i32/T i64/T) (p/make x (i64/literal "9007199254740993")))
+
+; Returns the two fields separately.
+(export/values "values" make)

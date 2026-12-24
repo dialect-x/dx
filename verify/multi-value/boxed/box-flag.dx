@@ -1,0 +1,8 @@
+(import std/pair :as p)
+
+; Places a wide integer before the boolean.
+(fn pick [(b bool/T)] (p/T i64/T bool/T)
+  (p/make (i64/literal "9007199254740993") b))
+
+; Returns the fields separately.
+(export/values "split" pick)

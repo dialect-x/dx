@@ -1,0 +1,6 @@
+;; The marker encodes pair, the standard separator, T and the two scalar arguments.
+(rec
+  (type $pair (struct (field i32 i64)))
+  (type (func (param
+    i64 f64 i32 i32  i64 f32 i32 i64  i64 f32 f32 i64  i64 f64 i32 f32
+    f64 f64 f64 i64  i64 i64 i64 i32  f64 f64 f64 f64  i32 i32 i32 i32  i32 i32 i32 i64))))

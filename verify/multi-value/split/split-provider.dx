@@ -1,0 +1,26 @@
+(import std/pair :as p)
+
+; Names the first parameter of the expected signature.
+(type/alias Flag bool/T)
+
+; Retains a wide result above the JavaScript exact integer range.
+(type/alias P (p/T i32/T i64/T))
+
+; Selects the supplied integer or zero and preserves the wide result.
+(fn split [(b Flag) (n i32/T)] P
+  (p/make (if b n 0) (i64/literal "9007199254740993")))
+
+; Accepts two integers with the same Wasm widths as the marked signature.
+(fn integers [(b i32/T) (n i32/T)] P (split (!= b 0) n))
+
+; Marks the second parameter as boolean.
+(fn swapped [(n i32/T) (b Flag)] P (split b n))
+
+; Returns the two fields through the expected signature.
+(export/values "pick" split)
+
+; Exposes the unmarked signature.
+(export/values "ints" integers)
+
+; Exposes the reversed signature.
+(export/values "other" swapped)

@@ -6,6 +6,7 @@
 (import std/text)
 (import std/utf8)
 (import std/wasm)
+(import function-identity)
 
 ; Unwraps a successful fixture operation or reports its path.
 (fn (require A E) [(input (result/T A E)) (path text/T)] A
@@ -39,6 +40,11 @@
 (fn binary [(name text/T) (named bool/T)] text/T
   (text/format "(module " (if named (text/format "$" name " ") "")
     "binary \"" (escaped (read name)) "\")"))
+
+; Checks a compiled client and identifies it on failure.
+(fn check-identity [(name text/T) (raw bool/T)] unit/T
+  (if (function-identity/matches (read name) raw) ()
+    (do (cli/eprintln (text/format "Inconsistent function identity in " name)) (cli/exit 1))))
 
 ; Binds a previously instantiated module to an import namespace.
 (fn register [(key text/T) (name text/T)] unit/T

@@ -1,0 +1,57 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(fn/private template [(name text/T)] text/T
+  (let path (text/format "box-" name ".wast")
+    (fixture/require (cli/read-file-text path) path)))
+
+(fn/private records [(variants (array/T text/T))] unit/T
+  (let/* [
+    (pair (template "pair"))
+    (host (text/replace (template "host") "@pair@" pair))
+    (check (text/replace (template "check") "@pair@" pair))
+    (wrong (text/replace (template "wrong") "@pair@" pair))]
+    (array/for-each variants (lambda [source]
+      (let provider (text/format source "box-provider")
+        (do
+          (cli/println (fixture/binary provider true))
+          (fixture/register "provider" provider)
+          (array/for-each variants (lambda [target]
+            (let client (fixture/binary (text/format target "box-client") false)
+              (do
+                (fixture/register "p" provider)
+                (cli/println client)
+                (cli/println host)
+                (cli/println client)
+                (cli/println check)
+                (cli/println (text/replace wrong "@wrong@" "$values"))
+                (fixture/reject client "p::make")
+                (cli/println (text/replace wrong "@wrong@" "$make"))
+                (fixture/reject client "p::values")))))))))))
+
+(fn/private pick [(client text/T) (input i32/T)] unit/T
+  (do
+    (cli/println client)
+    (cli/println (text/format "(assert_return (invoke \"pick\" (i32.const " input
+      ")) (i64.const 9007199254740993) (i32.const 1))"))))
+
+(fn/private flags [(variants (array/T text/T))] unit/T
+  (let host (template "flag")
+    (array/for-each variants (lambda [target]
+      (let client (fixture/binary (text/format target "box-forward") false)
+        (do
+          (array/for-each variants (lambda [source]
+            (do
+              (cli/println (fixture/binary (text/format source "box-flag") false))
+              (cli/println "(register \"p\")")
+              (pick client -7))))
+          (cli/println host)
+          (pick client 42)
+          (cli/println "(register \"p\")")
+          (pick client 1)))))))
+
+; Checks pair identity across adapters and boolean normalization next to a wide result.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (do (records variants) (flags variants)))

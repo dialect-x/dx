@@ -54,16 +54,12 @@ if (( ! ${#selection[@]} )); then
 fi
 export DX_CACHE_DIR="$work/cache"
 verify_abi() {
-  local suite pid status=0
-  local -a pids=()
-  for suite in multi-value native-callbacks; do
-    node --disable-warning=ExperimentalWarning "verify/$suite.mjs" "$@" > "$work/$suite.out" &
-    pids+=("$!")
-  done
+  local pid status=0
   verify/abi.sh all "$@" > "$work/abi.out" &
-  pids+=("$!")
-  for pid in "${pids[@]}"; do wait "$pid" || status=$?; done
-  cat "$work/multi-value.out" "$work/native-callbacks.out" "$work/abi.out"
+  pid=$!
+  node --disable-warning=ExperimentalWarning verify/native-callbacks.mjs "$@" || status=$?
+  wait "$pid" || status=$?
+  cat "$work/abi.out"
   return "$status"
 }
 case $mode in

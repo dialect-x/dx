@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Checks array, record and enum links and casts across separately compiled modules.
+# Checks typed links, casts and calling conventions across separately compiled modules.
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
-  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records|phantom} [--compiler FILE.wasm] [--optimized]' >&2
+  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records|phantom|multi-value} [--compiler FILE.wasm] [--optimized]' >&2
   exit 2
 }
 case ${1-} in
-  all) suites=(phantom nominal-records nominal-enums scalar-arrays) ;;
-  nominal-enums|nominal-records|phantom|scalar-arrays) suites=("$1") ;;
+  all) suites=(multi-value phantom nominal-records nominal-enums scalar-arrays) ;;
+  nominal-enums|nominal-records|phantom|multi-value|scalar-arrays) suites=("$1") ;;
   *) usage ;;
 esac
 shift
@@ -95,6 +95,11 @@ wait "$unpack"
 jobs=()
 for suite in "${suites[@]}"; do
   case $suite in
+    multi-value)
+      cp verify/multi-value/*/*.wast "$work/"
+      start_group verify/multi-value/boxed
+      start_group verify/multi-value/split
+      ;;
     phantom) start_group verify/phantom/cases ;;
     nominal-enums) start_groups verify/nominal-enum ;;
     nominal-records)
@@ -120,6 +125,10 @@ for suite in "${suites[@]}"; do
       generated "$suite" "$work" &
       jobs+=("$!")
       ;;
+    multi-value)
+      generated "$suite" "$work" &
+      jobs+=("$!")
+      ;;
     scalar-arrays)
       generated "$suite" "$work" classify &
       jobs+=("$!")
@@ -137,6 +146,10 @@ jobs=()
 for suite in "${suites[@]}"; do
   verify_suite "$suite" "$@" &
   jobs+=("$!")
+  if [[ $suite == phantom ]]; then
+    verify_suite compact "$@" &
+    jobs+=("$!")
+  fi
 done
 for pid in "${jobs[@]}"; do wait "$pid"; done
-for suite in "${suites[@]}"; do driver "$suite" report; done
+driver report "${suites[@]}"
