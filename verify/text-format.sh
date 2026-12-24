@@ -6,8 +6,7 @@ if [[ ${1-} == --check ]]; then check=true; shift; fi
 if (( $# )); then echo 'Usage: bash verify/text-format.sh [--check]' >&2; exit 2; fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-text-format.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
-DX_COMPILER=${DX_COMPILER:-$(node tools/local-compiler.mjs)}
-export DX_COMPILER DX_CACHE_DIR="$work/cache"
+source verify/compiler.sh
 client=verify/format-parts.test.dx
 runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/check.wasm")
 

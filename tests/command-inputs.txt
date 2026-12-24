@@ -67,7 +67,27 @@ tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
 tests/median.dx median
 verify/array-law.dx array-law
+verify/ascii-law.dx ascii-law
+verify/ascii-pair.test.dx ascii-law
+verify/bit-order.dx bit-order
+verify/bit-order.test.dx bit-order
 verify/check-source.dx list-law
+verify/compiler.sh ascii-law utf16-law search-window pointer-law hex-law bit-order editor-boundary text-pool text-format
+verify/editor-boundary.dx editor-boundary
+verify/editor-boundary.test.dx editor-boundary
+verify/format-parts.test.dx text-format
+verify/hex-law.dx hex-law
+verify/hex.test.dx hex-law
 verify/list-law.dx list-law
 verify/option-law.dx list-law
+verify/pointer-law.dx pointer-law
+verify/pointer-law.test.dx pointer-law
 verify/result-law.dx list-law
+verify/search-window.dx search-window
+verify/search-window.test.dx search-window
+verify/text-change.test.dx editor-boundary
+verify/text-format.dx text-format
+verify/text-pool.dx text-pool
+verify/text-size.dx text-pool
+verify/utf16-law.dx utf16-law
+verify/utf16.test.dx utf16-law

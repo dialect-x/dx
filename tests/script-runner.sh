@@ -9,7 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 registered=" "
 while read -r scope name kind script flag; do
   [[ $kind == script ]] || continue
-  [[ $scope == all && -f $repo/$script && ( -z $flag || $flag == --native || $flag == --exports ) ]] || {
+  [[ $scope == all && -f $repo/$script && ( -z $flag || $flag == --native || $flag == --exports || $flag == --check || $flag == --compiler ) ]] || {
     echo "Invalid script group $name" >&2
     exit 1
   }
@@ -58,6 +58,8 @@ all before node before.mjs
 all first script tests/first.sh --native
 all second script tests/second.sh
 all bad script tests/bad.sh
+all proof script tests/flags.sh --check
+all model script tests/flags.sh --compiler
 all script-runner script tests/inventory.sh
 all slow script tests/slow.sh
 all silent script tests/silent.sh
@@ -66,6 +68,7 @@ native extra bash extra.sh
 all after node after.mjs
 GROUPS
 printf '%s\n' 'echo inventory' > inventory.sh
+printf '%s\n' 'printf "%s\\n" "$@"' > flags.sh
 cat > slow.sh <<'SH'
 for ((n=0; n<500; n++)); do
   if [[ -f release ]]; then echo slow; exit 0; fi
@@ -89,6 +92,9 @@ selected=(--compiler 'candidate compiler.wasm')
 bash "$runner" first --native "${selected[@]}" second first > actual
 printf '%s\n' "$work/candidate compiler.wasm" --native second 'dX command checks passed' | cmp - actual
 [[ ! -e $(< 'sample suite/cache') ]]
+bash "$runner" "${selected[@]}" proof model > flags
+printf '%s\n' --check --compiler "$work/candidate compiler.wasm" 'dX command checks passed' | cmp - flags
+bash "$runner" --native "${selected[@]}" proof model | cmp - flags
 status=0
 bash "$runner" "${selected[@]}" --jobs 1 bad second > continued 2> errors || status=$?
 [[ $status == 1 ]]
@@ -214,9 +220,9 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
   : > spec.md
   bash "$runner" --list > ../portable
-  printf '%s\n' before first second bad script-runner slow silent command-exports after | cmp - ../portable
+  printf '%s\n' before first second bad proof model script-runner slow silent command-exports after | cmp - ../portable
   bash "$runner" --native --list > ../native
-  printf '%s\n' before first second bad script-runner slow silent command-exports extra after | cmp - ../native
+  printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]]
   # Adding a new fixture mapping runs the inventory check and each consumer once.

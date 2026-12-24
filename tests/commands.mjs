@@ -36,7 +36,11 @@ for (const [scope, name, kind, ...fields] of commandGroups) {
   if (scope === 'linux-amd64' && (process.platform !== 'linux' || process.arch !== 'x64')) continue
   if (kind === 'script') {
     const [script, flag] = fields
-    const args = flag === '--exports' ? [flag, '--compiler', command] : flag && values.native ? [flag] : []
+    const args = []
+    if (flag === '--exports') args.push(flag, '--compiler', command)
+    else if (flag === '--compiler') args.push(flag, command)
+    else if (flag === '--check' || (flag === '--native' && values.native)) args.push(flag)
+    else if (flag && flag !== '--native') throw new Error('Invalid script option ' + flag)
     register(name, ['bash', script, ...args])
   } else if (kind === 'emit') {
     register(name, [...wasi, 'tests/signatures.mjs', '--compiler', command, '--' + name.slice(0, -'-emission'.length)])

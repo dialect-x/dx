@@ -176,12 +176,16 @@ export DX_CACHE_DIR=$work/cache
 
 run_group() {
   local i=$1 flag=${flags[$1]}
-  if [[ $flag == --exports ]]; then
-    bash "${scripts[i]}" --exports --compiler "$DX_COMPILER" --jobs "$jobs"
-    return
-  fi
-  "$native" || flag=
-  bash "${scripts[i]}" ${flag:+"$flag"}
+  local args=()
+  case $flag in
+    --exports) args=(--exports --compiler "$DX_COMPILER" --jobs "$jobs") ;;
+    --compiler) args=(--compiler "$DX_COMPILER") ;;
+    --check) args=(--check) ;;
+    --native) if "$native"; then args=(--native); fi ;;
+    '') ;;
+    *) echo "Invalid script option $flag" >&2; return 1 ;;
+  esac
+  bash "${scripts[i]}" "${args[@]}"
 }
 
 source "$repo/tests/group-runner.sh"

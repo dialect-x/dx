@@ -6,8 +6,7 @@ if [[ ${1-} == --check ]]; then check=true; shift; fi
 if (( $# )); then echo 'Usage: bash verify/ascii-law.sh [--check]' >&2; exit 2; fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-ascii-law.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
-DX_COMPILER=${DX_COMPILER:-$(node tools/local-compiler.mjs)}
-export DX_COMPILER DX_CACHE_DIR="$work/cache"
+source verify/compiler.sh
 runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 client=verify/ascii-pair.test.dx
 

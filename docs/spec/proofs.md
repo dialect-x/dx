@@ -44,4 +44,9 @@ The [option laws](../../verify/laws.md#option-laws) cover ten operations, includ
 The [result laws](../../verify/laws.md#result-laws) check both constructors and nine operations with independent success and error types.
 The [reducer](../../verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
 Run `tests/commands.sh list-law array-law` for both groups without Node.
+On Linux amd64 run `tools/test-host.sh` in a fresh checkout to supply the reporter and discovery helpers used by `./dx test`.
+The [command inventory](../../tests/command-groups.txt) also runs `effect-model`, `bit-order` and the groups marked `--check` through the focused shell runner.
+The `--check` groups generate and validate proof inputs without running the solver.
+Run the corresponding script directly without `--check` for the solver-backed checks.
+The [shared compiler setup](../../verify/compiler.sh) builds the current command from the checkout seed when no compiler has been selected.
 The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.

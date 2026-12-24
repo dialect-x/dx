@@ -28,6 +28,8 @@ Provide only the context needed for that assignment.
 Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
 For Node-free resident builds on Linux amd64, copy the matching `lib/build-host` executable into the private checkout as a regular file.
 The launcher skips symlinks on this path, so run a command companion with Node blocked to verify the setup.
+For Node-free groups that invoke `./dx test` on Linux amd64, run `tools/test-host.sh` in the private checkout to build the test host and its Wasm helpers.
+Check a named test with Node blocked because an absent `lib/test-output.wasm` can trigger the JavaScript fallback.
 Have workers return their changes, verification results and unresolved assumptions to the primary agent.
 
 Review each change against the original behavior and correct omissions before integration.

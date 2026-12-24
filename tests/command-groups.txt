@@ -2,20 +2,20 @@ all component node tests/component.mjs
 all provider node tests/provider.mjs
 all frame-page node --test host/gpu/web/frame.test.mjs
 all component-string node tests/component-string.mjs @native
-all effect-model bash verify/effect.sh --compiler @compiler
+all effect-model script verify/effect.sh --compiler
 all compile-evaluator node tests/compile-evaluator.mjs
 all compile-transport node tests/compile-transport.mjs @compiler
 all list-law script tests/commands/list-law.sh
 all array-law script tests/commands/array-law.sh
-all ascii-law bash verify/ascii-law.sh --check
-all utf16-law bash verify/utf16-law.sh --check
-all search-window bash verify/search-window.sh --check
-all pointer-law bash verify/pointer-law.sh --check
-all hex-law bash verify/hex-law.sh --check
-all bit-order bash verify/bit-order.sh
-all editor-boundary bash verify/editor-boundary.sh --check
-all text-pool bash verify/text-pool.sh --check
-all text-format bash verify/text-format.sh --check
+all ascii-law script verify/ascii-law.sh --check
+all utf16-law script verify/utf16-law.sh --check
+all search-window script verify/search-window.sh --check
+all pointer-law script verify/pointer-law.sh --check
+all hex-law script verify/hex-law.sh --check
+all bit-order script verify/bit-order.sh
+all editor-boundary script verify/editor-boundary.sh --check
+all text-pool script verify/text-pool.sh --check
+all text-format script verify/text-format.sh --check
 all signature-queries wasi tests/signatures.mjs --compiler @compiler
 all scalar-emission emit
 all simd-emission emit

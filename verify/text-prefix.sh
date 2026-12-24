@@ -4,8 +4,7 @@ set -C
 cd -- "$(dirname -- "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-DX_COMPILER=${DX_COMPILER:-$(node tools/local-compiler.mjs)}
-export DX_COMPILER DX_CACHE_DIR="$work/cache"
+source verify/compiler.sh
 
 check_prefix() {
   local mode=$1 label=$2 expected=$3 replay=$4 source=std/text.dx actual status=0

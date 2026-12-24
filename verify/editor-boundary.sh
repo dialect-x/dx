@@ -6,8 +6,7 @@ if [[ ${1-} == --check ]]; then check=true; shift; fi
 if (( $# )); then echo 'Usage: bash verify/editor-boundary.sh [--check]' >&2; exit 2; fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-DX_COMPILER=${DX_COMPILER:-$(node tools/local-compiler.mjs)}
-export DX_COMPILER DX_CACHE_DIR="$work/cache"
+source verify/compiler.sh
 client=verify/editor-boundary.test.dx
 runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 edits=verify/text-change.test.dx

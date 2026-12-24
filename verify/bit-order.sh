@@ -3,8 +3,7 @@ set -Ceuo pipefail
 cd -- "$(dirname -- "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-bit-order.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
-DX_COMPILER=${DX_COMPILER:-$(node tools/local-compiler.mjs)}
-export DX_COMPILER DX_CACHE_DIR="$work/cache"
+source verify/compiler.sh
 runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/proof.wasm")
 
 ./dx test verify/bit-order.test.dx tests/bit-order.test.dx

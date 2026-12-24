@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh list-law array-law` to [verify list, option, result and array laws](docs/spec/proofs.md) without Node.
-The focused and full runners share one [ordered command inventory](tests/command-groups.txt).
+With the Linux amd64 test host installed, run `tests/commands.sh ascii-law utf16-law bit-order` for [focused verification checks](docs/spec/proofs.md) without Node.
+All verification groups in the command inventory can now use the focused runner and preserve their solver options.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Run the remaining [verification scripts](docs/spec/proofs.md) through the focused runner without Node.
-Preserve the distinction between checking generated proof inputs and running the solver.
+Run [offline help](tests/offline-help.sh), [completion](tests/completion.bash) and [packaging](tests/commands/packaging.sh) checks through the focused runner without Node.
+Exercise portable and native selections and keep full command group ordering unchanged.
 
 ## Bootstrap details
 
