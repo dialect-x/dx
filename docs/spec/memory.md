@@ -5,7 +5,7 @@
 ## Active and passive segments
 
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
-The compiler applies [data and element segments](../../tests/constant.mjs) from dependencies before their importers.
+The compiler applies [data and element segments](../../tests/wasm/constants/segments.dx) from dependencies before their importers.
 If writes overlap, the last write wins.
 The self-hosted compiler validates all passive data but emits only segments referenced by reachable instructions.
 A named segment has one lifetime across namespace aliases, independent of other segments and byte literals with the same contents.

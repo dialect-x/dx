@@ -1,0 +1,6 @@
+; Supplies an exception reference at instantiation.
+(import/global seed "m" "seed" exception)
+; Fills a table with the imported exception.
+(table saved exception 1 :init (global/get seed))
+; Exposes the initialized exception table.
+(export "saved" (table saved))

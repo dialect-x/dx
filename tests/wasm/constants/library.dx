@@ -1,0 +1,12 @@
+; Provides the memory initialized by both modules.
+(memory bytes 1)
+; Initializes the first two bytes.
+(data bytes 0 [11 12])
+; Retains the third byte for later copying.
+(passive-data patch [13])
+; Provides the shared function table.
+(table slots funcref 2)
+; Identifies the dependency function.
+(fn before [] i32/T 11)
+; Fills both slots before the importer replaces the first.
+(elements slots 0 [before before])

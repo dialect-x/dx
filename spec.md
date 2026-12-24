@@ -94,14 +94,16 @@ The [module name checks](docs/spec/scope-tests.md) read emitted metadata and exe
 The [branch hint tests](docs/spec/compiler-tests.md) compare the exact custom section, independent Wasm disassembly and runtime results without Node.
 The [boolean ABI tests](docs/spec/optimizer.md) preserve raw host bits and compare conditional binding effects and output bytes without Node.
 The [loop checks](docs/spec/patterns.md) verify cursor reads, label resolution, short-circuit exits and compiler diagnostics without Node.
+The [initializer checks](docs/spec/external.md) exercise global identity, signed 31-bit wrapping and segment order without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the Wasm constants group to dX.
-Check table initialization, global identity, segment order and signed 31-bit wrapping through both compiler interfaces.
+Let a typed host import call a dX function with one unit result directly.
+Keep the default zero-result convention and use the explicit native signature to distinguish the two forms.
+Remove the unit adapter from the constants group once both compiler interfaces can link the original modules.
 
 ## Bootstrap details
 

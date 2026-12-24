@@ -89,5 +89,7 @@ An erased table can hold different signatures in different slots, as in the [nat
 Tables of `extern/T` and `(Nullable extern/T)` preserve host object identity across element segments and arrays.
 The compiler supports `exception`, `structref` and `arrayref` globals.
 A table default can read an immutable imported global while a segment can also read an immutable local global.
-[Constant initializer tests](../../tests/constant.mjs) cover reference identity and signed 31-bit wrapping after integer arithmetic.
+Run `tests/run-wasm.sh constants` for [reference identity and signed 31-bit wrapping](../../tests/wasm/constants/check.dx).
+The [fixture](../../tests/wasm/constants/tables.dx) initializes a table from an imported integer and overwrites the second cell from a local constant.
+The driver checks both cells across the signed 31-bit boundaries and checks reference identity before and after applying a passive element segment.
 The compiler checks every nested global read in `i31/from-i32`, including operands of addition, subtraction and multiplication.

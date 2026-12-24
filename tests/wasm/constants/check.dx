@@ -1,0 +1,66 @@
+(import std/cli)
+
+; Shares the provider's row for identity checks.
+(import/global row "m" "row" structref)
+; Shares the provider's array for identity checks.
+(import/global items "m" "items" arrayref)
+; Identifies this initializer case.
+(import/global seed "m" "seed" i32/T)
+; Reads a signed table element.
+(import/fn read "tables" "read" [i32/T] i32/T)
+; Reads a nullable reference from the table.
+(import/fn cell "tables" "cell" [i32/T] (Nullable eq/T))
+; Exchanges a nullable reference with the mutable global.
+(import/fn swap "tables" "swap" [(Nullable eq/T)] (Nullable eq/T))
+; Runs the passive element initializer.
+(import/fn update "unit" "update" [] unit/T)
+; Runs the passive data initializers.
+(import/fn patch "unit" "patch" [] unit/T)
+; Shares the table initialized by the dependency and the importer.
+(import/table slots "segments" "slots" funcref 2)
+; Shares the memory initialized by both modules.
+(import/memory bytes "segments" "bytes" 1)
+
+(fn/private expect [(message text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln message) (cli/exit 1))))
+
+(fn/private segments [] unit/T
+  (do
+    (expect "Active element order" (and
+      (= (table/call slots 0 [] i32/T) 42)
+      (= (table/call slots 1 [] i32/T) 11)))
+    (expect "Active data order" (and
+      (= (memory/load-byte bytes 0) 42) (= (memory/load-byte bytes 1) 12)
+      (= (memory/load-byte bytes 2) 0) (= (memory/load-byte bytes 3) 0)))
+    (patch)
+    (expect "Passive data order" (and
+      (= (memory/load-byte bytes 0) 42) (= (memory/load-byte bytes 1) 12)
+      (= (memory/load-byte bytes 2) 13) (= (memory/load-byte bytes 3) 44)))))
+
+(fn/private references [] unit/T
+  (let/* [
+    (original (ref/nullable (eq/of-ref (global/get row))))
+    (replacement (ref/nullable (eq/of-ref (global/get items))))]
+    (do
+      (expect "Reference initializer" (and (ref/same (cell 0) original) (ref/same (cell 1) original)))
+      (update)
+      (expect "Passive element identity" (and (ref/same (cell 0) original) (ref/same (cell 1) replacement)))
+      (expect "Aliased global" (ref/same (swap (ref/null eq/T)) original))
+      (expect "Null exchange" (ref/is-null (swap replacement)))
+      (expect "Array exchange" (ref/same (swap (ref/null eq/T)) replacement)))))
+
+; Checks the signed predecessor against independent boundary values and verifies segment order.
+(fn main [] unit/T
+  (let expected (match (global/get seed)
+    (43 42)
+    (-1 -2)
+    (-2147483648 -1)
+    (1073741824 1073741823)
+    (1073741825 -1073741824)
+    (-1073741824 1073741823)
+    (_ (trap)))
+    (do
+      (expect "Signed i31 predecessor" (= (read 0) expected))
+      (expect "Active element from local constant" (= (read 1) 42))
+      (references)
+      (segments))))

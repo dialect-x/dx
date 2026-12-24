@@ -1,0 +1,18 @@
+(import library :as lib)
+; Retains the fourth byte for later copying.
+(passive-data patch [44])
+; Replaces only the first byte of the dependency.
+(data lib/bytes 0 [42])
+; Identifies the importing function.
+(fn after [] i32/T 42)
+; Replaces only the first table entry.
+(elements lib/slots 0 [after])
+; Copies both passive segments into the shared memory.
+(fn apply-patches [] unit/T
+  (do
+    (memory/init lib/bytes lib/patch 2 0 1)
+    (memory/init lib/bytes patch 3 0 1)))
+; Exposes the shared function table.
+(export "slots" (table lib/slots))
+; Exposes the shared linear memory.
+(export "bytes" (memory lib/bytes))

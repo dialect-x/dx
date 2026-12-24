@@ -1,0 +1,29 @@
+; Supplies the initial reference for the table and mutable slot.
+(import/global row "m" "row" structref)
+; Supplies a distinct reference for the passive segment.
+(import/global items "m" "items" arrayref)
+; Supplies the integer used in the table initializer.
+(import/global seed "m" "seed" i32/T)
+; Preserves the imported reference through a local global.
+(global alias structref (global/get row))
+; Holds the nullable reference exchanged by swap.
+(global (mut slot) (Nullable eq/T) (ref/nullable (eq/of-ref (global/get alias))))
+; Supplies a local constant to the active segment.
+(global n i32/T 14)
+; Initializes both cells with the signed 31-bit predecessor.
+(table fixed i31/T 2 :init (i31/from-i32 (i32/- (global/get seed) 1)))
+; Replaces the second cell after local initialization.
+(elements fixed 1 [(i31/from-i32 (* 3 (global/get n)))])
+; Initializes both references to the imported row.
+(table cells (Nullable eq/T) 2 :init (ref/nullable (eq/of-ref (global/get row))))
+; Retains the imported array for the table update.
+(passive-elements patch arrayref [(global/get items)])
+; Reads a sign-extended integer from the table.
+(fn read [(i i32/T)] i32/T (i32/from-i31 (table/get fixed i)))
+; Reads a reference without changing its identity.
+(fn cell [(i i32/T)] (Nullable eq/T) (table/get cells i))
+; Replaces the second reference from the passive segment.
+(fn update [] unit/T (table/init cells patch 1 0 1))
+; Exchanges the mutable reference with the caller.
+(fn swap [(x (Nullable eq/T))] (Nullable eq/T)
+  (let old (global/get slot) (do (global/set slot x) old)))
