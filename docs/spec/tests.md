@@ -504,7 +504,9 @@ The [batch checks](../../tests/dx-test.mjs) compare Wasmtime output for each mod
 For documentation the instance reads one block on its own input stream.
 
 Run `tests/commands.sh local-definitions` to check shadowing, closure captures, function aliases and enum constructor resolution without Node.
-The [dX fixture](../../tests/fixtures/local-definitions.dx) locates the final use on each line and checks its declaration against fixed source positions.
+The [dX fixture](../../tests/fixtures/local-definitions.dx) checks declarations at fixed positions or locates the final use on a line.
+Generic defaults resolve `None` to the declaration in the checkout’s `std/option.dx`.
+A shorthand record pattern refers to the field at the label and to the new local at its next use.
 Two enums declare the same constructor name.
 The session checks each use against its own enum and the standalone type command checks the constructor signature.
 

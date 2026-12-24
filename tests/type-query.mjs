@@ -498,51 +498,6 @@ try {
   const explicit = functions.split('\n')[12]
   assert.equal(await definitionAt(13, explicit.indexOf('inc)') + 1), join(cwd, file) + ':3:13')
   assert.equal(await definitionAt(13, explicit.lastIndexOf('inc') + 1), join(cwd, file) + ':13:16')
-  const defaults = [
-    '(import std/option :as o)',
-    '(type/alias (Maybe A) (o/T A))',
-    '(struct (Box A) [(mut item (Maybe A) :default (variant _ None))])',
-    '(fn/private (pick B) [(item (Maybe B) :default (variant _ None))] (Maybe B) item)',
-    '(fn use [] (o/T i32/T) (pick))',
-  ]
-  writeFileSync(join(cwd, file), defaults.join('\n'))
-  const option = join(repo, 'std/option.dx')
-  const optionLines = readFileSync(option, 'utf8').split('\n')
-  const optionRow = optionLines.findIndex(line => line.startsWith('(enum (T '))
-  const none = option + ':' + (optionRow + 1) + ':' + (optionLines[optionRow].indexOf('None') + 1)
-  for (const [line, param] of [[3, 'A'], [4, 'B']]) {
-    assert.equal(await typeAt(line, defaults[line - 1].indexOf('_') + 1), `(o/T ${param})`)
-    assert.equal(await definitionAt(line, defaults[line - 1].indexOf('None') + 1), none)
-    assert.equal(await typeAt(line, defaults[line - 1].indexOf('None') + 1), `(-> (o/T ${param}))`)
-  }
-  const fields = [
-    '(import std/option :as o)',
-    '(struct (Entry A) [(mut count i32/T) (item (o/T A) :optional)])',
-    '(fn answer [] i32/T',
-    '  (let/* [(e (new Entry {item true count 41}))',
-    '    (f (with e {count 42}))]',
-    '    (do (set e count 1)',
-    '      (let {count n} f (+ n (get e count))))))',
-    '(fn pun [(item bool/T)] (Entry bool/T)',
-    '  (new Entry {count 0 :item}))',
-    '(fn fresh [] i32/T',
-    '  (let {item value :count} (new Entry {item true count 42}) count))',
-  ].join('\n')
-  writeFileSync(join(cwd, file), fields)
-  for (const [line, column, type] of [
-    [2, 25, 'i32/T'], [2, 39, '(o/T A)'], [4, 26, '(o/T bool/T)'],
-    [4, 36, 'i32/T'], [5, 17, 'i32/T'], [6, 16, 'i32/T'], [7, 13, 'i32/T'],
-    [7, 36, 'i32/T'], [9, 23, 'bool/T'],
-    [11, 9, '(o/T bool/T)'], [11, 14, '(o/T bool/T)'], [11, 20, 'i32/T'],
-  ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
-  // The label in a shorthand denotes the field.
-  // Its local binding still owns subsequent references, including a fresh record projected in place.
-  for (const [line, column, row, col] of [
-    [4, 26, 2, 39], [4, 36, 2, 25], [5, 17, 2, 25], [6, 16, 2, 25],
-    [7, 13, 2, 25], [7, 36, 2, 25], [9, 23, 2, 39], [11, 20, 2, 25],
-    [11, 61, 11, 20],
-  ]) assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
-
   const left = join(cwd, 'left.dx')
   const right = join(cwd, 'right.dx')
   const first = '(struct (T A) [(mut value A) (flag bool/T :default true)])'

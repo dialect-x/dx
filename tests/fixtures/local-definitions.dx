@@ -35,11 +35,14 @@
     ((Some at) (+ at 1))
     ((None) (trap))))
 
+(fn/private position [(path text/T) (kind text/T) (line i32/T) (col i32/T) (answer text/T)] unit/T
+  (if (text/= path "")
+    (cli/println (text/format kind " " line " " col))
+    (cli/println (text/format "{\"ok\":true,\"" kind "\":" (json/quote answer) "}"))))
+
 (fn/private emit [(lines (array/T text/T)) (path text/T) (kind text/T)
   (line i32/T) (name text/T) (answer text/T)] unit/T
-  (if (text/= path "")
-    (cli/println (text/format kind " " line " " (column lines line name)))
-    (cli/println (text/format "{\"ok\":true,\"" kind "\":" (json/quote answer) "}"))))
+  (position path kind line (column lines line name) answer))
 
 (fn/private locals [(path text/T)] unit/T
   (let/* [
@@ -73,6 +76,79 @@
       (both 4 ":1:26")
       (both 6 ":5:14"))))
 
+(fn/private defaults [] (array/T text/T)
+  (array/literal text/T
+    "(import std/option :as o)"
+    "(type/alias (Maybe A) (o/T A))"
+    "(struct (Box A) [(mut item (Maybe A) :default (variant _ None))])"
+    "(fn/private (pick B) [(item (Maybe B) :default (variant _ None))] (Maybe B) item)"
+    "(fn use [] (o/T i32/T) (pick))"))
+
+; Locates the declaration in the checkout even when documentation shifts the enum.
+(fn/private none [(path text/T)] text/T
+  (match (cli/read-stdin-text)
+    ((Ok contents)
+      (let lines (text/split contents "\n")
+        (match (array/find-index lines (lambda [line] (text/starts-with line "(enum (T ")))
+          ((Some i) (text/format path ":" (+ i 1) ":" (column lines (+ i 1) "None")))
+          ((None) (trap)))))
+    (_ (trap))))
+
+(fn/private parameters [(path text/T)] unit/T
+  (let/* [
+    (lines (defaults))
+    (location (if (text/= path "") "" (none path)))
+    (query (lambda [(line i32/T) (param text/T)] unit/T
+      (do
+        (emit lines path "type" line "_" (text/format "(o/T " param ")"))
+        (emit lines path "definition" line "None" location)
+        (emit lines path "type" line "None" (text/format "(-> (o/T " param "))")))))]
+    (do (query 3 "A") (query 4 "B"))))
+
+(fn/private fields [] (array/T text/T)
+  (array/literal text/T
+    "(import std/option :as o)"
+    "(struct (Entry A) [(mut count i32/T) (item (o/T A) :optional)])"
+    "(fn answer [] i32/T"
+    "  (let/* [(e (new Entry {item true count 41}))"
+    "    (f (with e {count 42}))]"
+    "    (do (set e count 1)"
+    "      (let {count n} f (+ n (get e count))))))"
+    "(fn pun [(item bool/T)] (Entry bool/T)"
+    "  (new Entry {count 0 :item}))"
+    "(fn fresh [] i32/T"
+    "  (let {item value :count} (new Entry {item true count 42}) count))"))
+
+(fn/private labels [(path text/T)] unit/T
+  (let/* [
+    (typed (lambda [(line i32/T) (col i32/T) (answer text/T)] unit/T
+      (position path "type" line col answer)))
+    (binding (lambda [(line i32/T) (col i32/T) (location text/T)] unit/T
+      (position path "definition" line col (text/format path location))))]
+    (do
+      (typed 2 25 "i32/T")
+      (typed 2 39 "(o/T A)")
+      (typed 4 26 "(o/T bool/T)")
+      (typed 4 36 "i32/T")
+      (typed 5 17 "i32/T")
+      (typed 6 16 "i32/T")
+      (typed 7 13 "i32/T")
+      (typed 7 36 "i32/T")
+      (typed 9 23 "bool/T")
+      (typed 11 9 "(o/T bool/T)")
+      (typed 11 14 "(o/T bool/T)")
+      (typed 11 20 "i32/T")
+      (binding 4 26 ":2:39")
+      (binding 4 36 ":2:25")
+      (binding 5 17 ":2:25")
+      (binding 6 16 ":2:25")
+      (binding 7 13 ":2:25")
+      (binding 7 36 ":2:25")
+      (binding 9 23 ":2:39")
+      ; The shorthand names the field and introduces the binding for the final use.
+      (binding 11 20 ":2:25")
+      (binding 11 61 ":11:20"))))
+
 ; Emits each source, its checker requests or the expected replies.
 (fn main [] unit/T
   (match (cli/args)
@@ -83,4 +159,10 @@
     ((:array "enum" "requests") (constructors ""))
     ((:array "enum" "expected" path) (constructors path))
     ((:array "enum" "column") (cli/println (text/format (column (choices) 2 "Both"))))
+    ((:array "defaults" "source") (cli/print (text/join (defaults) "\n")))
+    ((:array "defaults" "requests") (parameters ""))
+    ((:array "defaults" "expected" path) (parameters path))
+    ((:array "fields" "source") (cli/print (text/join (fields) "\n")))
+    ((:array "fields" "requests") (labels ""))
+    ((:array "fields" "expected" path) (labels path))
     (_ (cli/exit 2))))
