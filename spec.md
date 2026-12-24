@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use [text/last-index-of](.claude/skills/dx/references/standard-library/text.md) to find the last UTF-16 offset of a literal substring, including overlapping occurrences.
-An empty needle matches at the end of the source.
+Run `tests/commands.sh local-definitions` to check shadowed bindings, captures and function aliases in one checker session without Node.
+The [fixture](tests/fixtures/local-definitions.dx) uses [text/last-index-of](.claude/skills/dx/references/standard-library/text.md) to locate uses on lines that also introduce a binding.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [local definition queries](tests/type-query.mjs) for shadowing, captures and function aliases into a focused dX check.
-Use `text/last-index-of` to locate each use and verify its declaration through the checker session without Node.
+Focus `tests/commands.sh --changed` on isolated mixed-runner checks during migration to dX.
+Keep shared inputs conservative and verify both the preview and the executed group list.
 
 ## Bootstrap details
 

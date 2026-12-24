@@ -1,0 +1,53 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+
+; Keeps the original spacing because several lines contain both a binding and its use.
+(fn/private source [] (array/T text/T)
+  (array/literal text/T
+    "(fn (id A) [(x A)] A x)"
+    "(fn capture [(x i32/T)] (-> i32/T i32/T)"
+    "  (let/* [(x (+ x 1))"
+    "    (f (lambda [(n i32/T)] i32/T (+ x n)))"
+    "    (x 0)]"
+    "    f))"
+    "(fn chain [] i32/T"
+    "  (let/* [(f (lambda [n] n))"
+    "    (g f)"
+    "    (h g)]"
+    "    (h 42)))"
+    "(fn generic [] i32/T"
+    "  (let/* [(first id) (second first)]"
+    "    (second (second 42))))"))
+
+(fn/private cases [(path text/T)] unit/T
+  (let/* [
+    (lines (source))
+    (query (lambda [(line i32/T) (name text/T) (row i32/T) (column i32/T)] unit/T
+      (if (text/= path "")
+        (match (text/last-index-of (array/get lines (- line 1)) name)
+          ((Some at) (cli/println (text/format "definition " line " " (+ at 1))))
+          ((None) (trap)))
+        (cli/println (text/format "{\"ok\":true,\"definition\":"
+          (json/quote (text/format path ":" row ":" column)) "}")))))]
+    (do
+      (query 3 "x" 2 15)
+      (query 4 "x" 3 12)
+      (query 4 "n" 4 18)
+      (query 6 "f" 4 6)
+      (query 8 "n" 8 23)
+      (query 9 "f" 8 12)
+      (query 10 "g" 9 6)
+      (query 11 "h" 10 6)
+      (query 13 "id" 1 6)
+      (query 13 "first" 13 12)
+      (query 14 "second" 13 23))))
+
+; Emits the source, checker requests or expected declaration locations.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "source") (cli/print (text/join (source) "\n")))
+    ((:array "requests") (cases ""))
+    ((:array "expected" path) (cases path))
+    (_ (cli/exit 2))))

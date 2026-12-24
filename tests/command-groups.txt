@@ -56,6 +56,7 @@ all callback-parameters script tests/commands/callback-parameters.sh --compiler
 all reference-widening script tests/commands/reference-widening.sh --compiler
 all script-effects script tests/commands/script-effects.sh --compiler
 all library-effects script tests/commands/library-effects.sh --compiler
+all local-definitions script tests/commands/local-definitions.sh --compiler
 all local-inference script tests/commands/local-inference.sh --compiler
 all expression-depth script tests/commands/expression-depth.sh --compiler
 all constructor-depth script tests/commands/constructor-depth.sh --compiler
