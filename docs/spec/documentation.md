@@ -7,7 +7,7 @@ Run `tools/check-docs.sh --links` in a complete checkout or pass specific pages 
 
 The [documentation index](../../docs/index.md) links to short language and compiler guides.
 The [glossary](../../docs/glossary.md) connects terms to examples and implementation files.
-The [bootstrap checks](../../tests/bootstrap.mjs) discover guide examples in nested directories.
+The [bootstrap checks](../../tests/bootstrap.mjs) use `dx test --markdown` to discover guide examples in nested directories.
 
 [Checked dX examples](../../tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](../../pkg/catalog.dx).
 The [operation verifier](../../verify/help-operation.dx) compares the source spans between corresponding namespace prefixes in each template and installed example.
@@ -16,7 +16,8 @@ The [release checks](../../tests/help-examples.sh) also compile the examples and
 They check the expected count for each module so a missing final example fails just like a gap in the sequence.
 
 The formatter and test runner share the [dX documentation reader](../../pkg/documentation/README.md) for closed Markdown fences and marked source examples.
-The distribution includes a [host adapter](../../pkg/documentation-reader.dx) in `lib/documentation-reader.wasm` for the test runner.
+The portable distribution includes a [host adapter](../../pkg/documentation-reader.dx) in `lib/documentation-reader.wasm` for the Node test runner.
+Native installation removes it with the fallback runner.
 It formats closed `dx` and `lisp` fragments in place and numbers closed `dx` examples before filtering by content.
 The [compiler inventory](../../tests/fixtures/function-name.dx) uses `std/comment` to collect top-level function names independently of the checked graph.
 The [signature checks](../../tests/signatures.mjs) compare those names in source order with the compiler’s own declarations.

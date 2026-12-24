@@ -5,11 +5,13 @@
 ## Native test discovery
 
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.
-The walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
+By default the walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
 Explicit Markdown pages, loose dX files and directories can share one listing or execution request.
 The walker receives the directory roots while each compiler receives the import grant for its group of sibling files.
-It collects `*.test.dx` files from directories and includes Markdown pages only when named explicitly.
+With `--markdown` the walker selects regular files ending in `.md` regardless of ASCII letter case.
+This changes only directory selection and preserves traversal order, hidden entry exclusions and explicit file handling.
+The [discovery checks](../../tests/markdown-discovery.sh) exercise nested pages, duplicates, symlinks, mixed inputs and empty selections.
 The native host checks the imports of all selected suites before it runs the first test.
 A module and its documentation examples form one suite while each Markdown fence forms a separate suite.
 Several invalid fences in one page count as one file error.

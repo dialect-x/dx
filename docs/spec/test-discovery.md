@@ -47,7 +47,7 @@ Use `./dx test --jobs 1` for a serial comparison.
 
 Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](../guide/compiler.md#bootstrap-the-standalone-compiler).
 The same runner handles filtering, ordered reporting and property replay.
-Pass a Markdown file explicitly to compile its named examples independently.
+Pass a Markdown file or use `./dx test --markdown DIR` to compile named examples from a directory tree.
 The standalone compiler checks each file or example and resolves standard library sources from the launcher’s checkout.
 The runner caches compiled suites and checked listings.
 The compiler hashes each source snapshot before returning the suite.

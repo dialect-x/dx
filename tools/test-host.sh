@@ -79,5 +79,5 @@ elif [[ ${1-} == --install ]]; then
   rm -f -- "$root/tools/"{artifact,cache-dir,compile-evaluator,local-compiler,source-map,standalone-cache,standalone,transfer}.mjs
   rm -f -- "$root/tools/"{component,eval,eval-runtime}.mjs
   rm -f -- "$root/tools/"{check-session,build-session,standalone-session}.mjs
-  rm -f -- "$root/tools/"{test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs "$lib/test-discovery.wasm"
+  rm -f -- "$root/tools/"{test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs "$lib/"{test-discovery,documentation-reader}.wasm
 fi

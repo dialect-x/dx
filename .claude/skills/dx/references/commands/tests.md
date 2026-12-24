@@ -2,9 +2,9 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]`.
+Use `./dx test [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]`.
 With no paths the runner searches the working directory.
-It walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
+By default it walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
 Installed distributions use a bundled dX module for traversal.
 The Node host passes filenames through the [WebAssembly string builtins](https://www.w3.org/TR/wasm-js-api/Overview.html) and preserves their UTF-16 ordering.
 Prepare the same walker for a source checkout with `node tools/test-discovery.mjs`.
@@ -27,7 +27,7 @@ The runner uses that directory's `dx.lib` and the usual workspace grants.
 The file may be absent or contain a saved version.
 For example, `./dx test --workspace . --list --stdin-file app/check.test.dx` lists the tests you pipe in under their original file name.
 Neither mode writes the source or uses the saved test cache.
-Use explicit file paths for documentation examples.
+Use a saved path or [discover Markdown pages](#testing-markdown) with `--markdown`.
 
 ```sh
 printf '%s\n' '(test "sum" (= (+ 20 22) 42))' | ./dx test -
@@ -43,7 +43,6 @@ Changing the granted workspace, a manifest, the lockfile or a verified Git snaps
 With `--list` the standalone compiler checks the entire file and returns names and source ranges without emitting Wasm.
 Rebuild the local compiler from this checkout if an older seed lacks test input metadata.
 A type error in an unselected test still prevents listing that file.
-Pass Markdown files explicitly to exercise their named tests.
 The test runner reports the operands of failed primitive numeric and text equalities and supports the `equal/same` diagnostics below.
 
 On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in `WASMTIME_C_API` to build the optional native test host.
@@ -261,13 +260,15 @@ Ordinary builds ignore the examples.
 Use distinct test names in that file.
 `--list` and failures report the original source coordinates.
 Unmarked fences, detached comments and tail comments stay inert.
-Pass a module explicitly because directory discovery visits only `*.test.dx` files.
+Pass a module explicitly to run its marked source examples.
 
 ## Testing Markdown
 
 Run `./dx test README.md` to check the introductory example.
-For all the dX guides, run `./dx test README.md .claude/skills/dx/references/*.md .claude/skills/dx/references/*/*.md`.
-Directory discovery continues to look only for `*.test.dx` files.
+Use `./dx test --markdown README.md .claude/skills/dx/references` for the introduction and all nested dX guides.
+With `--markdown`, directories contribute Markdown pages with a case-insensitive `.md` extension.
+Explicit files still run in the same request, including dX sources.
+Run `./dx test --markdown --list` to preview named examples below the current directory.
 On Linux amd64 the native hosts list tests across all fences in a loose Markdown page with `dx test --list guide.md`.
 A source checkout uses the current compiler and checks the native helpers before running the page.
 After changing helper sources or the standard library, rebuild with `tools/test-host.sh` to resume native execution.
@@ -278,7 +279,7 @@ Repeated paths keep their first position and use the last spelling supplied.
 A page with errors still contributes its valid listings and the command exits with status 1.
 Run one or more pages with `dx test guide.md examples.md` and use `--jobs N` to limit parallel work.
 Mix pages, loose modules and directories with `dx test guide.md sample.dx tests/` to get one summary in request order.
-Directories contribute only `*.test.dx` files, even when they contain Markdown pages.
+Without `--markdown`, directories contribute only `*.test.dx` files.
 Pass an absolute path with `dx test --compiler "$PWD/lib/dx.wasm" guide.md tests/` or set `DX_COMPILER` to use a prebuilt compiler.
 The native host checks every selected module and fence before running any test.
 A native installation rejects unsupported imports before running the batch.

@@ -1,7 +1,6 @@
 import {documentationReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {testCachePath} from '../tools/test-compiler.mjs'
-import {guidePages} from './guide.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
@@ -270,8 +269,7 @@ try {
   assert.equal(JSON.parse(readFileSync(join(plugin, 'plugin.json'), 'utf8')).name, language.name)
 
   const guides = join(repo, '.claude/skills/dx/references')
-  const docs = run(0, join(repo, 'tests/comment.test.dx'), join(repo, 'README.md'), join(plugin, 'skills/dx/SKILL.md'),
-    ...guidePages(guides).map(name => join(guides, name)))
+  const docs = run(0, '--markdown', join(repo, 'tests/comment.test.dx'), join(repo, 'README.md'), join(plugin, 'skills/dx/SKILL.md'), guides)
   assert.match(docs.stdout, /comment\.test\.dx · /)
   assert.match(docs.stdout, /README\.md · /)
   assert.match(docs.stdout, /SKILL\.md · two rounds score six/)

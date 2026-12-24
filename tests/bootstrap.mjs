@@ -8,7 +8,6 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {bootstrapCache, bootstrapJobs, concurrentWasmJobs, runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
-import {guidePages} from './guide.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {copyForEdits} from './editable-copy.mjs'
@@ -331,13 +330,12 @@ async function verify() {
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
-  const docs = guidePages(join(cwd, guides)).map(name => join(guides, name))
   // Schedule the long suites first once the source mutation and compiler comparisons are complete.
   const checks = [
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
     ['dusk', './dx', 'test', '--workspace', '.', 'app/dusk/harbor.dx'],
     ['chart', './dx', 'test', '--workspace', '.', 'app/chart/sample.dx', 'app/chart/plot.dx', 'app/chart/view.dx'],
-    ['documentation', './dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'app/supervise.dx', 'std/comment.dx'],
+    ['documentation', './dx', 'test', '--markdown', 'README.md', guides, 'app/in-range.dx', 'app/supervise.dx', 'std/comment.dx'],
     ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],

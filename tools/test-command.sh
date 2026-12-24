@@ -29,10 +29,11 @@ test_request() {
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   test_workspace=$workspace discovery_workspace=$workspace
-  test_roots=() test_grants=()
+  test_roots=() test_grants=() test_selection=()
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
+      --markdown) test_selection=(--markdown) ;;
       --stdio) (( ! resident )) || test_usage; resident=1 ;;
       --filter) (( $# >= 2 )) || test_usage; filter=$2; shift ;;
       --seed|--cases|--jobs)
@@ -106,6 +107,7 @@ test_request() {
     if [[ -d $root && $root != *::* ]]; then
       test_grants+=(--dir "$root::root$path")
       test_roots[path]+=/
+      if (( ${#test_selection[@]} )); then has_page=1; fi
     elif [[ $root == *.[mM][dD] && -f $root && ! -L $root ]]; then
       has_page=1
     else
@@ -634,10 +636,17 @@ list_test_file() (
 )
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {
-  "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
+  "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
   mapfile -d '' -t files <"$work/files" || return 2
   (( ${#files[@]} )) || return 2
+}
+discover_pages() {
+  discover_test_files || return 2
+  if (( ${#files[@]} == 1 )); then
+    printf '%s\n' "${files[0]}" >&2
+    return 1
+  fi
 }
 extract_page() {
   count=$("${wasm_runner[@]}" --dir "$1::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || return 2
@@ -647,7 +656,7 @@ extract_page() {
 list_test_files() {
   local i limit execution_limit retry=0 failed=0
   local -a files=() out=() err=() pids=()
-  if (( ${#test_roots[@]} == 1 )); then
+  if (( ${#test_roots[@]} == 1 && ! ${#test_grants[@]} )); then
     if list_test_file "$label" 0 --display-blocks >"$work/list" 2>"$work/error"; then :
     elif [[ $? == 3 ]]; then failed=1
     else return 2
@@ -660,7 +669,7 @@ list_test_files() {
     cp -- "$test_compiler" "$work/dx.wasm" || return 2
     test_compiler=$work/dx.wasm
   fi
-  discover_test_files && (( ${#files[@]} > 1 )) || return 2
+  discover_pages || return $?
   test_limit
   for (( i=1; i<${#files[@]}; i++ )); do
     out+=("$work/$i.out")
@@ -700,7 +709,7 @@ page_request() (
   else
     local count
     [[ $work == /* && $work != *::* ]] || exit 2
-    if (( ${#test_roots[@]} > 1 )); then run_pages; exit $?; fi
+    if (( ${#test_roots[@]} > 1 || ${#test_grants[@]} )); then run_pages; exit $?; fi
     extract_page "$work" || exit 2
     if (( count != 1 )); then run_pages "$count"; exit $?; fi
     if run_focused_test "" "$work/input"; then exit 0
@@ -958,7 +967,7 @@ run_pages() {
     if stage_siblings 2>/dev/null; then siblings=1
     elif [[ $? == 1 ]]; then
       pages=$work
-      discover_test_files && (( ${#files[@]} > 1 )) || return 2
+      discover_pages || return $?
     else return 2
     fi
     # Divide the job budget between pages and their independent fences.

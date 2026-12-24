@@ -12,13 +12,14 @@ import {compileTests, compileTestSource} from './test-compiler.mjs'
 import {testRunner} from './test-runtime.mjs'
 import {largeTest, testHeap} from './standalone.mjs'
 
-const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]'
+const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]'
 function invalidUsage() {
   console.error(usage)
   process.exit(2)
 }
 let stdin, session
 let list = false
+let markdown = false
 let filter = ''
 let firstSeed = 0
 let cases = 100
@@ -32,6 +33,7 @@ if (args[0] === '--workspace' && args[1]) options.workspace = args.splice(0, 2)[
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]
   if (arg === '--list') list = true
+  else if (arg === '--markdown') markdown = true
   else if (arg === '--stdio') {
     if (session) invalidUsage()
     session = args.filter((_, index) => index !== i)
@@ -130,7 +132,7 @@ async function test(list, reply) {
       return
     }
     includesDirectory = true
-    if (walker === undefined) walker = bundledDiscovery() ?? preparedDiscovery(standalone.seedDigest) ?? null
+    if (!markdown && walker === undefined) walker = bundledDiscovery() ?? preparedDiscovery(standalone.seedDigest) ?? null
     if (walker) {
       walker(path, discover)
       return
@@ -140,7 +142,7 @@ async function test(list, reply) {
     for (const entry of entries) {
       const name = entry.name
       if (name.startsWith('.') || name === '_build' || name === 'node_modules') continue
-      if (entry.isDirectory() || (entry.isFile() && isTestFile(name))) {
+      if (entry.isDirectory() || (entry.isFile() && (markdown ? /\.md$/i.test(name) : isTestFile(name)))) {
         discover(join(path, name))
       }
     }

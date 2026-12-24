@@ -22,19 +22,21 @@
       (map/put (get files labels) key label))))
 
 ; A trailing slash marks a directory and consumes exactly one preopen.
-(fn/private collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T)] unit/T
+(fn/private collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (markdown bool/T)] unit/T
   (if (= i (array/length arguments)) ()
     (let label (array/get arguments i)
       (if (text/ends-with label "/")
         (let steps (repository-path/files "." (lambda [name] (cli/read-directory-at directory name))
-          :suffixes (array/literal text/T ".test.dx"))
+          :suffixes (if markdown
+            (array/literal text/T ".md" ".MD" ".Md" ".mD")
+            (array/literal text/T ".test.dx")))
           (do
             (iter/for-each steps (lambda [step]
               (match step
                 ((Ok item) (add files (path/resolve label (get item path))))
                 (_ (cli/exit 2)))))
-            (collect files arguments (+ i 1) (+ directory 1))))
-        (do (add files label) (collect files arguments (+ i 1) directory))))))
+            (collect files arguments (+ i 1) (+ directory 1) markdown)))
+        (do (add files label) (collect files arguments (+ i 1) directory markdown))))))
 
 (fn/private field [(value text/T)] unit/T
   (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
@@ -80,12 +82,12 @@
         (_ (cli/exit 2))))))
 
 ; Reports the empty selection diagnostic followed by ordered NUL-delimited suite paths.
-(fn/private paths [(args (array/T text/T))] unit/T
+(fn/private paths [(args (array/T text/T)) (markdown bool/T)] unit/T
   (let/* [
     (files (new Files (array/get args 0) (vector/create) (map/create)))
     (filter (array/get args 1))]
     (do
-      (collect files args 2 3)
+      (collect files args 2 3 markdown)
       (field (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
       (array/for-each (array/of-vector (get files order)) (lambda [key]
         (match (map/get (get files labels) key)
@@ -109,5 +111,6 @@
           (_ (cli/exit 2))))
       ((:array "--pages" cwd :rest names)
         (let files (new Files cwd (vector/create) (map/create))
-          (do (collect files names 0 4) (pages files 0))))
-      (_ (paths args)))))
+          (do (collect files names 0 4 false) (pages files 0))))
+      ((:array "--markdown" :rest names) (paths names true))
+      (_ (paths args false)))))
