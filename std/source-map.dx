@@ -177,6 +177,17 @@
 (fn segments [(index Index)] (iter/T Segment)
   (iter/of-array (get index segments)))
 
+; Visits the last segment at each distinct byte offset, including unmapped gaps.
+(fn effective-segments [(index Index)] (iter/T Segment)
+  (let/* [
+    (rows (get index segments))
+    (count (array/length rows))]
+    (iter/filter-map (iter/range 0 count) (lambda [i]
+      (let row (array/get rows i)
+        (if (and (< (+ i 1) count) (= (get row offset) (get (array/get rows (+ i 1)) offset)))
+          (variant _ None)
+          (variant _ Some row)))))))
+
 ; Resolves a Wasm instruction offset.
 ; Uses the last segment at or before the byte and returns None for gaps.
 (fn maybe-lookup [(index Index) (offset i32/T)] (option/T Location)

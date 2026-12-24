@@ -35,17 +35,30 @@
 (fn/private one-based [(n i32/T)] i64/T
   (i64/+ (i64/from-i32 n) (i64/literal "1")))
 
-; Selects point lookups in argument order or all mapping segments in encoded order.
-(enum Query (Points (array/T i32/T)) (Segments))
+; Selects point lookups, all segments or the effective offsets for a one-based source line.
+(enum Query (Points (array/T i32/T)) (Segments) (Source text/T i64/T))
 
-(fn/private query [(segments bool/T) (args (array/T text/T))] (result/T Query text/T)
+(fn/private forward [(segments bool/T) (args (array/T text/T))] (result/T Query text/T)
   (if segments
     (if (= (array/length args) 0) (variant _ Ok (variant _ Segments))
       (raise "cannot combine --segments with offsets"))
-    (if (= (array/length args) 0) (raise "expected an offset or --segments")
+    (if (= (array/length args) 0) (raise "expected an offset, --segments or --source URL LINE")
       (let offsets (try/result (array/try-map args parse-offset)
         :map-error (lambda [arg] (text/format "invalid offset " arg)))
         (variant _ Ok (variant _ Points offsets))))))
+
+(fn/private query [(segments bool/T) (source (option/T text/T)) (args (array/T text/T))] (result/T Query text/T)
+  (match source
+    ((None) (forward segments args))
+    ((Some path)
+      (if segments (raise "cannot combine --segments with --source")
+        (match args
+          ((:array number)
+            (match (text/parse-i64 number)
+              ((Some line) :when (and (i64/> line (i64/literal "0")) (i64/<= line (i64/literal "2147483648")))
+                (variant _ Ok (variant _ Source path line)))
+              (_ (raise (text/format "invalid source line " number)))))
+          (_ (raise "expected --source URL LINE")))))))
 
 (fn/private display [(sources (array/T text/T)) (offset i32/T) (location (option/T sm/Location))
   (machine bool/T) (listing bool/T)] (result/T text/T text/T)
@@ -61,6 +74,23 @@
       (if machine (text/format "{\"offset\":" offset "," position "}")
         (if listing (text/format offset "\t" position) position)))))
 
+(fn/private reverse [(index sm/Index) (sources (array/T text/T)) (path text/T) (target i64/T)
+  (machine bool/T)] (result/T (array/T text/T) text/T)
+  ; Validate even the rows hidden by a later marker at the same byte.
+  (match (iter/find-map (sm/segments index) (lambda [s]
+    (match (get s location)
+      ((Some {:source}) :when (>= source (array/length sources)) (variant _ Some source))
+      (_ (variant _ None)))))
+    ((Some i) (raise (text/format "unknown source index " i)))
+    ((None)
+      (let hits (iter/filter (sm/effective-segments index) (lambda [s]
+        (match (get s location)
+          ((Some {:source :line})
+            (and (i64/= target (one-based line)) (text/= path (array/get sources source))))
+          (_ false))))
+        (array/try-of-iter (iter/map hits (lambda [s]
+          (display sources (get s offset) (get s location) machine true))))))))
+
 ; Resolves a complete source map request before returning any output lines.
 (fn resolve [(input text/T) (request Query) (machine bool/T :default false)] (result/T (array/T text/T) text/T)
   (let map (try/result ((json/read-as Sidecar) input) :map-error (lambda [e] (text/of e)))
@@ -75,6 +105,7 @@
               ((Points offsets)
                 (array/try-map offsets (lambda [offset]
                   (display sources offset (sm/maybe-lookup index offset) machine false))))
+              ((Source path line) (reverse index sources path line machine))
               ((Segments)
                 (array/try-of-iter (iter/map (sm/segments index) (lambda [segment]
                   (display sources (get segment offset) (get segment location) machine true))))))))))))
@@ -85,11 +116,12 @@
 ; Resolves byte offsets or lists the segments of a dX source map read from stdin.
 (fn main [] unit/T
   (match (cli/parse-as "locate" "Resolve Wasm byte offsets using a dX source map on stdin."
-    (command/combine3
+    (command/combine4
       (command/flag "json" :help "Print one JSON object per result.")
       (command/flag "segments" :help "List every byte offset and source position, including gaps.")
-      (command/rest "offset" "Decimal or 0x-prefixed byte offset.")
-      (lambda [machine segments args] (pair/make (query segments args) machine))))
+      (command/option "source" :label "URL" :help "List offsets for this source URL and one-based line.")
+      (command/rest "number" "Decimal or 0x-prefixed byte offsets or one decimal source line.")
+      (lambda [machine segments source args] (pair/make (query segments source args) machine))))
     ([(Err why) _] (fail why 2))
     ([(Ok request) machine]
       (match (cli/read-stdin-text)

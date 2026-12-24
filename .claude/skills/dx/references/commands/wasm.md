@@ -141,7 +141,11 @@ Each row starts with a decimal byte offset and a tab, followed by a source posit
 A gap starts at the byte on its row.
 When several rows have the same offset, a point lookup uses the last one.
 An empty mapping produces no rows.
-Supply either offsets or `--segments` in one request.
+Use `./dx locate --source math.dx 2 < FILE.wasm.map` to list segment starts for line 2 of `math.dx`.
+Copy the URL exactly as printed by `--segments`, including percent escapes.
+Supply one decimal line from 1 through 2147483648.
+Only the final mapping at each byte counts and a missing file or line produces no rows.
+Choose one of point queries, `--segments` or `--source URL LINE` per request.
 
 ```sh
 echo '{"version":3,"sources":["math.dx"],"mappings":"gBACA,I"}' | ./dx locate --segments
@@ -152,7 +156,7 @@ echo '{"version":3,"sources":["math.dx"],"mappings":"gBACA,I"}' | ./dx locate --
 20	unmapped
 ```
 
-Add `--json` to either form for one JSON object per row.
+Add `--json` to any form for one JSON object per row.
 The numeric `offset` is the requested byte in a point query or the segment start in a listing.
 Mapped rows keep the original `source` spelling and use one-based `line` and UTF-16 `column` values.
 An unmapped row has `null` for all three location fields.

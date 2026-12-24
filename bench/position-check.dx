@@ -9,21 +9,14 @@
   (text/format "(fn divide [(x i32/T)] i32/T (i32// 42 x))\n(fn main [] unit/T\n  (do\n"
     (text/join (array/repeat "    (divide 1)\n" count) "") "    ()))"))
 
-; Keeps only the last segment at a repeated offset, as a lookup at that byte does.
-(fn/private call [(group (array/T sm/Segment))] (option/T sm/Segment)
-  (let last (array/get group (- (array/length group) 1))
-    (match (get last location)
-      ((Some {column 4}) (variant _ Some last))
-      (_ (variant _ None)))))
-
 ; Checks every mapped call against the expected zero-based source line and module extent.
 (fn valid [(mappings text/T) (size i32/T) (count i32/T)] bool/T
   (match (sm/try-decode mappings)
     ((Err _) false)
     ((Ok index)
       (let/* [
-        (groups (iter/runs-by (sm/segments index) (lambda [s] (get s offset))))
-        (calls (iter/filter-map groups call))
+        (calls (iter/filter (sm/effective-segments index) (lambda [s]
+          (match (get s location) ((Some {column 4}) true) (_ false)))))
         (lines (iter/range 3 (+ 3 count)))]
         (iter/all (iter/zip-longest calls lines) (lambda [row]
           (match row

@@ -30,10 +30,24 @@ reject() {
   printf 'locate: %s\n' "$message" | cmp - err
 }
 reject 2 'cannot combine --segments with offsets' --segments 0 < /dev/null
-reject 2 'expected an offset or --segments' < /dev/null
+reject 2 'expected an offset, --segments or --source URL LINE' < /dev/null
 reject 1 'unknown source index 1' --segments <<< '{"version":3,"sources":["x"],"mappings":"AAAA,CCAA"}'
 reject 1 'unknown source index 1' --segments --json <<< '{"version":3,"sources":["x"],"mappings":"AAAA,CCAA"}'
 reject 1 'invalid mappings at UTF-16 offset 5' --segments <<< '{"version":3,"sources":["x"],"mappings":"AAAA,?"}'
+
+reject 2 'cannot combine --segments with --source' --source x --segments 1 < /dev/null
+reject 2 'expected --source URL LINE' --source x < /dev/null
+reject 2 'expected --source URL LINE' --source x 1 2 < /dev/null
+for line in 0 0x1 2147483649; do
+  reject 2 "invalid source line $line" --source x "$line" < /dev/null
+done
+reject 1 'unknown source index 1' --source x 1 <<< '{"version":3,"sources":["x"],"mappings":"AAAA,CCAA,A"}'
+"$dx" locate --source x.dx 1 < input > out
+[[ ! -s out ]]
+"$dx" locate --json --source x.dx 2 < input > out
+sed -n '2p' expected-json | cmp - out
+"$dx" locate --source x 2147483648 <<< '{"version":3,"sources":["x"],"mappings":"AA+/////DA"}' > out
+printf '0\tx:2147483648:1\n' | cmp - out
 
 cat > sample.dx <<'DX'
 (fn divide [(x i32/T)] i32/T (i32// 42 x))
@@ -53,3 +67,5 @@ grep -Fxq 'sample.dx:5:5' expected
 mapfile -t offsets < <(cut -f1 final)
 "$dx" locate "${offsets[@]}" < sample.wasm.map > out
 cmp expected out
+"$dx" locate --source sample.dx 4 < sample.wasm.map > out
+grep -F $'\tsample.dx:4:' final | cmp - out

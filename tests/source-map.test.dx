@@ -17,6 +17,15 @@
           (match (sm/maybe-lookup index 0) ((Some {line 1}) true) (_ false)))))
     (_ false)))
 
+(test "effective segments keep the final location or gap at each byte"
+  (match (sm/try-decode "AAAA,A,AACA,CAAA,A,C,CAAA")
+    ((Ok index)
+      (match (array/of-iter (sm/effective-segments index))
+        ((:array {offset 0 location (Some {line 1})} {offset 1 location (None)}
+          {offset 2 location (None)} {offset 3 location (Some {line 1})}) true)
+        (_ false)))
+    (_ false)))
+
 (test "an empty source map yields no segments"
   (match (sm/try-decode "")
     ((Ok index) (match (iter/next (sm/segments index)) ((None) true) (_ false)))
