@@ -101,7 +101,8 @@ Use `dx check --workspace . --stdio app/main.dx` to resolve sibling libraries wi
 Without `--workspace`, the library resolves dependencies under its manifest directory.
 A loose file always resolves local imports under its own directory.
 Changes to the manifest or lockfile take effect on the next request, including requests with unsaved source.
-Adding or removing the manifest, replacing a granted directory or receiving an unsupported reply can switch the session to the general runner.
+Adding or removing the manifest or replacing a granted directory reopens the worker under the current grants.
+If the directory is temporarily unavailable, the request fails and you can retry after restoring it.
 Send `check` followed by a newline after saving.
 To check an unsaved revision, send `check-source`, a space and a JSON string containing the entire entry.
 Escape LF and CR inside JSON strings as `\n` and `\r`.
@@ -171,7 +172,7 @@ Restart the session to use a different compiler binary.
 
 On Linux amd64, run `tools/build-host.sh` with the Wasmtime v48.0.11 C API SDK in `WASMTIME_C_API` to build the optional `lib/build-host` publisher.
 Run it again after updating the compiler tools.
-It uses Wasmtime and dX directly for resident Wasm builds of loose files and local libraries with the packaged compiler, an absolute `--compiler` path or a verified checkout compiler.
+It uses Wasmtime and dX for resident Wasm and WAT builds of loose files and local libraries with the packaged compiler, an explicit `--compiler` path or a verified checkout compiler.
 Use `dx build --workspace . --module --stdio app/api.dx -o api.wasm` to build a module that imports sibling libraries.
 Both commands and modules use the same workspace and standard library grants as the resident checker.
 The publisher reserves the library's `dx.lock` path even when there is no lockfile yet.
@@ -182,9 +183,9 @@ If direct bootstrap is unavailable the launcher can use Node to select the compi
 For repeated self-builds use `./dx build --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx -o lookup.wasm` from the checkout root.
 The selected compiler stays open across broken edits and the last successful output remains available.
 Direct regular files in `compiler/` and `std/` can use the native host without a workspace or manifest.
-WAT output and nested compiler paths still use the Node host.
+WAT output requires wasm-tools and uses the same publication checks as Wasm.
 Compile-time expressions use an isolated Wasmtime process and keep the native session running.
-A changed directory grant or unsupported Wasm proposal can switch a running session to Node.
+If the embedded engine lacks a requested Wasm proposal, the host can validate the binary with wasm-tools.
 
 The session stages output beside the destination and renames it into place.
 Choose a regular file in a writable directory.

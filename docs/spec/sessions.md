@@ -65,6 +65,15 @@ Field, argument and function result mismatches show both types using the callerâ
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
 It keeps `std/option/T` when another namespace owns `option`.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
+On Linux amd64 the launcher keeps a private copy of the selected compiler open for this purpose.
+Replacing the compiler path takes effect only in a new session.
+If the source directory is missing, the current request fails and the next request can reopen it.
+The checker preserves an ambiguous diagnostic verbatim in its JSON reply.
+
+For WAT, the publisher sends the verified Wasm to `wasm-tools print --name-unnamed` and captures its diagnostics separately.
+It rechecks the grant and destination after printing and publishes the staged file by rename.
+A failed printer leaves the old file intact and produces one JSON error in a resident session.
+One-shot library builds share the same Wasm record across both output formats and stage printed stdout until the printer succeeds.
 
 The default [resident checker](../../.claude/skills/dx/references/commands/check.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](../../bench/editor.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.

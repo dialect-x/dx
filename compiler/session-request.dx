@@ -146,6 +146,10 @@
         (variant _ Some message))
       (_ (variant _ None)))))
 
+; Keeps an ambiguous diagnostic verbatim inside the resident JSON reply.
+(fn diagnostic [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] text/T
+  (option/value-or (inspection-error entry message locate) message))
+
 (fn/private offsets [(parts (array/T text/T)) (start i32/T)] bool/T
   (iter/all (iter/range start (array/length parts)) (lambda [i] (coordinate (array/get parts i) 0))))
 

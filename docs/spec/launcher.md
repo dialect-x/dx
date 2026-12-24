@@ -160,7 +160,7 @@ Compilation or validation failure preserves the previous pair.
 The two renames are separate and readers can observe the new map before the new module.
 For [mapped runs](mapping.md) the compiler checks the imports that survive tree shaking.
 The launcher extracts and validates the executable frame and retains the complete compiler response for a possible trap.
-Components and mapped commands with custom host imports beyond the monotonic clock and child processes still use the general runner.
+Mapped commands can combine the monotonic clock, child processes and loopback TCP.
 Search, selection and preview commands use the same private build and input verification functions without starting a second launcher.
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.
@@ -203,12 +203,12 @@ An unreadable or stale record triggers a fresh check.
 On Linux amd64, `dx check --stdio FILE` and `dx build --stdio FILE` can process loose files in the installation’s own `std/` directory with the native build host.
 The host grants that directory as both the entry root and the standard library.
 The launcher keeps the `std/` prefix on the compiler entry so saved and unsaved revisions share the same module identity.
-A workspace, manifest or symlink at the standard entry selects the general runner.
+A workspace, manifest or symlink at the standard entry precludes this direct path.
 Direct checks and resident Wasm builds of loose files in the checkout’s `compiler/` directory use a separate entry root alongside the standard library.
 The worker keeps the compiler it opened at startup even if a saved edit breaks the next bootstrap.
 To start a new session with broken compiler sources, run `./dx check --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx` from the checkout root.
 For repeated self-builds, run `./dx build --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx -o lookup.wasm` and send `build` after each edit.
-Nested compiler paths, WAT builds and explicit workspaces for compiler sources still use the general runner.
+Nested compiler paths and explicit workspaces for compiler sources still use the checkout’s general runner.
 
 A resident publisher can retain one successfully published module of at most 16 MiB in memory.
 Only a byte-for-byte match in the same engine can reuse validation.
@@ -219,7 +219,8 @@ The native build host also supports resident checks of local libraries.
 The compiler reads the manifest and optional lockfile from the entry directory and accesses the standard library through a separate grant.
 With `--workspace DIR`, the checker grants the workspace to a library and only the entry directory to a loose file.
 The host checks the workspace, granted directories and manifest presence before each request.
-A change of directory identity redirects the pending request to the general checker with the original workspace argument.
+A change of directory identity or manifest presence reopens the worker with the original workspace argument.
+If the directory disappears, the host reports the failed request and checks again on the next one.
 The compiler tracks content changes, including changes to the paths behind dependency aliases.
 
 On macOS the installed launcher groups adjacent files up to 8 KiB each when checking formatting for four or more regular files.

@@ -205,7 +205,7 @@ For [large filtered edits](../../../../../docs/spec/tests.md#resident-test-execu
 Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs sessions` to compare edits, undo and refreshed diagnostics with the general runner.
 Use `poolEdits` for pooled literals and `core` to include all single-file groups.
 The host returns a JSON line of outcomes in table order before the compiler sends the public reply.
-A `DXFALLBACK` line hands the current request to the general runner.
+Native installations report unsupported imports in the current reply and keep reading test requests.
 The [host tests](../../../../../tests/test-host.mjs) supply different outcomes for identical inputs to check that a repeated request still reads the new results.
 
 ## Inspection requests
@@ -245,10 +245,14 @@ The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one
 Both `session check` and `session inspect ROOT STANDARD` use `compiler/session-request.dx` to validate coordinates and reject build and evaluation requests.
 The [native check host](../../../../../tools/build-host.c) uses `inspect` to receive diagnostics with resolved paths.
 For a library, `--library` takes an entry relative to the explicit workspace or the manifest directory by default.
-The launcher passes the original workspace spelling in `DX_CHECK_WORKSPACE` for identity checks and fallback.
+The launcher passes the original workspace spelling and a private compiler image to both resident hosts.
 Keep the manifest path beside the entry even when the grant covers sibling libraries.
 Keep `dx.lib` and `dx.lock` diagnostics relative to the resolver while expanding source positions against the active grants.
-A `DXFALLBACK` reply, a switch between library and loose entry or a replaced grant redirects the pending request and later lines to the general runner.
+The checker preserves the original diagnostic when its leading position is ambiguous.
+When a manifest appears or disappears or a directory changes identity, reopen the worker under the current grants using the session’s private compiler.
+Exercise a missing directory between two successful requests and compare the old output after the failure.
+Normalize parent steps in the entry before checking its physical directory.
+A symlink to `std/` must still fail the direct toolchain path check.
 Use `tests/commands.sh --native check-session` on Linux amd64 to compare saved and unsaved edits with fresh checker replies.
 Include `build-session` in the same invocation to compare command and module builds with fresh Wasm bytes.
 Check the missing lockfile beside the entry manifest through a directory alias because creating it changes the next library resolution.

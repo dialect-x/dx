@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "compiler-worker.h"
 #include <sys/mman.h>
+#include <ctype.h>
 
 static bool distinct(const struct stat *previous, const char *name) {
   struct stat info;
@@ -21,18 +22,87 @@ static int output_directory(const char *path) {
   return parent;
 }
 
+static bool write_bytes(int fd, const uint8_t *bytes, size_t size) {
+  while (size) {
+    ssize_t n = write(fd, bytes, size);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    bytes += n;
+    size -= n;
+  }
+  return true;
+}
+
+// Keep multiline tool diagnostics in a single reply, including embedded NULs.
+static void diagnostic(const char *prefix, const char *message, size_t length) {
+  printf("{\"ok\":false,\"diagnostic\":\"%s", prefix);
+  for (size_t i = 0; i < length; ++i) {
+    unsigned char c = message[i];
+    if (c < 32 || c == '"' || c == '\\') printf("\\u%04x", (unsigned)c);
+    else putchar(c);
+  }
+  puts("\"}");
+}
+
+// Give wasm-tools the verified bytes on stdin and keep the session protocol private.
+// A negative output descriptor requests validation without printing.
+static bool wasm_tool(const uint8_t *bytes, size_t size, int output, bool session) {
+  bool ok = false;
+  int input = memfd_create("dx-wasm", MFD_CLOEXEC);
+  int report = memfd_create("dx-diagnostic", MFD_CLOEXEC);
+  if (input < 0 || report < 0 || !write_bytes(input, bytes, size) || lseek(input, 0, SEEK_SET)) goto done;
+  pid_t child = fork();
+  if (child < 0) goto done;
+  if (!child) {
+    int fd = output < 0 ? open("/dev/null", O_WRONLY) : output;
+    if (dup2(input, 0) < 0 || dup2(fd, 1) < 0 || dup2(report, 2) < 0) _exit(1);
+    if (output < 0) execlp("wasm-tools", "wasm-tools", "validate", "--features", "all", NULL);
+    else execlp("wasm-tools", "wasm-tools", "print", "--name-unnamed", NULL);
+    if (errno == ENOENT && output >= 0)
+      dprintf(2, "Standalone --format wat requires wasm-tools on PATH.");
+    _exit(1);
+  }
+  int status;
+  while (waitpid(child, &status, 0) < 0) if (errno != EINTR) goto done;
+  ok = WIFEXITED(status) && !WEXITSTATUS(status);
+  if (ok && output >= 0) ok = lseek(output, 0, SEEK_END) > 0;
+done:
+  if (!ok && output >= 0) {
+    off_t end = report < 0 ? -1 : lseek(report, 0, SEEK_END);
+    char *message = end > 0 && end <= 1024 * 1024 ? mmap(NULL, end, PROT_READ, MAP_PRIVATE, report, 0) : MAP_FAILED;
+    size_t first = 0, last = message == MAP_FAILED ? 0 : (size_t)end;
+    while (first < last && isspace((unsigned char)message[first])) first++;
+    while (first < last && isspace((unsigned char)message[last - 1])) last--;
+    const char *reason = first < last ? message + first : "wasm-tools failed";
+    size_t length = first < last ? last - first : strlen(reason);
+    if (session) diagnostic("", reason, length);
+    else { fwrite(reason, 1, length, stderr); fputc('\n', stderr); }
+    if (message != MAP_FAILED) munmap(message, end);
+  }
+  if (input >= 0) close(input);
+  if (report >= 0) close(report);
+  return ok;
+}
+
+// The first argument selects a session or names the private proof for a one-shot build.
+enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
+       ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
+
+enum publication { BAD_PATH, PUBLISHED, REPORTED };
+
 // The output directory is pinned across staging, alias checks and rename.
-static bool publish(const char *path, const char *compiler, const char *seed, const char *entry,
-                    const char *names, size_t length, const void *bytes, size_t size, bool library, int pinned) {
+static enum publication publish(char **args, const struct grants *grants, int pinned,
+                                const char *names, size_t length, const uint8_t *bytes, size_t size) {
+  const char *path = args[OUTPUT], *compiler = args[COMPILER], *seed = args[SEED], *entry = args[ENTRY];
   const char *leaf = strrchr(path, '/');
   leaf = leaf ? leaf + 1 : path;
   int parent = pinned < 0 ? output_directory(path) : dup(pinned);
-  if (parent < 0) return false;
+  if (parent < 0) return BAD_PATH;
   char stage[96];
   snprintf(stage, sizeof stage, "/proc/self/fd/%d/.dx-build-XXXXXX", parent);
-  bool ok = false;
+  enum publication result = BAD_PATH;
   // An absent lockfile is still an input to library resolution.
-  if (library && !strcmp(leaf, "dx.lock")) {
+  if (grants->library && !strcmp(leaf, "dx.lock")) {
     // The entry directory can be below the workspace grant.
     struct stat directory;
     char *input = parent_path(entry);
@@ -46,14 +116,10 @@ static bool publish(const char *path, const char *compiler, const char *seed, co
   if (work < 0) goto cleanup;
   int fd = openat(work, "output", O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0666);
   if (fd < 0) goto finish;
-  size_t written = 0;
-  while (written < size) {
-    ssize_t n = write(fd, (const char *)bytes + written, size - written);
-    if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) break;
-    written += n;
-  }
-  if (close(fd) || written != size) goto discard;
+  bool wat = !strcmp(args[FORMAT], "wat");
+  bool written = wat ? wasm_tool(bytes, size, fd, pinned < 0) : write_bytes(fd, bytes, size);
+  if (wat && !written) result = REPORTED;
+  if (close(fd) || !written || (wat && !unchanged(args + ROOT, grants))) goto discard;
   struct stat previous;
   if (!fstatat(parent, leaf, &previous, AT_SYMLINK_NOFOLLOW)) {
     if (!S_ISREG(previous.st_mode) || !distinct(&previous, compiler) || (*seed && !distinct(&previous, seed)) ||
@@ -63,29 +129,19 @@ static bool publish(const char *path, const char *compiler, const char *seed, co
     if (faccessat(parent, leaf, W_OK, AT_EACCESS) ||
         fchmodat(work, "output", previous.st_mode & 0777, 0)) goto discard;
   } else if (errno != ENOENT) goto discard;
-  ok = !renameat(work, "output", parent, leaf);
+  if (!renameat(work, "output", parent, leaf)) result = PUBLISHED;
 discard:
-  if (!ok) unlinkat(work, "output", 0);
+  if (result != PUBLISHED) unlinkat(work, "output", 0);
 finish:
   close(work);
 cleanup:
   rmdir(stage);
 done:
   close(parent);
-  return ok;
+  return result;
 }
 
-// The launcher has already checked the path as UTF-8.
-static void invalid_output(const char *path) {
-  fputs("{\"ok\":false,\"diagnostic\":\"Invalid output path: ", stdout);
-  for (const unsigned char *s = (const unsigned char *)path; *s; s++) {
-    if (*s < 32 || *s == '"' || *s == '\\') printf("\\u%04x", (unsigned)*s);
-    else putchar(*s);
-  }
-  puts("\"}");
-}
-
-// Leave proposal-specific validation to the regular publisher if the SDK lacks a feature.
+// Use wasm-tools for proposal-specific validation if the SDK lacks a feature.
 static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool *unsupported) {
   if (size < 8 || memcmp(bytes, "\0asm\1\0\0\0", 8)) return false;
   wasmtime_error_t *error = wasmtime_module_validate(engine, bytes, size);
@@ -101,9 +157,6 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
   return false;
 }
 
-// The launcher supplies the regular publisher followed by directory identities and the compiler command.
-enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
-       ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
 enum operation { RESIDENT, BUILD_ONCE, RUN_ONCE };
 enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH, NEEDS_HOST, NEEDS_CLOCK, NEEDS_PROCESS, NEEDS_BOTH,
              NEEDS_TCP, NEEDS_CLOCK_TCP, NEEDS_PROCESS_TCP, NEEDS_ALL };
@@ -189,13 +242,11 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
     result = NEEDS_HOST;
     goto done;
   }
+  enum publication publication;
   bool unsupported = false;
   bool identical = previous && previous->size == size && !memcmp(previous->bytes, bytes, size);
-  if (!identical && !valid(engine, bytes, size, &unsupported)) {
-    if (unsupported) {
-      result = REDIRECT;
-      goto done;
-    }
+  if (!identical && !valid(engine, bytes, size, &unsupported) &&
+      !(unsupported && wasm_tool(bytes, size, -1, false))) {
     if (once) {
       fputs("Invalid standalone Wasm output\n", stderr);
       result = REJECTED;
@@ -206,12 +257,21 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
     result = REDIRECT;
     goto done;
   } else if (once && !*args[OUTPUT]) {
-    if (fwrite(bytes, 1, size, stdout) != size || fflush(stdout)) {
+    if (!strcmp(args[FORMAT], "wat")) {
+      // Do not expose a partial listing if the printer fails after writing.
+      int fd = memfd_create("dx-wat", MFD_CLOEXEC);
+      bool ok = fd >= 0 && wasm_tool(bytes, size, fd, false);
+      off_t end = ok ? lseek(fd, 0, SEEK_END) : -1;
+      void *text = end > 0 ? mmap(NULL, end, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+      ok = text != MAP_FAILED && write_bytes(STDOUT_FILENO, text, end);
+      if (text != MAP_FAILED) munmap(text, end);
+      if (fd >= 0) close(fd);
+      if (!ok) { result = REJECTED; goto done; }
+    } else if (fwrite(bytes, 1, size, stdout) != size || fflush(stdout)) {
       result = REJECTED;
       goto done;
     }
-  } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size,
-                     grants->library, pinned)) {
+  } else if ((publication = publish(args, grants, pinned, names, length, bytes, size)) == PUBLISHED) {
     // Only a successful resident publication can transfer its frame to the cache.
     if (previous && !identical) {
       free(previous->bytes);
@@ -224,10 +284,11 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
     }
     if (!once) puts("{\"ok\":true}");
   } else if (once) {
+    if (publication == REPORTED) { result = REJECTED; goto done; }
     fprintf(stderr, "Invalid output path: %s\n", args[OUTPUT]);
     result = INVALID_PATH;
     goto done;
-  } else invalid_output(args[OUTPUT]);
+  } else if (publication == BAD_PATH) diagnostic("Invalid output path: ", args[OUTPUT], strlen(args[OUTPUT]));
   result = operation == RUN_ONCE ? runner : DONE;
   // Only the launcher can rename a complete private record into the cache.
   if (proof && *args[SCRIPT] && length + size <= 16777216) {
@@ -246,30 +307,101 @@ done:
   return result;
 }
 
+// Keep the compiler image across edits and grant loose files only their own directory.
+struct resident {
+  struct worker worker;
+  struct grants grants;
+  char *root;
+};
+
+static void close_session(struct resident *session) {
+  if (session->worker.pid) stop(session->worker);
+  free(session->root);
+  *session = (struct resident){0};
+}
+
+// Resolve the entry layout again only when a directory or the manifest changes.
+static bool ready(struct resident *s, char **args, bool checker) {
+  char **dirs = args + ROOT;
+  if (s->worker.pid && unchanged(dirs, &s->grants)) return true;
+  close_session(s);
+  char *dir = parent_path(args[ENTRY]);
+  if (!dir) return false;
+  size_t length = strlen(dir);
+  if (length > 1 && dir[length - 1] == '/') dir[length - 1] = 0;
+  bool ok = false;
+  char *canonical = realpath(dir, NULL), *workspace = NULL, *grant = NULL, *standard = NULL, *name = NULL;
+  if (!canonical || strcmp(dir, canonical)) goto done;
+  struct session_input input = {.library = same_layout(args[MANIFEST], true)};
+  if (!input.library && !same_layout(args[MANIFEST], false)) goto done;
+  const char *file = strrchr(args[ENTRY], '/') + 1;
+  if (*args[WORKSPACE]) {
+    workspace = realpath(args[WORKSPACE], NULL);
+    if (!workspace || strstr(workspace, "::")) goto done;
+    size_t n = !strcmp(workspace, "/") ? 0 : strlen(workspace);
+    if (strncmp(args[ENTRY], workspace, n) || args[ENTRY][n] != '/') goto done;
+    if (input.library) file = args[ENTRY] + n + 1;
+  }
+  s->root = strdup(input.library && workspace ? workspace : dir);
+  dirs[0] = s->root;
+  if (!s->root || !capture(&s->grants, dirs, input, args[WORKSPACE]) ||
+      !unchanged(dirs, &s->grants)) goto done;
+  if (!input.library && !strcmp(dir, args[STANDARD])) {
+    if (asprintf(&name, "std/%s", file) < 0) goto done;
+    file = name;
+  }
+  if (asprintf(&grant, "%s::.", s->root) < 0 ||
+      asprintf(&standard, "%s::std", args[STANDARD]) < 0) goto done;
+  char **runner = args + RUNNER + 2;
+  size_t i = 0;
+  while (runner[i]) i++;
+  char **command = calloc(i + 14, sizeof *command);
+  if (!command) goto done;
+  memcpy(command, runner, i * sizeof *command);
+  command[i++] = "--dir";
+  command[i++] = grant;
+  command[i++] = "--dir";
+  command[i++] = standard;
+  command[i++] = args[RUNNER];
+  command[i++] = "--std-preopen";
+  command[i++] = "--entry";
+  command[i++] = (char *)file;
+  if (input.library) command[i++] = "--library";
+  command[i++] = "session";
+  command[i++] = checker ? "inspect" : "publish";
+  command[i++] = s->root;
+  command[i++] = args[RUNNER+1];
+  s->worker = start(command, checker);
+  free(command);
+  ok = true;
+done:
+  free(name);
+  free(standard);
+  free(grant);
+  free(workspace);
+  free(canonical);
+  free(dir);
+  return ok;
+}
+
 // Overlay requests may span many buffers and contain NUL bytes.
-static bool exchange_check(struct worker w, const char *request, size_t size, bool native) {
+static bool exchange_check(struct worker w, const char *request, size_t size) {
   if (fwrite(request, 1, size, w.send) != size || fputc('\n', w.send) == EOF || fflush(w.send)) return false;
   char *line = NULL;
   size_t capacity = 0;
   ssize_t n = getline(&line, &capacity, w.receive);
-  bool ok = n > 0 && line[n-1] == '\n' && (!native || !strncmp(line, "{\"ok\":", 6));
+  bool ok = n > 0 && line[n-1] == '\n' && !strncmp(line, "{\"ok\":", 6);
   if (ok) fwrite(line, 1, n, stdout);
   free(line);
   return ok;
 }
 
-// Retain a single compiler until the source layout changes or it declines a request.
 static int serve_checks(char **args) {
-  char *workspace = getenv("DX_CHECK_WORKSPACE");
-  char *fallback[] = {"node", args[3], args[4], args[5], workspace ? workspace : "", NULL};
-  struct grants grants;
-  bool native = capture(&grants, args, session_input(args + 6), workspace);
-  struct worker w = start(native ? args + 6 : fallback, native);
-  signal(SIGPIPE, SIG_IGN);
+  struct resident session = {0};
   bool cr = false;
   size_t capacity = 4096, used = 0;
   char *request = malloc(capacity);
-  if (!request) { stop(w); return 1; }
+  if (!request) { close_session(&session); return 1; }
   for (;;) {
     int c = getchar();
     if (cr && c == '\n') { cr = false; continue; }
@@ -277,7 +409,7 @@ static int serve_checks(char **args) {
     if (c != EOF && c != '\n' && !cr) {
       if (used == capacity) {
         char *larger = reallocarray(request, capacity, 2);
-        if (!larger) { free(request); stop(w); return 1; }
+        if (!larger) { free(request); close_session(&session); return 1; }
         request = larger;
         capacity *= 2;
       }
@@ -285,22 +417,17 @@ static int serve_checks(char **args) {
       continue;
     }
     if (c == EOF && !used) break;
-    if (native && (!unchanged(args, &grants) ||
-                   !exchange_check(w, request, used, true))) {
-      stop(w);
-      w = start(fallback, false);
-      native = false;
-    }
-    if (!native && !exchange_check(w, request, used, false)) {
-      free(request);
-      stop(w);
-      return 1;
+    if (!ready(&session, args, true)) {
+      puts("{\"ok\":false,\"diagnostic\":\"Cannot open check session inputs\"}");
+    } else if (!exchange_check(session.worker, request, used)) {
+      close_session(&session);
+      puts("{\"ok\":false,\"diagnostic\":\"Check worker failed\"}");
     }
     if (fflush(stdout) || c == EOF) break;
     used = 0;
   }
   free(request);
-  stop(w);
+  close_session(&session);
   return 0;
 }
 
@@ -563,7 +690,7 @@ int main(int argc, char **argv) {
   }
   if (argc == 2 && !strcmp(argv[1], "--sources")) return sources();
   if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
-  if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;
+  signal(SIGPIPE, SIG_IGN);
   bool run = argc > 1 && (!strcmp(argv[1], "--run-once") || !strcmp(argv[1], "--run-replay"));
   bool replay = argc > 1 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--run-replay"));
   bool once = run || replay || (argc > 1 && !strcmp(argv[1], "--once"));
@@ -573,11 +700,12 @@ int main(int argc, char **argv) {
   }
   if (argc <= RUNNER) return 2;
   struct grants grants;
-  // A checkout can hold an unlinked compiler copy for both workers while protecting the published path.
   char **runner = argv + RUNNER;
-  char *image = *argv[SEED] ? *runner++ : NULL;
-  if (!*runner) return 2;
-  if (!capture(&grants, argv + ROOT, session_input(runner), argv[WORKSPACE])) return 1;
+  if (!once) {
+    if (argc <= RUNNER + 2 || argv[ENTRY][0] != '/') return 2;
+    if (!strcmp(argv[1], "--check")) return serve_checks(argv);
+    if (strcmp(argv[1], "--publish")) return 2;
+  } else if (!capture(&grants, argv + ROOT, session_input(runner), argv[WORKSPACE])) return 1;
   int pinned = -1;
   if (once && *argv[OUTPUT]) {
     pinned = output_directory(argv[OUTPUT]);
@@ -586,13 +714,13 @@ int main(int argc, char **argv) {
       return 3;
     }
   }
-  struct worker w = replay ? (struct worker){.receive = stdin} : start(runner, false);
-  signal(SIGPIPE, SIG_IGN);
+
   wasm_config_t *config = command_config(false);
   wasmtime_config_wasm_exceptions_set(config, true);
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   if (!engine) return 1;
   if (once) {
+    struct worker w = replay ? (struct worker){.receive = stdin} : start(runner, false);
     enum reply reply = build(w, engine, argv, &grants, run ? RUN_ONCE : BUILD_ONCE, pinned, NULL);
     if (pinned >= 0) close(pinned);
     if (!replay) stop(w);
@@ -604,30 +732,26 @@ int main(int argc, char **argv) {
     return reply == DONE ? 0 : reply == REJECTED ? 1 : 2;
   }
   struct validated_module previous = {0};
-  char *fallback[] = {"node", argv[SCRIPT], argv[ENTRY], argv[OUTPUT], argv[FORMAT],
-    argv[COMPILER], argv[WORKSPACE], argv[SEED], argv[MODE], image, NULL};
+  struct resident session = {0};
   char line[6];
-  bool cr = false, redirected = false;
+  bool cr = false;
   int used;
   while ((used = request_line(line, sizeof line, &cr)) >= 0) {
     if (used != 5 || memcmp(line, "build", 5))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
+    else if (!ready(&session, argv, false))
+      puts("{\"ok\":false,\"diagnostic\":\"Cannot open build session inputs\"}");
     else {
-      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants, RESIDENT, -1, &previous);
-      if (reply == REDIRECT && !redirected) {
-        stop(w);
-        w = start(fallback, false);
-        redirected = true;
-      }
-      if (reply == FAILED || (reply == REDIRECT && !forward(w, "build"))) {
-        stop(w);
-        puts("{\"ok\":false,\"diagnostic\":\"Build worker failed\"}");
-        w = start(redirected ? fallback : runner, false);
+      enum reply reply = build(session.worker, engine, argv, &session.grants, RESIDENT, -1, &previous);
+      if (reply != DONE) {
+        close_session(&session);
+        if (reply == REDIRECT) puts("{\"ok\":false,\"diagnostic\":\"Build session inputs changed\"}");
+        else puts("{\"ok\":false,\"diagnostic\":\"Build worker failed\"}");
       }
     }
     if (fflush(stdout)) break;
   }
-  stop(w);
+  close_session(&session);
   free(previous.bytes);
   wasm_engine_delete(engine);
   return 0;

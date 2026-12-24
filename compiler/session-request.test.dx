@@ -109,6 +109,15 @@
       "references --offsets 1 2" "type --with-definition 1 1")
       (lambda [line] (match (session-request/try-checker line) ((Err _) true) (_ false))))))
 
+(test "resident diagnostics keep ambiguous positions and trailing whitespace"
+  (let/* [
+    (show (lambda [file] (text/format "/root/" file)))
+    (render (lambda [message] (session-request/diagnostic (variant _ Some "a.dx") message show)))]
+    (and
+      (text/= (render "a.dx:1:2: bad") "/root/a.dx:1:2: bad")
+      (text/= (render "note: a.dx:1:2: bad") "note: a.dx:1:2: bad")
+      (text/= (render "a.dx:1:2: bad\r\n") "a.dx:1:2: bad\r\n"))))
+
 (test "inspection diagnostics resolve only a leading source position"
   (let/* [
     (show (lambda [file] (text/format "/root/" file)))

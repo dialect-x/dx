@@ -42,15 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-Native Linux amd64 installations now omit the portable JavaScript test runner and its private dependencies.
-The [native test host](docs/spec/tests.md#native-focused-tests) runs WASI Preview 1 tests with fresh guest state for each case.
-The dX reporter keeps each test's output in declaration order, including in resident JSON replies.
+Native Linux amd64 installations omit the portable JavaScript checker, builder and test session drivers.
+[Resident checks and builds](docs/spec/sessions.md) keep the selected compiler across directory replacements and changes between loose files and libraries.
+With wasm-tools, the native publisher can print WAT without Node and preserves earlier output when printing fails.
+After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Remove the JavaScript checker and builder session drivers from native Linux amd64 installations.
-Keep resident check and build requests working across source edits and ordinary diagnostics.
-Verify responses after a compiler or directory change and protect prior outputs when a request cannot be completed.
+Run one-shot `dx check`, `dx build` and `dx run` without Node when the cache is unavailable or the source is missing.
+Cover explicit and default compilers, loose files, workspaces, compile-time expressions and source diagnostics.
+Remove the remaining standalone JavaScript driver and its dependencies from native Linux amd64 installations once these paths are verified.
 
 ## Bootstrap details
 

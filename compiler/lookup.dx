@@ -1193,7 +1193,7 @@
                       (let answer (publish-reply cache recovery line)
                         (match answer
                           ((Err message)
-                            (let diagnostic (option/value-or (session-request/inspection-error (get entry entry) message locate) message)
+                            (let diagnostic (session-request/diagnostic (get entry entry) message locate)
                               (if (text/ends-with line "-once")
                                 (do (cli/eprintln diagnostic) (variant _ Ok (encoded "DXERROR1")))
                                 (variant _ Err diagnostic))))
@@ -1203,9 +1203,7 @@
                     (if inspect
                       (match answer
                         ((Err message)
-                          (match (session-request/inspection-error (get entry entry) message locate)
-                            ((Some diagnostic) (variant _ Err diagnostic))
-                            (_ (variant _ Ok (encoded "DXFALLBACK")))))
+                          (variant _ Err (session-request/diagnostic (get entry entry) message locate)))
                         (_ answer))
                       answer)))))
                 (cli/print "\n")
