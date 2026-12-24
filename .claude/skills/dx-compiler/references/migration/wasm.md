@@ -16,6 +16,9 @@ With multiple workers the full run schedules `wasm-interface` separately from th
 Use `tests/run-wasm.sh --compiler dx.wasm --jobs 1` for a serial full run or `--check-jobs 1` on the clean bootstrap.
 
 For a focused run, place `--jobs N` before the group names after any compiler or adapter selection.
+When all requested groups have dX drivers, the shell runner starts one worker per available processor by default, up to the number of groups.
+It reports results in request order and finishes the other groups after a failure.
+Use `tests/run-wasm.sh --jobs 1 bytes loops` for a serial trace or `tests/run-wasm.sh --jobs 2 bytes loops` to overlap the groups without Node.
 With two workers `wasm-interface` runs GC recovery separately.
 A third worker can run callback, atomic and SIMD recovery together.
 Each worker builds its own reader, so use `--jobs 1 wasm-interface` for a single ordered trace or when other builds occupy the host.

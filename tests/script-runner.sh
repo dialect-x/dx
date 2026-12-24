@@ -7,7 +7,7 @@ work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir -p 'sample suite/tests' bin
-cp "$repo/tests/commands.sh" "$repo/tests/command-time.sh" 'sample suite/tests/'
+cp "$repo/tests/"{commands,command-time,group-runner,run-wasm}.sh 'sample suite/tests/'
 source "$repo/tests/command-time.sh"
 {
   report_command_time first 0.99
@@ -80,6 +80,41 @@ wait "$child" || status=$?
 printf 'second\nslow\n' | cmp - live
 sed -E 's/ [0-9]+[.][0-9]{2}s$//' times > labels
 printf 'second\nsilent\nsilent failed (9)\nslow\ntotal\n' | cmp - labels
+
+# Exercise the Wasm runner with a third group that releases the first worker.
+wasm="$work/sample suite/tests/run-wasm.sh"
+candidate="$work/candidate compiler.wasm"
+mkdir 'sample suite/tests/wasm'
+cat > 'sample suite/tests/wasm/group.sh' <<'SH'
+set -eu
+[[ -f $3 ]]
+case $2 in
+  --compiler)
+    case $1 in
+      bytes)
+        for ((n=0; n<500; n++)); do
+          if [[ -f released ]]; then exit 0; fi
+          sleep 0.01
+        done
+        exit 92 ;;
+      calls) echo 'unexpected call' >&2; exit 8 ;;
+      loops) : > released ;;
+    esac ;;
+  --adapter)
+    case $1 in
+      bytes) : > first ;;
+      loops) test -f first ;;
+    esac ;;
+  *) exit 93 ;;
+esac
+SH
+status=0
+bash "$wasm" --compiler "$candidate" --jobs 2 bytes calls loops > wasm-out 2> wasm-err || status=$?
+[[ $status == 1 && ! -e calls ]]
+printf 'bytes passed\nloops passed\n' | cmp - wasm-out
+printf 'unexpected call\ncalls failed (8)\n' | cmp - wasm-err
+bash "$wasm" --adapter "$candidate" --jobs 1 bytes loops > adapter-out
+printf 'bytes passed\nloops passed\n' | cmp - adapter-out
 
 # A mixed request must reach the full runner exactly once before any group starts.
 status=0

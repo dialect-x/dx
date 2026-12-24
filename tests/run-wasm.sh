@@ -65,11 +65,22 @@ case $mode in
         case $group in arithmetic|booleans|branch-hints|bytes|calls|constants|csv|depth|loops|module-name|trait-objects) ;; *) native=no ;; esac
       done
       if [[ $native == yes ]]; then
-        for group in "$@"; do
-          bash tests/wasm/group.sh "$group" "${selection[@]}"
-          echo "$group passed"
-        done
-        exit 0
+        if (( $# == 1 )); then
+          bash tests/wasm/group.sh "$1" "${selection[@]}"
+          echo "$1 passed"
+          exit 0
+        fi
+        names=("$@")
+        timings=false
+        TIMEFORMAT=
+        trap 'wait || true; rm -rf -- "$work"' EXIT
+        run_group() {
+          local name=${names[$1]}
+          bash tests/wasm/group.sh "$name" "${selection[@]}" && echo "$name passed"
+        }
+        source tests/group-runner.sh
+        run_groups
+        exit "$failed"
       fi
       if [[ -n $jobs ]]; then set -- --jobs "$jobs" "$@"; fi
       node --disable-warning=ExperimentalWarning tests/focused.mjs "${selection[@]}" "$@"
