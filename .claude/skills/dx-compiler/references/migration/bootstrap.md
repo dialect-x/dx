@@ -21,8 +21,9 @@ Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --
 Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
 This copies the working sources into an isolated checkout, compares the second and third builds and runs the dX and documentation tests.
-Build the standalone adapter alongside the first `hello.dx` build that warms the launcher.
-Use the warm launcher for the second adapter and the remaining examples.
+On Linux amd64 the native suites use the verified command and adapter from one directory build with Node absent from the bootstrap path.
+The portable run builds the standalone adapter alongside the first `hello.dx` build that warms the launcher.
+Both paths use the warm launcher to build a second adapter and the remaining examples.
 Drain both build pools before the failure check edits `compiler/adapter.dx` so every process sees a consistent source tree.
 Discovery, application suites, documentation and compiler checks run independently after source restoration and compiler reproduction.
 The build, verification and native command phases share a concurrency limit.
@@ -45,7 +46,9 @@ Use distinct new paths when saving both outputs.
 The clean test compares the adapter against the launcher build and checks that it reproduces itself and the command before saving it.
 After changing emission, rebuild the first adapter with itself before comparing it to the saved adapter.
 The first build still uses the previous compiler’s emission rules.
-Compare the printed bootstrap times on a command candidate from the same revision to measure the two seed paths.
+Compare full runs with the same seed, worker limit and engine cache policy.
+The native compiler pair timing includes both self-builds and helper generation.
+The portable timings separate the command generations and include the standalone adapter build in the example pool.
 The `--commands-only` shortcut skips the rebuild and cannot save either output.
 Use `--native` for both native suites locally.
 The release workflow runs `--candidate --native-wasm` and `--commands-only` in parallel on the same downloaded compiler.

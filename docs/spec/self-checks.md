@@ -5,7 +5,7 @@
 A fresh checkout needs one compatible WasmGC seed for its [first build](../guide/compiler.md#bootstrap-the-standalone-compiler).
 Subsequent builds can use the local compiler.
 Use the pinned release for the launcher and CI so a later release cannot change the result of checking out an older commit.
-The standalone bootstrap helper uses the latest release when invoked without a local seed.
+The shell bootstrap defaults to the checkout pin and the JavaScript bootstrap helper defaults to the latest release.
 Keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
@@ -77,3 +77,8 @@ The [script checks](../../tests/script.mjs) exercise host access, effect bounds,
 The [bootstrap test](../../tests/bootstrap.mjs) starts from a trusted command such as `lib/dx.wasm`.
 The first build can differ from later builds when the seed predates a change to the emitter.
 The second and third commands must match byte for byte.
+On Linux amd64, `--native` and `--native-wasm` use the verified outputs from one [directory bootstrap](../../tools/bootstrap.sh) for the clean checkout.
+An in-memory seed needs an initial command from the JavaScript host before the shell can take over.
+With `--candidate`, the verified command must also match the supplied file.
+The launcher builds a separate adapter and the in-memory host independently reproduces both compiler artifacts with an empty search path.
+The portable run retains the smaller tool set and does not require wasm-tools.

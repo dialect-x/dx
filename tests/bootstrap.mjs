@@ -117,11 +117,46 @@ async function verify() {
     enableNative()
     return checkCommands(compiler, suppliedAdapter && resolve(suppliedAdapter))
   }
-  const first = rebuild(resolve(seed), 'first')
-  // An older seed may produce different bytes until the checkout's own emitter runs.
-  const previous = candidate ? resolve(seed) : rebuild(first, 'second')
-  const compiler = candidate ? first : rebuild(previous, 'third')
-  assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
+  const direct = includeNative && process.platform === 'linux' && process.arch === 'x64'
+  const verified = join(work, 'verified compilers')
+  let compiler, standaloneSeed, shell
+  if (direct) {
+    const path = join(work, 'without node')
+    mkdirSync(path)
+    for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'grep', 'link', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasm-tools', 'wasmtime']) linkTool(tool, path)
+    shell = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
+    writeFileSync(join(path, 'curl'), '#!/bin/bash\necho damaged\n', {mode: 0o755, flag: 'wx'})
+    const bad = spawnSync('bash', ['tools/bootstrap.sh', verified], shell)
+    assert.equal(bad.status, 1, bad.stderr)
+    assert.match(bad.stderr, /Compiler seed checksum mismatch/)
+    assert.equal(existsSync(verified), false)
+    const input = resolve(seed)
+    const command = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(input)))
+      .some(item => item.kind === 'function' && item.name === '_start')
+    // Only an adapter seed needs the in-memory host to produce the initial WASI command.
+    const initial = command ? input : rebuild(input, 'first')
+    const bootstrap = (...args) => execFileSync('bash', ['tools/bootstrap.sh', ...args], {...shell, stdio: 'inherit'})
+    timed('Native compiler pair', () => bootstrap(verified, initial))
+    compiler = join(verified, 'dx.wasm')
+    standaloneSeed = join(verified, 'adapter.wasm')
+    // The directory build compares its second and third generations.
+    // With an adapter seed, also compare the second generation counted from the original input.
+    if (!command || candidate) {
+      const previous = candidate ? input : join(work, 'second.wasm')
+      if (!candidate) bootstrap('--command', previous, initial)
+      assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
+    }
+    const conflict = spawnSync('bash', ['tools/bootstrap.sh', verified], shell)
+    assert.equal(conflict.status, 1)
+    assert.match(conflict.stderr, /Output already exists/)
+  } else {
+    const first = rebuild(resolve(seed), 'first')
+    // An older seed may produce different bytes until the checkout's own emitter runs.
+    const previous = candidate ? resolve(seed) : rebuild(first, 'second')
+    compiler = candidate ? first : rebuild(previous, 'third')
+    assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
+    standaloneSeed = join(work, 'standalone-seed.wasm')
+  }
   console.log('Compiler reproduced byte for byte')
   install(compiler)
   // Build from the clean tree before the test runner can populate any caches.
@@ -130,7 +165,6 @@ async function verify() {
   const directory = join(work, 'examples')
   mkdirSync(directory)
   const adapter = join(work, 'adapter.wasm')
-  const standaloneSeed = join(work, 'standalone-seed.wasm')
   const start = performance.now()
   async function build(name, command, ...args) {
     const child = spawn(command, args, {cwd, env, stdio: 'inherit'})
@@ -148,47 +182,24 @@ async function verify() {
       assert.equal(greeting, 'bootstrap\n')
     }
   }
-  // The standalone bootstrap copies its inputs and can run while hello warms the launcher.
   assert.ok(examples.includes('hello.dx'))
-  await runPool([
-    () => buildExample('hello.dx'),
-    async () => {
-      const since = performance.now()
-      await build('standalone adapter', 'node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler)
-      console.log('Command to adapter ' + ((performance.now() - since) / 1000).toFixed(3) + 's')
-    },
-  ], jobs, task => task())
-  // Both adapter builds finish before the failure test edits compiler/adapter.dx.
+  const warm = [() => buildExample('hello.dx')]
+  if (!direct) warm.push(async () => {
+    const since = performance.now()
+    await build('standalone adapter', 'node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler)
+    console.log('Command to adapter ' + ((performance.now() - since) / 1000).toFixed(3) + 's')
+  })
+  await runPool(warm, jobs, task => task())
+  // Drain all readers before the failure test edits compiler/adapter.dx.
   const pending = examples.filter(name => name !== 'hello.dx').map(name => () => buildExample(name))
   pending.unshift(() => build('launcher adapter', './dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter))
-  const verified = join(work, 'verified compilers')
-  const direct = includeNative && process.platform === 'linux' && process.arch === 'x64'
   if (direct) pending.unshift(async () => {
-    const path = join(work, 'without node')
-    mkdirSync(path)
-    for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'grep', 'link', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasm-tools', 'wasmtime']) linkTool(tool, path)
-    const options = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
-    writeFileSync(join(path, 'curl'), '#!/bin/bash\necho damaged\n', {mode: 0o755, flag: 'wx'})
-    const bad = spawnSync('bash', ['tools/bootstrap.sh', verified], options)
-    assert.equal(bad.status, 1, bad.stderr)
-    assert.match(bad.stderr, /Compiler seed checksum mismatch/)
-    assert.equal(existsSync(verified), false)
-    const commandSeed = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(seed)))
-      .some(item => item.name === '_start') ? resolve(seed) : compiler
-    const child = spawn('bash', ['tools/bootstrap.sh', verified, commandSeed], {...options, stdio: 'inherit'})
-    const [code] = await once(child, 'close')
-    assert.equal(code, 0, 'Bootstrap without Node failed')
-    const single = spawn('bash', ['tests/bootstrap-command.sh', compiler, standaloneSeed, join(verified, 'bootstrap.wasm')], {...options, stdio: 'inherit'})
+    const single = spawn('bash', ['tests/bootstrap-command.sh', compiler, standaloneSeed, join(verified, 'bootstrap.wasm')], {...shell, stdio: 'inherit'})
     const [status] = await once(single, 'close')
     assert.equal(status, 0, 'Single compiler bootstrap without Node failed')
-    const conflict = spawnSync('bash', ['tools/bootstrap.sh', verified], options)
-    assert.equal(conflict.status, 1)
-    assert.match(conflict.stderr, /Output already exists/)
   })
   await runPool(pending, jobs, task => task())
   if (direct) {
-    assert.deepEqual(readFileSync(join(verified, 'dx.wasm')), readFileSync(compiler))
-    assert.deepEqual(readFileSync(join(verified, 'adapter.wasm')), readFileSync(adapter))
     // Exercise the same decoder without rebuilding both compilers for each bad frame.
     const unpack = join(work, 'unpack.wasm')
     const scratch = join(work, 'incomplete helpers')
@@ -210,7 +221,7 @@ async function verify() {
     }
     const packaged = join(work, 'packaged helpers')
     execFileSync('bash', ['tools/distribute.sh', compiler, packaged],
-      {cwd, env: {...env, PATH: join(work, 'without node')}})
+      shell)
     const list = readFileSync(join(cwd, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')
     assert.deepEqual(list, list.toSorted())
     const names = list.map(name => 'eval-' + name + '.wasm').sort()

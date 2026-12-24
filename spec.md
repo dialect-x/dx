@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [launcher](docs/spec/installation.md) now recognizes a source checkout by `tools/bootstrap.sh`.
-A checkout can rebuild and test the compiler without the JavaScript bootstrap helper.
+On Linux amd64 the [native clean rebuild](docs/spec/self-checks.md) reuses both outputs from a single shell bootstrap.
+The launcher and in-memory host independently reproduce compiler artifacts.
 Native Linux amd64 installations omit all JavaScript tools.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Use the shell bootstrap for command-seeded generations in the native clean rebuild.
-Keep an independent comparison with the in-memory compiler and preserve the portable checks for minimal environments.
-Measure the full rebuild on linux.local before and after switching the native path.
+Move the portable command-seeded builds onto the same shell implementation.
+Support a minimal environment with Bash, core utilities and Wasmtime, keeping validation and diagnostics before output publication.
+Remove the duplicated command-seed build logic from `tools/bootstrap.mjs` and retain independent adapter checks.
 
 ## Bootstrap details
 
