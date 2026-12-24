@@ -14,6 +14,29 @@ Use `./dx build --module module.dx -o rebuilt.wasm` to compile the recovered dec
 A failed selection leaves stdout empty, so check the exit status before using redirected output.
 See the [Wasm reader](../wasm-reader.md) for supported signatures and instructions.
 
+## Measuring Wasm sections
+
+Run `./dx size module.wasm` to list the top-level sections of a core module or component without running it.
+Omit the filename or use `-` to read binary stdin.
+The input limit is 256 MiB.
+The tab-separated table has a header and one row per section in file order.
+Use `--json` for JSON Lines without the heading.
+
+```sh
+./dx build app/hello.dx -o hello.wasm
+./dx size hello.wasm
+./dx size --json < hello.wasm
+```
+
+The `id` and `section` columns identify the section in the corresponding binary format.
+Both `header` and `payload` are zero-based byte offsets.
+The section occupies `payload - header + bytes` bytes on disk.
+Add eight bytes for the file header when computing the total.
+The `name` column is a JSON string for custom sections and `null` otherwise.
+The payload length includes the encoded custom name, which `wasm-tools objdump` skips.
+The [reader](../wasm-reader/metadata.md) checks framing and custom names before printing any rows.
+Use `wasm-tools validate` for full module validation.
+
 ## Source maps
 
 Use `./dx run --source-map FILE [ARG ...]` to append source locations to a Wasmtime trap.

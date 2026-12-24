@@ -49,7 +49,7 @@ fi
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
     eval) source "$repo/tools/command-help.sh" direct eval >&2; exit ;;
-    test|deps|fetch|recover) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
+    test|deps|fetch|recover|size) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       source "$repo/tools/command-help.sh" inspection "$1"
       exit ;;
@@ -86,7 +86,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   source "$repo/tools/command-help.sh" help "$@"
   exit
 fi
-[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
   echo 'DX_CACHE_DIR must be an absolute path' >&2
   exit 2
@@ -101,7 +101,7 @@ if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi
   prebuilt=1
 fi
 case $mode in
-  eval|build|check|run|test|deps|fetch|bindings|calls|effects|type|definition|references|rename|search|select|fix|locate|recover)
+  eval|build|check|run|test|deps|fetch|bindings|calls|effects|type|definition|references|rename|search|select|fix|locate|size|recover)
     if [[ $prebuilt == 0 && -n ${DX_COMPILER-} && ${1-} != --compiler ]]; then
       if [[ $DX_COMPILER != /* || ! -f $DX_COMPILER || ! -r $DX_COMPILER ]]; then
         echo 'DX_COMPILER must be an absolute path to a readable standalone compiler file.' >&2
@@ -119,7 +119,7 @@ case $mode in
           local_seed=$repo/lib/dx.wasm
           # Keep checkout compiler selection in the tool process whenever possible.
           case $mode in
-            check|build|run|locate) set -- --compiler "$local_seed" "$@" ;;
+            check|build|run|locate|size) set -- --compiler "$local_seed" "$@" ;;
           esac
         else
           set -- --compiler "$repo/lib/dx.wasm" "$@"
@@ -127,13 +127,32 @@ case $mode in
       fi
     fi ;;
 esac
-if [[ $mode == locate ]]; then
+if [[ $mode == size ]]; then
+  # Open exactly one file for the dX reader or pass the caller's stdin through.
+  size_compiler=()
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} ]] || { usage; exit 2; }
+    size_compiler=("$1" "$2")
+    shift 2
+  fi
+  size_flags=()
+  if [[ ${1-} == --json ]]; then size_flags=("$1"); shift; fi
+  if [[ ${1-} == -- && $# == 2 ]]; then shift
+  elif [[ $# -gt 1 || ( ${1-} == -* && $1 != - ) ]]; then
+    source "$repo/tools/command-help.sh" synopsis size >&2
+    exit 2
+  fi
+  if [[ ${1--} != - ]]; then exec < "$1"; fi
+  set -- ${size_compiler[@]+"${size_compiler[@]}"} ${size_flags[@]+"${size_flags[@]}"}
+fi
+if [[ $mode == locate || $mode == size ]]; then
+  reader=$repo/tools/$mode.dx
   mode=run
   if [[ ${1-} == --compiler ]]; then
     [[ $# -ge 2 ]] || { usage; exit 2; }
-    set -- "$1" "$2" "$repo/tools/locate.dx" "${@:3}"
+    set -- "$1" "$2" "$reader" "${@:3}"
   else
-    set -- "$repo/tools/locate.dx" "$@"
+    set -- "$reader" "$@"
   fi
 fi
 if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi

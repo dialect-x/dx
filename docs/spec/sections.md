@@ -5,6 +5,10 @@
 The [Wasm reader](../../std/wasm.dx) searches section lists directly and propagates integer decoding errors at the read site.
 [Recovery tests](../../tests/gc-recovery.mjs) rebuild a function index reader twice and check the offset of a truncated index.
 
+[dx size](../../.claude/skills/dx/references/commands/wasm.md#measuring-wasm-sections) prints the top-level directory in binary order, including repeated custom and component sections.
+The [command](../../tools/size.dx) resolves every custom name before writing a table or JSON Lines.
+The [section size checks](../../tests/commands/size.sh) compare offsets and sizes with `wasm-tools objdump` on a module whose start function traps.
+
 `wasm/defined-tables` reads the table section in declaration order, excluding imported tables.
 Each `DefinedTable` contains its reference type, limits and an optional list of initializer instructions including the final `End`.
 An explicit initializer starts with bytes `0x40 0x00` before the table type.

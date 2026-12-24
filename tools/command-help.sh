@@ -9,6 +9,7 @@ command_forms() {
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
+    'dx size [--compiler FILE.wasm] [--json] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
     'dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]'
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio [DIR ...]'
@@ -47,6 +48,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Fetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.' \
           'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
           'Use --locked to reproduce an existing lock without changing it.' ;;
+        size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
+          'Read stdin when FILE is omitted or -. Use --json for one JSON object per section.' ;;
         recover) printf '%s\n' \
           'Write dX source for the whole module or selected exports to stdout.' \
           'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).' \
@@ -363,6 +366,7 @@ describe bindings 'List bindings in a source file.' "$source_note"
 describe calls 'Inspect calls in a source file.' "$source_note"
 describe effects 'Explain host access for one or more functions.' "$source_note"
 describe inspect 'Inspect a Wasm command and its requested permissions.'
+describe size 'List Wasm section sizes.'
 describe locate 'Map Wasm offsets to source positions.'
 describe recover 'Recover dX from Wasm (- for stdin) or WAT (--wat - for stdin, requires wasm-tools).'
 describe upgrade 'Update a managed installation to the latest release.'

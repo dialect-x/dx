@@ -286,6 +286,19 @@
       ((Read error) (variant NameSectionError Read error))
       ((InvalidUtf8 at) (variant NameSectionError InvalidUtf8 at))))))
 
+; Reads the UTF-8 name of a custom section from a core or component directory.
+; Returns None for other section IDs and checks the payload bounds against the supplied bytes.
+(fn custom-section-name [(bytes byte-array/T) (section Section)] (result/T (option/T text/T) NameSectionError)
+  (if (!= (get section id) 0) (variant _ Ok (variant _ None))
+    (let/* [
+      (start (get section payload-offset))
+      (length (get section length))
+      (_ (if (or (i32/greater-unsigned start (byte-array/length bytes))
+        (i32/greater-unsigned length (- (byte-array/length bytes) start)))
+        (raise (variant NameSectionError Read (variant ReadError PayloadOutOfBounds start))) ()))
+      (label (try/result (name-section-string bytes start (+ start length))))]
+      (variant _ Ok (variant _ Some (get label value))))))
+
 (fn/private name-u32 [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T leb128/U32 NameSectionError)
   (result/map-error (read-u32 bytes at end) name-section-read-error))
 

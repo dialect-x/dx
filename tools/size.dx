@@ -1,0 +1,65 @@
+(import std/array)
+(import std/cli)
+(import std/command)
+(import std/json)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+(fn/private problem [(error wasm/ReadError)] text/T
+  (match error
+    ((UnexpectedEnd at) (text/format "unexpected end at byte " at))
+    ((InvalidMagic at) (text/format "invalid Wasm magic at byte " at))
+    ((UnsupportedVersion at) (text/format "unsupported Wasm version at byte " at))
+    ((:or (LengthTooLong at) (LengthOverflow at)) (text/format "invalid length at byte " at))
+    ((PayloadOutOfBounds at) (text/format "payload out of bounds at byte " at))
+    ((UnknownSection at) (text/format "unknown section at byte " at))
+    ((SectionOutOfOrder at) (text/format "section out of order at byte " at))))
+
+(fn/private row [(bytes byte-array/T) (section wasm/Section) (labels (array/T text/T)) (machine bool/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (id (get section id))
+    (kind (array/get labels id))
+    (header (get section header-offset))
+    (payload (get section payload-offset))
+    (size (get section length))
+    (custom (try/result (wasm/custom-section-name bytes section)
+      :map-error (lambda [_] (text/format "invalid custom section name at byte " payload))))
+    (name (match custom ((Some s) (json/quote s)) (_ "null")))]
+    (variant _ Ok
+      (if machine
+        (text/format "{\"id\":" id ",\"section\":" (json/quote kind) ",\"header\":" header
+          ",\"payload\":" payload ",\"bytes\":" size ",\"name\":" name "}")
+        (text/format id "\t" kind "\t" header "\t" payload "\t" size "\t" name)))))
+
+; Reports top-level section boundaries in binary order without instantiating the input.
+(fn report [(bytes byte-array/T) (machine bool/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (component (match bytes ((:bytes 0 97 115 109 13 0 1 0 :rest) true) (_ false)))
+    (directory (try/result (if component (wasm/component-sections bytes) (wasm/sections bytes))
+      :map-error problem))
+    (labels (if component
+      (array/literal _ "custom" "core-module" "core-instance" "core-type" "component" "instance"
+        "alias" "type" "canonical" "start" "import" "export" "unknown")
+      (array/literal _ "custom" "type" "import" "function" "table" "memory" "global" "export"
+        "start" "element" "code" "data" "data-count" "tag")))]
+    (array/try-map (array/of-list directory) (lambda [s] (row bytes s labels machine)))))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln (text/format "size: " message)) (cli/exit 1)))
+
+; Prints a tab-separated table or one JSON object per section.
+(fn main [] unit/T
+  (let machine (cli/parse-as "size" "Report Wasm section sizes from stdin."
+    (command/flag "json" :help "Print one JSON object per section."))
+    (match (cli/read-stdin-bytes 268435456)
+      ((Err (InputLimit)) (fail "input exceeds 256 MiB"))
+      ((Err _) (fail "could not read Wasm input"))
+      ((Ok bytes)
+        (match (report bytes machine)
+          ((Err message) (fail message))
+          ((Ok rows)
+            (do
+              (if machine () (cli/println "id\tsection\theader\tpayload\tbytes\tname"))
+              (array/for-each rows (lambda [line] (cli/println line))))))))))

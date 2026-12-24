@@ -54,6 +54,10 @@ Both functions return `(result/T byte-array/T wasm/WriteError)`.
 `InvalidText` carries the UTF-16 offset of a malformed name.
 `SectionTooLarge` reports a size that would overflow a signed i32 byte count.
 
+Use `(wasm/custom-section-name bytes section)` to read the label of a single directory entry without copying its payload.
+It reports malformed labels through `NameSectionError` and returns `(Ok (None))` for non-custom sections.
+The [size command](../commands/wasm.md#measuring-wasm-sections) uses this lookup for both modules and components.
+
 Use `(wasm/custom-sections bytes name)` to get `(result/T (array/T byte-array/T) wasm/NameSectionError)`.
 Each match contributes a fresh byte buffer after the section name, including zero-length payloads.
 Matches retain binary order and an absent name yields an empty array.

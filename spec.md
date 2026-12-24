@@ -69,14 +69,15 @@ Use `dx locate --json` with point queries or `--segments` for [JSON Lines output
 The portable and native launchers now share the [dX mapper](tools/mapped.dx) for mapped builds and trap reports.
 Use `dx locate --source URL LINE` to [find Wasm offsets for a source line](docs/spec/mapping.md) with `source-map/effective-segments`.
 The [command size benchmark](bench/size.md) compares default and explicit exports, unused declarations and optimized greetings without Node.
+Use [dx size](.claude/skills/dx/references/commands/wasm.md#measuring-wasm-sections) to measure core and component sections as a table or JSON Lines.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Add a dX command to report Wasm section sizes for a compiled module without running it.
-Support tabular output and JSON Lines and check section offsets and lengths against `wasm-tools objdump`.
+Report individual core function body sizes with `dx size --functions`.
+Include names when present and account for imported functions when computing indices.
 
 ## Bootstrap details
 

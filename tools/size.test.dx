@@ -1,0 +1,31 @@
+(import size)
+(import std/wasm)
+
+(test "section reports keep repeated names, empty custom data and quoted characters"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0 0 3 2 34 10 0 4 2 34 10 1)
+    (and
+      (match (size/report bytes false)
+        ((Ok (:array "0\tcustom\t8\t10\t3\t\"\\\"\\n\"" "0\tcustom\t13\t15\t4\t\"\\\"\\n\"")) true)
+        (_ false))
+      (match (size/report bytes true)
+        ((Ok (:array
+          "{\"id\":0,\"section\":\"custom\",\"header\":8,\"payload\":10,\"bytes\":3,\"name\":\"\\\"\\n\"}"
+          _)) true)
+        (_ false)))))
+
+(test "component section IDs use component names and preserve repeated embedded modules"
+  (match (size/report (byte-array/literal 0 97 115 109 13 0 1 0
+    1 8 0 97 115 109 1 0 0 0 1 8 0 97 115 109 1 0 0 0) false)
+    ((Ok (:array "1\tcore-module\t8\t10\t8\tnull" "1\tcore-module\t18\t20\t8\tnull")) true)
+    (_ false)))
+
+(test "custom names cannot read beyond the section or the input"
+  (and
+    (match (size/report (byte-array/literal 0 97 115 109 1 0 0 0 0 1 1 1 1 0) false)
+      ((Err "invalid custom section name at byte 10") true) (_ false))
+    (match (wasm/custom-section-name (byte-array/literal 0) (new wasm/Section 0 0 0 2147483647))
+      ((Err (Read (PayloadOutOfBounds 0))) true) (_ false))
+    (match (wasm/custom-section-name (byte-array/literal 0) (new wasm/Section 0 0 -1 1))
+      ((Err (Read (PayloadOutOfBounds _))) true) (_ false))
+    (match (wasm/custom-section-name (byte-array/literal 0) (new wasm/Section 1 0 0 1))
+      ((Ok (None)) true) (_ false))))

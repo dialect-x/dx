@@ -322,6 +322,7 @@ The [resolver](../tools/provider.dx) checks compatibility and required permissio
 
 The [source reader](../std/reader.dx) parses text into forms with source positions.
 The [Wasm reader](../.claude/skills/dx/references/wasm-reader.md) decodes binary sections, types and instructions.
+Use [dx size](../.claude/skills/dx/references/commands/wasm.md#measuring-wasm-sections) to inspect section sizes.
 
 ### Record
 
