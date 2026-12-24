@@ -114,6 +114,7 @@ Omit the argument to run without a deadline.
 Keep one monotonic start reading and supply total elapsed time on each check.
 A host adapter can pass `(clock/since start)` from `std/clock` with `--allow-clock`.
 The group itself never reads a clock or wakes a worker.
+Use the [supervisor tests](../../../../../app/supervise.test.dx) to follow admission, pacing and cleanup in dX.
 See [supervising asynchronous jobs](../../../../../app/README.md#supervise-asynchronous-jobs) for a host that wakes on a timer and delivers stop requests through abort signals.
 `maybe-remaining` returns `None` when no timer is needed or `(Some delay)` with a nonnegative duration.
 A negative elapsed reading counts as zero.

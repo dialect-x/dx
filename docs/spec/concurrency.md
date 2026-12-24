@@ -10,6 +10,8 @@ The [Node supervisor](../../app/supervise.mjs) honors shared signals even when a
 Cancellation during setup reaches [dX](../../app/supervise.dx) before the first job starts and a tied deadline wins.
 
 The [dX supervisor](../../app/supervise.dx) checks the deadline when claiming a job and before each paced launch or retry.
+The [dX caller tests](../../app/supervise.test.dx) check slot reuse, deadline ties and failure reporting after cleanup.
+The typed `outcome` uses zero-based input indices while the Wasm `status` reserves zero for success and reports failures from one.
 The [host adapter](../../app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
 
 The [loopback change feed](../../app/README.md#relay-file-changes-to-local-workers) keeps each delivery queued through repeated reads.

@@ -2,6 +2,9 @@
 ; Supervises one batch of host jobs through opaque WasmGC references.
 ; Each event commits its state before returning stop requests to the host.
 
+; Keeps the host interface stable while dX callers use typed decisions.
+(module/exports explicit)
+
 (import std/array)
 (import std/duration)
 (import std/option)
@@ -54,11 +57,6 @@
       (new pair/T (i64/from-i32 -1) (wake session elapsed))
       (new pair/T (reserve session elapsed left) (array/literal group/Handle)))))
 
-; Returns the delay before a launch and any stops due at this clock reading.
-; Zero permits one launch and minus one means only a stop request can wake the worker.
-(export/values "charge" charge)
-
-; Checks the deadline before reserving a slot and closes admission on the final input.
 (fn/private claim [(session Session) (elapsed i64/T)]
   (pair/T i32/T (pair/T (Nullable Job) (array/T group/Handle)))
   (let due (wake session elapsed)
@@ -73,9 +71,26 @@
             (new pair/T index (new pair/T (as (Nullable Job) (new Job index id)) due)))))
       (_ (new pair/T -1 (new pair/T (ref/null Job) due))))))
 
-; Returns the input index, opaque job and stop requests as one admission decision.
-; A missing job has index -1 and may carry stop requests for earlier workers.
-(export/values "claim" claim)
+; Gives a dX worker its input index and job or the stop requests due when no slot was assigned.
+(enum Admission (Claimed i32/T Job) (Unavailable (array/T group/Handle)))
+
+; Claims one job at the supplied elapsed nanosecond count.
+; An unavailable worker must forward the returned stops before leaving.
+(fn admit [(session Session) (elapsed i64/T)] Admission
+  (let [index [job stops]] (claim session elapsed)
+    (if (ref/is-null job) (variant _ Unavailable stops)
+      (variant _ Claimed index (ref/require-non-null job)))))
+
+; Allows an attempt, requests another check after a delay or waits for a stop.
+(enum Permit (Launch) (Wait duration/T) (AwaitStop (array/T group/Handle)))
+
+; Charges one launch against the shared rate at the supplied elapsed nanosecond count.
+; On AwaitStop, deliver any new stops and wait for cancellation or the batch deadline.
+(fn permit [(session Session) (elapsed i64/T)] Permit
+  (let [ticks stops] (charge session elapsed)
+    (if (i64/< ticks (i64/from-i32 0)) (variant _ AwaitStop stops)
+      (if (i64/= ticks (i64/from-i32 0)) (variant _ Launch)
+        (variant _ Wait (duration/of-nanoseconds ticks))))))
 
 ; Returns the stop request key for a successful claim.
 (fn handle [(job Job)] group/Handle (get job id))
@@ -117,6 +132,13 @@
 ; Returns the original opaque worker reference for a stop request.
 (fn worker [(ids (array/T group/Handle)) (index i32/T)] group/Handle (array/get ids index))
 
+; Reports the batch outcome after cleanup with the zero-based input index on failure.
+(fn outcome [(session Session)] (group/Outcome i32/T)
+  (let result (group/outcome (get session state))
+    (match result
+      ((Failed index) (variant _ Failed (- index 1)))
+      (_ result))))
+
 ; Returns zero on success or the one-based job index on failure.
 ; Negative codes indicate pending (-1), timeout (-2) or cancellation (-3).
 (fn status [(session Session)] i32/T
@@ -157,6 +179,30 @@
     ((Wait left _) (duration/nanoseconds left))
     ((Ready _) (i64/from-i32 0))
     ((Stop _) (i64/from-i32 -1))))
+
+(export "create" create) ; Creates a supervised batch.
+(export "pace" pace) ; Configures the launch rate.
+(export "handle" handle) ; Identifies a job for stop delivery.
+(export "remaining" remaining) ; Reports the remaining budget.
+(export "wake" wake) ; Processes a deadline wakeup.
+(export "cancel" cancel) ; Requests cancellation.
+(export "finish" finish) ; Acknowledges worker cleanup.
+(export "count" count) ; Counts requested stops.
+(export "worker" worker) ; Reads a stop handle.
+(export "status" status) ; Reports the batch outcome.
+(export "policy" policy) ; Creates a retry policy.
+(export "reconsider" reconsider) ; Plans another attempt.
+(export "recheck" recheck) ; Checks a retry timer.
+(export "delay" delay) ; Reports the next retry delay.
+
+; Returns the delay before a launch and any stops due at this clock reading.
+; Zero permits one launch and minus one means only a stop request can wake the worker.
+(export/values "charge" charge)
+
+; Checks the deadline before reserving a slot and closes admission on the final input.
+; Returns the input index, opaque job and stop requests as one admission decision.
+; A missing job has index -1 and may carry stop requests for earlier workers.
+(export/values "claim" claim)
 
 (test "a claim at the deadline stops the active job once and leaves the next input unclaimed"
   (let/* [

@@ -41,7 +41,19 @@ Run `./dx test --workspace . app/chart/sample.dx app/chart/plot.dx app/chart/vie
 
 ## Supervise asynchronous jobs
 
-Build the [dX supervisor](supervise.dx) and run it with the [Node adapter](supervise.mjs).
+Use the [dX supervisor](supervise.dx) to admit jobs, pace launches and wait for cleanup.
+Run `./dx test app/supervise.test.dx app/supervise.dx` for [deterministic schedules](supervise.test.dx) without a host timer.
+Pass elapsed nanoseconds from the same monotonic clock to every operation.
+
+- `admit` returns `Claimed` with a zero-based input index and a job, or `Unavailable` with any stop requests.
+- `permit` charges an attempt against the shared token bucket.
+  Launch on `Launch`, check again after the duration in `Wait` and deliver any stops in `AwaitStop` before waiting for cancellation or the deadline.
+- `finish` acknowledges cleanup and returns any new stops for other jobs.
+  Match stop handles by identity because the next job can reuse the same worker slot.
+- `outcome` remains `Pending` until every admitted job has finished.
+  A `Failed` result carries the same zero-based index returned by `admit`.
+
+To use the [Node adapter](supervise.mjs), build the supervisor as a Wasm module.
 The example queues three delays of 10, 100 and 100 milliseconds with a concurrency limit of two.
 All three share a 30 millisecond budget.
 

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh tree-tools` to [check directory and manifest selection](docs/spec/self-checks.md) without Node.
-The launcher checks cover original JSON field ranges, hidden entries, symlink cycles and rejected writes.
+The [batch supervisor](app/README.md#supervise-asynchronous-jobs) exposes typed admission, pacing and outcome decisions to dX callers.
+Run `./dx test app/supervise.test.dx app/supervise.dx` to check cleanup, deadlines and slot reuse without Node.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Make [supervisor](app/supervise.dx) admission and pacing decisions callable from dX while preserving the Wasm exports.
-Test deadline ties, stop delivery and worker slot reuse directly in dX alongside the existing host checks.
+Add a dX batch scheduling example that uses the supervisor to predict which jobs finish before a shared deadline.
+Check concurrency limits, simultaneous completions, deadline ties and queued work without wall-clock delays.
 
 ## Bootstrap details
 

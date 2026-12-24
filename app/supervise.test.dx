@@ -1,0 +1,90 @@
+(import supervise :as batch)
+(import std/duration)
+(import std/task-group :as group)
+
+(fn/private claim [(session batch/Session) (expected i32/T) (elapsed i32/T)] batch/Job
+  (match (batch/admit session (i64/from-i32 elapsed))
+    ((Claimed index job) :when (= index expected) job)
+    (_ (trap))))
+
+(fn/private unavailable [(session batch/Session) (elapsed i32/T)] bool/T
+  (match (batch/admit session (i64/from-i32 elapsed))
+    ((Unavailable (:array)) true)
+    (_ false)))
+
+(test "a stale completion cannot fail the next job or free its reused slot"
+  (let/* [
+    (session (batch/create 3 1 10))
+    (first (claim session 0 0))
+    (full (unavailable session 0))
+    (_ (batch/finish session first false (i64/from-i32 0)))
+    (second (claim session 1 0))
+    (stale (batch/finish session first true (i64/from-i32 1)))
+    (busy (unavailable session 1))
+    (_ (batch/finish session second false (i64/from-i32 2)))
+    (last (claim session 2 2))
+    (_ (batch/finish session last false (i64/from-i32 3)))]
+    (and
+      full busy
+      (= (group/slot (batch/handle first)) (group/slot (batch/handle second)))
+      (! (ref/same (batch/handle first) (batch/handle second)))
+      (= (batch/count stale) 0)
+      (= (batch/status session) 0)
+      (unavailable session 3))))
+
+(test "a deadline claim delivers one stop and waits for cleanup before reporting timeout"
+  (let/* [
+    (session (batch/create 2 2 1))
+    (job (claim session 0 999999))
+    (end (i64/from-i32 1000000))]
+    (and
+      (match (batch/admit session end)
+        ((Unavailable (:array id)) (ref/same id (batch/handle job)))
+        (_ false))
+      (unavailable session 1000000)
+      (= (batch/status session) -1)
+      (= (batch/count (batch/finish session job true end)) 0)
+      (= (batch/status session) -2))))
+
+(test "pacing distinguishes an early wakeup from a refill tied with the deadline"
+  (let/* [
+    (session (batch/create 1 1 2))
+    (paced (batch/pace session 1 1 1))
+    (job (claim session 0 0))
+    (refill (i64/from-i32 1000000))
+    (end (i64/from-i32 2000000))]
+    (and
+      paced
+      (match (batch/permit session (i64/from-i32 0)) ((Launch) true) (_ false))
+      (match (batch/permit session (i64/from-i32 999999))
+        ((Wait left) (i64/= (duration/nanoseconds left) (i64/from-i32 1)))
+        (_ false))
+      (match (batch/permit session refill) ((Launch) true) (_ false))
+      (match (batch/permit session refill) ((AwaitStop (:array)) true) (_ false))
+      (match (batch/permit session end)
+        ((AwaitStop (:array id)) (ref/same id (batch/handle job)))
+        (_ false))
+      (= (batch/count (batch/wake session end)) 0)
+      (= (batch/count (batch/finish session job false end)) 0)
+      (= (batch/status session) -2))))
+
+(test "the first failure keeps its input index through sibling cleanup"
+  (let/* [
+    (session (batch/create 3 2 10))
+    (first (claim session 0 0))
+    (second (claim session 1 0))
+    (stops (batch/finish session second true (i64/from-i32 1)))]
+    (and
+      (match stops ((:array id) (ref/same id (batch/handle first))) (_ false))
+      (unavailable session 2)
+      (match (batch/outcome session) ((Pending) true) (_ false))
+      (= (batch/count (batch/finish session first true (i64/from-i32 3))) 0)
+      (match (batch/outcome session) ((Failed 1) true) (_ false))
+      (= (batch/status session) 2))))
+
+(test "cancellation before admission leaves no work to acknowledge"
+  (let session (batch/create 1 1 10)
+    (and
+      (= (batch/count (batch/cancel session (i64/from-i32 0))) 0)
+      (unavailable session 0)
+      (match (batch/outcome session) ((Cancelled) true) (_ false)))))
