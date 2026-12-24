@@ -61,7 +61,7 @@ build_help() (
 
 checkout_help() (
   local LC_ALL=C GLOBIGNORE= cache=${DX_CACHE_DIR:-$repo/_build} key bundle digest
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/tools/bootstrap.mjs &&
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/tools/bootstrap.sh &&
      -f $repo/lib/dx.wasm && $- != *f* && $repo != *::* && ! -L $repo/std &&
      ! -L $repo/tools && ! -L $repo/tools/builtin && ! -L $repo/pkg ]] || return 1
   [[ $cache == /* ]] || cache=$repo/_build

@@ -32,7 +32,7 @@ function selection(last) {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const seed = join(root, 'lib/dx.wasm')
   if (!existsSync(seed)) return
-  if (!existsSync(join(root, 'tools/bootstrap.mjs'))) return {compiler: seed}
+  if (!existsSync(join(root, 'tools/bootstrap.sh'))) return {compiler: seed}
   const entry = join(root, 'compiler/lookup.dx')
   const layout = sourceLayout(entry)
   const snapshot = commandSnapshot(seed, entry, layout, last)

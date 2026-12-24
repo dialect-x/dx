@@ -58,7 +58,7 @@ if [[ ${1-} == --check ]]; then
   exit
 fi
 host=test-host before=
-if [[ -f $root/tools/bootstrap.mjs ]]; then before=$(inputs); fi
+if [[ -f $root/tools/bootstrap.sh ]]; then before=$(inputs); fi
 source "$(dirname -- "$0")/compile-host.sh"
 if [[ -n $before ]]; then
   after=$(inputs)

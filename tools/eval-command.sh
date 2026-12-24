@@ -281,7 +281,7 @@ expression_query() {
     if [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host ]]; then native=1; fi
     if [[ -n $lines || $1 == --stdio ]]; then
       [[ -n $native && ! -L $repo/lib/dx.wasm ]] || return 0
-      [[ ! -f $repo/tools/bootstrap.mjs || -f $repo/lib/test-host.inputs ]] || return 0
+      [[ ! -f $repo/tools/bootstrap.sh || -f $repo/lib/test-host.inputs ]] || return 0
       if [[ -n $terminal ]]; then
         runtime=("$repo/lib/test-host" --eval-stream --terminal ${deadline:+--timeout "$deadline"})
       else
@@ -306,9 +306,9 @@ expression_query() {
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
     # A checkout seed may predate the protocol, while the packaged command matches the launcher.
     local bundled=$repo/lib/dx.wasm
-    if [[ -f $repo/tools/bootstrap.mjs ]] && (( ${#runtime[@]} )); then
+    if [[ -f $repo/tools/bootstrap.sh ]] && (( ${#runtime[@]} )); then
       verify+=("$compiler")
-    elif [[ -f $repo/tools/bootstrap.mjs || ! -f $bundled || -L $bundled ]] ||
+    elif [[ -f $repo/tools/bootstrap.sh || ! -f $bundled || -L $bundled ]] ||
        { [[ ! $compiler -ef $bundled ]] && ! cmp -s -- "$compiler" "$bundled" 2>/dev/null; }; then
       # Probe with a private blank line so an older compiler leaves the caller's input untouched.
       local reply
@@ -316,12 +316,12 @@ expression_query() {
       [[ $reply == skip ]] || return 0
     fi
   fi
-  if [[ -n $terminal || -f $repo/tools/bootstrap.mjs ]] || (( ! ${#runtime[@]} )); then
+  if [[ -n $terminal || -f $repo/tools/bootstrap.sh ]] || (( ! ${#runtime[@]} )); then
     [[ ${TMPDIR:-/tmp} == /* ]] && type -P mktemp rm cat >/dev/null || return 0
     work=$(mktemp -d 2>/dev/null) || return 0
     local verifier=
     trap 'if [[ -n $verifier ]]; then wait "$verifier" || :; fi; rm -rf -- "$work"' EXIT
-    if [[ -f $repo/tools/bootstrap.mjs ]] && (( ${#runtime[@]} )); then
+    if [[ -f $repo/tools/bootstrap.sh ]] && (( ${#runtime[@]} )); then
       # The native host and the checkout compiler have independent inputs.
       "$repo/tools/test-host.sh" "${verify[@]}" </dev/null 2>/dev/null &
       verifier=$!
@@ -342,7 +342,7 @@ expression_query() {
     local name path helpers= list=$repo/tools/eval-helpers.txt
     # Timed displays need a host that can interrupt just the imported value call.
     if [[ -n $deadline && ${#runtime[@]} == 0 ]] && { [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]] ||
-       { [[ -f $repo/tools/bootstrap.mjs ]] && ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; }; then
+       { [[ -f $repo/tools/bootstrap.sh ]] && ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; }; then
       list=
     fi
     if [[ -n $native ]]; then helpers=@native; fi

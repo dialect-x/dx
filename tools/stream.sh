@@ -693,7 +693,7 @@ check_edit() {
     fi
     inspection_file "$workspace" || { echo "Cannot check selector source: $label" >&2; exit 2; }
   fi
-  if [[ -z $selector_compiler && -f $repo/tools/bootstrap.mjs ]]; then
+  if [[ -z $selector_compiler && -f $repo/tools/bootstrap.sh ]]; then
     compiler=$work/dx.wasm
     cached_checkout "$compiler" 2>/dev/null || { echo 'Cannot prepare selector compiler' >&2; exit 2; }
   fi

@@ -65,7 +65,7 @@ done
 wait "$topics"
 shopt -u nocasematch
 # A seeded checkout uses the same reader as a package without rebuilding the compiler.
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.mjs && -f $root/lib/dx.wasm ]]; then
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh && -f $root/lib/dx.wasm ]]; then
   (
     tree=$work/'checkout with spaces'
     mkdir -p "$tree/lib"

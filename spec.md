@@ -42,16 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64, [single compiler builds](docs/guide/compiler.md#bootstrap-the-standalone-compiler) from either seed format run without Node.
-The directory bootstrap publishes the dX driver as `bootstrap.wasm` alongside the verified command and adapter.
-Use `tools/bootstrap.sh --command OUTPUT.wasm --from-adapter DIR/adapter.wasm DIR/bootstrap.wasm` to rebuild from that pair or `--module` to build another adapter.
+The [launcher](docs/spec/installation.md) now recognizes a source checkout by `tools/bootstrap.sh`.
+A checkout can rebuild and test the compiler without the JavaScript bootstrap helper.
 Native Linux amd64 installations omit all JavaScript tools.
+After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Decouple checkout detection from the JavaScript bootstrap helper.
-Use `tools/bootstrap.sh` to distinguish source trees from distributions and verify that removing `tools/bootstrap.mjs` leaves native checkout rebuilds, tests and installed compiler selection intact.
+Use the shell bootstrap for command-seeded generations in the native clean rebuild.
+Keep an independent comparison with the in-memory compiler and preserve the portable checks for minimal environments.
+Measure the full rebuild on linux.local before and after switching the native path.
 
 ## Bootstrap details
 

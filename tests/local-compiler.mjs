@@ -365,7 +365,7 @@ function checkExplicit() {
       assert.match(result.stdout, /i32\/T/)
     }
     // Select the bundled command so named listings reach the direct launcher.
-    const bootstrap = join(root, 'tools/bootstrap.mjs')
+    const bootstrap = join(root, 'tools/bootstrap.sh')
     renameSync(bootstrap, bootstrap + '.off')
     symlinkSync(resolve(seed), local)
     function listing(mib, file = join(root, 'compiler/missing.test.dx')) {

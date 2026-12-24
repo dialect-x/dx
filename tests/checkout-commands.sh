@@ -6,12 +6,20 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir "$work"/{bin,app,scratch,lib}
 cp -- "$1" "$work/lib/dx.wasm"
 cp -R -- dx compiler std tools "$work/"
+# Compiler selection must survive removal of the JavaScript bootstrap helper.
+rm -f -- "$work/tools/bootstrap.mjs"
 bash "$work/tools/build-host.sh"
 printf '%s\n' '#!/bin/sh' 'echo unexpected-node >&2' 'exit 91' > "$work/bin/node"
 chmod +x "$work/bin/node"
 export TMPDIR="$work/scratch" PATH="$work/bin:$work:$PATH"
 unset DX_COMPILER
+export DX_CACHE_DIR="$work/cache"
+bash "$work/tools/test-host.sh" --install
+bash "$work/tools/test-host.sh" --check
 cd "$work/app"
+echo '(test "checkout" (= 42 42))' > answer.test.dx
+dx test answer.test.dx > report
+grep -Fq '1 passed, 0 failed' report
 printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println (compile (+ 40 2))))' > answer.dx
 export DX_CACHE_DIR="$PWD/answer.dx/cache"
 dx check answer.dx
@@ -32,6 +40,8 @@ if dx build answer.dx -o answer.wasm >| result 2>| diagnostic; then exit 1; else
 grep -Fq 'Could not rebuild the dX compiler' diagnostic
 grep -Fq 'library-input.dx:' diagnostic
 cmp original.wasm answer.wasm
+if DX_CACHE_DIR="$work/cache" dx test answer.test.dx >| result 2>| diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+grep -Fq 'Could not rebuild the dX compiler' diagnostic
 [[ $(dx run --compiler ../lib/dx.wasm --workspace . answer.dx) == 42 ]]
 cp revised "$source_file"
 dx build --source-map answer.dx -o mapped.wasm

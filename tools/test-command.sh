@@ -184,7 +184,7 @@ run_input_test() (
 # Keep the physical module for edit detection and compile its examples as one private block.
 expand_module_examples() {
   [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+  if [[ -f $repo/tools/bootstrap.sh ]]; then
     [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || return 1
   fi
   mkdir -- "$work/stream" || return 1
@@ -649,7 +649,7 @@ page_test() (
   if [[ $compiler_choice == explicit ]]; then
     local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
   fi
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+  if [[ -f $repo/tools/bootstrap.sh ]]; then
     [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || exit 2
   fi
   if [[ -n $local_seed ]]; then

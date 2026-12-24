@@ -33,7 +33,12 @@ Both selections use the supplied binary directly.
 Use a compiler from the same revision as the launcher when requesting [source maps](mapping.md) or [Git dependencies](dependencies.md).
 An older compiler can build a plain command yet return a different source map or fetch plan format.
 If the launcher reports an incompatible response, omit `--compiler` and unset `DX_COMPILER`.
-Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](../../tools/local-compiler.mjs).
+
+Without either override, the [launcher](../../dx) identifies a source checkout by the presence of [tools/bootstrap.sh](../../tools/bootstrap.sh).
+A checkout uses `lib/dx.wasm` as a trusted seed to rebuild the current compiler.
+The [checkout checks](../../tests/checkout-commands.sh) remove the JavaScript bootstrap helper and verify that a broken compiler edit stops both builds and tests.
+The [release checks](../../tests/release-project.sh) verify that the distribution omits the shell bootstrap and uses the bundled command directly.
+
 The build cache checks the seed and compiler input graph including standard library imports.
 A cached self-build can reuse the seed digest when its bytes match exactly.
 When a native installation cannot cache a loose file, the launcher asks the compiler for an explicit check result or sends the source to the [build host](../../tools/build-host.c).

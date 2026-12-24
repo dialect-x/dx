@@ -116,7 +116,7 @@ case $mode in
       elif [[ $mode != select && $mode != fix && $mode != search ]]; then
         compiler_choice=default
         # A distribution includes the final command, editing parser and test reporter.
-        if [[ -f $repo/tools/bootstrap.mjs ]]; then
+        if [[ -f $repo/tools/bootstrap.sh ]]; then
           local_seed=$repo/lib/dx.wasm
           # Keep checkout compiler selection in the tool process whenever possible.
           case $mode in
@@ -565,7 +565,7 @@ refresh_file() (
       elif [[ $mode == check ]]; then
         [[ $compiler_choice == default ]] || exit 2
       elif [[ -z $local_seed ]]; then
-        [[ $standalone == "$repo/lib/dx.wasm" && ! -f $repo/tools/bootstrap.mjs ]] || exit 2
+        [[ $standalone == "$repo/lib/dx.wasm" && ! -f $repo/tools/bootstrap.sh ]] || exit 2
       fi ;;
   esac
   [[ $name != -* && -f $entry && ! -L $entry && $cache == /* &&
@@ -729,7 +729,7 @@ refresh_file() (
 prepare_stream_tool() {
   local mode=run entry=$repo/tools/$1.dx standalone=${3:-$repo/lib/dx.wasm} local_seed=
   run_module=$repo/lib/$1.wasm
-  if [[ -z ${3-} && ! -f $repo/tools/bootstrap.mjs ]]; then
+  if [[ -z ${3-} && ! -f $repo/tools/bootstrap.sh ]]; then
     [[ -f $run_module ]]
     return
   fi
@@ -1175,7 +1175,7 @@ if [[ $mode == lint ]]; then
     implementation=check-flow
   fi
   reader=$repo/lib/$helper.wasm
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+  if [[ -f $repo/tools/bootstrap.sh ]]; then
     reader=$work/$helper.wasm
     "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/pkg/$implementation.dx" -o "$reader"
   fi
@@ -1223,7 +1223,7 @@ if [[ $mode == lint ]]; then
     if [[ ! -d $resolved ]]; then lint_entry "$file" "$resolved"; continue; fi
     if [[ -z $walker ]]; then
       walker=$repo/lib/lint-files.wasm
-      if [[ -f $repo/tools/bootstrap.mjs ]]; then
+      if [[ -f $repo/tools/bootstrap.sh ]]; then
         walker=$work/lint-files.wasm
         "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/tools/lint-files.dx" -o "$walker"
       fi
@@ -1361,7 +1361,7 @@ fi
 prepare_manifest_tool() {
   local standalone=$1 entry=$repo/compiler/$2.dx mode=run local_seed=
   run_module=$repo/lib/$2.wasm
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+  if [[ -f $repo/tools/bootstrap.sh ]]; then
     stream_work || return 1
     run_module=$work/$2.wasm
     if ! cached_entry; then
@@ -1681,7 +1681,7 @@ fi
 portable=$repo/tools/standalone.mjs
 native_once=
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host && ! -L $repo/lib/build-host &&
-      ( ! -f $portable || -f $repo/tools/bootstrap.mjs ) ]]; then
+      ( ! -f $portable || -f $repo/tools/bootstrap.sh ) ]]; then
   native_once=1
 fi
 if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
@@ -2194,7 +2194,7 @@ mapped_compile() {
   if (( ${#source[@]} == 2 )) && [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
     # A checkout verifies the mapper and guest independently against private copies.
-    if [[ $1 == --stream && -f $repo/tools/bootstrap.mjs && -d $cache ]]; then
+    if [[ $1 == --stream && -f $repo/tools/bootstrap.sh && -d $cache ]]; then
       local mapper hit=
       prepare_stream_tool mapped --reuse-only 2>/dev/null &
       mapper=$!
