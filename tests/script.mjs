@@ -65,56 +65,6 @@ function exercise(command, script) {
     assert.deepEqual(JSON.parse(result.stdout), cases.map(([, type, binding]) =>
       ({type, definition: join(script, name) + ':' + binding})), name)
   }
-  write('transform.dx', `(import std/text)
-(import std/cli)
-(fn edit [(input text/T)] text/T :effects []
-  (text/replace input "a" "b"))
-(fn main [] unit/T (cli/print (edit "abc")))`)
-  assert.equal(invoke('run', ['transform.dx'], 0).stdout, 'bbc')
-  assert.equal(invoke('effects', ['transform.dx', 'edit'], 0).stdout, '(effects)\n')
-  assert.equal(invoke('effects', ['transform.dx', 'missing'], 1).stdout, '')
-  invoke('effects', ['transform.dx'], 2)
-  const access = `(import/fn read "env" "read" [] i32/T)
-(fn helper [] i32/T (read))
-(fn run [] i32/T (helper))`
-  write('access.dx', access)
-  assert.equal(invoke('effects', ['access.dx', 'run'], 0).stdout,
-    '(effects\n  (import/fn "env" "read" (path "run" "helper" "read")))\n')
-  write('bounded.dx', access.replace('(helper)', ':effects [] (helper)'))
-  assert.match(invoke('check', ['bounded.dx'], 1).stderr, /run -> helper -> read -> env\.read/)
-  write('host.dx', `(import std/cli)
-(fn helper [] text/T
-  (match (cli/read-file-text "input") ((Ok s) s) (_ "")))
-(fn edit [] text/T :effects [] (helper))
-(fn main [] unit/T ())`)
-  for (const mode of ['check', 'build']) {
-    const failed = invoke(mode, ['host.dx'], 1)
-    assert.match(failed.stderr, /host\.dx:4:20: cannot verify :effects \[\]: edit -> helper -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
-  }
-  const mapped = `(import std/array)
-(import std/text)
-(import std/cli)
-(enum Mode (Change bool/T) (Keep))
-(fn clean [(s text/T)] text/T (text/replace s "a" "b"))
-(fn keep [(s text/T)] text/T s)
-(fn edit [(items (array/T text/T)) (mode Mode) (flag bool/T)] (array/T text/T) :effects []
-  (let transform (match mode
-    ((Change active) :when active (let choose (if flag clean keep) choose))
-    ((Change _) (do () keep))
-    ((Keep) keep))
-    (array/map items transform)))
-(fn main [] unit/T
-  (let items (array/literal _ "abc")
-    (cli/print (text/format
-      (array/get (edit items (variant _ Change true) true) 0)
-      (array/get (edit items (variant _ Change true) false) 0)
-      (array/get (edit items (variant _ Change false) true) 0)
-      (array/get (edit items (variant _ Keep) true) 0)))))`
-  write('mapped.dx', mapped)
-  write('plain-map.dx', mapped.replace(' :effects []', ''))
-  assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbcabcabcabc')
-  for (const name of ['mapped', 'plain-map']) invoke('build', [name + '.dx'], 0)
-  assert.deepEqual(readFileSync(join(script, 'mapped.wasm')), readFileSync(join(script, 'plain-map.wasm')))
   const constrained = `(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))
 (fn run [(n i32/T)] i32/T (invoke (lambda [] (+ n 1))))`
   write('constrained.dx', constrained)

@@ -49,6 +49,7 @@ all check-edits edit overlay reuse names suggestions propagation growth items de
 all callback-edits edit callbacks
 all pattern-edits edit patterns
 all project-edits edit project
+all script-effects script tests/commands/script-effects.sh --compiler
 all script wasi tests/script.mjs --compiler @compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler
 all derived-traits script tests/commands/derived-traits.sh --compiler

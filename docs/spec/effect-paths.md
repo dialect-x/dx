@@ -7,6 +7,7 @@ The [effect model](../../verify/bounds.md#allowed-imports-and-delegation) checks
 
 [`dx effects FILE NAME`](../../.claude/skills/dx/references/commands/grants.md#querying-host-access) and the checker session’s `effects NAME` return a sorted S-expression of reachable imports, callback dependencies and unresolved calls.
 The report follows the same paths as explicit bounds before tree shaking.
+Run `tests/commands.sh script-effects` to [compare effect paths and check that a pure bound leaves the emitted bytes unchanged](../../tests/commands/script-effects.sh).
 Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 
 The checker follows the optional `ready` callback from `app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
