@@ -27,7 +27,7 @@ reject_fixture() {
   compile_fixture "$@" >"$work/$1.out" 2>"$work/$1.err" || status=$?
   if [[ $status != 1 || -s $work/$1.out ]] || ! grep -Eq "$pattern" "$work/$1.err"; then
     cat "$work/$1.err" >&2
-    echo "Expected invalid operand diagnostic for $1" >&2
+    echo "Expected diagnostic matching $pattern for $1" >&2
     exit 1
   fi
 }
@@ -82,6 +82,23 @@ fi
 build_driver "$group/check"
 build_driver trace module
 case $group in
+  loops)
+    cp tests/wasm/loops/control.dx "$work/"
+    compile_fixture control.dx std/{pair,equal,hash,order,bool}.dx >"$work/control.wasm"
+    for name in patterns explicit; do
+      compile_fixture "$name.dx" std/*.dx >"$work/$name.wasm"
+    done
+    cmp "$work/patterns.wasm" "$work/explicit.wasm"
+    reject_fixture "'break' outside a loop" bad0.dx
+    reject_fixture 'unknown loop label :missing' bad1.dx
+    reject_fixture 'expected a loop label' bad2.dx
+    reject_fixture 'unknown loop label :out' bad3.dx
+    reject_fixture 'unknown loop label :out' bad4.dx
+    reject_fixture 'unknown loop label :done' bad5.dx
+    reject_fixture 'unknown block label :out' bad6.dx
+    reject_fixture 'i32/T.*bool/T' bad7.dx
+    "${engine[@]}" --preload "test=$work/trace.wasm" --preload host=tests/wasm/loops/host.wat \
+      --preload "control=$work/control.wasm" --preload "patterns=$work/patterns.wasm" "$work/check.wasm" ;;
   booleans)
     cp tests/wasm/booleans/{operators,projected}.dx "$work/"
     for name in bindings explicit; do

@@ -88,7 +88,6 @@ async function verify() {
     'application', 'editor', 'frontend', 'propagation', 'in-memory', 'compile-snapshot', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
-  for (const file of ['host.wat', 'probe.wat']) hostChecks.add(join(repo, 'tests/wasm/booleans', file))
   for (const file of ['effect.sh', 'effect-mutation.sh', 'effect-replay.sh', 'effect-environment.wast', 'effect-exchange.wast']) {
     hostChecks.add(join(repo, 'verify', file))
   }
@@ -126,6 +125,7 @@ async function verify() {
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs|json)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
         (includeNative && ['tests', 'verify'].includes(path) && file.endsWith('.wast')) ||
+        (includeNative && path === 'tests' && file.endsWith('.wat')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),

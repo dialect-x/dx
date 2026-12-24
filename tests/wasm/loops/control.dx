@@ -1,0 +1,50 @@
+(import std/pair)
+; Provides the field for interrupted reads and writes.
+(struct Cell [(mut n i32/T)])
+; Returns before evaluating the value to store.
+(fn write [] i32/T (do (set (as Cell (return 42)) n (trap)) 0))
+; Returns before reading a field.
+(fn read [] i32/T (get (as Cell (return 42)) n))
+; Returns before evaluating a callback argument.
+(fn invoke [] i32/T (apply (as (-> i32/T i32/T) (return 42)) (trap)))
+; Counts entries into the inner loop.
+(global (mut visits) i32/T 0)
+; Counts evaluations of the outer condition.
+(global (mut guards) i32/T 0)
+; Records a condition evaluation and continues.
+(fn condition [] bool/T (do (global/set guards (+ (global/get guards) 1)) true))
+; Continues and breaks the outer loop from the inner loop.
+(fn run [] i32/T
+  (do (while :outer (condition)
+    (do (while :inner true
+      (do (global/set visits (+ (global/get visits) 1))
+        (if (> (global/get visits) 4) (trap) ())
+        (if (< (global/get visits) 3) (continue :outer) (break :outer))))
+      (trap)))
+    (+ (* 10 (global/get guards)) (global/get visits))))
+; Reuses a label and exits from a later loop condition.
+(fn shadow [] i32/T
+  (do (global/set visits 0)
+    (while :target true
+      (do (while :target true (break :target))
+        (global/set visits 42)
+        (while :inner (do (break :target) true) (trap))))
+    (global/get visits)))
+; Distinguishes block and loop labels with the same name.
+(fn separate [(flag bool/T)] i32/T
+  (block :done i32/T
+    (do (while :done true (if flag (leave :done 42) (break :done))) 7)))
+; Breaks during evaluation of an array write.
+(fn operand [] i32/T
+  (let xs (array/literal _ 42)
+    (do (while true (array/set xs 0 (break))) (array/get xs 0))))
+; Returns before destructuring the pair.
+(fn interrupted [] i32/T
+  (let [x _] (block :pair (pair/T i32/T i32/T) (return 42)) false))
+; Keeps an earlier effect and skips a later initializer.
+(fn sequential [] i32/T
+  (let/* [
+    (_ (global/set visits 7))
+    (f (as (-> i32/T i32/T) (return (global/get visits))))
+    (v (apply f (trap)))]
+    v))

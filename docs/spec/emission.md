@@ -101,7 +101,7 @@ The same analysis removes unreachable imports and closure captures in a discarde
 The standalone writer emits `metadata.code.branch_hint` before the code section when at least one hinted conditional survives.
 Ordinary conditionals add no metadata.
 
-The compiler supports [labeled loops](../../tests/loop.mjs).
+The compiler supports [labeled loops](../../tests/wasm/loops/control.dx).
 The standalone compiler resolves `break` and `continue` to the enclosing loop even when a value block shares its name.
 A typed block that always exits keeps its declared type for checking later bindings without making those bindings reachable.
 

@@ -1,0 +1,48 @@
+(import std/cli)
+(import std/text)
+
+; Verifies the sequence of reads and visits and clears it.
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+; Iterates until exhaustion or a labeled break.
+(import/fn patterns "patterns" "run-probe" [i32/T] i32/T)
+; Iterates until the guard fails.
+(import/fn guarded "patterns" "guard-probe" [] i32/T)
+; Reads a field with an interrupted receiver.
+(import/fn read "control" "read" [] i32/T)
+; Writes a field with an interrupted receiver.
+(import/fn write "control" "write" [] i32/T)
+; Exits while selecting the callee.
+(import/fn invoke "control" "invoke" [] i32/T)
+; Counts guard and body evaluations.
+(import/fn run "control" "run" [] i32/T)
+; Resolves shadowed loops.
+(import/fn shadow "control" "shadow" [] i32/T)
+; Resolves block and loop labels independently.
+(import/fn separate "control" "separate" [bool/T] i32/T)
+; Interrupts an array write.
+(import/fn operand "control" "operand" [] i32/T)
+; Exits from a destructured initializer.
+(import/fn interrupted "control" "interrupted" [] i32/T)
+; Exits between sequential effects.
+(import/fn sequential "control" "sequential" [] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected " label)) (cli/exit 1))))
+
+; Checks every transfer and counts each cursor read as minus one.
+(fn main [] unit/T
+  (let order (array/literal _ -1 0 -1 -1 2 -1)
+    (do
+      (expect "empty cursor" (and (= (patterns 0) 0) (matches (array/literal _ -1))))
+      (expect "exhaustion" (and (= (patterns 3) 0) (matches order)))
+      (expect "labeled break" (and (= (patterns 6) 0) (matches order)))
+      (expect "failed guard" (and (= (guarded) 0) (matches (array/literal _ -1 0 10 -1 1 11 -1 2))))
+      (expect "field read" (= (read) 42))
+      (expect "field write" (= (write) 42))
+      (expect "callee exit" (= (invoke) 42))
+      (expect "guard count" (= (run) 33))
+      (expect "label shadowing" (= (shadow) 42))
+      (expect "separate labels" (and (= (separate true) 42) (= (separate false) 7)))
+      (expect "array operand" (= (operand) 42))
+      (expect "destructured initializer" (= (interrupted) 42))
+      (expect "sequential initializer" (= (sequential) 7)))))

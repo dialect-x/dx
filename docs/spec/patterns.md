@@ -60,7 +60,8 @@ A false guard selects the fallback in the outer scope.
 The [boolean tests](../../tests/wasm/booleans/generate.dx) compare emitted bytes with explicit matches and check evaluation order.
 
 The self-hosted compiler lowers [pattern loops](../../.claude/skills/dx/references/language/expressions.md#pattern-loops) to a loop with a match and an implicit break.
-The [loop tests](../../tests/loop.mjs) compare emitted bytes and verify cursor reads through exhaustion, nested transfers and guard failure.
+Run `tests/run-wasm.sh loops` to compare the emitted bytes for [pattern loops and explicit matches](../../tests/wasm/loops/generate.dx).
+The [loop driver](../../tests/wasm/loops/check.dx) checks every cursor read and visit through exhaustion, nested transfers and guard failure.
 
 The self-hosted [type and definition queries](../../.claude/skills/dx/references/commands/types.md) cover native tags, tables, globals and linear memories at declarations, uses and export targets.
 Signatures preserve payload and reply order, unsigned table limits and global mutability.
