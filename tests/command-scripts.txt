@@ -1,4 +1,5 @@
 calendar tests/calendar.sh
+clock tests/commands/clock.sh --native
 markdown-input tests/markdown-input.sh
 markdown-discovery tests/markdown-discovery.sh
 format-errors tests/format-errors.sh

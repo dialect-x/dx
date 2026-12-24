@@ -1,0 +1,18 @@
+(global (mut ticks) i32/T 0)
+
+; Counts the calls made by the preloaded sample.
+(fn reads [] i32/T (global/get ticks))
+
+; Crosses the signed boundary and stops one nanosecond before and exactly at the deadline.
+(fn now [] i64/T
+  (let/* [
+    (base (i64/literal "9223372036854775807"))
+    (origin (i64/+ base (i64/from-i32 1234567890)))]
+    (do
+      (global/set ticks (+ (reads) 1))
+      (match (reads)
+        ((:or 1 2) base)
+        ((:or 3 4) origin)
+        (5 (i64/+ origin (i64/from-i32 999999)))
+        (6 (i64/+ origin (i64/from-i32 1000000)))
+        (_ (trap))))))

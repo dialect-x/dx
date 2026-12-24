@@ -1,0 +1,8 @@
+(import/fn run "sample" "_start" [] unit/T)
+(import/fn reads "wasi:clocks/monotonic-clock@0.2.0" "reads" [] i32/T)
+
+; Runs the sample and rejects an incomplete clock trace.
+(fn main [] unit/T
+  (do
+    (run)
+    (if (= (reads) 6) () (trap))))

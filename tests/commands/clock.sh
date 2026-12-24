@@ -60,21 +60,13 @@ cat > sample.dx <<'DX'
       () (trap))))
 DX
 "$dx" build sample.dx -o sample.wasm
-node --input-type=module <<'JS'
-import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-const load = name => new WebAssembly.Module(readFileSync(name))
-assert.deepEqual(WebAssembly.Module.imports(load('pure.wasm')), [])
-const sample = load('sample.wasm')
-const clock = 'wasi:clocks/monotonic-clock@0.2.0'
-assert.deepEqual(WebAssembly.Module.imports(sample), [{module: clock, name: 'now', kind: 'function'}])
-const base = (1n << 63n) - 1n
-const origin = base + 1234567890n
-const ticks = [base, base, origin, origin, origin + 999999n, origin + 1000000n]
-const instance = new WebAssembly.Instance(sample, {[clock]: {now: () => ticks.shift()}})
-instance.exports._start()
-assert.equal(ticks.length, 0)
-JS
+clock=wasi:clocks/monotonic-clock@0.2.0
+"$dx" build "$repo/tests/clock-imports.dx" -o imports.wasm
+wasmtime run imports.wasm pure < pure.wasm
+wasmtime run imports.wasm sample < sample.wasm
+"$dx" build --module "$repo/tests/clock-source.dx" -o ticks.wasm
+"$dx" build "$repo/tests/clock-check.dx" -o check.wasm
+wasmtime run --preload "$clock=ticks.wasm" --preload sample=sample.wasm check.wasm
 if "$dx" run sample.dx 2>err; then exit 1; fi
 grep -Fq 'requires --allow-clock' err
 if "$dx" build --allow-clock sample.dx -o invalid.wasm 2>err; then exit 1; fi
@@ -95,7 +87,6 @@ if "$dx" build clock.dx --format native -o denied 2>err; then exit 1; fi
 grep -Fq 'requires --allow-clock' err
 [[ ! -e denied ]]
 "$dx" build clock.dx -o clock.wasm
-clock=wasi:clocks/monotonic-clock@0.2.0
 if "$dx" inspect clock.wasm >out; then exit 1; fi
 grep -Fxq "DENY $clock now (no grant)" out
 "$dx" inspect --allow-wasi "$clock" clock.wasm >out

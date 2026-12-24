@@ -1,0 +1,16 @@
+(import std/array)
+(import std/cli)
+(import std/wasm)
+
+; Checks that only the timed sample imports the monotonic clock.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-stdin-bytes 1048576) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/imports bytes) ((Ok entries) (array/of-list entries)) (_ (trap))))]
+    (match (cli/args)
+      ((:array "pure") (if (= (array/length items) 0) () (trap)))
+      ((:array "sample")
+        (match items
+          ((:array {module "wasi:clocks/monotonic-clock@0.2.0" name "now" descriptor (Function _)}) ())
+          (_ (trap))))
+      (_ (trap)))))

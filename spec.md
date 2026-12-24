@@ -47,17 +47,17 @@ Pipe a draft page to `./dx test --stdin-file guide.md` to check it without savin
 Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to report invalid combinations before running a command.
 The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
 The [decimal filter](app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](app/format-json.dx) selects one mode before scanning files.
-Run `tests/commands.sh --timings decimal-options formats` or `tests/commands.sh --native paths display files lines` for [focused command checks](docs/spec/test-discovery.md) without Node.
-The [script runner](tests/commands.sh) fills free worker slots on completion and reports results in request order unless timing is requested.
+Run `tests/commands.sh --timings clock formats` or `tests/commands.sh --native paths display files lines` for [focused command checks](docs/spec/test-discovery.md) without Node.
+The [clock test](tests/commands/clock.sh) checks imports and deadlines with a deterministic dX clock preloaded into Wasmtime.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [clock fixture](tests/commands/clock.sh) from inline JavaScript to Wasmtime with a deterministic monotonic clock.
-Keep the exact import checks and verify all six clock reads across the signed 64-bit boundary.
-Register the group in the [Node-free command inventory](tests/command-scripts.txt).
+Add `--default JSON` to the [JSON Lines field filter](app/json-field.dx) for missing keys and unresolved pointer paths.
+Validate the fallback and pointer before reading stdin.
+Keep explicit nulls, ambiguous paths and malformed input distinct from missing values.
 
 ## Bootstrap details
 

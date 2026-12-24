@@ -64,6 +64,9 @@ The native `charge` result pairs the wait duration with any stop requests due at
 A timeout requests cancellation once and waits for every acknowledgement before reporting `TimedOut`.
 At a tie the caller chooses whether to process the deadline or the completion first.
 [Clock integration](../../tests/commands/clock.sh) checks the final nanosecond and expiry with a controlled monotonic clock and verifies that pure checks need no host imports.
+Run `tests/commands.sh clock` without Node to [inspect both import lists](../../tests/clock-imports.dx).
+Wasmtime preloads a [six-read clock](../../tests/clock-source.dx) that crosses the signed 64-bit boundary.
+The clock traps on a seventh read and the [driver](../../tests/clock-check.dx) checks that the sample consumed all six.
 
 [Bounded task groups](../../.claude/skills/dx/references/standard-library/tasks.md#bounded-task-groups) track independently completing workers and report stop requests on the first failure or cancellation.
 Final outcomes wait for every worker to terminate.
