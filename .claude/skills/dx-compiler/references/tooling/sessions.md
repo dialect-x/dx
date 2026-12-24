@@ -129,7 +129,7 @@ Check that the bytes match Wasmtime and repeat the comparison there without inst
 Keep the compiler host target separate from the dX output target.
 When changing host backends, verify stdout, stderr and status for successful and failing commands with `tests/commands.sh launcher`.
 
-When measuring script startup, include `node bench/warm-run.mjs --runs-only --grants 9` on Linux with the C SDK.
+When measuring script startup, include `bench/warm-run.sh --runs-only --grants 9` on Linux with the C SDK.
 Plain scripts and granted scripts use different hosts.
 Verify engine cache reuse across separate processes with different grants.
 Check module files in an isolated cache, since usage counters update asynchronously.

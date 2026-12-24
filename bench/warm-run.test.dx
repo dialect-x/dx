@@ -1,0 +1,15 @@
+(import sample)
+(import std/array)
+(import std/text)
+(import warm-run :as warm)
+
+(test "cached launch order alternates after warmup"
+  (and
+    (= (warm/index 4 0 0) 0)
+    (= (warm/index 4 1 0) 3)
+    (= (warm/index 4 1 2) 1)
+    (= (warm/index 4 2 2) 2)))
+
+(test "cached launch median averages the two middle samples and keeps measurement order"
+  (let times (array/literal _ (i64/from-i32 3000000) (i64/from-i32 1000000) (i64/from-i32 2000000) (i64/from-i32 4000000))
+    (text/= (sample/timing "run" times) "\"run\":{\"median_ms\":2.5,\"samples_ms\":[3,1,2,4]}")))

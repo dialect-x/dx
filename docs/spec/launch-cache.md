@@ -86,7 +86,7 @@ The [module cache](../../tools/standalone-cache.mjs) keeps one build for the bun
 Alternating `dx select` with `dx fmt` or `dx fix` can reuse both builds while editing the compiler.
 [Cache tests](../../tests/search-cache.mjs) check reuse across equivalent compilers and invalidation after edits to the reader or its dependencies.
 
-The [focused launch benchmark](../../bench/launch.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`.
+The [focused launch benchmark](../../bench/launch.md#warm-command-launches) checks cached scripts and compiler selection with `bench/warm-run.sh --runs-only 11`.
 [Scripts with host grants](../../bench/launch.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code.
 A loose Linux script with `--read-dir` or `--write-dir` can use the [same input checks](../../dx) as a plain run when its imports need no separate clock, process or TCP adapter.
 Each invocation validates the guest and rebuilds the host with fresh permissions.

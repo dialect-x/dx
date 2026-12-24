@@ -1,0 +1,173 @@
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+(struct/private Call [(program text/T) (args (array/T text/T)) (input byte-array/T)])
+(struct/private Task [(name text/T) (call Call) (file text/T) (expected byte-array/T) (times (array/T i64/T))])
+(struct/private Suite [(work text/T) (dx text/T) (baseline text/T) (runtime text/T)
+  (count i32/T) (full bool/T) (tasks (vector/T Task)) (details (vector/T text/T))])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok data) data) (_ (trap))))
+
+(fn/private read [(path text/T)] byte-array/T
+  (match (cli/read-file-bytes path 16777216)
+    ((Ok data) data)
+    (_ (do (fail (text/format "Cannot read " path)) (trap)))))
+
+(fn/private join [(prefix (array/T text/T)) (args (array/T text/T))] (array/T text/T)
+  (match (array/concat (array/literal _ prefix args)) ((Some all) all) (_ (trap))))
+
+(fn/private invoke [(call Call)] byte-array/T
+  (match (process/capture-input (get call program) (get call args) (get call input) 16777216)
+    ((Ok {status (Exited 0) :stdout}) stdout)
+    (_ (do (fail (text/format "Failed " (get call program) " " (text/join (get call args) " "))) (trap)))))
+
+(fn/private paired [(suite Suite)] bool/T (! (text/= (get suite baseline) "")))
+
+(fn/private launcher [(suite Suite) (previous bool/T) (args (array/T text/T)) (input byte-array/T)] Call
+  (if (paired suite)
+    (let/* [
+      (cache (text/format "DX_CACHE_DIR=" (get suite work) (if previous "/baseline" "/current")))
+      (path (if previous (get suite baseline) (get suite dx)))]
+      (new Call "/usr/bin/env" (join (array/literal _ cache path) args) input))
+    (new Call (get suite dx) args input)))
+
+(fn/private add [(suite Suite) (name text/T) (call Call) (file text/T) (expected byte-array/T)] unit/T
+  (vector/push (get suite tasks) (new Task name call file expected (array/repeat (i64/from-i32 0) (get suite count)))))
+
+(fn/private launches [(suite Suite) (name text/T) (args (array/T text/T)) (input byte-array/T) (expected byte-array/T)] unit/T
+  (do
+    (add suite (text/format name " full") (launcher suite false args input) "" expected)
+    (if (paired suite)
+      (add suite (text/format name " baseline") (launcher suite true args input) "" expected) ())))
+
+(fn/private build [(suite Suite) (name text/T) (entry text/T) (format text/T)] unit/T
+  (let/* [
+    (label (text/format name " build " format))
+    (file (text/format name "-build." format))
+    (args (array/literal _ "build" entry "--format" format "-o" (text/format (get suite work) "/" file)))
+    (current (launcher suite false args (bytes "")))
+    (reference (launcher suite (paired suite) args (bytes "")))
+    (_ (invoke reference))
+    (expected (read file))]
+    (do
+      (if (= (byte-array/length expected) 0) (fail "Empty build") ())
+      (add suite label current file expected)
+      (if (paired suite) (add suite (text/format label " baseline") reference file expected) ()))))
+
+(fn/private direct [(suite Suite) (name text/T) (entry text/T) (args (array/T text/T))
+  (input byte-array/T) (expected byte-array/T)] unit/T
+  (let/* [
+    (file (text/format name ".wasm"))
+    (path (text/format (get suite work) "/" file))
+    (_ (invoke (launcher suite false (array/literal _ "build" entry "-o" path) (bytes ""))))
+    (flags "gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y")
+    (call (new Call (get suite runtime) (join (array/literal _ "run" "-W" flags path) args) input))]
+    (do
+      (vector/push (get suite details) (text/format (json/quote file) ":" (byte-array/length (read file))))
+      (add suite (text/format name " Wasm engine") call "" expected)
+      (if (= (byte-array/length input) 0)
+        (do (build suite name entry "wasm") (build suite name entry "wat")) ()))))
+
+(fn/private script [(suite Suite) (name text/T) (entry text/T) (args (array/T text/T)) (record text/T) (output text/T)] unit/T
+  (let/* [
+    (stream (! (text/= record "")))
+    (input (bytes (if stream (text/join (array/repeat record 1024) "") "")))
+    (expected (bytes (if stream (text/join (array/repeat output 1024) "") output)))
+    (command (join (array/literal _ "run" entry) args))]
+    (do
+      (if stream
+        (let/* [
+          (call (launcher suite false command input))
+          (start (clock/now))
+          (actual (invoke call))
+          (ns (duration/nanoseconds (clock/since start)))]
+          (if (equal/same actual expected)
+            (vector/push (get suite details) (text/format (json/quote (text/format name "_first_ms")) ":" (sample/milliseconds ns)))
+            (fail (text/format "Unexpected first output for " name)))) ())
+      (launches suite name command input expected)
+      (if (get suite full) (direct suite name entry args input expected) ()))))
+
+(fn/private hosts [(suite Suite)] unit/T
+  (let expected (bytes "hello\n")
+    (do
+      (launches suite "directory" (array/literal _ "run" "--read-dir" (text/format (get suite work) "/grant dir")
+        "app/list-directory.dx") (bytes "") expected)
+      (launches suite "process" (array/literal _ "run" "--allow-run" "/bin/echo" "app/capture.dx"
+        "/bin/echo" "hello") (bytes "") expected)
+      (launches suite "process environment" (array/literal _ "run" "--env" "DX_BENCH_VALUE"
+        "--allow-run" "/usr/bin/printenv" "app/capture.dx" "/usr/bin/printenv" "DX_BENCH_VALUE") (bytes "") expected))))
+
+; Reverses task order after warmup and again after each measured round.
+(fn index [(count i32/T) (round i32/T) (position i32/T)] i32/T
+  (if (= (i32/& round 1) 0) position (- (- count 1) position)))
+
+(fn/private measure [(task Task) (round i32/T)] unit/T
+  (let/* [
+    (file (get task file))
+    (build (! (text/= file "")))
+    (_ (if build
+      (match (cli/write-file file (bytes "")) ((Ok _) ()) (_ (fail "Cannot clear previous output"))) ()))
+    (start (clock/now))
+    (output (invoke (get task call)))
+    (actual (if build (read file) output))
+    (ns (duration/nanoseconds (clock/since start)))]
+    (do
+      (if (equal/same actual (get task expected)) () (fail (text/format "Unexpected output for " (get task name))))
+      (if (> round 0) (array/set (get task times) (- round 1) ns) ()))))
+
+(fn/private run-suite [(suite Suite)] text/T
+  (let/* [
+    (tasks (array/of-vector (get suite tasks)))
+    (n (array/length tasks))]
+    (do
+      (iter/for-each (iter/range 0 (+ (get suite count) 1)) (lambda [round]
+        (iter/for-each (iter/range 0 n) (lambda [i]
+          (measure (array/get tasks (index n round i)) round)))))
+      (text/join (array/map tasks (lambda [task] (sample/timing (get task name) (get task times)))) ","))))
+
+; Checks cached commands, direct execution and fresh builds before emitting the timing report.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array work dx baseline runtime hash count full streams grants machine arch cpu version)
+      (let/* [
+        (n (match (text/parse-i32 count) ((Some i) :when (and (> i 0) (< i 2147483647)) i) (_ (do (cli/exit 2) (trap)))))
+        (suite (new Suite work dx baseline runtime n (text/= full "yes") ((vector/create Task)) ((vector/create text/T))))
+        (compiler (read "compiler.wasm"))
+        (digest (sha256/hex compiler))
+        (path (text/format work "/compiler.wasm"))
+        (_ (if (get suite full)
+          (add suite "Wasmtime startup" (new Call runtime (array/literal _ "run" (text/format work "/empty.wasm"))
+            (bytes "")) "" (bytes "")) ()))
+        (_ (add suite "compiler hash" (new Call hash (array/literal _ "--zero" "--" path) (bytes "")) ""
+          (bytes (text/format digest "  " path "\u0000"))))
+        (_ (script suite "hello" "app/hello.dx" (array/literal _ "hello") "" "hello\n"))
+        (_ (script suite "completion" "tools/test-report.dx" (array/literal _ "--dx-complete" "list" "pro") "" "protocols\u0000"))
+        (_ (if (text/= streams "yes")
+          (do
+            (script suite "csv-columns" "app/csv-columns.dx" (array/literal _ "-c1") "a,\"hello,🙂\"\r\n" "[\"hello,🙂\"]\n")
+            (script suite "json-field" "app/json-field.dx" (array/literal _ "k") "{\"k\":\"hello,🙂\"}\n" "\"hello,🙂\"\n")) ()))
+        (_ (if (text/= grants "yes") (hosts suite) ()))
+        (fields (run-suite suite))]
+        (cli/println (text/format "{\"host\":" (json/quote machine) ",\"arch\":" (json/quote arch)
+          ",\"cpu\":" (json/quote cpu) ",\"wasmtime\":" (json/quote version)
+          ",\"compilerBytes\":" (byte-array/length compiler) ",\"compiler_sha256\":\"" digest
+          "\",\"samples\":" n ",\"baseline\":" (json/quote baseline)
+          ",\"details\":{" (text/join (array/of-vector (get suite details)) ",") "},\"timings\":{" fields "}}"))))
+    (_ (cli/exit 2))))

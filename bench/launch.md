@@ -4,17 +4,25 @@
 
 ## Warm command launches
 
-Run `node bench/warm-run.mjs 15` to time cached execution, compiler hashing, running the Wasm directly and writing Wasm and WAT.
+Run `bench/warm-run.sh 15` to time cached execution, compiler hashing, running the Wasm directly and writing Wasm and WAT.
 Use `--runs-only` to omit the build and engine comparisons.
-The benchmark selects one compiler before warmup and gives each launcher its own temporary command cache.
+The [dX driver](warm-run.dx) selects one compiler before warmup and gives each launcher its own temporary command cache.
+Pass `--compiler FILE.wasm` or set `DX_COMPILER` to select a command explicitly.
+The full run times an empty Wasmtime command separately from the application modules.
+The JSON report includes first launches for streaming workloads, individual samples in measurement order and median times in milliseconds.
+One untimed round warms each task and the driver reverses task order after every round.
 Pass a second launcher after the sample count to alternate measurements on the same workload.
 This keeps each checkout's standard library path from invalidating the other launcher's warm entries.
+Paired runs launch both commands through `/usr/bin/env` to select their respective caches.
+Use the paired measurements when comparing two launchers.
 Every invocation must reproduce the expected output.
+Build timings include reading the output file and exclude the byte comparison.
+The driver clears each destination before starting its timer so an old artifact cannot satisfy a later check.
 Treat stage times as independent observations because some of the work overlaps.
 
 ### Streaming selectors
 
-Run `node bench/warm-run.mjs --streams 9` to include CSV column selection and JSON Lines field selection.
+Run `bench/warm-run.sh --streams 9` to include CSV column selection and JSON Lines field selection.
 Each process reads 1,024 records from stdin and must print the expected output byte for byte.
 The first run includes compiling and caching that script with the selected compiler.
 The compiler and operating system caches may already be warm.
@@ -22,7 +30,7 @@ The report includes the compiled Wasm size and separate medians for the cached s
 
 ### Source scripts with host grants
 
-Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../docs/guide/scripts.md#native-build-tools) and the shared library from the same SDK.
+Run `bench/warm-run.sh --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../docs/guide/scripts.md#native-build-tools) and the shared library from the same SDK.
 This adds three runs to the ordinary warm comparison.
 One lists a temporary directory containing a single file.
 The other two capture the output of `/bin/echo` and read a granted variable through `/usr/bin/printenv`.

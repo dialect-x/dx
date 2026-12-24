@@ -41,7 +41,7 @@ Hash the snapshots read during compilation, including files verified by library 
 Reading the files again after compilation can associate new source with stale code.
 Keep the report outside the binary and compare its decoded bytes with the raw `build` query.
 Run `tests/commands.sh --compiler FILE.wasm launcher libraries git-libraries` to check reuse, mid-build edits, workspace grants and lockfile changes.
-Measure repeated launches with `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11`.
+Measure repeated launches with `bench/warm-run.sh --compiler FILE.wasm --runs-only 11`.
 
 Run `tests/commands.sh --compiler FILE.wasm search-cache` for tool modules.
 Block compiler execution after warming a tool and edit the file it inspects.

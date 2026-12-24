@@ -126,7 +126,7 @@ Verify a fast hit with Node blocked and verify fallback with a backdated edit of
 When reusing compiled binaries, start with an empty launcher cache and let the command create its own proof.
 Check which binary actually ran by recording its digest at launch.
 Measure changed entries, changed dependencies and the first repeat separately because the cost of rejecting a cached check differs for each.
-For a timing comparison, alternate the launchers with `node bench/warm-run.mjs --runs-only --streams 11 /path/to/previous/dx` using one compiler and separate tool directories.
+For a timing comparison, alternate the launchers with `bench/warm-run.sh --runs-only --streams 11 /path/to/previous/dx` using one compiler and separate tool directories.
 To test concurrent publication, hold both launchers after a cache miss and verify both outputs against a fresh build.
 Then block compiler invocation while allowing the guest to run so an accidental rebuild cannot pass as a cache hit.
 When adding cache checks, use the shared cache location from `tools/cache-dir.mjs` unless the check creates an isolated checkout to test the default path.
