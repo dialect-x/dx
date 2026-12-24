@@ -33,6 +33,8 @@ Run `./dx test tests/random.test.dx tests/gen.test.dx` for input preservation, r
 
 [Combinations and permutations](../../.claude/skills/dx/references/standard-library/folds.md#combinations-and-permutations) operate on array snapshots and emit independent rows in position order.
 [`iter/intersperse`](../../.claude/skills/dx/references/standard-library/iterators.md) places the same separator between successive items and buffers one item when yielding a separator.
+[`iter/zip-longest`](../../.claude/skills/dx/references/standard-library/lookahead.md) aligns two streams of possibly different types and uses `None` on the shorter side until both are exhausted.
+The [cursor tests](../../tests/cursor.test.dx) check pulls from both sources for every pair of lengths from zero to four.
 `iter/zip-all` and `iter/interleave` consume complete rounds from any number of same-typed streams.
 Run `./dx test tests/selection.test.dx` for cursor boundaries and the [recursive model](../../tests/selection-model.dx) that checks every selection size through seven input positions.
 Run `tests/run-wasm.sh iterators` to repeat the model under Wasm and check exported row handles and repeated exhaustion.

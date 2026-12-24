@@ -19,6 +19,30 @@
 (fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
   (method iter/Cursor next cursor))
 
+(test "zip-longest visits each cursor only through its first exhaustion"
+  (iter/all (iter/range 0 5) (lambda [m]
+    (iter/all (iter/range 0 5) (lambda [n]
+      (let/* [
+        (left (new Countdown m 0))
+        (right (new Countdown n 0))
+        (rows (iter/zip-longest (iter/of-cursor left) (iter/of-cursor right)))]
+        (and
+          (= (get left pulls) 0)
+          (= (get right pulls) 0)
+          (iter/all (iter/range 0 (if (> m n) m n)) (lambda [i]
+            (match (iter/next rows)
+              ((Some [a b])
+                (and
+                  (= (option/value-or a 0) (if (< i m) (- m i) 0))
+                  (= (option/value-or b 0) (if (< i n) (- n i) 0))
+                  (= (get left pulls) (+ 1 (if (< i m) i m)))
+                  (= (get right pulls) (+ 1 (if (< i n) i n)))))
+              (_ false))))
+          (option/is-none (iter/next rows))
+          (option/is-none (iter/next rows))
+          (= (get left pulls) (+ m 1))
+          (= (get right pulls) (+ n 1)))))))))
+
 (test "join-iter stops at the first end of input"
   (let/* [
     (c (new Countdown 3 0))

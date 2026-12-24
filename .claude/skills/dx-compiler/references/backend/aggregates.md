@@ -88,6 +88,8 @@ Comparing two literal reads can hide a redundant conversion shared by both.
 
 For scalar array identity, run `verify/abi.sh scalar-arrays --compiler FILE.wasm` and repeat with `--optimized` to check links in both directions.
 The [independent array layouts](../../../../../verify/abi.md#scalar-array-identity) must distinguish integer, boolean and unit arrays even though each stores i32 values.
+If a module changes after renaming a reachable private record, compare the type sections with `wasm-tools print`.
+The sibling function in a nominal record’s recursion group encodes its identity and can change size even when the fields stay identical.
 When changing record identity, run `verify/abi.sh nominal-records --compiler FILE.wasm`.
 The explicit path also works in an archive without a checkout seed.
 Check both direct casts and nested array or callback targets.

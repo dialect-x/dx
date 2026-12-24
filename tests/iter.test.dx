@@ -1,6 +1,22 @@
 (import std/array)
 (import std/iter)
+(import std/option)
 (import std/text)
+
+(test "zip-longest preserves optional items separately from missing positions"
+  (let/* [
+    (items (array/literal (option/T i32/T) (variant _ None) (variant _ Some 4)))
+    (labels (array/literal _ "one" "two" "three"))
+    (rows (iter/zip-longest (iter/of-array items) (iter/of-array labels)))]
+    (match (array/of-iter rows)
+      ((:array [(Some (None)) (Some "one")] [(Some (Some 4)) (Some "two")] [(None) (Some "three")]) true)
+      (_ false))))
+
+(test "zip-longest pulls left before right on a shared odd-length stream"
+  (let items (iter/range 1 6)
+    (match (array/of-iter (iter/zip-longest items items))
+      ((:array [(Some 1) (Some 2)] [(Some 3) (Some 4)] [(Some 5) (None)]) true)
+      (_ false))))
 
 (test "intersperse leaves empty and singleton streams unchanged"
   (and

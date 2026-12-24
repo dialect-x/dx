@@ -93,6 +93,22 @@ If left ends, right stays in place.
 If right ends, the last unpaired left value has already been consumed.
 Either event exhausts the zipped cursor, so repeated pulls leave the inputs in place.
 
+Use `iter/zip-longest` to keep trailing items when the inputs have different lengths.
+Each pair contains two options and has at least one `Some`.
+A present item that is itself `None` appears as `Some None`.
+The cursor pulls left before right and stops reading each input on its first `None`.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "a missing label leaves the last number in place"
+  (let labels (iter/of-array (array/literal _ "first"))
+    (match (array/of-iter (iter/zip-longest (iter/range 1 3) labels))
+      ((:array [(Some 1) (Some "first")] [(Some 2) (None)]) true)
+      (_ false))))
+```
+
 `(iter/scan items initial step)` yields the accumulator after each input.
 For example, `(iter/scan (iter/range 1 4) 10 (lambda [sum n] (+ sum n)))` yields 11, 13 and 16.
 An empty source yields nothing.

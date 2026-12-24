@@ -211,6 +211,19 @@
 (fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
   (zip-with left right (lambda [a b] (pair/make a b))))
 
+; Pairs successive items until both inputs end and uses None for each missing item.
+; Pulls left before right and retires each input on its first None.
+(fn (zip-longest A B) [(left (T A)) (right (T B))] (T (pair/T (option/T A) (option/T B)))
+  (let cursor (new ChainCursor false false)
+    (new T (lambda []
+      (let/* [
+        (a (if (get cursor left-done) (variant (option/T A) None) (next left)))
+        (b (if (get cursor right-done) (variant (option/T B) None) (pull-right right cursor)))]
+        (do
+          (if (option/is-none a) (set cursor left-done true) ())
+          (if (and (get cursor left-done) (get cursor right-done)) (variant _ None)
+            (variant _ Some (pair/make a b)))))))))
+
 ; Yields overlapping pairs of adjacent items in source order.
 ; Reads up to two items for the first pair and one more for each later pair.
 (fn (pairwise Item) [(items (T Item))] (T (pair/T Item Item))
@@ -373,6 +386,7 @@
   (let cursor (new (FlatCursor B) (variant option/T None))
     (new T (lambda [] (pull-flat items transform cursor)))))
 
+; Both chain and zip-longest remember exhaustion independently for each input.
 (struct/private ChainCursor [(mut left-done bool/T) (mut right-done bool/T)])
 
 (fn/private (pull-right Item) [(right (T Item)) (cursor ChainCursor)] (option/T Item)
