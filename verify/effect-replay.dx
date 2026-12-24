@@ -1,0 +1,173 @@
+(import std/array)
+(import std/base64)
+(import std/cli)
+(import std/json)
+(import std/list)
+(import std/map)
+(import std/result)
+(import std/text)
+(import std/wasm)
+(import abi-fixture :as fixture)
+
+(struct/private Program [(name text/T) (input bool/T) (arity i32/T)])
+(struct/private State [(programs (map/T text/T Program)) (previous text/T) (cases i32/T) (runs i32/T)])
+
+(fn/private stop [(reason text/T)] unit/T
+  (do (cli/eprintln reason) (cli/exit 1)))
+
+(fn/private field [(value json/T) (name text/T)] json/T
+  (match (json/field value name)
+    ((Some v) v)
+    (_ (do (stop (text/format "Missing prediction for " name)) (trap)))))
+
+(fn/private number [(value json/T)] i32/T
+  (fixture/require (json/decode-i32 value) "integer prediction"))
+
+(fn/private flag [(value json/T) (name text/T)] bool/T
+  (match (json/field value name)
+    ((Some (Bool b)) b)
+    ((None) false)
+    (_ (trap))))
+
+(fn/private optional [(value json/T) (name text/T)] i32/T
+  (match (json/field value name) ((Some v) (number v)) (_ 0)))
+
+(fn/private event [(value json/T)] i32/T
+  (match value
+    ((String "read") 1)
+    ((String "tick") 2)
+    ((String "") 0)
+    (_ (trap))))
+
+(fn/private denied [(sample json/T)] i32/T
+  (match (json/field sample "denied")
+    ((Some (Array names)) (array/fold names 0 (lambda [mask name] (i32/| mask (event name)))))
+    ((None) 1)
+    (_ (trap))))
+
+(fn/private constant [(value i32/T)] text/T
+  (text/format " (i32.const " value ")"))
+
+(fn/private expect [(target text/T) (result i32/T)] unit/T
+  (cli/println (text/format "(assert_return (invoke " target ")" (constant result) ")")))
+
+(fn/private observed [(name text/T) (value i32/T)] unit/T
+  (expect (text/format "$effect-host \"" name "\"") value))
+
+(fn/private argument [(name text/T) (index i32/T) (value json/T)] unit/T
+  (expect (text/format "$effect-host \"" name "\"" (constant index)) (number value)))
+
+(fn/private arguments [(values (array/T json/T)) (at i32/T) (steps bool/T)] unit/T
+  (if (= at (array/length values)) ()
+    (let value (array/get values at)
+      (do
+        (if steps
+          (match value
+            ((Array (:array a b)) (do (argument "input" at a) (argument "item" at b)))
+            (_ (trap)))
+          (argument "input" at value))
+        (arguments values (+ at 1) steps)))))
+
+(fn/private log [(run json/T) (key text/T) (steps bool/T) (calls i32/T)] unit/T
+  (match (json/field run key)
+    ((None) ())
+    ((Some (Array values)) :when (= (array/length values) calls) (arguments values 0 steps))
+    (_ (stop (text/format "Inconsistent read predictions in " key)))))
+
+(fn/private run [(instance text/T) (program Program) (setup i32/T) (mask i32/T) (values json/T)] unit/T
+  (let/* [
+    (calls (number (field values "calls")))
+    (steps (match (json/field values "steps") ((Some _) 1) (_ 0)))
+    (result (number (field values "result")))]
+    (do
+      (expect (text/format "$effect-host \"reset\"" (constant setup) (constant mask) (constant steps)) 0)
+      (if (flag values "exchange")
+        (do
+          (fixture/register "program" instance)
+          (cli/println (fixture/require (cli/read-file-text "effect-exchange.wast") "exchange"))
+          (expect "\"exchange\"" result))
+        (expect (text/format "$" instance " \"root\"" (if (get program input) (constant (optional values "input")) "")) result))
+      (observed "reads" calls)
+      (observed "ticks" (optional values "ticks"))
+      (if (and (> calls 0) (or
+        (and (= steps 1) (!= (get program arity) 2))
+        (and (= (get program arity) 0) (match (json/field values "readInputs") ((Some _) true) (_ false)))))
+        (stop "Predicted arguments do not match the read signature") ())
+      (log values "readInputs" false calls)
+      (log values "steps" true calls)
+      (if (= setup 0) () (observed "first" setup))
+      (match (json/field values "forbidden")
+        ((Some (Bool b)) (observed "forbidden" (if b 1 0)))
+        ((None) :when (= setup 0) ())
+        (_ (stop "Missing permission prediction after setup"))))))
+
+(fn/private arity [(types wasm/TypeSection) (index i32/T)] i32/T
+  (let signature (fixture/require (wasm/function-type-at types index) "function signature")
+    (list/length (get signature parameters))))
+
+; Read the emitted signatures because source-level inputs can disappear or be unused.
+(fn/private define [(encoded text/T) (name text/T)] Program
+  (let/* [
+    (bytes (fixture/require (base64/decode encoded) "program bytes"))
+    (types (fixture/require (wasm/type-section bytes) "type section"))
+    (imports (fixture/require (wasm/imports bytes) "imports"))
+    (exports (fixture/require (wasm/exports bytes) "exports"))
+    (indices (fixture/require (wasm/function-type-indices bytes) "function indices"))
+    (read (match (list/find imports (lambda [entry] (text/= (get entry name) "read")))
+      ((Some {descriptor (Function index)}) (arity types index))
+      (_ 0)))
+    (root (match (list/find exports (lambda [entry] (text/= (get entry name) "root")))
+      ((Some {kind (Function) index i}) i)
+      (_ (do (stop "Missing root function") (trap)))))
+    (count (list/length (list/filter imports (lambda [entry]
+      (match (get entry descriptor) ((Function _) true) (_ false))))))
+    (params (arity types (array/get indices (- root count))))]
+    (do
+      (if (> params 1) (stop "Unexpected root signature") ())
+      (cli/println (text/format "(module definition $" name " binary \"" (fixture/escaped bytes) "\")"))
+      (new Program name (= params 1) read))))
+
+; Cache only definitions and instantiate every case with its own state.
+(fn/private resolve [(state State) (encoded text/T) (same bool/T)] Program
+  (let/* [
+    (programs (get state programs))
+    (index (get state cases))]
+    (do
+      (if (and same (or (= index 0) (! (text/= encoded (get state previous)))))
+        (stop (text/format "Equivalent programs emitted different Wasm bytes at case " index)) ())
+      (match (map/get programs encoded)
+        ((Some program) program)
+        (_ (let program (define encoded (text/format "code" index))
+          (do (map/put programs encoded program) program)))))))
+(fn/private sample [(state State) (row json/T)] State
+  (let/* [
+    (_ (cli/println (text/format ";; case " (get state cases))))
+    (encoded (fixture/require (json/decode-text (field row "wasm")) "module"))
+    (setup (match (json/field row "setup") ((None) 0) ((Some name) (event name))))
+    (mask (denied row))
+    (runs (match (field row "runs")
+      ((Array values) :when (> (array/length values) 0) values)
+      (_ (do (stop "Expected at least one execution") (trap)))))
+    (index (get state cases))
+    (id (text/format "case" index))
+    (program (resolve state encoded (flag row "sameAsPrevious")))]
+    (do
+      (fixture/register "env" (text/format "env" (get program arity)))
+      (cli/println (text/format "(module instance $" id " $" (get program name) ")"))
+      (array/for-each runs (lambda [values] (run id program setup mask values)))
+      (new State (get state programs) encoded (+ index 1) (+ (get state runs) (array/length runs))))))
+
+; Converts one model of newline-delimited predictions and emitted modules into a Wasmtime script.
+(fn main [] unit/T
+  (do
+    (cli/println (fixture/binary "effect-host" true))
+    (cli/println (fixture/require (cli/read-file-text "effect-environment.wast") "environment"))
+    (let/* [
+      (start (new State ((map/create text/T Program)) "" 0 0))
+      (end (fixture/require (cli/fold-stdin-lines start (lambda [state line]
+        (variant (result/T State unit/T) Ok (sample state (fixture/require (json/read line) "prediction"))))) "model input"))]
+      (match (cli/args)
+        ((:array cases runs)
+          (if (and (text/= cases (text/of-i32 (get end cases))) (text/= runs (text/of-i32 (get end runs)))) ()
+            (stop "Wrong number of effect programs or executions")))
+        (_ (cli/exit 2))))))

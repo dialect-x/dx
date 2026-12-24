@@ -1,0 +1,46 @@
+(import effect-host :as host)
+
+(test "only the first host call is exempt during setup"
+  (and
+    (= (host/reset 2 3 0) 0)
+    (= (host/tick) 11)
+    (= (host/first) 2)
+    (= (host/forbidden) 0)
+    (= (host/tick) 11)
+    (= (host/forbidden) 1)
+    (= (host/ticks) 2)
+    (= (host/reads) 0)))
+
+(test "reset clears the trace and records a reversed setup order"
+  (and
+    (= (host/reset 0 1 0) 0)
+    (= (host/read0) 7)
+    (= (host/forbidden) 1)
+    (= (host/reset 2 1 0) 0)
+    (= (host/first) 0)
+    (= (host/forbidden) 0)
+    (= (host/read1 -3) 7)
+    (= (host/tick) 11)
+    (= (host/first) 1)
+    (= (host/reads) 1)
+    (= (host/ticks) 1)
+    (= (host/input 0) -3)))
+
+(fn/private fill [(i i32/T)] bool/T
+  (if (= i 8193) true
+    (and (= (host/read2 i 7) (+ i 8)) (fill (+ i 1)))))
+
+(test "fold steps retain both arguments across a log page boundary"
+  (and
+    (= (host/reset 0 2 1) 0)
+    (fill 0)
+    (= (host/reads) 8193)
+    (= (host/forbidden) 0)
+    (= (host/input 8191) 8191)
+    (= (host/item 8191) 7)
+    (= (host/input 8192) 8192)
+    (= (host/item 8192) 7)
+    (= (host/reset 0 0 0) 0)
+    (= (host/read2 5 9) 7)
+    (= (host/input 0) 5)
+    (= (host/item 0) 9)))

@@ -158,6 +158,9 @@ try {
   if (!command) throw new Error('Run tools/seed.sh or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const {chosen, reporting, shapeKey, specialization, rows} = await withToolModules(command, workerHeap, prepareDeliveries)
+  if (chosen.some(source => source.mode !== 'Check')) {
+    execFileSync('verify/effect-replay.sh', ['prepare', work, command], {stdio: 'inherit'})
+  }
   // Only the fixed model libraries, never another model's current entry, are visible to a mutant.
   if (mutate) {
     for (const [file, text] of Object.entries(moduleSnapshot(work))) fixtures[basename(file)] = text

@@ -42,18 +42,18 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [Unicode verifier](verify/unicode.md) now checks every code point, scalar block and official normalization and grapheme vector with dX and Wasmtime.
-Run `verify/unicode.sh UCD_DIRECTORY` with the nine pinned Unicode 17.0.0 files or pass `--compiler FILE.wasm` before the directory.
-The [ABI checks](verify/abi.md) and [integer proofs](verify/arithmetic.md) also run without Node.js.
+The [effect verifier](verify/effects.md) now replays generated programs with a dX host and Wasmtime.
+Run `node verify/effect.mjs --compiler FILE.wasm --model listFolds --model returns` for fold arguments and callback exchange.
+Node still coordinates compiler sessions and executes witnesses from deliberately altered compilers.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move execution of generated [effect model](verify/effects.md) programs from JavaScript to dX and Wasmtime.
-Start with direct host reads and ticks, including exact event order, counts and return values.
-Keep negative diagnostics and mutation checks working while migrating the remaining callback and exchange cases.
+Move [bound mutation witnesses](verify/effects.md#compare-compiler-revisions) to dX and Wasmtime.
+Stop at the first forbidden import even if subsequent calls would loop.
+Verify setup order and reject unrelated traps or normal returns as evidence of the expected violation.
 
 ## Bootstrap details
 

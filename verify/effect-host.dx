@@ -1,0 +1,79 @@
+; @module
+; Observes host calls made by a generated effect model during a single execution.
+
+(global/private (mut read-count) i32/T 0)
+(global/private (mut tick-count) i32/T 0)
+(global/private (mut initial) i32/T 0)
+(global/private (mut skip) i32/T 0)
+(global/private (mut mask) i32/T 0)
+(global/private (mut violation) i32/T 0)
+(global/private (mut folding) i32/T 0)
+
+; Each eight-byte slot records the two arguments of a read.
+(memory log 0)
+
+; Starts an execution and clears the visible log while retaining its capacity.
+; @param setup First call reserved for construction, or zero when there is none.
+; @param denied Bit mask with one for reads and two for ticks.
+; @param steps Enables the binary fold callback when nonzero.
+(fn reset [(setup i32/T) (denied i32/T) (steps i32/T)] i32/T
+  (do
+    (global/set read-count 0)
+    (global/set tick-count 0)
+    (global/set initial 0)
+    (global/set skip setup)
+    (global/set mask denied)
+    (global/set violation 0)
+    (global/set folding steps)
+    0))
+
+; Counts calls to all three read signatures.
+(fn reads [] i32/T (global/get read-count))
+
+; Counts calls to tick.
+(fn ticks [] i32/T (global/get tick-count))
+
+; Returns one if a denied import ran after construction and zero otherwise.
+(fn forbidden [] i32/T (global/get violation))
+
+; Returns one for an initial read, two for an initial tick or zero before any call.
+(fn first [] i32/T (global/get initial))
+
+(fn/private event [(kind i32/T)] unit/T
+  (do
+    (if (= (first) 0) (global/set initial kind) ())
+    (if (!= (global/get skip) 0) (global/set skip 0)
+      (if (!= (i32/& (global/get mask) kind) 0) (global/set violation 1) ()))))
+
+(fn/private record [(value i32/T) (item i32/T)] unit/T
+  (let at (* (reads) 8)
+    (do
+      ; One page holds 8192 pairs and the final page fills the 32-bit address space.
+      (if (and (= (i32/>>> (reads) 13) (memory/size log)) (= (memory/grow log 1) -1)) (trap) ())
+      (memory/store-i32 log at value)
+      (memory/store-i32 log (+ at 4) item)
+      (global/set read-count (+ (reads) 1))
+      (event 1))))
+
+; Records a nullary read and returns seven.
+(fn read0 [] i32/T (do (record 0 0) 7))
+
+; Records a unary read and returns seven.
+(fn read1 [(value i32/T)] i32/T (do (record value 0) 7))
+
+; Records both arguments and returns the next accumulator in fold mode or seven otherwise.
+(fn read2 [(value i32/T) (item i32/T)] i32/T
+  (do (record value item) (if (= (global/get folding) 0) 7 (+ (+ value item) 1))))
+
+; Records a tick and returns eleven.
+(fn tick [] i32/T
+  (do (global/set tick-count (+ (ticks) 1)) (event 2) 11))
+
+(fn/private slot [(at i32/T)] i32/T
+  (if (i32/less-unsigned at (reads)) (* at 8) (trap)))
+
+; Returns the first argument of a zero-based read or zero for a nullary call.
+(fn input [(at i32/T)] i32/T (memory/load-i32 log (slot at)))
+
+; Returns the second argument of a zero-based read or zero when omitted.
+(fn item [(at i32/T)] i32/T (memory/load-i32 log (+ (slot at) 4)))

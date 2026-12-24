@@ -1,5 +1,9 @@
 // Compare generated effect predictions with compiler replies and executed Wasm.
 import assert from 'node:assert/strict'
+import {execFile} from 'node:child_process'
+import {readFileSync, writeFileSync} from 'node:fs'
+import {dirname} from 'node:path'
+import {promisify} from 'node:util'
 import {compilerSession} from '../tools/standalone-session.mjs'
 import {compilerArgs, sourceDiagnostic, sourceLayout} from '../tools/standalone.mjs'
 
@@ -38,55 +42,21 @@ function deniedCall({setup, denied = ['read'], text}) {
   }
 }
 
-// Execute unbounded programs so rejected cases also have a runtime oracle.
-function executeProgram(reply, sample, runtime) {
-  const {text, sameAsPrevious, calls, result, runs = [{calls, result}]} = sample
+const replay = promisify(execFile)
+
+// Replay the unbounded program even when the bounded check rejects it.
+function record(reply, sample, runtime) {
+  const {text, sameAsPrevious, calls, result, setup, denied, runs = [{calls, result}]} = sample
   assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
-  let reads = 0, ticks = 0
-  const bytes = Buffer.from(reply.wasm, 'base64')
-  // Adjacent programs can emit identical bytes even when their source differs.
-  // Reuse only the validated module and instantiate it with fresh imports for every program.
-  if (sameAsPrevious) assert.ok(bytes.equals(runtime.previous), 'Equivalent programs emitted different Wasm bytes\n' + text)
-  else if (!runtime.previous?.equals(bytes)) runtime.module = new WebAssembly.Module(bytes)
-  runtime.previous = bytes
-  runtime.evidence?.modules.push(bytes)
-  let inputs, steps, events
-  const instance = new WebAssembly.Instance(runtime.module, {env: {read(value, item) {
-    events?.push('read')
-    reads++
-    if (steps) {
-      steps.push([value, item])
-      return value + item + 1
-    }
-    inputs?.push(value)
-    return 7
-  }, tick() {
-    events?.push('tick')
-    ticks++
-    return 11
-  }}})
-  assert.ok(runs.length > 0, text)
-  for (const run of runs) {
-    reads = ticks = 0
-    events = sample.setup === undefined && run.forbidden === undefined ? undefined : []
-    inputs = run.readInputs ? [] : undefined
-    steps = run.steps ? [] : undefined
-    const value = run.exchange ? instance.exports.invoke(instance.exports.offer()) : instance.exports.root(run.input)
-    assert.equal(value, run.result, text)
-    assert.equal(reads, run.calls, text)
-    if (inputs) assert.deepEqual(inputs, run.readInputs, text)
-    if (steps) assert.deepEqual(steps, run.steps, text)
-    assert.equal(ticks, run.ticks ?? 0, text)
-    if (events) assert.equal(events.some(deniedCall(sample)), run.forbidden, text)
-    runtime.executions++
-  }
-  runtime.modules++
+  runtime.evidence?.modules.push(Buffer.from(reply.wasm, 'base64'))
+  runtime.rows.push(JSON.stringify({wasm: reply.wasm, sameAsPrevious, setup, denied, runs}))
+  runtime.executions += runs.length
 }
 
 /** Checks one generated model and returns its execution count or the first bound mutation witness. */
 export async function verify(command, source, {mutation, evidence, worker, execute, fixtures} = {}) {
   const {path: file, count} = source
-  const runtime = execute && {modules: 0, executions: 0, evidence}
+  const runtime = execute && {rows: [], executions: 0, evidence}
   let accepted = 0, denied = 0
   // Baseline and row comparisons use the command, while individual mutations get fresh in-memory sessions.
   const layout = typeof command === 'function' && sourceLayout(file)
@@ -166,7 +136,7 @@ export async function verify(command, source, {mutation, evidence, worker, execu
         assert.deepEqual(answer, {ok: true, effects: report}, text)
       }
       for (const [query, prediction] of predictions) assert.deepEqual(query.reply, prediction, text)
-      if (runtime) executeProgram(module.reply, sample, runtime)
+      if (runtime) record(module.reply, sample, runtime)
       const files = checker && {...fixtures, [layout.file]: text}
       const {ok, diagnostic: message} = checker ? checker.check(files, layout.file) : check.reply
       const diagnostic = checker && message ? sourceDiagnostic(message, layout) : message
@@ -201,7 +171,23 @@ export async function verify(command, source, {mutation, evidence, worker, execu
     assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
     if (runtime) {
-      assert.equal(runtime.modules, count)
+      assert.equal(runtime.rows.length, count)
+      const input = file + '.jsonl'
+      writeFileSync(input, runtime.rows.join('\n') + '\n', {flag: 'wx'})
+      try {
+        await replay('verify/effect-replay.sh', ['run', dirname(file), input, String(count), String(runtime.executions)])
+      } catch (error) {
+        // Recover the failing source before the worker removes its private script.
+        const line = error.stderr?.match(/failed directive on .*\.wast:(\d+)/)?.[1]
+        if (line) {
+          const lines = readFileSync(input + '.wast', 'utf8').split('\n', Number(line))
+          const index = lines.findLast(s => s.startsWith(';; case '))?.slice(8)
+          if (index !== undefined) {
+            throw new Error(source.name + ' case ' + index + '\n' + source.cases[index].text + '\n' + lines.at(-1), {cause: error})
+          }
+        }
+        throw error
+      }
       console.log(`Matched results and host calls in ${count} Wasm modules over ${runtime.executions} executions (${source.name})`)
       return runtime.executions
     }

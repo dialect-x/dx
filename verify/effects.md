@@ -67,8 +67,8 @@ Compare complete witnesses by model or use `--jobs 1` to compare the combined lo
 The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private entry path and runs its cases in order.
 Each request supplies one complete entry source in memory.
-A worker submits the revisions of up to four consecutive cases so compilation can overlap host checks and Wasm execution.
-The host verifies replies and runs modules in case order.
+A worker submits the revisions of up to four consecutive cases so compilation can overlap reply checks.
+It checks replies in case order and collects emitted modules for one replay per model.
 If verification fails, the worker closes the session without replacing the original failure with a shutdown error.
 In-memory mutations still inspect one case at a time and stop at the first witness.
 Adjacent inspections of that source within a case use the same validated imports.
@@ -77,11 +77,15 @@ Each worker keeps one Wasmtime process and starts a fresh compiler session for e
 The compiler accepts entry switches only to the declared model paths and resets its caches at each switch.
 Only this internal batch session accepts a module request with an unsaved entry.
 
-For each program the verifier inspects effects and types, runs any unbounded module and checks the declared bound.
+For each program the verifier inspects effects and types, requests any unbounded module and checks the declared bound.
 When an inspection and a module request use the same source, the compiler can reuse checked functions.
 The verifier reads newly emitted modules directly from compiler replies.
-Adjacent programs in the same model can reuse a compiled `WebAssembly.Module` when their emitted bytes match exactly.
-Each program still gets a fresh instance and host callbacks.
+The [replay driver](effect-replay.dx) checks byte equality for cases marked `sameAsPrevious` and reads the emitted signatures to select the [host imports](effect-environment.wast).
+Wasmtime reuses a module definition for equal binaries within a model and instantiates each program separately.
+The [dX host](effect-host.dx) resets the call log for each input and checks the first setup call separately from later forbidden calls.
+The replay compares return values, read and tick counts, read arguments and fold steps with the predictions.
+A [closure exchange](effect-exchange.wast) passes the callback returned by `offer` back into `invoke`.
+The [runner](effect-replay.sh) compiles these short scripts without nested parallel compilation because the model workers already run concurrently.
 Progress lines from different models can interleave.
 
 ## Read the summary
