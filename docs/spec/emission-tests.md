@@ -41,6 +41,8 @@ The standalone [command suite](../../tests/commands.mjs) checks SIMD and wide ar
 The [vector fixtures](../../tests/vector-emission.mjs) compare both halves of each vector operation with explicit Wasm instructions on the same engine.
 The memory fixtures cover Memory64, shared memory, custom page sizes, vector lanes and unaligned access.
 Use `tables-emission` and `globals-emission` to check indirect calls, exceptions and state changes across repeated calls.
+Use `tests/run-wasm.sh table-limits limits-command` to [read unsigned table limits](../../tests/wasm/table-limits/check.dx) without instantiating the fixture.
+Run `tests/run-wasm.sh active-elements active-command` to [check table indices and callback identity](../../tests/wasm/active-elements/check.dx) and exercise active writes through distinct and aliased imports.
 Run `tests/run-wasm.sh indirect-calls indirect-command` to exercise table dispatch in module and command builds without Node.
 The [instruction checker](../../tests/wasm/indirect-calls/check.dx) counts ordinary and tail calls by signature and verifies that both callback factories return the same function index.
 The [procedure host](../../tests/wasm/indirect-calls/procedures.wast) distinguishes a native call with no results from a call returning a single dX unit value.

@@ -46,7 +46,7 @@ Check reordered fields and floating-point bits because ordinary function lowerin
 Trace active element segments from `program/check` through `body/active-elements` to `emit/active-elements`.
 Retain them in declaration order across tables and lower offsets with the same code as active data.
 Reserve exported function slots before lowering initializers so a stored callback and its export share identity.
-Run the `active-elements` and `passive-elements` groups together to cover aliasing and function identity.
+Run `tests/run-wasm.sh active-elements active-command passive-elements elements-command` to cover aliasing and function identity.
 
 Resolve passive entries with `body/resolve-elements` in the defining namespace and reuse the declaration token in `emit/element-slot`.
 Emit passive segments before declarative and active segments so their indices stay fixed as functions and tables become reachable.

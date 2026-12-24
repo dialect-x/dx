@@ -1,0 +1,33 @@
+(import std/cli)
+(import std/wasm)
+
+(fn/private expect [(ok bool/T) (message text/T)] unit/T
+  (if ok ()
+    (do (cli/eprintln message) (cli/exit 1))))
+
+(fn/private limits-match [(limits wasm/Limits) (minimum i64/T)] bool/T
+  (match limits
+    ({address (Address32) shared false minimum actual maximum (Some maximum)}
+      (and (i64/= actual minimum) (i64/= maximum (i64/literal "4294967295"))))
+    (_ false)))
+
+(fn/private check [(bytes byte-array/T)] unit/T
+  (do
+    (expect
+      (match (wasm/imports bytes)
+        ((Ok (Link {module "env" name "slots" descriptor (Table {nullable true heap (Func)} limits)} (Empty)))
+          (limits-match limits (i64/literal "2147483648")))
+        (_ false))
+      "Expected env.slots to be a funcref table with limits 2147483648 and 4294967295")
+    (expect
+      (match (wasm/defined-tables bytes)
+        ((Ok (Link {type {nullable true heap (Func)} limits limits} (Empty)))
+          (limits-match limits (i64/from-i32 2)))
+        (_ false))
+      "Expected a local funcref table with limits 2 and 4294967295")))
+
+; Checks the unsigned bounds directly from the binary without allocating either table.
+(fn main [] unit/T
+  (match (cli/read-file-bytes "provider.wasm" 1048576)
+    ((Ok bytes) (check bytes))
+    (_ (expect false "Cannot read provider.wasm"))))

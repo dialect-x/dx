@@ -123,14 +123,15 @@ Use `tests/run-wasm.sh --changed` to select [branch, selection, propagation and 
 Run `tests/run-wasm.sh derivations derivation-command` to [check enum derivations](bench/enums.md), including fresh allocations across 10,001 tags.
 Run the [discard and reachability groups](docs/spec/emission-tests.md#optimization-checks) separately for unused operands, branches, calls and trait imports.
 Use `tests/run-wasm.sh conditional-depth conditional-command` for [deep branches and resident rebuilds](docs/spec/compiler-tests.md).
+Use `tests/run-wasm.sh active-elements active-command table-limits limits-command` for [table initialization, identity and unsigned limits](docs/spec/emission-tests.md).
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [table limit and active element checks](tests/command-exports.mjs) to shared dX fixtures.
-Verify unsigned limits, imported and owned table indices and initialization order.
+Move the [command data checks](tests/command-exports.mjs) to shared dX fixtures.
+Check distinct segment lifetimes, literal pooling, overlapping writes and traps at memory boundaries.
 
 ## Bootstrap details
 

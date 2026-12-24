@@ -1,0 +1,13 @@
+; Imports a function table with a minimum above the signed i32 range.
+(import/table external "env" "slots" funcref 2147483648 4294967295)
+
+; Defines a function table with the largest unsigned i32 maximum.
+(table slots funcref 2 4294967295)
+
+; Exposes the imported function table.
+(export "external" (table external))
+; Exposes the locally defined function table.
+(export "slots" (table slots))
+
+; Supplies the command entry point.
+(fn main [] unit/T ())

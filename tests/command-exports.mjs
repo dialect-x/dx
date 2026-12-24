@@ -314,116 +314,6 @@ function shareBindings(provider, client) {
   assert.throws(() => new WebAssembly.Instance(client, {env: {...env, slots: env.spare}}), WebAssembly.LinkError)
 }
 
-function checkTableLimits() {
-  // Inspect the limits without allocating a table with billions of elements.
-  writeFileSync(entry, `(import/table external "env" "slots" funcref 2147483648 4294967295)
-(table slots funcref 2 4294967295)
-(export "external" (table external))
-(export "slots" (table slots))
-(fn main [] unit/T ())`)
-  const input = build(selected, 'limits.wasm')
-  execFileSync('wasm-tools', ['validate', '--features', 'all'], {input})
-  const wat = execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'})
-  assert.match(wat, /\(import "env" "slots" \(table .*2147483648 4294967295 funcref/)
-  assert.match(wat, /^\s*\(table .* 2 4294967295 funcref/m)
-}
-
-function checkActiveElements() {
-  // Imported tables precede local tables even when both exports are forward references.
-  writeFileSync(entry, `(export "owned" (table local))
-(export "shared" (table host))
-(table local funcref 3)
-(elements local 0 [first (ref/null-func) last])
-(import/table host "env" "slots" funcref 4 5)
-(fn/private first [] i32/T 11)
-(fn/private last [] i32/T 42)
-(fn copy [(dst i32/T) (src i32/T) (n i32/T)] unit/T (table/copy host local dst src n))
-(fn size [] i32/T (table/size local))
-(export "copy" copy)
-(export "size" size)
-(fn main [] unit/T ())`)
-  {
-    const module = new WebAssembly.Module(emit())
-    const slots = new WebAssembly.Table({element: 'anyfunc', initial: 4, maximum: 5})
-    const api = new WebAssembly.Instance(module, {env: {slots}}).exports
-    assert.equal(api.shared, slots)
-    assert.equal(api.size(), 3)
-    api.copy(1, 0, 3)
-    assert.equal(slots.get(1), api.owned.get(0))
-    assert.equal(slots.get(1)(), 11)
-    assert.equal(slots.get(2), null)
-    assert.equal(slots.get(3)(), 42)
-    api.copy(4, 3, 0)
-    for (const range of [[3, 0, 2], [1, 2, 2], [0, 4, 0], [-1, 0, 0]]) {
-      assert.throws(() => api.copy(...range), WebAssembly.RuntimeError)
-    }
-    assert.equal(slots.get(1)(), 11)
-    assert.equal(slots.get(3)(), 42)
-  }
-  writeFileSync(join(cwd, 'provider.dx'), `(import/table left "env" "left" funcref 3)
-(import/table right "env" "right" funcref 3)`, {flag: 'wx'})
-  writeFileSync(entry, `(import provider :as p)
-(import/global base "env" "base" i32/T)
-(global stride i32/T 2)
-(global (mut initialized) i32/T 0)
-(fn/private first [] i32/T 11)
-(fn/private last [] i32/T 42)
-(elements p/right (as i32/T (+ (global/get base) -1)) [first])
-(elements p/left (- (* (global/get stride) (global/get base)) 2) [last])
-(elements p/right (i32/+ (global/get base) 1) [first])
-(fn ready [] unit/T
-  (global/set initialized (if (ref/is-null (table/get p/left 0)) 0 1)))
-(start ready)
-(export "initialized" (global initialized))
-(fn main [] unit/T ())`)
-  {
-    const bytes = build(selected, 'active.wasm')
-    const module = new WebAssembly.Module(bytes)
-    const make = () => new WebAssembly.Table({initial: 3, element: 'anyfunc'})
-    const load = (left, right, base) => new WebAssembly.Instance(module, {env: {left, right, base}}).exports
-    const left = make()
-    const right = make()
-    assert.equal(load(left, right, 1).initialized.value, 1)
-    assert.equal(left.get(0)(), 42)
-    assert.equal(right.get(0)(), 11)
-    assert.equal(right.get(2)(), 11)
-    const shared = make()
-    load(shared, shared, 1)
-    assert.equal(shared.get(0)(), 42)
-    assert.equal(shared.get(2)(), 11)
-    assert.throws(() => load(make(), make(), 2), WebAssembly.RuntimeError)
-    assert.throws(() => load(make(), make(), 0), WebAssembly.RuntimeError)
-    assert.deepEqual(build(selected, 'resident-active.wasm', true), bytes)
-  }
-  // The table reads the second imported global and the local table refers to a later function.
-  writeFileSync(entry, `(table slots funcref 2 :init (global/get seed))
-(table local funcref 1 3 :init (ref/func value))
-(import/global count "env" "count" i32/T)
-(import/global seed "env" "seed" funcref)
-(fn value [] i32/T (global/get count))
-(fn main [] unit/T ())
-(export "value" value)
-(export "local" (table local))
-(export "slots" (table slots))`)
-  {
-    const module = new WebAssembly.Module(emit())
-    const load = (seed, count) => new WebAssembly.Instance(module, {env: {seed, count}}).exports
-    const first = load(null, 42)
-    assert.equal(first.slots.get(0), null)
-    assert.equal(first.local.get(0), first.value)
-    const second = load(first.value, 17)
-    assert.equal(second.local.get(0)(), 17)
-    assert.equal(second.slots.get(0), first.value)
-    assert.equal(second.slots.get(1)(), 42)
-  }
-  // An active segment can trap even if the table is never read or exported.
-  writeFileSync(entry, `(table dead funcref 1)
-(elements dead 4294967295 [])
-(fn main [] unit/T ())`)
-  const module = new WebAssembly.Module(emit())
-  assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
-}
-
 function checkBindings() {
   writeFileSync(entry, `(tag unused [])
 (tag problem [i32/T])
@@ -1153,8 +1043,8 @@ const checks = new Map([
   ['table-bindings', () => checkHostBindings(true)],
   ['import-bindings', () => checkHostBindings(false)],
   ['extern', 'extern'],
-  ['active-elements', checkActiveElements],
-  ['table-limits', checkTableLimits],
+  ['active-elements', 'active-command'],
+  ['table-limits', 'limits-command'],
   ['passive-elements', 'elements-command'],
   ['bindings', checkBindings],
   ['known-branches', ['branch-command', 'selection-command', 'propagation-command', 'fallback-command']],

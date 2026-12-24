@@ -1,0 +1,24 @@
+(import provider :as p)
+; Offsets the three writes.
+(import/global base "env" "base" i32/T)
+; Scales the base for the left table.
+(global stride i32/T 2)
+; Records whether the first slot was initialized before startup.
+(global (mut initialized) i32/T 0)
+(fn/private first [] i32/T 11)
+(fn/private last [] i32/T 42)
+; Places the first callback before the base.
+(elements p/right (as i32/T (+ (global/get base) -1)) [first])
+; Overwrites the first slot when both imports alias.
+(elements p/left (- (* (global/get stride) (global/get base)) 2) [last])
+; Places the last write after the base.
+(elements p/right (i32/+ (global/get base) 1) [first])
+; Observes the left table during startup.
+(fn ready [] unit/T
+  (global/set initialized (if (ref/is-null (table/get p/left 0)) 0 1)))
+; Runs the observer after active initialization.
+(start ready)
+; Exposes the observed state.
+(export "initialized" (global initialized))
+; Starts the command.
+(fn main [] unit/T ())

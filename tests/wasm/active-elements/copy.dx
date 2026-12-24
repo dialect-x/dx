@@ -1,0 +1,22 @@
+; Exports the local table before either table is declared.
+(export "owned" (table local))
+; Re-exports the imported table.
+(export "shared" (table host))
+; Stores the active callbacks around an empty slot.
+(table local funcref 3)
+; Installs callbacks at the two ends.
+(elements local 0 [first (ref/null-func) last])
+; Receives copies from the owned table.
+(import/table host "env" "slots" funcref 4 5)
+(fn/private first [] i32/T 11)
+(fn/private last [] i32/T 42)
+; Copies a range into the imported table.
+(fn copy [(dst i32/T) (src i32/T) (n i32/T)] unit/T (table/copy host local dst src n))
+; Returns the size of the owned table.
+(fn size [] i32/T (table/size local))
+; Exposes the range operation.
+(export "copy" copy)
+; Exposes the owned size.
+(export "size" size)
+; Starts the command.
+(fn main [] unit/T ())

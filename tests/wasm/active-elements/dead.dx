@@ -1,0 +1,6 @@
+; Declares an otherwise unused table.
+(table dead funcref 1)
+; Traps during instantiation even though the segment is empty.
+(elements dead 4294967295 [])
+; Starts the command.
+(fn main [] unit/T ())

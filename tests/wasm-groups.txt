@@ -29,6 +29,8 @@ literals module literal-command
 arrays module
 array-data module array-data-command
 passive-elements module elements-command
+active-elements module active-command
+table-limits module limits-command
 indirect-calls module indirect-command
 result-inference module results-command
 closures module closure-command

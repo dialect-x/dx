@@ -87,7 +87,7 @@ Check that both calls retain their destinations and the annotations still produc
 Keep one-shot commands for output formatting, exit codes and launcher diagnostics.
 Use `--growth` when changing specialization through trait defaults.
 Use `--derivations` for inherited requirements on derived implementations, including unused declarations and partially specialized receivers.
-Run `node tests/command-exports.mjs --compiler dx.wasm table-limits` to validate unsigned Wasm32 limits without allocating large tables.
+Run `tests/run-wasm.sh --compiler dx.wasm table-limits limits-command` to validate unsigned Wasm32 limits without allocating large tables.
 Use `--constructors` for generic binding and call queries after edits.
 Use `--bindings` for initializer diagnostics and the first malformed entry in a sequential binding list.
 With `--compiler dx.wasm --bindings`, renaming a shadowing local must change both the inferred callback parameter type and the selected definition in fresh and resident queries.

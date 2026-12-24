@@ -1,0 +1,45 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(fn/private load [(file text/T)] byte-array/T
+  (match (cli/read-file-bytes file 1048576) ((Ok b) b) (_ (trap))))
+
+(fn/private index [(bytes byte-array/T) (name text/T) (table bool/T)] i32/T
+  (let exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap)))
+    (match (list/find exports (lambda [item] (text/= (get item name) name)))
+      ((Some {kind (Table) index i}) :when table i)
+      ((Some {kind (Function) index i}) :when (bool/! table) i)
+      (_ (trap)))))
+
+; Check identity at the instruction level because Wasm cannot compare function references.
+(fn/private copied [(bytes byte-array/T)] bool/T
+  (let/* [
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (body (array/get bodies (index bytes "copy" false)))]
+    (and (= (index bytes "shared" true) 0) (= (index bytes "owned" true) 1)
+      (match (wasm/body-instructions bytes body)
+        ((Ok (Link (LocalGet 0) (Link (LocalGet 1) (Link (LocalGet 2) (Link (TableCopy 0 1) _))))) true)
+        (_ false)))))
+
+(fn/private initializer [(tables (list/T wasm/DefinedTable)) (i i32/T)] wasm/Instruction
+  (match (list/drop tables i)
+    ((Link {initializer (Some (Link op (Link (End) (Empty))))} _) op)
+    (_ (trap))))
+
+; Resolve the exported tables independently of their definition order.
+(fn/private seeded [(bytes byte-array/T)] bool/T
+  (let tables (match (wasm/defined-tables bytes) ((Ok items) items) (_ (trap)))
+    (and
+      (match (initializer tables (index bytes "local" true))
+        ((RefFunc target) (= target (index bytes "value" false)))
+        (_ false))
+      (match (initializer tables (index bytes "slots" true))
+        ((GlobalGet 1) true)
+        (_ false)))))
+
+; Verifies table and callback identities in the same binaries that run under Wasmtime.
+(fn main [] unit/T
+  (do
+    (if (copied (load "copy.wasm")) () (do (cli/eprintln "Unexpected table copy indices") (trap)))
+    (if (seeded (load "seed.wasm")) () (do (cli/eprintln "Unexpected table initializer") (trap)))))
