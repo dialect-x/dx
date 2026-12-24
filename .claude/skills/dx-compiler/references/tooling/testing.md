@@ -74,7 +74,8 @@ A round trip can hide matching reader and writer mistakes.
 Exercise the last valid offset, a one-byte shortage and unaligned offsets.
 For incremental input, check each split and verify the state passed to the next chunk.
 For immutable protocol state, branch from one checkpoint to test interleaved events, rejection without mutation and reset at completion.
-For malformed text supplied by a Wasm host, use `foreignText(work)` from [the UTF-8 tests](../../../../../tests/utf8.mjs).
+For malformed text supplied by a Wasm host, pass [unchecked UTF-16](../../../../../tests/wasm/csv/check.dx) from a separate dX module.
 dX text constructors validate the input before a consumer can see it.
 For [LEB128](../../../dx/references/standard-library/encoding.md#leb128), run `tests/run-wasm.sh bytes wasm-bodies wasm-interface` and `tests/commands.sh source-map`.
-See [packed fields](../../../../../tests/byte-fields.mjs) and [WebSocket frames](../../../../../tests/websocket.mjs).
+For trapping reads, emit Wasmtime assertions from the [same offsets](../../../../../tests/wasm/bytes/order.dx) used for checked reads so the two sets of cases stay aligned.
+See [packed fields](../../../../../tests/wasm/bytes/pattern.dx) and [WebSocket frames](../../../../../tests/websocket.mjs).

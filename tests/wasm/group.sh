@@ -46,14 +46,32 @@ if [[ $group == branch-hints ]]; then
   exit 0
 fi
 build_checker() {
+  local source
+  # Some checkers use import syntax newer than the seed that builds the adapter client.
   if [[ $kind == --adapter ]]; then
-    # The checker uses import syntax newer than the seed that builds the adapter client.
-    cp "tests/wasm/$group/check.dx" "$work/"
-    compile_fixture --command check.dx std/*.dx >"$work/check.wasm"
+    for source in check.dx "$@"; do cp "tests/wasm/$group/$source" "$work/"; done
+    compile_fixture --command check.dx "$@" std/*.dx >"$work/check.wasm"
   else
     build_driver "$group/check"
   fi
 }
+if [[ $group == bytes ]]; then
+  build_checker header.dx order.dx variable.dx
+  cp tests/wasm/bytes/{pattern,field,leb}.dx "$work/"
+  if [[ $kind != --adapter ]]; then cp tests/wasm/bytes/header.dx "$work/"; fi
+  compile_fixture pattern.dx header.dx >"$work/pattern.wasm"
+  compile_fixture field.dx std/*.dx >"$work/field.wasm"
+  compile_fixture leb.dx std/*.dx >"$work/leb.wasm"
+  {
+    echo '(module binary'
+    od -An -v -tx1 "$work/field.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
+    echo ')'
+    "${engine[@]}" --preload "pattern=$work/pattern.wasm" --preload "field=$work/field.wasm" \
+      --preload "leb=$work/leb.wasm" "$work/check.wasm"
+  } >"$work/field.wast"
+  wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/field.wast"
+  exit 0
+fi
 if [[ $group == csv ]]; then
   build_checker
   cp tests/csv-fixture.dx "$work/"

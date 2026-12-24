@@ -1,0 +1,69 @@
+(import std/leb128 :as leb)
+(import std/pair)
+(import std/result)
+; Creates a buffer filled with sentinel bytes.
+(fn make [(n i32/T)] byte-array/T (byte-array/repeat 165 n))
+; Overwrites one byte.
+(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
+; Reads one byte.
+(fn byte [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+; Measures an unsigned word.
+(fn size [(v i32/T)] i32/T (leb/size-u32 v))
+; Encodes an unsigned word.
+(fn encode [(v i32/T)] byte-array/T (leb/encode-u32 v))
+; Counts bytes in the supplied buffer.
+(fn length [(b byte-array/T)] i32/T (byte-array/length b))
+(fn/private failure [(e leb/Error)] (pair/T i32/T i32/T)
+  (match e
+    ((InvalidRange start limit) (pair/make -1 start))
+    ((UnexpectedEnd at) (pair/make -2 at))
+    ((TooLong at) (pair/make -3 at))
+    ((Overflow at) (pair/make -4 at))))
+(fn/private read [(b byte-array/T) (at i32/T) (limit i32/T)] (pair/T i32/T i32/T)
+  (match (leb/read-u32 b at limit)
+    ((Ok n) (pair/make (get n end) (get n value)))
+    ((Err e) (failure e))))
+(fn/private write [(b byte-array/T) (at i32/T) (limit i32/T) (v i32/T)] (pair/T i32/T i32/T)
+  (match (leb/write-u32 b at limit v)
+    ((Ok end) (pair/make end 0))
+    ((Err e) (failure e))))
+; Reads an unsigned word or returns an error and offset.
+(export/values "read" read)
+; Writes an unsigned word or returns an error and offset.
+(export/values "write" write)
+; Measures an unsigned wide word.
+(fn size64 [(v i64/T)] i32/T (leb/size-u64 v))
+; Encodes an unsigned wide word.
+(fn encode64 [(v i64/T)] byte-array/T (leb/encode-u64 v))
+(fn/private wide-result [(r (result/T leb/Word64 leb/Error))] (pair/T i32/T i64/T)
+  (match r
+    ((Ok n) (pair/make (get n end) (get n value)))
+    ((Err e) (let [code pos] (failure e) (pair/make code (i64/from-i32 pos))))))
+(fn/private read64 [(b byte-array/T) (at i32/T) (limit i32/T)] (pair/T i32/T i64/T)
+  (wide-result (leb/read-u64 b at limit)))
+(fn/private signed [(b byte-array/T) (at i32/T) (limit i32/T) (width i32/T)] (pair/T i32/T i64/T)
+  (wide-result (match width
+    (32 (leb/read-s32 b at limit))
+    (33 (leb/read-s33 b at limit))
+    (64 (leb/read-s64 b at limit))
+    (_ (trap)))))
+; Reads a signed word of the requested width.
+(export/values "signed" signed)
+; Measures a signed word.
+(fn signed-size [(v i64/T)] i32/T (leb/size-s64 v))
+; Encodes a signed word.
+(fn signed-encode [(v i64/T)] byte-array/T (leb/encode-s64 v))
+(fn/private signed-write [(b byte-array/T) (at i32/T) (limit i32/T) (v i64/T)] (pair/T i32/T i32/T)
+  (match (leb/write-s64 b at limit v)
+    ((Ok end) (pair/make end 0))
+    ((Err e) (failure e))))
+; Writes a signed word or returns an error and offset.
+(export/values "signed-write" signed-write)
+(fn/private write64 [(b byte-array/T) (at i32/T) (limit i32/T) (v i64/T)] (pair/T i32/T i32/T)
+  (match (leb/write-u64 b at limit v)
+    ((Ok end) (pair/make end 0))
+    ((Err e) (failure e))))
+; Reads an unsigned wide word or returns an error and offset.
+(export/values "read64" read64)
+; Writes an unsigned wide word or returns an error and offset.
+(export/values "write64" write64)

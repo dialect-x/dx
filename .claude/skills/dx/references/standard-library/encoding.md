@@ -188,7 +188,7 @@ Missing input or output space returns `UnexpectedEnd limit`.
       (_ false))))
 ```
 
-See the [consecutive fields example](../../../../../tests/leb128.test.dx) and [independent byte vectors](../../../../../tests/leb128.mjs).
+See the [consecutive fields example](../../../../../tests/leb128.test.dx) and [independent byte vectors](../../../../../tests/wasm/bytes/variable.dx).
 
 ## UTF-8
 

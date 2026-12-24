@@ -1,0 +1,48 @@
+(import header)
+(import order)
+(import variable)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Measures a matched suffix.
+(import/fn size "pattern" "size" [i32/T] i32/T)
+; Checks aliasing after a suffix write.
+(import/fn copy "pattern" "copy" [] i32/T)
+; Classifies one byte by pattern.
+(import/fn classify "pattern" "classify" [i32/T] i32/T)
+; Stores both packed fields.
+(import/fn make "pattern" "make" [i32/T] header/T)
+; Matches the byte field.
+(import/fn read-tag "pattern" "read-tag" [header/T] i32/T)
+; Matches the word field.
+(import/fn read-size "pattern" "read-size" [header/T] i32/T)
+
+(fn/private expect [(label text/T) (n i32/T) (actual i32/T) (expected i32/T)] unit/T
+  (if (= actual expected) ()
+    (do
+      (cli/eprintln (text/format label " at " n " expected " expected " but got " actual))
+      (cli/exit 1))))
+
+(fn/private patterns [] unit/T
+  (do
+    (array/for-each (array/literal _ 0 1 2 9) (lambda [n]
+      (expect "suffix length" n (size n) (- n 1))))
+    (expect "suffix copy" 0 (copy) 383)
+    (iter/for-each (iter/range 0 256) (lambda [n]
+      (expect "classify" n (classify n) (if (= n 255) 0 (if (< n 128) (- 0 n) n)))))
+    (iter/for-each (iter/range 0 65536) (lambda [n]
+      (let/* [
+        (h (make (- n 65536)))
+        (tag (i32/& n 255))]
+        (do
+          (expect "tag" n (read-tag h) (if (or (= tag 0) (= tag 255)) -1 tag))
+          (expect "size" n (read-size h) (if (< n 32768) n (- 0 n)))))))))
+
+; Checks packed matches and emits the trapping load cases for Wasmtime.
+(fn main [] unit/T
+  (do
+    (patterns)
+    (order/check)
+    (variable/check)))

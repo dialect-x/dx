@@ -6,7 +6,6 @@ import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
-import {checkByteFields} from './byte-fields.mjs'
 import {checkProjectedArrays} from './projected-arrays.mjs'
 import {checkReferenceArrays} from './reference-arrays.mjs'
 import {checkBase64} from './base64.mjs'
@@ -51,7 +50,7 @@ export const moduleGroups = {
   'module-name': dxGroup('module-name'),
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
-  bytes: (work, compile) => checkByteFields(compile),
+  bytes: dxGroup('bytes'),
   arrays: (work, compile) => {
     checkProjectedArrays(compile)
     checkReferenceArrays(compile)

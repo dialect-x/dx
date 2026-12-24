@@ -1,0 +1,2 @@
+; Exposes the two packed fields across the Wasm boundary.
+(struct T [(mut tag i32/T :packed 8) (size i32/T :packed 16)])

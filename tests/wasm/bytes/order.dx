@@ -1,0 +1,141 @@
+(import std/array)
+(import std/bool)
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Creates the provider's buffer.
+(import/fn make "field" "make" [i32/T] byte-array/T)
+; Initializes a single byte.
+(import/fn put "field" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Reads the stored byte after a field write.
+(import/fn byte-at "field" "byte-at" [byte-array/T i32/T] i32/T)
+; Reads a valid little-endian word directly.
+(import/fn get32-le "field" "get32-le" [byte-array/T i32/T] i32/T)
+; Reads a valid big-endian word directly.
+(import/fn get32-be "field" "get32-be" [byte-array/T i32/T] i32/T)
+; Reads a checked unsigned halfword.
+(import/fn u16 "field" "u16" [byte-array/T i32/T bool/T] i64/T)
+; Reads a checked signed halfword.
+(import/fn i16 "field" "i16" [byte-array/T i32/T bool/T] i64/T)
+; Reads a checked signed word.
+(import/fn read32 "field" "read32" [byte-array/T i32/T bool/T] i64/T)
+; Reads a wide word with a fallback.
+(import/fn read64 "field" "read64" [byte-array/T i32/T bool/T i64/T] i64/T)
+; Attempts a halfword write.
+(import/fn write16 "field" "write16" [byte-array/T i32/T bool/T i32/T] bool/T)
+; Attempts a word write.
+(import/fn write32 "field" "write32" [byte-array/T i32/T bool/T i32/T] bool/T)
+; Attempts a wide write.
+(import/fn write64 "field" "write64" [byte-array/T i32/T bool/T i64/T] bool/T)
+
+(fn/private expect [(label text/T) (b byte-array/T) (offset i32/T) (little bool/T) (ok bool/T)] unit/T
+  (if ok ()
+    (do
+      (cli/eprintln (text/format label (if little " LE" " BE") " at " offset " in " (byte-array/length b) " bytes"))
+      (cli/exit 1))))
+
+(fn/private fits [(b byte-array/T) (offset i32/T) (width i32/T)] bool/T
+  (and (>= offset 0) (<= offset (- (byte-array/length b) width))))
+
+(fn/private reset [(b byte-array/T) (bytes (array/T i32/T))] unit/T
+  (iter/for-each (iter/range 0 (byte-array/length b)) (lambda [i] (put b i (array/get bytes i)))))
+
+(fn/private matches [(b byte-array/T) (bytes (array/T i32/T))] bool/T
+  (iter/all (iter/range 0 (byte-array/length b)) (lambda [i] (= (byte-at b i) (array/get bytes i)))))
+
+; The reference treats bytes as base-256 digits and never calls the field operations under test.
+(fn/private decode [(bytes (array/T i32/T)) (i i32/T) (step i32/T) (left i32/T) (value i32/T)] i32/T
+  (if (= left 0) value
+    (decode bytes (+ i step) step (- left 1) (+ (* value 256) (array/get bytes i)))))
+
+(fn/private encode [(bytes (array/T i32/T)) (i i32/T) (step i32/T) (left i32/T) (value i64/T)] unit/T
+  (if (= left 0) ()
+    (let base (i64/from-i32 256)
+      (do
+        (array/set bytes i (i64/low-bits (i64/rem-unsigned value base)))
+        (encode bytes (+ i step) step (- left 1) (i64/div-unsigned value base))))))
+
+(fn/private verify-read [(b byte-array/T) (bytes (array/T i32/T)) (i i32/T) (little bool/T)] unit/T
+  (let/* [
+    (step (if little -1 1))
+    (missing (i64/literal "4294967296"))
+    (half (fits b i 2))
+    (word (fits b i 4))
+    (u (if half (decode bytes (if little (+ i 1) i) step 2 0) 0))
+    (s (if (< u 32768) u (- u 65536)))
+    (v (if word (decode bytes (if little (+ i 3) i) step 4 0) 0))]
+    (do
+      (expect "u16" b i little (i64/= (u16 b i little) (if half (i64/from-i32 u) missing)))
+      (expect "i16" b i little (i64/= (i16 b i little) (if half (i64/from-i32 s) missing)))
+      (expect "read32" b i little (i64/= (read32 b i little) (if word (i64/from-i32 v) missing)))
+      (if word (expect "get32" b i little (= (if little (get32-le b i) (get32-be b i)) v)) ()))))
+
+(fn/private verify-write [(b byte-array/T) (pattern (array/T i32/T)) (i i32/T) (little bool/T)
+  (width i32/T) (value i32/T)] unit/T
+  (let/* [
+    (bytes (array/init (byte-array/length b) (lambda [j] (array/get pattern j))))
+    (valid (fits b i width))
+    (_ (reset b bytes))
+    (written (if (= width 2) (write16 b i little value) (write32 b i little value)))]
+    (do
+      (expect "write result" b i little (bool/= written valid))
+      (if valid
+        (do
+          (encode bytes (if little i (+ i (- width 1))) (if little 1 -1) width (i64/from-i32 value))
+          (verify-read b bytes i little)) ())
+      (expect "written bytes" b i little (matches b bytes)))))
+
+; Runs invalid loads in separate Wasmtime assertions so each trap can be observed.
+(fn/private trap-case [(n i32/T) (i i32/T) (little bool/T)] unit/T
+  (cli/println (text/format "(assert_trap (invoke \"probe-" (if little "le" "be")
+    "\" (i32.const " n ") (i32.const " i ")) \"out of bounds array access\")")))
+
+(fn/private narrow [(n i32/T) (little bool/T)] unit/T
+  (let/* [
+    (b (make n))
+    (pattern (array/literal _ 0 255 128 0 255 255 255 255))
+    (offsets (array/literal _ -2147483648 -3 -2 -1 0 1 2 3 4 5 6 7 n 2147483646 2147483647))
+    (values (array/literal _ 0 -1 305419896 -32768 -2147483648 2147483647))]
+    (do
+      (reset b pattern)
+      (array/for-each offsets (lambda [i]
+        (do
+          (verify-read b pattern i little)
+          (if (fits b i 4) () (trap-case n i little)))))
+      (array/for-each offsets (lambda [i]
+        (array/for-each values (lambda [value]
+          (do
+            (verify-write b pattern i little 2 value)
+            (verify-write b pattern i little 4 value)))))))))
+
+(fn/private verify-wide [(b byte-array/T) (bytes (array/T i32/T)) (i i32/T) (little bool/T) (value i64/T)] unit/T
+  (let/* [
+    (valid (fits b i 8))
+    (fallbacks (array/literal _ (i64/from-i32 0) (i64/from-i32 -1)))]
+    (do
+      (expect "write64" b i little (bool/= (write64 b i little value) valid))
+      (if valid (encode bytes (if little i (+ i 7)) (if little 1 -1) 8 value) ())
+      (expect "wide bytes" b i little (matches b bytes))
+      (array/for-each fallbacks (lambda [fallback]
+        (expect "read64" b i little (i64/= (read64 b i little fallback) (if valid value fallback))))))))
+
+(fn/private wide [(little bool/T)] unit/T
+  (let/* [
+    (b (make 10))
+    (bytes (array/repeat 171 10))
+    (offsets (array/literal _ 0 1 2 3 -1 2147483647 -2147483648))
+    (values (array/literal _ (i64/from-i32 0) (i64/from-i32 -1)
+      (i64/literal "1311768467463790320") (i64/literal "-9007199254740993")
+      (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807")))]
+    (do
+      (reset b bytes)
+      (array/for-each offsets (lambda [i]
+        (array/for-each values (lambda [value] (verify-wide b bytes i little value))))))))
+
+; Checks reads, writes and untouched bytes in both byte orders.
+(fn check [] unit/T
+  (array/for-each (array/literal _ true false) (lambda [little]
+    (do
+      (iter/for-each (iter/range 0 9) (lambda [n] (narrow n little)))
+      (wide little)))))

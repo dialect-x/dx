@@ -1,0 +1,56 @@
+(import std/byte-array)
+(import std/option)
+
+; Allocates the buffer shared with the caller.
+(fn make [(n i32/T)] byte-array/T (byte-array/create n))
+
+; Sets a single byte before checking a field.
+(fn put [(b byte-array/T) (i i32/T) (n i32/T)] unit/T (byte-array/set b i n))
+
+; Reads one byte back after a write.
+(fn byte-at [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+
+; Reads a little-endian word or traps if it does not fit.
+(fn get32-le [(b byte-array/T) (i i32/T)] i32/T (byte-array/get-i32-le b i))
+
+; Reads a big-endian word or traps if it does not fit.
+(fn get32-be [(b byte-array/T) (i i32/T)] i32/T (byte-array/get-i32-be b i))
+
+; Exposes the trapping little-endian read to scalar Wasm assertions.
+(fn probe-le [(n i32/T) (i i32/T)] i32/T (get32-le (make n) i))
+
+; Exposes the trapping big-endian read to scalar Wasm assertions.
+(fn probe-be [(n i32/T) (i i32/T)] i32/T (get32-be (make n) i))
+
+(fn/private result [(v (option/T i32/T))] i64/T
+  (match v
+    ((Some n) (i64/from-i32 n))
+    ((None) (i64/literal "4294967296"))))
+
+; Reads an unsigned halfword or returns a sentinel outside the field's range.
+(fn u16 [(b byte-array/T) (i i32/T) (little bool/T)] i64/T
+  (result (if little (byte-array/read-u16-le b i) (byte-array/read-u16-be b i))))
+
+; Reads a signed halfword or returns the sentinel.
+(fn i16 [(b byte-array/T) (i i32/T) (little bool/T)] i64/T
+  (result (if little (byte-array/read-i16-le b i) (byte-array/read-i16-be b i))))
+
+; Reads a signed word or returns the sentinel.
+(fn read32 [(b byte-array/T) (i i32/T) (little bool/T)] i64/T
+  (result (if little (byte-array/read-i32-le b i) (byte-array/read-i32-be b i))))
+
+; Reads a wide word or returns the caller's fallback.
+(fn read64 [(b byte-array/T) (i i32/T) (little bool/T) (fallback i64/T)] i64/T
+  (option/value-or (if little (byte-array/read-i64-le b i) (byte-array/read-i64-be b i)) fallback))
+
+; Writes the low halfword if the entire field fits.
+(fn write16 [(b byte-array/T) (i i32/T) (little bool/T) (v i32/T)] bool/T
+  (if little (byte-array/write-i16-le b i v) (byte-array/write-i16-be b i v)))
+
+; Writes a word if the entire field fits.
+(fn write32 [(b byte-array/T) (i i32/T) (little bool/T) (v i32/T)] bool/T
+  (if little (byte-array/write-i32-le b i v) (byte-array/write-i32-be b i v)))
+
+; Writes a wide word if the entire field fits.
+(fn write64 [(b byte-array/T) (i i32/T) (little bool/T) (v i64/T)] bool/T
+  (if little (byte-array/write-i64-le b i v) (byte-array/write-i64-be b i v)))

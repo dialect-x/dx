@@ -98,14 +98,15 @@ The [initializer checks](docs/spec/external.md) exercise global identity, signed
 A [typed import](docs/spec/external.md) can call a dX export returning `unit/T` directly with `:wasm/type (FnRef unit/T)`.
 The [trait object checks](docs/spec/compiler-tests.md) exercise inherited methods and shared receivers on both compiler interfaces without Node.
 The [CSV host checks](docs/spec/xml.md) pass malformed text across modules and compare encoded records with Python without Node.
+The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exercise packed matches, both byte orders and signed and unsigned LEB128 without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the byte field checks to dX, including packed patterns, both byte orders and variable-length integer encodings.
-Keep independent reference values and verify the same errors on both compiler interfaces.
+Honor `--jobs` when running several Node-free Wasm groups together.
+Keep output in request order and wait for in-flight checks before removing their workspace.
 
 ## Bootstrap details
 

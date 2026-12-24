@@ -1,0 +1,36 @@
+(import header)
+
+; Returns the suffix length after the first byte or a sentinel on empty input.
+(fn size [(n i32/T)] i32/T
+  (match (byte-array/repeat 255 n)
+    ((:bytes 255 :rest tail) (byte-array/length tail))
+    (_ -1)))
+; Mutates a copied suffix and reads both arrays.
+(fn copy [] i32/T
+  (let xs (byte-array/literal 0 255 128)
+    (match xs
+      ((:bytes 0 :rest tail)
+        (do (byte-array/set tail 0 1)
+          (+ (byte-array/get xs 1) (byte-array/get tail 1))))
+      (_ -1))))
+
+; Classifies every byte by an exhaustive pattern.
+(fn classify [(n i32/T)] i32/T
+  (match (byte-array/literal n)
+    ((:bytes) -1)
+    ((:bytes (:or 0 255) :rest) 0)
+    ((:bytes (:as (:range 1 127) x) :rest) (- 0 x))
+    ((:bytes (:as (:range 128 254) x) :rest) x)))
+
+; Stores the low bits of the same input at both widths.
+(fn make [(n i32/T)] header/T (new header/T n n))
+; Matches the endpoints of the unsigned byte range.
+(fn read-tag [(h header/T)] i32/T
+  (match h
+    ({tag (:or 0 255)} -1)
+    ({tag (:as (:range 1 254) n)} n)))
+; Negates the upper half of the unsigned word range.
+(fn read-size [(h header/T)] i32/T
+  (match h
+    ({size (:as (:range 0 32767) n)} n)
+    ({size (:as (:range 32768 65535) n)} (- 0 n))))

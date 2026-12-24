@@ -1,0 +1,228 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/iter)
+(import std/list)
+(import std/pair)
+(import std/text)
+
+; Creates a buffer filled with sentinel bytes.
+(import/fn make "leb" "make" [i32/T] byte-array/T)
+; Overwrites one byte.
+(import/fn put "leb" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Reads one byte.
+(import/fn byte "leb" "byte" [byte-array/T i32/T] i32/T)
+; Measures an unsigned word.
+(import/fn size "leb" "size" [i32/T] i32/T)
+; Encodes an unsigned word.
+(import/fn encode "leb" "encode" [i32/T] byte-array/T)
+; Counts bytes in the supplied buffer.
+(import/fn length "leb" "length" [byte-array/T] i32/T)
+; Reads an unsigned word or returns an error and offset.
+(import/values read "leb" "read" [byte-array/T i32/T i32/T] (pair/T i32/T i32/T))
+; Writes an unsigned word or returns an error and offset.
+(import/values write "leb" "write" [byte-array/T i32/T i32/T i32/T] (pair/T i32/T i32/T))
+; Measures an unsigned wide word.
+(import/fn size64 "leb" "size64" [i64/T] i32/T)
+; Encodes an unsigned wide word.
+(import/fn encode64 "leb" "encode64" [i64/T] byte-array/T)
+; Reads an unsigned wide word or returns an error and offset.
+(import/values read64 "leb" "read64" [byte-array/T i32/T i32/T] (pair/T i32/T i64/T))
+; Reads a signed word of the requested width.
+(import/values signed "leb" "signed" [byte-array/T i32/T i32/T i32/T] (pair/T i32/T i64/T))
+; Measures a signed word.
+(import/fn signed-size "leb" "signed-size" [i64/T] i32/T)
+; Encodes a signed word.
+(import/fn signed-encode "leb" "signed-encode" [i64/T] byte-array/T)
+; Writes a signed word or returns an error and offset.
+(import/values signed-write "leb" "signed-write" [byte-array/T i32/T i32/T i64/T] (pair/T i32/T i32/T))
+; Writes an unsigned wide word or returns an error and offset.
+(import/values write64 "leb" "write64" [byte-array/T i32/T i32/T i64/T] (pair/T i32/T i32/T))
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "LEB128 mismatch in " label)) (cli/exit 1))))
+
+(fn/private small [(actual (pair/T i32/T i32/T)) (code i32/T) (expected i32/T)] unit/T
+  (let [end value] actual
+    (if (and (= end code) (= value expected)) ()
+      (do
+        (cli/eprintln (text/format "LEB128 expected " code " " expected ", got " end " " value))
+        (cli/exit 1)))))
+
+(fn/private wide [(actual (pair/T i32/T i64/T)) (code i32/T) (expected i64/T)] unit/T
+  (let [end value] actual
+    (if (and (= end code) (i64/= value expected)) ()
+      (do
+        (cli/eprintln (text/format "LEB128 expected " code " " expected ", got " end " " value))
+        (cli/exit 1)))))
+
+(fn/private buffer [(b byte-array/T) (count i32/T) (start i32/T) (digits byte-array/T)] unit/T
+  (do
+    (expect "length" (= (length b) count))
+    (iter/for-each (iter/range 0 count) (lambda [i]
+      (let offset (- i start)
+        (expect "encoded bytes or sentinel" (= (byte b i)
+          (if (and (>= offset 0) (< offset (byte-array/length digits)))
+            (byte-array/get digits offset) 165))))))))
+
+(fn/private unsigned32 [(value i32/T) (digits byte-array/T)] unit/T
+  (let/* [
+    (n (byte-array/length digits))
+    (end (+ 1 n))
+    (b (make (+ end 1)))]
+    (do
+      (expect "u32 size" (= (size value) n))
+      (buffer (encode value) n 0 digits)
+      (iter/for-each (iter/range 1 end) (lambda [limit]
+        (do
+          (small (write b 1 limit value) -2 limit)
+          (buffer b (+ end 1) 0 (byte-array/literal)))))
+      (small (write b 1 end value) end 0)
+      (buffer b (+ end 1) 1 digits)
+      (iter/for-each (iter/range 1 end) (lambda [limit]
+        (small (read b 1 limit) -2 limit)))
+      (small (read b 1 (+ end 1)) end value))))
+
+; Uses division by 128 and stops when the last digit fits the requested signedness.
+(fn/private reference [(value i64/T) (negative-allowed bool/T)] (list/T i32/T)
+  (let/* [
+    (base (i64/from-i32 128))
+    (digit (i64/low-bits (i64/rem-unsigned value base)))
+    (rest (if negative-allowed
+      (i64// (i64/- value (i64/from-i32 digit)) base)
+      (i64/div-unsigned value base)))
+    (extension (if (and negative-allowed (>= digit 64)) -1 0))]
+    (if (i64/= rest (i64/from-i32 extension))
+      (list/prepend digit (list/empty))
+      (list/prepend (+ digit 128) (reference rest negative-allowed)))))
+
+; Width zero selects an unsigned word.
+(fn/private word [(width i32/T) (value i64/T)] unit/T
+  (let/* [
+    (sign (!= width 0))
+    (digits (byte-array/of-array (array/of-list (reference value sign))))
+    (n (byte-array/length digits))
+    (start (if sign 1 3))
+    (end (+ start n))
+    (b (make (+ end 1)))
+    (store (lambda [(limit i32/T)]
+      (if sign (signed-write b start limit value) (write64 b start limit value))))
+    (load (lambda [(limit i32/T)]
+      (if sign (signed b start limit width) (read64 b start limit))))]
+    (do
+      (expect "wide size" (= (if sign (signed-size value) (size64 value)) n))
+      (buffer (if sign (signed-encode value) (encode64 value)) n 0 digits)
+      (iter/for-each (iter/range start end) (lambda [limit]
+        (do
+          (small (store limit) -2 limit)
+          (buffer b (+ end 1) 0 (byte-array/literal)))))
+      (small (store end) end 0)
+      (buffer b (+ end 1) start digits)
+      (iter/for-each (iter/range start end) (lambda [limit]
+        (wide (load limit) -2 (i64/from-i32 limit))))
+      (wide (load end) end value)
+      (wide (load (+ end 1)) end value))))
+
+(fn/private invalid [(b byte-array/T) (start i32/T) (limit i32/T)] unit/T
+  (let original (byte-array/clone b)
+    (do
+      (small (read b start limit) -1 start)
+      (small (write b start limit 1) -1 start)
+      (wide (read64 b start limit) -1 (i64/from-i32 start))
+      (small (write64 b start limit (i64/from-i32 -1)) -1 start)
+      (small (signed-write b start limit (i64/from-i32 -1)) -1 start)
+      (array/for-each (array/literal _ 32 33 64) (lambda [width]
+        (wide (signed b start limit width) -1 (i64/from-i32 start))))
+      (buffer b 7 0 original))))
+
+(fn/private unsigned-last [] unit/T
+  (let/* [
+    (padded (make 7))
+    (ten (make 12))]
+    (do
+      (iter/for-each (iter/range 1 10) (lambda [i]
+        (let digit (if (= i 1) 129 128)
+          (do
+            (if (< i 5) (put padded i digit) ())
+            (put ten i digit)))))
+      (iter/for-each (iter/range 0 256) (lambda [last]
+        (do
+          (put padded 5 last)
+          (put ten 10 last)
+          (let result (read padded 1 7)
+            (if (>= last 128) (small result -3 5)
+              (if (>= last 16) (small result -4 5)
+                (small result 6 (+ (i32/<< last 28) 1)))))
+          (let result (read64 ten 1 12)
+            (if (>= last 128) (wide result -3 (i64/from-i32 10))
+              (if (> last 1) (wide result -4 (i64/from-i32 10))
+                (wide result 11 (i64/from-bits (if (= last 1) -2147483648 0) 1))))))))
+      (invalid padded -1 1)
+      (invalid padded 3 2)
+      (invalid padded 0 8)
+      (invalid padded 8 8)
+      (invalid padded 0 2147483647)
+      (invalid padded -2147483648 7))))
+
+; Checks the signed final digit before shifting so out-of-range bits cannot wrap away.
+(fn/private signed-last [(width i32/T)] unit/T
+  (let/* [
+    (count (i32// (+ width 6) 7))
+    (shift (* 7 (- count 1)))
+    (bound (i32/<< 1 (- (- width shift) 1)))
+    (b (make (+ count 2)))]
+    (do
+      (iter/for-each (iter/range 1 count) (lambda [i] (put b i 128)))
+      (iter/for-each (iter/range 0 256) (lambda [last]
+        (do
+          (put b count last)
+          (let/* [
+            (result (signed b 1 (+ count 2) width))
+            (digit (if (< last 64) last (- last 128)))]
+            (if (>= last 128) (wide result -3 (i64/from-i32 count))
+              (if (or (< digit (- 0 bound)) (>= digit bound))
+                (wide result -4 (i64/from-i32 count))
+                (wide result (+ count 1) (i64/<< (i64/from-i32 digit) (i64/from-i32 shift))))))))))))
+
+(fn/private around [(width i32/T) (edge i64/T)] unit/T
+  (iter/for-each (iter/range -1 2) (lambda [delta]
+    (word width (i64/+ edge (i64/from-i32 delta))))))
+
+(fn/private signed-width [(width i32/T)] unit/T
+  (let bound (i64/<< (i64/from-i32 1) (i64/from-i32 (- width 1)))
+    (do
+      (word width (i64/- (i64/from-i32 0) bound))
+      (word width (i64/- bound (i64/from-i32 1)))
+      (array/for-each (array/literal _ -624485 -1 0 1 624485) (lambda [n]
+        (word width (i64/from-i32 n))))
+      (iter/for-each (iter/range 1 (i32// (+ width 6) 7)) (lambda [i]
+        (let edge (i64/<< (i64/from-i32 1) (i64/from-i32 (- (* i 7) 1)))
+          (do
+            (around width edge)
+            (around width (i64/- (i64/from-i32 0) edge))))))
+      (signed-last width))))
+
+; Checks independent byte vectors, all truncated limits and every possible final byte.
+(fn check [] unit/T
+  (do
+    (unsigned32 0 (byte-array/literal 0))
+    (unsigned32 127 (byte-array/literal 127))
+    (unsigned32 128 (byte-array/literal 128 1))
+    (unsigned32 16383 (byte-array/literal 255 127))
+    (unsigned32 16384 (byte-array/literal 128 128 1))
+    (unsigned32 624485 (byte-array/literal 229 142 38))
+    (unsigned32 2097151 (byte-array/literal 255 255 127))
+    (unsigned32 2097152 (byte-array/literal 128 128 128 1))
+    (unsigned32 268435455 (byte-array/literal 255 255 255 127))
+    (unsigned32 268435456 (byte-array/literal 128 128 128 128 1))
+    (unsigned32 2147483647 (byte-array/literal 255 255 255 255 7))
+    (unsigned32 -2147483648 (byte-array/literal 128 128 128 128 8))
+    (unsigned32 -1 (byte-array/literal 255 255 255 255 15))
+    (unsigned-last)
+    (word 0 (i64/from-i32 0))
+    (word 0 (i64/from-i32 1))
+    (word 0 (i64/literal "1311768467463790320"))
+    (word 0 (i64/from-i32 -1))
+    (iter/for-each (iter/range 1 10) (lambda [i]
+      (around 0 (i64/<< (i64/from-i32 1) (i64/from-i32 (* i 7))))))
+    (array/for-each (array/literal _ 32 33 64) signed-width)))
