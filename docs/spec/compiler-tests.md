@@ -9,6 +9,10 @@ The [command input list](../../tests/command-inputs.txt) maps an exact repositor
 For example, editing `pkg/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
 Editing `app/median.dx` or `tests/median.dx` selects `median`.
 The runner schedules each group once even when several paths match.
+For example, `app/shared/csv-input.dx` selects both `formats` and `csv-json`.
+The projection in `app/json-csv.dx` also serves `locate` and `size`.
+Run `tests/commands.sh script-runner` to check that each listed application includes all shell groups that use its literal path.
+Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.
 The command runner includes staged, unstaged and untracked paths and skips the project overview, specification, agent instructions and Markdown under docs and skills.
 A deleted script or any other unrecognized input selects the full command suite, which still requires Node.

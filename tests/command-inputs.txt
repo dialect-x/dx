@@ -1,4 +1,13 @@
+app/csv-columns.dx formats
+app/csv-json.dx csv-json
+app/csv-row.dx formats
+app/json-csv.dx formats csv-json locate size
+app/json-field.dx formats
 app/median.dx median
+app/number-lines.dx lines
+app/reindent.dx lines
+app/repeat.dx integer-options decimal-options
+app/shared/csv-input.dx formats csv-json
 pkg/analysis/batch.dx lint
 pkg/analysis/batch.test.dx lint
 pkg/analysis/binding.dx lint

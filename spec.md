@@ -109,14 +109,15 @@ The changed-suite runner verifies listings in parallel and restores discovery or
 Use `tests/changed.sh --jobs 1 --list` to compare a serial preview.
 Use `tests/commands.sh --list --changed` to preview [affected command checks](docs/spec/compiler-tests.md) for analysis or median edits.
 Use `tests/changed.sh --explain --list` to [identify changed inputs or stale listings](docs/spec/tests.md#native-test-discovery) before running affected suites.
+Editing the shared CSV reader now selects both filter groups and editing the JSON projection also selects source location and size checks.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Extend command selection to application filters with shared inputs.
-Check that edits select every consumer once and keep the fallback for unknown files.
+Move the [literal array checks](tests/literal-array.mjs) to focused dX fixtures for both module and command builds.
+Preserve segment lifetime, chunk boundaries and array freshness.
 
 ## Bootstrap details
 

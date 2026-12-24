@@ -10,6 +10,15 @@ registered=" "
 while read -r name rest; do registered+="$name "; done < "$repo/tests/command-scripts.txt"
 while read -r path consumers; do
   [[ -f $repo/$path && -n $consumers ]] || { echo "Invalid command input $path" >&2; exit 1; }
+  # New literal consumers must join the selection even when a fixture already has other users.
+  if [[ $path == app/* ]]; then
+    while read -r name script rest; do
+      if [[ $(<"$repo/$script") == *"$path"* && " $consumers " != *" $name "* ]]; then
+        echo "Missing command group $name for $path" >&2
+        exit 1
+      fi
+    done < "$repo/tests/command-scripts.txt"
+  fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
     [[ $registered == *" $group "* ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
