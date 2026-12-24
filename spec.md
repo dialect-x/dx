@@ -113,9 +113,10 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use [process/capture-streams](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) to capture a child’s stdout and stderr with independent byte limits on Linux amd64.
-The existing capture operations still inherit stderr.
-Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import.
+Run `tests/commands.sh callback-results` to check returned closures and multi-result callbacks without Node.
+The group compares module bytes with and without effect annotations and records host calls separately for each invocation.
+
+Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -123,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move returned closure and multi-result callback checks from [script integration](tests/script.mjs) into a focused Wasm group.
-Compare annotated and plain module bytes and verify construction and invocation traces with Node blocked.
+Move callback field and payload checks from [script integration](tests/script.mjs) to a focused group.
+Preserve the rejection diagnostics, module bytes and invocation traces with Node blocked.
 
 ## Bootstrap details
 

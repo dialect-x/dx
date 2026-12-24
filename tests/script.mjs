@@ -111,66 +111,11 @@ function exercise(command, script) {
     }
   }
 
-  // A producer pays for construction once and the chosen callback runs only on demand.
-  const producer = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn/private make [(flag bool/T)] (-> i32/T :effects [read]) :effects [tick]
-  (let x (tick)
-    (if flag (return (lambda [] (+ x (read)))) (lambda [] x))))
-(fn run [(flag bool/T)] i32/T :effects [tick read] (apply (make flag)))
-(fn skip [] i32/T :effects [tick] (do (make true) 0))`
   function producerModule(base, source) {
     write(base + '.dx', source)
     write('plain-' + base + '.dx', source.replaceAll(/ :effects \[[^\]]*\]/g, ''))
     return compareModules(base)
   }
-  const producerEvents = []
-  const consumer = new WebAssembly.Instance(producerModule('producer', producer), {env: {
-    read() { producerEvents.push('read'); return 7 },
-    tick() { producerEvents.push('tick'); return 11 },
-  }}).exports
-  assert.equal(consumer.skip(), 0)
-  assert.equal(consumer.run(0), 11)
-  assert.equal(consumer.run(1), 18)
-  assert.deepEqual(producerEvents, ['tick', 'tick', 'tick', 'read'])
-
-  const nativeProducer = `(import std/pair)
-(import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
-(import/fn tick "env" "tick" [] i32/T)
-(fn/private local [] (pair/T i32/T i32/T) (pair/make 42 7))
-(fn/private make [(flag bool/T)] (FnRef [i32/T i32/T] :effects [fetch]) :effects [tick]
-  (do (tick) (if flag (return (ref/values fetch)) (ref/values local))))
-(fn run [(flag bool/T)] i32/T :effects [tick fetch]
-  (let p (apply (make flag)) (- (get p first) (get p second))))
-(fn skip [] i32/T :effects [tick] (do (make true) 0))`
-  const nativeEvents = []
-  const nativeImports = {env: {
-    fetch() { nativeEvents.push('fetch'); return [21, 4] },
-    tick() { nativeEvents.push('tick'); return 11 },
-  }}
-  const nativeConsumer = new WebAssembly.Instance(producerModule('native-producer', nativeProducer), nativeImports).exports
-  assert.equal(nativeConsumer.skip(), 0)
-  assert.equal(nativeConsumer.run(0), 35)
-  assert.equal(nativeConsumer.run(1), 17)
-  assert.deepEqual(nativeEvents, ['tick', 'tick', 'tick', 'fetch'])
-
-  const optionalProducer = `(import std/option)
-(import std/pair)
-(import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
-(import/fn tick "env" "tick" [] i32/T)
-(fn/private make [(flag bool/T)] (option/T (FnRef [i32/T i32/T] :effects [fetch])) :effects [tick]
-  (if flag (return (variant _ Some (ref/values fetch))) (do (tick) (variant _ None))))
-(fn run [(flag bool/T)] i32/T :effects [tick fetch]
-  (match (make flag)
-    ((Some f) (let p (apply f) (- (get p first) (get p second))))
-    ((None) 0)))
-(fn skip [] i32/T :effects [tick] (do (make true) 0))`
-  nativeEvents.length = 0
-  const optionalConsumer = new WebAssembly.Instance(producerModule('optional-producer', optionalProducer), nativeImports).exports
-  assert.equal(optionalConsumer.skip(), 0)
-  assert.equal(optionalConsumer.run(0), 0)
-  assert.equal(optionalConsumer.run(1), 17)
-  assert.deepEqual(nativeEvents, ['tick', 'fetch'])
 
   const fieldProducer = `(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
