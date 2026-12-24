@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh compile-values compile-refresh` to [check compile-time substitution and recovery](docs/spec/compile.md) without Node.
-The checks cover edits between cached runs, source maps, preservation of the last successful build and recovery after fuel exhaustion.
+Run `tests/commands.sh compile-workspace` to [check batched compile-time evaluation](docs/spec/compile.md) without Node.
+The fixture executes both the temporary expressions and the replayed modules, including a result with isolated UTF-16 surrogates.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [workspace compile-time expression checks](tests/compile-transport.mjs) to dX and Wasmtime.
-Start with changes to a dependency and evaluation of identical sibling expressions in a single pass.
+Check compile-time expressions in resident compiler sessions without Node.
+Exercise interleaved builds and checks, filtered test diagnostics and recovery after an edit using the [binary exchange](tools/scalar-exchange.sh).
 
 ## Bootstrap details
 

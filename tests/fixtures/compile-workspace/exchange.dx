@@ -1,0 +1,130 @@
+(import std/array)
+(import std/base64)
+(import std/cli)
+(import std/hex)
+(import std/json)
+(import std/text)
+(import std/utf8)
+
+(struct/private Request [(id text/T) (snapshot text/T)])
+
+(global/private zero text/T "0000000000000000000000000000000000000000000000000000000000000000")
+
+(fn/private field [(item json/T) (name text/T)] json/T
+  (match (json/field item name) ((Some value) value) (_ (trap))))
+
+(fn/private string [(item json/T) (name text/T)] text/T
+  (match (field item name) ((String s) s) (_ (trap))))
+
+(fn/private digest [(item json/T) (name text/T)] text/T
+  (let s (string item name)
+    (match (hex/decode s)
+      ((Ok bytes) :when (and (= (byte-array/length bytes) 32) (text/= s (hex/encode bytes))) s)
+      (_ (trap)))))
+
+(fn/private lines [(path text/T)] (array/T text/T)
+  (match (cli/read-file-text path)
+    ((Ok s) :when (text/ends-with s "\n")
+      (text/split (text/slice-code-units s 0 (- (text/code-unit-length s) 1)) "\n"))
+    (_ (trap))))
+
+(fn/private write [(path text/T) (bytes byte-array/T)] unit/T
+  (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+
+(fn/private request [(line text/T) (kind text/T) (row i32/T) (column i32/T) (path text/T)] Request
+  (let/* [
+    (_ (if (text/starts-with line "DXSCALAR1 ") () (trap)))
+    (frame (match (json/read (text/slice-code-units line 10 (text/code-unit-length line)))
+      ((Ok (:as (Object fields) value)) :when (= (array/length fields) 3) value)
+      (_ (trap))))
+    (item (match (field frame "request")
+      ((:as (Object fields) value) :when (= (array/length fields) 6) value)
+      (_ (trap))))
+    (wasm (string frame "wasm"))
+    (bytes (match (base64/decode wasm) ((Ok data) data) (_ (trap))))]
+    (do
+      (if (and
+        (match (field frame "source") ((Null) true) (_ false))
+        (text/= (string item "path") "app/client.dx")
+        (text/= (string item "kind") kind)
+        (match (json/decode-i32 (field item "line")) ((Ok n) (= n row)) (_ false))
+        (match (json/decode-i32 (field item "column")) ((Ok n) (= n column)) (_ false))
+        (text/= wasm (base64/encode bytes))) () (trap))
+      (write path bytes)
+      (new Request (digest item "id") (digest item "snapshot")))))
+
+(fn/private reply [(r Request) (fields text/T)] text/T
+  (text/format "{\"id\":" (json/quote (get r id)) ",\"snapshot\":" (json/quote (get r snapshot)) "," fields "}"))
+
+(fn/private value [(r Request) (s text/T)] text/T
+  (reply r (text/format "\"value\":" (json/quote s))))
+
+(fn/private batch [(name text/T) (answers text/T)] unit/T
+  (match (utf8/encode (text/format "{\"answers\":[" answers "],\"source\":null}"))
+    ((Ok data) (write (text/format name ".json") data))
+    (_ (trap))))
+
+(fn/private dependency [(r Request)] unit/T
+  (do
+    (batch "initial" (value r "42"))
+    (batch "wrong-id" (value (new Request (global/get zero) (get r snapshot)) "42"))
+    (batch "wrong-source" (value (new Request (get r id) (global/get zero)) "42"))
+    (batch "leading-zero" (value r "042"))
+    (batch "ambiguous" (reply r "\"value\":\"42\",\"error\":\"ambiguous\""))))
+
+(fn/private siblings [(left Request) (right Request)] text/T
+  (let/* [
+    (a (value left "21"))
+    (b (value right "21"))]
+    (do
+      (if (and (! (text/= (get left id) (get right id))) (text/= (get left snapshot) (get right snapshot))) () (trap))
+      (text/format a "," b))))
+
+(fn/private pairs [(left Request) (right Request)] unit/T
+  (let/* [
+    (a (value left "21"))
+    (b (value right "21"))
+    (wrong (new Request (get right id) (global/get zero)))]
+    (do
+      (batch "pair" (siblings left right))
+      (batch "swapped" (text/format b "," a))
+      (batch "duplicate" (text/format a "," a))
+      (batch "mixed" (text/format a "," (value wrong "21")))
+      (batch "failed" (text/format a "," (reply right "\"error\":\"second evaluation failed\""))))))
+
+(fn/private nested [(finish bool/T)] unit/T
+  (match (lines "siblings.frames")
+    ((:array a b)
+      (let/* [
+        (left (request a "i32" 1 34 "left.wasm"))
+        (right (request b "i32" 1 47 "right.wasm"))]
+        (if finish
+          (match (lines "parent.frames")
+            ((:array line)
+              (let parent (request line "i32" 1 22 "parent.wasm")
+                (if (and
+                  (text/= (get parent snapshot) (get left snapshot))
+                  (! (text/= (get parent id) (get left id)))
+                  (! (text/= (get parent id) (get right id))))
+                  (batch "complete" (text/format (siblings left right) "," (value parent "42")))
+                  (trap))))
+            (_ (trap)))
+          (pairs left right))))
+    (_ (trap))))
+
+; Checks request locations and writes replies for the next compiler pass.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "initial") (match (lines "initial.frames")
+      ((:array line) (dependency (request line "i32" 2 22 "initial.wasm")))
+      (_ (trap))))
+    ((:array "text") (match (lines "text.frames")
+      ((:array line)
+        (let r (request line "text" 1 22 "units.wasm")
+          (do
+            (batch "units" (value r "[0,55296,33,56320,65535]"))
+            (batch "invalid" (value r "[0,]")))))
+      (_ (trap))))
+    ((:array "siblings") (nested false))
+    ((:array "parent") (nested true))
+    (_ (trap))))

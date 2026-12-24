@@ -13,6 +13,7 @@ command-markers tests/commands/command-markers.sh
 command-references tests/commands/command-references.sh
 compile-values tests/commands/compile-values.sh
 compile-refresh tests/commands/compile-refresh.sh
+compile-workspace tests/commands/compile-workspace.sh
 paths tests/commands/paths.sh --native
 display tests/commands/display.sh --native
 files tests/commands/files.sh --native

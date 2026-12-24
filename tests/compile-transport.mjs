@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {answerScalar, compilerArgs, compileStandalone, sourceLayout} from '../tools/standalone.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 
 const compiler = process.argv[2]
@@ -74,94 +74,6 @@ try {
   assert.equal(String(invoke(run)), 'ok\n')
   writeFileSync(granted, report('(compile ' + sample + ')'))
   assert.match(invoke(run, undefined, 1), /grant\.dx:1:42: compile cannot depend on a host import/)
-
-  mkdirSync(file('app'))
-  mkdirSync(file('api'))
-  save('app/dx.lib', '(library "app" (depend dep (path "../api")))')
-  save('api/dx.lib', '(library "api" (expose math))')
-  const leaf = save('api/math.dx', '(fn n [] i32/T 41)')
-  const client = save('app/client.dx', '(import dep/math)\n(fn answer [] i32/T (compile (+ 1 (math/n))))')
-  const args = ['build', '--workspace', cwd, '--module', client, '-o', '-']
-  assert.equal(module(invoke(args)).answer(), 42)
-  const layout = sourceLayout(client, cwd)
-  const raw = (scalar, input, query = 'module') => spawnSync('wasmtime', compilerArgs(compiler, layout, query, [], {scalar}),
-    {cwd, env, input, encoding: 'utf8', timeout: 30000})
-  assert.equal(raw('replay', 'not a reply', 'check').status, 0)
-  const unsupported = raw()
-  assert.equal(unsupported.status, 1)
-  assert.equal(unsupported.stdout, '')
-  assert.match(unsupported.stderr, /client\.dx:2:\d+: compile requires a build-time evaluator/)
-  const pending = raw('once')
-  assert.equal(pending.status, 4)
-  assert.match(pending.stdout, /^DXSCALAR1 \{.*\}\n$/)
-  const line = pending.stdout.slice(0, -1)
-  const {answer} = answerScalar(line, [])
-  assert.equal(answer.value, '42')
-  assert.throws(() => answerScalar('note: ' + line, []))
-  assert.throws(() => answerScalar(line + '\n' + line, []))
-  assert.throws(() => answerScalar(line, [answer]))
-  assert.throws(() => answerScalar(line.replace('"kind":"i32"', '"kind":"other"'), []))
-  assert.throws(() => answerScalar(line.replace('"wasm":"', '"wasm":"!'), []))
-  const replay = reply => {
-    const result = raw('replay', JSON.stringify({answers: [reply], source: null}))
-    assert.equal(result.status, 1)
-    assert.equal(result.stdout, '')
-    return result.stderr
-  }
-  assert.match(replay({...answer, id: '0'.repeat(64)}), /input changed/)
-  assert.match(replay({...answer, snapshot: '0'.repeat(64)}), /input changed/)
-  assert.match(replay({...answer, value: '042'}), /invalid compile-time result/)
-  assert.match(replay({...answer, error: 'ambiguous'}), /invalid compile-time reply/)
-  writeFileSync(leaf, '(fn n [] i32/T 42)')
-  assert.match(replay(answer), /input changed/)
-  assert.equal(module(invoke(args)).answer(), 43)
-  writeFileSync(client, '(fn answer [] i32/T 44)')
-  assert.match(replay(answer), /input changed/)
-
-  writeFileSync(client, '(fn label [] text/T (compile (ref/cast text/T (u16-array/literal 0 55296 33 56320 65535))))')
-  const packed = raw('once')
-  assert.equal(packed.status, 4)
-  const units = answerScalar(packed.stdout.trimEnd(), []).answer
-  assert.equal(units.value, '[0,55296,33,56320,65535]')
-  assert.match(replay({...units, value: '[0,]'}), /invalid compile-time result/)
-  assert.equal(raw('replay', JSON.stringify({answers: [units], source: null})).status, 0)
-
-  // Identical sibling modules have distinct identities and share one compiler pass.
-  const twins = '(fn answer [] i32/T (compile (+ (compile 21) (compile 21))))'
-  writeFileSync(client, twins)
-  const requests = raw('once')
-  assert.equal(requests.status, 4)
-  const lines = requests.stdout.trimEnd().split('\n')
-  assert.equal(lines.length, 2)
-  const answers = []
-  const [left, right] = lines.map(frame => answerScalar(frame, answers).answer)
-  assert.deepEqual(answers, [left, right])
-  assert.notEqual(left.id, right.id)
-  assert.equal(left.snapshot, right.snapshot)
-  assert.deepEqual(answers.map(item => item.value), ['21', '21'])
-  const batch = items => raw('replay', JSON.stringify({answers: items, source: null}))
-  for (const replies of [[right, left], [left, left], [left, {...right, snapshot: '0'.repeat(64)}]]) {
-    const rejected = batch(replies)
-    assert.equal(rejected.status, 1)
-    assert.equal(rejected.stdout, '')
-    assert.match(rejected.stderr, /input changed/)
-  }
-  const dependent = batch(answers)
-  assert.equal(dependent.status, 4)
-  const parent = answerScalar(dependent.stdout.trimEnd(), answers).answer
-  assert.equal(parent.value, '42')
-  assert.equal(answers.length, 3)
-  assert.equal(batch(answers).status, 0)
-  assert.equal(module(invoke(args)).answer(), 42)
-  const failed = batch([left, {id: right.id, snapshot: right.snapshot, error: 'second evaluation failed'}])
-  assert.equal(failed.status, 1)
-  assert.match(failed.stderr, /client\.dx:1:\d+: second evaluation failed/)
-  assert.equal(failed.stdout, '')
-  writeFileSync(client, twins + '\n')
-  const stale = batch(answers)
-  assert.equal(stale.status, 1)
-  assert.match(stale.stderr, /input changed/)
-  assert.equal(stale.stdout, '')
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

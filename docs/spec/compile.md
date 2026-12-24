@@ -160,4 +160,6 @@ An [embedding host](../guide/embedding.md#evaluate-build-time-values) supplies i
 The [adapter](../../compiler/adapter.dx) itself stays import-free.
 Run `tests/commands.sh compile-values` to check scalar results, literal substitution, test discovery and the UTF-16 limit without Node.
 Run [`tests/commands.sh compile-refresh`](../../tests/commands/compile-refresh.sh) for source edits, source maps, failed publication and recovery after fuel exhaustion.
+Run [`tests/commands.sh compile-workspace`](../../tests/commands/compile-workspace.sh) to check dependency edits, sibling requests and replayed UTF-16 results without Node.
+The [exchange fixture](../../tests/fixtures/compile-workspace/exchange.dx) checks the identity, snapshot and location of each request before Wasmtime executes its expression.
 For the implementation checks, see the [language tests](../../compiler/compile-expression.test.dx), [exchange tests](../../compiler/compile-exchange.test.dx), [command tests](../../tests/compile-transport.mjs) and [host limits](../../tests/compile-evaluator.mjs).

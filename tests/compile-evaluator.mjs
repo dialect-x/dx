@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
+import {answerScalar} from '../tools/standalone.mjs'
 import {evaluateScalar} from '../tools/compile-evaluator.mjs'
 
 function binary(fields) {
@@ -12,6 +13,21 @@ const marked = (n, marker = 'i64') => '(rec (type $t (func (result i32))) (type 
 const start = body => '(func $start ' + body + ') (start $start)'
 const next = binary('(global $x (mut i32) (i32.const 40))' + start('i32.const 41 global.set $x') +
   value('global.get $x i32.const 1 i32.add global.set $x global.get $x'))
+
+// Keep the JavaScript host's framing checks independent of compiler replay.
+{
+  const request = {id: '1'.repeat(64), snapshot: '2'.repeat(64), path: 'client.dx', line: 1, column: 22, kind: 'i32'}
+  const line = 'DXSCALAR1 ' + JSON.stringify({request, wasm: next.toString('base64'), source: null})
+  const answers = []
+  const {answer} = answerScalar(line, answers)
+  assert.equal(answer.value, '42')
+  assert.deepEqual(answers, [answer])
+  assert.throws(() => answerScalar('note: ' + line, []))
+  assert.throws(() => answerScalar(line + '\n' + line, []))
+  assert.throws(() => answerScalar(line, [answer]))
+  assert.throws(() => answerScalar(line.replace('"kind":"i32"', '"kind":"other"'), []))
+  assert.throws(() => answerScalar(line.replace('"wasm":"', '"wasm":"!'), []))
+}
 
 function fresh() {
   assert.deepEqual(evaluateScalar('i32', next), {value: '42'})
