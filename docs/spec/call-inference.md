@@ -6,6 +6,7 @@ The compiler infers a [common native function reference type](../../tests/wasm/f
 The [cross-module checks](../../tests/wasm/function-refs/check.dx) call the returned functions and verify their signatures, results and effects on the original module state.
 A nullable reference and a non-null reference with the same signature keep the signature and allow null.
 Distinct signatures widen to `non-null-funcref` when neither branch can return null and to `funcref` otherwise.
+Run `tests/commands.sh reference-widening` to [cast and invoke an erased reference from another Wasm module](../../tests/commands/reference-widening.sh).
 An arm that exits contributes no value to the result.
 
 The standalone checker follows aliases when checking host imports.

@@ -113,8 +113,7 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh library-effects` to check inferred iterator effects, ordering, trait calls and callback forwarding without Node.
-The group uses the [dX import reader](tests/fixtures/function-imports.dx) to check that the iterator modules need no host functions.
+Run `tests/commands.sh reference-widening local-inference` to invoke an erased reference, query local bindings and check a mapped callback trap without Node.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +123,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move function reference widening and local inference checks from [script integration](tests/script.mjs) to focused groups.
-Invoke the erased reference and verify the inferred types, binding locations and errors with Node blocked.
+Move deep expression and constructor checks from [script integration](tests/script.mjs) to focused groups.
+Generate the deep inputs in dX and verify the effect paths, editor answers and execution order with Node blocked.
 
 ## Bootstrap details
 

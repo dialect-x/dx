@@ -39,7 +39,7 @@ When combining hints, check the inferred signature against each original annotat
 Include a reordered alias and an unused alias parameter so expansion cannot silently discard a constraint.
 For a returned local, keep the original annotation for checking the completed initializer and reporting its holes.
 Test both the unresolved position and the resolved types with distinct input and output types.
-Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and the `partial.dx` case in `tests/script.mjs`.
+Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and `tests/commands.sh local-inference` for the partially annotated local in `tests/step-inference.test.dx`.
 
 When changing retries, nest a result that stays ambiguous under the supplied hint as well as one the hint resolves.
 Use a cursor on an initializer token and `symbol/report-count` to detect repeated visits independently of machine speed.
@@ -59,7 +59,7 @@ When a sibling supplies a missing input, use the retried branch for any remainin
 Keep an exiting body's control flow separate from the inferred result in its callback signature.
 Run `node tests/check-session.mjs --compiler FILE.wasm --exits` to compare edits.
 Keep both arms reachable through an exported function parameter.
-Exercise the normal path and the mapped trap in `tests/script.mjs` when changing exit handling.
+Run `tests/commands.sh local-inference` to exercise the normal path and the mapped trap when changing exit handling.
 
 Each call checks operands in source order and uses evidence from earlier operands to infer later ones.
 Regression tests execute 100 nested type-ascribed `pair/make` calls and exercise 4,000 nested generic calls, including early return and a diagnostic for an invalid innermost operand.

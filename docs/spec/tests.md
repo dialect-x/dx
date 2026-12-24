@@ -503,7 +503,7 @@ Repeated paths keep separate source text, locations and input hashes.
 The [batch checks](../../tests/dx-test.mjs) compare Wasmtime output for each module, listing and diagnostic with a fresh WASI instance of the same compiler.
 For documentation the instance reads one block on its own input stream.
 
-[Script checks](../../tests/script.mjs) share the [inference suite](../../tests/step-inference.test.dx) with ordinary dX test discovery.
+[Local inference checks](../../tests/commands/local-inference.sh) share the [inference suite](../../tests/step-inference.test.dx) with ordinary dX test discovery.
 The launcher checks both types and definitions in the same snapshot and exercises guest execution, exit status and source mapping.
 
 [Launcher tests](../../tests/launcher.mjs) share a process for printed previews with identical imports.
