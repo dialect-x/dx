@@ -5,6 +5,16 @@
 ## Native test discovery
 
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.
+Use [`tests/changed.sh`](../../tests/changed.sh) for fast feedback on checkout edits after a full `./dx test` run.
+When the installed test helpers are stale, the selector runs `tools/test-host.sh --refresh` before discovery, including for `--list`.
+This rebuilds the Wasm helpers and reuses the native executable if its sources and identity still match the installation record.
+The selector runs regular dX suites with changed direct or transitive inputs, including manifest and lockfile presence.
+Pass `--compiler FILE.wasm` to reuse a current command, then optionally `--list` to preview the selection and a base commit to compare against instead of `HEAD`.
+The selector includes untracked files, staged edits and both paths of a move.
+It keeps suites with missing, stale or unreadable listings and runs all suites on compiler or test infrastructure changes.
+A verified listing describes dependencies, so a clean selection says nothing about a previous failure.
+Use the full suite at integration and keep explicit Markdown, command and Wasm checks separate.
+
 By default the walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
 Explicit Markdown pages, loose dX files and directories can share one listing or execution request.

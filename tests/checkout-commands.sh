@@ -14,6 +14,11 @@ unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
 bash "$work/tools/test-host.sh" --install
 bash "$work/tools/test-host.sh" --check
+# A helper edit should not need a C toolchain or replace the native executable.
+printf '\n' >>"$work/compiler/test-record.dx"
+CC=false bash "$work/tools/test-host.sh" --refresh
+bash "$work/tools/test-host.sh" --check
+bash tests/commands/changed.sh "$work"
 cd "$work/app"
 echo '(test "checkout" (= 42 42))' > answer.test.dx
 dx test answer.test.dx > report

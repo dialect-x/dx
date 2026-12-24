@@ -131,12 +131,20 @@
 (struct/private Request [(select bool/T) (cwd text/T) (std text/T) (compiler text/T) (filter text/T)
   (standard Root) (roots (map/T text/T Root)) (workspace text/T)])
 
-(fn/private listing [(local Root) (standard Root) (entry text/T) (workspace text/T) (std text/T)
-  (compiler text/T) (label text/T) (filter text/T)] (option/T (array/T text/T))
-  (let data (try/option (option/of-result (cli/read-file-bytes-at 3 (slot std entry) 16777216 :follow false)))
-    (display data compiler workspace (lambda [inputs] (valid local standard entry workspace inputs)) label filter)))
+; Reports whether a recorded dependency intersects the physical paths edited since the base.
+(fn affected [(changes (map/T text/T unit/T)) (inputs json/T)] bool/T
+  (match inputs
+    ((Object rows) (array/any rows (lambda [row] (map/contains changes (get row key)))))
+    (_ true)))
 
-(fn/private lookup [(request Request) (label text/T)] (option/T (array/T text/T))
+(fn/private listing [(local Root) (standard Root) (entry text/T) (workspace text/T) (std text/T)
+  (compiler text/T) (label text/T) (filter text/T) (changes (map/T text/T unit/T))] (option/T (array/T text/T))
+  (let data (try/option (option/of-result (cli/read-file-bytes-at 3 (slot std entry) 16777216 :follow false)))
+    (display data compiler workspace (lambda [inputs]
+      (and (or (= (map/size changes) 0) (! (affected changes inputs)))
+        (valid local standard entry workspace inputs))) label filter)))
+
+(fn/private lookup [(request Request) (label text/T) (changes (map/T text/T unit/T))] (option/T (array/T text/T))
   (let/* [
     (entry (path/resolve (get request cwd) label))
     (parent (path/parent entry))
@@ -148,7 +156,7 @@
       ((Some (File)) (if (text/= (get request workspace) "") parent (get request workspace)))
       (_ (return (variant _ None)))))
     (grant (if (text/= workspace "") local (try/option (map/get roots workspace))))]
-    (listing grant (get request standard) entry workspace (get request std) (get request compiler) label (get request filter))))
+    (listing grant (get request standard) entry workspace (get request std) (get request compiler) label (get request filter) changes)))
 
 (fn/private field [(value text/T)] unit/T
   (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
@@ -165,7 +173,7 @@
         (if (= (text/builder-length out) 0) (field (array/get files 0))
           (do (cli/print (text/of-builder out)) (cli/exit 3)))
         (flush out))
-      (match (lookup request label)
+      (match (lookup request label (map/create))
         ((Some lines) :when (get request select)
           (do
             (if (= (array/length lines) 0) () (do (field "") (field label)))
@@ -470,6 +478,24 @@
 ; Verifies discovery records, runs a saved suite or stages compiled tests for a Markdown page.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "--affected" cwd std compiler :rest names)
+      (let/* [
+        (roots ((map/create text/T Root)))
+        (request (new Request true cwd std compiler "" (root std 4) roots ""))
+        (changes ((map/create text/T unit/T)))
+        (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
+        (items (text/split source (nul)))
+        (end (match (array/find-index items (lambda [s] (text/= s "")))
+          ((Some n) n) (_ (trap))))]
+        (do
+          (grants roots names 0)
+          (iter/for-each (iter/range 0 end) (lambda [i]
+            (map/put changes (path/resolve cwd (array/get items i)) ())))
+          ; Only omit a suite after validating its entire listing and dependency set.
+          (iter/for-each (iter/range (+ end 1) (array/length items)) (lambda [i]
+            (let label (array/get items i)
+              (if (or (text/= label "") (option/is-some (lookup request label changes))) ()
+                (field label))))))))
     ((:array "--local-suites" index count cwd std compiler filter :rest names)
       (let/* [
         (start (match (text/parse-i32 index) ((Some n) n) (_ (trap))))
@@ -482,7 +508,7 @@
           (restore-suites (new Request false cwd std compiler filter (root std 4) roots "")
             (+ 5 (array/length names)) (text/split plan (nul)) start step))))
     ((:array "--workspace" workspace std entry compiler label filter)
-      (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter)
+      (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter (map/create))
         ((Some lines) :when (> (array/length lines) 0) (array/for-each lines cli/println))
         (_ (cli/exit 2))))
     ((:array "--load-library" workspace entry standard compiler filter)

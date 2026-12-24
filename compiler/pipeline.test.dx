@@ -18,6 +18,7 @@
 (import std/equal)
 (import std/iter)
 (import std/list)
+(import std/map)
 (import std/wasm)
 (import std/option)
 (import std/reader)
@@ -280,6 +281,17 @@
       (do
         (byte-array/set record 0 (i32/^ (byte-array/get record 0) 1))
         (option/is-none (read))))))
+
+(test "affected suites include recorded absent inputs and match only complete paths"
+  (let/* [
+    (changes ((map/create text/T unit/T)))
+    (inputs (match (json/read "{\"/work/a.dx\":\"sum\",\"/work/dx.lib\":null}")
+      ((Ok value) value) (_ (trap))))]
+    (do
+      (map/put changes "/work/a.dx2" ())
+      (and (! (test-record/affected changes inputs))
+        (do (map/put changes "/work/dx.lib" ()) (test-record/affected changes inputs))
+        (test-record/affected changes (variant json/T Null))))))
 
 (test "fresh and saved builds can defer either test section until input reporting succeeds"
   (let/* [

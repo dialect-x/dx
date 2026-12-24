@@ -59,7 +59,15 @@ if [[ ${1-} == --check ]]; then
 fi
 host=test-host before=
 if [[ -f $root/tools/bootstrap.sh ]]; then before=$(inputs); fi
-source "$(dirname -- "$0")/compile-host.sh"
+if [[ ${1-} == --refresh && -n $before ]] && "$root/tools/test-host.sh" --check-eval; then
+  # Only the Wasm helpers changed, so keep the executable and verify it again before recording it.
+  identity=$(cd "$root" && LC_ALL=C host_identity)
+  source "$root/tools/compile-host.sh" --helpers
+  [[ $identity == "$(cd "$root" && LC_ALL=C host_identity)" ]]
+  "$root/tools/test-host.sh" --check-eval
+else
+  source "$root/tools/compile-host.sh" --full
+fi
 if [[ -n $before ]]; then
   after=$(inputs)
   [[ $before == "$after" ]]

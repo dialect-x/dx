@@ -143,6 +143,8 @@ See the [command test guide](.claude/skills/dx-compiler/references/tooling/comma
 
 Write pure library examples as named boolean tests in `tests/*.test.dx` where practical.
 Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery.
+On Linux amd64 with the native test host, use [`tests/changed.sh`](docs/spec/tests.md#native-test-discovery) for affected checkout suites and add `--list` to see the selection.
+Keep integration runs separate because verified dependency records describe imports rather than previous test outcomes.
 Run `./dx test FILE.md` after editing named documentation tests or `./dx test --markdown DIR` for a guide tree.
 Run `./dx test FILE.dx` after editing an `@example` fence in a module.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
