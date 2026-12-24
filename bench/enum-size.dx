@@ -1,0 +1,72 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+; Builds commands from the checkout adapter and the supplied standard library.
+(import/fn build "current" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T] (result/T byte-array/T text/T))
+
+(struct/private Operation [(name text/T) (imports text/T) (traits text/T) (params text/T) (result text/T) (call text/T)])
+
+(fn/private (require A E) [(input (result/T A E)) (message text/T)] A
+  (match input ((Ok value) value) (_ (do (cli/eprintln message) (trap)))))
+
+(fn/private program [(op Operation) (count i32/T)] text/T
+  (let/* [
+    (name (get op name))
+    (cases (array/init count (lambda [i] (text/format "(Case" i ")"))))]
+    (text/format (get op imports) "\n(enum Mode " (text/join cases " ") " :derive [" (get op traits)
+      "])\n(fn " name " [" (get op params) "] " (get op result) " " (get op call)
+      ")\n(export \"" name "\" " name ")\n(fn main [] unit/T ())")))
+
+(fn/private section [(sections (list/T wasm/Section)) (id i32/T)] i32/T
+  (match (list/find sections (lambda [s] (= (get s id) id)))
+    ((Some s) (get s length))
+    (_ (trap))))
+
+(fn/private report [(name text/T) (count i32/T) (path text/T)] unit/T
+  (let/* [
+    (bytes (require (cli/read-file-bytes path 16777216) path))
+    (exports (require (wasm/exports bytes) path))
+    (sections (require (wasm/sections bytes) path))
+    (has (lambda [(label text/T)]
+      (list/any exports (lambda [entry]
+        (and (text/= (get entry name) label) (match (get entry kind) ((Function) true) (_ false)))))))]
+    (if (and (= (list/length exports) 2) (has name) (has "_start"))
+      (cli/println (text/format name "\t" count "\t" (byte-array/length bytes)
+        "\t" (section sections 1) "\t" (section sections 10)))
+      (do (cli/eprintln (text/format "Unexpected exports in " path)) (trap)))))
+
+(fn/private generate [(op Operation) (count i32/T) (path text/T) (paths (array/T text/T)) (sources (array/T text/T))] unit/T
+  (do
+    (array/set sources 0 (program op count))
+    (match (build (array/get paths 0) paths sources true)
+      ((Err why) (do (cli/eprintln why) (trap)))
+      ((Ok bytes) (require (cli/with-create-new path (lambda [out] (cli/write-chunk out bytes))) path)))))
+
+; Generates the samples when passed library filenames and inspects stripped commands otherwise.
+(fn main [] unit/T
+  (let/* [
+    (files (cli/args))
+    (paths (array/map-indexed files (lambda [i file] (if (= i 0) file (text/format "std/" file)))))
+    (sources (array/map-indexed files (lambda [i file]
+      (if (= i 0) "" (require (cli/read-file-text-at 4 file) file)))))
+    (ops (array/literal _
+      (new Operation "values" "(import std/enum)" "enum/Values" "" "(array/T Mode)" "((enum/values Mode))")
+      (new Operation "same" "(import std/equal)" "equal/Eq" "(a Mode) (b Mode)" "bool/T" "(equal/same a b)")
+      (new Operation "code" "(import std/equal)\n(import std/hash)" "equal/Eq hash/Hash" "(value Mode)" "i32/T" "(hash/of value)")
+      (new Operation "compare" "(import std/equal)\n(import std/order)" "equal/Eq order/Ord" "(a Mode) (b Mode)" "order/T" "(order/compare a b)")))
+    (inspect (= (array/length files) 0))]
+    (do
+      (if inspect (cli/println "name\tcount\tbytes\ttypeBytes\tcodeBytes") ())
+      (iter/for-each (iter/of-array ops) (lambda [op]
+        (let/* [
+          (name (get op name))
+          (counts (if (text/= name "values") (array/literal _ 1 2 7 8 9 10 32 128 10001)
+            (array/literal _ 1 2 8 32 128)))]
+          (iter/for-each (iter/of-array counts) (lambda [count]
+            (let path (text/format name "-" count ".wasm")
+              (if inspect (report name count path) (generate op count path paths sources)))))))))))

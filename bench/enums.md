@@ -4,30 +4,21 @@
 
 ## Derived enum operations
 
-Build the in-memory compiler from the checkout with a trusted Wasm seed and run the benchmark with wasm-tools 1.264.0 on the search path.
-
-```sh
-(
-  set -eu
-  work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
-  tools/bootstrap.sh --module "$work/adapter.wasm" lib/dx.wasm
-  node bench/enum-size.mjs "$work/adapter.wasm"
-)
-```
+Run `bench/enum-size.sh` with Wasmtime and wasm-tools on the search path.
+The [dX driver](enum-size.dx) builds all 24 commands with one adapter, checks the exports and reads the type and code section lengths with `std/wasm`.
 
 Each command exports one operation on dynamic enum inputs and an empty command entry.
 The benchmark validates the generated WasmGC and measures bytes after stripping the name section.
 
 ### Recorded operation sizes
 
-At `ef25f38d`, the following sizes in bytes were identical for 1, 2, 8, 32 and 128 cases declared in the entry file.
+At `0378801d` on linux.local, the following sizes in bytes were identical for 1, 2, 8, 32 and 128 cases declared in the entry file.
 
 | Operation | Type section | Code section | Command |
 | --- | ---: | ---: | ---: |
 | Equality | 40 | 46 | 125 |
 | Hashing | 22 | 35 | 96 |
-| Ordering | 84 | 85 | 211 |
+| Ordering | 68 | 83 | 193 |
 
 ### Representation and imports
 
@@ -55,13 +46,13 @@ The [enum benchmark](#derived-enum-operations) also measures a command that expo
 The baseline is the self-hosted compiler at `6b7bcbc`.
 The table shows complete command sizes in bytes.
 
-| Cases | `6b7bcbc` | `ef25f38d` |
-| ---: | ---: | ---: |
-| 8 | 135 | 135 |
-| 9 | 140 | 138 |
-| 32 | 257 | 138 |
-| 128 | 802 | 140 |
-| 10,001 | 143,606 | 142 |
+| Cases | `6b7bcbc` | `ef25f38d` | `0378801d` on linux.local |
+| ---: | ---: | ---: | ---: |
+| 8 | 135 | 135 | 133 |
+| 9 | 140 | 138 | 136 |
+| 32 | 257 | 138 | 136 |
+| 128 | 802 | 140 | 138 |
+| 10,001 | 143,606 | 142 | 140 |
 
 ### Array initialization
 
