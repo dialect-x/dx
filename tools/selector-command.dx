@@ -13,6 +13,9 @@
 ; The workspace index is -1 when the command uses the default import roots.
 (struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (write bool/T) (check bool/T)])
 
+; Retains the original ranges and the quoted file prefix for a span listing.
+(struct Spans [(prefix text/T) (forms (array/T reader/Form))])
+
 ; Stores the selected forms or the edits for a replacement command.
 (enum Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
 

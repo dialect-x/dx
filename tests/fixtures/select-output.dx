@@ -5,7 +5,7 @@
 (import query-file :as file)
 
 ; Counts UTF-16 units from the literal source instead of querying the selector.
-(fn/private listings [(name text/T) (broken text/T)] unit/T
+(fn/private listings [(name text/T) (broken text/T) (absolute text/T)] unit/T
   (let/* [
     (form "(f ; 🙂\r\n  x)")
     (count 8193)
@@ -20,6 +20,7 @@
       (file/save name (text/repeat (text/format form "\n") count))
       (file/save "spans" spans)
       (file/save "preview" preview)
+      (file/save "absolute" (text/replace preview name absolute))
       (file/line "both" (text/format spans "(span " (json/quote broken) " 0 3)")))))
 
 ; Splits a supplementary character across the first two query transfer pages.
@@ -57,9 +58,9 @@
 ; Writes selector inputs and expected output for page boundaries and projected documents.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array name broken path)
+    ((:array name broken path absolute)
       (do
-        (listings name broken)
+        (listings name broken absolute)
         (documents)
         (sources path)))
     (_ (cli/exit 2))))

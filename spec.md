@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh span-pages` to check [wide replacement transfer](tests/fixtures/span/check.dx) without Node.
-The dX client and reader share the [preview type](tools/selector-command.dx) and check five interleaved edits across UTF-16 pages.
+Run `tests/commands.sh span-pages` for [typed span and preview checks](tests/fixtures/span/check.dx) without Node.
+The client compares every row across page boundaries and verifies the reader stops after 8,193 forms.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [paged span and preview comparisons](tests/select.mjs) to the typed reader client.
-Check every row for escaped labels and CRLF input, count all 8,193 forms and enforce the page bound.
+Move invalid UTF-16 selector and document diagnostics from the [source range adapter](tests/source-ranges.mjs) into the typed reader client.
+Exercise direct query parsing and command arguments with the same unpaired surrogate.
 
 ## Bootstrap details
 

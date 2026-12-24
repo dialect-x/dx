@@ -64,42 +64,6 @@ function checkReplacementPermissions() {
   }
 }
 
-function checkProjections() {
-  const name = 'odd "\\ 🙂\t\n.dx'
-  const file = join(dir, name)
-  const form = '(f ; 🙂\r\n  x)'
-  const count = 8193
-  const source = (form + '\n').repeat(count)
-  const rows = Array.from({length: count}, (_, i) => {
-    const start = (form.length + 1) * i
-    return `(span ${JSON.stringify(name)} ${start} ${start + form.length})`
-  })
-  writeFileSync(file, source, {flag: 'wx'})
-  const lines = label => rows.map((_, i) => label + ':' + (2 * i + 1) + ':1: ' + form)
-  const seen = []
-  assert.equal(run(['--forms', '(form f)', file], session, row => seen.push(row)), rows.length)
-  assert.equal(seen.length, rows.length)
-  assert.ok(seen.every(row => row === form))
-  seen.length = 0
-  assert.equal(run(['(form f)', file], session, row => seen.push(row)), rows.length)
-  assert.deepEqual(seen, lines(file))
-
-  const chunks = []
-  const input = session.document(name, source)
-  const request = session.compileRequest('(form f)')
-  assert.equal(session.spans(request, input, true, chunk => chunks.push(chunk)), rows.length)
-  assert.ok(chunks.length > 1 && chunks.every(chunk => chunk.length <= 32768))
-  assert.equal(chunks.join('\n'), rows.join('\n'))
-
-  chunks.length = 0
-  const listing = session.matches(request, {source, ...input}, false, 'preview', true)
-  assert.equal(listing.render(chunk => chunks.push(chunk)), rows.length)
-  assert.ok(chunks.length > 1 && chunks.every(chunk => chunk.length <= 32768))
-  assert.equal(chunks.join('\n'), lines(name).join('\n'))
-
-  rmSync(file)
-}
-
 function checkCache(limits) {
   const root = mkdtempSync(join(dir, 'scan-'))
   const files = ['a.dx', 'b.dx', 'c.dx'].map(name => join(root, name))
@@ -467,7 +431,6 @@ try {
   checkViewCache()
   await checkSession()
   await checkFileSession()
-  checkProjections()
   {
     writeFileSync(path, `(import std/selector)
 (import std/result)

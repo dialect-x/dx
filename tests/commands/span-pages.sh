@@ -35,6 +35,7 @@ cd "$work"
 (assert_return (invoke "invalid" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "split-pair") (i32.const 1))
 (assert_return (invoke "replacements" (ref.extern 1)) (i32.const 1))
+(assert_return (invoke "projections" (ref.extern 1)) (i32.const 1))
 WAST
 } >span.wast
 wasmtime wast -W gc=y,function-references=y,tail-call=y span.wast

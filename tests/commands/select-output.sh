@@ -6,7 +6,7 @@ query=(select --compiler "$compiler")
 name=$'odd "\\ 🙂\t\n.dx'
 broken=$work/broken.sexp
 (cd "$repo" && ./dx build --compiler "$compiler" tests/fixtures/select-output.dx -o "$work/expect.wasm")
-wasmtime run -W gc=y,function-references=y,tail-call=y --dir . expect.wasm "$name" "$broken" "$work/code.dx"
+wasmtime run -W gc=y,function-references=y,tail-call=y --dir . expect.wasm "$name" "$broken" "$work/code.dx" "$work/$name"
 
 # Keep the absolute JSON path and the relative span paths distinct.
 success() {
@@ -51,6 +51,8 @@ listing() {
   fi
 }
 
+listing 0 "$name" --forms '(form f)' "$work/$name"
+listing 0 absolute '(form f)' "$work/$name"
 listing 0 spans --spans '(form f)' "$name"
 listing 0 preview '(form f)' "$name"
 listing 0 "$name" --forms '(form f)' "$name"

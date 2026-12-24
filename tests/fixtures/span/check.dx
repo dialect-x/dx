@@ -147,9 +147,11 @@
 (type/alias Request (result/T selector/Request text/T))
 ; Parses one query from staged UTF-16 units.
 (import/fn query "span" "query" [transfer/TextInput] Request)
+; Retains a selected document for rendering.
+(type/alias Matches (result/T selector-command/Matches text/T))
 ; Returns the hit count, updated source and an opaque preview handle.
 (import/values find-matches "span" "find-matches" [Request Document bool/T bool/T bool/T]
-  (pair/T i32/T (pair/T text/T (result/T selector-command/Matches text/T))))
+  (pair/T i32/T (pair/T text/T Matches)))
 
 ; Tracks the next replacement while the reader is reporting edits.
 (global (mut next-hit) i32/T -1)
@@ -194,3 +196,45 @@
       (let reply (find-matches plan (get doc first) true false false)
         (and (= (get reply first) 5) (= (global/get next-hit) 5)
           (same-text (get (get reply second) first) (text/format "(f " wide " " wide "  x " wide ")")))))))
+
+; Keeps a prepared range listing between page requests.
+(type/alias Listing (result/T selector-command/Spans text/T))
+; Prepares the original form ranges for rendering.
+(import/fn spans "span" "spans" [Request Document] Listing)
+; Renders a page of complete span records.
+(import/values rows "span" "rows" [Listing i32/T bool/T] (pair/T i32/T text/T))
+; Renders a preview page with optional offsets for a long source slice.
+(import/values preview-rows "span" "preview-rows" [Matches i32/T]
+  (pair/T i32/T (pair/T text/T (pair/T i32/T (pair/T i32/T i32/T)))))
+
+; Short forms fit entirely in each returned page.
+(fn/private preview [(view Matches) (first i32/T)] (pair/T i32/T text/T)
+  (let [count [chunk [start [end at]]]] (preview-rows view first)
+    (if (and (= start 0) (= end 0) (= at 0)) (pair/make count chunk) (trap))))
+
+(fn/private listing [(page (-> i32/T (pair/T i32/T text/T))) (row (-> i32/T text/T)) (first i32/T)] bool/T
+  (let [count chunk] (page first)
+    (if (= first 8193) (and (= count 0) (= (units chunk) 0))
+      (and (> count 0) (< count 8193) (<= count (- 8193 first)) (<= (units chunk) 32768)
+        (same-text chunk (text/join (array/init count (lambda [i] (row (+ first i)))) "\n"))
+        (listing page row (+ first count))))))
+
+; Checks every span and preview row with an escaped label and CRLF inside each form.
+(fn projections [(original extern/T)] bool/T
+  (let/* [
+    (name "odd \"\\ 🙂\t\n.dx")
+    (form "(f ; 🙂\r\n  x)")
+    (width (text/code-unit-length form))
+    (source (text/repeat (text/format form "\n") 8193))
+    (doc (get (document (client/field source) (client/field name) original
+      (ref/null (array/T (array/T text/T))) 2147483647 67108864) first))
+    (request (query (client/field "(form f)")))
+    (view (spans request doc))
+    ([count [_ matches]] (find-matches request doc false false true))]
+    (and (= count 8193)
+      (listing (lambda [first] (rows view first true))
+        (lambda [i]
+          (let start (* (+ width 1) i)
+            (text/format "(span \"odd \\\"\\\\ 🙂\\t\\n.dx\" " start " " (+ start width) ")"))) 0)
+      (listing (lambda [first] (preview matches first))
+        (lambda [i] (text/format name ":" (+ (* 2 i) 1) ":1: " form)) 0))))

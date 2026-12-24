@@ -159,11 +159,8 @@
 (fn document-error [(value (result/T input/T text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
-; Retains the original ranges and the quoted file prefix for a span listing.
-(struct/opaque Spans [(prefix text/T) (forms (array/T reader/Form))])
-
 ; Validates a read-only query before returning any output.
-(fn spans [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))] (result/T Spans text/T)
+(fn spans [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))] (result/T selector-command/Spans text/T)
   (let/* [
     (request (try/result q))
     (doc (try/result d))]
@@ -172,14 +169,14 @@
         (let/* [
           (forms (try/result (input/try-select-forms doc plan)))
           (prefix (text/format "(span " (json/quote (input/label doc)) " "))]
-          (variant _ Ok (new Spans prefix forms))))
+          (variant _ Ok (new selector-command/Spans prefix forms))))
       (_ (raise "Expected a read-only selector")))))
 
 (fn/private decimal-width [(n i32/T)] i32/T
   (if (< n 10) 1 (+ 1 (decimal-width (i32// n 10)))))
 
 ; Measure complete rows up to one transfer page and allow a single longer row.
-(fn/private measure [(view Spans) (at i32/T) (size i32/T) (batch bool/T)] (pair/T i32/T i32/T)
+(fn/private measure [(view selector-command/Spans) (at i32/T) (size i32/T) (batch bool/T)] (pair/T i32/T i32/T)
   (if (= at (array/length (get view forms))) (pair/make at size)
     (let/* [
       (form (array/get (get view forms) at))
@@ -197,7 +194,7 @@
       (if (< value 10) at (digits out at (i32// value 10))))))
 
 ; Write one packed batch from the end so neither a row nor an offset needs a temporary string.
-(fn/private render [(view Spans) (out u16-array/T) (first i32/T) (i i32/T) (end i32/T)] text/T
+(fn/private render [(view selector-command/Spans) (out u16-array/T) (first i32/T) (i i32/T) (end i32/T)] text/T
   (let/* [
     (form (array/get (get view forms) i))
     (prefix (get view prefix))
@@ -213,7 +210,7 @@
           (u16-array/set out (- start 1) 10)
           (render view out first (- i 1) (- start 1)))))))
 
-(fn/private rows [(value (result/T Spans text/T)) (first i32/T) (batch bool/T)] (pair/T i32/T text/T)
+(fn/private rows [(value (result/T selector-command/Spans text/T)) (first i32/T) (batch bool/T)] (pair/T i32/T text/T)
   (match value
     ((Err message) (pair/make -1 message))
     ((Ok view)

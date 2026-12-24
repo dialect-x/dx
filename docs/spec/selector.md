@@ -198,7 +198,8 @@ An unmatched selector prints no rows and exits with status 1.
 The [dX reader](../../tools/span.dx) formats default selector rows and patch previews in batches.
 Long overlapping matches use slices of the original source at UTF-16 offsets.
 JSON replies and resident queries retain their structured fields.
-The [adapter checks](../../tests/select.mjs) compare the concatenated pages against the expected spans and preview rows.
+The [typed reader checks](../../tests/fixtures/span/check.dx) verify all 8,193 span and preview rows with an escaped label and CRLF inside each form.
+The [launcher checks](../../tests/commands/select-output.sh) also compare absolute and relative file names.
 
 The [search scanner](../../tools/search.dx) batches complete command-line rows in one page of scratch memory per scanner.
 It copies the path prefix and writes the line number alongside the original bytes, then reports the number of matches.

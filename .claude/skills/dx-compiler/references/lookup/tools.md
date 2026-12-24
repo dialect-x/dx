@@ -27,7 +27,7 @@ The host supplies native substring search through `reader.contains` on ordinary 
 The dX reader checks a new JSON, CSV or Markdown view after conversion.
 On a byte-identical cache hit, pass the groups and current text to `may-match` with the document handle and request.
 Detailed hits carry the rendered replacement for each edit.
-For a dX client of `find-matches`, import the [shared preview type](../../../../../tools/selector-command.dx) from the same module as the reader.
+For dX clients of `spans` and `find-matches`, import the [shared listing and preview types](../../../../../tools/selector-command.dx) from the same module as the reader.
 Wasmtime checks the concrete result type even if the client discards the handle.
 Run `tests/commands.sh span-pages` to check linking, replacement callbacks and page boundaries.
 Check a file-scoped patch against both the selector library and the installed command after changing request handling.
