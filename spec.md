@@ -104,14 +104,15 @@ The [graph checks](.claude/skills/dx/references/standard-library/graphs.md) comp
 
 The [argument checks](docs/spec/compiler-tests.md) exercise optional calls, Unicode suggestions, command routing and completion arrays across Wasm modules without Node.
 The [iterator checks](docs/spec/compiler-tests.md) observe cursor sharing, identity and vector state after traps without Node.
+The [text driver](docs/spec/ordered.md) checks malformed UTF-16 and scalar edits while the [decimal driver](docs/spec/decimal.md) verifies 17,122 reference cases without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the text and decimal execution checks to dX on both compiler interfaces without Node.
-Compare edit distances with an independent model and preserve malformed UTF-16, bounds traps and decimal edge cases.
+Move the streaming UTF-8 checks to dX on both compiler interfaces without Node.
+Keep strict prefix timing, replacement boundaries, every scalar partition and persistent decoder failures.
 
 ## Bootstrap details
 

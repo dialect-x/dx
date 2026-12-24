@@ -10,6 +10,9 @@ Typed JSON decoders enforce JSON number syntax and retain the width and original
 [Float formatting](../../.claude/skills/dx/references/numerics/scalars.md#floating-point-values) supplies `text/of-f32`, `text/of-f64`, `text/Display` and `json/Encode`.
 Finite values round trip through their shortest significant digits, including the sign of zero.
 The JSON writer rejects nonfinite tokens.
+The [decimal driver](../../tests/wasm/text/number.dx) compares both widths with an [independent Python reference](../../tests/decimal-reference.py).
+The reference rounds binary32 inputs directly against exact integer midpoints to avoid double rounding.
+For binary64 it uses Python’s float parser and shortest representation with dX notation thresholds.
 Run `tests/run-wasm.sh text json` and `./dx test tests/f32.test.dx tests/f64.test.dx tests/json-decode.test.dx tests/json-encode.test.dx`.
 
 [Decimal options](../../.claude/skills/dx/references/commands/cli.md) support optional, required, defaulted and repeated finite `f64/T` values.

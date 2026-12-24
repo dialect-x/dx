@@ -63,7 +63,7 @@ Use [the prefix benchmark](../../bench/workloads.md#stored-prefix-lookup) with `
 
 The compiler and argument parser use `text/one-edit-apart` for a single Unicode scalar insertion, deletion, substitution or adjacent transposition.
 Both callers suppress ambiguous hints and apply their own name eligibility rules.
-Run `tests/run-wasm.sh text args` for exhaustive short strings and option diagnostics.
+Run `tests/run-wasm.sh text args` for [exhaustive short strings](../../tests/wasm/text/distance.dx) and option diagnostics.
 
 `text/levenshtein` measures general scalar edit distance with one row of working storage.
 It counts an adjacent swap as two edits.

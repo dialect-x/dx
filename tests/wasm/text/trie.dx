@@ -1,0 +1,15 @@
+(import std/radix-trie :as t)
+
+; Distinguishes isolated surrogates from a complete scalar in the trie.
+(fn check [(high text/T) (low text/T) (pair text/T)] bool/T
+  (let tree (t/create)
+    (and
+      (t/insert tree high)
+      (t/insert tree low)
+      (t/contains tree high)
+      (t/contains tree low)
+      (! (t/contains tree pair 1))
+      (= (array/length (t/prefixes tree pair)) 0)
+      (t/insert tree pair)
+      (t/contains tree pair)
+      (= (array/length (t/prefixes tree pair)) 1))))

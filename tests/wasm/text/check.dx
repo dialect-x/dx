@@ -1,0 +1,177 @@
+(import distance)
+(import number)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+; Carries the line cursor returned by the provider.
+(type/alias Stream (iter/T (result/T text/T i32/T)))
+
+; Checks that a trie distinguishes isolated surrogates from complete pairs.
+(import/fn trie "trie" "check" [text/T text/T text/T] bool/T)
+; Checks empty, scalar and composite formatting with side effects.
+(import/fn formatted "provider" "formatted" [] bool/T)
+; Checks that an early return skips the remaining operands.
+(import/fn stopped "provider" "stopped" [] bool/T)
+; Starts a word cursor.
+(import/fn words "provider" "words" [text/T] (iter/T text/Word))
+; Checks a word and its scalar offsets or verifies exhaustion.
+(import/fn check-next "provider" "check-next" [(iter/T text/Word) text/T i32/T i32/T] bool/T)
+; Splits a text into fields.
+(import/fn fields "provider" "fields" [text/T text/T] (array/T text/T))
+; Checks both halves of a split or returns a sentinel for no match.
+(import/fn once "provider" "once" [text/T text/T text/T text/T] i32/T)
+; Splits the input into two chunks separated by an empty chunk.
+(import/fn stream "provider" "stream" [text/T i32/T] Stream)
+; Advances the line cursor or returns null on exhaustion.
+(import/fn pull "provider" "pull" [Stream] (Nullable text/T))
+; Splits the complete input into lines.
+(import/fn lines "provider" "lines" [text/T] (array/T text/T))
+; Counts returned fields.
+(import/fn length "provider" "length" [(array/T text/T)] i32/T)
+; Returns the field at an index.
+(import/fn field "provider" "field" [(array/T text/T) i32/T] text/T)
+; Joins fields with a separator.
+(import/fn join "provider" "join" [(array/T text/T) text/T] text/T)
+; Allocates an empty builder.
+(import/fn builder "provider" "builder" [] text/Builder)
+; Appends a fragment without clearing the builder.
+(import/fn append "provider" "append" [text/Builder text/T] unit/T :wasm/type (FnRef text/Builder text/T unit/T))
+; Counts accumulated UTF-16 units.
+(import/fn units "provider" "units" [text/Builder] i32/T)
+; Reads a snapshot of the current fragments.
+(import/fn snapshot "provider" "snapshot" [text/Builder] text/T)
+; Compares UTF-16 contents.
+(import/fn same "provider" "same" [text/T text/T] bool/T)
+; Slices raw UTF-16 units without validating scalar boundaries.
+(import/fn slice "provider" "slice" [text/T i32/T i32/T] text/T)
+; Searches for a unit at or after a given offset.
+(import/fn scan "provider" "scan" [text/T i32/T i32/T] i32/T)
+; Counts fields after splitting and rejoining repeated separators.
+(import/fn many "provider" "many" [i32/T] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Text check failed for " label)) (cli/exit 1))))
+
+(fn/private raw-units [] unit/T
+  (let/* [
+    (raw (u16-array/literal 56320 97 55357 56898 55296))
+    (input (ref/cast text/T raw))]
+    (do
+      ; Every unit in the input occurs exactly once.
+      (iter/for-each (iter/range 0 6) (lambda [start]
+        (do
+          (iter/for-each (iter/range 0 5) (lambda [i]
+            (expect "scan" (= (scan input (u16-array/get raw i) start) (if (< i start) 5 i)))))
+          (iter/for-each (iter/range start 6) (lambda [end]
+            (let expected (u16-array/repeat 0 (- end start))
+              (do
+                (iter/for-each (iter/range start end) (lambda [i]
+                  (u16-array/set expected (- i start) (u16-array/get raw i))))
+                (expect "slice" (same (slice input start end) (ref/cast text/T expected))))))))))
+      (array/for-each (array/literal _ "🍋" "🙂" "𝄞") (lambda [pair]
+        (expect pair (trie
+          (ref/cast text/T (u16-array/literal (text/code-unit-at pair 0)))
+          (ref/cast text/T (u16-array/literal (text/code-unit-at pair 1)))
+          pair)))))))
+
+(fn/private snapshots [] unit/T
+  (let out (builder)
+    (do
+      (expect "empty builder" (and (same (snapshot out) "") (= (units out) 0)))
+      (append out "🙂")
+      (let saved (snapshot out)
+        (do
+          (append out "")
+          (append out "🟡")
+          (append out "x")
+          (append out "🟡")
+          (expect "snapshot" (and (= (units out) 7) (same saved "🙂") (same (snapshot out) "🙂🟡x🟡")))))
+      (expect "independent builder" (same (snapshot (builder)) "")))))
+
+(fn/private exhausted [(cursor (iter/T text/Word))] bool/T
+  (and (check-next cursor "" -1 -1) (check-next cursor "" -1 -1)))
+
+(fn/private word-cases [] unit/T
+  (do
+    (expect "empty words" (and (exhausted (words "")) (exhausted (words " \r\t\n"))))
+    (let cursor (words "  🙂e\u0301\t\tβ\u00a0x  z ")
+      (expect "scalar offsets" (and (check-next cursor "🙂e\u0301" 2 5)
+        (check-next cursor "β\u00a0x" 7 10) (check-next cursor "z" 12 13) (exhausted cursor))))
+    (let cursor (words "a\u000bb\u000cc")
+      (expect "vertical whitespace" (and (check-next cursor "a" 0 1)
+        (check-next cursor "b" 2 3) (check-next cursor "c" 4 5) (exhausted cursor))))))
+
+(fn/private matches [(items (array/T text/T)) (expected (array/T text/T))] bool/T
+  (and (= (length items) (array/length expected))
+    (iter/all (iter/range 0 (length items)) (lambda [i] (same (field items i) (array/get expected i))))))
+
+(fn/private split [(s text/T) (separator text/T) (expected (array/T text/T)) (joined text/T)] unit/T
+  (let items (fields s separator)
+    (expect (text/format "split " s " by " separator) (and
+      (matches items expected) (same (join items separator) s) (same (join items "|") joined)))))
+
+(fn/private split-cases [] unit/T
+  (do
+    (split "" ":" (array/literal _ "") "")
+    (split "" "" (array/literal _) "")
+    (split "abc" "" (array/literal _ "a" "b" "c") "a|b|c")
+    (split "A🙂e\u0301" "" (array/literal _ "A" "🙂" "e" "\u0301") "A|🙂|e|\u0301")
+    (split "abc" "abcd" (array/literal _ "abc") "abc")
+    (split "abc" ":" (array/literal _ "abc") "abc")
+    (split ":a::b:" ":" (array/literal _ "" "a" "" "b" "") "|a||b|")
+    (split "🙂🙂x🙂" "🙂" (array/literal _ "" "" "x" "") "||x|")
+    (split "aaaaa" "aa" (array/literal _ "" "" "a") "||a")
+    (split "abababacababac" "ababac" (array/literal _ "ab" "" "") "ab||")
+    (split "a\u0000b\u0000" "\u0000" (array/literal _ "a" "b" "") "a|b|")
+    (expect "split once" (and
+      (= (once "key=value=more" "=" "key" "value=more") 1)
+      (= (once "=value" "=" "" "value") 1)
+      (= (once "key=" "=" "key" "") 1)
+      (= (once "aaaa" "aa" "" "aa") 1)
+      (= (once "none" "=" "" "") -1)
+      (= (once "🙂🟡x🟡" "🟡" "🙂" "x🟡") 1)
+      (= (once "abc" "" "" "abc") 1)
+      (= (once "" "" "" "") 1)))
+    (expect "many fields" (= (many 50000) 50001))))
+
+(fn/private line-case [(s text/T) (expected (array/T text/T))] unit/T
+  (let n (text/code-unit-length s)
+    (do
+      (iter/for-each (iter/range 0 (+ n 1)) (lambda [i]
+        ; All corpus strings are well formed, so a low surrogate marks the only invalid cut.
+        (if (and (< i n) (>= (text/code-unit-at s i) 56320) (< (text/code-unit-at s i) 57344)) ()
+          (let cursor (stream s i)
+            (expect (text/format "lines at " i " in " s) (and
+              (array/all expected (lambda [line] (match (pull cursor)
+                ((non-null actual) (same actual line))
+                (null false))))
+              (ref/is-null (pull cursor)) (ref/is-null (pull cursor))))))))
+      (expect "whole lines" (matches (lines s) expected)))))
+
+(fn/private line-cases [] unit/T
+  (do
+    (line-case "" (array/literal _))
+    (line-case "abc" (array/literal _ "abc"))
+    (line-case "\r\n" (array/literal _ ""))
+    (line-case "\n\r" (array/literal _ "" ""))
+    (line-case "\r\n\r\n" (array/literal _ "" ""))
+    (line-case "A🙂\rB\n\r\nC" (array/literal _ "A🙂" "B" "" "C"))
+    (line-case "last\r" (array/literal _ "last"))
+    (line-case "x\ny\n" (array/literal _ "x" "y"))
+    (line-case "x\u2028y" (array/literal _ "x\u2028y"))))
+
+; Checks UTF-16 boundaries, formatting, edits, builder snapshots and field cursors.
+(fn main [] unit/T
+  (do
+    (number/check)
+    (raw-units)
+    (distance/check)
+    (expect "format" (formatted))
+    (expect "early return" (stopped))
+    (snapshots)
+    (word-cases)
+    (split-cases)
+    (line-cases)))

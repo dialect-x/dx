@@ -1,0 +1,151 @@
+(import std/iter)
+(import std/result)
+(import std/text)
+
+; Tracks the order of display calls.
+(struct Tick [(mut value i32/T)])
+
+; Adjusts a value before rendering.
+(fn advance [(x Tick)] Tick
+  (do (set x value (+ (get x value) 10)) x))
+
+; Renders a value while recording the call.
+(fn render [(x Tick)] text/T
+  (do (set x value (+ 1 (get x value))) (text/of (get x value))))
+(impl text/Display Tick (display render))
+
+; Checks empty, scalar and composite formatting with side effects.
+(fn formatted [] bool/T
+  (let x (new Tick 0)
+    (and (text/= (text/format) "")
+      (text/= (text/format true) "true")
+      (text/= (text/format "🙂" (advance x) "," x "," (advance x) ":" (get x value)) "🙂11,12,23:23")
+      (text/= (text/format (array/literal i32/T 1 2) false) "[1 2]false"))))
+
+; Returns in the middle of a formatting expression.
+(fn early [] text/T (text/format "before" (return "stop") (trap)))
+
+; Checks that an early return skips the remaining operands.
+(fn stopped [] bool/T (text/= (early) "stop"))
+
+; Starts a word cursor.
+(fn words [(s text/T)] (iter/T text/Word) (text/words s))
+
+; Checks a word and its scalar offsets or verifies exhaustion.
+(fn check-next [(it (iter/T text/Word)) (expected text/T) (start i32/T) (end i32/T)] bool/T
+  (match (iter/next it)
+    ((None) (= start -1))
+    ((Some w) (and (= (get w start) start) (= (get w end) end) (text/= (get w value) expected)))))
+
+; Splits a text into fields.
+(fn fields [(s text/T) (sep text/T)] (array/T text/T) (text/split s sep))
+
+; Checks both halves of a split or returns a sentinel for no match.
+(fn once [(s text/T) (sep text/T) (left text/T) (right text/T)] i32/T
+  (match (text/split-once s sep)
+    ((None) -1)
+    ((Some fields) (if (and (text/= left (get fields first)) (text/= right (get fields second))) 1 0))))
+
+; Carries line values or source errors.
+(type/alias Stream (iter/T (result/T text/T i32/T)))
+
+; Splits the input into two chunks separated by an empty chunk.
+(fn stream [(s text/T) (i i32/T)] Stream
+  (text/try-lines (iter/of-array (array/literal (result/T text/T i32/T)
+    (variant result/T Ok (text/slice s 0 i))
+    (variant result/T Ok "")
+    (variant result/T Ok (text/slice s i (text/code-unit-length s)))))))
+
+; Advances the line cursor or returns null on exhaustion.
+(fn pull [(source Stream)] (Nullable text/T)
+  (match (iter/next source)
+    ((None) (ref/null text/T))
+    ((Some (Ok s)) (ref/nullable s))
+    ((Some (Err _)) (trap))))
+
+; Splits the complete input into lines.
+(fn lines [(s text/T)] (array/T text/T) (text/lines s))
+
+; Counts returned fields.
+(fn length [(items (array/T text/T))] i32/T (array/length items))
+
+; Returns the field at an index.
+(fn field [(items (array/T text/T)) (i i32/T)] text/T (array/get items i))
+
+; Joins fields with a separator.
+(fn join [(items (array/T text/T)) (sep text/T)] text/T (text/join items sep))
+
+; Allocates an empty builder.
+(fn builder [] text/Builder (text/builder))
+
+; Appends a fragment without clearing the builder.
+(fn append [(out text/Builder) (part text/T)] unit/T (text/append out part))
+
+; Counts accumulated UTF-16 units.
+(fn units [(out text/Builder)] i32/T (text/builder-length out))
+
+; Reads a snapshot of the current fragments.
+(fn snapshot [(out text/Builder)] text/T (text/of-builder out))
+
+; Reads a prefix without flattening the entire builder.
+(fn bounded [(out text/Builder)] bool/T (text/= (text/builder-prefix out 2) "AA"))
+
+; Fills a builder to the signed length limit using shared blocks.
+(fn full-builder [] text/Builder
+  (let/* [
+    (out (text/builder))
+    (block (text/from-code-units (array/repeat 65 65536) 0 65536))]
+    (do
+      (iter/for-each (iter/range 0 32767) (lambda [_] (text/append out block)))
+      (text/append out (text/slice block 0 65535))
+      out)))
+
+; Measures scalar edit distance.
+(fn distance [(a text/T) (b text/T)] i32/T (text/levenshtein a b))
+
+; Checks whether two strings are one edit apart.
+(fn near [(a text/T) (b text/T)] bool/T (text/one-edit-apart a b))
+
+; Compares UTF-16 contents.
+(fn same [(a text/T) (b text/T)] bool/T (text/= a b))
+
+; Slices raw UTF-16 units without validating scalar boundaries.
+(fn slice [(s text/T) (start i32/T) (end i32/T)] text/T (text/slice-code-units s start end))
+
+; Searches for a unit at or after a given offset.
+(fn scan [(s text/T) (unit i32/T) (at i32/T)] i32/T (text/scan-to-unit s unit at))
+
+; Counts fields after splitting and rejoining repeated separators.
+(fn many [(n i32/T)] i32/T
+  (let/* [
+    (s (text/from-code-units (array/repeat 58 n) 0 n))
+    (fields (text/split s ":"))]
+    (if (text/= s (text/join fields ":")) (array/length fields) -1)))
+
+(fn/private raw [] text/T
+  (ref/cast text/T (u16-array/literal 56320 97 55357 56898 55296)))
+
+; Exposes invalid scan offsets to Wasmtime assertions.
+(fn probe-scan [(at i32/T)] i32/T (scan (raw) 97 at))
+
+; Exposes invalid slice endpoints to Wasmtime assertions.
+(fn probe-slice [(start i32/T) (end i32/T)] i32/T
+  (text/code-unit-length (slice (raw) start end)))
+
+; Holds the builder while Wasmtime recovers from an append trap.
+(global (mut retained) (Nullable text/Builder) (ref/null text/Builder))
+
+; Retains a full builder across a trapping append and verifies bounded reads.
+(fn prepare [] bool/T
+  (let out (full-builder)
+    (do
+      (append out "")
+      (global/set retained (ref/nullable out))
+      (bounded out))))
+
+; Attempts to exceed the signed builder length by one unit.
+(fn overflow [] i32/T
+  (do (append (ref/require-non-null (global/get retained)) "x") 0))
+
+; Reads the retained builder length before and after overflow.
+(fn retained-length [] i32/T (units (ref/require-non-null (global/get retained))))

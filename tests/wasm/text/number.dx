@@ -1,0 +1,67 @@
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Returns unsigned binary32 bits or minus one for an unrepresentable value.
+(import/fn parse32 "decimal" "parse32" [(array/T i32/T)] i64/T)
+; Renders a binary32 bit pattern.
+(import/fn render32 "decimal" "render32" [i32/T] text/T)
+; Renders a binary64 bit pattern.
+(import/fn render "decimal" "render" [i64/T] text/T)
+; Counts code units in a rendered value.
+(import/fn length "decimal" "length" [text/T] i32/T)
+; Reads one code unit from a rendered value.
+(import/fn code "decimal" "code" [text/T i32/T] i32/T)
+; Returns binary64 bits or a quiet NaN for an unrepresentable value.
+(import/fn parse "decimal" "parse" [text/T] i64/T)
+; Allocates the input for one decimal spelling.
+(import/fn buffer "decimal" "buffer" [i32/T] (array/T i32/T))
+; Writes an input code unit.
+(import/fn put "decimal" "put" [(array/T i32/T) i32/T i32/T] unit/T :wasm/type (FnRef (array/T i32/T) i32/T i32/T unit/T))
+; Parses a decimal supplied as code units.
+(import/fn bits "decimal" "bits" [(array/T i32/T)] i64/T)
+
+(fn/private integer [(value text/T)] i64/T
+  (match (text/parse-i64 value)
+    ((Some n) n)
+    (_ (do (cli/eprintln (text/format "Invalid reference integer " value)) (cli/exit 1) (trap)))))
+
+(fn/private read [(source text/T) (single text/T) (double text/T)] bool/T
+  (let/* [
+    (n (text/code-unit-length source))
+    (input (buffer n))]
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i] (put input i (text/code-unit-at source i))))
+      (and (i64/= (parse32 input) (integer single)) (i64/= (bits input) (integer double))))))
+
+(fn/private spelling [(actual text/T) (expected text/T)] bool/T
+  (and (= (length actual) (text/code-unit-length expected))
+    (iter/all (iter/range 0 (length actual)) (lambda [i]
+      (= (code actual i) (text/code-unit-at expected i))))))
+
+(fn/private double [(raw i64/T) (expected text/T)] bool/T
+  (let/* [
+    (value (render raw))
+    (exponent (i64/literal "9218868437227405312"))]
+    (and (spelling value expected)
+      (or (i64/= (i64/& raw exponent) exponent) (i64/= (parse value) raw)))))
+
+(fn/private matches [(i i32/T) (line text/T)] bool/T
+  (match (text/split line "\t")
+    ((:array "p" source a b) (and (< i 3908) (read source a b)))
+    ((:array "f" raw expected) (and (>= i 3908) (< i 6930)
+      (match (text/parse-i32 raw)
+        ((Some n) (spelling (render32 n) expected))
+        (_ false))))
+    ((:array "d" raw expected) (and (>= i 6930) (double (integer raw) expected)))
+    (_ false)))
+
+; Checks each independent reference and rejects a truncated input stream.
+(fn check [] unit/T
+  (let count (iter/fold (cli/stdin-lines) 0 (lambda [i row]
+    (match row
+      ((Ok line) :when (matches i line) (+ i 1))
+      ((Ok line) (do (cli/eprintln (text/format "Decimal mismatch at row " (+ i 1) " for " line)) (cli/exit 1) (trap)))
+      (_ (do (cli/eprintln "Cannot read decimal reference") (cli/exit 1) (trap))))))
+    (if (= count 17122) ()
+      (do (cli/eprintln (text/format "Expected 17122 decimal vectors but read " count)) (cli/exit 1)))))

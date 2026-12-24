@@ -1,0 +1,93 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Measures the scalar edit distance in the provider.
+(import/fn distance "provider" "distance" [text/T text/T] i32/T)
+; Recognizes exactly one insertion, deletion, substitution or adjacent swap.
+(import/fn near "provider" "near" [text/T text/T] bool/T)
+
+(struct/private Word [(parts (array/T text/T)) (value text/T)])
+
+; Retains the original scalar boundaries independently of the text decoder.
+(fn/private enumerate [(out (vector/T Word)) (alphabet (array/T text/T)) (parts (array/T text/T))] unit/T
+  (let n (array/length parts)
+    (do
+      (vector/push out (new Word parts (text/join parts "")))
+      (if (< n 3)
+        (array/for-each alphabet (lambda [c]
+          (enumerate out alphabet (array/init (+ n 1) (lambda [i]
+            (if (= i n) c (array/get parts i))))))) ()))))
+
+(fn/private minimum [(a i32/T) (b i32/T)] i32/T (if (< a b) a b))
+
+; Fills the entire prefix matrix including the empty row and column.
+(fn/private model [(a (array/T text/T)) (b (array/T text/T))] i32/T
+  (let/* [
+    (m (array/length a))
+    (n (array/length b))
+    (rows (array/init (+ m 1) (lambda [i]
+      (array/init (+ n 1) (lambda [j] (if (= j 0) i j))))))]
+    (do
+      (iter/for-each (iter/range 1 (+ m 1)) (lambda [i]
+        (let/* [
+          (row (array/get rows i))
+          (above (array/get rows (- i 1)))]
+          (iter/for-each (iter/range 1 (+ n 1)) (lambda [j]
+            (let/* [
+              (cost (if (text/= (array/get a (- i 1)) (array/get b (- j 1))) 0 1))
+              (change (+ cost (array/get above (- j 1))))
+              (extend (+ 1 (minimum (array/get above j) (array/get row (- j 1)))))]
+              (array/set row j (minimum change extend))))))))
+      (array/get (array/get rows m) n))))
+
+(fn/private edits [(word Word) (alphabet (array/T text/T))] (set/T text/T)
+  (let/* [
+    (out ((set/create text/T)))
+    (parts (get word parts))
+    (n (array/length parts))
+    (slice (lambda [(a i32/T) (b i32/T)]
+      (text/join (array/init (- b a) (lambda [i] (array/get parts (+ a i)))) "")))]
+    (do
+      (iter/for-each (iter/range 0 (+ n 1)) (lambda [i]
+        (let/* [
+          (left (slice 0 i))
+          (edit (lambda [(count i32/T) (insert text/T)]
+            (do (set/insert out (text/format left insert (slice (+ i count) n))) ())))]
+          (do
+            (array/for-each alphabet (lambda [c] (edit 0 c)))
+            (if (< i n)
+              (do (edit 1 "") (array/for-each alphabet (lambda [c] (edit 1 c)))) ())
+            (if (< (+ i 1) n)
+              (edit 2 (text/format (array/get parts (+ i 1)) (array/get parts i))) ())))))
+      (set/remove out (get word value))
+      out)))
+
+; Checks all pairs of words up to three scalars and highly asymmetric inputs.
+(fn check [] unit/T
+  (let/* [
+    (alphabet (array/literal _ "a" "b" "🍋" "🍊" "𐍋"))
+    (out ((vector/create Word)))
+    (_ (enumerate out alphabet (array/literal text/T)))
+    (words (array/of-vector out))
+    (long (text/join (array/repeat "ab" 50000) ""))]
+    (do
+      (if (= (array/length words) 156) () (trap))
+      (array/for-each words (lambda [a]
+        (let candidates (edits a alphabet)
+          (array/for-each words (lambda [b]
+            (let/* [
+              (x (get a value))
+              (y (get b value))
+              (expected (model (get a parts) (get b parts)))
+              (single (set/contains candidates y))]
+              (if (and (= (distance x y) expected) (if single (near x y) (! (near x y)))) ()
+                (do
+                  (cli/eprintln (text/format "Edit mismatch for [" x "] and [" y "]"))
+                  (cli/exit 1)))))))))
+      (if (and (near long (text/format long "🍋")) (near long (text/format "🍋" long))
+        (= (distance long "a") 99999)) ()
+        (do (cli/eprintln "Long edit mismatch") (cli/exit 1))))))

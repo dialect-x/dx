@@ -62,7 +62,7 @@ case $mode in
       # Keep mixed requests in the shared scheduler until all groups have dX drivers.
       native=yes
       for group in "$@"; do
-        case $group in args|arithmetic|booleans|branch-hints|bytes|calls|constants|csv|depth|iterators|loops|module-name|trait-objects|trees) ;; *) native=no ;; esac
+        case $group in args|arithmetic|booleans|branch-hints|bytes|calls|constants|csv|depth|iterators|loops|module-name|text|trait-objects|trees) ;; *) native=no ;; esac
       done
       if [[ $native == yes ]]; then
         if (( $# == 1 )); then

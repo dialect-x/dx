@@ -98,6 +98,7 @@ async function verify() {
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
   if (includeNative) {
     hostChecks.add(join(repo, 'tests/csv-reference.py'))
+    hostChecks.add(join(repo, 'tests/decimal-reference.py'))
     hostChecks.add(join(repo, 'tests/command-scripts.txt'))
   }
   // Quoted data imports are source inputs to the self-hosted test suites.

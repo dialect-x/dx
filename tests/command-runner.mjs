@@ -114,7 +114,14 @@ try {
     assert.ok(!existsSync(path))
     return path
   }
-  assert.deepEqual(JSON.parse(wasm('text').stdout), ['--compiler', builtCommand(), 'text'])
+  // A mixed request must reach the shared scheduler intact when a group gains a dX driver.
+  const mixedWasm = ['text', 'wasm-interface']
+  function scheduled(...args) {
+    const result = wasm(...args)
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  assert.deepEqual(scheduled(...mixedWasm), ['--compiler', builtCommand(), ...mixedWasm])
   for (const extra of [[], ['0'], ['x'], ['1', '--list'], ['2', '--jobs', '1']]) {
     assert.equal(wasm(...selected, '--jobs', ...extra).status, 2)
   }
@@ -124,7 +131,7 @@ try {
   }
   assert.equal(wasm('--adapter', compiler, '--jobs', '1').status, 2)
   assert.equal(wasm('--runtime', ...selected, '--jobs', '1').status, 2)
-  assert.deepEqual(JSON.parse(wasm(...selected, 'text').stdout), [...selected, 'text'])
+  assert.deepEqual(scheduled(...selected, ...mixedWasm), [...selected, ...mixedWasm])
   writeFileSync(join(cwd, 'tests/runtime.mjs'), `
     console.log(JSON.stringify([...process.argv.slice(3)]))
   `, {flag: 'wx'})
