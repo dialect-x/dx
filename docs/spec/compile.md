@@ -162,4 +162,6 @@ Run `tests/commands.sh compile-values` to check scalar results, literal substitu
 Run [`tests/commands.sh compile-refresh`](../../tests/commands/compile-refresh.sh) for source edits, source maps, failed publication and recovery after fuel exhaustion.
 Run [`tests/commands.sh compile-workspace`](../../tests/commands/compile-workspace.sh) to check dependency edits, sibling requests and replayed UTF-16 results without Node.
 The [exchange fixture](../../tests/fixtures/compile-workspace/exchange.dx) checks the identity, snapshot and location of each request before Wasmtime executes its expression.
+The [resident exchange checks](../../tests/commands/compile-session.sh) count private evaluations between public requests.
+Run `tests/commands.sh compile-session` to check cache reuse, filtered test diagnostics and recovery after a source edit.
 For the implementation checks, see the [language tests](../../compiler/compile-expression.test.dx), [exchange tests](../../compiler/compile-exchange.test.dx), [command tests](../../tests/compile-transport.mjs) and [host limits](../../tests/compile-evaluator.mjs).

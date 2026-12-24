@@ -8,7 +8,8 @@ For [text](../../../../../docs/spec/compile.md#text-values), compare the module 
 Run `tests/commands.sh compile-values` for scalar substitution through files and stdin without Node.
 Use `tests/commands.sh compile-refresh` for cached runs, build and test sessions and failure recovery.
 Use `tests/commands.sh compile-workspace` for workspace dependency edits, batched requests and replay diagnostics.
-Use `tests/commands.sh compile-evaluator compile-transport` for isolation, replay and command behavior.
+Run `tests/commands.sh compile-session` to check private evaluation counts in the binary session and `tests/commands.sh compile-transport` for the JavaScript request queue.
+Use `tests/commands.sh compile-evaluator` for evaluator limits.
 For the portable stdin exchange, run `bash tests/scalar-stdin.sh BUNDLE` before installing any native build host.
 Check the exact diagnostic for both a timeout and an oversized response because neither status carries a payload.
 Run `node tests/compile-snapshot.mjs ADAPTER.wasm` with the matching checkout binding and Wasmtime on `PATH` for the evaluation exchange.

@@ -30,10 +30,10 @@ tests/commands/binary.sh remapped-references command-markers command-references 
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values
-tests/fixtures/compile-values/fib.dx compile-values compile-refresh
+tests/fixtures/compile-values/fib.dx compile-values compile-refresh compile-session
 tests/fixtures/compile-values/literal.dx compile-values
 tests/fixtures/compile-values/oversized.dx compile-values
-tests/fixtures/compile-values/values.dx compile-values
+tests/fixtures/compile-values/values.dx compile-values compile-session
 tests/fixtures/compile-workspace/exchange.dx compile-workspace
 tests/fixtures/compile-workspace/units.wast compile-workspace
 tests/fixtures/markers/bridge.dx command-markers
