@@ -1,0 +1,67 @@
+; Records operands before a read or comparison.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+; Verifies the trace after the last trap.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Reads a dynamic index from a literal containing a surrogate pair.
+(fn at [(i i32/T)] i32/T
+  (text/code-unit-at "A🙂" (observe i)))
+
+; Counts UTF-16 code units.
+(fn length [] i32/T (text/code-unit-length "A🙂"))
+
+; Compares the observed bits as an unsigned integer.
+(fn compare [(n i32/T)] bool/T (i32/greater-unsigned (observe n) 0))
+
+; Evaluates the left operand before trapping on the right.
+(fn checked-index [] bool/T (= (observe 11) (text/code-unit-at "" 0)))
+
+; Preserves effects when folding a conditional.
+(fn effect [] i32/T
+  (let n (do (observe 12) 1) (if (= n 1) 42 0)))
+
+; Rejects an out-of-range index propagated through a binding.
+(fn outside [] i32/T (let n 2 (text/code-unit-at "AB" n)))
+
+(fn/private nested [] (-> (-> i32/T i32/T))
+  (let n 1
+    (lambda [] (lambda [(i i32/T)]
+      (if (= n 1) (+ i n) 0)))))
+
+; Reads a captured constant through two applications.
+(fn nested-use [] i32/T (apply (apply (nested)) 41))
+
+(fn/private shadow [] (-> i32/T bool/T)
+  (let n 1 (lambda [(n i32/T)] (= n 1))))
+
+; Uses the argument in place of the shadowed constant.
+(fn shadow-use [] bool/T (apply (shadow) 2))
+
+; Rejects a negative literal index.
+(fn negative [] i32/T (text/code-unit-at "A🙂" -1))
+
+; Rejects a literal index one past the last code unit.
+(fn past [] i32/T (text/code-unit-at "A🙂" 3))
+
+; Rejects index zero on empty text.
+(fn empty [] i32/T (text/code-unit-at "" 0))
+
+; Evaluates the operand before comparing equal text.
+(fn checked [] bool/T (text/= (do (observe 9) "A🙂") "A🙂"))
+
+(fn/private factory [(i i32/T)] (-> text/T i32/T)
+  (let/* [
+    (s "A🙂")
+    (t s)]
+    (lambda [(s text/T)]
+      (+ (text/code-unit-length s) (text/code-unit-at t i)))))
+
+; Reads the original alias beside a shadowing parameter.
+(fn use [] i32/T (apply (factory 0) "x"))
+
+; Preserves an initializer effect before a length operation.
+(fn changed [] i32/T
+  (let x (do (observe 10) "hello") (text/code-unit-length x)))
+
+; Checks effects across successful reads and traps.
+(fn order [] bool/T (matches (array/literal i32/T 2 9 3 10 -1 0 11 12)))

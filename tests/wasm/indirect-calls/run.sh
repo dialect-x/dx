@@ -1,17 +1,7 @@
 cp tests/wasm/indirect-calls/{callbacks,flags,client,procedures}.dx "$work/"
-if [[ $group == indirect-command ]]; then
-  exports() {
-    local file=$1 name
-    shift
-    {
-      for name in "$@"; do printf '(export "%s" %s)\n' "$name" "$name"; done
-      echo '(fn main [] unit/T ())'
-    } >>"$work/$file.dx"
-  }
-  exports callbacks first second run score
-  exports procedures install
-  exports flags send direct exact nested value
-fi
+export_provider callbacks first second run score
+export_provider procedures install
+export_provider flags send direct exact nested value
 compile_provider callbacks std/*.dx
 compile_provider flags
 compile_provider procedures

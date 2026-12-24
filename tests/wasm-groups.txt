@@ -24,6 +24,7 @@ integer-data module integer-command
 scalar-memory module scalar-command
 bulk-memory module bulk-command
 literal-arrays module literal-array-command
+literals module literal-command
 arrays module
 array-data module array-data-command
 passive-elements module elements-command

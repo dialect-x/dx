@@ -1,7 +1,6 @@
 import {fixtureCommand, fixtureResult} from './fixture.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkDerivations} from './derivation.mjs'
-import {checkLiterals} from './literal.mjs'
 import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
 import {checkCommandResults} from './command-result.mjs'
@@ -1235,7 +1234,7 @@ const checks = new Map([
   ['command-results', () => residentBuilds(checkCommandResults)],
   ['aggregates', () => residentBuilds(build => checkAggregates(build))],
   ['closures', () => residentBuilds(checkClosures)],
-  ['literal', () => residentBuilds(checkLiterals)],
+  ['literal', () => execFileSync('bash', ['tests/wasm/group.sh', 'literal-command', ...selected], {stdio: 'inherit'})],
   ['literal-arrays', () => execFileSync('bash', ['tests/wasm/group.sh', 'literal-array-command', ...selected], {stdio: 'inherit'})],
   ['derivations', () => residentBuilds(checkDerivations)],
   ['binding-depth', () => execFileSync('bash', ['tests/wasm/group.sh', 'binding-depth', ...selected], {stdio: 'inherit'})],

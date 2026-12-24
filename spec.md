@@ -114,14 +114,15 @@ Run `tests/run-wasm.sh literal-arrays literal-array-command` for [large array li
 Use `tests/run-wasm.sh array-data array-data-command` to [check passive data](.claude/skills/dx/references/wasm-interop/memory.md) in packed, scalar and vector arrays.
 Use `tests/run-wasm.sh passive-elements elements-command` to [check shared elements](docs/spec/external.md) across tables, arrays and fresh instances.
 Run `tests/run-wasm.sh indirect-calls indirect-command` to [check indirect dispatch](docs/spec/emission-tests.md) through raw and typed tables without Node.
+Use `tests/run-wasm.sh literals literal-command` to [check constant folding](docs/spec/propagation.md) against explicit constants and ordered runtime effects.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [scalar and text literal checks](tests/literal.mjs) to shared dX fixtures.
-Compare folded and explicit constants byte for byte and retain runtime trap order and text identity checks.
+Use the shared Wasm inventory to schedule the migrated command export checks together.
+Keep focused names working, avoid double execution and measure end-to-end command test time on the development host.
 
 ## Bootstrap details
 

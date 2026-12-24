@@ -1,0 +1,84 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/utf8)
+
+(struct/private Case [(expression text/T) (expected text/T)])
+
+(fn/private cases [] (array/T Case)
+  (array/literal Case
+    (new Case "(= -2147483648 -2147483648)" "true")
+    (new Case "(!= 2147483647 2147483647)" "false")
+    (new Case "(< -2147483648 2147483647)" "true")
+    (new Case "(> -1 0)" "false")
+    (new Case "(<= -1 -1)" "true")
+    (new Case "(>= -2147483648 0)" "false")
+    (new Case "(i32/less-unsigned -2147483648 2147483647)" "false")
+    (new Case "(i32/greater-unsigned -1 0)" "true")
+    (new Case "(i32/less-equal-unsigned -1 -1)" "true")
+    (new Case "(i32/greater-equal-unsigned 0 -1)" "false")
+    (new Case "(let n (text/code-unit-length \"A🙂\") (if (= n 3) 42 (unused)))" "42")
+    (new Case "(let/* [(n 1) (i n) (n 0)] (text/code-unit-at \"AB\" i))" "66")
+    (new Case "(let/* [(n -1) (i n) (n 0)] (if (i32/less-unsigned n i) 42 (unused)))" "42")
+    (new Case "(let/* [(n 1) (read (lambda [] (text/code-unit-at \"AB\" n))) (n 0)] (read))" "66")
+    (new Case "(if (= (text/code-unit-length \"A🙂\") 3) 42 (unused))" "42")
+    (new Case "(if (i32/< (text/code-unit-at \"AZ\" (text/code-unit-length \"a\")) 90) (unused) 7)" "7")
+    (new Case "(match \"A🙂\" (\"no\" 7) (\"A🙂\" 42) (_ 0))" "42")
+    (new Case "(match \"\" (\"no\" 1) (_ 0))" "0")
+    (new Case "(let s \"run\" (match s ((:as (:or \"exec\" \"run\") t) (text/code-unit-length t)) (_ 0)))" "3")
+    (new Case "(text/code-unit-length \"\")" "0")
+    (new Case "(text/code-unit-length \"A🙂\")" "3")
+    (new Case "(let s \"A🙂\" (text/code-unit-length s))" "3")
+    (new Case "(let/* [(s \"A🙂\") (t s) (f (lambda [] (text/code-unit-length t)))] (f))" "3")
+    (new Case "(let/* [(s \"A🙂\") (t s) (s \"new\")] (text/code-unit-at t 2))" "56898")
+    (new Case "(let/* [(s \"first\") (t s) (s \"second\")] (text/= s t))" "false")
+    (new Case "(text/code-unit-at \"A🙂\" 0)" "65")
+    (new Case "(text/code-unit-at \"A🙂\" 1)" "55357")
+    (new Case "(text/code-unit-at \"A🙂\" 2)" "56898")
+    (new Case "(text/code-unit-at \"\\uffff\" 0)" "65535")
+    (new Case "(text/= \"A🙂\" \"\\u0041\\ud83d\\ude42\")" "true")
+    (new Case "(text/= \"é\" \"e\\u0301\")" "false")))
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+(fn/private source [(items (array/T Case)) (command bool/T) (constants bool/T)] text/T
+  (let functions (array/init (array/length items) (lambda [i]
+    (let/* [
+      (item (array/get items i))
+      (value (get item expected))
+      (type (match value ((:or "true" "false") "bool/T") (_ "i32/T")))]
+      (text/format "(fn probe" i " [] " type " " (if constants value (get item expression)) ")\n"
+        (if command (text/format "(export \"probe" i "\" probe" i ")\n") "")))))
+    (text/format
+      (if constants "" "(import/fn unused \"absent\" \"unused\" [] i32/T)\n")
+      (text/join functions "")
+      (if command "(fn main [] unit/T ())" ""))))
+
+; Exhausting the constant evaluation budget must preserve the result.
+(fn/private aliases [(command bool/T)] text/T
+  (let steps (array/init 128 (lambda [i] (text/format "    (s" (+ i 1) " s" i ")")))
+    (text/format "(fn length [] i32/T\n  (let/* [\n    (s0 \"A🙂\")\n"
+      (text/join steps "\n") "]\n    (text/code-unit-length s128)))\n"
+      (if command "(export \"length\" length)\n(fn main [] unit/T ())" ""))))
+
+; Generates the literal programs and an independent assertion for every exported result.
+(fn main [] unit/T
+  (let/* [
+    (command (match (cli/args) ((:array "literal-command") true) (_ false)))
+    (items (cases))]
+    (do
+      (save "expressions" (source items command false))
+      (if command (save "constants" (source items true true)) ())
+      (save "aliases" (aliases command))
+      (iter/for-each (iter/range 0 (array/length items)) (lambda [i]
+        (let/* [
+          (value (get (array/get items i) expected))
+          (expected (match value ("true" "1") ("false" "0") (_ value)))]
+          (cli/println (text/format "(assert_return (invoke \"probe" i "\") (i32.const " expected "))"))))))))

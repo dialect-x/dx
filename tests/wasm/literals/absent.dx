@@ -1,0 +1,5 @@
+; Traps if a folded branch still evaluates the discarded call.
+(fn unused [] i32/T (trap))
+
+; Traps if an impossible pattern still evaluates its guard.
+(fn dead [] bool/T (trap))

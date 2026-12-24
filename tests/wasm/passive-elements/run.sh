@@ -1,12 +1,7 @@
 mkdir "$work/app"
 cp tests/wasm/passive-elements/hooks.dx "$work/app/"
 cp tests/wasm/passive-elements/{provider,check}.dx "$work/"
-if [[ $group == elements-command ]]; then
-  {
-    for name in make read patch drop install local stop; do printf '(export "%s" %s)\n' "$name" "$name"; done
-    echo '(fn main [] unit/T ())'
-  } >>"$work/provider.dx"
-fi
+export_provider provider make read patch drop install local stop
 compile_provider provider app/hooks.dx
 compile_fixture check.dx >"$work/client.wasm"
 {

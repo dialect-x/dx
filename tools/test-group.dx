@@ -24,6 +24,7 @@
       (new Row "indirect-calls" (variant Area Wasm) "Indirect result signatures, tail dispatch and callback identity")
       (new Row "passive-elements" (variant Area Wasm) "Shared passive elements in tables and arrays")
       (new Row "array-data" (variant Area Wasm) "Passive array segments and trapping initialization")
+      (new Row "literals" (variant Area Wasm) "Scalar folding, UTF-16 guards and traps")
       (new Row "literal-arrays" (variant Area Wasm) "Literal array reads, chunk boundaries and fresh storage")
       (new Row "bulk-memory" (variant Area Wasm) "Overlapping copies, fills and passive segment lifetimes")
       (new Row "text" (variant Area Encoding) "Text operations")

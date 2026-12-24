@@ -21,6 +21,17 @@ compile_fixture() {
   fi
 }
 
+# Keep implicit module exports and declare the same entry points for a command.
+export_provider() {
+  if [[ $group == "$suite" ]]; then return 0; fi
+  local entry=$1 name
+  shift
+  {
+    for name in "$@"; do printf '(export "%s" %s)\n' "$name" "$name"; done
+    echo '(fn main [] unit/T ())'
+  } >>"$work/$entry.dx"
+}
+
 # Compare fresh and resident commands when running the export companion of a module fixture.
 compile_provider() {
   local entry=$1

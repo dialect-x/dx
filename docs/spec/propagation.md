@@ -25,7 +25,8 @@ It can omit the import for `retry`.
 The compiler eliminates the failure branch of [immediate successful propagation](../../tests/known-branch.mjs) through `try/option` and `try/result`.
 The payload of a fresh `Some` or `Ok` still runs once, including any side effects or trap.
 The compiler also omits the unused arm of a literal `if` after checking both paths.
-[Literal command tests](../../tests/literal.mjs) compare signed and unsigned i32 comparisons, UTF-16 code unit lookups and text matches with their constant results.
+[Literal command tests](../../tests/wasm/literals/check.dx) compare signed and unsigned i32 comparisons, UTF-16 code unit lookups and text matches with their constant results.
+Run `tests/run-wasm.sh literals literal-command` to check both compilation modes and compare the stripped command bytes.
 The standalone compiler bounds evaluation of closed expressions and emits ordinary code when it cannot prove a result.
 An out-of-bounds lookup still traps at runtime.
 A text match omits guards for impossible patterns and evaluates remaining guards in order.

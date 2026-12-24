@@ -1,4 +1,4 @@
 tests/wasm/wasi.wast directory scoped-file stdin
-tests/wasm/trace.dx arithmetic booleans calls depth inference iterators record-fields loops trait-objects literal-arrays
+tests/wasm/trace.dx arithmetic booleans calls depth inference iterators record-fields loops trait-objects literal-arrays literals
 tests/queue-model.dx iterators
 tests/selection-model.dx iterators

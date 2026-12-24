@@ -1,13 +1,6 @@
 cp tests/wasm/literal-arrays/reads.dx "$work/"
-if [[ $group == literal-array-command ]]; then
-  {
-    for name in pick packed bounds invalid trapped call length singleton invalid-singleton overwritten \
-      check from-array from-bytes repeat-array repeat-bytes checked at picks length-order writes discarded; do
-      printf '(export "%s" %s)\n' "$name" "$name"
-    done
-    echo '(fn main [] unit/T ())'
-  } >>"$work/reads.dx"
-fi
+export_provider reads pick packed bounds invalid trapped call length singleton invalid-singleton overwritten \
+      check from-array from-bytes repeat-array repeat-bytes checked at picks length-order writes discarded
 compile_literal reads
 {
   binary_module trace

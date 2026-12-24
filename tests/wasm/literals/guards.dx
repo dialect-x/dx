@@ -1,0 +1,17 @@
+; Records an evaluated guard or branch.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+; Must be unreachable because the first pattern cannot match.
+(import/fn dead "missing" "dead" [] bool/T)
+; Verifies and clears the host trace.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Skips the impossible guard and tries both matching arms in order.
+(fn answer [] i32/T
+  (match "go"
+    ("stay" :when (dead) 0)
+    ((:or "go" "run") :when (= (observe 1) 0) 1)
+    ("go" :when (= (observe 2) 2) (observe 42))
+    (_ (observe 3))))
+
+; Checks the complete trace through the selected branch.
+(fn visits [] bool/T (matches (array/literal i32/T 1 2 42)))
