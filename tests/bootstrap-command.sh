@@ -14,6 +14,12 @@ tools/bootstrap.sh --module "$module" "$seed"
 cmp "$command" "$seed"
 cmp "$module" "$adapter"
 
+# Exercise the module clients with only the bootstrap tools on PATH.
+if ! bash tests/run-wasm.sh --modules --compiler "$command" 2> "$work/modules.err"; then
+  cat "$work/modules.err" >&2
+  exit 1
+fi
+
 reject() {
   local expected=$1
   shift

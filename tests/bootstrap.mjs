@@ -162,7 +162,7 @@ async function verify() {
   const path = join(work, 'without node')
   mkdirSync(path)
   const required = ['bash', 'cp', 'link', 'mkdir', 'mktemp', 'rm', 'wasmtime']
-  if (direct) required.push('cat', 'chmod', 'cmp', 'grep', 'ln', 'mv', 'sha256sum', 'wasm-tools')
+  if (direct) required.push('cat', 'chmod', 'cmp', 'dirname', 'grep', 'ln', 'mv', 'od', 'sed', 'sha256sum', 'wasm-tools')
   for (const tool of required) linkTool(tool, path)
   const shell = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
   const bootstrap = (...args) => execFileSync('bash', ['tools/bootstrap.sh', ...args], {...shell, stdio: 'inherit'})

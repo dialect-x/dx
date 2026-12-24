@@ -25,15 +25,12 @@ case ${1-} in
     [[ -f ${2-} && ( ( $mode == runtime && $# == 2 ) || ( $mode == full && $# -gt 2 ) ) ]] || usage
     selection=(--adapter "$2")
     shift 2 ;;
-  --list) ;;
-  *)
-    compiler=$(node tools/local-compiler.mjs) ;;
 esac
 if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
 jobs=
 case ${1-} in
   --jobs)
-    [[ $mode == full && ${2-} =~ ^[1-9][0-9]*$ && ( -n $compiler || $# -gt 2 ) && ${3-} != --* ]] || usage
+    [[ $mode == full && ${2-} =~ ^[1-9][0-9]*$ && ( ${#selection[@]} == 0 || -n $compiler || $# -gt 2 ) && ${3-} != --* ]] || usage
     jobs=$2
     shift 2 ;;
   --list)
@@ -45,6 +42,16 @@ case ${1-} in
 esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+if (( ! ${#selection[@]} )); then
+  # Reuse the checkout build cache before isolating the fixture cache.
+  compiler=$work/dx.wasm
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x lib/build-host ]]; then
+    ./dx build --compiler lib/dx.wasm compiler/lookup.dx -o "$compiler"
+  else
+    tools/bootstrap.sh --command "$compiler" lib/dx.wasm
+  fi
+  selection=(--compiler "$compiler")
+fi
 export DX_CACHE_DIR="$work/cache"
 verify_abi() {
   local suite
@@ -121,7 +128,7 @@ fixture_source explicit '
 (export "one" answer)
 (export "two" answer)'
 
-# Wasmtime executes stack switching, which the Node suite cannot instantiate.
+# Exercise stack switching in Wasmtime with the proposal enabled.
 fixture_source cont '
 (fn/private identity [(x i32/T)] i32/T x)
 (struct Trace [(mut value i32/T)])
@@ -441,130 +448,32 @@ entries=("${fixtures[@]/%/.dx}")
   "${run_compiler[@]}" --dir "$work::." "$work/unpack.wasm" "${fixtures[@]/%/.wasm}"
 
 # Use binary strings so the engine sees the emitted bytes without a text round trip.
-{
+fixture_module() {
   echo '(module binary'
-  od -An -v -tx1 "$work/test.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
+  od -An -v -tx1 "$work/$1.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
   echo ')'
+}
+"${run_compiler[@]}" --dir tests/fixtures::. --dir std::std "$compiler" --std-preopen --entry module-client.dx build > "$work/check-exports.wasm"
+"${run_compiler[@]}" --dir "$work::." "$work/check-exports.wasm" \
+  < tests/fixtures/module-reference.wast > "$work/client.wast"
+{
+  fixture_module data-only
+  echo '(register "data")'
+  echo '(assert_return (get "answer") (i32.const 42))'
+  echo '(module (import "data" "heap" (memory 1)) (func (export "pages") (result i32) (memory.size)))'
+  echo '(assert_return (invoke "pages") (i32.const 1))'
+  fixture_module explicit
+  echo '(assert_return (invoke "one") (i32.const 42))'
+  echo '(assert_return (invoke "two") (i32.const 42))'
+  fixture_module test
   echo '(register "suite")'
   cat tests/fixtures/module-scalar.wast
+  # Leave the type-only module open for the generated imports and client body.
+  wasm-tools print "$work/types.wasm" | sed '$d'
+  cat "$work/client.wast"
 } > "$work/module.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/module.wast"
 
-node --input-type=module - "$work" <<'JS'
-import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-
-const work = process.argv[2]
-function load(name) {
-  const bytes = readFileSync(work + '/' + name + '.wasm')
-  return new WebAssembly.Instance(new WebAssembly.Module(bytes))
-}
-const data = load('data-only').exports
-assert.deepEqual(Object.keys(data).sort(), ['answer', 'heap'])
-assert.equal(data.answer.value, 42)
-assert.equal(data.heap.buffer.byteLength, 65536)
-const api = load('explicit').exports
-assert.deepEqual(Object.keys(api).sort(), ['one', 'two'])
-assert.equal(api.one, api.two)
-assert.equal(api.one(), 42)
-const instance = load('test')
-const {emptyText, sampleText, escapedSmile, literalSmile, textLength, unitAt} = instance.exports
-const sample = sampleText()
-const units = [65, 10, 34, 92, 0, 0xd83d, 0xde42, 0xffff]
-assert.equal(textLength(sample), units.length)
-assert.deepEqual(units.map((_, i) => unitAt(sample, i)), units)
-assert.equal(textLength(emptyText()), 0)
-assert.throws(() => unitAt(emptyText(), 0), WebAssembly.RuntimeError)
-assert.throws(() => unitAt(sample, -1), WebAssembly.RuntimeError)
-assert.throws(() => unitAt(sample, units.length), WebAssembly.RuntimeError)
-assert.strictEqual(escapedSmile(), literalSmile())
-assert.strictEqual(sampleText(), sample)
-assert.equal(instance.exports.y(instance.exports.point(8, 21)), 21)
-const { makeCounter, bump, readCounter, resetOrSkip } = instance.exports
-const {integer, flag, unwrapInt, unwrapFlag, optionList, sumOptions} = instance.exports
-assert.equal(unwrapInt(integer(9)), 9)
-assert.equal(unwrapFlag(flag(1)), 1)
-assert.equal(unwrapFlag(flag(0)), 0)
-assert.equal(sumOptions(optionList()), 17)
-const { adder, invoke } = instance.exports
-const add4 = adder(4)
-const add7 = adder(7)
-assert.equal(invoke(add4, 38), 42)
-assert.equal(invoke(add7, 38), 45)
-assert.equal(instance.exports.identity, undefined)
-const {nil, cons, sum, inspectOnce} = instance.exports
-const list = cons(5, cons(-1, cons(38, nil())))
-assert.equal(sum(nil()), 0)
-assert.equal(sum(list), 42)
-const {sameInts, samePoints, point} = instance.exports
-assert.equal(samePoints(point(2, 3), point(2, 3)), 1)
-assert.equal(samePoints(point(2, 3), point(2, 4)), 0)
-const observations = makeCounter(0)
-assert.equal(inspectOnce(observations, list), 1)
-assert.equal(readCounter(observations), 1)
-const {numbers, numberAt, putNumber, size, fillNumbers, moveNumbers, counterArray, counterAt, storeCounter, literalOrder} = instance.exports
-const {sliceText, buildText} = instance.exports
-const pair = sliceText(sample, 5, 7)
-assert.deepEqual([unitAt(pair, 0), unitAt(pair, 1)], [0xd83d, 0xde42])
-assert.equal(textLength(sliceText(sample, 6, 6)), 0)
-for (const [a, b] of [[0,6], [6,7], [-1,1], [0,9], [3,2]])
-  assert.throws(() => sliceText(sample, a, b), WebAssembly.RuntimeError)
-const scratch = numbers(3, 65)
-const snapshot = buildText(scratch, 1, 3)
-for (const invalid of [-1, 65536, 0xd800, 0xdc00]) {
-  putNumber(scratch, 1, invalid)
-  assert.throws(() => buildText(scratch, 1, 3), WebAssembly.RuntimeError)
-}
-assert.deepEqual([unitAt(snapshot, 0), unitAt(snapshot, 1)], [65, 65])
-const xs = numbers(5, -7)
-assert.equal(size(xs), 5)
-assert.equal(numberAt(xs, 3), -7)
-putNumber(xs, 0, 8)
-fillNumbers(xs, 1, 12, 2)
-moveNumbers(xs, 1, 0, 4)
-assert.deepEqual(Array.from({length: 5}, (_, i) => numberAt(xs, i)), [8, 8, 12, 12, -7])
-assert.throws(() => numberAt(xs, -1), WebAssembly.RuntimeError)
-assert.throws(() => putNumber(xs, 5, 1), WebAssembly.RuntimeError)
-assert.throws(() => fillNumbers(xs, 4, 0, 2), WebAssembly.RuntimeError)
-assert.equal(numberAt(xs, 4), -7)
-assert.equal(instance.exports.numberOr(xs, 0, 99), 8)
-assert.equal(instance.exports.numberOr(xs, -1, 99), 99)
-assert.equal(instance.exports.numberOr(xs, 5, 99), 99)
-const cloned = instance.exports.cloneNumbers(xs)
-putNumber(cloned, 0, -3)
-assert.equal(numberAt(xs, 0), 8)
-assert.equal(numberAt(cloned, 0), -3)
-const zero = numbers(0, 0)
-assert.equal(size(instance.exports.cloneNumbers(zero)), 0)
-assert.equal(size(zero), 0)
-moveNumbers(zero, 0, 0, 0)
-const shared = makeCounter(10)
-const counters = counterArray(2, shared)
-bump(counterAt(counters, 0))
-assert.equal(readCounter(counterAt(counters, 1)), 11)
-storeCounter(counters, 1, makeCounter(42))
-assert.equal(readCounter(counterAt(counters, 1)), 42)
-assert.equal(readCounter(shared), 11)
-const literal = literalOrder(shared)
-assert.equal(numberAt(literal, 0), 12)
-assert.equal(numberAt(literal, 1), 13)
-const orderCounter = makeCounter(0)
-assert.equal(instance.exports.shortCircuit(orderCounter), 1)
-assert.equal(readCounter(orderCounter), 0)
-assert.equal(instance.exports.evaluationOrder(orderCounter), 22)
-assert.equal(readCounter(orderCounter), 11)
-const counter = makeCounter(9)
-assert.equal(bump(counter), 0)
-assert.equal(readCounter(counter), 10)
-resetOrSkip(counter, 0)
-assert.equal(readCounter(counter), 10)
-resetOrSkip(counter, 1)
-assert.equal(readCounter(counter), 0)
-assert.equal(instance.exports.advance(counter, 5), 0)
-assert.equal(readCounter(counter), 5)
-instance.exports.advance(counter, 2)
-assert.equal(readCounter(counter), 5)
-JS
 for fixture in "${fixtures[@]}"; do
   wasm-tools validate --features all "$work/$fixture.wasm"
 done

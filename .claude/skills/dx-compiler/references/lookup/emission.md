@@ -12,6 +12,9 @@ printf '%s\n' '(fn answer [] i32/T 42)' | wasmtime run dx.wasm module | wasm-too
 ```
 
 Run `tests/run-wasm.sh --modules --compiler dx.wasm` to exercise module linking, aliases and exports without functions.
+Add scalar expectations to the [Wasmtime script](../../../../../tests/fixtures/module-scalar.wast).
+For shared references, use the [client template](../../../../../tests/fixtures/module-reference.wast) with `<producer>` in place of the heap type returned by export `producer`.
+The [generator](../../../../../tests/fixtures/module-client.dx) preserves entire recursion groups because two functions with identical parameter and result lists can have different ABI markers.
 
 ## Emitting an executable function
 

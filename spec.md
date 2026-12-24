@@ -42,16 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [scalar module checks](tests/fixtures/module-scalar.wast) exercise the original compiler output in Wasmtime without JavaScript.
-They distinguish integer overflow from division by zero and check negative zero across two exports.
+The [module checks](docs/spec/emission.md) now run without Node on Linux amd64 with a checkout seed or an explicit compiler.
+A [dX client generator](tests/fixtures/module-client.dx) binds the Wasmtime reference tests to the suite's exact recursive types.
+The [bootstrap checks](tests/bootstrap-command.sh) exercise the module runner with no Node executable on PATH.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run `tests/run-wasm.sh --modules --compiler FILE.wasm` with Node blocked.
-Replace the remaining JavaScript assertions with independent module clients and dX export checks.
-Preserve reference identity, shared mutable state across traps and exact export sets.
+Move scalar array ABI verification from JavaScript to dX and Wasmtime.
+Preserve the seven element types, positive and negative links, casts, mutations and section size reports.
+Check all four provider and consumer combinations with and without Binaryen optimization.
 
 ## Bootstrap details
 

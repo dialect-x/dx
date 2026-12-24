@@ -1,0 +1,69 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+(fn/private (fail A) [(message text/T)] A
+  (do (cli/eprintln message) (cli/exit 1) (trap)))
+
+(fn/private (require A E) [(input (result/T A E)) (message text/T)] A
+  (match input ((Ok value) value) (_ (fail message))))
+
+(fn/private read [(path text/T)] byte-array/T
+  (require (cli/read-file-bytes path 1048576) path))
+
+(fn/private check-exports [] unit/T
+  (do
+    (match (require (wasm/exports (read "data-only.wasm")) "Invalid data exports")
+      ((Link {name "heap" kind (Memory)} (Link {name "answer" kind (Global)} (Empty))) ())
+      ((Link {name "answer" kind (Global)} (Link {name "heap" kind (Memory)} (Empty))) ())
+      (_ ((fail unit/T) "Expected exactly the heap memory and answer global")))
+    (match (require (wasm/exports (read "explicit.wasm")) "Invalid explicit exports")
+      ((Link {name a kind (Function) index i} (Link {name b kind (Function) index j} (Empty)))
+        :when (and (= i j) (or (and (text/= a "one") (text/= b "two")) (and (text/= a "two") (text/= b "one")))) ())
+      (_ ((fail unit/T) "Expected exactly two aliases of one function")))))
+
+; The consumer needs the provider's entire recursion groups, including nominal ABI markers.
+(fn/private copy-types [(bytes byte-array/T)] unit/T
+  (match (require (wasm/sections bytes) "Invalid suite sections")
+    ((Link {id 1 payload-offset start length size} _)
+      (match (byte-array/slice bytes 0 (+ start size))
+        ((Some data) (require (cli/write-file "types.wasm" data) "Cannot save suite types"))
+        (_ ((fail unit/T) "Truncated suite types"))))
+    (_ ((fail unit/T) "Expected the suite type section first"))))
+
+; Resolves each <producer> in a client local or global to its concrete reference type.
+(fn/private bind [(source text/T) (item wasm/Export) (types wasm/TypeSection) (indices (array/T i32/T))] text/T
+  (let/* [
+    (name (get item name))
+    (index (array/get indices (get item index)))
+    (signature (require (wasm/function-type-at types index) name))]
+    (do
+      (cli/println (text/format "  (import \"suite\" \"" name "\" (func $" name " (type " index ")))"))
+      (match (get signature results)
+        ((Link (Reference {heap (TypeIndex heap)}) (Empty))
+          (text/replace source (text/format "<" name ">") (text/format heap)))
+        (_ source)))))
+
+; Checks fixture exports and binds the Wasmtime client to a standalone suite.
+(fn main [] unit/T
+  (let/* [
+    (bytes (read "test.wasm"))
+    (types (require (wasm/type-section bytes) "Invalid suite types"))
+    (indices (require (wasm/function-type-indices bytes) "Invalid suite functions"))
+    (entries (require (wasm/exports bytes) "Invalid suite exports"))
+    (source (require (cli/read-stdin-text) "Cannot read module client"))]
+    (do
+      (check-exports)
+      (copy-types bytes)
+      (match (require (wasm/imports bytes) "Invalid suite imports")
+        ((Empty) ()) (_ ((fail unit/T) "Unexpected suite import")))
+      (if (list/any entries (lambda [item] (text/= (get item name) "identity")))
+        ((fail unit/T) "Unexpected generic identity export") ())
+      (cli/print (list/fold entries source (lambda [body item]
+        (match (get item kind)
+          ((Function) (bind body item types indices))
+          (_ ((fail text/T) "Expected a function export")))))))))

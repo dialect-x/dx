@@ -54,12 +54,18 @@ try {
   assert.equal(run('self-host').status, 2)
   // A complete run builds one adapter that every emission worker can read.
   mkdirSync(join(cwd, 'tools'))
-  writeFileSync(join(cwd, 'tools/bootstrap.sh'), `
+  writeFileSync(join(cwd, 'tools/bootstrap.sh'), `#!/usr/bin/env bash
     set -euC
+    if [[ $1 == --command ]]; then
+      [[ $3 == lib/dx.wasm && -z \${DX_COMPILER+x} && -z \${NO_SEED+x} ]]
+      cp 'compiler file.wasm' "$2"
+      printf '%s' "$2" >| built-command
+      exit 0
+    fi
     [[ $1 == --module && $3 == "$DX_COMPILER" ]]
     printf '%s' "$3" > built
     printf '%s' "$3" > "$2"
-  `, {flag: 'wx'})
+  `, {flag: 'wx', mode: 0o755})
   writeFileSync(join(cwd, 'tests/signatures.mjs'), `
     import {readFileSync} from 'node:fs'
     const args = process.argv.slice(2)
@@ -103,7 +109,12 @@ try {
   function wasm(...args) {
     return spawnSync('bash', ['tests/run-wasm.sh', ...args], {cwd, env, encoding: 'utf8'})
   }
-  assert.deepEqual(JSON.parse(wasm('text').stdout), ['--compiler', compiler, 'text'])
+  function builtCommand() {
+    const path = readFileSync(join(cwd, 'built-command'), 'utf8')
+    assert.ok(!existsSync(path))
+    return path
+  }
+  assert.deepEqual(JSON.parse(wasm('text').stdout), ['--compiler', builtCommand(), 'text'])
   for (const extra of [[], ['0'], ['x'], ['1', '--list'], ['2', '--jobs', '1']]) {
     assert.equal(wasm(...selected, '--jobs', ...extra).status, 2)
   }
@@ -117,7 +128,7 @@ try {
   writeFileSync(join(cwd, 'tests/runtime.mjs'), `
     console.log(JSON.stringify([...process.argv.slice(3)]))
   `, {flag: 'wx'})
-  assert.deepEqual(JSON.parse(wasm('--runtime').stdout), ['--compiler', compiler])
+  assert.deepEqual(JSON.parse(wasm('--runtime').stdout), ['--compiler', builtCommand()])
   mkdirSync(join(cwd, 'verify'))
   // A mutation run extends the selected model group without adding another ordinary run.
   copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'verify/effect.mjs'), constants.COPYFILE_EXCL)
@@ -137,7 +148,7 @@ try {
   for (const args of [[], selected]) {
     const result = wasm('--abi', ...args, '--optimized')
     assert.equal(result.status, 0, result.stderr)
-    const expected = args.length ? selected : ['--compiler', compiler]
+    const expected = args.length ? selected : ['--compiler', builtCommand()]
     assert.deepEqual(result.stdout.trim().split('\n').map(line => JSON.parse(line)), abi.map(() => [...expected, '--optimized']))
   }
   for (const prefix of [[], ['--runtime'], ['--modules']]) assert.equal(wasm(...prefix, ...selected, '--optimized').status, 2)

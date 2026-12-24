@@ -65,9 +65,16 @@ Two declarations that request the same host field perform separate lookups, even
 When the native signature needs no conversion, re-exports and function references preserve the imported function's identity.
 A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
-Run `tests/run-wasm.sh --modules` to check module exports and imports.
+Run `tests/run-wasm.sh --modules` to check module exports and imports without Node on Linux amd64.
+An explicit `--compiler FILE.wasm` selects a command directly.
+With the native build host installed, the default run uses the checkout build cache.
+A checkout with only `lib/dx.wasm` rebuilds the command in the private fixture directory.
 The [scalar script](../../tests/fixtures/module-scalar.wast) checks the emitted binary in Wasmtime, including exact float bits and distinct division traps.
 A second module passes negative zero between two exports before checking its sign.
+The [dX client generator](../../tests/fixtures/module-client.dx) checks export names and alias indices, copies the suite's recursive type groups and binds the [reference checks](../../tests/fixtures/module-reference.wast) to the emitted functions.
+The client holds references across calls and checks the state left after traps.
+Only the client uses the printed types.
+Wasmtime instantiates the original provider bytes.
 The [module fixtures](../../tests/run-wasm.sh) and [packaged commands](../../tools/distribute.sh) use [one compiler process](../../.claude/skills/dx-compiler/references/lookup/output.md) per set of sibling entries with the same directory grants.
 Each build checks a fresh graph and returns its own binary or diagnostic.
 Both paths pass the compiler stream to the [dX batch decoder](../../tools/unpack-builds.dx) in a private directory.
