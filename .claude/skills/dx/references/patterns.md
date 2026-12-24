@@ -56,7 +56,7 @@ When changing iterator dispatch, compare a simple range fold and a real stream c
 
 Use [iter/of-tree and std/digraph](standard-library/parsing.md) for traversal.
 Prefer a child iterator for a tree and a graph when nodes have multiple parents or cycles.
-Run `tests/run-wasm.sh trees iterators` and `tests/commands.sh tree-query tree-tools` when changing traversal or adapters.
+Run `tests/run-wasm.sh trees iterators` and `tests/commands.sh tree-query tree-tools dependency-graph` when changing traversal or adapters.
 
 For small datasets with reusable views, follow [test-group.dx](../../../../tools/test-group.dx).
 Declare the row type, keep literal constructors together and expose a fresh iterator per query.
@@ -84,7 +84,7 @@ Use `command/optional-or` for positional defaults so help and handler agree.
 Use `command/required-option` or `command/option-or` for a guaranteed text value.
 Use `command/integer` to preserve omission and `command/integer-or` for an explicit fallback.
 Run `tests/commands.sh arguments` for basic parsing, `integer-options`, `decimal-options`, `duration-options`, `text-options` or `choice-options` for typed fields, `repeated` for counts and repeated options and `subcommands` for typed routing.
-Add `tree-tools directory formats` for imports, file finding and CSV.
+Add `dependency-graph directory formats` for imports, file finding and CSV.
 
 Keep argument position in `Kind` and parsing in `Conversion`.
 Reference a converter from its declaration so unrelated commands can omit it.

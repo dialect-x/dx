@@ -1,0 +1,18 @@
+(import std/cli)
+(import std/text)
+(import std/wasm)
+
+; Writes the sole name section and optionally checks the only exported function.
+(fn main [] unit/T
+  (let bytes (match (cli/read-stdin-bytes 1048576) ((Ok data) data) (_ (trap)))
+    (do
+      (match (cli/args)
+        ((:array) ())
+        ((:array expected)
+          (match (wasm/exports bytes)
+            ((Ok (Link {name actual kind (Function)} (Empty))) (if (text/= expected actual) () (trap)))
+            (_ (trap))))
+        (_ (trap)))
+      (match (wasm/custom-sections bytes "name")
+        ((Ok (:array names)) (cli/write-bytes names))
+        (_ (trap))))))

@@ -83,6 +83,7 @@ tests/fixtures/markers/model.dx command-markers
 tests/fixtures/markers/packed.wast command-markers
 tests/fixtures/markers/report.wast command-markers
 tests/fixtures/method-reference.dx packed-view
+tests/fixtures/module-names.dx dependency-graph
 tests/fixtures/motion.dx motion
 tests/fixtures/packed-method/api.dx packed-view
 tests/fixtures/packed-method/main.dx packed-view
