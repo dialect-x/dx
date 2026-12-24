@@ -53,10 +53,17 @@
 (fn/private file-ready [(r Request)] bool/T
   (and (get r opened) (= (get r opening) 0) (! (get r closed))))
 
-(fn/private open [(dir i32/T) (out i32/T)] i32/T
+(fn/private open [(dir i32/T) (lookup i32/T) (ptr i32/T) (length i32/T) (flags i32/T)
+  (rights i64/T) (inherited i64/T) (fdflags i32/T) (out i32/T)] i32/T
   (let r (current)
     (do
       (expect (and (= dir 3) (get r file) (! (get r opened))))
+      (expect (and (= lookup 1) (= flags 0) (= fdflags 0)
+        (i64/= rights (i64/from-i32 2)) (i64/= inherited (i64/from-i32 0))))
+      (let path (if (= length 5) "lines" "source")
+        (expect (and (= length (text/code-unit-length path))
+          (iter/all (iter/range 0 length) (lambda [i]
+            (= (memory/load-byte scratch (+ ptr i)) (text/code-unit-at path i)))))))
       (set r opened true)
       (if (= (get r opening) 0) (memory/store-i32 scratch out 4) ())
       (get r opening))))

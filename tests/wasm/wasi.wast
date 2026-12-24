@@ -1,6 +1,6 @@
 ;; The provider owns its memory, so the checker installs its callbacks after both modules link.
 (module
-  (table (export "calls") 5 funcref)
+  (table (export "calls") 7 funcref)
   (func (export "fd_read") (param i32 i32 i32 i32) (result i32)
     local.get 0 local.get 1 local.get 2 local.get 3 i32.const 0
     call_indirect (param i32 i32 i32 i32) (result i32))
@@ -8,7 +8,9 @@
     local.get 0 local.get 1 local.get 2 local.get 3 i32.const 1
     call_indirect (param i32 i32 i32 i32) (result i32))
   (func (export "path_open") (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)
-    local.get 0 local.get 8 i32.const 2 call_indirect (param i32 i32) (result i32))
+    local.get 0 local.get 1 local.get 2 local.get 3 local.get 4
+    local.get 5 local.get 6 local.get 7 local.get 8 i32.const 2
+    call_indirect (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32))
   (func (export "fd_close") (param i32) (result i32)
     local.get 0 i32.const 3 call_indirect (param i32) (result i32))
   (func (export "visit")
@@ -16,9 +18,13 @@
   (func (export "proc_exit") (param i32) unreachable)
   (func (export "args_sizes_get") (export "args_get") (export "environ_sizes_get") (export "environ_get")
     (param i32 i32) (result i32) unreachable)
-  (func (export "path_filestat_get") (param i32 i32 i32 i32 i32) (result i32) unreachable)
+  (func (export "path_filestat_get") (param i32 i32 i32 i32 i32) (result i32)
+    local.get 0 local.get 1 local.get 2 local.get 3 local.get 4 i32.const 5
+    call_indirect (param i32 i32 i32 i32 i32) (result i32))
   (func (export "path_create_directory") (export "path_unlink_file") (param i32 i32 i32) (result i32) unreachable)
   (func (export "path_rename") (param i32 i32 i32 i32 i32 i32) (result i32) unreachable)
-  (func (export "fd_readdir") (param i32 i32 i32 i64 i32) (result i32) unreachable))
+  (func (export "fd_readdir") (param i32 i32 i32 i64 i32) (result i32)
+    local.get 0 local.get 1 local.get 2 local.get 3 local.get 4 i32.const 6
+    call_indirect (param i32 i32 i32 i64 i32) (result i32)))
 (register "wasi_snapshot_preview1")
 (register "test")

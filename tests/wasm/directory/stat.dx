@@ -1,0 +1,53 @@
+(import std/iter)
+
+; Exposes the table used by the WASI adapter.
+(import/table callbacks "wasi_snapshot_preview1" "calls" funcref 7)
+; Contains the path bytes and host result record.
+(import/memory scratch "provider" "memory" 1)
+; Requests a path lookup from the provider.
+(import/fn lookup "provider" "run" [i32/T] i32/T)
+
+; Selects the expected descriptor and path.
+(global (mut mode) i32/T 0)
+; Selects the file type returned by the host.
+(global (mut kind) i32/T 0)
+; Counts host calls to detect invalid paths reaching the host.
+(global (mut calls) i32/T 0)
+
+(fn/private expect [(ok bool/T)] unit/T (if ok () (trap)))
+
+(fn/private stat [(dir i32/T) (follow i32/T) (ptr i32/T) (length i32/T) (out i32/T)] i32/T
+  (let/* [
+    (test (global/get mode))
+    (short (byte-array/literal 115 117 98 47 240 159 153 130))]
+    (do
+      (global/set calls (+ (global/get calls) 1))
+      (expect (if (= test 1) (and (= dir 7) (= follow 1)) (and (= dir 9) (= follow 0))))
+      (expect (= (i32/rem out 8) 0))
+      ; Write the complete record before reading the path to expose any overlap.
+      (memory/fill scratch out 255 64)
+      (memory/store-byte scratch (+ out 16) (global/get kind))
+      (expect (= length (if (= test 2) 70000 (byte-array/length short))))
+      (expect (iter/all (iter/range 0 length) (lambda [i]
+        (= (memory/load-byte scratch (+ ptr i)) (if (= test 2) 97 (byte-array/get short i))))))
+      (if (= test 3) 44 0))))
+
+; Installs the metadata callback after the provider exports its memory.
+(elements callbacks 5 [stat])
+
+; Exercises every file type, a long path, a host error and an unpaired surrogate.
+(fn verify [] bool/T
+  (do
+    (iter/for-each (iter/range 0 256) (lambda [i]
+      (do
+        (global/set kind i)
+        (expect (= (lookup 0) (match i (3 1) (4 2) (7 3) (_ (+ 4 i))))))))
+    (global/set kind 4)
+    (global/set mode 1)
+    (expect (= (lookup 1) 2))
+    (global/set mode 2)
+    (expect (= (lookup 2) 2))
+    (global/set mode 3)
+    (expect (= (lookup 0) -44))
+    (expect (= (lookup 3) -25))
+    (= (global/get calls) 259)))

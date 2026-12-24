@@ -1,0 +1,15 @@
+(import std/cli)
+(import std/directory)
+
+; Reports the file type or lookup failure.
+(fn run [(mode i32/T)] i32/T
+  (let path (match mode
+    (2 (ref/cast text/T (u16-array/repeat 97 70000)))
+    (3 (ref/cast text/T (u16-array/literal 55296)))
+    (_ "sub/🙂"))
+    (match (if (= mode 1) (cli/path-kind-at 7 path :follow true) (cli/path-kind-at 9 path))
+      ((Ok (Directory)) 1)
+      ((Ok (File)) 2)
+      ((Ok (Symlink)) 3)
+      ((Ok (Other code)) (+ 4 code))
+      ((Err code) (- 0 code)))))

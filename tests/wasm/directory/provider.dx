@@ -1,0 +1,11 @@
+(import std/cli)
+(import std/directory)
+
+; Counts entries or reports a directory read failure.
+(fn run [(root i32/T)] i32/T
+  (match (if (= root 3) (cli/read-directory "sub") (cli/read-directory-at root "sub"))
+    ((Ok entries) (array/length entries))
+    ((Err (Io code)) (- 0 code))
+    ((Err (InvalidUtf8 _)) -100)
+    ((Err (Malformed _)) -101)
+    ((Err (TooLarge)) -102)))

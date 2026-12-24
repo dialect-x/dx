@@ -83,6 +83,10 @@ The [stream tests](../../tests/wasm/stdin/check.dx) cover partial words, page bo
 The [dX host](../../tests/wasm/stdin/host.dx) supplies only the reads allowed for each cursor step and verifies output bytes, buffer capacities and descriptor lifetimes.
 Run `tests/run-wasm.sh stdin` to exercise both file and standard input paths without Node.
 
+Run `tests/run-wasm.sh directory` to check [paged directory reads](../../tests/wasm/directory/check.dx) and [path metadata](../../tests/wasm/directory/stat.dx) through the same [WASI adapter](../../tests/wasm/wasi.wast).
+The host splits the last entry at every byte, checks the full 64-bit resume cookie and verifies that a larger buffer retries the same entry.
+The metadata check writes the result before reading the path to detect overlapping buffers.
+
 The [CLI byte writer](../../std/cli.dx) fills the first scratch page before writing the next slice.
 It retries only the unwritten suffix and reports a host error on invalid progress.
 The [file tests](../../tests/scoped-file.mjs) exercise short writes, partial failures and path restoration during replacement.

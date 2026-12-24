@@ -6,7 +6,6 @@ import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
-import {checkDirectory} from './directory.mjs'
 import {checkWebSocket} from './websocket.mjs'
 import {checkProcess} from './process.mjs'
 import {checkRandom} from './random.mjs'
@@ -43,7 +42,7 @@ export const moduleGroups = {
   arrays: dxGroup('arrays'),
   base64: dxGroup('base64'),
   utf8: dxGroup('utf8'),
-  directory: (work, compile) => checkDirectory(compile),
+  directory: dxGroup('directory'),
   'scoped-file': (work, compile) => checkScopedFile(compile),
   stdin: dxGroup('stdin'),
   csv: dxGroup('csv'),
