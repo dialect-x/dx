@@ -45,6 +45,7 @@
       (new Row "literal-arrays" (variant Area Wasm) "Literal array reads, chunk boundaries and fresh storage")
       (new Row "bulk-memory" (variant Area Wasm) "Overlapping copies, fills and passive segment lifetimes")
       (new Row "text" (variant Area Encoding) "Text operations")
+      (new Row "text-globals" (variant Area Wasm) "Linked text globals")
       (new Row "base64" (variant Area Encoding) "Canonical Base64 encoding and decoding")
       (new Row "utf8" (variant Area Encoding) "Incremental UTF-8 decoding")
       (new Row "directory" (variant Area Streams) "Directory entries and descriptor cleanup")

@@ -1,0 +1,30 @@
+; Reads the immutable title.
+(import/global title "env" "title" text/T)
+; Shares the current text.
+(import/global (mut current) "env" "current" text/T)
+; Copies the imported title.
+(global (mut copy) text/T (global/get title))
+; Records the initial length.
+(global (mut seen) i32/T 0)
+; Returns the copied length.
+(fn length [] i32/T (text/code-unit-length (global/get copy)))
+; Returns the shared length.
+(fn shared [] i32/T (text/code-unit-length (global/get current)))
+; Returns the length observed at startup.
+(fn initial [] i32/T (global/get seen))
+; Saves the copied length.
+(fn init [] unit/T (global/set seen (length)))
+; Records the length before the first call.
+(start init)
+; Publishes the copy.
+(fn main [] unit/T (global/set current (global/get copy)))
+; Exports the initial function.
+(export "initial" initial)
+; Exports the length function.
+(export "length" length)
+; Exports the shared function.
+(export "shared" shared)
+; Exports the title global.
+(export "title" (global title))
+; Exports the current global.
+(export "current" (global current))

@@ -57,6 +57,7 @@ jsonrpc module
 websocket module
 json module
 text module
+text-globals module text-global-command
 iterators module
 trees module
 process module

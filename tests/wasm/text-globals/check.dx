@@ -1,0 +1,8 @@
+; Reads the immutable re-export.
+(import/global title "client" "title" text/T)
+; Requires a writable non-null text reference.
+(import/global (mut current) "client" "current" text/T)
+
+; Checks both strings before the client publishes its copy.
+(fn ready [] bool/T
+  (and (text/= (global/get title) "A😀") (text/= (global/get current) "x")))

@@ -1,0 +1,14 @@
+; Provides a title containing three UTF-16 code units.
+(global title text/T "A😀")
+; Shares a mutable string.
+(global (mut current) text/T "x")
+; Returns the shared length.
+(fn length [] i32/T (text/code-unit-length (global/get current)))
+; Restores the original text.
+(fn main [] unit/T (global/set current "x"))
+; Exports the length function.
+(export "length" length)
+; Exports the current global.
+(export "current" (global current))
+; Exports the title global.
+(export "title" (global title))

@@ -44,6 +44,7 @@ Use the standalone command for file loading and permission checks.
 Use `wasm-tools parse` for shared WAT fixtures.
 Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.
 Put each Node-free driver in `tests/wasm/GROUP/check.dx` and its build and execution steps in a sibling `run.sh`.
+In adapter mode `build_driver` uses the seed, so use [`compile_fixture`](../../../../../tests/wasm/bindings/run.sh) for a module that needs newer syntax and run both compiler and adapter checks.
 The [shared runner](../../../../../tests/wasm/group.sh) sources the script after defining the compiler and Wasmtime helpers.
 The focused runner requires both files so an incomplete migration keeps using the previous driver.
 Keeping both files in the group lets `tests/run-wasm.sh --changed` select edits to either one.
