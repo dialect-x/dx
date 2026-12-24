@@ -21,7 +21,7 @@ A null descriptor always traps.
 The reader supplies initial field values for `struct.new_default_desc`.
 
 The [record constructor](../../.claude/skills/dx/references/types/recursion.md#custom-descriptors) takes an exact descriptor after its fields.
-[Instantiation tests](../../tests/commands/proposals.sh) check that unused globals and table defaults preserve null descriptor traps.
+[Instantiation tests](../../tests/commands/descriptors.sh) check that unused globals and table defaults preserve null descriptor traps.
 
 [Wasm recovery](../../.claude/skills/dx/references/wasm-reader/descriptors.md) preserves the record selected by `ref.get_desc` and the exactness of its result.
 A discarded read still traps on null.
@@ -33,13 +33,13 @@ The [descriptor read](../../.claude/skills/dx/references/types/recursion.md#cust
 The [link tests](../../tests/callback-recovery.mjs) pass child records through their open parents and reject mismatched links.
 
 The [compiler](../../compiler/record.dx) checks parent links and matching finality for custom descriptor pairs.
-An [independent client](../../tests/commands/proposals.sh) uses an exact child descriptor from dX to allocate a record and passes it to a function expecting the parent.
+An [independent client](../../tests/commands/descriptors.sh) uses an exact child descriptor from dX to allocate a record and passes it to a function expecting the parent.
 
 The [reader](../../.claude/skills/dx/references/wasm-reader/descriptors.md) recovers custom descriptor pairs and chains in final records with immutable numeric storage.
 The [callback checks](../../tests/callback-recovery.mjs) link an independent client against both the original and recovered exports.
 
 The [compiler](../../compiler/record.dx) accepts `:wasm/descriptor D` on a concrete final record when `D` follows it in the same `wasm/rec` group.
-The [link tests](../../tests/commands/proposals.sh) build a separate Wasm client and reject a matching field layout without the descriptor links.
+The [link tests](../../tests/commands/descriptors.sh) build a separate Wasm client and reject a matching field layout without the descriptor links.
 
 The [Wasm reader](../../std/wasm.dx) preserves both `describes` and `descriptor` type indices in `wasm/type-section`.
 [Binary tests](../../tests/standalone/wasm.test.dx) check prefix order and absolute error offsets.

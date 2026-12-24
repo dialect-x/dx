@@ -91,7 +91,7 @@ Use `:wasm/structural` after the descriptor name when the external layout has no
 The usual [structural layout rules](subtyping.md) still apply to every member.
 
 The descriptor links contribute to the identity of the entire recursion group.
-The [linking checks](../../../../../tests/commands/proposals.sh) use an external constructor and reject the same fields without the links.
+The [linking checks](../../../../../tests/commands/descriptors.sh) use an external constructor and reject the same fields without the links.
 Use an engine that supports Wasm custom descriptors for execution.
 
 End each `new` for a described record with `:wasm/descriptor` and a descriptor value.

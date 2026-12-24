@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh directory environment` to [exercise portable directory, argument and environment handling](docs/spec/compiler-tests.md) without Node.
-The WASI fixture checks empty vectors and records both size and data requests.
+Run `tests/commands.sh proposals` for [continuations, custom page sizes and wide arithmetic](docs/spec/compiler-tests.md) without Node.
+Run `bash tests/commands/descriptors.sh --check` for static validation and `tests/commands.sh descriptors` for the additional Node execution checks.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Separate the [proposal checks](tests/commands/proposals.sh) that run on Wasmtime from the custom descriptor checks that require another engine.
-Keep all positive and negative cases in full integration and make the portable and native Wasmtime cases selectable without Node.
+Move the [compression command checks](tests/compression.mjs) off Node.
+Keep independent zlib comparisons for the supported formats and check exact diagnostics and empty output on rejection.
 
 ## Bootstrap details
 

@@ -121,6 +121,7 @@ native listener node tests/listener.mjs
 native process-host bash tests/process-host.sh
 native capabilities bash tests/capabilities.sh
 all packaging script tests/commands/packaging.sh --native
-all proposals bash tests/commands/proposals.sh @native
+all proposals script tests/commands/proposals.sh --native
+all descriptors bash tests/commands/descriptors.sh
 all directory script tests/commands/directory.sh --native
 all environment script tests/commands/environment.sh --native

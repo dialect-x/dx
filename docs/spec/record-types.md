@@ -34,7 +34,7 @@ Packed fields and array elements retain their storage widths.
 A structural child requires a structural parent.
 Distinct declarations retain their own dX types even when their layouts match.
 An explicit structural type can occupy a direct argument or result of `import/fn`, `import/values` and calls through an erased function table.
-The [linking tests](../../tests/commands/proposals.sh) exchange a described record and an immutable packed array in a single call.
+The [linking tests](../../tests/commands/descriptors.sh) exchange a described record and an immutable packed array in a single call.
 An enclosing array still requires stable element identity.
 
 The checker and reader support chains of up to 63 parent links.

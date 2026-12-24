@@ -69,7 +69,7 @@ When adding a trapping constant expression, test an unused global, a zero-length
 Check the emitted sections in the [pipeline tests](../../../../../compiler/pipeline.test.dx) alongside a nontrapping control that can disappear.
 To demonstrate a regression against the previous emitter, run the new test in a temporary checkout of the previous compiler sources.
 `DX_COMPILER` selects the command that builds the suite while the suite imports the emitter from that checkout.
-Check instantiation separately in the [proposal tests](../../../../../tests/commands/proposals.sh).
+Check instantiation separately in the [proposal tests](../../../../../tests/commands/descriptors.sh).
 Some engines delay passive segment evaluation until its first use.
 
 Keep one unguarded arm per operation in `emit` so the self-hosted compiler can use a single tag table.
@@ -196,4 +196,4 @@ Check both direct and computed multi-result handlers with `tests/run-wasm.sh con
 When adding an instruction, check whether it embeds expressions outside `CheckedExpr.operands`, as suspension handlers do.
 When rebuilding a body, test two distinct handlers and a normal result so a traversal order error cannot silently swap them.
 Test a use reachable only through that edge and a dead sibling.
-Run `tests/commands.sh command-exports proposals source-map` and `bench/command-size.sh`.
+Run `tests/commands.sh command-exports proposals descriptors source-map` and `bench/command-size.sh`.

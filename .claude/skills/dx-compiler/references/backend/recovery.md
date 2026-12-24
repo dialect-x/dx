@@ -5,7 +5,7 @@
 For a new Wasm proposal, test `./dx build --module` and `./dx build --module --stdio` alongside direct compiler output.
 Both commands [validate the binary](../../../../../tools/standalone.mjs) before publishing it.
 If the target engine lacks the proposal, verify the output with the corresponding `wasm-tools validate --features` setting and run it on a supporting engine.
-Pair a valid module with a [malformed one](../../../../../tests/commands/proposals.sh) and require the specific validation error.
+Pair a valid module with a [malformed one](../../../../../tests/commands/descriptors.sh) and require the specific validation error.
 Matching only the proposal name can also accept the first engine’s missing-feature error.
 
 For Node probes using `wasmtime run --invoke`, write generated Wasm to a file in the job’s temporary directory.
