@@ -13,7 +13,11 @@ Use `--scripts` separately from `--changed` and named groups.
 Keep `tests/commands.sh --native --timings` for full integration, including groups that still require Node.
 For edits to [command scripts](../../tests/command-groups.txt), preview the selected groups with `tests/commands.sh --list --changed` or run them with `tests/commands.sh --changed`.
 Put options such as `--native` or `--compiler FILE.wasm` before `--changed` and an optional base commit after it.
-The [command input list](../../tests/command-inputs.txt) maps an exact repository path to one or more shell groups.
+The [command input list](../../tests/command-inputs.txt) maps an exact repository path to the groups that use it.
+For a standalone Node or WASI test, list the entry point only after verifying that no other group imports or runs it.
+For example, editing `tests/type-query.mjs` selects `type-query`.
+The launcher sends the entire selection to the mixed runner once if it includes such a group.
+Unlisted JavaScript files still select the full suite.
 Edits to `verify/array-law.dx` select `array-law` and edits to `verify/option-law.dx` select `list-law`.
 For example, editing `pkg/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
 Editing `app/median.dx` or `tests/median.dx` selects `median`.

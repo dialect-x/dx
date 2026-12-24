@@ -63,6 +63,7 @@ tests/commands/git-fixture.sh git-graph git-libraries
 tests/commands/tool-checkout.sh cold-tools search-reuse
 tests/comment.test.dx guide-examples
 tests/component-string.c component-string
+tests/dx-test.mjs dx-test
 tests/fixtures/bound-method.dx packed-view
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
@@ -127,7 +128,9 @@ tests/fixtures/span/corpus.dx span-corpus
 tests/fixtures/span/host.dx span-pages span-corpus
 tests/help-catalog.sh offline-help
 tests/median.dx median
+tests/source-ranges.mjs source-ranges
 tests/step-inference.test.dx local-inference
+tests/type-query.mjs type-query
 tools/check-docs.sh documentation
 tools/provider-matrix.dx provider
 tools/sexp-query.dx tree-query

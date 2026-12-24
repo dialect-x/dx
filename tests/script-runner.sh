@@ -6,8 +6,12 @@ work=$(mktemp -d)
 work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 # Check the real inventory before exercising selection in a disposable repository.
+entries=" "
 registered=" "
 while read -r scope name kind script flag; do
+  if [[ $scope == all && ( $kind == node || $kind == wasi ) ]]; then
+    entries+="$script=$name "
+  fi
   [[ $kind == script ]] || continue
   [[ $scope == all && -f $repo/$script && ( -z $flag || $flag == --native || $flag == --exports || $flag == --check || $flag == --compiler ) ]] || {
     echo "Invalid script group $name" >&2
@@ -29,9 +33,11 @@ while read -r path consumers; do
   fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
-    [[ $registered == *" $group "* ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
+    [[ $registered == *" $group "* || ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
   done
 done < "$repo/tests/command-inputs.txt"
+# Keep every invocation independent of a caller using a temporary index or object directory.
+while read -r variable; do unset "$variable"; done < <(git rev-parse --local-env-vars)
 cd "$work"
 mkdir -p 'sample suite/tests' bin
 cp "$repo/tests/"{commands,command-time,group-runner,run-wasm}.sh 'sample suite/tests/'
@@ -65,7 +71,7 @@ all slow script tests/slow.sh
 all silent script tests/silent.sh
 all command-exports script tests/run-wasm.sh --exports
 native extra bash extra.sh
-all after node after.mjs
+all after wasi tests/after.mjs
 GROUPS
 printf '%s\n' 'echo inventory' > inventory.sh
 printf '%s\n' 'printf "%s\\n" "$@"' > flags.sh
@@ -216,6 +222,8 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   mkdir -p tests/commands
   : >tests/commands/common.sh
   printf '%s\n' 'tests/commands/common.sh first second' >>tests/command-inputs.txt
+  : >tests/after.mjs
+  printf '%s\n' 'tests/after.mjs after' >>tests/command-inputs.txt
   : >one.dx
   printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
@@ -228,6 +236,20 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]]
+  # A mixed selection reaches the existing runner with the original options and no base revision.
+  echo edited >>tests/after.mjs
+  echo edited >>tests/first.sh
+  bash "$runner" --list --changed HEAD | cmp - <(printf 'after\nfirst\n')
+  status=0
+  calls="$work/mixed-entry" bash "$runner" --native --compiler "$candidate" --changed HEAD || status=$?
+  [[ $status == 39 ]]
+  printf '%s\n' "$PWD/tests/commands.mjs" --native --compiler "$candidate" after first | cmp - ../mixed-entry
+  # A second, unclassified input must still broaden the entire request.
+  : >tests/shared.mjs
+  bash "$runner" --list --changed 2> ../shared-reason | cmp - ../portable
+  grep -Fq 'tests/shared.mjs' ../shared-reason
+  rm tests/shared.mjs
+  git restore tests/first.sh tests/after.mjs
   # New scripts and fixture mappings can land together without running unrelated groups.
   mkdir -p tests/commands
   printf '%s\n' 'echo "added $*"' >tests/commands/added.sh

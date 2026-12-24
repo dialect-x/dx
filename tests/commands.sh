@@ -35,6 +35,7 @@ native=false
 timings=false
 preview=false
 all_scripts=false
+mixed=false
 changed=
 jobs=
 names=()
@@ -50,6 +51,19 @@ select_script() {
     names+=("$name")
     scripts+=("$script")
     flags+=("$flag")
+    return 0
+  done < "$repo/tests/command-groups.txt"
+  return 1
+}
+
+# Only an explicitly mapped entry point may select its own mixed-runner group.
+select_entry() {
+  local scope name kind script rest
+  [[ $1 == tests/*.mjs && ! -L $repo/$1 ]] || return 1
+  while read -r scope name kind script rest; do
+    [[ $scope == all && $name == "$2" && $script == "$1" && ( $kind == node || $kind == wasi ) ]] || continue
+    mixed=true
+    names+=("$name")
     return 0
   done < "$repo/tests/command-groups.txt"
   return 1
@@ -203,7 +217,7 @@ if [[ -n $changed ]]; then
       [[ $input == "$path" && -f $repo/$input && -n $consumers ]] || continue
       read -r -a groups <<< "$consumers"
       for group in "${groups[@]}"; do
-        if ! select_script "$group"; then
+        if ! select_script "$group" && ! select_entry "$input" "$group"; then
           echo "Unknown command group $group for $input" >&2
           exit 1
         fi
@@ -222,6 +236,11 @@ if [[ -n $changed ]]; then
     exit 0
   fi
   if "$preview"; then printf '%s\n' "${names[@]}"; exit 0; fi
+  if "$mixed"; then
+    original+=("${names[@]}")
+    rm -rf -- "$work"
+    full_suite
+  fi
 fi
 cd "$repo"
 if "$all_scripts"; then

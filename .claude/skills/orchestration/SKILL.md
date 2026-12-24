@@ -26,6 +26,8 @@ If a model is unavailable, use the primary agent or another permitted worker wit
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
 Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
+Before running Git in a [disposable repository](../../../tests/script-runner.sh), clear inherited repository variables listed by `git rev-parse --local-env-vars`.
+Verify isolation with a temporary `GIT_INDEX_FILE` and compare its bytes before and after the fixture runs.
 For Node-free resident builds on Linux amd64, copy the matching `lib/build-host` executable into the private checkout as a regular file.
 The launcher skips symlinks on this path, so run a command companion with Node blocked to verify the setup.
 For Node-free groups that invoke `./dx test` on Linux amd64, run `tools/test-host.sh` in the private checkout to build the test host and its Wasm helpers.
