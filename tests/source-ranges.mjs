@@ -23,15 +23,6 @@ for (const method of ['form_ranges', 'document', 'format', 'repair']) {
   assert.throws(() => compiler[method]('\udc00', 'x\ud800'),
     {name: 'Error', message: '<label>:1:1: unpaired UTF-16 surrogate'})
 }
-const invalid = '(replace (atom a) "x\udc00")'
-for (const read of [() => compiler.compileRequest(invalid), () => compiler.command(['--json', invalid, 'a.dx'])]) {
-  assert.throws(read, {name: 'Error', message: '<selector>:1:21: unpaired UTF-16 surrogate'})
-}
-assert.throws(() => compiler.document('input.json', '"🙂\udfff"'),
-  {name: 'Error', message: 'input.json: unpaired UTF-16 surrogate at offset 3'})
-assert.throws(() => compiler.document('\ud800', 'null'),
-  {name: 'Error', message: '<label>:1:1: unpaired UTF-16 surrogate'})
-
 // Split a valid pair at the edge of a transfer page in both input and output.
 const prefix = ';'.padEnd(32767, '.') + '🙂\r\n'
 const label = 'p'.repeat(32767) + '𐐷.dx'

@@ -238,3 +238,39 @@
             (text/format "(span \"odd \\\"\\\\ 🙂\\t\\n.dx\" " start " " (+ start width) ")"))) 0)
       (listing (lambda [first] (preview matches first))
         (lambda [i] (text/format name ":" (+ (* 2 i) 1) ":1: " form)) 0))))
+
+; Returns the selector diagnostic or empty text for a valid request.
+(import/fn query-error "span" "query-error" [Request] text/T)
+; Parses arguments supplied through the reader callback.
+(import/values command "span" "command" [extern/T i32/T]
+  (pair/T Request (pair/T text/T (pair/T i32/T (pair/T i32/T (pair/T bool/T bool/T))))))
+
+(fn/private bad-query [] text/T
+  (text/join (array/literal text/T "(replace (atom a) \"x" (ref/cast text/T (u16-array/literal 56320)) "\")") ""))
+
+(fn/private argument [(index i32/T)] transfer/TextInput
+  (client/field (match index
+    (0 "--json")
+    (1 (bad-query))
+    (2 "a.dx")
+    (_ (trap)))))
+
+; Supplies each command argument only when requested by the reader.
+(elements client/calls 2 [argument])
+
+(fn/private bad-document [(original extern/T) (name text/T) (source text/T) (message text/T)] bool/T
+  (let reply (document (client/field source) (client/field name) original
+    (ref/null (array/T (array/T text/T))) 2147483647 67108864)
+    (same-text (document-error (get reply first)) message)))
+
+; Checks selector and command diagnostics for UTF-16 units unavailable in UTF-8 files.
+(fn invalid-views [(original extern/T)] bool/T
+  (let/* [
+    (message "<selector>:1:21: unpaired UTF-16 surrogate")
+    (bad-json (text/join (array/literal text/T "\"🙂" (ref/cast text/T (u16-array/literal 57343)) "\"") ""))
+    (bad-label (ref/cast text/T (u16-array/literal 55296)))]
+    (and
+      (same-text (query-error (query (client/field (bad-query)))) message)
+      (same-text (query-error (get (command original 3) first)) message)
+      (bad-document original "input.json" bad-json "input.json: unpaired UTF-16 surrogate at offset 3")
+      (bad-document original bad-label "null" "<label>:1:1: unpaired UTF-16 surrogate"))))

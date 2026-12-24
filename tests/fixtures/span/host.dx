@@ -1,7 +1,7 @@
 (import std/transfer)
 
 ; Lets the client inspect the reader memory during each callback.
-(table calls funcref 2)
+(table calls funcref 3)
 ; Shares the dispatch table with the client.
 (export "calls" (table calls))
 
@@ -18,5 +18,6 @@
 
 ; Rejects unexpected substring searches.
 (fn contains [(original extern/T) (word text/T)] bool/T (trap))
-; Rejects unexpected command arguments.
-(fn argument [(args extern/T) (index i32/T)] transfer/TextInput (trap))
+; Loads command arguments from the active client.
+(fn argument [(args extern/T) (index i32/T)] transfer/TextInput
+  (table/call calls 2 [i32/T] transfer/TextInput index))
