@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh local-definitions` for [105 checker session queries](docs/spec/tests.md) and 14 standalone commands without Node.
-The [dX fixture](tests/fixtures/local-definitions.dx) verifies each inferred type hole at the underscore, including reordered result parameters.
+Run `tests/commands.sh repository-queries` to compare 20 batched UTF-16 offsets with individual checker replies on four [repository sources](tests/fixtures/repository-queries.dx).
+Run `tests/commands.sh local-definitions` for 105 [resident queries](docs/spec/tests.md) and 14 standalone commands without Node.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [repository type and definition queries](tests/type-query.mjs) into dX.
-Use unique source fragments and [line-index](std/line-index.dx) to compare batched UTF-16 offsets with individual line and scalar column requests.
+Move the [call snapshot fixture](tests/type-query.mjs) to dX and exercise it through `dx calls`.
+Keep the equal offsets of the two same-named declarations, named and omitted arguments, indirect targets and the edit that breaks the dependency.
 
 ## Bootstrap details
 

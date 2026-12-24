@@ -6,59 +6,18 @@ compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -- "$(dirname -- "$0")/../.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx definitions.XXXXXXXX")
-pid=
-cleanup() {
-  if [[ $pid ]]; then
-    exec 3>&- 4<&-
-    kill "$pid" 2>/dev/null || :
-    wait "$pid" || :
-  fi
-  rm -rf -- "$work"
-}
-trap cleanup EXIT
-work=$(cd "$work" && pwd -P)
+source tests/commands/query-fixture.sh
 ./dx build --compiler "$compiler" tests/fixtures/local-definitions.dx -o "$work/query.wasm"
 query=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/query.wasm")
-standalone() {
-  local status=0
-  ./dx "$@" 2>|"$work/diagnostic" || status=$?
-  if (( status != 0 )) || [[ -s $work/diagnostic ]]; then
-    cat "$work/diagnostic" >&2
-    exit 1
-  fi
-}
-# Rewrite the same file between groups and wait for each reply before sending the next request.
-start_checker() {
-  ./dx check --compiler "$compiler" --stdio "$entry" <"$work/input" >"$work/output" &
-  pid=$!
-  exec 3>"$work/input" 4<"$work/output"
-}
-stop_checker() {
-  exec 3>&-
-  cat <&4 >|"$work/extra"
-  exec 4<&-
-  wait "$pid"
-  pid=
-  [[ ! -s $work/extra ]] || { cat "$work/extra" >&2; exit 1; }
-}
 check_session() {
-  local name=$1 count=$2 request reply
+  local name=$1 count=$2
   "${query[@]}" "$name" source >|"$entry"
   "${query[@]}" "$name" expected "${3:-$entry}" >"$work/$name.expected"
   [[ $(wc -l <"$work/$name.expected") == "$count" ]]
   "${query[@]}" "$name" requests >"$work/$name.requests"
   if [[ ! $pid ]]; then start_checker; fi
-  while IFS= read -r request; do
-    printf '%s\n' "$request" >&3
-    if ! IFS= read -r -t 20 reply <&4; then
-      echo "Missing checker reply for $name $request" >&2
-      exit 1
-    fi
-    printf '%s\n' "$reply"
-  done <"$work/$name.requests" >"$work/$name.actual"
-  diff -u "$work/$name.expected" "$work/$name.actual"
+  check_replies "$name"
 }
-mkfifo "$work/input" "$work/output"
 entry=$work/holeFile.dx
 check_session holes 7
 stop_checker

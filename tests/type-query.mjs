@@ -360,64 +360,6 @@ try {
   const pair = join(repo, 'std/pair.dx')
   const pairLine = readFileSync(pair, 'utf8').split('\n').findIndex(line => line.startsWith('(fn (make ')) + 1
   assert.equal(run(0, 'definition', file, '4', '13').stdout, pair + ':' + pairLine + ':6\n')
-  // Compare one batched CLI query per source with independent line and column requests.
-  // Anchor each position to a unique fragment so nearby edits do not move the test.
-  for (const [path, types, definitions = []] of [
-    ['tools/find-files.dx', [
-      ['(Err problem)', 'problem', 'directory/WalkError'],
-    ]],
-    ['std/map.dx', [
-      ['(fn (get ', 'get', '(-> (T K V) K (option/T V))'],
-      ['i32/T (get table size))', 'size', 'i32/T'],
-    ]],
-    ['std/fold.dx', [
-      ['((fold Acc)', 'fold', '(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)'],
-      ['(fold array/fold)', 'fold', '(-> (array/T E) Acc (-> Acc E Acc) Acc)'],
-      ['(fold fold-pair)', 'fold', '(-> (pair/T E E) Acc (-> Acc E Acc) Acc)'],
-      ['(type Item)', 'Item', '(type/of Foldable Item Self)'],
-      ['(type Item E) (fold array/fold)', 'Item', 'E'],
-    ], [
-      ['((fold Acc)', 'Self', '(trait Foldable', 'Foldable'],
-      ['[Self Acc (-> Acc Item Acc', 'Acc', '((fold Acc)', 'Acc'],
-      ['((fold Acc)', 'Item', '(type Item)', 'Item'],
-      ['(type Item E) (fold array/fold)', 'E', '(impl Foldable array/T', 'E'],
-      ['(impl Foldable (pair/T', 'E', ':params [E] (type Item E) (fold fold-pair)', 'E'],
-      ['(type Item E) (fold array/fold)', 'Item', '(type Item)', 'Item'],
-    ]],
-    ['std/lookup.dx', [
-      ['(fn (get ', 'get', '(-> Source K (option/T V))'],
-      ['(get [Self Key]', 'get', '(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))'],
-      ['(get get-array)', 'get', '(-> (array/T (pair/T K V)) K (option/T V))'],
-      ['(get map/get)', 'get', '(-> (map/T K V) K (option/T V))'],
-    ], [
-      ['(get [Self Key]', 'Value', '(type Value)', 'Value'],
-      ['(Source (Lookup', 'Key', '(type Key)', 'Key'],
-    ]],
-  ]) {
-    const target = join(repo, path)
-    const text = readFileSync(target, 'utf8')
-    function locate(fragment, token) {
-      const at = text.indexOf(fragment)
-      assert.ok(at >= 0 && at === text.lastIndexOf(fragment), fragment)
-      const offset = text.indexOf(token, at)
-      assert.ok(offset >= 0 && !text.slice(at, offset).includes('\n'), token)
-      const prefix = text.slice(0, offset).split('\n')
-      return {offset, line: prefix.length, column: [...prefix.at(-1)].length + 1}
-    }
-    const cases = [...types, ...definitions].map(([fragment, token, expected, name]) => {
-      const cursor = locate(fragment, token)
-      if (!name) return {...cursor, mode: 'type', expected}
-      const {line, column} = locate(expected, name)
-      return {...cursor, mode: 'definition', expected: target + ':' + line + ':' + column}
-    })
-    const offsets = cases.map(c => String(c.offset))
-    const matches = JSON.parse(run(0, 'type', '--with-definition', target, '--offsets', ...offsets).stdout)
-    assert.equal(matches.length, cases.length)
-    for (const [i, {line, column, mode, expected}] of cases.entries()) {
-      assert.equal(matches[i][mode], expected)
-      assert.equal(await position(target, mode, line, column), expected)
-    }
-  }
   const edited = join(cwd, 'std', 'map.dx')
   mkdirSync(join(cwd, 'std'))
   writeFileSync(edited, '(fn get [] i32/T missing)')

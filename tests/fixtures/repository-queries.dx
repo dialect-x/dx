@@ -1,0 +1,84 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/line-index :as line)
+(import std/text)
+
+; Resolves one unique fragment and the first requested token on its starting line.
+(fn/private locate [(source text/T) (fragment text/T) (token text/T)] i32/T
+  (match (text/index-of source fragment)
+    ((Some at)
+      (match (text/last-index-of source fragment)
+        ((Some last) :when (= at last)
+          (match (text/index-of-from source token at)
+            ((Some offset) :when (<= offset (text/scan-to-unit source 10 at)) offset)
+            (_ (do (cli/eprintln token) (trap)))))
+        (_ (do (cli/eprintln (text/format "Repeated fragment " fragment)) (trap)))))
+    (_ (do (cli/eprintln (text/format "Missing fragment " fragment)) (trap)))))
+
+(fn/private reply [(mode text/T) (answer text/T)] text/T
+  (text/format "{\"ok\":true,\"" mode "\":" (json/quote answer) "}"))
+
+(fn/private plan [(source text/T) (file text/T) (path text/T)] unit/T
+  (let/* [
+    (index (line/create source))
+    (emit (lambda [(mode text/T) (fragment text/T) (token text/T) (answer text/T)] unit/T
+      (let/* [
+        (offset (locate source fragment token))
+        (point (line/position index offset))]
+        (cli/println (text/format offset " " mode " " (get point line) " " (get point column) " " (reply mode answer))))))
+    (typed (lambda [(fragment text/T) (token text/T) (answer text/T)] unit/T
+      (emit "type" fragment token answer)))
+    (binding (lambda [(fragment text/T) (token text/T) (target text/T) (name text/T)] unit/T
+      (let point (line/position index (locate source target name))
+        (emit "definition" fragment token (text/format path ":" (get point line) ":" (get point column))))))]
+    (match file
+      ("tools/find-files.dx"
+        (do
+          (typed "(Err problem)" "problem" "directory/WalkError")))
+      ("std/map.dx"
+        (do
+          (typed "(fn (get " "get" "(-> (T K V) K (option/T V))")
+          (typed "i32/T (get table size))" "size" "i32/T")))
+      ("std/fold.dx"
+        (do
+          (typed "((fold Acc)" "fold" "(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)")
+          (typed "(fold array/fold)" "fold" "(-> (array/T E) Acc (-> Acc E Acc) Acc)")
+          (typed "(fold fold-pair)" "fold" "(-> (pair/T E E) Acc (-> Acc E Acc) Acc)")
+          (typed "(type Item)" "Item" "(type/of Foldable Item Self)")
+          (typed "(type Item E) (fold array/fold)" "Item" "E")
+          (binding "((fold Acc)" "Self" "(trait Foldable" "Foldable")
+          (binding "[Self Acc (-> Acc Item Acc" "Acc" "((fold Acc)" "Acc")
+          (binding "((fold Acc)" "Item" "(type Item)" "Item")
+          (binding "(type Item E) (fold array/fold)" "E" "(impl Foldable array/T" "E")
+          (binding "(impl Foldable (pair/T" "E" ":params [E] (type Item E) (fold fold-pair)" "E")
+          (binding "(type Item E) (fold array/fold)" "Item" "(type Item)" "Item")))
+      ("std/lookup.dx"
+        (do
+          (typed "(fn (get " "get" "(-> Source K (option/T V))")
+          (typed "(get [Self Key]" "get" "(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))")
+          (typed "(get get-array)" "get" "(-> (array/T (pair/T K V)) K (option/T V))")
+          (typed "(get map/get)" "get" "(-> (map/T K V) K (option/T V))")
+          (binding "(get [Self Key]" "Value" "(type Value)" "Value")
+          (binding "(Source (Lookup" "Key" "(type Key)" "Key")))
+      (_ (cli/exit 2)))))
+
+; Projects the requested field of each batched answer in the original request order.
+(fn/private project [(rows (array/T json/T)) (modes (array/T text/T)) (i i32/T)] unit/T
+  (if (= i (array/length rows)) ()
+    (let mode (array/get modes i)
+      (match (json/decode-field (array/get rows i) mode json/decode-text)
+        ((Ok answer) (do (cli/println (reply mode answer)) (project rows modes (+ i 1))))
+        (_ (do (cli/eprintln (text/format "Missing " mode " at offset index " i)) (trap)))))))
+
+; Emits offset and position requests for a repository source or normalizes the batch reply.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok source)
+      (match (cli/args)
+        ((:array "plan" file path) (plan source file path))
+        ((:as _ modes)
+          (match (json/read source)
+            ((Ok (Array rows)) :when (= (array/length rows) (array/length modes)) (project rows modes 0))
+            (_ (trap))))))
+    (_ (trap))))
