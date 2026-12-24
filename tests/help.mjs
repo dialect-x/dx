@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 
@@ -117,29 +117,7 @@ function checkExamples() {
     for (const [, signature] of bounded.matchAll(/^    (\(fn .*)$/gm)) assert.match(signature, / :effects \[\]\)$/)
     assert.equal(select('(child (form member "std/f64//") (form builtin))'),
       '(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n')
-    const operation = join(root, 'tools/operation')
-    const remaining = new Set(readdirSync(operation))
-    for (const name of modules) {
-      const examples = []
-      for (let i = 0; remaining.delete(name + '-' + i + '.dx'); i++) {
-        examples.push(readFileSync(join(operation, name + '-' + i + '.dx'), 'utf8'))
-      }
-      if (!examples.length) continue
-      // Each array module exports a concrete check of its generic functions and passive segments.
-      const mutable = name === 'array'
-      const files = mutable ? examples : [examples.join('\n')]
-      for (const [i, source] of files.entries()) {
-        assert.equal(source.includes('(import std/'), name === 'text')
-        const path = join(work, name + '-' + i + '.dx')
-        const wasm = path + '.wasm'
-        writeFileSync(path, source, {flag: 'wx'})
-        execFileSync(join(root, 'dx'), ['check', path], options)
-        execFileSync(join(root, 'dx'), ['build', '--module', path, '-o', wasm], options)
-        const module = new WebAssembly.Module(readFileSync(wasm))
-        if (mutable || name === 'immutable-array') assert.equal(new WebAssembly.Instance(module).exports.check(), 1)
-      }
-    }
-    assert.deepEqual([...remaining], [])
+    execFileSync('bash', [fileURLToPath(new URL('help-examples.sh', import.meta.url)), root], {stdio: 'inherit'})
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

@@ -10,7 +10,8 @@ The [glossary](../../docs/glossary.md) connects terms to examples and implementa
 The [bootstrap checks](../../tests/bootstrap.mjs) discover guide examples in nested directories.
 
 [Checked dX examples](../../tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](../../pkg/catalog.dx).
-The [release checks](../../tests/help.mjs) compile the examples and exercise the generic array calls with concrete types.
+The [release checks](../../tests/help-examples.sh) compile the examples and exercise the generic array calls with concrete types.
+They check the expected count for each module so a missing final example fails just like a gap in the sequence.
 
 The formatter and test runner share the [dX documentation reader](../../pkg/documentation/README.md) for closed Markdown fences and marked source examples.
 The checkout caches this reader and the distribution includes it in `lib/catalog.wasm`.
@@ -20,7 +21,7 @@ The [signature checks](../../tests/signatures.mjs) compare those names in source
 
 [Standard library help](../../.claude/skills/dx/references/commands/scripts.md) covers `text/format` and unsigned comparisons on both integer widths.
 The variadic example includes its result type and required import in module help, direct lookup and search.
-[Release checks](../../tests/help.mjs) compile the built-in examples and [catalog checks](../../tests/doc-test.mjs) compare the checkout and installed renderers.
+The [catalog checks](../../tests/doc-test.mjs) compare the checkout and installed renderers.
 
 The launcher loads [command help](../../tools/command-help.sh) on demand for `dx help`, `dx help COMMAND` and its own usage errors.
 The overview and command pages share summaries and use the same syntax as the launcher diagnostics.

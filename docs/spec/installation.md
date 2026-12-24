@@ -24,7 +24,9 @@ Use `(clause :effects [])` in a structural selector to find groups with an expli
 Select quoted strings with `(text)` or match a decoded value with `(text "name")` while retaining the original source spelling.
 Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.
 Function signatures retain declared `:effects` clauses.
-The [release test](../../tests/help.mjs) checks the built-in calls without imports, instantiates generic examples and validates the resulting Wasm.
+The [release test](../../tests/help-examples.sh) checks the numbered examples and their imports with the installed launcher.
+Only the formatting example imports `std/text`.
+Wasmtime validates each compiled module and runs the exported checks for both array types.
 
 Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `calls`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](../guide/compiler.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.

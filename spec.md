@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [offline dX verifier](verify/help.dx) checks local files and unsaved sources with Node blocked.
-The verifier and release queries use [identical inputs](tests/help-inputs.sh) for UTF-16 locations across CRLF and multiline declarations.
-The checks also cover escaped paths, private declarations, malformed UTF-8 and incomplete edits.
+The [packaged example checks](tests/help-examples.sh) use the installed launcher to inspect imports, check source and build modules.
+Wasmtime validates the compiled examples and executes the array checks.
+The test checks all 18 expected files, including the final example in each sequence.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Replace JavaScript execution of packaged documentation examples with Wasmtime.
-Check the sequence and import requirements of all numbered examples and execute the array checks.
-Keep the installed launcher's source checks and module builds in the release test.
+Remove Node from the packaged help test entry point.
+Cross-check help locations against selector spans and type queries from the installed launcher.
+Keep the checkout fallback tests separate and exercise the release entry point with Node blocked on Linux amd64.
 
 ## Bootstrap details
 
