@@ -1,0 +1,40 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+
+(fn/private read [(path text/T)] text/T
+  (match (cli/read-file-text path) ((Ok source) source) (_ (trap))))
+
+(fn/private parse [(source text/T)] json/T
+  (match (json/read source) ((Ok value) value) (_ (trap))))
+
+(fn/private field [(item json/T) (key text/T)] json/T
+  (match (json/field item key) ((Some value) value) (_ (trap))))
+
+(fn/private number [(item json/T) (key text/T)] i32/T
+  (match (json/decode-i32 (field item key)) ((Ok n) n) (_ (trap))))
+
+(fn/private message [(item json/T) (key text/T)] text/T
+  (match (json/decode-text (field item key)) ((Ok s) s) (_ (trap))))
+
+; Checks the source map version and both listings around a trapped test build.
+(fn main [] unit/T
+  (do
+    (if (= (number (parse (read "saved.map")) "version") 3) () (trap))
+    (match (text/split (text/trim (read "replies")) "\n")
+      ((:array first middle last)
+        (let/* [
+          (before (parse first))
+          (failure (parse middle))
+          (after (parse last))
+          (listing (read "listing"))]
+          (if (and
+            (= (number before "status") 0)
+            (= (number failure "status") 1)
+            (= (number after "status") 0)
+            (text/= (message before "stdout") listing)
+            (text/= (message after "stdout") listing)
+            (text/contains (message failure "stderr") "compile-time expression trapped"))
+            () (trap))))
+      (_ (trap)))))

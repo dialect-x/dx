@@ -159,4 +159,5 @@ A timeout, exhausted limit or trap fails the build.
 An [embedding host](../guide/embedding.md#evaluate-build-time-values) supplies its own evaluator explicitly.
 The [adapter](../../compiler/adapter.dx) itself stays import-free.
 Run `tests/commands.sh compile-values` to check scalar results, literal substitution, test discovery and the UTF-16 limit without Node.
+Run [`tests/commands.sh compile-refresh`](../../tests/commands/compile-refresh.sh) for source edits, source maps, failed publication and recovery after fuel exhaustion.
 For the implementation checks, see the [language tests](../../compiler/compile-expression.test.dx), [exchange tests](../../compiler/compile-exchange.test.dx), [command tests](../../tests/compile-transport.mjs) and [host limits](../../tests/compile-evaluator.mjs).

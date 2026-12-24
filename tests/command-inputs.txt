@@ -27,9 +27,10 @@ pkg/flow-source.test.dx lint
 pkg/flow-tag.dx lint
 releases/v0.5.0.md lint
 tests/commands/binary.sh remapped-references command-markers command-references compile-values
+tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values
-tests/fixtures/compile-values/fib.dx compile-values
+tests/fixtures/compile-values/fib.dx compile-values compile-refresh
 tests/fixtures/compile-values/literal.dx compile-values
 tests/fixtures/compile-values/oversized.dx compile-values
 tests/fixtures/compile-values/values.dx compile-values

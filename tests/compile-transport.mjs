@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -35,26 +35,10 @@ const many = forms +
   '(fn flag [] bool/T (global/get enabled))\n' +
   '(test "values" (and (flag) (= 6765 (answer)) (i64/= (large) (i64/literal "-9007199254740993"))))\n'
 const failing = '(fn answer [] i32/T (compile (i32/div 1 0)))\n'
-const command = '\n(import std/cli)\n(fn main [] unit/T (cli/println (answer)))\n'
-const compiled = source => invoke(['build', '--module', '-'], source)
 
 try {
   const entry = save('value "α".dx', many)
   const bytes = invoke(['build', '--module', entry, '-o', '-'])
-  const main = save('main.dx', '(fn answer [] i32/T 7)' + command)
-  const output = file('output.wasm')
-  assert.equal(String(invoke(['run', main])), '7\n')
-  // A direct proof refresh must hand a newly staged entry back to the host.
-  writeFileSync(main, forms + command)
-  for (let i = 0; i < 2; i++) assert.equal(String(invoke(['run', main])), '6765\n')
-  assert.equal(String(invoke(['run', '--source-map', main])), '6765\n')
-  invoke(['build', '--source-map', main, '-o', output])
-  assert.equal(JSON.parse(readFileSync(output + '.map')).version, 3)
-  const saved = invoke(['build', main, '-o', '-'])
-  assert.equal(String(invoke(['build', '--stdio', main, '-o', output], 'build\nbuild\n')),
-    '{"ok":true}\n{"ok":true}\n')
-  assert.deepEqual(readFileSync(output), saved)
-
   // A private reply must finish before a queued public request can enter the same stream.
   const session = standaloneSession(compiler, entry)
   try {
@@ -81,24 +65,6 @@ try {
   } finally {
     session.close()
   }
-
-  writeFileSync(main, failing + command + '(test "bad" (= 1 (answer)))\n')
-  invoke(['check', main])
-  assert.match(String(invoke(['test', '--list', main])), /bad/)
-  assert.match(invoke(['build', '--module', '-'], failing, 1), /^<stdin>:1:\d+: compile-time expression trapped/)
-  const operands = '(global/private two i32/T (+\n  (compile (i32/div 1 0))\n  (compile (i32/div 2 0))))\n'
-  assert.match(invoke(['build', '--module', '-'], operands + forms, 1), /^<stdin>:2:4: compile-time expression trapped/)
-  assert.match(invoke(['build', main, '-o', output], undefined, 1), /main\.dx:1:\d+: compile-time expression trapped/)
-  assert.deepEqual(readFileSync(output), saved)
-  const replies = String(invoke(['test', '--stdio', main], 'list\ntest\nlist\n')).trim().split('\n').map(JSON.parse)
-  assert.deepEqual(replies.map(reply => reply.status), [0, 1, 0])
-  assert.match(replies[1].stderr, /compile-time expression trapped/)
-
-  const direct = '(test "isolated" (compile (= 6 (* 2 3))))'
-  assert.match(String(invoke(['test', '--filter', 'isolated', '-'], direct)), /1 passed/)
-  const spin = '(fn/private spin [] i32/T (spin))\n(fn answer [] i32/T (compile (spin)))'
-  assert.match(invoke(['build', '--module', '-'], spin, 1), /^<stdin>:2:22: compile-time fuel exhausted/)
-  assert.deepEqual(compiled(forms), compiled('(fn answer [] i32/T 6765)'))
 
   // The same grant reaches the runtime program but cannot authorize a build-time read.
   const sample = '(match (cli/env "DX_COMPILE_PROBE") ((Some _) true) (_ false))'
