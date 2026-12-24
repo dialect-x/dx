@@ -90,6 +90,13 @@ Models that share an edit reuse its binary with separate sessions.
 The [mutation driver](effect-mutation.dx) sends one case at a time through a named pipe and checks every decision up to the first counterexample.
 A fresh process emits the incorrectly accepted program for replay.
 
+With `sha256sum` and a writable cache, the runner keeps one modified command per edit slot under `$DX_CACHE_DIR/effect-v1`.
+The default directory is `_build/effect-v1`.
+A hit requires the same seed bytes, standard library and patched compiler sources, including file names.
+The runner verifies the copied binary against its recorded digest and rebuilds a missing or mismatched entry.
+It always runs the selected models, compares replies and replays the witnesses.
+Use a fresh absolute `DX_CACHE_DIR` to measure a cold build or to isolate a comparison between checkouts.
+
 For `rows`, the runner disables row substitution and compares the entire reply stream byte for byte, including type inspections and emitted modules.
 It also replays the modules against the original predictions.
 For `collision`, forcing equal shape keys must preserve every reply before the bound is changed.

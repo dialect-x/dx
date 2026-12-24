@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [standalone effect verifier](verify/effects.md) checks all 67,744 programs across 308 models with dX and Wasmtime.
-Run `verify/effect.sh --mutate` for the full [mutation suite](verify/mutations.md#run-mutation-checks) or add `--model genericResults` for a focused check.
-Pass a command with `--compiler FILE.wasm` when reusing a build.
+The [standalone effect verifier](verify/effects.md) checks 67,744 programs across 308 models with dX and Wasmtime.
+Run `verify/effect.sh --mutate` for the full suite or add `--model genericResults` for a focused check.
+Repeat runs [reuse modified compiler binaries](verify/effects.md#compare-compiler-revisions) and check every witness again.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Reduce the time spent building and starting [modified compilers](verify/effects.md#compare-compiler-revisions) in the standalone suite.
-Compare focused and full runs on the same host and preserve all 308 witnesses and byte comparisons.
+Move the [effect checker benchmark](bench/effects.md) to dX and Wasmtime.
+Preserve the workload rotation, diagnostic checks and command byte comparison for both the default and ignored callback runs.
 
 ## Bootstrap details
 

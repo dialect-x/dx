@@ -26,11 +26,25 @@ selected=$("${effects[@]}" --list --model caughtCases --model pipelineExits --mo
 # Cover every mode and fixture source on the minimal PATH before the full command suite.
 "${effects[@]}" --model callbacks --model pipelineExits --model caughtCases --model alternatives \
   --model resultProducers --model resultPayloads --model resultFields --model partial --model nestedPulls
-"${effects[@]}" --model callbacks --model genericResults --model payloads --mutate > "$work/callbacks"
+mutations=("${effects[@]}" --model callbacks --model genericResults --model payloads --mutate)
+DX_CACHE_DIR="$work/edit cache" "${mutations[@]}" > "$work/callbacks"
 grep -Fqx 'Matched 240 checker replies and 60 Wasm modules with row substitution disabled' "$work/callbacks"
 grep -Fqx 'Mutation rejected a safe discarded callback after changing the error type' "$work/callbacks"
 grep -Fqx 'Mutation hid a reachable import from the report:' "$work/callbacks"
 grep -Fqx 'Mutation accepted and executed a reachable import:' "$work/callbacks"
+
+# Keep a valid binary and rebuild entries with stale inputs or changed bytes.
+cache="$work/edit cache/effect-v1"
+ln "$cache/rows.wasm" "$work/reused"
+ln "$cache/collision.wasm" "$work/stale"
+cp "$cache/bound-callbacks.wasm" "$work/expected"
+read -r _ digest < "$cache/collision.inputs"
+echo "stale $digest" >| "$cache/collision.inputs"
+printf 'damaged' >| "$cache/bound-callbacks.wasm"
+DX_CACHE_DIR="$work/edit cache" "${mutations[@]}" > "$work/repeated"
+cmp "$work/callbacks" "$work/repeated"
+[[ $cache/rows.wasm -ef $work/reused && ! $cache/collision.wasm -ef $work/stale ]]
+cmp "$cache/bound-callbacks.wasm" "$work/expected"
 
 reject() {
   local expected=$1

@@ -6,13 +6,54 @@ limit=$2
 compiler=$3
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 driver=("${run[@]}" --dir "$work::." "$work/mutation.wasm")
+# Keep one binary per edit slot across runs, including focused selections.
+cache=${DX_CACHE_DIR:-_build}/effect-v1
+standard=std
+if command -v sha256sum >/dev/null && mkdir -p -- "$cache" 2>/dev/null && [[ -w $cache ]]; then
+  standard=$work/standard
+  mkdir "$standard"
+  cp std/*.dx "$standard/"
+  cp "$compiler" "$work/seed.wasm"
+  compiler=$work/seed.wasm
+  common=$(cd "$work" && sha256sum seed.wasm standard/*.dx | sha256sum)
+else
+  cache=
+fi
+# Check the private copy so a concurrent replacement can at worst cause a miss.
+restore() {
+  local path=$1 dir=$2 key=$3 input output actual
+  [[ -f $path.inputs && -f $path.wasm ]] || return 1
+  read -r input output < "$path.inputs" || return 1
+  [[ $input == "$key" ]] || return 1
+  cp "$path.wasm" "$dir/compiler.wasm" || return 1
+  actual=$(sha256sum < "$dir/compiler.wasm") || return 1
+  [[ ${actual%% *} == "$output" ]]
+}
+publish() (
+  local path=$1 dir=$2 key=$3 stage digest
+  digest=$(sha256sum < "$dir/compiler.wasm") || return 1
+  stage=$(mktemp -d "$cache/.build-XXXXXXXX") || return 1
+  trap 'rm -r "$stage"' EXIT
+  cp "$dir/compiler.wasm" "$stage/compiler" &&
+    echo "$key ${digest%% *}" > "$stage/inputs" &&
+    mv -f "$stage/compiler" "$path.wasm" &&
+    mv -f "$stage/inputs" "$path.inputs"
+)
 build_mutant() {
-  local kind=$1 leader=$2 dir=$3
+  local kind=$1 leader=$2 dir=$3 path key
   mkdir "$dir"
   cp "$work/snapshot"/*.dx "$dir/"
   "${run[@]}" --dir "$dir::." "$work/mutation.wasm" patch "$kind" "$leader"
-  "${run[@]}" -O gc-heap-initial-size=268435456 --dir "$dir::." --dir std::std "$compiler" \
+  if [[ -n $cache ]]; then
+    path=$cache/${dir##*/}
+    key=$(cd "$dir" && { echo "$common"; sha256sum ./*.dx; } | sha256sum)
+    key=${key%% *}
+    if restore "$path" "$dir" "$key"; then return; fi
+    rm -f "$dir/compiler.wasm"
+  fi
+  "${run[@]}" -O gc-heap-initial-size=268435456 --dir "$dir::." --dir "$standard::std" "$compiler" \
     --std-preopen --entry lookup.dx build </dev/null > "$dir/compiler.wasm"
+  if [[ -n $cache ]]; then publish "$path" "$dir" "$key" || echo "Cannot cache $path" >&2; fi
 }
 # Compare every raw inspection and module before replaying the second compiler's results.
 compare_model() {
