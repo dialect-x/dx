@@ -5,7 +5,7 @@
 Run `tests/commands.sh search-window` to check the emitted code and generate the solver queries.
 Run `bash verify/search-window.sh` with Z3 on the search path to prove the step and replay counterexamples.
 The [driver](search-window.sh) builds an ordinary [call to `text/contains`](search-window.test.dx) and validates the module.
-The [dX verifier](search-window.dx) follows the call after the first failed candidate and checks how the mask and stride reach the search loop.
+The [dX verifier](search-window.dx) checks that `contains` starts at zero, follows the call after the first failed candidate and checks how the mask and stride reach the search loop.
 
 ## Why a window can move
 

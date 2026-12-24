@@ -163,6 +163,13 @@ For example, `(text/index-of "🙂caaaa!" "aaa")` returns `(Some 3)` because the
 For the same inputs, `text/last-index-of` returns `(Some 4)` because overlapping matches count.
 An empty needle matches at the end for `last-index-of`.
 
+Use `text/index-of-from` to resume a search without copying a suffix.
+The start is inclusive and the result is an absolute UTF-16 offset.
+For example, `(text/index-of-from "🙂caaaa!" "aaa" :at 4)` returns `(Some 4)`.
+An empty needle matches at the supplied offset.
+A negative start or one beyond the source length traps.
+For a nonempty needle, resume one unit past the last start to include overlaps or advance by the needle length to skip them.
+
 Import `std/text` and use `(text/format "line " line ", column " column)` to assemble one text value.
 The form evaluates each argument once, left to right, and renders it before evaluating the next one.
 A single text argument passes through directly.

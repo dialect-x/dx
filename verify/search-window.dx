@@ -124,7 +124,7 @@
 (fn/private fallback [(code Code) (depth i32/T)] (option/T i32/T)
   (let items (array/of-list code)
     (match items
-      ((:array (LocalGet 0) (LocalGet 1) (LocalGet 4) (LocalGet 5) (ReturnCall _ index)) (variant _ Some index))
+      ((:array (LocalGet 0) (LocalGet 1) (LocalGet 5) (LocalGet 6) (ReturnCall _ index)) (variant _ Some index))
       (_ :when (> depth 0)
         (match (array/maybe-get items (- (array/length items) 1))
           ((Some (If _ _ _ (Some tail))) (fallback tail (- depth 1)))
@@ -132,8 +132,8 @@
       (_ (variant _ None)))))
 
 (fn/private locate [(m fixture/Module) (index i32/T)] (option/T text/T)
-  (match (try/option (body m index 2))
-    ((:array (LocalGet 1) (ArrayLen) (LocalTee 2) (I32Const 1) (I32Eq)
+  (match (try/option (body m index 3))
+    ((:array (LocalGet 1) (ArrayLen) (LocalTee 3) (I32Const 1) (I32Eq)
       (If _ (Value (Numeric (I32))) _ (Some rest)) (End))
       (setup m (try/option (fallback rest 4))))
     (_ (variant _ None))))
@@ -146,7 +146,7 @@
         (match (try/option (body m (get m entry) 2))
           ((:array (LocalGet 0) (LocalGet 1) (ReturnCall _ contains) (End))
             (match (try/option (body m contains 2))
-              ((:array (LocalGet 0) (LocalGet 1) (Call _ target) (I32Const 0) (I32GeS) (End))
+              ((:array (LocalGet 0) (LocalGet 1) (I32Const 0) (Call _ target) (I32Const 0) (I32GeS) (End))
                 (locate m target))
               (_ (variant _ None))))
           (_ (variant _ None))))

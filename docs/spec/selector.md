@@ -213,6 +213,9 @@ The [search tests](../../tests/commands/search.sh) cross every vector lane and s
 [Literal text search](../../std/text.dx) scans a one-unit needle without allocating a prefix table.
 [Tests](../../tests/text.test.dx) check the first matching UTF-16 offset even when the needle is one half of a surrogate pair.
 Longer needles first try the earliest possible match ending with the final unit.
+For `text/index-of-from`, add the inclusive start to the final unit’s offset in the needle.
+Both operands are nonnegative signed lengths, so the sum fits in an unsigned 32-bit value.
+The unsigned bounds check rejects any ending outside the source before reading a unit.
 If the comparison fails at offset `k` in the needle, every later match needs a later occurrence of that unit.
 Subtracting `k` from the next occurrence gives the first window worth checking.
 A 64-bit mask records up to 63 units immediately before the needle’s final unit.

@@ -33,6 +33,7 @@ reject_change() {
 }
 
 compile_query "$client" original
+reject_change nonzero-start '1,/i32.const 0$/s/i32.const 0$/i32.const 1/'
 reject_change narrow 's/(mut i16)/(mut i8)/'
 reject_change nullable 's/(ref 0)/(ref null 0)/g'
 reject_change signed 's/array.get_u/array.get_s/'

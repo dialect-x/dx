@@ -132,6 +132,10 @@
 ; Exposes invalid scan offsets to Wasmtime assertions.
 (fn probe-scan [(at i32/T)] i32/T (scan (raw) 97 at))
 
+; Checks the start bounds before matching even an empty needle.
+(fn probe-index [(at i32/T)] i32/T
+  (match (text/index-of-from (raw) "" at) ((Some found) found) ((None) -1)))
+
 ; Exposes invalid slice endpoints to Wasmtime assertions.
 (fn probe-slice [(start i32/T) (end i32/T)] i32/T
   (text/code-unit-length (slice (raw) start end)))

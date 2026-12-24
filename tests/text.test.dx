@@ -1,5 +1,6 @@
 (import std/array)
 (import std/iter)
+(import std/option)
 (import std/result)
 (import std/text)
 (import std/u16-array :as units)
@@ -225,6 +226,40 @@
   (if (= bits 1) ""
     (let unit (if (= (i32/& bits 1) 0) 55357 56898)
       (text/join (array/literal _ (binary-text (i32/>>> bits 1)) (ref/cast text/T (units/literal unit))) ""))))
+
+(fn/private resume [(first (-> text/T text/T (option/T i32/T))) (source text/T) (needle text/T)] bool/T
+  (match (first source needle)
+    ((Some at) (match (text/index-of-from source needle (+ at 1)) ((Some 4) true) (_ false)))
+    ((None) false)))
+
+(test "index-of remains a binary callback when resuming overlapping matches"
+  (resume text/index-of "🙂caaaa!" "aaa"))
+
+(fn/private direct-first [(source text/T) (needle text/T) (at i32/T)] i32/T
+  (let end (+ at (text/code-unit-length needle))
+    (if (> end (text/code-unit-length source)) -1
+      (if (text/= (text/slice-code-units source at end) needle) at
+        (direct-first source needle (+ at 1))))))
+
+(test "index-of-from agrees with a direct scan at every valid UTF-16 offset"
+  (let needles (array/init 63 (lambda [i] (binary-text (+ i 1))))
+    (iter/all (iter/range 1 512) (lambda [bits]
+      (let source (binary-text bits)
+        (iter/all (iter/range 0 (+ 1 (text/code-unit-length source))) (lambda [start]
+          (array/all needles (lambda [needle]
+            (let expected (direct-first source needle start)
+              (match (text/index-of-from source needle start)
+                ((Some at) (= at expected))
+                ((None) (= expected -1)))))))))))))
+
+(test "index-of-from keeps absolute positions after overlaps and long false prefixes"
+  (let/* [
+    (needle (text/format (text/repeat "a" 128) "ba"))
+    (source (text/format needle (text/repeat "a" 100000) needle))]
+    (and
+      (match (text/index-of-from "🙂caaaa!" "aaa" :at 4) ((Some 4) true) (_ false))
+      (match (text/index-of-from source needle 1) ((Some 100130) true) (_ false))
+      (match (text/index-of-from source needle 100131) ((None) true) (_ false)))))
 
 (fn/private direct-last [(source text/T) (needle text/T) (at i32/T)] i32/T
   (if (< at 0) -1

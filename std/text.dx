@@ -282,9 +282,11 @@
 
 ; Returns the first matching offset at or after the requested start or -1 on a miss.
 (fn/private find-unit [(source text/T) (unit i32/T) (at i32/T)] i32/T
-  (if (>= at (text/code-unit-length source)) -1
+  ; The first possible ending can exceed signed i32 when adding the start and the last needle offset.
+  (if (i32/less-unsigned at (text/code-unit-length source))
     (if (= (text/code-unit-at source at) unit) at
-      (find-unit source unit (+ at 1)))))
+      (find-unit source unit (+ at 1)))
+    -1))
 
 ; Marks up to 63 units immediately before the final unit.
 ; The shift count uses the low six bits of each unit, so collisions can only shorten a skip.
@@ -332,13 +334,13 @@
     (find-window source needle head tail stride bits start (+ at failed) at)))
 
 ; Checks the first possible ending before setting up a longer search.
-(fn/private locate [(source text/T) (needle text/T)] i32/T
+(fn/private locate [(source text/T) (needle text/T) (start i32/T)] i32/T
   (let n (text/code-unit-length needle)
-    (if (= n 1) (find-unit source (text/code-unit-at needle 0) 0)
-      (if (= n 0) 0
+    (if (= n 1) (find-unit source (text/code-unit-at needle 0) start)
+      (if (= n 0) start
         (let/* [
           (last (- n 1))
-          (at (- (find-unit source (text/code-unit-at needle last) last) last))]
+          (at (- (find-unit source (text/code-unit-at needle last) (+ start last)) last))]
           (if (< at 0) -1
             (let failed (mismatch source at needle 0)
               (if (< failed 0) at
@@ -358,8 +360,17 @@
 ; An empty needle matches at zero.
 ; @returns `Some` with the first UTF-16 offset or `None` on a miss.
 (fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
-  (let at (locate source needle)
+  (let at (locate source needle 0)
     (if (< at 0) (variant _ None) (variant _ Some at))))
+
+; Locates the first occurrence at or after the UTF-16 offset `at`.
+; An empty needle matches at `at`.
+; Traps if the start is negative or past the end.
+; @returns `Some` with the absolute UTF-16 offset or `None` on a miss.
+(fn index-of-from [(source text/T) (needle text/T) (at i32/T)] (option/T i32/T)
+  (if (i32/greater-unsigned at (text/code-unit-length source)) (trap)
+    (let found (locate source needle at)
+      (if (< found 0) (variant _ None) (variant _ Some found)))))
 
 ; Resumes at the end of each match with its longest proper border already matched.
 ; This keeps overlapping candidates without rescanning the shared units.
@@ -393,7 +404,7 @@
 ; Separates a key from its value.
 ; @returns the text on either side of the first separator or `None` if absent.
 (fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
-  (let at (locate source separator)
+  (let at (locate source separator 0)
     (if (< at 0) (variant _ None)
       (variant _ Some (pair/make (slice-code-units source 0 at)
         (slice-code-units source (+ at (text/code-unit-length separator)) (text/code-unit-length source)))))))
@@ -401,7 +412,7 @@
 ; Tests for a literal substring.
 ; Accepts any matching position including an empty needle.
 (fn contains [(source text/T) (needle text/T)] bool/T
-  (>= (locate source needle) 0))
+  (>= (locate source needle 0) 0))
 
 ; A one-unit separator needs no prefix table, even between adjacent matches.
 (fn/private split-fields [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
