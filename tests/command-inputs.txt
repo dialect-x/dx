@@ -115,6 +115,7 @@ tests/fixtures/select-output.dx select-output
 tests/fixtures/select-patch.dx select-patch
 tests/fixtures/select-session.dx select-session
 tests/fixtures/select-tree.dx select-tree
+tests/fixtures/select-view.dx select-session
 tests/fixtures/type-reports.dx type-reports
 tests/fixtures/range-errors.json range-values span-corpus
 tests/fixtures/reachability/check.dx command-references

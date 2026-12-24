@@ -455,60 +455,6 @@ try {
     assert.equal(select('(form bool)')[0].text, '(bool "true")')
     assert.equal(conversions, 5)
   }
-  {
-    const file = join(dir, 'handbook.md')
-    const source = "# Read `this` 🍋\r\n### Nested\n~~~dx\n(trap)\n~~~\n# Other\n~~~dx\n(ok)\n~~~"
-    const view = "(markdown (heading \"Read this 🍋\" \"1\" \"1\" (heading \"Nested\" \"3\" \"2\" (fence \"dx\" \"3\" \"(trap)\\n\"))) (heading \"Other\" \"1\" \"6\" (fence \"dx\" \"7\" \"(ok)\\n\")))"
-    const body = "(fence \"dx\" \"3\" \"(trap)\\n\")"
-    const query = '(inside (form heading "Read this 🍋") (form fence "dx"))'
-    writeFileSync(file, source, {flag: 'wx'})
-    const select = selectionSession(session, [file])
-    const [hit] = select(query)
-    assert.equal(hit.path, file + '#sexp')
-    assert.equal(hit.start, view.indexOf(body))
-    assert.equal(hit.end, hit.start + body.length)
-    assert.equal(hit.text, body)
-    assert.deepEqual(select('(form trap)'), [])
-    for (const flag of ['--write', '--source', '--check']) {
-      assert.throws(() => run([flag, '(remove (form fence))', file], session, assert.fail), /Markdown views are read-only/)
-    }
-    assert.equal(readFileSync(file, 'utf8'), source)
-    writeFileSync(file, source.replace('(trap)', '(next)'))
-    assert.equal(select(query)[0].text, body.replace('(trap)', '(next)'))
-    writeFileSync(file, source.replace('### Nested', '# Nested'))
-    assert.deepEqual(select(query), [])
-    writeFileSync(file, source)
-    assert.equal(select(query)[0].text, body)
-  }
-  {
-    const file = join(dir, 'values.csv')
-    const source = 'id,name\r\n0012,"a,b"\r\n'
-    const view = '(csv (row "id" "name") (row "0012" "a,b"))'
-    writeFileSync(file, source, {flag: 'wx'})
-    const select = selectionSession(session, [file])
-    const query = '(column (where (rows csv) id "0012") name)'
-    const [cell] = select(query)
-    assert.equal(cell.text, '"a,b"')
-    assert.equal(cell.path, file + '#sexp')
-    assert.deepEqual(cell.original, {path: file, start: 14, end: 19})
-    assert.equal(cell.start, view.indexOf('"a,b"'))
-    assert.equal(cell.end, cell.start + 5)
-    const [hit] = select('(form row "0012")')
-    assert.equal(hit.path, file + '#sexp')
-    assert.equal(hit.start, view.indexOf('(row "0012"'))
-    assert.equal(hit.text, view.slice(hit.start, hit.end))
-    assert.equal(hit.end, 41)
-    assert.throws(() => run(['--write', '(remove (form row))', file], session, assert.fail), /CSV views are read-only/)
-    assert.equal(readFileSync(file, 'utf8'), source)
-    writeFileSync(file, '🍋"')
-    assert.throws(() => select('(atom missing)'), /values\.csv: invalid CSV at UTF-16 offset 2/)
-    writeFileSync(file, 'id\n0021')
-    assert.equal(select('(form row "0021")')[0].text, '(row "0021")')
-    assert.throws(() => select(query), /Unknown column csv\.name/)
-    writeFileSync(file, 'name,id\nchanged,0012')
-    assert.deepEqual(select(query).map(hit => hit.text), ['"changed"'])
-    rmSync(file)
-  }
   const swap = '(patch (replace (atom y) x) (replace (atom x) y))'
   writeFileSync(path, 'y x')
   for (const flag of ['--forms', '--spans']) {

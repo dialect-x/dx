@@ -1,0 +1,41 @@
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+(fn/private guide [(level text/T) (body text/T)] text/T
+  (text/format "# Read `this` 🍋\r\n" level " Nested\n~~~dx\n(" body ")\n~~~\n# Other\n~~~dx\n(ok)\n~~~"))
+
+(fn/private fence [(body text/T)] text/T
+  (text/format "[{\"path\":\"handbook.md#sexp\",\"line\":1,\"column\":68,\"start\":68,\"end\":95,\"text\":"
+    (json/quote (text/format "(fence \"dx\" \"3\" \"(" body ")\\n\")")) ",\"head\":\"fence\"}]"))
+
+; Writes Markdown revisions that change the fence body or move its enclosing heading.
+(fn markdown [] unit/T
+  (do
+    (file/save "guide" (guide "###" "trap"))
+    (file/save "edited" (guide "###" "next"))
+    (file/save "sibling" (guide "#" "trap"))
+    (file/line "original-fence" (fence "trap"))
+    (file/line "edited-fence" (fence "next"))
+    (file/line "empty" "[]")))
+
+(fn/private csv-hit [(start i32/T) (end i32/T) (body text/T) (row bool/T)
+  (from i32/T) (until i32/T)] text/T
+  (text/format "[{\"path\":\"values.csv#sexp\",\"line\":1,\"column\":" (+ start 1)
+    ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote body)
+    (if row ",\"head\":\"row\"" "")
+    ",\"original\":{\"path\":\"values.csv\",\"start\":" from ",\"end\":" until "}}]"))
+
+; Writes CSV revisions and both projected and original spans for rows and cells.
+(fn csv [] unit/T
+  (do
+    (file/save "table" "id,name\r\n0012,\"a,b\"\r\n")
+    (file/save "malformed" "🍋\"")
+    (file/save "single" "id\n0021")
+    (file/save "reordered" "name,id\nchanged,0012")
+    (file/line "cell" (csv-hit 35 40 "\"a,b\"" false 14 19))
+    (file/line "row" (csv-hit 23 41 "(row \"0012\" \"a,b\")" true 9 19))
+    (file/line "recovered" (csv-hit 16 28 "(row \"0021\")" true 3 7))
+    (file/line "changed" (csv-hit 28 37 "\"changed\"" false 8 15))
+    (file/line "syntax" "{\"ok\":false,\"diagnostic\":\"values.csv: invalid CSV at UTF-16 offset 2\"}")
+    (file/line "missing" "{\"ok\":false,\"diagnostic\":\"Unknown column csv.name\"}")))

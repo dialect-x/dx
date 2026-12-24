@@ -250,6 +250,7 @@ After each match the prefix search keeps the longest proper prefix that is also 
 The [resident selector](../../tools/select.dx) compares every file with its last successful byte sequence before decoding it again.
 It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.
 [Session tests](../../tests/commands/select-session.sh) cover a split UTF-8 character, invalid input, recovery, truncation and growth.
+They also check Markdown heading changes, quoted CSV cells, malformed rows and reordered columns with [projected source ranges](../../tests/fixtures/select-view.dx).
 The [directory view checks](../../tests/commands/select-tree.sh) compare projected JSON fields with their original spans and preserve the exact text of multiline library targets.
 The [directory session checks](../../tests/commands/select-directory.sh) follow repeated roots through syntax errors, deletion of all matches and creation of a new file.
 
