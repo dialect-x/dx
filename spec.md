@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [packaged help checks](tests/offline-help.sh) run without Node on Linux amd64.
-Use `bash tests/offline-help.sh --package BUNDLE` for the installed launcher, selector queries, type definitions and example builds.
-The [external project test](tests/release-project.sh) calls this entry point and invokes the recovered example's original export through Wasmtime.
+Linux amd64 packages can evaluate scalar expressions in stdin builds without Node or a native build host.
+The [portable relay](tools/scalar-stream.sh) uses the compiler's binary exchange and runs Wasmtime with the same limits as the native evaluator.
+Run `bash tests/scalar-stdin.sh BUNDLE` to check the installed launcher before adding native hosts.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run compile-time scalar expressions from stdin without Node in a portable Linux amd64 package that has no native build host.
-Exercise `dx build --module -` through the installed launcher and compare the output with a literal module.
-Preserve the evaluator's resource limits, source diagnostics and single read of stdin.
+Run `dx check --stdio FILE` in a portable Linux amd64 package without Node or the native build host.
+Start with the loose project and unsaved edits in the [external project checks](tests/release-project.sh).
+Preserve line framing, source locations, workspace grants and recovery after a rejected request.
 
 ## Bootstrap details
 

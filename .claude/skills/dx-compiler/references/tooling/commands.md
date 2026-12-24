@@ -83,6 +83,8 @@ Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
 Both runners select the checkout compiler before assigning each suite a private `DX_CACHE_DIR` under the system temporary directory.
 Use `--compiler FILE.wasm` to select a specific compiler.
+For launcher integration, use the default checkout rebuild unless testing a specific version.
+The pinned bootstrap command can lack newer queries such as `fetch`.
 The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
 Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
 Run `node tests/launcher.mjs --compiler FILE.wasm --builds` for direct publication, stdin builds and Linux amd64 source maps with wasm-tools.

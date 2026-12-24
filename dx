@@ -1864,11 +1864,26 @@ prepare_stdin() {
 }
 query_stdin() {
   local host=$repo/lib/build-host
-  if [[ $1 != check && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-        -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+  local -a relay=()
+  if [[ $1 != check && $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -L $repo/tools ]]; then
+    if [[ -x $host && -f $host && ! -L $host ]]; then
+      relay=("$host" --stream)
+    elif [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]] &&
+      type -P bash mkdir mkfifo env timeout head wc od >/dev/null; then
+      relay=(bash "$repo/tools/scalar-stream.sh" "$work")
+    fi
+  fi
+  if [[ -n ${relay[0]-} ]]; then
     # Reserve the worker's stdin for scalar replies and keep one snapshot for any fallback.
     mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
-    if "$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+    # A self-contained source without compile forms cannot request an evaluator.
+    # Keep the binary exchange for imports because their dependencies can compute values.
+    if [[ ${relay[0]} == bash ]] && type -P grep >/dev/null; then
+      if LC_ALL=C grep -aFq -e compile -e import "$work/stream/input"; then :
+      elif [[ $? == 1 ]]; then query_stream "$@" < "$work/stream/input"; return
+      fi
+    fi
+    if "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
         --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
         "$standalone" --std-preopen "$1" -- --stream "$root" "$repo" >"$2" 2>"$work/error"; then
       return 0

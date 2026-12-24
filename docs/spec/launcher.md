@@ -2,7 +2,10 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
-The [launcher](../../dx) passes source on stdin directly to a selected Wasmtime compiler for `dx build -` and `dx build --module -`.
+The [launcher](../../dx) passes source from stdin to a selected Wasmtime compiler for `dx build -` and `dx build --module -`.
+On Linux amd64 the [portable scalar relay](../../tools/scalar-stream.sh) can handle compile-time values without the native build host.
+A source containing neither `compile` nor `import` uses the direct command after capture.
+An import can introduce a compile-time computation through a dependency.
 Before publishing output it checks all eight bytes of the core Wasm header and validates the private binary with wasm-tools.
 If wasm-tools is unavailable or validation fails, `wasmtime compile` checks the same binary without running the guest or reading stdin again.
 The launcher discards the native artifact and publishes only the original bytes on success.

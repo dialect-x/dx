@@ -6,6 +6,8 @@ For [build-time constants](../../../../../docs/spec/compile.md), run `./dx test 
 For [floating-point results](../../../../../docs/spec/compile.md#floating-point-values), compare the emitted module with a literal and inspect the exact bits through a same-width integer export.
 For [text](../../../../../docs/spec/compile.md#text-values), compare the module against a literal and check code units at the limit with NULs and isolated surrogates.
 Use `tests/commands.sh compile-evaluator compile-transport` for isolation, replay and command behavior.
+For the portable stdin exchange, run `bash tests/scalar-stdin.sh BUNDLE` before installing any native build host.
+Check the exact diagnostic for both a timeout and an oversized response because neither status carries a payload.
 Run `node tests/compile-snapshot.mjs ADAPTER.wasm` with the matching checkout binding and Wasmtime on `PATH` for the evaluation exchange.
 Keep `tests/in-memory.mjs` runnable with an empty `PATH` so the bootstrap checks the adapter without external tools.
 When changing [staging order](../../../../../compiler/staging.dx), test a failing parent with a successful child before a later independent failure.
