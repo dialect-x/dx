@@ -1,6 +1,7 @@
 # Working on dX
 
 At the start of every conversation, read `.local/README.md` if it exists.
+Always use the [orchestration skill](.claude/skills/orchestration/SKILL.md) and update it when verified evidence changes how to assign or review work.
 
 Write one complete sentence per line in prose, including Markdown and source comments.
 Separate paragraphs with a blank line.

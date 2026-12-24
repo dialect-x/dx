@@ -1,0 +1,46 @@
+---
+name: orchestration
+description: Always use this skill for dX repository work to decide when to delegate, verify contributions and sample model quality. Update it when new evidence changes the guidance.
+---
+
+# Orchestrating dX development
+
+Keep a small task local when a handoff and independent verification would cost more than doing it directly.
+For independent work, follow the session's delegation permissions and check which models and reasoning efforts are available.
+The primary agent owns design decisions, review, integration and publication.
+
+## Choose a worker
+
+| Task | Model | Reasoning effort | Verification |
+| --- | --- | --- | --- |
+| Find references or inventory straightforward cases | `gpt-6-luna` | `medium` | Search tracked files and verify counts and indices mechanically. |
+| Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
+| Port interacting fixtures with traps and shared state | `gpt-6.2-sol` | `high` | Check every observable effect, trap and byte comparison. |
+| Independently review a sample or resolve ambiguous semantics | `gpt-6.3-astra` | `medium` | Check conclusions against source and executable evidence. |
+
+Treat these as starting points for the tasks shown.
+If a model is unavailable, use the primary agent or another permitted worker with the same checks.
+
+## Bound the handoff
+
+Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
+Provide only the context needed for that assignment.
+Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
+Have workers return their changes, verification results and unresolved assumptions to the primary agent.
+
+Review each change against the original behavior and correct omissions before integration.
+For test migrations, capture the original inputs and outputs before removing the old runner.
+Compare corresponding programs and deliberately perturb one result to confirm the new check detects the error.
+Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
+
+## Sample quality
+
+Occasionally pick a completed task at random from a batch of comparable tasks, before looking at which ones needed fixes.
+Give an independent `gpt-6.3-astra` reviewer at `medium` effort the same inputs and acceptance criteria without revealing the worker's conclusions.
+For a large implementation, sample one self-contained behavior.
+Compare both answers against the same evidence, including missing cases, incorrect assumptions, rework and verification time.
+Include actual usage when available and keep exploratory comparisons in `.local`.
+
+At the [retrospective](../../../AGENTS.md#periodic-retrospective), narrow a role when errors recur or checking costs outweigh the savings.
+Expand it after repeated verified successes.
+Update this skill when a lesson transfers to other tasks and recheck the affected advice when model versions change.

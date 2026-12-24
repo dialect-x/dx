@@ -68,4 +68,4 @@ Use the [benchmark index](../bench/README.md) to measure [edits](../bench/edits.
 | Debug an editor session | [Tooling](../.claude/skills/dx-compiler/references/tooling.md) | [Revisions](../compiler/revision.dx) and [positions](../compiler/position.dx) |
 | Check a self-build | [Compiler testing](../.claude/skills/dx-compiler/references/migration.md) | [Command](../compiler/lookup.dx), [adapter](../compiler/adapter.dx) and [bootstrap checks](../tests/bootstrap.mjs) |
 
-For agent workflows see [writing dX](../.claude/skills/dx/SKILL.md) and [developing the compiler](../.claude/skills/dx-compiler/SKILL.md).
+For agent workflows see [orchestration](../.claude/skills/orchestration/SKILL.md), [writing dX](../.claude/skills/dx/SKILL.md) and [developing the compiler](../.claude/skills/dx-compiler/SKILL.md).
