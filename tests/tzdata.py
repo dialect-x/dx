@@ -79,14 +79,18 @@ def check(path, wasm):
         if run.returncode != 1 or run.stdout or f"{kind} local time" not in run.stderr.decode():
             raise AssertionError(f"{path} at {value}: expected {kind} local time, got {run}")
 
-    earlier, later = [], []
+    earlier, later, compatible = [], [], []
     for wall in sorted(walls):
         # The two fold values map in opposite orders for gaps and overlaps.
-        first, last = sorted(wall.replace(tzinfo=zone, fold=f).astimezone(timezone.utc) for f in (0, 1))
+        candidates = [wall.replace(tzinfo=zone, fold=f).astimezone(timezone.utc) for f in (0, 1)]
+        first, last = sorted(candidates)
+        # The pre-transition offset selects the later instant in a gap and the earlier one in a fold.
+        compatible.append((wall.isoformat(), utc_text(candidates[0])))
         earlier.append((wall.isoformat(), utc_text(first)))
         later.append((wall.isoformat(), utc_text(last)))
     compare(path, wasm, data, earlier, "--resolve", "earlier")
     compare(path, wasm, data, later, "--resolve", "later")
+    compare(path, wasm, data, compatible, "--resolve", "compatible")
     return len(instants), len(walls)
 
 
@@ -99,7 +103,7 @@ def main():
     with TemporaryDirectory() as work:
         wasm = Path(work) / "zone.wasm"
         subprocess.run(["./dx", "build", "app/zone.dx", "-o", wasm], check=True)
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor() as pool:
             instants, walls = zip(*pool.map(lambda path: check(path, wasm), files))
     print(f"{version}: {len(files)} zones and aliases, {sum(instants)} instants and {sum(walls)} wall times passed")
 

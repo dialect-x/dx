@@ -72,6 +72,23 @@
             (iter/all (iter/range -1 (+ (text/code-unit-length s) 2)) (lambda [limit]
               (text/= (zoned/format-prefix t limit) (text/prefix-code-units s limit))))))))))
 
+(test "compatible resolves a gap forward and a repeat to its first occurrence"
+  (let/* [
+    (z (zone))
+    (policy (variant zoned/Policy Compatible))
+    (start (at "2026-03-28T02:30:00.000000001"))
+    (repeat (wall "2026-10-25T02:30:00.5"))]
+    (and
+      (match (zoned/try-add-days start 1 :policy policy)
+        ((Ok t) (text/= (zoned/format t) "2026-03-29T03:30:00.000000001+02:00[Test/Central]"))
+        (_ false))
+      (match (zoned/try-of-datetime z repeat :policy policy)
+        ((Ok t) (text/= (zoned/format t) "2026-10-25T02:30:00.5+02:00[Test/Central]"))
+        (_ false))
+      (match (zoned/try-resolve (get z rules) repeat :policy policy)
+        ((Ok t) (text/= (timestamp/format t) "2026-10-25T00:30:00.5Z"))
+        (_ false)))))
+
 (test "elapsed nanoseconds carry and borrow across the Unix epoch"
   (let/* [
     (start (at "1970-01-01T01:00:00"))

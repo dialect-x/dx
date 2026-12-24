@@ -78,6 +78,8 @@ Use `tzif/resolve` to classify that value as `Unique`, `Repeated`, `Skipped` or 
 The default rejects skipped or repeated times.
 Pass `:policy (variant zoned/Policy Earlier)` or `:policy (variant zoned/Policy Later)` to select an occurrence.
 In a gap these shift the clock reading backward or forward by the size of the jump.
+Pass `:policy (variant zoned/Policy Compatible)` to move forward across gaps and take the first occurrence of repeated readings.
+For example, if the clock jumps from 02:00 to 02:30, this policy maps 02:15 to 02:45.
 
 Pair a caller-supplied identifier and its TZif rules with `(new zoned/Zone name rules)`.
 The caller is responsible for matching the name to the file.

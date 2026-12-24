@@ -132,10 +132,14 @@ zones=$(node tools/tzdata.mjs)
 Use `--resolve reject` for the reverse conversion from a local clock reading to UTC.
 It reports an error if the local time was skipped or occurred twice.
 Choose `earlier` or `later` to resolve those cases explicitly.
+Use `compatible` to shift skipped readings forward by the size of the gap and pick the first occurrence of repeated readings.
 
 ```sh
 ./dx run app/zone.dx --resolve later 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
 # 2026-10-25T01:30:00Z
+./dx run app/zone.dx --resolve compatible 2026-03-29T02:30:00 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
+# 2026-03-29T01:30:00Z
+# 2026-10-25T00:30:00Z
 ```
 
 ## Stream JSON Lines and CSV

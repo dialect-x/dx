@@ -12,8 +12,9 @@
 ; Keeps an instant and its local representation in the same named zone.
 (struct/opaque T [(zone Zone) (instant timestamp/T) (local datetime/T) (offset i32/T)])
 
-; Chooses between the two sides of a clock change in chronological order.
-(enum Policy (Reject) (Earlier) (Later))
+; Chooses how to resolve skipped or repeated local times.
+; Compatible moves forward across a gap and selects the first occurrence in an overlap.
+(enum Policy (Reject) (Earlier) (Later) (Compatible))
 
 ; Distinguishes skipped and repeated wall times from calendar overflow.
 (enum Error (Skipped) (Repeated) (OutOfRange))
@@ -52,6 +53,11 @@
   (match policy
     ((Earlier) (variant _ Ok a))
     ((Later) (variant _ Ok b))
+    ((Compatible)
+      (match error
+        ((Skipped) (variant _ Ok b))
+        ((Repeated) (variant _ Ok a))
+        ((OutOfRange) (raise error))))
     ((Reject) (raise error))))
 
 (fn/private resolve [(rules tzif/T) (wall datetime/T) (policy Policy)] (result/T timestamp/T Error)
@@ -66,6 +72,7 @@
 
 ; Resolves a wall time against explicit rules and rejects gaps and repeats by default.
 ; Earlier and Later shift a skipped time by the actual gap or select an occurrence of a repeated time.
+; Compatible uses Later for gaps and Earlier for repeats.
 (fn try-resolve [(rules tzif/T) (wall datetime/T) (policy (option/T Policy) :optional)] (result/T timestamp/T Error)
   (resolve rules wall (option/value-or policy (variant Policy Reject))))
 

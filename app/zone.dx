@@ -18,7 +18,7 @@
       ((None) (raise "local time outside supported range")))))
 
 (fn/private policy-name [(policy zoned/Policy)] text/T
-  (match policy ((Reject) "reject") ((Earlier) "earlier") ((Later) "later")))
+  (match policy ((Reject) "reject") ((Earlier) "earlier") ((Later) "later") ((Compatible) "compatible")))
 
 (fn/private resolve [(zone tzif/T) (policy zoned/Policy) (value text/T)] (result/T text/T text/T)
   (let/* [
@@ -39,8 +39,8 @@
 (fn main [] unit/T
   (match (cli/parse-as "zone" "Convert timestamps using TZif data on stdin."
     (command/combine
-      (command/choice "resolve" (array/literal zoned/Policy (variant _ Reject) (variant _ Earlier) (variant _ Later))
-        policy-name :help "Convert local times to UTC with this clock change policy.")
+      (command/choice "resolve" (array/literal zoned/Policy (variant _ Reject) (variant _ Earlier) (variant _ Later) (variant _ Compatible))
+        policy-name :help "Convert local times to UTC (compatible shifts gaps forward and picks the first repeated time).")
       (command/rest "timestamp" "Instant with an offset or local time with --resolve." :required true)
       convert))
     ((Ok lines) (array/for-each lines (lambda [line] (cli/println line))))

@@ -7,7 +7,9 @@ Calendar days and instants are distinct types.
 The [log filter](../../app/log-filter.dx) compares instants across offsets and the [zone command](../../app/zone.dx) renders them with supplied zone rules.
 Local date-times carry no offset.
 [Zoned values](../../.claude/skills/dx/references/standard-library/time.md#local-and-zoned-date-times) keep the named zone and instant together and distinguish calendar days from elapsed durations.
-A skipped or repeated time requires an explicit choice of earlier or later for successful conversion.
+By default the library rejects skipped and repeated times.
+Choose `Earlier` or `Later` to select candidates in chronological order.
+Choose `Compatible` to move skipped readings forward by the clock change and select the first occurrence of repeated readings.
 Zone data stays separate from code and the caller chooses the database release.
 Run `bash tests/calendar.sh` for the [offline command checks](../../tests/calendar.sh) with Node blocked.
 The [synthetic zone](../../tests/calendar-zone.dx) describes recurring Central European clock changes without requiring an installed time zone database.
