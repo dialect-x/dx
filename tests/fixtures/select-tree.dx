@@ -1,0 +1,40 @@
+(import std/cli)
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+(fn/private listing [(path text/T)] text/T
+  (text/format "{\"path\":" (json/quote path) "}"))
+
+; Keeps projected and original offsets independent of the reader under test.
+(fn/private field [(path text/T) (start i32/T) (end i32/T) (value text/T)
+  (from i32/T) (until i32/T)] text/T
+  (text/format "{\"path\":" (json/quote (text/format path "#sexp"))
+    ",\"line\":1,\"column\":" (+ start 1) ",\"start\":" start ",\"end\":" end
+    ",\"text\":" (json/quote (text/format "(field \"x\" " value ")"))
+    ",\"head\":\"field\",\"original\":{\"path\":" (json/quote path)
+    ",\"start\":" from ",\"end\":" until "}}"))
+
+; Writes reference files and the expected ordered matches under one directory.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array root)
+      (let/* [
+        (data (text/format root "/nested/data.json"))
+        (tool (text/format root "/nested/tool.dx"))
+        (target "(target widget\n  (component \"widget.dx\") (world \"demo:ui/widget@1.0.0\" (path \"ui\")))")]
+        (do
+          (file/save "tool" "(import std/digraph :as g)")
+          (file/save "data" "{\"x\":1.00,\"x\":[false,null,\"(bad)\"],\"nested\":{\"x\":9007199254740993}}")
+          (file/save "manifest" (text/format "(library \"ui\" " target ")"))
+          (file/line "target" target)
+          (file/line "paths" (text/format (listing (text/format root "/bad.dx")) "\n"
+            (listing data) "\n" (listing tool)))
+          (file/line "imports" (text/format "{\"path\":" (json/quote tool)
+            ",\"line\":1,\"column\":1,\"start\":0,\"end\":26,\"text\":\"(import std/digraph :as g)\""
+            ",\"head\":\"import\",\"name\":\"std/digraph\"}"))
+          (file/line "fields" (text/format
+            (field data 8 35 "(number \"1.00\")" 1 9) "\n"
+            (field data 36 84 "(array (bool \"false\") (nil) \"(bad)\")" 10 34) "\n"
+            (field data 109 148 "(number \"9007199254740993\")" 45 65))))))
+    (_ (cli/exit 2))))

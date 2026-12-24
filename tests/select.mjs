@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
-import {chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
+import {chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -392,39 +392,6 @@ async function checkSession() {
 }
 
 // Exercise the direct reader alongside the launcher checks in tests/commands/tree-tools.sh.
-function checkTreeViews(dir) {
-  const rows = args => {
-    const entries = []
-    run(['--json', ...args, dir], session, line => entries.push(JSON.parse(line)))
-    return entries
-  }
-  mkdirSync(join(dir, 'nested'))
-  mkdirSync(join(dir, '.hidden'))
-  writeFileSync(join(dir, 'bad.dx'), '(')
-  writeFileSync(join(dir, 'nested/tool.dx'), '(import std/digraph :as g)')
-  writeFileSync(join(dir, '.hidden/tool.dx'), '(')
-  symlinkSync(dir, join(dir, 'nested/loop'))
-  const file = join(dir, 'nested/data.json')
-  const source = '{"x":1.00,"x":[false,null,"(bad)"],"nested":{"x":9007199254740993}}'
-  writeFileSync(file, source)
-  assert.deepEqual(rows(['(file)']).map(r => r.path),
-    ['bad.dx', 'nested/data.json', 'nested/tool.dx'].map(name => join(dir, name)))
-  assert.deepEqual(rows(['(inside (file "tool.dx") (form import))']).map(r => r.name), ['std/digraph'])
-  assert.throws(() => rows(['--write', '(replace (form import) 1)']), /directory/)
-  const fields = rows(['(inside (file "data.json") (form field "x"))'])
-  assert.deepEqual(fields.map(r => r.text), ['(field "x" (number "1.00"))',
-    '(field "x" (array (bool "false") (nil) "(bad)"))', '(field "x" (number "9007199254740993"))'])
-  assert.ok(fields.every(r => r.path === file + '#sexp'))
-  assert.throws(() => run(['--write', '(replace (form field) 1)', file], session), /read-only/)
-  assert.equal(readFileSync(file, 'utf8'), source)
-  const manifest = join(dir, 'nested/dx.lib')
-  const target = '(target widget\n  (component "widget.dx") (world "demo:ui/widget@1.0.0" (path "ui")))'
-  writeFileSync(manifest, '(library "ui" ' + target + ')', {flag: 'wx'})
-  assert.throws(() => rows(['--forms', '(file)']), /--json/)
-  assert.throws(() => run(['--write', '--forms', '(replace (form target) x)', manifest], session), /read-only/)
-  assert.equal(readFileSync(manifest, 'utf8'), '(library "ui" ' + target + ')')
-}
-
 try {
   checkCache({maxFiles: 2})
   checkCache({maxUnits: 6})
@@ -671,7 +638,6 @@ try {
   assert.throws(() => repair('(f "open'), /unterminated/)
   assert.throws(() => repair('#!dx\r\n(🙂]'), /code\.dx:2:3: expected/)
   checkReplacementPermissions()
-  checkTreeViews(mkdtempSync(join(dir, 'tree views ')))
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

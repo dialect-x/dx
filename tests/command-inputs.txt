@@ -58,7 +58,7 @@ releases/v0.5.0.md lint
 tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters reference-widening library-effects expression-depth constructor-depth span-pages motion component-boolean component-string remapped-references command-markers command-references compile-values compile-workspace environment
 tests/commands/callback-fixture.sh callback-results callback-fields callback-parameters
 tests/commands/depth-fixture.sh expression-depth constructor-depth
-tests/commands/edit-fixture.sh fix select-output select-patch select-source select-typed
+tests/commands/edit-fixture.sh fix select-output select-patch select-source select-tree select-typed
 tests/commands/git-fixture.sh git-graph git-libraries
 tests/commands/query-fixture.sh local-definitions position-queries repository-queries select-directory select-session type-reports
 tests/commands/tool-checkout.sh cold-tools search-reuse
@@ -103,7 +103,7 @@ tests/fixtures/packed-method/view.dx packed-view
 tests/fixtures/packed-view.dx packed-view
 tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/position-queries.dx position-queries
-tests/fixtures/query-file.dx position-queries select-directory select-output select-patch select-session selector-rpc type-reports
+tests/fixtures/query-file.dx position-queries select-directory select-output select-patch select-session select-tree selector-rpc type-reports
 tests/fixtures/rpc-edit.dx selector-rpc
 tests/fixtures/rpc-exchange.dx selector-rpc
 tests/fixtures/rpc-patch.dx selector-rpc
@@ -114,6 +114,7 @@ tests/fixtures/select-directory.dx select-directory
 tests/fixtures/select-output.dx select-output
 tests/fixtures/select-patch.dx select-patch
 tests/fixtures/select-session.dx select-session
+tests/fixtures/select-tree.dx select-tree
 tests/fixtures/type-reports.dx type-reports
 tests/fixtures/range-errors.json range-values span-corpus
 tests/fixtures/reachability/check.dx command-references
