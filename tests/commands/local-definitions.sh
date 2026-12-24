@@ -25,3 +25,15 @@ check_session enum 7
 column=$("${query[@]}" enum column)
 ./dx type --compiler "$compiler" "$work/enum.dx" 2 "$column" >"$work/type"
 printf '%s\n' '(-> bool/T i32/T Answer)' | cmp - "$work/type"
+
+for module in left right; do
+  "${query[@]}" "$module" source >"$work/$module.dx"
+done
+check_session uses 12 "$work"
+check_session annotations 9 "$work"
+# Following an alias stops at its declaration before entering the imported module.
+./dx definition --compiler "$compiler" "$work/uses.dx" 4 14 >"$work/alias"
+printf '%s:3:13\n' "$work/uses.dx" | cmp - "$work/alias"
+column=$("${query[@]}" uses column)
+./dx definition --compiler "$compiler" "$work/uses.dx" 5 "$column" >"$work/field"
+printf '%s:1:13\n' "$work/right.dx" | cmp - "$work/field"

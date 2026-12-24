@@ -78,6 +78,7 @@ tests/fixtures/default.dx derived-traits
 tests/fixtures/environment/empty.wast environment
 tests/fixtures/environment/wasi.wast environment
 tests/fixtures/function-imports.dx library-effects script component-imports component-boolean
+tests/fixtures/imported-definitions.dx local-definitions
 tests/fixtures/label/check.dx component-string
 tests/fixtures/label/page.wast component-string
 tests/fixtures/local-definitions.dx local-definitions

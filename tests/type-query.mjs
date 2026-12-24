@@ -500,63 +500,10 @@ try {
   assert.equal(await definitionAt(13, explicit.lastIndexOf('inc') + 1), join(cwd, file) + ':13:16')
   const left = join(cwd, 'left.dx')
   const right = join(cwd, 'right.dx')
-  const first = '(struct (T A) [(mut value A) (flag bool/T :default true)])'
-  const second = '(struct T [(value i32/T)])'
-  writeFileSync(left, first, {flag: 'wx'})
-  writeFileSync(right, second, {flag: 'wx'})
-  const uses = [
-    '(import left :as l)',
-    '(import right :as r)',
-    '(type/alias Box (l/T i32/T))',
-    '(fn read [(a Box) (b r/T)] i32/T',
-    '  (+ (get a value) (get b value)))',
-    '(fn replace [(a Box) (value i32/T)] Box',
-    '  (do (set a value value) (with a {:value})))',
-    '(fn make [(value i32/T)] Box (new l/T {flag false value value}))',
-    '(fn unpack [(a Box)] i32/T (let {:value} a value))',
-  ]
-  writeFileSync(join(cwd, file), uses.join('\n'))
-  // A type alias is a navigation step.
-  // Following its right-hand side reaches the original declaration, including across renamed imports.
-  const atName = (line, name) => uses[line - 1].indexOf(name) + 1
-  assert.equal(run(0, 'definition', file, '4', String(atName(4, 'Box'))).stdout,
-    join(cwd, file) + ':3:' + atName(3, 'Box') + '\n')
-  assert.equal(await definitionAt(3, atName(3, 'l/T')), left + ':1:10')
-  assert.equal(await definitionAt(4, atName(4, 'r/T')), right + ':1:9')
-  assert.equal(await definitionAt(8, atName(8, 'l/T')), left + ':1:10')
-  assert.equal(await definitionAt(3, atName(3, 'i32/T')), '')
-  const leftField = left + ':1:' + (first.indexOf('value') + 1)
-  const rightField = right + ':1:' + (second.indexOf('value') + 1)
-  const valueColumns = line => [...uses[line - 1].matchAll(/value/g)].map(match => match.index + 1)
-  const target = (line, index) => definitionAt(line, valueColumns(line)[index])
-  assert.equal(run(0, 'definition', file, '5', String(valueColumns(5)[1])).stdout, rightField + '\n')
-  assert.equal(await target(5, 0), leftField)
-  assert.equal(await target(7, 0), leftField)
-  assert.equal(await target(7, 1), join(cwd, file) + ':6:' + valueColumns(6)[0])
-  assert.equal(await target(7, 2), leftField)
-  assert.equal(await target(8, 1), leftField)
-  assert.equal(await target(8, 2), join(cwd, file) + ':8:' + valueColumns(8)[0])
-  assert.equal(await target(9, 0), leftField)
-  assert.equal(await target(9, 1), join(cwd, file) + ':9:' + (valueColumns(9)[0] - 1))
-  const annotations = [
-    '(import left :as a)',
-    '(import right :as b)',
-    '(fn (identity Item) [(x Item)] Item x)',
-    '(fn wrap [(b b/T)] (a/T b/T)',
-    '  (let (box (a/T b/T)) (new a/T {value b})',
-    '    ((identity (a/T b/T)) box)))',
-  ]
-  writeFileSync(join(cwd, file), annotations.join('\n'))
-  for (const line of [4, 5, 6]) {
-    for (const match of annotations[line - 1].matchAll(/[ab]\/T/g)) {
-      assert.equal(await definitionAt(line, match.index + 2), match[0] === 'a/T' ? left + ':1:10' : right + ':1:9')
-    }
-  }
-  assert.equal(await definitionAt(5, annotations[4].lastIndexOf('b') + 1), join(cwd, file) + ':4:12')
   // Identical trait names and signatures still have separate declarations.
   const readTrait = '(trait Read (read [Self] i32/T))'
-  writeFileSync(left, readTrait)
-  writeFileSync(right, '\n' + readTrait)
+  writeFileSync(left, readTrait, {flag: 'wx'})
+  writeFileSync(right, '\n' + readTrait, {flag: 'wx'})
   const traits = [
     '(import left :as a)',
     '(import right :as b)',

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use [text/index-of-from](.claude/skills/dx/references/standard-library/text.md) for an inclusive start and an absolute UTF-16 result without copying a suffix.
-The [search-window verifier](verify/search-window.md) checks that `text/contains` passes a zero start to the shared search.
+Run `tests/commands.sh local-definitions` for [66 checker session queries](docs/spec/tests.md) and three standalone checks without Node.
+The [imported definition fixture](tests/fixtures/imported-definitions.dx) uses `text/index-of-from` to distinguish fields and values with the same spelling on one line.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move [cross-module definition queries](tests/type-query.mjs) for renamed imports, type aliases and repeated field names into dX.
-Use `text/index-of-from` for successive occurrences and check both standalone commands and resident replies.
+Move the [trait definition queries](tests/type-query.mjs) into the dX fixture.
+Check local implementations, static calls, default methods and two imports with identical trait signatures but distinct declaration sites.
 
 ## Bootstrap details
 

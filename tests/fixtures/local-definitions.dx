@@ -1,3 +1,4 @@
+(import imported-definitions :as imported)
 (import std/array)
 (import std/cli)
 (import std/json)
@@ -165,4 +166,4 @@
     ((:array "fields" "source") (cli/print (text/join (fields) "\n")))
     ((:array "fields" "requests") (labels ""))
     ((:array "fields" "expected" path) (labels path))
-    (_ (cli/exit 2))))
+    (_ (imported/generate (cli/args)))))

@@ -1,0 +1,92 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+
+(fn/private uses [] (array/T text/T)
+  (array/literal text/T
+    "(import left :as l)"
+    "(import right :as r)"
+    "(type/alias Box (l/T i32/T))"
+    "(fn read [(a Box) (b r/T)] i32/T"
+    "  (+ (get a value) (get b value)))"
+    "(fn replace [(a Box) (value i32/T)] Box"
+    "  (do (set a value value) (with a {:value})))"
+    "(fn make [(value i32/T)] Box (new l/T {flag false value value}))"
+    "(fn unpack [(a Box)] i32/T (let {:value} a value))"))
+
+(fn/private annotations [] (array/T text/T)
+  (array/literal text/T
+    "(import left :as a)"
+    "(import right :as b)"
+    "(fn (identity Item) [(x Item)] Item x)"
+    "(fn wrap [(b b/T)] (a/T b/T)"
+    "  (let (box (a/T b/T)) (new a/T {value b})"
+    "    ((identity (a/T b/T)) box)))"))
+
+; Counts nonoverlapping occurrences from zero and returns a one-based source column.
+(fn/private column [(line text/T) (name text/T) (index i32/T) (start i32/T :default 0)] i32/T
+  (match (text/index-of-from line name start)
+    ((Some at) (if (= index 0) (+ at 1)
+      (column line name (- index 1) (+ at (text/code-unit-length name)))))
+    ((None) (trap))))
+
+(fn/private emit [(root text/T) (line i32/T) (col i32/T) (target text/T)] unit/T
+  (if (text/= root "")
+    (cli/println (text/format "definition " line " " col))
+    (let answer (if (text/= target "") "null" (json/quote (text/format root "/" target)))
+      (cli/println (text/format "{\"ok\":true,\"definition\":" answer "}")))))
+
+(fn/private references [(root text/T)] unit/T
+  (let/* [
+    (lines (uses))
+    (query (lambda [(line i32/T) (name text/T) (index i32/T) (target text/T)] unit/T
+      (emit root line (column (array/get lines (- line 1)) name index) target)))
+    (field "left.dx:1:21")]
+    (do
+      (query 3 "l/T" 0 "left.dx:1:10")
+      (query 4 "r/T" 0 "right.dx:1:9")
+      (query 8 "l/T" 0 "left.dx:1:10")
+      (query 3 "i32/T" 0 "")
+      (query 5 "value" 0 field)
+      (query 7 "value" 0 field)
+      (query 7 "value" 1 "uses.dx:6:23")
+      (query 7 "value" 2 field)
+      (query 8 "value" 1 field)
+      (query 8 "value" 2 "uses.dx:8:12")
+      (query 9 "value" 0 field)
+      (query 9 "value" 1 "uses.dx:9:34"))))
+
+; Queries the slash in each qualified name and the final unqualified parameter use.
+(fn/private qualified [(root text/T)] unit/T
+  (let/* [
+    (lines (annotations))
+    (query (lambda [(line i32/T) (name text/T) (index i32/T)] unit/T
+      (emit root line (+ 1 (column (array/get lines (- line 1)) name index))
+        (if (text/= name "a/T") "left.dx:1:10" "right.dx:1:9"))))]
+    (do
+      (query 4 "b/T" 0)
+      (query 4 "a/T" 0)
+      (query 4 "b/T" 1)
+      (query 5 "a/T" 0)
+      (query 5 "b/T" 0)
+      (query 5 "a/T" 1)
+      (query 6 "a/T" 0)
+      (query 6 "b/T" 0)
+      (match (text/last-index-of (array/get lines 4) "b")
+        ((Some at) (emit root 5 (+ at 1) "annotations.dx:4:12"))
+        ((None) (trap))))))
+
+; Emits cross-module sources, checker requests and their expected declaration locations.
+(fn generate [(args (array/T text/T))] unit/T
+  (match args
+    ((:array "left" "source") (cli/print "(struct (T A) [(mut value A) (flag bool/T :default true)])"))
+    ((:array "right" "source") (cli/print "(struct T [(value i32/T)])"))
+    ((:array "uses" "source") (cli/print (text/join (uses) "\n")))
+    ((:array "uses" "requests") (references ""))
+    ((:array "uses" "expected" path) (references path))
+    ((:array "annotations" "source") (cli/print (text/join (annotations) "\n")))
+    ((:array "annotations" "requests") (qualified ""))
+    ((:array "annotations" "expected" path) (qualified path))
+    ((:array "uses" "column") (cli/println (text/format (column (array/get (uses) 4) "value" 1))))
+    (_ (cli/exit 2))))
