@@ -218,6 +218,8 @@ Both `dx select` and the [dX span tool](../../tools/select-span.dx) use this pat
 Run `tests/commands.sh select-spans` to compare the [standalone and resident results](../../tests/commands/select-spans.sh) without Node.
 The [client](../../tests/fixtures/span/selection.dx) checks each match against the reader’s written ranges and the exact source slice.
 The [queries](../../tests/fixtures/span/example.dx) include empty cursor results, escaped atoms, 4,000 nested vectors and projected table columns.
+The client computes all 4,002 expected path spans from the nesting depth.
+The command checks reject overlapping edits and compare the ordered replacements after narrowing the selector.
 The reader still checks skipped files and preserves the context needed by shorthand fields.
 Repeated queries reuse their original documents and token indexes.
 

@@ -81,9 +81,33 @@
               (cli/println query)
               (array/for-each rows (lambda [row] (hit source ranges query row))))))))))
 
+(fn/private box [(start i32/T) (end i32/T) (body text/T) (name text/T) (edit bool/T)] unit/T
+  (cli/println (text/format "{\"path\":\"code.dx\",\"line\":1,\"column\":" (+ start 1)
+    ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote body) ",\"head\":\"box\""
+    (if (text/= name "") "" (text/format ",\"name\":" (json/quote name)))
+    (if edit ",\"replacement\":\"(box done)\"" "") "}")))
+
+(fn/private boxes [(edit bool/T)] unit/T
+  (do
+    (box 0 25 "(box (box [hit hit]) hit)" "box" edit)
+    (if edit () (box 5 20 "(box [hit hit])" "hit" false))
+    (box 31 40 "(box hit)" "hit" edit)))
+
+; The outer box spans the whole source and each pair of brackets removes two units.
+(fn/private deep-spans [] unit/T
+  (do
+    (cli/println "(span \"code.dx\" 0 8009)")
+    (iter/for-each (iter/range 0 4001)
+      (lambda [i]
+        (cli/println (text/format "(span \"code.dx\" " (+ 5 i) " " (- 8008 i) ")"))))))
+
 ; Emits selector inputs or validates the corresponding resident replies against the reader.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "boxes") (boxes false))
+    ((:array "edits") (boxes true))
+    ((:array "outer") (box 0 8009 (example/source "deep") "" false))
+    ((:array "deep-spans") (deep-spans))
     ((:array "names") (cli/println (text/join (example/names) "\n")))
     ((:array "source" name) (cli/print (example/source name)))
     ((:array "queries" name) (cli/println (text/join (example/queries name) "\n")))

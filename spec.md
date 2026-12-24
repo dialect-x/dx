@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh select-patch` for [structural table queries](tests/fixtures/select-table.dx) and writes without Node.
-The group verifies exact expression filters and replays column edits against the original table.
+Run `tests/commands.sh select-spans` to check [enclosing matches and edits](tests/commands/select-spans.sh) without Node.
+The dX client supplies the complete expected path through 4,000 nested vectors.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Exercise [enclosing selectors](tests/select.mjs) through the standalone command.
-Keep nested match order, overlap rejection and the 4,002 spans along a deeply nested path.
+Move the [reader repair checks](tests/select.mjs) to the typed client and the standalone commands.
+Preserve CRLF edits, ambiguous delimiter diagnostics and the follow-up selector write.
 
 ## Bootstrap details
 
