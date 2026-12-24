@@ -26,13 +26,24 @@ if compgen -G "$DX_CACHE_DIR/dx-*trace-v1/*.frames" >/dev/null; then
 fi
 "$repo/dx" build "$fixture/check.dx" -o check.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y --dir . check.wasm
+binary() {
+  local name=$1
+  echo "(module \$$name binary"
+  od -An -v -tx1 "$name.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
+  echo ')'
+}
+for name in globals cycles capture; do
+  "$repo/dx" build "$fixture/$name.dx" -o "$name.wasm"
+  binary "$name" >"$name.binary"
+done
 {
   cat "$fixture/host.wast"
   for name in local imports; do
-    echo "(module \$$name binary"
-    od -An -v -tx1 "$name.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
-    echo ')'
+    binary "$name"
   done
   cat "$fixture/check.wast"
+  for name in globals cycles capture; do
+    sed "/^;; COMMAND$/r $name.binary" "$fixture/$name.wast"
+  done
 } >remapped.wast
 wasmtime wast -W gc=y,function-references=y,tail-call=y remapped.wast

@@ -56,7 +56,8 @@ When labeled arguments conflict, dX checks them in written order and reports the
 
 ## Optimization checks
 
-The [mapped reference checks](../../tests/commands/remapped-references.sh) exercise startup effects, callbacks and the import order after pruning.
+The [mapped reference checks](../../tests/commands/remapped-references.sh) exercise startup effects, callback cycles, captured aliases and the import order after pruning.
+Typed Wasm probes call the exported function references and read memory and table slots at the original global offsets.
 Use `remapped-references` alongside [`command-references`](../../tests/command-reachability.mjs) and `command-exports` for standalone reachability checks.
 The latter covers [large literals](../../tests/wasm/literal-arrays/check.dx), [enum derivations](../../tests/wasm/derivations/check.dx), [fresh field reads](../../tests/wasm/aggregates/reads.wast) and [deep bindings](../../tests/wasm/depth/check-binding.dx).
 The compiler compares unused length calls, field reads and discarded iterator construction with commands that omit them.

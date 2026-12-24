@@ -10,115 +10,10 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx compact '))
 const source = join(dir, 'command.dx')
 const wasm = join(dir, 'command.wasm')
-async function checkReferences() {
-  writeFileSync(join(dir, 'model.dx'), '(struct Check [(x i32/T)])')
-  writeFileSync(source, `(import/global seed "host" "seed" i32/T)
-(global dead text/T "discard this")
-(global title text/T "abc")
-(global alias text/T (global/get title))
-(global base i32/T (+ (global/get seed) 1))
-(global unused i32/T 55)
-(global copy i32/T (* (global/get base) 2))
-(global address i32/T 7)
-(global offset i32/T 1)
-(memory heap 1)
-(data heap (global/get address) [42])
-(global callback funcref (ref/func size))
-(table slots funcref 2)
-(elements slots (global/get offset) [(global/get callback)])
-(fn size [] i32/T (text/code-unit-length (global/get alias)))
-(fn main [] unit/T ())
-(export "copy" (global copy))
-(export "heap" (memory heap))
-(export "slots" (table slots))`)
-  execFileSync(dx, ['build', source, '-o', wasm])
-  const compact = await WebAssembly.instantiate(readFileSync(wasm), {host: {seed: 20}})
-  const {copy, heap, slots} = compact.instance.exports
-  assert.equal(copy.value, 42)
-  assert.equal(new Uint8Array(heap.buffer)[7], 42)
-  assert.equal(slots.get(1)(), 3)
-
-  // The exported alias closes a callback cycle.
-  // A different callback survives only through a table, despite also having a dead global.
-  writeFileSync(source, `(import/fn unused "absent" "unused" [bool/T] i32/T)
-(import/fn shared "host" "shared" [] i32/T)
-(import/fn notify "host" "notify" [i32/T] unit/T)
-(global dead funcref (ref/func unused))
-(global other funcref (ref/func shared))
-(global recur (FnRef i32/T i32/T) (ref/func count))
-(global alias (FnRef i32/T i32/T) (global/get recur))
-(fn count [(n i32/T)] i32/T
-  (if (= n 0) 42 (apply (global/get recur) (- n 1))))
-(table callbacks funcref 1)
-(elements callbacks 0 [shared])
-(global native funcref (ref/values send))
-(fn send [(flag bool/T)] unit/T (notify (if flag 1 0)))
-(global imported funcref (ref/values notify))
-(fn main [] unit/T ())
-(export "count" (global alias))
-(export "table" (table callbacks))
-(export "send" (global native))
-(export "notify" (global imported))`)
-  execFileSync(dx, ['build', source, '-o', wasm])
-  const events = []
-  const callbacks = await WebAssembly.instantiate(readFileSync(wasm), {
-    host: {shared: () => 17, notify: n => events.push(n)}
-  })
-  const exported = callbacks.instance.exports
-  assert.equal(exported.count.value(4), 42)
-  assert.equal(exported.table.get(0)(), 17)
-  exported.send.value(2)
-  exported.notify.value(7)
-  assert.deepEqual(events, [1, 7])
-
-  // A local alias can also escape, be shadowed or capture a host function.
-  {
-    writeFileSync(source, `(import/fn trace "host" "trace" [i32/T] i32/T)
-(import/fn notify "host" "notify" [bool/T] unit/T)
-(fn inc [(x i32/T)] i32/T (+ x 1))
-(fn dec [(x i32/T)] i32/T (- x 1))
-(fn twice [(flag bool/T)] i32/T
-  (let f (if flag inc dec)
-    (f (apply f 40))))
-(fn shadow [] i32/T
-  (let f inc
-    (+ (let f dec (f 21)) (f 21))))
-(fn escape [(flag bool/T)] (-> i32/T i32/T)
-  (let f inc (if flag f (lambda [x] (f (f x))))))
-(fn dynamic [(flag bool/T)] i32/T
-  (let g (escape flag) (g 40)))
-(fn captured [(n i32/T)] i32/T
-  (let/* [(f inc) (g (lambda [(f (-> i32/T i32/T))] (f n)))]
-    (+ (g dec) (f n))))
-(fn effects [] i32/T
-  (let/* [(f trace) (g notify) (h (do (f 1) inc))]
-    (do (g true) (apply h (apply f 41)))))
-(export "twice" twice)
-(export "shadow" shadow)
-(export "dynamic" dynamic)
-(export "captured" captured)
-(export "effects" effects)
-(fn main [] unit/T ())`)
-    execFileSync(dx, ['build', source, '-o', wasm])
-    const events = []
-    const {instance} = await WebAssembly.instantiate(readFileSync(wasm), {host: {
-      trace(n) { events.push(n); return n },
-      notify(n) { events.push('notify ' + n) }
-    }})
-    const api = instance.exports
-    assert.equal(api.twice(1), 42)
-    assert.equal(api.twice(0), 38)
-    assert.equal(api.shadow(), 42)
-    assert.equal(api.dynamic(1), 41)
-    assert.equal(api.dynamic(0), 42)
-    assert.equal(api.captured(21), 42)
-    assert.equal(api.effects(), 42)
-    assert.deepEqual(events, [1, 'notify 1', 41])
-  }
-}
 
 // A plain command can number private markers, while every exposed type still links to a module.
 function checkCommandMarkers(build) {
+  writeFileSync(join(dir, 'model.dx'), '(struct Check [(x i32/T)])', {flag: 'wx'})
   writeFileSync(join(dir, 'other.dx'), '(struct Check [(x i32/T)])', {flag: 'wx'})
   const types = '(import model) (import other)'
   const report = '(import/fn report "host" "report" [i32/T] unit/T)'
@@ -294,7 +189,6 @@ async function checkAliases(build) {
 
 
 try {
-  await checkReferences()
   const build = (program, module = false) => {
     writeFileSync(source, program)
     execFileSync(dx, ['build', ...(module ? ['--module'] : []), source, '-o', wasm])

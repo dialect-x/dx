@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh command-exports` without Node to [check standalone exports](docs/spec/compiler-tests.md).
-Mapped builds of loose commands with custom imports now [publish source maps](docs/spec/mapping.md) with an explicit compiler on Linux amd64 without Node.
+Run `tests/commands.sh command-exports remapped-references` without Node to [check standalone exports and remapped references](docs/spec/emission-tests.md).
+Typed probes check global offsets, callback cycles and captured aliases after pruning.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [remaining remapped global and callback checks](tests/command-reachability.mjs) to the focused `remapped-references` group.
-Check constant offsets, callback cycles, adapter identity and captured values.
+Move the [known function alias checks](tests/command-reachability.mjs) to dX and Wasmtime.
+Compare stripped commands for direct calls, generic aliases and shadowed bindings and execute the escaping cases.
 
 ## Bootstrap details
 
