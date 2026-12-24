@@ -449,6 +449,15 @@
     (prepared (try/result (checked entry workspace)))]
     (variant _ Ok (lambda [offsets definition] (pipeline/query-offsets prepared offsets definition)))))
 
+; Opens the entry once and returns a callback for structural selectors on that snapshot.
+; Each successful request returns JSON with the UTF-16 spans, types and definitions of selected atoms.
+(fn open-selections [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+  (result/T (-> text/T (result/T text/T text/T)) text/T)
+  (let/* [
+    (workspace (try/result (workspace-of paths sources)))
+    (prepared (try/result (open entry workspace true)))]
+    (variant _ Ok (lambda [expression] (pipeline/selector-details prepared expression)))))
+
 ; Queries a type or definition at a one-based position in the supplied entry.
 (fn query-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))
   (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)

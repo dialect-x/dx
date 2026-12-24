@@ -4,19 +4,21 @@
 
 ## Pipeline depth
 
-Run `node bench/pipeline.mjs COMMAND.wasm ADAPTER.wasm [BASELINE.wasm]` from the checkout.
+Run `bench/pipeline.sh COMMAND.wasm ADAPTER.wasm [BASELINE.wasm]` from the checkout.
 Build the adapters from `compiler/adapter.dx` and use the candidate command for the first adapter.
+Rebuild both with the [open-selections](../docs/guide/compiler.md) export before comparing revisions.
 The first adapter and CLI must handle 128, 129 and 1,024 unary stages.
 The cases include repeated functions, alternating integer and boolean signatures, pairs of callback calls and lifted closures with captures.
 Alternating a declared function with a callback tests the transition between direct and indirect emission.
 Pairs such as `f f g g` also test whether the emitter can suspend a run of repeated calls before emitting its input.
-The benchmark executes each CLI module and checks the final value.
+The [dX driver](pipeline.dx) generates a verifier that imports each CLI module and checks its final value.
+The odd mixed and callback cases return `bool/T` and require that exact dX signature in the verifier.
 With a baseline it also compares diagnostics, selected symbol details and compilation results across 168 programs within the old limit.
 
 Each timing uses a fresh in-memory snapshot and excludes fixture generation and CLI startup.
 Each row reports the median of 15 checks after nine warmups, alternating adapter order.
-Run `node --stack-size=256 bench/pipeline.mjs COMMAND.wasm ADAPTER.wasm` to exercise the candidate under a smaller Node stack.
-A successful run shows that the benchmark fits the chosen stack budget.
+Run `DX_BENCH_STACK=262144 bench/pipeline.sh COMMAND.wasm ADAPTER.wasm` to limit the Wasm stack to 256 KiB during adapter checks and boundary execution.
+This limit does not apply to separate CLI builds.
 
 ### Earlier pipeline measurements
 

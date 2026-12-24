@@ -142,6 +142,25 @@
             (match (query (array/literal i32/T) true) ((Ok "[]") true) (_ false)))))
       (_ false))))
 
+(test "selector callbacks retain written spans, types and definitions after a rejected query"
+  (let/* [
+    (paths (array/literal _ "sample.dx"))
+    (sources (array/literal _ "(fn foo [(x i32/T)] i32/T (do x x ))"))]
+    (match (adapter/open-selections "sample.dx" paths sources)
+      ((Ok query)
+        (do
+          (array/set sources 0 "(fn foo [] i32/T 0)")
+          (and
+            (match (query "(form fn)") ((Err "expected a selector that returns atoms") true) (_ false))
+            (match (query "(atom missing)") ((Ok "[]") true) (_ false))
+            (match (query "(atom x)")
+              ((Ok hits)
+                (let rows (array/map (array/literal _ 10 30 32) (lambda [i]
+                  (text/format "{\"start\":" i ",\"end\":" (+ i 1) ",\"type\":\"i32/T\",\"definition\":\"sample.dx:1:11\"}")))
+                  (text/= hits (text/format "[" (text/join rows ",") "]"))))
+              (_ false)))))
+      (_ false))))
+
 (test "prepared queries reject unmatched paths before checking"
   (match (adapter/prepare-queries "a.dx" (array/literal _ "a.dx") (array/literal text/T))
     ((Err "expected one source per path") true)

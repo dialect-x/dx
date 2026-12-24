@@ -73,6 +73,13 @@ Single lookups return an empty string for a miss and batches return JSON with nu
 The callbacks share the checked graph and a [cache](../../.claude/skills/dx/references/standard-library/maps.md#bounded-caches) of the 64 most recently used replies.
 The [type driver](../../bench/type-adapter.dx) shows the import signature and callback order.
 
+For structural navigation, pass the same three snapshot arguments to `open-selections`.
+Call the returned function with a selector such as `(atom total)`.
+It returns JSON text in `Ok` with each selected atom’s UTF-16 start and exclusive end offsets, type and definition.
+A selector that matches no atoms returns `[]`.
+Invalid selectors and matches that are not atoms return a diagnostic in `Err` and leave the callback usable.
+The [pipeline benchmark](../../bench/pipeline.dx) compares navigation results across compiler revisions.
+
 For sequential edits, call `prepare-editor` with the entry, paths and sources.
 It checks the entry and returns a pair of callbacks in `Ok` or a diagnostic in `Err`.
 Match the success case with `(Ok [edit inspect])`.

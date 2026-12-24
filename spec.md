@@ -83,14 +83,15 @@ The [test runner benchmark](bench/tests.md#test-runner-feedback) verifies the te
 The [build session benchmark](bench/builds.md#build-sessions) compares dependency edits against one-shot builds in both output modes without Node.
 The [checker benchmark](bench/edits.md#valid-and-invalid-edits) compares whole diagnostics across repeated edits, rejections and recoveries without Node.
 The [post-edit query benchmark](bench/editor.md#editor-check-latency) checks every resident reply against a fresh compiler after one or two files change.
+The [pipeline benchmark](bench/generics.md#pipeline-depth) compares adapter diagnostics, [structural navigation](docs/guide/compiler.md) and Wasm bytes and runs all boundary programs without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Port [pipeline measurements](bench/generics.md#pipeline-depth) to dX.
-Compare diagnostics, navigation and emitted bytes across adapters and execute all boundary cases without Node.
+Port the [payment benchmark](bench/builds.md#structured-text-and-dependency-edits) to dX.
+Check each module against a fresh build and verify totals and input errors through the emitted Wasm interface.
 
 ## Bootstrap details
 

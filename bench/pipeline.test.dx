@@ -1,0 +1,23 @@
+(import pipeline-case :as cases)
+(import std/text)
+
+(test "nested calls and unary pipelines preserve the same mixed stage order"
+  (and
+    (text/ends-with (cases/fixture "mixed" 3) "(fn run [] bool/T (|> 42 f g f))")
+    (text/ends-with (cases/fixture "mixed" 3 :nested true) "(fn run [] bool/T (f (g (f 42))))")
+    (text/ends-with (cases/fixture "mixed" 3 :wrapped true :initial "true")
+      "(fn run [] bool/T (|> true (f) (g) (f)))")
+    (text/contains (cases/fixture "pairs" 5) "(|> 42 f f g g f)")
+    (text/contains (cases/fixture "lifted" 5 :nested true) "(f (g (g (f (f 42)))))")))
+
+(test "boundary verifier preserves the boolean result type of an odd mixed pipeline"
+  (and
+    (cases/boolean "mixed" 129)
+    (cases/boolean "callback" 129)
+    (! (cases/boolean "mixed" 128))
+    (! (cases/boolean "pairs" 129))
+    (= (cases/expected "callback" 129) 1)
+    (= (cases/expected "mixed" 131) 0)
+    (= (cases/expected "lifted" 130) 44)
+    (= (cases/expected "local" 1024) 1066)
+    (= (cases/expected "generic" 1024) 42)))

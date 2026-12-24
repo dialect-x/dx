@@ -1,0 +1,121 @@
+(import pipeline-case :as cases)
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Resolves a structural selector against a prepared snapshot.
+(type/alias Select (-> text/T (result/T text/T text/T)))
+
+; Binds the compiler operations used in the timing and differential checks.
+(struct Host [(check (-> text/T (array/T text/T) (array/T text/T) (result/T text/T text/T)))
+  (prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Select text/T)))
+  (build (-> text/T (array/T text/T) (array/T text/T) bool/T (result/T byte-array/T text/T)))])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/with-create-new name (lambda [writer] (cli/write-chunk writer bytes)))
+      ((Ok _) ())
+      (_ (fail (text/format "Cannot create " name)))))
+    (_ (trap))))
+
+(fn/private check [(host Host) (source text/T)] (result/T text/T text/T)
+  (let verify (get host check)
+    (verify "pipeline.dx" (array/literal _ "pipeline.dx") (array/literal _ source))))
+
+(fn/private measure [(hosts (array/T Host)) (kind text/T) (count i32/T) (nested bool/T)] unit/T
+  (let/* [
+    (input (cases/fixture kind count :nested nested))
+    (n (array/length hosts))
+    (times (array/init n (lambda [i] (array/repeat (i64/from-i32 0) 15))))]
+    (do
+      (iter/for-each (iter/range 0 24) (lambda [round]
+        (iter/for-each (iter/range 0 n) (lambda [j]
+          (let/* [
+            (i (i32/% (+ j round) n))
+            (host (array/get hosts i))
+            (start (sample/now))
+            (answer (check host input))
+            (ns (i64/- (sample/now) start))]
+            (match answer
+              ((Ok "") (if (< round 9) () (array/set (array/get times i) (- round 9) ns)))
+              ((Err why) (fail why))
+              (_ (fail "Unexpected check result"))))))))
+      (let medians (array/map times (lambda [row] (sample/milliseconds (array/get (array/sorted row) 7))))
+        (cli/println (text/format "{\"kind\":" (json/quote kind) ",\"count\":" count ",\"nested\":" nested
+          ",\"median_ms\":[" (text/join medians ",") "]}"))))))
+
+(fn/private lookup [(snapshot (result/T Select text/T)) (expression text/T)] (result/T text/T text/T)
+  (let query (try/result snapshot) (query expression)))
+
+(fn/private compare [(hosts (array/T Host)) (input text/T)] unit/T
+  (let/* [
+    (entry "pipeline.dx")
+    (paths (array/literal _ entry))
+    (sources (array/literal _ input))
+    (first (array/get hosts 0))
+    (prepare (get first prepare))
+    (build (get first build))
+    (expected (check first input))
+    (snapshot (prepare entry paths sources))
+    (f (lookup snapshot "(atom f)"))
+    (g (lookup snapshot "(atom g)"))
+    (output (build entry paths sources false))]
+    (iter/for-each (iter/range 1 (array/length hosts)) (lambda [i]
+      (let/* [
+        (other (array/get hosts i))
+        (open (get other prepare))
+        (other-build (get other build))
+        (before (open entry paths sources))]
+        (if (and
+          (equal/same expected (check other input))
+          (equal/same f (lookup before "(atom f)"))
+          (equal/same g (lookup before "(atom g)"))
+          (equal/same output (other-build entry paths sources false))) ()
+          (fail (text/format "Adapter " i " disagrees on\n" input))))))))
+
+(fn/private comparisons [(hosts (array/T Host)) (kind text/T)] unit/T
+  (array/for-each (array/literal _ 2 3 128) (lambda [n]
+    (array/for-each (array/literal _ "42" "true" "(return 41)" "(f 41)") (lambda [initial]
+      (do
+        (compare hosts (cases/fixture kind n :initial initial))
+        (compare hosts (cases/fixture kind n :initial initial :wrapped true))))))))
+
+; Writes the boundary modules and a verifier that imports every scalar result by name.
+(fn/private boundary [(host Host) (kind text/T) (count i32/T) (imports text/Builder) (checks text/Builder)] unit/T
+  (let/* [
+    (name (text/format kind "-" count))
+    (source (cases/fixture kind count))
+    (boolean (cases/boolean kind count))
+    (value (cases/expected kind count))
+    (literal (if boolean (if (= value 1) "true" "false") (text/of-i32 value)))]
+    (do
+      (match (check host source) ((Err why) (fail why)) (_ ()))
+      (save (text/format name ".dx") source)
+      (text/append imports (text/format "; Runs " name ".\n(import/fn " name " \"" name "\" \"run\" [] " (if boolean "bool/T" "i32/T") ")\n"))
+      (text/append checks (text/format "    (if (equal/same (" name ") " literal
+        ") () (do (cli/eprintln \"" name " failed\") (cli/exit 1)))\n")))))
+
+; Checks every pipeline shape with fresh snapshots and compares additional adapters outside the timer.
+(fn run [(hosts (array/T Host))] unit/T
+  (let/* [
+    (imports (text/builder))
+    (checks (text/builder))]
+    (do
+      (array/for-each (cases/kinds) (lambda [kind]
+        (do
+          (array/for-each (array/literal _ 32 128) (lambda [n]
+            (do (measure hosts kind n false) (measure hosts kind n true))))
+          (array/for-each (array/literal _ 128 129 1024) (lambda [n]
+            (boundary (array/get hosts 0) kind n imports checks)))
+          (if (> (array/length hosts) 1) (comparisons hosts kind) ()))))
+      (save "verify.dx" (text/format "(import std/cli)\n(import std/equal)\n" (text/of-builder imports)
+        "; Verifies every compiled boundary result.\n(fn main [] unit/T\n  (do\n" (text/of-builder checks) "    ()))\n")))))
