@@ -1,0 +1,28 @@
+; @module
+; Builds a Central European zone with recurring clock changes and no recorded transitions.
+
+(import std/byte-array)
+(import std/cli)
+(import std/utf8)
+
+(fn/private encode [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok bytes) bytes) (_ (trap))))
+
+; Returns a TZif v2 file with identical legacy and extended sections.
+(fn bytes [] byte-array/T
+  (let/* [
+    (block (byte-array/create 54))
+    (rule (encode "\nCET-1CEST,M3.5.0,M10.5.0/3\n"))]
+    (do
+      (byte-array/copy block 0 (encode "TZif2") 0 5)
+      (byte-array/copy block 50 (encode "CET\u0000") 0 4)
+      (if (and (byte-array/write-i32-be block 36 1)
+        (byte-array/write-i32-be block 40 4)
+        (byte-array/write-i32-be block 44 3600))
+        (match (byte-array/concat (array/literal byte-array/T block block rule))
+          ((Some data) data)
+          (_ (trap)))
+        (trap)))))
+
+; Writes the fixture to standard output for the zone command.
+(fn main [] unit/T (cli/write-bytes (bytes)))

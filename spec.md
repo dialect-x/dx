@@ -44,17 +44,16 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
-Run `bash tests/test-report.sh` to verify the [report CLI](docs/spec/self-checks.md) with Node blocked.
-The `test-report` command group also compares both inventories with the focused runner.
+Run `bash tests/calendar.sh` to check the [calendar commands](docs/spec/calendar.md) against a reproducible TZif file with Node blocked.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [calendar command checks](tests/calendar.mjs) to dX and Wasmtime.
-Cross-check the expected UTC instants against the independent reference before retiring the JavaScript fixture.
-Cover leap dates, fractional seconds, daylight saving gaps and repeated times with a reproducible zone file.
+Add an explicit `Compatible` wall-time policy to [zoned values](std/zoned.dx) and the [zone command](app/zone.dx).
+Move skipped readings forward by the clock change and choose the first occurrence of a repeated reading.
+Keep rejection as the default and check both choices against nanosecond boundary cases.
 
 ## Bootstrap details
 
