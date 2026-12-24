@@ -16,6 +16,13 @@ The selector still checks the dependencies of each test suite separately.
 The selector runs regular dX suites with changed direct or transitive inputs, including manifest and lockfile presence.
 Pass `--compiler FILE.wasm` to reuse a current command, then optionally `--list` to preview the selection and a base commit to compare against instead of `HEAD`.
 The selector includes untracked files, staged edits and both paths of a move.
+It distributes saved listings round-robin across up to 12 workers, using one worker per 32 suites rounded up and respecting the available CPU count.
+Workers verify every recorded input as before.
+The runner waits for all workers and restores discovery order before printing or running the selection.
+If any worker fails, the runner exits without publishing a partial list.
+Use `tests/changed.sh --jobs 1 --list` to verify listings serially.
+Put `--jobs N` after any explicit compiler and before `--list` or a base commit.
+The same limit applies to the selected multi-suite run.
 It keeps suites with missing, stale or unreadable listings and runs all suites on compiler or test infrastructure changes.
 When a compiler edit or a missing cache selects every suite, `--list` skips building the checkout compiler.
 When exactly one loose suite is selected, the runner refreshes its listing in parallel with the focused test and waits for both.

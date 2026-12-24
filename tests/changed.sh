@@ -2,11 +2,12 @@
 # Runs checkout suites whose verified inputs may differ from a Git revision.
 set -euCo pipefail
 cd "$(dirname "$0")/.."
-compiler= list=no
+compiler= list=no limit=
 if [[ ${1-} == --compiler && -f ${2-} ]]; then compiler=$2; shift 2; fi
+if [[ ${1-} == --jobs && ${2-} =~ ^[1-9][0-9]{0,3}$ ]]; then limit=$2; shift 2; fi
 if [[ ${1-} == --list ]]; then list=yes; shift; fi
 if (( $# > 1 )) || [[ ${1-} == -* ]]; then
-  echo 'Usage: tests/changed.sh [--compiler FILE.wasm] [--list] [BASE]' >&2
+  echo 'Usage: tests/changed.sh [--compiler FILE.wasm] [--jobs N] [--list] [BASE]' >&2
   exit 2
 fi
 base=$(git rev-parse --verify "${1-HEAD}^{commit}")
@@ -55,12 +56,42 @@ if [[ $all == no ]]; then
     fi
   done
   digest=$(sha256sum <"$compiler")
-  {
-    cat "$work/changes"
-    printf '%s\0' "" "${selected[@]}"
-  } | "${runner[@]}" --dir "$cache::cache" --dir "$PWD/std::std" "${grants[@]}" \
-    lib/test-record.wasm --affected "$PWD" "$PWD/std" "${digest%% *}" "${roots[@]}" >"$work/selected"
-  mapfile -d '' -t selected <"$work/selected"
+  check_partition() {
+    local first=$1 i
+    local -a files=()
+    for (( i=first; i<${#selected[@]}; i+=workers )); do files+=("${selected[i]}"); done
+    {
+      cat "$work/changes"
+      printf '%s\0' "" "${files[@]}"
+    } | "${runner[@]}" --dir "$cache::cache" --dir "$PWD/std::std" "${grants[@]}" \
+      lib/test-record.wasm --affected "$PWD" "$PWD/std" "${digest%% *}" "${roots[@]}" >"$work/part-$first"
+  }
+  # Spread large compiler suites across workers and restore discovery order below.
+  workers=$limit
+  if [[ -z $workers ]]; then
+    workers=$(nproc 2>/dev/null) || workers=1
+    (( workers <= 12 )) || workers=12
+    chunks=$(( (${#selected[@]} + 31) / 32 ))
+    (( workers <= chunks )) || workers=$chunks
+  fi
+  (( workers <= ${#selected[@]} )) || workers=${#selected[@]}
+  pids=() parts=()
+  for (( first=0; first<workers; first++ )); do
+    check_partition "$first" &
+    pids+=("$!")
+    parts+=("$work/part-$first")
+  done
+  status=0
+  for pid in "${pids[@]}"; do wait "$pid" || status=$?; done
+  if (( status )); then exit "$status"; fi
+  declare -A picked=()
+  for part in "${parts[@]}"; do
+    while IFS= read -r -d '' path; do picked[$path]=1; done <"$part"
+  done
+  selected=()
+  for file in "${files[@]:1}"; do
+    if [[ ${picked[$file]+x} ]]; then selected+=("$file"); fi
+  done
 fi
 printf 'Selected %d of %d suites\n' "${#selected[@]}" "$((${#files[@]}-1))" >&2
 (( ${#selected[@]} )) || exit 0
@@ -68,6 +99,7 @@ if [[ $list == yes ]]; then
   printf '%s\n' "${selected[@]}"
 else
   jobs=()
+  if [[ -n $limit ]]; then jobs=(--jobs "$limit"); fi
   if (( ${#selected[@]} == 1 )); then
     file=${selected[0]}
     dir=.

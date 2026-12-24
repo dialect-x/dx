@@ -53,3 +53,30 @@ echo '(fn value [] i32/T 0)' >|example/leaf.dx
 touch -t 200001010000 example/leaf.dx
 if "${changed[@]}" >"$work/bad" 2>&1; then exit 1; fi
 grep -q 'dependent' "$work/bad"
+
+# The first and third suites share a worker, so concatenating output would reorder them.
+printf '\n' >>example/second.test.dx
+"${changed[@]}" --jobs 1 --list >"$work/serial"
+"${changed[@]}" --jobs 2 --list >"$work/parallel"
+printf '%s\n' example/{first,second,third}.test.dx | cmp - "$work/parallel"
+cmp "$work/serial" "$work/parallel"
+if "${changed[@]}" --jobs 0 --list >"$work/invalid" 2>&1; then exit 1
+else [[ $? == 2 ]]; fi
+# A worker error must fail selection before any partial list reaches the caller.
+mkdir "$work/bin"
+ENGINE=$(type -P wasmtime)
+export ENGINE
+cat >"$work/bin/wasmtime" <<'SH'
+#!/usr/bin/env bash
+if [[ " $* " == *" --affected "* ]]; then
+  while IFS= read -r -d '' field; do
+    if [[ $field == example/second.test.dx ]]; then exit 17; fi
+  done
+  printf 'example/first.test.dx\0'
+  exit 0
+fi
+exec "$ENGINE" "$@"
+SH
+chmod +x "$work/bin/wasmtime"
+if PATH="$work/bin:$PATH" "${changed[@]}" --jobs 2 --list >"$work/partial"; then exit 1
+else [[ $? == 17 && ! -s $work/partial ]]; fi
