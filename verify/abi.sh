@@ -3,12 +3,12 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
-  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records|phantom|multi-value} [--compiler FILE.wasm] [--optimized]' >&2
+  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records|phantom|multi-value|callback-adapters} [--compiler FILE.wasm] [--optimized]' >&2
   exit 2
 }
 case ${1-} in
-  all) suites=(multi-value phantom nominal-records nominal-enums scalar-arrays) ;;
-  nominal-enums|nominal-records|phantom|multi-value|scalar-arrays) suites=("$1") ;;
+  all) suites=(callback-adapters multi-value phantom nominal-records nominal-enums scalar-arrays) ;;
+  nominal-enums|nominal-records|phantom|multi-value|callback-adapters|scalar-arrays) suites=("$1") ;;
   *) usage ;;
 esac
 shift
@@ -44,7 +44,7 @@ optimize() {
   local name
   if [[ $optimized == --optimized ]]; then
     for name in "$@"; do
-      case $name in classify|marked|local|specialized|point-local|case-continuation|case-size-*|ring-nested) continue ;; esac
+      case $name in classify|marked|local|specialized|point-local|case-continuation|case-size-*|ring-nested|size-bool|size-i32) continue ;; esac
       BINARYEN_CORES=1 wasm-opt "$work/$name.wasm" -O3 --enable-gc --enable-reference-types \
         --enable-multivalue --enable-tail-call --enable-bulk-memory --enable-simd \
         --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int \
@@ -95,6 +95,10 @@ wait "$unpack"
 jobs=()
 for suite in "${suites[@]}"; do
   case $suite in
+    callback-adapters)
+      cp verify/callback-adapter/*.wast "$work/"
+      start_group verify/callback-adapter
+      ;;
     multi-value)
       cp verify/multi-value/*/*.wast "$work/"
       start_group verify/multi-value/boxed

@@ -1,0 +1,5 @@
+; Requires the integer signature.
+(import/fn write "p" "write" [i32/T] unit/T)
+
+; Retains the import after optimization.
+(fn keep [] unit/T (write 0))

@@ -1,0 +1,5 @@
+; Accepts an integer with the same storage as a flag.
+(fn send [(n i32/T)] unit/T ())
+
+; Exposes the incompatible zero-result signature.
+(export/values "write" send)

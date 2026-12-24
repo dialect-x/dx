@@ -11,6 +11,11 @@ An explicit initializer starts with bytes `0x40 0x00` before the table type.
 The reader bounds each expression to the table section and reports malformed prefixes, descriptors, instructions and trailing data through `TableError`.
 [Element segments](../../.claude/skills/dx/references/wasm-reader/elements.md) apply separately.
 
+`wasm/defined-globals` reads the global section in declaration order, excluding imports.
+Each `DefinedGlobal` contains its `ValueType`, a mutability flag and the initializer instructions through the final `End`.
+Malformed descriptors, instructions and trailing data produce a `GlobalSectionError`.
+The [reader](../../.claude/skills/dx/references/wasm-reader/locals.md) reports the written initializer before any start function executes.
+
 [Binary recovery](../../tools/recover.dx) reads stdin without a directory grant.
 The [launcher](../../tools/stream.sh) prepares the reader with the selected compiler before consuming input.
 It verifies a cached reader or builds a private copy when cache verification is unavailable.

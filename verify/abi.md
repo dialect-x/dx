@@ -99,7 +99,7 @@ Run `verify/abi.sh nominal-enums` for a recursive enum and record emitted in opp
 It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests.
 The [enum verifier](nominal-enum.dx) uses [independent source roots](nominal-enum) so identical package names can resolve to different declarations.
 Pass `--optimized` to check each producer and consumer in both forms.
-Use `verify/abi.sh all` to share the driver and batch decoder across records, enums, scalar arrays, phantom type arguments and multi-value calls.
+Use `verify/abi.sh all` to share the driver and batch decoder across all six dX suites.
 
 
 The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean.
@@ -142,12 +142,15 @@ It checks the exact i64 value 9007199254740993 alongside a narrower result to ex
 
 ## Native callbacks and closures
 
-Run `node verify/native-callbacks.mjs` to compare boolean, unit and integer positions across independent dX compilations.
-It checks inferred references, direct function exports, typed factory and table imports and captured closure state.
-The default matrix runs against original and optimized providers.
-Pass `--compiler FILE.wasm` to check standalone output directly.
+Run `verify/abi.sh callback-adapters --optimized` to check [generic specializations and boolean adapters](callback-adapter.dx) without Node.
+The [identity checks](function-identity.dx) compare factory results with exported functions, immutable globals, table initializers and active or passive elements.
+The [host probe](callback-adapter/predicate.wast) passes raw integers through direct calls, typed callbacks, closures and tables and checks the argument sequence for each call.
+The [entry checks](callback-entry.dx) also replace a table slot with an incompatible function and require an indirect call trap.
 For one exported identity function, the i32 module uses 6 type-section bytes and the boolean module uses 13.
 The verifier reports total sizes separately because names and other sections vary by compiler.
+
+Run `node verify/native-callbacks.mjs` for dispatch, callback and closure checks.
+Pass `--compiler FILE.wasm --optimized` to exercise both original and optimized providers with a standalone compiler.
 The casts exercise erased references, null, recovery of the original exported function and a trap on a different signature.
 Separate invocations cover i64, f32, f64 and v128 results.
 The pattern cases cover nullable and non-null subjects, guarded and shared arms and direct invocation of a narrowed enum field.

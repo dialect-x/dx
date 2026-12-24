@@ -1,0 +1,41 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+(import callback-entry)
+(import function-identity)
+
+(fn/private template [(stem text/T)] text/T
+  (let path (text/format stem ".wast")
+    (fixture/require (cli/read-file-text path) path)))
+
+(fn/private identities [(prefix text/T)] unit/T
+  (array/for-each (array/literal text/T "duplicate" "generic" "entry-provider" "entry-client" "predicate" "sensor")
+    (lambda [stem]
+      (let name (text/format prefix stem)
+        (if (function-identity/adapter (fixture/read name) stem) ()
+          (do (cli/eprintln (text/format "Inconsistent callback identity or exports in " name)) (cli/exit 1)))))))
+
+; Exercises raw host input, generic callbacks and reexports through each build direction.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let linked (template "linked")
+    (do
+      (array/for-each variants (lambda [source]
+        (do
+          (identities source)
+          (array/for-each (array/literal text/T "duplicate" "generic" "step-reply" "mixed-reply" "sensor" "predicate")
+            (lambda [name]
+              (cli/println (text/replace (template name) "@client@" (fixture/binary (text/format source name) false)))))
+          (array/for-each variants (lambda [target]
+            (cli/println (text/replace
+              (text/replace linked "@mismatch@" (fixture/binary (text/format source "mismatch") false))
+              "@linked@" (fixture/binary (text/format target "linked") false))))))))
+      (callback-entry/matrix variants))))
+
+(fn/private sizes [(type text/T)] text/T
+  (let size (fixture/size (text/format "size-" type))
+    (text/format (get size types) " type-section bytes, " (get size binary) " binary bytes")))
+
+; Compares the size of two exported identities with different scalar markers.
+(fn report [] unit/T
+  (cli/println (text/format "Single exported identity function: i32 (" (sizes "i32") "); bool (" (sizes "bool") ").")))

@@ -1,0 +1,51 @@
+; Names the boolean used by the imported predicate.
+(type/alias Flag bool/T)
+
+; Obtains a raw boolean from the host.
+(import/fn decide "host" "decide" [i32/T Flag] Flag)
+
+; Records the boolean received by the host.
+(import/fn observe "host" "observe" [bool/T] unit/T)
+
+; Adds ten to a boolean received by the host.
+(import/fn count "host" "count" [bool/T] i32/T)
+
+; Supplies a second raw boolean without arguments.
+(import/fn other "host" "other" [] bool/T)
+
+; Exposes the predicate under a different name.
+(export "again" decide)
+
+; Exposes the counting function under a different name.
+(export "forward" count)
+
+; Calls the predicate directly.
+(fn direct [] bool/T (decide 7 true))
+
+; Calls the predicate through a typed reference.
+(fn indirect [] bool/T (apply (ref/func decide) 7 false))
+
+; Calls the predicate as a closure.
+(fn as-closure [] bool/T
+  (let f (as (-> i32/T bool/T bool/T) decide) (f 7 true)))
+
+; Returns the predicate for a foreign caller.
+(fn factory [] (FnRef i32/T bool/T bool/T) (ref/func decide))
+
+; Stores the predicate with its signature.
+(table flags (FnRef i32/T bool/T bool/T) 1 :init (ref/func decide))
+
+; Calls the predicate through a typed table.
+(fn through-table [] bool/T (apply (table/get flags 0) 7 true))
+
+; Stores the predicate as an erased reference.
+(table erased funcref 1 :init (ref/func decide))
+
+; Calls the predicate through an erased table.
+(fn through-erased [] Flag (table/call erased 0 [i32/T Flag] Flag 7 false))
+
+; Passes one host result directly to another host function.
+(fn notify [] unit/T (observe (other)))
+
+; Uses the predicate result as a host argument.
+(fn check [] i32/T (count (decide 7 false)))

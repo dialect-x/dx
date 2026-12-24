@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import callback-adapter)
 (import nominal-enum)
 (import nominal-record)
 (import pair-box)
@@ -17,6 +18,7 @@
     ("nominal-enums" (nominal-enum/report))
     ("nominal-records" (nominal-record/report))
     ("phantom" (phantom-case/report))
+    ("callback-adapters" (callback-adapter/report))
     ("multi-value" ())
     (_ (cli/exit 2))))
 
@@ -44,6 +46,7 @@
           (phantom-tag/matrix variants false)))
       ((:array "compact" "script" :rest) (phantom-tag/matrix variants true))
       ((:array "report" :rest suites) (array/for-each suites report))
+      ((:array "callback-adapters" "script" :rest) (callback-adapter/matrix variants))
       ((:array "multi-value" "sources") (pair-case/sources))
       ((:array "multi-value" "script" :rest)
         (do

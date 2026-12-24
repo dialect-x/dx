@@ -1,0 +1,2 @@
+; Returns its argument unchanged.
+(fn id [(x i32/T)] i32/T x)

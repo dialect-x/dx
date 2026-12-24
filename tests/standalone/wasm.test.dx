@@ -2089,6 +2089,27 @@
           (text/contains source "(export \"t\" (table t0))")))
       (_ false))))
 
+(test "local globals exclude imports and retain numeric and callback initializers"
+  (let bytes (binary (byte-array/literal
+    2 8 1 1 112 1 103 3 127 0
+    6 12 2 127 1 65 42 11 112 0 210 129 1 11))
+    (match (wasm/defined-globals bytes)
+      ((Ok (Link {type (Numeric (I32)) mutable true initializer (Link (I32Const 42) (Link (End) (Empty)))}
+        (Link {type (Reference {heap (Func)}) mutable false initializer (Link (RefFunc 129) (Link (End) (Empty)))}
+          (Empty)))) true)
+      (_ false))))
+
+(test "global readers bound descriptors and initializers to their section"
+  (and
+    (match (wasm/defined-globals (binary (byte-array/literal)))
+      ((Ok (Empty)) true) (_ false))
+    (match (wasm/defined-globals (binary (byte-array/literal 6 3 1 127 2)))
+      ((Err (InvalidDescriptor (InvalidMutability 12))) true) (_ false))
+    (match (wasm/defined-globals (binary (byte-array/literal 6 5 1 112 0 210 0 11 1 0)))
+      ((Err (Instructions _)) true) (_ false))
+    (match (wasm/defined-globals (binary (byte-array/literal 6 2 0 1)))
+      ((Err (TrailingBytes 11)) true) (_ false))))
+
 (test "local tables exclude imports and retain explicit function initializers"
   (let bytes (binary (byte-array/literal
     2 9 1 1 112 1 116 1 112 0 1

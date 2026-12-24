@@ -1,0 +1,74 @@
+(import std/pair)
+
+; Names the boolean argument before ABI lowering.
+(type/alias Flag bool/T)
+
+; Names the callback used by the exported global and table.
+(type/alias Predicate (FnRef Flag Flag))
+
+; Records a normalized flag in the foreign host.
+(import/fn notify "host" "observe" [Flag] unit/T)
+
+; Reexports the imported observer.
+(export "send" notify)
+
+; Shares the observer through a zero-result export.
+(export/values "sendAgain" notify)
+
+; Returns the normalized argument.
+(fn identity [(x Flag)] Flag x)
+
+; Returns canonical unit.
+(fn sole [(x unit/T)] unit/T x)
+
+; Returns the unit adapter.
+(fn unit-ref [] (FnRef unit/T unit/T) (ref/func sole))
+
+; Preserves a signed integer between unit and a flag.
+(fn mixed [(u unit/T) (n i32/T) (b Flag)] i32/T
+  (do (notify b) n))
+
+; Exposes a second name for the identity adapter.
+(export "alias" identity)
+
+; Returns the identity adapter.
+(fn get-id [] Predicate (ref/func identity))
+
+(fn/private hidden [(x Flag)] Flag x)
+
+; Stores the hidden predicate in an immutable global.
+(global callback Predicate (ref/func hidden))
+
+; Exposes the hidden predicate through a global.
+(export "callback" (global callback))
+
+; Initializes each slot with the exported identity.
+(table slots Predicate 3 :init (ref/func identity))
+
+(fn/private third [(x Flag)] Flag x)
+
+; Replaces the last two slots at instantiation.
+(elements slots 1 [hidden third])
+
+; Exposes the default element and the two active replacements.
+(export "slots" (table slots))
+
+; Calls the imported observer once.
+(fn publish [(flag Flag)] unit/T (notify flag))
+
+; Calls the observer without returning the internal unit value.
+(export/values "emit" publish)
+
+; Returns the zero-result adapter.
+(fn get-emit [] non-null-funcref (ref/values publish))
+
+; Observes a flag and returns adjacent integers.
+(fn split [(flag Flag) (n i32/T)] (pair/T i32/T i32/T)
+  (do (notify flag) (pair/make n (+ n 1))))
+
+; Returns the integer pair as two native results.
+(export/values "splitRaw" split)
+
+; Carries a normalized flag through a tail recursion.
+(fn spin [(n i32/T) (x Flag)] Flag
+  (if (= n 0) x (spin (- n 1) x)))

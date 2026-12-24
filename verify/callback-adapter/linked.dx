@@ -1,0 +1,8 @@
+; Imports the predicate through its exported alias.
+(import/fn pred "p" "again" [i32/T bool/T] bool/T)
+
+; Receives the normalized result through a second alias.
+(import/fn number "p" "forward" [bool/T] i32/T)
+
+; Passes one reexported host result to the other.
+(fn run [] i32/T (number (pred 7 true)))

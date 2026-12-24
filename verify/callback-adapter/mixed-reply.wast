@@ -1,0 +1,28 @@
+(module $mixed
+  (rec
+    (type $fetch (func (param i32) (result i64 i32 f64)))
+    (type (func (param i32 i32 i64 i32))))
+  ;; Reading the last field and forwarding the entire reply both call fetch with five.
+  (memory 1)
+  (data (i32.const 0) "\00\01\02\03\04\05\05\06")
+  (global $calls (mut i32) (i32.const 0))
+  (func (export "calls") (result i32) (global.get $calls))
+  (func (export "fetch") (type $fetch)
+    (if (i32.ne (i32.load8_u (global.get $calls)) (local.get 0)) (then unreachable))
+    (global.set $calls (i32.add (global.get $calls) (i32.const 1)))
+    (i64.const 41)
+    (i32.const -7)
+    (f64.const 1.5)))
+(register "host")
+@client@
+(assert_return (invoke "raw" (i32.const 0)) (i64.const 41) (i32.const 1) (f64.const 1.5))
+(assert_return (invoke "direct") (i32.const 1))
+(assert_return (invoke "indirect") (i32.const 1))
+(assert_return (invoke "ignored") (i32.const 42))
+(assert_return (invoke "tail") (i32.const 1) (f64.const 1.5))
+(assert_return (invoke "last") (f64.const 1.5))
+(assert_return (invoke "forward") (i64.const 41) (i32.const 1) (f64.const 1.5))
+(assert_return (invoke "relay") (i64.const 41) (i32.const 1) (f64.const 1.5))
+(assert_return (invoke "made" (i32.const -2)) (i64.const 40) (i32.const 1) (f64.const 2.5))
+(assert_return (invoke "made" (i32.const 0)) (i64.const 40) (i32.const 0) (f64.const 2.5))
+(assert_return (invoke $mixed "calls") (i32.const 8))

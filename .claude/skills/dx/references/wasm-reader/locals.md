@@ -2,6 +2,12 @@
 
 [Documentation](../../../../../docs/index.md) · [Reading and recovering Wasm](../wasm-reader.md) · [Glossary](../../../../../docs/glossary.md)
 
+Use `wasm/defined-globals` to inspect each local global’s type, mutability and initializer in declaration order.
+Count global imports separately when mapping a global index to a local definition.
+Each initializer contains the instruction sequence through its final `End`.
+A `RefFunc` operand identifies the function stored at initialization.
+The [callback checks](../../../../../verify/function-identity.dx) compare that index with a factory result and table entries before calling the functions.
+
 A reachable `return` takes the top i32 value after evaluating earlier stack operands.
 Reconstruction emits `(return value)` and omits later instructions from the dX source.
 The reader still decodes the entire body through its final `end`.

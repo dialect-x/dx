@@ -1,0 +1,5 @@
+; Returns the input unchanged.
+(fn (id T) [(x T)] T x)
+
+; Returns the identity specialization for the requested type.
+(fn (factory T) [] (FnRef T T) (ref/func id))

@@ -1,0 +1,54 @@
+(import std/pair)
+
+; Names the suffix with a flag beside a double.
+(type/alias Tail (pair/T bool/T f64/T))
+
+; Places the flag between two different numeric types.
+(type/alias Reply (pair/T i64/T Tail))
+
+; Reads three native results from the host.
+(import/values fetch "host" "fetch" [i32/T] Reply)
+
+; Forwards the host results through a native export.
+(export/values "raw" fetch)
+
+; Stores the imported adapter for indirect calls.
+(table slots funcref 1 :init (ref/values fetch))
+
+; Reads the middle result after a direct call.
+(fn direct [] bool/T (let [_ [ok _]] (fetch 1) ok))
+
+; Reads the middle result through the table.
+(fn indirect [] bool/T
+  (let [_ [ok _]] (table/call-values slots 0 [i32/T] Reply 2) ok))
+
+; Discards all three results while preserving the call.
+(fn ignored [] i32/T (let [_ _] (fetch 3) 42))
+
+; Extracts the nested suffix as a pair.
+(fn suffix [] Tail (let [_ tail] (fetch 4) tail))
+
+; Exposes the suffix as two native results.
+(export/values "tail" suffix)
+
+; Returns the entire nested pair.
+(fn kept [] Reply (fetch 5))
+
+; Reads the final field of the returned pair.
+(fn last [] f64/T (get (get (kept) second) second))
+
+; Forwards all three native results.
+(export/values "forward" kept)
+
+; Returns a nested pair through an indirect call.
+(fn via-table [] Reply (table/call-values slots 0 [i32/T] Reply 6))
+
+; Exposes the indirect result as three native fields.
+(export/values "relay" via-table)
+
+; Builds a local reply with a caller-supplied flag.
+(fn local [(flag bool/T)] Reply
+  (pair/make (i64/from-i32 40) (pair/make flag (f64/literal 2.5))))
+
+; Exposes the local reply as three native fields.
+(export/values "made" local)

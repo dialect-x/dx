@@ -1,0 +1,30 @@
+(import std/pair)
+(fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+
+; Names a boolean callback with two native results.
+(type/alias Flags (FnRef bool/T [bool/T bool/T]))
+
+; Stores the specialized callback.
+(global seed Flags (ref/values duplicate))
+
+; Exposes the specialized function stored at initialization.
+(export "seed" (global seed))
+
+; Initializes both slots with the same callback.
+(table slots Flags 2 :init (ref/values duplicate))
+
+; Replaces the second slot with an active element.
+(elements slots 1 [(ref/values duplicate)])
+
+; Exposes the table for identity checks.
+(export "slots" (table slots))
+
+; Returns the boolean specialization.
+(fn factory [] Flags (ref/values duplicate))
+
+; Returns the integer specialization.
+(fn numbers [] (FnRef i32/T [i32/T i32/T]) (ref/values duplicate))
+(fn/private (ignore A) [(x A)] unit/T ())
+
+; Returns a procedure with an empty result vector.
+(fn procedure [] (FnRef i32/T []) (ref/values ignore))

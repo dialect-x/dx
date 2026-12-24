@@ -1,0 +1,73 @@
+(import lib/function :as f)
+
+; Names an integer callback.
+(type/alias Step (FnRef i32/T i32/T))
+
+; Names a boolean callback.
+(type/alias Flag (FnRef bool/T bool/T))
+
+; Maps an input to a result.
+(type/alias (Mapper A B) (FnRef A B))
+
+; Records evaluation order.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Applies the callback to the last argument.
+(fn (combine A B) [(x A) (cb (Mapper A B)) (y A)] B (apply cb y))
+
+; Names a callback that returns another callback.
+(type/alias (Relay A) (FnRef (FnRef A A) (FnRef A A)))
+
+; Passes the step through a relay before calling it.
+(fn (through A) [(relay (Relay A)) (step (FnRef A A)) (x A)] A
+  (apply (relay step) x))
+
+; Returns the identity on integer callbacks.
+(fn relay [] (Relay i32/T) (ref/func f/id))
+
+; Resolves both identity specializations using the wide argument.
+(fn nested [] i64/T
+  (through (ref/func f/id) (ref/func f/id) (i64/literal "9007199254740993")))
+
+; Checks inference from later named arguments.
+(fn later [] i32/T
+  (let n (combine :cb (ref/func f/id) :y (mark 42) :x (mark 7)) n))
+
+; Holds two integer identities.
+(table steps Step 2 :init (ref/func f/id))
+
+; Replaces the second slot with an active integer element.
+(elements steps 1 [f/id])
+
+; Reserves slots for nullable predicates.
+(table flags (Nullable Flag) 2)
+
+; Defers installing the boolean specialization.
+(passive-elements identities Flag [f/id])
+
+; Stores the boolean specialization.
+(global cb Flag (ref/func f/id))
+
+; Exposes the boolean seed.
+(export "cb" (global cb))
+
+; Exposes the integer identities.
+(export "steps" (table steps))
+
+; Exposes the nullable flags.
+(export "flags" (table flags))
+
+; Installs the passive boolean element.
+(fn install [] unit/T (table/init flags identities 1 0 1))
+
+; Returns the integer identity.
+(fn step [] Step (ref/func f/id))
+
+; Obtains a boolean identity through the library factory.
+(fn flag [] Flag ((f/factory bool/T)))
+
+; Returns a wide identity.
+(fn wide [] (FnRef i64/T i64/T) (ref/func f/id))
+
+; Calls an explicitly typed specialization.
+(fn call [] i32/T (apply (as Step (ref/func f/id)) 42))

@@ -42,19 +42,19 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [multi-value checks](verify/abi.md#multi-value-pairs) now exercise pair calls, conversions and function identity in dX and Wasmtime.
-The [Wasm reader](docs/spec/sections.md) exposes local table types, limits and initializers through `wasm/defined-tables`.
-Run `verify/abi.sh all --compiler FILE.wasm --optimized` for the five Node-free suites.
-The complete [ABI checks](verify/abi.md) still use Node for native callbacks and closures.
+The [callback adapter checks](verify/abi.md#native-callbacks-and-closures) now verify generic specialization, canonical booleans and native result order in dX and Wasmtime.
+The [Wasm reader](docs/spec/sections.md) exposes global types, mutability and initializer instructions through `wasm/defined-globals`.
+Run `verify/abi.sh all --compiler FILE.wasm --optimized` for the six Node-free suites.
+The complete [ABI checks](verify/abi.md) still use Node for dispatch, callback and closure tests.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the generic callback specialization and boolean adapter checks from the [native callback verifier](verify/native-callbacks.mjs) to dX and Wasmtime.
-Compare function identity through globals, initializers, active element segments, exports and returned references.
-Keep the remaining dispatch, closure and continuation checks running during the migration.
+Move indirect dispatch and typed callback table checks from the [native callback verifier](verify/native-callbacks.mjs) to dX and Wasmtime.
+Preserve argument order, nullability, function identity and million-step tail calls.
+Exercise incompatible indirect signatures and distinguish empty native results from unit values.
 
 ## Bootstrap details
 

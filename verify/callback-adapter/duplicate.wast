@@ -1,0 +1,15 @@
+@client@
+(register "copies")
+(module
+  (rec (type $flags (func (param i32) (result i32 i32))) (type (func (param i64 i64 i64))))
+  (type $ints (func (param i32) (result i32 i32)))
+  (type $ignore (func (param i32)))
+  (import "copies" "factory" (func $factory (result (ref $flags))))
+  (import "copies" "numbers" (func $numbers (result (ref $ints))))
+  (import "copies" "procedure" (func $procedure (result (ref $ignore))))
+  (func (export "flags") (result i32 i32) (call_ref $flags (i32.const -42) (call $factory)))
+  (func (export "numbers") (result i32 i32) (call_ref $ints (i32.const -42) (call $numbers)))
+  (func (export "ignore") (call_ref $ignore (i32.const 42) (call $procedure))))
+(assert_return (invoke "flags") (i32.const 1) (i32.const 1))
+(assert_return (invoke "numbers") (i32.const -42) (i32.const -42))
+(assert_return (invoke "ignore"))

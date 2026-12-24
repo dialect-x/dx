@@ -1,0 +1,5 @@
+; Supplies the predicate's machine signature with integer arguments and result.
+(fn again [(n i32/T) (flag i32/T)] i32/T n)
+
+; Supplies an integer argument where a boolean is required.
+(fn forward [(flag i32/T)] i32/T flag)

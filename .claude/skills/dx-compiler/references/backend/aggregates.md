@@ -29,7 +29,7 @@ Check that a nested pattern observes the new value and that a retained reference
 
 Exercise native result annotations inside a namespace as well as at the root.
 Use an alias with multiple results and an empty result list to catch name resolution treating brackets as a type.
-For native result changes, run `tests/run-wasm.sh values-recovery` and `node verify/native-callbacks.mjs`.
+For native result changes, run `tests/run-wasm.sh values-recovery` and `verify/abi.sh callback-adapters --optimized`.
 Check an interior slot with different types on either side, a retained pair suffix and an ignored call that throws.
 Run `node tests/command-exports.mjs --compiler "$(node tools/local-compiler.mjs)" match-results fresh-results native-bindings table-bindings import-bindings` for fresh returns, callbacks, table calls and named imports.
 Return noncanonical boolean values from a raw Wasm provider and check the exact integers received by a host import.

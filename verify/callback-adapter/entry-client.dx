@@ -1,0 +1,20 @@
+; Names the imported boolean argument.
+(type/alias Flag bool/T)
+
+; Receives a flag observer.
+(import/fn send "p" "send" [Flag] unit/T)
+
+; Forwards the observer with no native results.
+(export/values "forward" send)
+
+; Starts the table with the imported observer.
+(table targets funcref 1 :init (ref/values send))
+
+; Allows the host to replace the target.
+(export "targets" (table targets))
+
+; Calls the current table entry.
+(fn relay [(v Flag)] unit/T (table/call targets 0 [Flag] unit/T v))
+
+; Executes the indirect call with no native results.
+(export/values "invoke" relay)

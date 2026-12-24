@@ -1,0 +1,49 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(fn/private script [(stem text/T)] text/T
+  (let path (text/format "entry-" stem ".wast")
+    (fixture/require (cli/read-file-text path) path)))
+
+(fn/private check [(source text/T) (raw i32/T)] unit/T
+  (let/* [
+    (zero (= raw 0))
+    (input (text/replace source "@raw@" (text/format raw)))
+    (expected (text/replace input "@flag@" (if zero "0" "1")))
+    (one (text/replace expected "@one@" (if zero "2" "3")))]
+    (cli/println (text/replace one "@four@" (if zero "16" "31")))))
+
+(fn/private clients [(provider text/T) (prefix text/T)] unit/T
+  (let/* [
+    (name (text/format prefix "entry-client"))
+    (client (fixture/binary name true))
+    (install (text/replace (script "install") "$entry-client" (text/format "$" name)))]
+    (do
+      (fixture/register "p" "entry-observer")
+      (fixture/reject (fixture/binary (text/format prefix "entry-expect") false) "p::write")
+      (cli/println (script "wrong"))
+      (fixture/reject (fixture/binary name false) "p::send")
+      (array/for-each (array/literal text/T provider "entry-observer") (lambda [sender]
+        (do
+          (fixture/register "p" sender)
+          (cli/println client)
+          (cli/println install)))))))
+
+; Exercises boolean and unit normalization at exported functions, globals and mutable tables.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (array/for-each variants (lambda [prefix]
+    (let/* [
+      (provider (text/format prefix "entry-provider"))
+      (checks (text/replace (script "check") "$entry-provider" (text/format "$" provider)))]
+      (do
+        (cli/println (script "host"))
+        (cli/println (fixture/binary provider true))
+        (cli/println "(register \"entries\")")
+        (cli/println "(assert_return (invoke \"spin\" (i32.const 1000000) (i32.const -4)) (i32.const 1))")
+        (cli/println (script "observer"))
+        (array/for-each (array/literal i32/T 0 1 2 -1 -2147483648) (lambda [n] (check checks n)))
+        (cli/println (fixture/binary (text/format prefix "entry-int") false))
+        (cli/println "(register \"integer\")")
+        (array/for-each variants (lambda [target] (clients provider target))))))))

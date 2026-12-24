@@ -1,0 +1,12 @@
+(module $entry-observer
+  (rec (type $flag (func (param i32) (result i32))) (type (func (param i64 i64))))
+  (rec (type $sink (func (param i32))) (type (func (param i64))))
+  (import "entries" "callback" (global $callback (ref $flag)))
+  (import "entries" "slots" (table 3 (ref $flag)))
+  (import "entries" "emit" (func $emit (type $sink)))
+  (export "send" (func $emit))
+  (export "write" (func $emit))
+  (func (export "global") (param i32) (result i32)
+    (call_ref $flag (local.get 0) (global.get $callback)))
+  (func (export "third") (param i32) (result i32)
+    (call_ref $flag (local.get 0) (table.get (i32.const 2)))))

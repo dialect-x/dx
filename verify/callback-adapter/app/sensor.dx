@@ -1,0 +1,2 @@
+; Reads a foreign boolean.
+(import/fn ready "sensor" "ready" [] bool/T)

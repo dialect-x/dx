@@ -2124,6 +2124,30 @@
       (lambda [pos] (defined-table bytes pos (get entries end))))))]
     (if (= stop (get entries end)) (variant result/T Ok items) (variant result/T Err (variant TableError TrailingBytes stop)))))
 
+; Describes a local global and its initializer before any start function runs.
+(struct DefinedGlobal [(type ValueType) (mutable bool/T) (initializer (list/T Instruction))])
+
+; Locates a malformed global descriptor, initializer or section boundary.
+(enum GlobalSectionError (Section FunctionSectionError) (InvalidDescriptor ImportError)
+  (Instructions InstructionError) (TrailingBytes i32/T))
+
+(fn/private defined-global [(bytes byte-array/T) (at i32/T) (end i32/T)] (ReadStep DefinedGlobal GlobalSectionError)
+  (let/* [
+    ([ty next] (try/result (value-type bytes at end) :map-error (lambda [e] (variant GlobalSectionError InvalidDescriptor (import-type-error e)))))
+    (mutable (try/result (mutability bytes next end) :map-error (lambda [e] (variant GlobalSectionError InvalidDescriptor e))))
+    ([ops after] (try/result (instruction-sequence bytes (+ next 1) end) :map-error (lambda [e] (variant GlobalSectionError Instructions e))))]
+    (variant result/T Ok (pair/make (new DefinedGlobal ty mutable ops) after))))
+
+; Reads locally defined globals in declaration order, excluding imports.
+; Each initializer includes its terminating End instruction.
+(fn defined-globals [(bytes byte-array/T)] (result/T (list/T DefinedGlobal) GlobalSectionError)
+  (let/* [
+    (directory (try/result (function-directory bytes) :map-error (lambda [e] (variant GlobalSectionError Section e))))
+    (entries (try/result (function-entries bytes directory 6) :map-error (lambda [e] (variant GlobalSectionError Section e))))
+    ([items stop] (try/result (vector-items (get entries start) (get entries count) ((list/empty DefinedGlobal))
+      (lambda [pos] (defined-global bytes pos (get entries end))))))]
+    (if (= stop (get entries end)) (variant result/T Ok items) (variant result/T Err (variant GlobalSectionError TrailingBytes stop)))))
+
 ; Enumerates table initialization data.
 ; Reads each segment’s mode, reference type and items in binary order.
 (fn element-segments [(bytes byte-array/T)] (result/T (list/T ElementSegment) ElementError)

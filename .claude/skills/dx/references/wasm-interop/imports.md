@@ -63,7 +63,7 @@ A plain Wasm function with an `i32/T` in its place fails linking.
 Use an integer declaration and explicit conversion for that provider.
 A JavaScript host can return a boolean or an integer.
 Void imports still use an empty result vector.
-Run `node verify/native-callbacks.mjs` and `verify/abi.sh multi-value` to check both host kinds and negative links.
+Run `tests/run-wasm.sh --abi --optimized` to check both host kinds and negative links.
 
 Use `i31/T` or `(Nullable i31/T)` for an imported parameter or result carrying a WasmGC i31 reference.
 For example, `(import/fn lookup "env" "lookup" [i31/T] (Nullable i31/T))` accepts a present key and can return null.
