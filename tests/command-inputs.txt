@@ -118,6 +118,7 @@ tests/help-catalog.sh offline-help
 tests/median.dx median
 tools/check-docs.sh documentation
 tools/provider-matrix.dx provider
+tools/sexp-query.dx tree-query
 tools/test-report.bash completion
 verify/array-law.dx array-law
 verify/ascii-law.dx ascii-law

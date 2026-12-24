@@ -79,6 +79,7 @@ all search-cache node tests/search-cache.mjs
 all range-values script tests/commands/range-values.sh
 all source-ranges node tests/source-ranges.mjs
 all supervise node tests/supervise.mjs
+all tree-query script tests/commands/tree-query.sh
 all tree-tools node tests/tree-tools.mjs
 all calendar script tests/calendar.sh
 all clock script tests/commands/clock.sh --native

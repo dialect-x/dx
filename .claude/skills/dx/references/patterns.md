@@ -56,7 +56,7 @@ When changing iterator dispatch, compare a simple range fold and a real stream c
 
 Use [iter/of-tree and std/digraph](standard-library/parsing.md) for traversal.
 Prefer a child iterator for a tree and a graph when nodes have multiple parents or cycles.
-Run `tests/run-wasm.sh trees iterators` and `node tests/tree-tools.mjs` when changing traversal or adapters.
+Run `tests/run-wasm.sh trees iterators` and `tests/commands.sh tree-query tree-tools` when changing traversal or adapters.
 
 For small datasets with reusable views, follow [test-group.dx](../../../../tools/test-group.dx).
 Declare the row type, keep literal constructors together and expose a fresh iterator per query.

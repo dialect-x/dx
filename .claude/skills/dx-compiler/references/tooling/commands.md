@@ -201,6 +201,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
+| JSON conversion and tagged records | `tests/commands.sh tree-query` |
 | Standalone workspace grants and source tools | `tests/commands.sh --compiler dx.wasm libraries tree-tools test-report completion format-errors` |
 | Standalone callback and global references | `tests/commands.sh --compiler dx.wasm remapped-references` |
 | Private and cross-module type markers | `tests/commands.sh --compiler dx.wasm command-markers` |

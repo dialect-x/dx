@@ -11,7 +11,7 @@ Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search cold-tools search-reuse search-cache fix select-directory select-output select-source select-typed select source-ranges git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `libraries` for sibling workspace grants, local dependency edits and diamond imports.
-Select `tree-tools test-report completion format-errors` for tree adapters, dependency inspection and scripting tools.
+Select `tree-query tree-tools test-report completion format-errors` for tree adapters, dependency inspection and scripting tools.
 Run `bash tests/test-report.sh` to [check the report CLI](../../tests/test-report.sh) with Node blocked.
 The [dX verifier](../../verify/test-report.dx) checks the selected protocol names, CSV quoting, NUL-terminated completions and diagnostics.
 The `test-report` command group compares the dX catalog with both [Wasm inventories](../../tests/wasm-groups.txt) without Node.

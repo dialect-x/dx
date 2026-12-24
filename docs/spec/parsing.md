@@ -60,3 +60,4 @@ The [tree reader](../../std/sexp.dx) diagnoses a bare record at its original off
 [`parser/located`](../../std/parser.dx) pairs a decoded value with its half-open UTF-16 source range.
 The [S-expression reader](../../std/sexp.dx) shares one grammar across ordinary and located reads.
 [`sexp-query --records`](../../tools/sexp-query.dx) selects matching top-level records with their original spelling after validating the entire input.
+Run `tests/commands.sh tree-query` to [check numeric spelling, record selection and empty output on invalid input](../../tests/commands/tree-query.sh).
