@@ -45,6 +45,8 @@ Trace the process ID and input bytes at each request to verify that a fresh proc
 For [callback traces](../../../tests/commands/callback-results.sh), check host calls after each invocation, including calls that discard a callback.
 Move an expected event across an invocation boundary and confirm the check fails even though the combined trace stays the same.
 For [line ending tests](../../../tests/commands/comment-examples.sh), capture fixture bytes before each invocation because text readers can silently normalize CRLF and CR to LF.
+When deleting migrated tests by script, require a unique start and end in the same function before writing.
+Review the size and boundaries of every deletion and run the remaining suite as well as the replacement.
 Check the original cases separately from any added coverage so a new case cannot mask an omission.
 Match the original stream types because seekable files can hide bugs in pipe handling.
 When checking child failures, distinguish signal termination from an ordinary exit with the same shell status.

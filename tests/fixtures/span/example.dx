@@ -1,0 +1,108 @@
+(import std/array)
+(import std/text)
+
+; Lists the selector inputs in comparison order.
+(fn names [] (array/T text/T)
+  (array/literal text/T "endings" "cursor" "atoms" "clauses" "fields" "heads" "calls" "enclosing" "deep" "rows"))
+
+; Preserves the original line endings, escape spellings and nesting depth.
+(fn source [(name text/T)] text/T
+  (match name
+    ("endings" "🙂 x\r\n  x\r🙂🙂 x\nx")
+    ("cursor" " (f [🙂 x]) ; gap\n ()")
+    ("atoms" "(test \"a\\u0062\" [true :flag 01]) (test ab {}) (new X {:field})")
+    ("clauses" "(fn f [] i32/T :effects [ ; comment\n ] 42) (fn g [] i32/T :effects [read] 42)")
+    ("fields" "(new Box {:field}) (with box {:field}) {:field} [01] (f \"\\u0061\") (f \"a\")")
+    ("heads" "(f [g]) (f {k 1}) (f (\"text\")) (f ((nested))) (f []) (f \"g\") (f (🙂))")
+    ("calls" (text/format
+      "; (fn f (g x))\r\n"
+      "(fn (f T) [(x T)] T\r\n"
+      "  (do \"(g 🙂)\" (g (g x))))\r\n"
+      "(fn/private h [] i32/T (g 1))\r\n"))
+    ("enclosing" "(box (box [hit hit]) hit) (box (box hit)) hit (box \"hit\") ; hit")
+    ("deep" (text/format "(box " (text/repeat "[" 4000) "hit" (text/repeat "]" 4000) ")"))
+    ("rows" (text/format
+      "(struct Log [(topic text/T) (state Status) (count i32/T)])\n"
+      "(new Log \"alpha\" (variant Status ; comment\n"
+      "  Ready) 3)\n"
+      "(new Log \"alpha\" (variant Status Pending) 3)\n"
+      "(new Log \"beta\" (variant Status Ready) (+ 1 2))"))
+    (_ (trap))))
+
+; Groups selectors by the source they inspect.
+(fn queries [(name text/T)] (array/T text/T)
+  (match name
+    ("endings" (array/literal text/T
+      "(atom x)"))
+    ("cursor" (array/literal text/T
+      "(at 0)"
+      "(at 4)"
+      "(at 6)"
+      "(at 7)"
+      "(at 10)"
+      "(at 13)"
+      "(at 19)"
+      "(at 20)"
+      "(enclosing (form) (at 7))"
+      "(child (at 4) (atom x))"
+      "(inside (form f) (at 6))"
+      "(path 0)"
+      "(path 6)"
+      "(path 7)"
+      "(path 10)"
+      "(path 19)"
+      "(child (form f) (path 6))"
+      "(inside (form f) (path 6))"
+      "(child (path 6) (atom x))"
+      "(enclosing (form) (path 6))"))
+    ("atoms" (array/literal text/T
+      "(text)"
+      "(text \"ab\")"
+      "(form)"
+      "(form test \"ab\")"
+      "(form test ab)"
+      "(atom :flag)"
+      "(atom 01)"
+      "(atom list)"
+      "(atom map)"
+      "(atom field)"
+      "(atom :field)"
+      "(form list)"
+      "(atom true)"))
+    ("clauses" (array/literal text/T
+      "(clause :effects [])"
+      "(clause :effects [read])"
+      "(clause :effects ())"))
+    ("fields" (array/literal text/T
+      "(exact {:field})"
+      "(exact [01])"
+      "(exact (f \"\\u0061\"))"
+      "(exact (f \"a\"))"))
+    ("heads" (array/literal text/T
+      "(form)"
+      "(form f g)"
+      "(form f k)"
+      "(form f 🙂)"
+      "(form f \"g\")"))
+    ("calls" (array/literal text/T
+      "(nth (form fn) 2 0 0)"
+      "(nth (form g) -1)"
+      "(form fn f)"
+      "(inside (child (form fn f) (form do)) (form g))"
+      "(child (form fn f) (form do) (form g))"
+      "(child (form fn f) (form g))"
+      "(inside (form fn f) (child (form g) (atom x)))"
+      "(enclosing (form fn) (atom g))"))
+    ("enclosing" (array/literal text/T
+      "(enclosing (form box) (atom hit))"
+      "(enclosing (form box) (form box))"
+      "(inside (form box) (atom hit))"))
+    ("deep" (array/literal text/T
+      "(enclosing (form box) (atom hit))"
+      "(at 4)"
+      "(at 4005)"))
+    ("rows" (array/literal text/T
+      "(rows Log)"
+      "(where (rows Log) state (variant Status Ready))"
+      "(column (where (rows Log) state (variant Status Ready)) topic)"))
+    (_ (trap))))

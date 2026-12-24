@@ -201,6 +201,9 @@ Use the [search benchmark](../../bench/launch.md#cached-repository-search) to co
 
 [One-shot selectors](../../.claude/skills/dx/references/commands/select.md) can match exact atoms and forms while the reader parses the source.
 Both `dx select` and the [dX span tool](../../tools/select-span.dx) use this path.
+Run `tests/commands.sh select-spans` to compare the [standalone and resident results](../../tests/commands/select-spans.sh) without Node.
+The [client](../../tests/fixtures/span/selection.dx) checks each match against the reader’s written ranges and the exact source slice.
+The [queries](../../tests/fixtures/span/example.dx) include empty cursor results, escaped atoms, 4,000 nested vectors and projected table columns.
 The reader still checks skipped files and preserves the context needed by shorthand fields.
 Repeated queries reuse their original documents and token indexes.
 

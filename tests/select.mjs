@@ -26,24 +26,6 @@ function query(...args) {
   assert.equal(count, rows.length)
   return rows
 }
-const spans = join(dir, 'select-span.wasm')
-function compareSpans(...expressions) {
-  const input = read()
-  const ranges = new Set(session.form_ranges(path, input).map(([start, end]) => start + ':' + end))
-  for (const expr of expressions) {
-    const rows = query(expr)
-    for (const {start, end, text} of rows) {
-      assert.ok(ranges.has(start + ':' + end), expr)
-      assert.equal(text, input.slice(start, end), expr)
-    }
-    const expected = rows.map(({start, end}) => start + ':' + end + '\n').join('')
-    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,tail-call=y,function-references=y', spans, expr],
-      {input, encoding: 'utf8'})
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stdout, expected, expr)
-  }
-}
-
 function comparePatch(input, expr, expected) {
   writeFileSync(path, input)
   const apply = flags => {
@@ -693,9 +675,6 @@ function checkTreeViews(dir) {
 }
 
 try {
-  const build = spawnSync(dx, ['build', ...flags, 'tools/select-span.dx', '-o', spans],
-    {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
-  assert.equal(build.status, 0, build.stderr)
   checkCache({maxFiles: 2})
   checkCache({maxUnits: 6})
   checkViewCache()
@@ -723,7 +702,6 @@ try {
     assert.deepEqual(select('(atom x)'), expected)
     assert.deepEqual(select('(at 3)'), expected.slice(0, 1))
     assert.deepEqual(query('(replace (atom x) longer)'), expected.map(hit => ({...hit, replacement: 'longer'})))
-    compareSpans('(atom x)')
     // Split an atom across the comparison buffer and keep a form past the next read.
     const prefix = '\ufeff;' + 'x'.repeat(65529) + '\n('
     const suffix = ') ;' + 'x'.repeat(65536) + '\n(end)'
@@ -742,10 +720,6 @@ try {
     assert.deepEqual(forms(), ['(μ)', '(end)'])
   }
   writeFileSync(path, ' (f [🙂 x]) ; gap\n ()')
-  compareSpans('(at 0)', '(at 4)', '(at 6)', '(at 7)', '(at 10)', '(at 13)', '(at 19)', '(at 20)',
-    '(enclosing (form) (at 7))', '(child (at 4) (atom x))', '(inside (form f) (at 6))')
-  compareSpans('(path 0)', '(path 6)', '(path 7)', '(path 10)', '(path 19)', '(child (form f) (path 6))',
-    '(inside (form f) (path 6))', '(child (path 6) (atom x))', '(enclosing (form) (path 6))')
   assert.deepEqual(query('(path 6)').map(m => m.text), ['(f [🙂 x])', '[🙂 x]', '🙂'])
   assert.deepEqual(query('(atom x)')[0], {path, line: 1, column: 8, start: 8, end: 9, text: 'x'})
   for (const arg of ['--json', '--forms', '--write']) {
@@ -761,19 +735,12 @@ try {
   }
   comparePatch('(f [🙂 x])', '(replace (path 5) name)', /Overlapping/)
   comparePatch('(f [🙂 x])', '(replace (at 5) name)', '(f [name x])')
-  writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
-  compareSpans('(text)', '(text "ab")', '(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
-    '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
-  writeFileSync(path, '(fn f [] i32/T :effects [ ; comment\n ] 42) (fn g [] i32/T :effects [read] 42)')
-  compareSpans('(clause :effects [])', '(clause :effects [read])', '(clause :effects ())')
   comparePatch('((get walk read) ; file\n path) ((get walk read) other)',
     '(replace (exact ((get walk read) path)) (apply (get walk read) path) :expect 1)',
     '(apply (get walk read) path) ((get walk read) other)')
   writeFileSync(path, '(new Box {:field}) (with box {:field}) {:field} [01] (f "\\u0061") (f "a")')
-  compareSpans('(exact {:field})', '(exact [01])', '(exact (f "\\u0061"))', '(exact (f "a"))')
   assert.deepEqual(query('(exact {:field})').map(row => row.text), Array(3).fill('{:field}'))
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
-  compareSpans('(form)', '(form f g)', '(form f k)', '(form f 🙂)', '(form f "g")')
   assert.deepEqual(query('(form f)').map(hit => hit.name), ['g', 'k', undefined, undefined, undefined, undefined, '🙂'])
   {
     const calls = []
@@ -927,11 +894,7 @@ try {
     '',
   ].join('\r\n')
   writeFileSync(path, src)
-  compareSpans('(nth (form fn) 2 0 0)', '(nth (form g) -1)')
   assert.deepEqual(query('(nth (form fn f) 2 0 0)').map(m => m.text), ['x'])
-  compareSpans('(form fn f)', '(inside (child (form fn f) (form do)) (form g))',
-    '(child (form fn f) (form do) (form g))', '(child (form fn f) (form g))',
-    '(inside (form fn f) (child (form g) (atom x)))', '(enclosing (form fn) (atom g))')
   assert.equal(query('(child (form fn f) (form g))').length, 0)
   assert.equal(query('(child (form fn f) (form do) (form g))').length, 1)
   assert.equal(query('(inside (form fn f) (child (form g) (atom x)))').length, 1)
@@ -970,7 +933,6 @@ try {
   const scoped = '(box (box [hit hit]) hit) (box (box hit)) hit (box "hit") ; hit'
   writeFileSync(path, scoped)
   const enclosing = '(enclosing (form box) (atom hit))'
-  compareSpans(enclosing, '(enclosing (form box) (form box))', '(inside (form box) (atom hit))')
   assert.deepEqual(query(enclosing).map(m => m.text), ['(box (box [hit hit]) hit)', '(box [hit hit])', '(box hit)'])
   assert.throws(() => query('--write', `(replace ${enclosing} x)`), /Overlapping/)
   assert.equal(read(), scoped)
@@ -979,7 +941,6 @@ try {
   writeFileSync(path, '(box (hit)')
   assert.throws(() => query(enclosing), /unclosed/)
   writeFileSync(path, '(box ' + '['.repeat(4000) + 'hit' + ']'.repeat(4000) + ')')
-  compareSpans(enclosing, '(at 4)', '(at 4005)')
   assert.equal(query('(at 4)')[0].text, read())
   assert.equal(query('(at 4005)')[0].text, 'hit')
   const nested = []
@@ -996,7 +957,6 @@ try {
   ].join('\n')
   writeFileSync(path, table)
   const ready = '(where (rows Log) state (variant Status Ready))'
-  compareSpans('(rows Log)', ready, `(column ${ready} topic)`)
   assert.deepEqual(query(`(column ${ready} topic)`).map(m => m.text), ['"alpha"', '"beta"'])
   assert.equal(query('(where (rows Log) count 3)').length, 2)
   assert.equal(query('(where (rows Log) topic alpha)').length, 0)

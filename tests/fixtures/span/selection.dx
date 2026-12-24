@@ -1,0 +1,94 @@
+(import client)
+(import example)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/set)
+(import std/text)
+
+; Holds the current document's ranges while the reader calls back into this client.
+(global (mut active) (Nullable (set/T text/T)) (ref/null (set/T text/T)))
+
+(fn/private span [(start i32/T) (end i32/T)] text/T
+  (text/format start ":" end))
+
+(fn/private receive [(count i32/T)] unit/T
+  (match (global/get active)
+    (null (trap))
+    ((non-null ranges)
+      (do
+        (if (or (<= count 0) (> count 8192)) (trap) ())
+        (iter/for-each (iter/range 0 count)
+          (lambda [i]
+            (let offset (* 8 i)
+              (do
+                (set/insert ranges (span (memory/load-i32 client/page offset)
+                  (memory/load-i32 client/page (+ offset 4))))
+                ()))))))))
+
+; Routes each page of written ranges to the current document.
+(elements client/calls 0 [(ref/values receive)])
+
+(fn/private written [(source text/T)] (set/T text/T)
+  (let ranges ((set/create text/T))
+    (do
+      (global/set active (ref/nullable ranges))
+      (let result (client/ranges (client/field source) (client/field "code.dx"))
+        (if (text/= (client/edit-error result) "") () (trap)))
+      (global/set active (ref/null (set/T text/T)))
+      ranges)))
+
+(fn/private fail [(query text/T) (message text/T)] unit/T
+  (do (cli/eprintln (text/format query ": " message)) (cli/exit 1)))
+
+(fn/private hit [(source text/T) (ranges (set/T text/T)) (query text/T) (row json/T)] unit/T
+  (let/* [
+    (start (match (json/decode-field row "start" json/decode-i32) ((Ok n) n) (_ (trap))))
+    (end (match (json/decode-field row "end" json/decode-i32) ((Ok n) n) (_ (trap))))
+    (key (span start end))]
+    (do
+      (if (set/contains ranges key) () (fail query (text/format "unwritten span " key)))
+      (match (json/field row "text")
+        ((Some (String value))
+          (if (text/= value (text/slice-code-units source start end)) (cli/println key)
+            (fail query (text/format "incorrect source slice " key))))
+        (_ (fail query "missing match text"))))))
+
+(fn/private response [(query text/T) (line text/T)] (array/T json/T)
+  (match (json/read line)
+    ((Ok value)
+      (do
+        (match (json/field value "ok") ((Some (Bool true)) ()) (_ (fail query "selector failed")))
+        (match (json/field value "matches")
+          ((Some (Array rows)) rows)
+          (_ (do (fail query "missing matches") (trap))))))
+    (_ (do (fail query "invalid response") (trap)))))
+
+(fn/private check [(name text/T) (replies (array/T text/T))] unit/T
+  (let/* [
+    (source (example/source name))
+    (ranges (written source))
+    (queries (example/queries name))]
+    (do
+      (if (= (array/length queries) (array/length replies)) () (fail name "wrong response count"))
+      (iter/for-each (iter/range 0 (array/length queries))
+        (lambda [i]
+          (let/* [
+            (query (array/get queries i))
+            (rows (response query (array/get replies i)))]
+            (do
+              (cli/println query)
+              (array/for-each rows (lambda [row] (hit source ranges query row))))))))))
+
+; Emits selector inputs or validates the corresponding resident replies against the reader.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "names") (cli/println (text/join (example/names) "\n")))
+    ((:array "source" name) (cli/print (example/source name)))
+    ((:array "queries" name) (cli/println (text/join (example/queries name) "\n")))
+    ((:array "check" name)
+      (match (cli/read-stdin-text)
+        ((Ok input) (check name (text/lines input)))
+        (_ (trap))))
+    (_ (cli/exit 2))))
