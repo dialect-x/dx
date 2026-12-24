@@ -1,0 +1,5 @@
+(import std/option :as o)
+(trait Trail (maybe-next [Self] (o/T Self)) (maybe-step [Self] (o/T (p/T i32/T Self)))
+  (try-step [Self] (r/T (o/T (p/T i32/T Self)) bool/T))) ; Advances through optional and fallible steps.
+(import std/result :as r)
+(import std/pair :as p)

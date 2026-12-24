@@ -1,0 +1,69 @@
+(import api :as c)
+(fn increment [(n i32/T)] i32/T (+ n 1)) ; Advances an integer cursor.
+(fn identity [(n i32/T)] i32/T n) ; Reads the current integer.
+(impl c/Step i32/T (step increment))
+(impl c/Read i32/T (type Item i32/T) (read identity))
+(test "imported child"
+  (let next (method c/Step step (c/cursor 41))
+    (= (method c/Read read next) 42)))
+(test "bound parent method"
+  (let advance (method/bind c/Step step (c/cursor 41))
+    (= (method c/Read read (advance)) 42)))
+(fn (keep A) [(n i32/T) (x A)] A x) ; Returns the second argument.
+(impl c/Keep i32/T (keep keep))
+(test "applied generic method"
+  (let result (apply (method/bind c/Keep keep 0) 42)
+    (= result 42)))
+(test "saved generic method"
+  (let save (method/bind c/Keep keep 0)
+    (= (save 42) 42)))
+(test "unbound inherited method"
+  (let advance (method/ref c/Read step _)
+    (= (advance 41) 42)))
+(test "immediate generic reference"
+  (= (apply (method/ref c/Keep keep _) 0 42) 42))
+(fn answer [] i32/T 42) ; Supplies the static factory result.
+(impl c/Make i32/T (make answer))
+(test "static reference"
+  (let (make (-> i32/T)) (method/ref c/Make make _)
+    (= (make) 42)))
+(test "packed method reference"
+  (let step (method/ref c/Step step (c/Cursor i32/T))
+    (= (method c/Read read (step (c/cursor 41))) 42)))
+(import trail)
+(import view)
+(import std/option :as maybe)
+(fn next [(n i32/T)] (maybe/T i32/T)
+  (if (< n 42) (variant _ Some (+ n 1)) (variant _ None))) ; Advances until the cursor reaches 42.
+(impl trail/Trail i32/T (maybe-next next) (maybe-step step) (try-step checked))
+(impl view/Read i32/T (type Item i32/T) (read identity))
+(test "an inherited optional result retains the specialized child view"
+  (let advance (method/ref view/Read maybe-next (view/Cursor i32/T))
+    (match (advance (view/pack 41))
+      ((None) false)
+      ((Some item)
+        (and (= (method view/Read read item) 42)
+          (match (advance item) ((None) true) (_ false)))))))
+(import std/pair)
+(fn step [(n i32/T)] (maybe/T (pair/T i32/T i32/T))
+  (variant _ Some (pair/make n (try/option (next n))))) ; Pairs the current item with its successor.
+(test "the parent resolves the pair even when its alias is shadowed in the view"
+  (match (method trail/Trail maybe-step (view/pack 41))
+    ((Some entry)
+      (and (= (get entry first) 41)
+        (= (method view/Read read (get entry second)) 42)))
+    (_ false)))
+(import std/result)
+(fn checked [(n i32/T)] (result/T (maybe/T (pair/T i32/T i32/T)) bool/T)
+  (variant _ Ok (step n))) ; Wraps a step in a successful result.
+(test "a shadowed result alias resolves in the declaring trait"
+  (match (method trail/Trail try-step (view/pack 41))
+    ((Ok (Some entry)) (= (method view/Read read (get entry second)) 42))
+    (_ false)))
+(import other :as o)
+(impl c/Parse i32/T (maybe-parse next))
+(impl c/Child i32/T)
+(fn parser [] (-> i32/T (maybe/T i32/T)) (method/ref c/Child maybe-parse _)) ; References the inherited parser.
+(test "static result aliases resolve in the declaring trait"
+  (let parse (parser)
+    (= (maybe/value-or (parse 41) 0) 42)))

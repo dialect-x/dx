@@ -29,7 +29,7 @@ An instance method takes its receiver from the first input while a static factor
 For either static form, resolve the result constructor in the declaring trait’s namespace and collect the `Self` slot with `inference/collect`.
 Test an imported alias alongside an unrelated constructor with the same spelling to catch accidental name matching.
 Test zero arguments and an input whose type has its own implementation so accidentally consuming the input as a receiver is observable.
-Run `node tests/packed-view.mjs --compiler FILE.wasm` to check executable references, diagnostics and imported source positions.
+Run `tests/commands.sh --compiler FILE.wasm packed-view` to check executable references, diagnostics and imported source positions.
 Use `pipeline/prepare` in [pipeline tests](../../../../../compiler/pipeline.test.dx) for view diagnostics and type queries because a direct call to `program/check` skips view expansion.
 Validate written parameters before creating synthetic names and preserve the item token when expanding each binding.
 Check the original trait method, the generated pack declaration and two differently specialized calls through an import.

@@ -1,0 +1,1 @@
+(struct (T A B) [(first A) (second B)]) ; Shadows the standard pair type.

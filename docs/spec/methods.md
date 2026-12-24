@@ -18,6 +18,7 @@ The self-hosted compiler supports [packed methods returning their own type](../.
 The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.
 Each call runs once and preserves `None` or the original `Err` payload.
 The [packed view tests](../../tests/fixtures/packed-view.dx) exercise two implementations, inherited methods, defaults, typed errors and repeated calls.
+Run [`tests/commands.sh packed-view`](../../tests/commands/packed-view.sh) to exercise the [imported method examples](../../tests/fixtures/packed-method/main.dx), inspect inferred types and check definition locations across modules.
 
 A [packed cursor](../../tests/fixtures/persistent-cursor.dx) can return `(option/T (pair/T Item Self))` directly to `iter/unfold`.
 The step keeps the item and packs the successor into the original child view.

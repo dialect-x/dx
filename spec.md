@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh derived-traits` for [trait diagnostics](docs/spec/trait-pass.md) and effect-bound comparisons without Node.
-Edits to the [default construction fixture](tests/fixtures/default.dx) select this group through `tests/commands.sh --changed`.
+Run `tests/commands.sh packed-view` to exercise [packed method references](docs/spec/methods.md), imported definition locations and inference diagnostics without Node.
+Changes to the [multi-module example](tests/fixtures/packed-method/main.dx) select this group through `tests/commands.sh --changed`.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [packed view checks](tests/packed-view.mjs) off Node.
-Keep executable method references, imported source positions and rejection diagnostics covered.
+Add a focused command runner option to list and run every migrated script group without hand-maintaining a second inventory.
+Exercise the complete selection on Linux amd64 with Node blocked and preserve the full mixed suite.
 
 ## Bootstrap details
 

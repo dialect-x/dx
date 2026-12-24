@@ -1,0 +1,6 @@
+(import trail)
+(import other :as o)
+(import tuple :as p)
+(import other :as r)
+(trait Read :extends trail/Trail (type Item) (read [Self] Item)) ; Reads an item from a trail.
+(trait/view (Cursor A) :of (Read (Item A)) :pack pack) ; Packs a trail reader with a fixed item type.

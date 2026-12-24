@@ -1,0 +1,1 @@
+(enum (T A) (None) (Some A)) ; Shadows the standard option type.

@@ -40,6 +40,7 @@ pkg/flow-tag.dx lint
 releases/v0.5.0.md lint
 tests/commands/binary.sh remapped-references command-markers command-references compile-values compile-workspace environment
 tests/commands/git-fixture.sh git-graph git-libraries
+tests/fixtures/bound-method.dx packed-view
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values
@@ -59,6 +60,15 @@ tests/fixtures/markers/input.dx command-markers
 tests/fixtures/markers/model.dx command-markers
 tests/fixtures/markers/packed.wast command-markers
 tests/fixtures/markers/report.wast command-markers
+tests/fixtures/method-reference.dx packed-view
+tests/fixtures/packed-method/api.dx packed-view
+tests/fixtures/packed-method/main.dx packed-view
+tests/fixtures/packed-method/other.dx packed-view
+tests/fixtures/packed-method/trail.dx packed-view
+tests/fixtures/packed-method/tuple.dx packed-view
+tests/fixtures/packed-method/view.dx packed-view
+tests/fixtures/packed-view.dx packed-view
+tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/reachability/check.dx command-references
 tests/fixtures/reachability/host.wast command-references
 tests/fixtures/reachability/metadata.dx command-references
