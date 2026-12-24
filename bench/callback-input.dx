@@ -1,4 +1,5 @@
 (import callback-case :as cases)
+(import sample)
 (import std/array)
 (import std/byte-array)
 (import std/cli)
@@ -129,15 +130,6 @@
         (fail "Adapters disagree on the diagnostic"))
       (match output ((Ok bytes) bytes) ((Err reason) (do (fail reason) (trap)))))))
 
-(fn/private median [(run Run)] text/T
-  (let/* [
-    (times (array/sorted (get run times)))
-    (ns (array/get times (i32/>>> (array/length times) 1)))
-    (scale (i64/from-i32 1000))
-    (us (i64// (i64/+ ns (i64/from-i32 500)) scale))
-    (fraction (text/of-i64 (i64/+ scale (i64/% us scale))))]
-    (text/format (text/of-i64 (i64// us scale)) "." (text/slice-code-units fraction 1 4))))
-
 (fn/private row [(shape text/T) (size i32/T) (count i32/T) (paired bool/T)] unit/T
   (let/* [
     (entry "callback-inputs.dx")
@@ -148,7 +140,7 @@
     (_ (measure job runs count 0 0))
     (commands (array/map runs (lambda [run] (verify job run errors))))]
     (if (array/all commands (lambda [bytes] (equal/same bytes (array/get commands 0))))
-      (cli/println (text/format shape " " size " " (text/join (array/map runs median) " ")))
+      (cli/println (text/format shape " " size " " (text/join (array/map runs (lambda [run] (sample/median-ms (get run times)))) " ")))
       (fail (text/format shape " command output changed")))))
 
 ; Times callback inference and compares inferred and annotated commands outside the timer.

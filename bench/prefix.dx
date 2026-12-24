@@ -1,7 +1,8 @@
-; Exposes only the timed operations and their input builders.
-(module/exports explicit)
-
+(import sample)
 (import std/array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
 (import std/iter)
 (import std/radix-trie :as trie)
 (import std/text)
@@ -46,11 +47,51 @@
       ((Some key) (+ total (text/code-unit-length key)))
       ((None) total)))))
 
-(export "routes" routes) ; Prepares the shared input for both strategies.
-(export "queries" queries) ; Creates one request batch for all timed rounds.
-(export "build" build) ; Exposes construction for a separate timer.
-(export "linear" linear) ; Runs the baseline lookup loop inside Wasm.
-(export "indexed" indexed) ; Runs the trie lookup loop inside Wasm.
+; Computes the total independently from the generated routes and both lookup implementations.
+; Each group has two numbered hits, one eight-unit fallback and one miss.
+(fn expected [(count i32/T) (groups i32/T)] i32/T
+  (iter/fold (iter/range 0 groups) 0 (lambda [total i]
+    (let digits (text/code-unit-length (text/format (i32/% (* i 73) count)))
+      (+ total (+ 8 (* 2 (+ 9 digits))))))))
 
-; Provides the command entry point for the benchmark exports.
-(fn main [] unit/T ())
+(fn/private record [(times (array/T i64/T)) (round i32/T) (start clock/T)] unit/T
+  (let elapsed (duration/nanoseconds (clock/since start))
+    (if (< round 0) () (array/set times round elapsed))))
+
+(fn/private lookup [(times (array/T i64/T)) (round i32/T) (target i32/T) (run (-> i32/T))] unit/T
+  (let/* [
+    (start (clock/now))
+    (sum (run))]
+    (do
+      (record times round start)
+      (if (= sum target) ()
+        (do
+          (cli/eprintln (text/format "Expected total " target ", got " sum))
+          (cli/exit 1))))))
+
+(fn/private row [(count i32/T)] unit/T
+  (let/* [
+    (length 4096)
+    (keys (routes count))
+    (requests (queries count length))
+    (target (expected count (i32/>>> length 2)))
+    (construction (array/repeat (i64/from-i32 0) 9))
+    (scan (array/repeat (i64/from-i32 0) 9))
+    (index (array/repeat (i64/from-i32 0) 9))]
+    (do
+      (iter/for-each (iter/range -4 9) (lambda [round]
+        (let/* [
+          (start (clock/now))
+          (tree (build keys))
+          (_ (record construction round start))
+          (baseline (lambda [] (lookup scan round target (lambda [] (linear keys requests)))))
+          (compressed (lambda [] (lookup index round target (lambda [] (indexed tree requests)))))]
+          (if (= (i32/& round 1) 0) (do (compressed) (baseline)) (do (baseline) (compressed))))))
+      (cli/println (text/format (array/length keys) "\t" length "\t" (sample/median-ms construction)
+        "\t" (sample/median-ms scan) "\t" (sample/median-ms index))))))
+
+; Times construction and both lookup strategies with the same request batch.
+(fn main [] unit/T
+  (do
+    (cli/println "routes\tqueries\tbuildMs\tlinearMs\tindexedMs")
+    (array/for-each (array/literal _ 4 16 64 512 4096) row)))

@@ -57,7 +57,7 @@ Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update 
 
 The [compressed radix trie](../../.claude/skills/dx/references/standard-library/source.md) supports exact membership and shortest, longest or all stored prefixes at a UTF-16 offset.
 Run `./dx test --cases 1000 tests/radix-trie.test.dx` for model comparisons and `tests/run-wasm.sh text` for host-supplied surrogate boundaries.
-Use `node bench/prefix.mjs` to compare repeated lookups with a linear scan before changing an existing caller.
+Use [the prefix benchmark](../../bench/workloads.md#stored-prefix-lookup) with `./dx run --allow-clock bench/prefix.dx` to compare repeated lookups with a linear scan before changing an existing caller.
 
 ## Spelling suggestions
 

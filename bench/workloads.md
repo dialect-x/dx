@@ -40,11 +40,13 @@ The engine may cache compiler code between processes.
 
 ## Stored prefix lookup
 
-Run `node bench/prefix.mjs` from the repository root.
+Run `./dx run --allow-clock bench/prefix.dx` from the repository root.
 The [Wasm workload](prefix.dx) compares a linear scan with a compressed radix trie for the longest stored prefix of each request.
 It prepares numbered routes and a shared fallback before timing.
 Each batch includes 4,096 requests split equally between exact keys, longer paths, fallback matches and misses.
 The runner checks the sum of matched lengths against an independent calculation.
 It alternates the lookup order, discards four warmup rounds and reports medians over nine rounds.
 Construction time covers the trie alone and stays separate from both lookup timers.
+The [sample helper](sample.dx) reports milliseconds rounded to three decimal places.
+Recheck both strategies on the intended host because the native command runtime and the earlier Node harness can give different crossover points.
 Include construction cost when evaluating a short-lived command and use representative key distributions before choosing an index.

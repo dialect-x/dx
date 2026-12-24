@@ -1,0 +1,29 @@
+(import prefix)
+(import sample)
+(import std/array)
+(import std/text)
+
+(test "prefix totals cover exact matches, longer paths, fallbacks and misses"
+  (let/* [
+    (keys (prefix/routes 16))
+    (requests (prefix/queries 16 16))
+    (target (prefix/expected 16 4))]
+    (and
+      (= target 114)
+      (= (prefix/linear keys requests) target)
+      (= (prefix/indexed (prefix/build keys) requests) target))))
+
+(test "prefix totals agree with the independently counted benchmark batches"
+  (and
+    (= (prefix/expected 4 1024) 28672)
+    (= (prefix/expected 16 1024) 29440)
+    (= (prefix/expected 64 1024) 30400)
+    (= (prefix/expected 512 1024) 32328)
+    (= (prefix/expected 4096 1024) 34228)))
+
+(test "the middle nanosecond sample rounds to milliseconds without changing sample order"
+  (let times (array/literal _ (i64/from-i32 1999500) (i64/from-i32 2500000) (i64/from-i32 0))
+    (and
+      (text/= (sample/median-ms times) "2.000")
+      (i64/= (array/get times 0) (i64/from-i32 1999500))
+      (text/= (sample/median-ms (array/literal _ (i64/from-i32 1499))) "0.001"))))

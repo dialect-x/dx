@@ -1,0 +1,12 @@
+(import std/array)
+(import std/text)
+
+; Reports the median of an odd, nonempty nanosecond sample in milliseconds rounded to three places.
+(fn median-ms [(samples (array/T i64/T))] text/T
+  (let/* [
+    (times (array/sorted samples))
+    (ns (array/get times (i32/>>> (array/length times) 1)))
+    (scale (i64/from-i32 1000))
+    (us (i64// (i64/+ ns (i64/from-i32 500)) scale))
+    (fraction (text/of-i64 (i64/+ scale (i64/% us scale))))]
+    (text/format (text/of-i64 (i64// us scale)) "." (text/slice-code-units fraction 1 4))))
