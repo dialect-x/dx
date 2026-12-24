@@ -14,7 +14,7 @@ Resident sessions use a file path to resolve imports.
 Send `check-source` followed by a JSON string to `dx check --stdio FILE` to check one unsaved revision.
 Append a checker query after the JSON string to inspect the same revision, for example `type --with-definition --select (atom total)`.
 The next plain request reads the saved file.
-Use `node bench/query-session.mjs --unsaved` to time mixed queries on the same unsaved source.
+Use `bench/query-session.sh --unsaved` to time mixed queries on the same unsaved source.
 Repeated identical revisions reuse answers only after validating dependencies, including manifests and lockfiles.
 Use `node bench/check-session.mjs --unsaved` to measure repeated edits against `dx check -`.
 

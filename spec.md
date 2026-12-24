@@ -78,14 +78,15 @@ Use [dx rename --edits](.claude/skills/dx/references/commands/types.md) for chec
 Use [prepare-edits](docs/guide/compiler.md) to check sequential in-memory edits and [measure revisions](bench/edits.md#in-memory-document-edits) without Node.
 The [command edit benchmark](bench/builds.md#editing-one-imported-function) compares fresh builds with edits to a cached command and verifies the emitted bytes without Node.
 Run the [expression benchmark](bench/workloads.md#expression-evaluation) to compare fresh and resident evaluation in dX with checked values, types and timeouts.
+The [resident query benchmark](bench/queries.md) locates its own source positions and checks saved and unsaved replies in dX.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [resident query benchmark](bench/queries.md) to dX.
-Verify saved and unsaved source positions, rename previews and checked edits against independent expectations.
+Let [in-memory editors](docs/guide/compiler.md) query types and definitions on the latest accepted revision.
+Keep query results stable after rejected edits and refresh changed dependencies on success.
 
 ## Bootstrap details
 

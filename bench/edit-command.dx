@@ -70,12 +70,8 @@
 
 ; Reports ten timings in measurement order with the midpoint of the two central samples.
 (fn summary [(times (array/T i64/T))] text/T
-  (let/* [
-    (sorted (array/sorted times))
-    (sum (i64/+ (array/get sorted 4) (array/get sorted 5)))
-    (median (f64// (f64/from-i64 sum) (f64/from-i32 2000000)))]
-    (text/format "{\"median_ms\":" (text/of-f64 median) ",\"samples_ms\":["
-      (text/join (array/map times sample/milliseconds) ",") "]}")))
+  (text/format "{\"median_ms\":" (sample/middle-ms times) ",\"samples_ms\":["
+    (text/join (array/map times sample/milliseconds) ",") "]}"))
 
 ; Compares a cold record with a saved record after changing one imported literal.
 (fn main [] unit/T

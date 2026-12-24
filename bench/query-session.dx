@@ -1,0 +1,111 @@
+(import query-case :as cases)
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Series [(name text/T) (mut answer text/T) (times (array/T i64/T))])
+(struct/private Session [(lines (iter/T (result/T text/T cli/TextReadError))) (source text/T)])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private (require A) [(value (result/T A text/T))] A
+  (match value ((Ok x) x) ((Err why) (do (fail why) (trap)))))
+
+(fn/private encode [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok bytes) bytes) (_ (trap))))
+
+(fn/private series [(name text/T)] Series
+  (new Series name "" (array/repeat (i64/from-i32 0) 11)))
+
+(fn/private measure [(session Session) (item cases/T) (row Series) (round i32/T) (launch bool/T) (distinct bool/T)] unit/T
+  (let/* [
+    (query (get item query))
+    (source (get session source))
+    (start (clock/now))
+    (_ (if launch (cli/println "start") ()))
+    (_ (cli/println (if (text/= source "") query (text/format "check-source " (json/quote source) " " query))))
+    (line (match (iter/next (get session lines))
+      ((Some (Ok s)) s)
+      (_ (do (fail (text/format "Missing reply for " query)) (trap)))))
+    (elapsed (duration/nanoseconds (clock/since start)))]
+    (do
+      (if (or distinct (= round 0))
+        (match (json/read line)
+          ((Ok reply) :when (cases/valid item reply) (set row answer line))
+          (_ (fail (text/format "Unexpected reply for " query))))
+        (if (text/= line (get row answer)) () (fail (text/format "Changed reply for " query))))
+      (array/set (get row times) round elapsed))))
+
+(fn/private fresh [(dx text/T) (entry text/T) (source text/T) (row Series)] text/T
+  (let/* [
+    (file (text/= source ""))
+    (reply (match (json/read (get row answer)) ((Ok value) value) (_ (trap))))
+    (value (match (json/field reply (if file "calls" "source")) ((Some (String s)) s) (_ (trap))))
+    (args (if file (array/literal _ "calls" "--bindings" entry)
+      (array/literal _ "select" "--source" "--check" (text/format "(" (get row name) ")") "-")))
+    (input (encode source))
+    (expected (encode (if file (text/format value "\n") value)))
+    (times (array/init 3 (lambda [i]
+      (let/* [
+        (start (clock/now))
+        (output (process/capture-input dx args input 67108864))
+        (elapsed (duration/nanoseconds (clock/since start)))]
+        (match output
+          ((Ok {status (Exited 0) :stdout}) :when (equal/same stdout expected) elapsed)
+          (_ (do (fail (text/format "Fresh command disagrees with " (get row name))) (trap))))))))]
+    (text/format ",\"file\":" (json/quote entry) ",\"bytes\":" (byte-array/length (encode value))
+      ",\"fresh_ms\":[" (text/join (array/map times sample/milliseconds) ",")
+      "],\"fresh_median_ms\":" (sample/milliseconds (array/get (array/sorted times) 1)))))
+
+(fn/private report [(row Series) (extra text/T)] text/T
+  (let/* [
+    (times (get row times))
+    (warm (array/init 10 (lambda [i] (array/get times (+ i 1)))))]
+    (text/format (json/quote (get row name)) ":{\"first_ms\":" (sample/milliseconds (array/get times 0))
+      ",\"median_ms\":" (sample/middle-ms warm) ",\"samples_ms\":["
+      (text/join (array/map warm sample/milliseconds) ",") "]" extra "}")))
+
+(fn/private patches [(session Session)] text/T
+  (let row (series "distinct body patches")
+    (do
+      (iter/for-each (iter/range 0 11) (lambda [i]
+        (measure session (require (cases/body (get session source) i)) row i false true)))
+      (text/format "," (report row "")))))
+
+; Measures eleven mixed rounds and saves a report only after every answer agrees.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx mode entry path)
+      (let/* [
+        (file (text/= mode "file"))
+        (unsaved (text/= mode "unsaved"))
+        (input (if file "" (match (cli/read-file-text "entry.dx")
+          ((Ok s) s) (_ (do (fail "Cannot read query fixture") (trap))))))
+        (source (if unsaved (text/format "; unsaved\n" input) ""))
+        (session (new Session (cli/stdin-lines) source))
+        (items (if file (array/literal _ (cases/calls))
+          (require (cases/queries path (if unsaved source input) unsaved))))
+        (rows (array/map items (lambda [item] (series (get item query)))))
+        (_ (iter/for-each (iter/range 0 11) (lambda [round]
+          (iter/for-each (iter/range 0 (array/length items)) (lambda [i]
+            (measure session (array/get items i) (array/get rows i) round (and (= round 0) (= i 0)) false))))))
+        (extra (if unsaved (patches session) ""))
+        (fields (array/map-indexed rows (lambda [i row]
+          (report row (if (and (or file unsaved) (= i (- (array/length rows) 1)))
+            (fresh dx entry source row) "")))))
+        (bytes (encode (text/format "{" (text/join fields ",") extra "}\n")))]
+        (match (cli/with-create-new "report" (lambda [writer] (cli/write-chunk writer bytes)))
+          ((Ok _) ())
+          (_ (fail "Cannot save query timings")))))
+    (_ (cli/exit 2))))

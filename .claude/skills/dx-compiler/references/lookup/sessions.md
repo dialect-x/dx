@@ -261,7 +261,7 @@ The host retains the selected compiler across that switch and forwards each comp
 Preserve spaces in selector text and quoted overlays when normalizing argument separators.
 The launcher supplies the same display roots as one-shot queries.
 The compiler caches successful inspection replies as UTF-8 bytes after resolving any definition paths.
-Compare a large repeated reply with a fresh query using `node bench/query-session.mjs compiler/body.dx` and rerun `tests/commands.sh check-edits project-edits` for dependency changes.
+Compare a large repeated reply with a fresh query using `bench/query-session.sh compiler/body.dx` and rerun `tests/commands.sh check-edits project-edits` for dependency changes.
 Exercise malformed requests followed by valid ones with `node tests/check-session.mjs --compiler FILE.wasm --overlay`.
 For zero-based UTF-16 positions, send `type --offset N` or `definition --offset N` to the session.
 Use `source/create` for new text and `source/lines` for repeated conversions in a checked snapshot.

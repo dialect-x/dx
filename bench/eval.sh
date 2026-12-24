@@ -8,19 +8,4 @@ if ! (( $# == 0 )) && ! [[ $# == 1 && $1 == --type ]] &&
   echo 'Usage: bench/eval.sh [--import std/path] [--type | --timeout MS]' >&2
   exit 2
 fi
-cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-if [[ -z ${DX_COMPILER-} ]]; then
-  tools/bootstrap.sh --command "$work/compiler.wasm" lib/dx.wasm
-  export DX_COMPILER="$work/compiler.wasm"
-fi
-export DX_CACHE_DIR=${DX_CACHE_DIR:-$work/cache} TMPDIR="$work"
-mkfifo "$work/replies"
-./dx run --allow-clock --write-dir "$work" --allow-run "$PWD/dx" \
-  --env PATH --env TMPDIR --env DX_COMPILER --env DX_CACHE_DIR \
-  bench/eval.dx "$PWD/dx" "${args[@]}" <"$work/replies" | {
-    read -r start && [[ $start == start ]] || exit 1
-    exec ./dx eval "${args[@]}" --stdio
-  } >"$work/replies"
-cat "$work/report"
+exec bash "$(dirname -- "$0")/session-driver.sh" eval "${args[@]}"

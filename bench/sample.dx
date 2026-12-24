@@ -17,6 +17,14 @@
 (fn milliseconds [(ns i64/T)] text/T
   (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
 
+; Averages the middle two samples of an even, nonempty series and formats milliseconds.
+(fn middle-ms [(times (array/T i64/T))] text/T
+  (let/* [
+    (sorted (array/sorted times))
+    (right (i32/>>> (array/length times) 1))
+    (sum (i64/+ (array/get sorted (- right 1)) (array/get sorted right)))]
+    (text/of-f64 (f64// (f64/from-i64 sum) (f64/from-i32 2000000)))))
+
 ; Reports the median of an odd, nonempty nanosecond sample in milliseconds rounded to three places.
 (fn median-ms [(samples (array/T i64/T))] text/T
   (let/* [

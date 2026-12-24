@@ -4,14 +4,17 @@
 
 ## Repeated queries
 
-Run `node bench/query-session.mjs` with `DX_COMPILER` pointing to a standalone command to measure unchanged queries on `app/json-total.dx`.
+Run `bench/query-session.sh` with `DX_COMPILER` pointing to a standalone command to measure unchanged queries on `app/json-total.dx`.
 The first check includes process startup.
+Without `DX_COMPILER`, the script builds the command once before timing.
+The [fixture checks](query-case.dx) locate the declaration in the source and derive its line and column before the first request.
+A missing or ambiguous declaration stops the run.
 The benchmark verifies each answer during ten mixed rounds and reports first visits separately from revisit medians.
 
-Run `node bench/query-session.mjs --unsaved` to repeat the mixed requests with an extra line at the start of the entry.
+Run `bench/query-session.sh --unsaved` to repeat the mixed requests with an extra line at the start of the entry.
 Each request includes the full JSON string and the benchmark checks that definition lines move with the edit.
 A paired selector also checks that both written occurrences of `total` resolve to the same function and that the returned ranges select its name.
-The next request uses `--sexp` and compares both printed forms with the spans, types and definition paths in the paired reply.
+The next request uses `--sexp` and checks both printed forms against the same independently located spans, types and definition paths.
 A rename preview checks that the parameter and use of `batch` in `total` change together while a separate binding and comments remain intact.
 The patch benchmark checks the complete revised entry against three fresh `dx select --source --check` invocations on stdin.
 It also measures eleven different replacements inside the same function body, reporting the first separately from the median of the next ten.
@@ -25,7 +28,7 @@ Every revisit verified file contents including standard library sources.
 
 ## Analysis snapshots
 
-Run `node bench/query-session.mjs FILE` with `DX_COMPILER` pointing to a standalone compiler.
+Run `bench/query-session.sh FILE` with `DX_COMPILER` pointing to a standalone compiler.
 It requests `calls --bindings` over `check --stdio` and checks the result against three independent CLI runs.
 The first resident request includes startup.
 The warm median covers ten unchanged round trips including input validation and receipt of the complete JSON line.

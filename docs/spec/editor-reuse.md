@@ -55,7 +55,7 @@ The self-hosted session validates exact file bytes before reusing prepared decla
 The [file comparison](../../std/cli.dx) reads up to 4 KiB first and then fills the remaining scratch page on long matches.
 It stops on a mismatch and reads at most one byte beyond the expected length.
 [Scoped file tests](../../tests/scoped-file.mjs) cover short reads, a partial last group of bytes, an extra byte and read or close errors.
-The [query benchmark](../../bench/query-session.mjs) measures first visits and repeated requests separately.
+The [query benchmark](../../bench/query-session.sh) measures first visits and repeated requests separately.
 Use `node tests/check-session.mjs --compiler FILE.wasm --reuse` to compare mixed queries with fresh sessions across edits.
 
 The [payment benchmark](../../bench/builds.md#structured-text-and-dependency-edits) now checks library edits against an independent result.

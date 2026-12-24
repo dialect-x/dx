@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Connects a dX benchmark to its resident command after the driver signals readiness.
+set -euCo pipefail
+driver=$1
+shift
+cd -- "$(dirname -- "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+if [[ -z ${DX_COMPILER-} ]]; then
+  tools/bootstrap.sh --command "$work/compiler.wasm" lib/dx.wasm
+  export DX_COMPILER="$work/compiler.wasm"
+fi
+export DX_CACHE_DIR=${DX_CACHE_DIR:-$work/cache} TMPDIR="$work"
+case $driver in
+  eval)
+    args=("$@")
+    command=(eval "$@" --stdio) ;;
+  query-session)
+    mode=$1
+    entry=$2
+    if [[ $mode != file ]]; then cp -- "$entry" "$work/entry.dx"; fi
+    args=("$mode" "$entry" "$(pwd -P)/$entry")
+    command=(check --stdio "$entry") ;;
+  *) exit 2 ;;
+esac
+mkfifo "$work/replies"
+./dx run --allow-clock --write-dir "$work" --allow-run "$PWD/dx" \
+  --env PATH --env TMPDIR --env DX_COMPILER --env DX_CACHE_DIR \
+  "bench/$driver.dx" "$PWD/dx" "${args[@]}" <"$work/replies" | {
+    read -r start && [[ $start == start ]] || exit 1
+    exec ./dx "${command[@]}"
+  } >"$work/replies"
+cat "$work/report"

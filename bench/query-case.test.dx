@@ -1,0 +1,40 @@
+(import query-case :as cases)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private reply [(item cases/T) (line text/T)] bool/T
+  (match (json/read line) ((Ok value) (cases/valid item value)) (_ false)))
+
+(fn/private fixture [] text/T
+  "; 🙂\r\n(fn/private total [(batch Batch)] (get batch payments))\n(total batch)")
+
+(test "query fixture uses one-based coordinates and distinct UTF-16 spans after an emoji and CRLF"
+  (match (cases/queries "file.dx" (fixture) true)
+    ((Ok items)
+      (let/* [
+        (definition (array/get items 2))
+        (pair (array/get items 4))
+        (matches "{\"ok\":true,\"matches\":[{\"start\":18,\"end\":23,\"type\":\"(-> Batch i64/T)\",\"definition\":\"file.dx:2:13\"},{\"start\":63,\"end\":68,\"type\":\"(-> Batch i64/T)\",\"definition\":\"file.dx:2:13\"}]}")]
+        (and
+          (text/= (get (array/get items 1) query) "type 2 14")
+          (reply definition "{\"ok\":true,\"definition\":\"file.dx:2:13\"}")
+          (! (reply definition "{\"ok\":true,\"definition\":\"file.dx:1:13\"}"))
+          (reply pair matches)
+          (! (reply pair (text/replace (text/replace matches "63" "18") "68" "23")))
+          (! (reply pair (text/replace matches "true" "false"))))))
+    (_ false)))
+
+(test "query fixture rejects missing or ambiguous declarations"
+  (and
+    (match (cases/queries "file.dx" "" false) ((Err _) true) (_ false))
+    (match (cases/queries "file.dx" (text/format (fixture) (fixture)) true) ((Err _) true) (_ false))))
+
+(test "body patch requires the requested revision and preserves unrelated text"
+  (match (cases/body "; keep\n(i64/from-i32 (get item cents))" 7)
+    ((Ok request)
+      (and
+        (reply request "{\"ok\":true,\"source\":\"; keep\\n(i64/literal \\\"7\\\")\"}")
+        (! (reply request "{\"ok\":true,\"source\":\"; keep\\n(i64/literal \\\"6\\\")\"}"))
+        (! (reply request "{\"ok\":true,\"source\":\"(i64/literal \\\"7\\\")\"}"))))
+    (_ false)))

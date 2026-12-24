@@ -1,0 +1,80 @@
+(import rename)
+(import std/array)
+(import std/json)
+(import std/line-index)
+(import std/result)
+(import std/text)
+
+; Pairs a resident request with an independent check of its first reply.
+(struct T [(query text/T) (accept (-> json/T bool/T))])
+
+; Checks the success flag before considering the request-specific fields.
+(fn valid [(item T) (reply json/T)] bool/T
+  (match (json/field reply "ok")
+    ((Some (Bool true)) (let accept (get item accept) (accept reply)))
+    (_ false)))
+
+(fn/private field [(reply json/T) (key text/T) (expected text/T)] bool/T
+  (match (json/field reply key)
+    ((Some (String s)) (text/= s expected))
+    (_ false)))
+
+(fn/private hit [(reply json/T) (start i32/T) (definition text/T)] bool/T
+  (and
+    (match (json/field reply "start") ((Some (Number n)) (text/= n (text/of-i32 start))) (_ false))
+    (match (json/field reply "end") ((Some (Number n)) (text/= n (text/of-i32 (+ start 5)))) (_ false))
+    (field reply "type" "(-> Batch i64/T)")
+    (field reply "definition" definition)))
+
+(fn/private row [(start i32/T) (definition text/T)] text/T
+  (text/format "(type \"total\" (span " start " " (+ start 5)
+    ") :type (-> Batch i64/T) :result i64/T :definition " (json/quote definition) ")"))
+
+(fn/private revision [(query text/T) (source text/T)] T
+  (new T query (lambda [reply] (field reply "source" source))))
+
+; Derives written spans and diagnostic coordinates directly from the input fixture.
+(fn queries [(path text/T) (source text/T) (unsaved bool/T)] (result/T (array/T T) text/T)
+  (let/* [
+    (start (try/result (rename/anchor source "(fn/private total " "total")))
+    (pos (line-index/position (line-index/create source) start))
+    (point (text/format (get pos line) " " (+ 1 (get pos column))))
+    (definition (text/format path ":" (get pos line) ":" (get pos column)))
+    (check (new T "check" (lambda [reply] (match reply ((Object fields) (= (array/length fields) 1)) (_ false)))))
+    (kind (new T (text/format "type " point) (lambda [reply] (field reply "type" "(-> Batch i64/T)"))))
+    (location (new T (text/format "definition " point) (lambda [reply] (field reply "definition" definition))))
+    (effects (new T "effects main" (lambda [reply]
+      (match (json/field reply "effects") ((Some (String s)) (text/contains s "\"fd_read\"")) (_ false)))))]
+    (if (! unsaved) (variant _ Ok (array/literal _ check kind location effects))
+      (let/* [
+        (call (try/result (rename/anchor source "(total batch)" "total")))
+        (param (try/result (rename/anchor source "(batch Batch)" "batch")))
+        (use (try/result (rename/anchor source "(get batch payments)" "batch")))
+        (paired (new T "type --with-definition --select (atom total)" (lambda [reply]
+          (match (json/field reply "matches")
+            ((Some (Array (:array a b))) (and (hit a start definition) (hit b call definition)))
+            (_ false)))))
+        (forms (new T "type --sexp --with-definition --select (atom total)" (lambda [reply]
+          (field reply "forms" (text/format (row start definition) "\n" (row call definition))))))
+        (preview (revision "rename --select (inside (form get batch) (atom batch)) input"
+          (rename/expected source (array/literal _ param use) "batch" "input")))
+        (patch (revision "patch (replace (atom total) subtotal)"
+          (rename/expected source (array/literal _ start call) "total" "subtotal")))]
+        (variant _ Ok (array/literal _ check kind location effects paired forms preview patch))))))
+
+; Constructs a different body replacement for each round against the original text.
+(fn body [(source text/T) (i i32/T)] (result/T T text/T)
+  (let/* [
+    (original "(i64/from-i32 (get item cents))")
+    (at (try/result (rename/anchor source original original)))
+    (replacement (text/format "(i64/literal \"" i "\")"))
+    (expected (rename/expected source (array/literal _ at) original replacement))]
+    (variant _ Ok (new T (text/format "patch (replace (form i64/from-i32) " replacement ")")
+      (lambda [reply]
+        (and (match reply ((Object fields) (= (array/length fields) 2)) (_ false))
+          (field reply "source" expected)))))))
+
+; Requires a call listing for comparison with the one-shot command.
+(fn calls [] T
+  (new T "calls --bindings" (lambda [reply]
+    (match (json/field reply "calls") ((Some (String _)) true) (_ false)))))
