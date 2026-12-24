@@ -225,11 +225,7 @@
             (variant _ Some (pair/make a b)))))))))
 
 (fn/private (try-pull Item E) [(items (T (result/T Item E))) (done bool/T)] (result/T (option/T Item) E)
-  (if done (variant _ Ok (variant _ None))
-    (match (next items)
-      ((None) (variant _ Ok (variant _ None)))
-      ((Some (Ok item)) (variant _ Ok (variant _ Some item)))
-      ((Some (Err error)) (raise error)))))
+  (if done (variant _ Ok (variant _ None)) (option/transpose (next items))))
 
 ; Pairs successful items until both inputs end and uses None for each missing item.
 ; Yields the first error once and stops without pulling right when left fails.

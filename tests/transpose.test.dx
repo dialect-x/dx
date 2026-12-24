@@ -1,0 +1,38 @@
+(import std/array)
+(import std/equal)
+(import std/option)
+(import std/result)
+
+(type/alias Input (option/T (result/T i32/T text/T)))
+(type/alias Output (result/T (option/T i32/T) text/T))
+
+(fn/private corresponds [(input Input) (output Output)] bool/T
+  (and (equal/same (option/transpose input) output)
+    (equal/same (result/transpose output) input)))
+
+(test "transpose keeps absence distinct from a present failure"
+  (and
+    (corresponds (variant _ None) (variant _ Ok (variant _ None)))
+    (corresponds (variant _ Some (variant _ Ok 0)) (variant _ Ok (variant _ Some 0)))
+    (corresponds (variant _ Some (variant _ Err "")) (variant _ Err ""))))
+
+(test "transpose preserves both success and error references"
+  (let/* [
+    (payload (array/literal _ 7))
+    (ok (variant (result/T (array/T i32/T) bool/T) Ok payload))
+    (err (variant (result/T (option/T i32/T) (array/T i32/T)) Err payload))]
+    (and
+      (match (result/transpose (option/transpose (variant option/T Some ok)))
+        ((Some (Ok item)) (ref/same item payload))
+        (_ false))
+      (match (option/transpose (result/transpose err))
+        ((Err error) (ref/same error payload))
+        (_ false)))))
+
+(test "transpose leaves a nested absence inside the successful payload"
+  (let/* [
+    (none (variant (option/T i32/T) None))
+    (item (variant (result/T (option/T i32/T) text/T) Ok none))]
+    (match (option/transpose (variant option/T Some item))
+      ((Ok (Some (None))) true)
+      (_ false))))

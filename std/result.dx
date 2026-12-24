@@ -16,6 +16,14 @@
 (fn (is-err Item E) [(value (T Item E))] bool/T
   (match value ((Ok _) false) ((Err _) true)))
 
+; Moves the option outside a result and keeps errors present.
+; Converts Ok None to None and wraps a failure in Some.
+(fn (transpose Item E) [(value (T (option/T Item) E))] (option/T (T Item E))
+  (match value
+    ((Ok (None)) (variant _ None))
+    ((Ok (Some item)) (variant _ Some (variant _ Ok item)))
+    ((Err error) (variant _ Some (variant _ Err error)))))
+
 ; Attaches an error to a missing value.
 ; Converts Some to Ok and None to Err with the supplied error.
 (fn (of-option Item E) [(value (option/T Item)) (error E)] (T Item E)

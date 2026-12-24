@@ -117,6 +117,35 @@ In the other direction, `(result/of-option value error)` returns `Ok` for `Some`
 Both arguments are evaluated on every call.
 For a lazy error and early return, use [`(try/option value :error expression)`](../types/propagation.md#returning-an-error-for-a-missing-option).
 
+## Transposing nested options and results
+
+Use `option/transpose` to move the result outside an optional value.
+For example, a pull from a fallible iterator returns an option of a result.
+Transposing it lets `try/result` propagate an error while ordinary exhaustion remains `Ok None`.
+Use `result/transpose` to reverse the conversion.
+Both functions preserve the original item or error, including reference identity.
+
+| Option of a result | Result of an option |
+| --- | --- |
+| `None` | `Ok None` |
+| `Some (Ok item)` | `Ok (Some item)` |
+| `Some (Err error)` | `Err error` |
+
+```dx
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/result)
+
+(test "a failed pull is different from the end of input"
+  (let/* [
+    (error (variant (result/T i32/T text/T) Err "invalid number"))
+    (items (iter/of-array (array/literal _ error)))]
+    (and
+      (match (option/transpose (iter/next items)) ((Err "invalid number") true) (_ false))
+      (match (option/transpose (iter/next items)) ((Ok (None)) true) (_ false)))))
+```
+
 ## Collecting results
 
 Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index.

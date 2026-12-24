@@ -58,6 +58,13 @@
     ((Some item) (next item))
     ((None) (variant T None))))
 
+; Moves the result outside an optional value without losing errors.
+; Converts None to Ok None and propagates a present error unchanged.
+(fn (transpose Item E) [(value (T (result/T Item E)))] (result/T (T Item) E)
+  (match value
+    ((None) (variant _ Ok (variant _ None)))
+    ((Some item) (variant _ Ok (variant _ Some (try/result item))))))
+
 ; Keeps successful values when the error is irrelevant.
 ; Converts Ok to Some and Err to None.
 (fn (of-result Item E) [(value (result/T Item E))] (T Item)

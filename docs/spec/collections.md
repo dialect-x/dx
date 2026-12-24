@@ -95,6 +95,11 @@ Queues preserve arrival order and remain available for another traversal.
 The iterator yields an `Ok` per item and at most one final `Err`.
 Normal exhaustion produces no further item and neither terminal case calls the transition again.
 `iter/fold-results` combines successful items with a plain step and returns the first error without pulling again.
+
+[`option/transpose` and `result/transpose`](../../.claude/skills/dx/references/standard-library/results.md#transposing-nested-options-and-results) exchange the nesting of optional and fallible values.
+The [conversion tests](../../tests/transpose.test.dx) check each tag combination and reference identity in both directions.
+`iter/try-zip-longest` uses `option/transpose` to propagate a failed pull separately from a missing item.
+
 Run `./dx test tests/queue.test.dx` to check the [queue model](../../tests/queue-model.dx) against an array after every history of up to six pops and pushes of two distinct objects with equal payloads.
 A failure reports a shortest history in operation order.
 
