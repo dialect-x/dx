@@ -1,0 +1,23 @@
+(import payload :as p)
+; Receives the overlapping copies.
+(memory target 1)
+; Supplies a byte from a distinct local segment.
+(passive-data seed [9])
+; Copies, fills and drops data in written order.
+(fn main [] unit/T
+  (do
+    (memory/init p/heap p/seed 1 0 4)
+    (memory/copy target p/heap 0 0 5)
+    (memory/copy target target 1 0 5)
+    (memory/fill target 6 511 2)
+    (memory/init target seed 8 0 1)
+    (p/release)
+    (data/drop p/used)))
+; Attempts to reuse the active segment.
+(fn used [(n i32/T)] unit/T (memory/init target p/used 0 0 n))
+; Copies into the last byte of memory.
+(fn copy [(n i32/T)] unit/T (memory/copy target p/heap 65535 0 n))
+; Fills from the last byte of memory.
+(fn fill [(n i32/T)] unit/T (memory/fill target 65535 7 n))
+; Exposes the modified memory.
+(export "bytes" (memory target))

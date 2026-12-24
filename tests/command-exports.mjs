@@ -170,129 +170,6 @@ async function checkAtomics() {
   for (const width of ['i32', 'i64']) await checkAtomicMemory(compile, width)
 }
 
-function checkData() {
-  const payload = Array.from({length: 16}, (_, i) => 42 + i).join(' ')
-  const live = `(export "heap" (memory heap))
-(data used heap 0 [17])
-(passive-data first [${payload}])
-(data heap 0 [19])
-(memory heap 1)
-(passive-data second [${payload}])
-(fn copy [] unit/T (memory/init heap first 1 0 1))
-(fn discard [] unit/T (do (data/drop first) (data/drop used)))
-(fn read [] i32/T (byte-array/get (byte-array/from-data second 0 1) 0))
-(fn literal [(i i32/T)] i32/T (byte-array/get (byte-array/literal ${payload}) i))
-(export "copy" copy)
-(export "discard" discard)
-(export "read" read)
-(export "literal" literal)
-(fn main [] unit/T ())`
-  writeFileSync(entry, live)
-  const clean = emit()
-  writeFileSync(entry, `(passive-data unused ["never copied"])
-(fn/private dead [] unit/T (data/drop unused))
-${live}`)
-  const pruned = emit()
-  assert.deepEqual(pruned, clean)
-  const wat = execFileSync('wasm-tools', ['print', '-'], {input: pruned, encoding: 'utf8'})
-  // Both named copies and the pooled literal must survive with separate lifetimes.
-  assert.equal(wat.match(/^\s*\(data /gm)?.length, 5, wat)
-  const api = new WebAssembly.Instance(new WebAssembly.Module(pruned)).exports
-  api.copy()
-  assert.deepEqual([...new Uint8Array(api.heap.buffer, 0, 2)], [19, 42])
-  api.discard()
-  assert.throws(() => api.copy(), WebAssembly.RuntimeError)
-  assert.equal(api.read(), 42)
-  assert.equal(api.literal(15), 57)
-
-  writeFileSync(join(cwd, 'payload.dx'), `(memory heap 1)
-(passive-data seed [10 "é" 20])
-(data used heap 0 [70])
-(fn release [] unit/T (data/drop seed))`, {flag: 'wx'})
-  writeFileSync(entry, `(import payload :as p)
-(memory target 1)
-(passive-data seed [9])
-(fn main [] unit/T
-  (do
-    (memory/init p/heap p/seed 1 0 4)
-    (memory/copy target p/heap 0 0 5)
-    (memory/copy target target 1 0 5)
-    (memory/fill target 6 511 2)
-    (memory/init target seed 8 0 1)
-    (p/release)
-    (data/drop p/used)))
-(fn used [(n i32/T)] unit/T (memory/init target p/used 0 0 n))
-(fn copy [(n i32/T)] unit/T (memory/copy target p/heap 65535 0 n))
-(fn fill [(n i32/T)] unit/T (memory/fill target 65535 7 n))
-(export "used" used)
-(export "copy" copy)
-(export "fill" fill)
-(export "bytes" (memory target))`)
-  {
-    const bytes = build(selected, 'bulk.wasm')
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    api._start()
-    const view = new Uint8Array(api.bytes.buffer)
-    assert.deepEqual([...view.slice(0, 9)], [70, 70, 10, 195, 169, 20, 255, 255, 9])
-    assert.equal(api.used(0), 0)
-    assert.throws(() => api.used(1), WebAssembly.RuntimeError)
-    assert.throws(() => api.copy(2), WebAssembly.RuntimeError)
-    assert.throws(() => api.fill(2), WebAssembly.RuntimeError)
-    assert.equal(view[65535], 0)
-    assert.throws(() => api._start(), WebAssembly.RuntimeError)
-    assert.deepEqual(build(selected, 'bulk-session.wasm', true), bytes)
-  }
-}
-
-function checkMemory() {
-  writeFileSync(join(cwd, 'storage.dx'), `(import/memory spare "host" "spare" 0)
-(import/memory heap "host" "共有" 1 3)`, {flag: 'wx'})
-  writeFileSync(entry, `(import storage :as s)
-(import/global base "host" "base" i32/T)
-(global index i32/T 4)
-(global (mut observed) i32/T -1)
-(data s/heap (* (global/get index) 4) [0 127 255])
-(data s/heap (+ (global/get base) -1) [42 "é"])
-(data scratch 16 [7])
-(memory scratch 1)
-(fn boot [] unit/T
-  (global/set observed (+ (memory/load-byte s/heap 17) (text/code-unit-length "A😀"))))
-(start boot)
-(fn grow [] i32/T (memory/grow s/heap 1))
-(fn main [] unit/T (memory/store-byte s/heap 21 (memory/load-byte scratch 16)))
-(export "observed" (global observed))
-(export "heap" (memory s/heap))
-(export "alias" (memory s/heap))
-(export "scratch" (memory scratch))
-(export "grow" grow)`)
-  {
-    const bytes = build(selected, 'memory.wasm')
-    const module = new WebAssembly.Module(bytes)
-    const host = {spare: new WebAssembly.Memory({initial: 0}), base: 18}
-    const link = memory => new WebAssembly.Instance(module, {host: {...host, 共有: memory}}).exports
-    for (const limits of [{initial: 0, maximum: 3}, {initial: 1, maximum: 4}, {initial: 1}]) {
-      assert.throws(() => link(new WebAssembly.Memory(limits)), WebAssembly.LinkError)
-    }
-    const memory = new WebAssembly.Memory({initial: 1, maximum: 2})
-    new Uint8Array(memory.buffer).fill(99)
-    const api = link(memory)
-    assert.equal(api.heap, memory)
-    assert.equal(api.alias, memory)
-    assert.equal(api.observed.value, 45)
-    assert.deepEqual([...new Uint8Array(memory.buffer, 15, 6)], [99, 0, 42, 195, 169, 99])
-    assert.equal(new Uint8Array(api.scratch.buffer)[16], 7)
-    assert.equal(api.grow(), 1)
-    api._start()
-    assert.equal(new Uint8Array(memory.buffer)[21], 7)
-    assert.equal(api.grow(), -1)
-    assert.ok(WebAssembly.Module.imports(module).some(item => item.name === 'spare' && item.kind === 'memory'))
-    assert.deepEqual(build(selected, 'memory-session.wasm', true), bytes)
-  }
-  writeFileSync(entry, '(memory m 1) (data m 4294967295 []) (fn main [] unit/T ())')
-  const module = new WebAssembly.Module(emit())
-  assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
-}
-
 function shareBindings(provider, client) {
   const env = new WebAssembly.Instance(provider).exports
   const imports = WebAssembly.Module.imports(client).map(i => [i.name, i.kind]).sort()
@@ -1029,10 +906,10 @@ function checkHostBindings(indirect) {
 }
 
 const checks = new Map([
-  ['memory', checkMemory],
+  ['memory', 'memory-command'],
   ['atomic-memory', checkAtomics],
   ['scalar-memory', 'scalar-command'],
-  ['data', checkData],
+  ['data', ['lifetime-command', 'bulk-command']],
   ['data-runs', 'data-command'],
   ['integer-data', 'integer-command'],
   ['array-data', 'array-data-command'],
@@ -1089,7 +966,6 @@ try {
     if (Array.isArray(check)) check.forEach(group => fixtures.add(group))
     else if (typeof check === 'string') fixtures.add(check)
     else await check()
-    if (name === 'data') fixtures.add('bulk-command')
   }
   if (!groups.length || fixtures.size) {
     const args = groups.length ? [...selected, ...jobs, ...fixtures] : ['--exports', ...selected, ...jobs]

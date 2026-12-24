@@ -30,7 +30,7 @@ When testing multibyte indices, retain the preceding segments with active initia
 When testing a pooled literal, use a dynamic index and inspect the data section so constant folding cannot bypass the test.
 Check recovery and recompilation separately in `wasm-interface`.
 Recovered source includes unused declarations, while rebuilding can omit them and renumber retained segments.
-Run `node tests/command-exports.mjs --compiler FILE.wasm data` for bulk operations, multibyte indices and early returns.
+Run `tests/run-wasm.sh --compiler FILE.wasm lifetime-command bulk-command` for bulk operations, multibyte indices and early returns.
 The shared fixture also runs under `tests/run-wasm.sh wasm-sections`.
 Test the memory-only path without a synthetic start function as well.
 

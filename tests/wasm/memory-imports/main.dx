@@ -1,0 +1,34 @@
+(import storage :as s)
+; Supplies the base for the second data segment.
+(import/global base "host" "base" i32/T)
+; Computes the first data segment offset.
+(global index i32/T 4)
+; Records the contents observed by the start function.
+(global (mut observed) i32/T -1)
+; Writes three bytes at the scaled offset.
+(data s/heap (* (global/get index) 4) [0 127 255])
+; Overwrites two bytes and extends the initialized range.
+(data s/heap (+ (global/get base) -1) [42 "é"])
+; Initializes one byte in local memory.
+(data scratch 16 [7])
+; Holds a local data segment separate from the host memory.
+(memory scratch 1)
+; Observes the initialized host memory and the length of a text literal.
+(fn boot [] unit/T
+  (global/set observed (+ (memory/load-byte s/heap 17) (text/code-unit-length "A😀"))))
+; Runs the observer after data initialization.
+(start boot)
+; Grows the host memory by one page.
+(fn grow [] i32/T (memory/grow s/heap 1))
+; Copies the initialized byte from local memory to host memory.
+(fn main [] unit/T (memory/store-byte s/heap 21 (memory/load-byte scratch 16)))
+; Exposes the state recorded at startup.
+(export "observed" (global observed))
+; Re-exports the imported memory.
+(export "heap" (memory s/heap))
+; Re-exports the same memory under a second name.
+(export "alias" (memory s/heap))
+; Exposes the separately initialized local memory.
+(export "scratch" (memory scratch))
+; Exposes growth of the imported memory.
+(export "grow" grow)

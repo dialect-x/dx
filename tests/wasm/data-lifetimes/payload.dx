@@ -1,0 +1,8 @@
+; Supplies the source of the cross-memory copy.
+(memory heap 1)
+; Mixes raw bytes with a multibyte character.
+(passive-data seed [10 "é" 20])
+; Initializes the first byte.
+(data used heap 0 [70])
+; Drops the seed in its declaring namespace.
+(fn release [] unit/T (data/drop seed))

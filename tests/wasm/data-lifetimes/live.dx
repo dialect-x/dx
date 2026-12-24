@@ -1,0 +1,20 @@
+; Exports the memory before its definition.
+(export "heap" (memory heap))
+; Writes the first byte before the overlapping segment.
+(data used heap 0 [17])
+; Supplies the bytes copied before the drop.
+(passive-data first [42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57])
+; Overwrites the first byte.
+(data heap 0 [19])
+; Receives active and passive data.
+(memory heap 1)
+; Keeps the same payload alive independently.
+(passive-data second [42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57])
+; Copies the first passive byte into memory.
+(fn copy [] unit/T (memory/init heap first 1 0 1))
+; Drops one named copy and the original active data.
+(fn discard [] unit/T (do (data/drop first) (data/drop used)))
+; Reads the untouched second segment.
+(fn read [] i32/T (byte-array/get (byte-array/from-data second 0 1) 0))
+; Indexes a pooled literal with the same contents.
+(fn literal [(i i32/T)] i32/T (byte-array/get (byte-array/literal 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57) i))

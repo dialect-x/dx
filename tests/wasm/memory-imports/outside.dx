@@ -1,0 +1,6 @@
+; Supplies one page for an empty segment whose offset exceeds the memory size.
+(memory m 1)
+; Traps at instantiation despite the empty payload.
+(data m 4294967295 [])
+; Provides the command entry point.
+(fn main [] unit/T ())

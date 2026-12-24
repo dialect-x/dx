@@ -1,0 +1,4 @@
+; Retains an otherwise unused memory import.
+(import/memory spare "host" "spare" 0)
+; Imports the memory shared with the host.
+(import/memory heap "host" "共有" 1 3)

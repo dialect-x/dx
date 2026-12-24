@@ -1,0 +1,37 @@
+(import std/array)
+(import std/cli)
+(import std/leb128)
+(import std/list)
+(import std/wasm)
+
+(fn/private segment [(bytes byte-array/T) (name text/T)] i32/T
+  (let/* [
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (index (match (list/find exports (lambda [item] (text/= (get item name) name)))
+      ((Some {kind (Function) index i}) i)
+      (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (ops (match (wasm/body-instructions bytes (array/get bodies index))
+      ((Ok items) items)
+      (_ (trap))))]
+    (match (list/find ops (lambda [op]
+      (match op ((:or (MemoryInit _ _) (ArrayNewData _ _)) true) (_ false))))
+      ((Some (:or (MemoryInit i _) (ArrayNewData _ i))) i)
+      (_ (trap)))))
+
+; Checks that the two named copies and the pooled literal use three different segments.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "pruned.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (sections (match (wasm/sections bytes) ((Ok items) items) (_ (trap))))
+    (count (match (list/find sections (lambda [item] (= (get item id) 11)))
+      ((Some {payload-offset at length n})
+        (match (leb128/read-u32 bytes at (+ at n))
+          ((Ok {value count}) count)
+          (_ (trap))))
+      (_ (trap))))
+    (first (segment bytes "copy"))
+    (second (segment bytes "read"))
+    (literal (segment bytes "literal"))]
+    (if (and (= count 5) (!= first second) (!= first literal) (!= second literal))
+      () (do (cli/eprintln "Expected two active and three distinct passive segments") (trap)))))

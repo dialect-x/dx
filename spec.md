@@ -110,28 +110,17 @@ Use `tests/changed.sh --jobs 1 --list` to compare a serial preview.
 Use `tests/commands.sh --list --changed` to preview [affected command checks](docs/spec/compiler-tests.md) for analysis or median edits.
 Use `tests/changed.sh --explain --list` to [identify changed inputs or stale listings](docs/spec/tests.md#native-test-discovery) before running affected suites.
 Editing the shared CSV reader now selects both filter groups and editing the JSON projection also selects source location and size checks.
-Run `tests/run-wasm.sh literal-arrays literal-array-command` for [large array literals](docs/spec/emission-tests.md#optimization-checks), ordered traps and stripped command comparisons without Node.
-Use `tests/run-wasm.sh array-data array-data-command` to [check passive data](.claude/skills/dx/references/wasm-interop/memory.md) in packed, scalar and vector arrays.
-Use `tests/run-wasm.sh passive-elements elements-command` to [check shared elements](docs/spec/external.md) across tables, arrays and fresh instances.
-Run `tests/run-wasm.sh indirect-calls indirect-command` to [check indirect dispatch](docs/spec/emission-tests.md) through raw and typed tables without Node.
-Use `tests/run-wasm.sh literals literal-command` to [check constant folding](docs/spec/propagation.md) against explicit constants and ordered runtime effects.
-The [command export suite](docs/spec/compiler-tests.md) runs the registered fixtures together and honors the worker limit in `tests/commands.sh --jobs N command-exports`.
-Use `tests/run-wasm.sh result-inference results-command` to [compare inferred and explicit results](docs/spec/emission-tests.md) and check native host traps and exceptions.
-Run `tests/run-wasm.sh closures closure-command` to [check closure identity and evaluation order](docs/spec/callbacks.md) in modules and stripped commands.
-Use `tests/run-wasm.sh aggregates aggregate-command` to [verify aggregate scalarization](docs/spec/emission-tests.md), reference identity and effects in discarded fields.
-Use `tests/run-wasm.sh --changed` to select [branch, selection, propagation and fallback checks](docs/spec/emission-tests.md#optimization-checks) independently for modules and commands.
-Run `tests/run-wasm.sh derivations derivation-command` to [check enum derivations](bench/enums.md), including fresh allocations across 10,001 tags.
-Run the [discard and reachability groups](docs/spec/emission-tests.md#optimization-checks) separately for unused operands, branches, calls and trait imports.
-Use `tests/run-wasm.sh conditional-depth conditional-command` for [deep branches and resident rebuilds](docs/spec/compiler-tests.md).
-Use `tests/run-wasm.sh active-elements active-command table-limits limits-command` for [table initialization, identity and unsigned limits](docs/spec/emission-tests.md).
+Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
+The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
+
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [command data checks](tests/command-exports.mjs) to shared dX fixtures.
-Check distinct segment lifetimes, literal pooling, overlapping writes and traps at memory boundaries.
+Move the [binding checks](tests/command-exports.mjs) to shared dX fixtures.
+Verify tag identity, payload forwarding, imported table mutations and incompatible links.
 
 ## Bootstrap details
 

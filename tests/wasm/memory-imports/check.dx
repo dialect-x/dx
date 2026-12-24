@@ -1,0 +1,31 @@
+; Imports the memory supplied by the host.
+(import/memory host "host" "共有" 1)
+; Imports the first re-export of the host memory.
+(import/memory heap "memory" "heap" 1)
+; Imports the second re-export of the host memory.
+(import/memory alias "memory" "alias" 1)
+; Imports the provider's local memory.
+(import/memory scratch "memory" "scratch" 1)
+
+; Checks the overlapping segments and the unaffected bytes on either side.
+(fn initialized [] bool/T
+  (and (= (memory/load-byte host 15) 99)
+    (= (memory/load-byte host 16) 0)
+    (= (memory/load-byte host 17) 42)
+    (= (memory/load-byte host 18) 195)
+    (= (memory/load-byte host 19) 169)
+    (= (memory/load-byte host 20) 99)
+    (= (memory/load-byte scratch 16) 7)))
+
+; Reads the host memory at the location written by the entry point.
+(fn copied [] i32/T (memory/load-byte host 21))
+
+; Checks that writes through either re-export reach the original host memory.
+(fn shared [] bool/T
+  (do
+    (memory/store-byte heap 22 80)
+    (memory/store-byte alias 23 81)
+    (and (= (memory/load-byte host 22) 80)
+      (= (memory/load-byte alias 22) 80)
+      (= (memory/load-byte host 23) 81)
+      (= (memory/load-byte heap 23) 81))))

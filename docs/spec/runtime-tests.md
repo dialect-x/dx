@@ -50,13 +50,15 @@ The [diagnostic tests](../../compiler/diagnostic.test.dx) distinguish native res
 
 The [propagation tests](../../tests/propagation.test.dx) exercise generic recovery with a new error type while [compiler checks](../../tests/propagation.mjs) reject changed success types and invalid raises in unused generic functions.
 The [table tests](../../tests/standalone/table.test.dx) exercise overlapping copies, widening, dropped segments and growth.
-The [host checks](../../tests/command-exports.mjs) verify forward exports, imported table identity and unchanged entries after failed copies.
+The [host checks](../../tests/wasm/active-elements/copy.wast) verify forward exports, imported table identity and unchanged entries after failed copies.
 
 The [Wasm reader tests](../../tests/standalone/wasm.test.dx) check reference-call offsets and signature indices along with active, passive and declarative element contents.
 The [text tests](../../tests/text.test.dx) compose field operations and the [decimal tests](../../tests/decimal.test.dx) cover both signed integer widths.
 The [compiler checks](../../tests/signatures.mjs) verify the source location and argument type reported for invalid calls.
 
-The [data segment checks](../../tests/command-exports.mjs) compare builds with and without unused passive data and drop a segment through its declaring namespace.
+The [data segment checks](../../tests/wasm/data-lifetimes/run.sh) compare builds with and without unused passive data and drop a segment through its declaring namespace.
+Use `tests/run-wasm.sh data-lifetimes lifetime-command` to [verify independent segment indices](../../tests/wasm/data-lifetimes/inspect.dx) and check the last byte after trapping copies and fills.
+Run `tests/run-wasm.sh array-data array-data-command` to [check passive data](../../.claude/skills/dx/references/wasm-interop/memory.md) in packed, scalar and vector arrays.
 The [integer checks](../../tests/wasm/integer-data/check.dx) compare active and passive data with independently encoded bytes at all four integer widths.
 Run `tests/run-wasm.sh integer-data` to check modules or `bash tests/wasm/group.sh integer-command --compiler FILE.wasm` to check the command export.
 Each check includes the untouched byte before and after the combined segments and reports the first differing offset.
@@ -66,6 +68,7 @@ A mismatch reports the first differing byte offset instead of the expected lengt
 The WAST runner registers each command directly because Wasmtime command preloads reject memory exports.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) reject invalid typed runs even in unused segments.
 
+Use `tests/run-wasm.sh memory-imports memory-command` to [check aliasing](../../tests/wasm/memory-imports/check.dx), import limits and overlapping writes before startup.
 The [linear memory tests](../../tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.
 Run `tests/run-wasm.sh scalar-memory bulk-memory` for the [scalar layouts](../../tests/wasm/scalar-memory/check.dx) and [bulk operations](../../tests/wasm/bulk-memory/check.wast) without Node.
 The scalar checks read the stored bits from the host memory at an unaligned address and at the end of the page.

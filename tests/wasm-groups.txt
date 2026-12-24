@@ -21,6 +21,8 @@ record-fields module
 i31-keys module
 bytes module
 data-runs module data-command
+data-lifetimes module lifetime-command
+memory-imports module memory-command
 integer-data module integer-command
 scalar-memory module scalar-command
 bulk-memory module bulk-command

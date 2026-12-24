@@ -86,7 +86,7 @@ They compare `try/option` with an explicit match and `try/result` with a capturi
 Both alternatives run success and failure paths and the direct translation must be no larger than its expansion.
 
 [Conditional checking](../../compiler/body.dx) and [Wasm emission](../../compiler/emit.dx) use explicit work lists for nested `if` arms and conditions.
-The [command tests](../../tests/command-exports.mjs) exercise 2,048 levels in each position with both flag values.
+The [command tests](../../tests/wasm/conditional-depth/check.dx) exercise 2,048 levels in each position with both flag values.
 They check host calls, eager `select` evaluation and branch hints.
 The [diagnostic tests](../../compiler/body.test.dx) check that an invalid condition is reported before either malformed arm.
 

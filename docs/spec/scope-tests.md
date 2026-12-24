@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
 The [literal tests](../../tests/standalone/literal.test.dx) exercise defaults across namespace boundaries and the [reader tests](../../tests/reader.test.dx) check vector error spans.
-The [table checks](../../tests/command-exports.mjs) distinguish a forward function reference from an imported global that holds a function from another instance.
+The [table checks](../../tests/wasm/active-elements/seed.wast) distinguish a forward function reference from an imported global that holds a function from another instance.
 The [memory checks](../../tests/signatures.mjs) compare encoded page limits against independently assembled Wasm declarations.
 
 The [pattern tests](../../tests/standalone/pattern.test.dx) exercise nullable fields, guarded fallthrough, text alternatives and exact signed 64-bit comparisons.

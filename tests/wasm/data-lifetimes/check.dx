@@ -1,0 +1,19 @@
+; Exposes the active writes and the byte copied from the first passive segment.
+(import/memory heap "live" "heap" 1)
+; Exposes the destination of the cross-memory copy.
+(import/memory target "bulk" "bytes" 1)
+
+; Checks active write order and the independent passive segment.
+(fn copied [] bool/T
+  (and (= (memory/load-byte heap 0) 19) (= (memory/load-byte heap 1) 42)))
+
+; Checks overlap, multi-byte text, fill truncation and the separate local seed.
+(fn initialized [] bool/T
+  (and (= (memory/load-byte target 0) 70) (= (memory/load-byte target 1) 70)
+    (= (memory/load-byte target 2) 10) (= (memory/load-byte target 3) 195)
+    (= (memory/load-byte target 4) 169) (= (memory/load-byte target 5) 20)
+    (= (memory/load-byte target 6) 255) (= (memory/load-byte target 7) 255)
+    (= (memory/load-byte target 8) 9)))
+
+; Checks that a failed operation did not write a partial result.
+(fn untouched [] bool/T (= (memory/load-byte target 65535) 0))

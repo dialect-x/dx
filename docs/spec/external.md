@@ -68,7 +68,7 @@ The [dispatch tests](../../tests/cli-array-recovery.mjs) exercise imported funct
 Calling a named table entry with a distinct ordinary signature still traps before invoking the host.
 
 The compiler compares table bounds as unsigned integers from zero through 2³²−1 or 2⁶⁴−1 according to the declared index type.
-The [table tests](../../tests/command-exports.mjs) inspect the emitted limits without allocating the tables.
+The [table tests](../../tests/wasm/table-limits/check.dx) inspect the emitted limits without allocating the tables.
 
 [Passive element segments](../../tests/reference-array-recovery.mjs) initialize all four recursive array layouts in whole-module and selected-export recovery.
 The checker validates segment types even for empty ranges and runtime checks cover bounds, dropped segments and shared references.
