@@ -10,10 +10,10 @@ A false guard skips the rest of its arm.
 [Instruction checks](../../compiler/pipeline.test.dx) and [runtime tests](../../tests/standalone/pattern.test.dx) cover jump tables, ordered arms, references and outer exits.
 
 A command preserves eager `select` evaluation while [dropping the unused value](../../compiler/emit.dx) when the condition has a known result.
-The [execution tests](../../tests/known-branch.mjs) cover traps, early returns, mutable globals and repeated closure calls.
+The [execution tests](../../tests/wasm/known-selection/select-choice.dx) cover traps, early returns, mutable globals and repeated closure calls.
 
 The [checker](../../compiler/demand.dx) and [command optimizer](../../compiler/fold.dx) skip a loop body when the completed condition must be false.
-The [command tests](../../tests/known-branch.mjs) preserve traps, returns and jumps to enclosing loops.
+The [command tests](../../tests/wasm/known-selection/select-loop.dx) preserve traps, returns and jumps to enclosing loops.
 The [loop model](../../verify/pattern.dx) checks calls during the condition and the first iteration.
 
 The [emitter](../../compiler/emit.dx) combines predicates as it projects record, array and enum fields.

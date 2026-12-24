@@ -1,0 +1,14 @@
+(import std/result)
+
+(fn/private load [(x i32/T)] (result/T i32/T i32/T)
+  (if (< x 0) (raise x) (variant result/T Ok x)))
+
+(fn/private adjust [(x i32/T) (delta i32/T)] (result/T i32/T i32/T)
+  (let n (try/result (load x) :map-error (lambda [e] (+ e delta)))
+    (variant result/T Ok (+ n 1))))
+
+; Checks success and failure in one invocation.
+(fn main [] unit/T
+  (do
+    (match (adjust -1 43) ((Err e) (if (= e 42) () (trap))) ((Ok _) (trap)))
+    (if (= (result/value-or (adjust 41 43) 0) 42) () (trap))))

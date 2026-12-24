@@ -32,6 +32,10 @@ indirect-calls module indirect-command
 result-inference module results-command
 closures module closure-command
 aggregates module aggregate-command
+known-branches module branch-command
+known-selection module selection-command
+known-propagation module propagation-command
+fallbacks module fallback-command
 base64 module
 utf8 module
 directory module

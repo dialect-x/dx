@@ -1,0 +1,20 @@
+; Checks and clears the recorded operands.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Verifies a successful payload, even when the next operation traps.
+(fn once [] bool/T (matches (array/literal _ 42)))
+
+; Verifies the left operand, the error and the propagated value.
+(fn error-value [] bool/T (matches (array/literal _ 1 42 42)))
+
+; Checks that a trap or absent argument cuts off the following calls.
+(fn stopped [] bool/T (matches (array/literal _ 1 42)))
+
+; Checks that a mapper may ignore the error.
+(fn ignore [] bool/T (matches (array/literal _ 1 2 42)))
+
+; Checks that the mapper sees both the error and the captured input.
+(fn mapped [] bool/T (matches (array/literal _ 1 2 44 44)))
+
+; Checks that the caller continues after the callback returns.
+(fn callback [] bool/T (matches (array/literal _ 42 43)))

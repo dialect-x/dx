@@ -1,0 +1,39 @@
+; Records a condition and returns the host flag.
+(import/fn observe "host" "observe" [i32/T] bool/T)
+
+; Fails if evaluation reaches the skipped suffix.
+(import/fn missing "absent" "missing" [] bool/T)
+
+; Stops at a known false operand.
+(fn first [] bool/T :effects [observe] (and (observe 1) false (missing)))
+
+; Stops at a known true operand.
+(fn second [] bool/T :effects [observe] (or (observe 2) true (missing)))
+
+; Returns from the second operand when the first is false.
+(fn early [] i32/T :effects [observe] (if (or (observe 3) (return 7) (missing)) 4 5))
+
+; Captures the observed flag before invoking a local callback.
+(fn capture [(input bool/T)] bool/T
+  (let/* [
+    (v (observe 4))
+    (f (lambda [(x bool/T)] (and x false v)))]
+    (or (f input) (f true))))
+
+; Evaluates the division before the known false operand.
+(fn risky [(x i32/T)] bool/T (and (= (i32// 42 x) 1) false (missing)))
+
+; Negates an effectful constant.
+(fn negated [(flag bool/T)] bool/T :effects [observe]
+  (or flag (! (do (observe 5) false)) (missing)))
+
+; Evaluates the nested prefix only for a true flag.
+(fn nested [(flag bool/T)] bool/T :effects [observe]
+  (and (and flag (do (observe 6) false)) (missing)))
+
+; Keeps a trapping initializer in a constant operand.
+(fn setup [(x i32/T)] bool/T :effects []
+  (and (let q (i32// 9 x) false) (missing)))
+
+; Skips a loop with a known false condition.
+(fn main [] unit/T :effects [] (while (and false (missing)) (trap)))

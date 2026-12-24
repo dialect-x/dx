@@ -1,0 +1,56 @@
+(import std/pair)
+
+; Fails if an unreachable arm remains live.
+(import/fn missing "absent" "missing" [] i32/T)
+
+; Records the subject and guard operands.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Checks constant guards after matching the pattern.
+(fn choose [(n i32/T)] i32/T
+  (match (mark n)
+    (0 :when false (missing))
+    (1 :when true 41)
+    (2 :when (= (mark 20) 0) 42)
+    ((:as _ x) :when true (+ x 3))
+    (_ (missing))))
+
+; Exits from a guard or destructures the selected pair.
+(fn pair-case [(input i32/T)] i32/T
+  (let [x y] (match (mark input)
+    (0 :when (do (mark 10) false) (pair/make (missing) 1))
+    ((:as _ n) :when (let abort (= n 2) (do (mark 11) (if abort (return (mark 12)) ()) true))
+      (pair/make (mark n) 2))
+    (_ (pair/make 3 (missing))))
+    (+ x y)))
+
+; Runs a false guard for its effect.
+(fn single [] i32/T
+  (match (mark 40) (_ :when (do (mark 41) false) (missing)) (_ 42)))
+
+; Preserves returns inside a negated guard.
+(fn negated [(n i32/T)] i32/T
+  (match (mark n)
+    (0 :when (! (do (mark 51) true)) (missing))
+    (_ :when (do (mark 52) (bool/! (do (if (= n 2) (return (mark 53)) ()) false))) (mark 54))
+    (_ (missing))))
+
+; Short-circuits boolean guard expressions.
+(fn logic [(n i32/T)] i32/T
+  (match (mark n)
+    (_ :when (and (= (mark 61) n) (do (mark 62) false)) (missing))
+    (_ :when (or (= n 1) (do (mark 63) true)) (mark 64))
+    (_ (missing))))
+
+; Keeps effects and exits in a discarded conditional.
+(fn discarded [(abort bool/T)] i32/T
+  (do
+    (if (do (mark 71) (if abort (return (mark 72)) ()) false) (missing) (mark 73))
+    (mark 74)))
+
+; Divides before the guard becomes false.
+(fn risky [(n i32/T)] i32/T
+  (match n (_ :when (and (= (i32// 7 n) 1) false) (missing)) (_ 42)))
+
+; Evaluates the subject before the unconditional arm.
+(fn main [] unit/T (match (mark 30) (_ :when true (do (mark 31) ())) (_ (do (missing) ()))))

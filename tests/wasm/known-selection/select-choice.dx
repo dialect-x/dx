@@ -1,0 +1,55 @@
+; Records an operand in evaluation order.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Traps if the discarded branch is reached.
+(import/fn missing "absent" "choice" [] i32/T)
+
+; Records a call to the selected local function.
+(fn local [] i32/T (mark 4))
+
+; Evaluates both prefixes before a condition that can return.
+(fn first [(flag bool/T)] i32/T :effects [mark]
+  (apply (select (do (mark 1) local) (do (mark 2) missing)
+    (do (mark 3) (if flag (return 8) ()) true))))
+
+; Selects a native function reference after a short-circuit condition.
+(fn second [(flag bool/T)] i32/T :effects [mark]
+  (apply (select (do (mark 1) (ref/func missing)) (do (mark 2) (ref/func local))
+    (and flag (do (mark 3) false)))))
+
+; Calls the selected closure twice with the captured input.
+(fn captured [(n i32/T)] i32/T :effects [mark]
+  (let f (select (do (mark 1) (lambda [] (+ (mark 4) n))) (do (mark 2) (lambda [] (+ n (missing))))
+    (do (mark 3) true))
+    (+ (f) (f))))
+
+; Traps in the discarded prefix before evaluating the selected prefix.
+(fn trap-before [(n i32/T)] i32/T
+  (apply (select (do (i32// 42 n) missing) (do (mark 2) local) false)))
+
+; Traps in the discarded prefix after evaluating the selected prefix.
+(fn trap-after [(n i32/T)] i32/T
+  (apply (select (do (mark 1) local) (do (i32// 42 n) missing) true)))
+
+; Discards the choice after evaluating both prefixes and the condition.
+(fn discard [(flag bool/T)] i32/T
+  (do (select (do (mark 1) missing) (do (mark 2) missing) (do (mark 3) flag)) 0))
+
+; Selects the local function over a captured import.
+(fn capture [] i32/T
+  (let f missing (apply (lambda [] (apply (select local f true))))))
+
+; Stores the value read by the next selection.
+(global (mut last) i32/T 2)
+
+; Reads the selected value before two writes to the same global.
+(fn snapshot [(x i32/T)] i32/T
+  (select (global/get last) (do (global/set last x) 0) (do (global/set last (+ x 1)) true)))
+
+; Evaluates a discarded division in two calls to a capturing lambda.
+(fn twice [(x i32/T)] i32/T
+  (let/* [
+    (a (mark 1))
+    (b (mark 2))
+    (f (lambda [(n i32/T)] (select a (i32// b n) true)))]
+    (+ (f x) (f (+ x 1)))))

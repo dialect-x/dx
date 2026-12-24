@@ -2,7 +2,6 @@ import {fixtureCommand, fixtureResult} from './fixture.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkDerivations} from './derivation.mjs'
 import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
-import {checkKnownBranches} from './known-branch.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -1227,7 +1226,7 @@ const checks = new Map([
   ['table-limits', checkTableLimits],
   ['passive-elements', 'elements-command'],
   ['bindings', checkBindings],
-  ['known-branches', () => residentBuilds(build => checkKnownBranches(build))],
+  ['known-branches', ['branch-command', 'selection-command', 'propagation-command', 'fallback-command']],
   ['command-results', 'results-command'],
   ['aggregates', 'aggregate-command'],
   ['closures', 'closure-command'],
@@ -1266,7 +1265,8 @@ try {
   for (const name of groups.length ? new Set(groups) : checks.keys()) {
     const check = checks.get(name)
     if (!check) throw new Error(`Unknown group ${name}. Choose from ${[...checks.keys()].join(', ')}`)
-    if (typeof check === 'string') fixtures.add(check)
+    if (Array.isArray(check)) check.forEach(group => fixtures.add(group))
+    else if (typeof check === 'string') fixtures.add(check)
     else await check()
     if (name === 'data') fixtures.add('bulk-command')
   }

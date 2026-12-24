@@ -1,0 +1,105 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (let bytes (match (utf8/encode source) ((Ok data) data) (_ (trap)))
+    (match (cli/write-file (text/format "propagate-" name ".dx") bytes)
+      ((Ok _) ())
+      (_ (trap)))))
+
+; Each row names a program, its expected trace, its exit and its reference binary.
+(fn/private plan [(name text/T) (trace text/T) (exit text/T) (reference text/T)] unit/T
+  (cli/println (text/format "propagate-" name " " trace " " exit " " reference)))
+
+(fn/private expand [(name text/T) (before text/T) (after text/T)] unit/T
+  (let/* [
+    (path (text/format "propagate-" name ".dx"))
+    (source (match (cli/read-file-text path) ((Ok data) data) (_ (trap))))
+    (expanded (text/replace source before after))]
+    (do
+      (if (text/= source expanded) (do (cli/eprintln path) (trap)) ())
+      (save (text/format name "-expanded") expanded)
+      (plan name "-" "return" "-")
+      (plan (text/format name "-expanded") "-" "return" "-"))))
+
+(fn/private imports [(absent text/T)] text/T
+  (text/format "(import std/result :as r)\n(import std/option :as o)\n"
+    "(import/fn " absent " \"absent\" \"" absent "\" [i32/T] i32/T)\n"
+    "(import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n"))
+
+; A known success must evaluate the payload exactly once and erase the unused fallback.
+(fn/private successes [(payload text/T) (exit text/T)] unit/T
+  (let/* [
+    (program (lambda [(option bool/T) (body text/T)]
+      (text/format (imports "missing")
+        "(fn required [(x i32/T)] " (if option "(o/T i32/T)" "(r/T i32/T i32/T)") "\n"
+        "  (let n " body " (variant " (if option "o/T Some" "r/T Ok") " n)))\n"
+        "(fn main [] unit/T (do (required 42) ()))\n")))
+    (some (text/format "(variant o/T Some " payload ")"))
+    (ok (text/format "(variant (r/T i32/T i32/T) Ok " payload ")"))
+    (emit (lambda [(label text/T) (option bool/T) (body text/T) (reference text/T)]
+      (let name (text/format label "-" exit)
+        (do
+          (save name (program option body))
+          (plan name "once" exit (if (text/= reference "-") "-"
+            (text/format "propagate-" reference "-" exit)))))))]
+    (do
+      (emit "some" true payload "-")
+      (emit "ok" false payload "-")
+      (emit "option" true (text/format "(try/option " some ")") "some")
+      (emit "result" false (text/format "(try/result " ok ")") "ok")
+      (emit "fallback" false (text/format "(try/option " some " :error (missing 0))") "ok")
+      (emit "mapper" false (text/format "(try/result " ok " :map-error (lambda [e] (missing (+ x e))))") "ok"))))
+
+(fn/private failure [(name text/T) (trace text/T) (exit text/T) (body text/T)] unit/T
+  (do
+    (save name (text/format (imports "skipped") body "\n"))
+    (plan name trace exit "-")))
+
+(fn/private operand [(name text/T) (trace text/T) (exit text/T) (extract text/T)] unit/T
+  (failure name trace exit (text/format
+    "(fn required [(x i32/T)] (r/T bool/T i32/T)\n"
+    "  (let n (+ (observe 1) " extract ")\n"
+    "    (variant r/T Ok (= (skipped n) 0))))\n"
+    "(fn main [] unit/T\n"
+    "  (match (required 42) ((Err e) (do (observe e) ())) ((Ok _) (trap))))")))
+
+; Generates the comparison pairs and paths that stop before a strict argument or call.
+(fn main [] unit/T
+  (do
+    (expand "lazy" "(try/option (do (mark log 1) v) :error (do (mark log 2) 42))"
+      "(match (do (mark log 1) v) ((None) (raise (do (mark log 2) 42))) ((Some item) item))")
+    (expand "mapped" "(load x) :map-error (lambda [e] (+ e delta))"
+      "(result/map-error (load x) (lambda [e] (+ e delta)))")
+    (successes "(observe x)" "return")
+    (successes "(i32/div (observe x) 0)" "trap")
+    (operand "none" "error-value" "return" "(try/option (variant (o/T i32/T) None) :error (observe x))")
+    (operand "none-trap" "stopped" "trap" "(try/option (variant (o/T i32/T) None) :error (i32/div (observe x) 0))")
+    (operand "err" "error-value" "return" "(try/result (variant (r/T i32/T i32/T) Err (observe x)))")
+    (operand "ignore" "ignore" "return" "(try/result (variant (r/T i32/T i32/T) Err (observe 2)) :map-error (lambda [_] x))")
+    (operand "map" "mapped" "return" "(try/result (variant (r/T i32/T i32/T) Err (observe 2)) :map-error (lambda [e] (observe (+ x e))))")
+    (failure "labels" "stopped" "return" (text/format
+      "(fn combine [(a i32/T :default 0) (b i32/T :default 0) (c i32/T :default 0)] i32/T\n"
+      "  (skipped (+ a (+ b c))))\n"
+      "(fn required [] (o/T i32/T)\n"
+      "  (do\n"
+      "    (combine :b (observe 1) :a (try/option (variant (o/T i32/T) None)) :c (skipped 3))\n"
+      "    (variant o/T Some (skipped 4))))\n"
+      "(fn main [] unit/T (do (observe (o/value-or (required) 42)) ()))"))
+    (failure "choose" "error-value" "return" (text/format
+      "(fn choose [(flag bool/T)] (o/T i32/T)\n"
+      "  (let n (if flag (skipped (try/option (variant (o/T i32/T) None))) 42)\n"
+      "    (variant o/T Some (observe n))))\n"
+      "(fn main [] unit/T\n"
+      "  (do\n"
+      "    (observe (o/value-or (choose true) 1))\n"
+      "    (observe (o/value-or (choose false) 2))\n"
+      "    ()))"))
+    (failure "callback" "callback" "return" (text/format
+      "(fn main [] unit/T\n"
+      "  (do\n"
+      "    (observe (o/value-or (apply (lambda [] (o/T i32/T)\n"
+      "      (variant o/T Some (skipped (try/option (variant (o/T i32/T) None)))))) 42))\n"
+      "    (observe 43)\n"
+      "    ()))"))))

@@ -119,14 +119,15 @@ The [command export suite](docs/spec/compiler-tests.md) runs the registered fixt
 Use `tests/run-wasm.sh result-inference results-command` to [compare inferred and explicit results](docs/spec/emission-tests.md) and check native host traps and exceptions.
 Run `tests/run-wasm.sh closures closure-command` to [check closure identity and evaluation order](docs/spec/callbacks.md) in modules and stripped commands.
 Use `tests/run-wasm.sh aggregates aggregate-command` to [verify aggregate scalarization](docs/spec/emission-tests.md), reference identity and effects in discarded fields.
+Use `tests/run-wasm.sh --changed` to select [branch, selection, propagation and fallback checks](docs/spec/emission-tests.md#optimization-checks) independently for modules and commands.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [known branch checks](tests/known-branch.mjs) to shared dX fixtures.
-Compare folded branches with direct expressions and check runtime decisions through both runners.
+Move the [enum derivation checks](tests/derivation.mjs) to shared dX fixtures.
+Preserve coverage of large tag ranges and byte comparisons for unused implementations.
 
 ## Bootstrap details
 

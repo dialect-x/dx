@@ -1,0 +1,8 @@
+; Records a selected value or its operand.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Starts the command.
+(fn main [] unit/T
+  (do
+    (observe (select (observe 1) (observe 2) true))
+    (if/unlikely true () (trap))))

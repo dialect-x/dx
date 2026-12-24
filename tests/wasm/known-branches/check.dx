@@ -1,0 +1,38 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+(fn/private choose [(name text/T) (expression text/T)] unit/T
+  (save name (text/format
+    "(import std/pair)\n"
+    "(fn choose [(flag bool/T)] i32/T\n"
+    "  (let [a b] " expression " (+ a b)))\n")))
+
+; Generates equivalent conditions with different pattern orders and constant guards.
+(fn main [] unit/T
+  (let/* [
+    (yes "(pair/make 40 2)")
+    (no "(pair/make 10 3)")
+    (missing "(import/fn missing \"absent\" \"missing\" [] unit/T)\n")]
+    (do
+      (save "empty" "(fn main [] unit/T ())")
+      (save "folded" (text/format missing
+        "(fn main [] unit/T (if/likely false (missing) (if true () (trap))))"))
+      (save "matched" (text/format missing
+        "(fn main [] unit/T (match false (true (missing)) (false ())))"))
+      (choose "direct" (text/format "(if flag " yes " " no ")"))
+      (choose "false-first" (text/format "(match flag (false " no ") (true " yes "))"))
+      (choose "true-first" (text/format "(match flag (true " yes ") (false " no "))"))
+      (choose "always" (text/format "(match flag (true :when true " yes ") (false " no ") (_ " no "))"))
+      (choose "positive" (text/format "(match flag (true :when (! false) " yes ") (false " no ") (_ " no "))"))
+      (choose "discard" (text/format "(do flag " yes ")"))
+      (choose "never" (text/format "(match flag (_ :when false " no ") (_ " yes "))"))
+      (choose "negative" (text/format "(match flag (_ :when (! true) " no ") (_ " yes "))")))))

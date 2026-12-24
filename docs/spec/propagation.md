@@ -22,7 +22,7 @@ Both argument expressions still run in order.
 For example, in `(option/value-or-else (variant option/T Some (read)) (do (log) (lambda [] (retry))))`, the command calls `read` and then `log`.
 It can omit the import for `retry`.
 
-The compiler eliminates the failure branch of [immediate successful propagation](../../tests/known-branch.mjs) through `try/option` and `try/result`.
+The compiler eliminates the failure branch of [immediate successful propagation](../../tests/wasm/known-propagation/check.dx) through `try/option` and `try/result`.
 The payload of a fresh `Some` or `Ok` still runs once, including any side effects or trap.
 The compiler also omits the unused arm of a literal `if` after checking both paths.
 [Literal command tests](../../tests/wasm/literals/check.dx) compare signed and unsigned i32 comparisons, UTF-16 code unit lookups and text matches with their constant results.
@@ -35,7 +35,7 @@ The operands of `select` remain eager even with a constant condition.
 A command can drop the unused value and its callback import after preserving the effects and traps of both operands and the condition in source order.
 The compiler can omit later arguments, calls and their imports after an immediate `None` or `Err` in a strict expression.
 Earlier operands still run in source order, including calls with reordered arguments.
-[Executable tests](../../tests/known-branch.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
+[Executable tests](../../tests/wasm/fallbacks/check.dx) cover effects, traps, runtime branches and local exits from immediate lambdas.
 The compiler still checks the types of expressions following a known failure.
 
 Both callback payloads of a required `result/T` can now [share a row](../../.claude/skills/dx/references/language/result-arguments.md).

@@ -1,0 +1,41 @@
+; Records an operand before applying the loop limit.
+(import/fn record "host" "mark" [i32/T] i32/T)
+
+; Checks the exact trace and clears it.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Tracks the first test of the outer loop.
+(global (mut visited) bool/T false)
+
+; Ends the outer loop on its second test.
+(fn mark [(n i32/T)] i32/T
+  (if (= (record n) 6)
+    (if (global/get visited) 0 (do (global/set visited true) n))
+    n))
+
+; Checks both prefixes and the early return.
+(fn prefix [] bool/T (matches (array/literal _ 1 2 3)))
+
+; Checks both prefixes, the condition and the local call.
+(fn called [] bool/T (matches (array/literal _ 1 2 3 4)))
+
+; Checks the short-circuit condition.
+(fn skipped [] bool/T (matches (array/literal _ 1 2 4)))
+
+; Checks capture reuse across calls.
+(fn captured [] bool/T (matches (array/literal _ 1 2 3 4 4)))
+
+; Checks the prefix reached before the second trap.
+(fn trapped [] bool/T (matches (array/literal _ 1)))
+
+; Checks both operands on each invocation.
+(fn twice [] bool/T (matches (array/literal _ 1 2 1 2)))
+
+; Checks the break from a nested loop condition.
+(fn stopped [] bool/T (matches (array/literal _ 2 6 7)))
+
+; Checks the continue from a nested loop condition.
+(fn continued [] bool/T (matches (array/literal _ 1 2 3 6 7 6)))
+
+; Checks both operands followed by the selected value.
+(fn eager [] bool/T (matches (array/literal _ 1 2 1)))

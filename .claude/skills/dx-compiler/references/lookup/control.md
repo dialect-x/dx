@@ -41,7 +41,8 @@ For short-circuit operations, use `fold/logical-prefix` in both invocation analy
 Keep type checking and callback obligations on the full expression.
 Test a skipped call alongside the same call before the decisive operand and in an eager `select`.
 Compare a command with its minimal equivalent and run a dynamic prefix with a host callback and a trapping operand.
-Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches aggregates errors` and `tests/commands.sh command-exports` after changing shared branch or aggregate fixtures.
+Use `tests/run-wasm.sh --changed` for [branch and aggregate fixtures](../../../../../docs/spec/emission-tests.md#optimization-checks).
+Run `tests/commands.sh command-exports` at integration to include the command diagnostics.
 Keep runtime assertions on both paths and scope exact instruction or byte comparisons to the compiler that promises that layout.
 A reversed conditional can have the same behavior with a different instruction sequence.
 Compare each compiler’s output with its own direct payload and instantiate without an unused handler import.

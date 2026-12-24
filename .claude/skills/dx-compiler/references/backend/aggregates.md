@@ -40,7 +40,7 @@ For a recovered conditional, compare bytes after the first and second rebuilds.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm command-results closures` for host results, signature inference and closure behavior.
 
-Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches` after changing `fold/control`.
+Run `tests/run-wasm.sh --compiler FILE.wasm branch-command selection-command propagation-command fallback-command` after changing `fold/control`.
 When changing eager selection, keep `demand/children` and `emit/local-steps` in agreement about the retained operand.
 Test the discarded side with a trap and the selected side with a value that a later operand can change.
 Call a local lambda twice to exercise lifting and compare its bytes with a direct result when the discarded operand has no effects.

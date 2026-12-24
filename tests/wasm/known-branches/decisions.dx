@@ -1,0 +1,35 @@
+(import std/pair)
+
+; Records a test or selected arm.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Fails if an unreachable arm is evaluated.
+(import/fn missing "absent" "branch" [] i32/T)
+
+; Preserves the conditional prefix before the false arm.
+(fn choose [(flag bool/T)] i32/T :effects [mark]
+  (if/likely (and flag (do (mark 1) false)) (missing) (mark 2)))
+
+; Exits while testing the condition.
+(fn early [(flag bool/T)] i32/T :effects [mark]
+  (if/unlikely (do (if flag (return (mark 3)) ()) true) (mark 4) (missing)))
+
+; Evaluates a division inside a negated condition.
+(fn risky [(n i32/T)] i32/T :effects []
+  (if (! (do (i32// 21 n) false)) 6 (missing)))
+
+; Selects a pair after an effectful test.
+(fn pair-up [(flag bool/T)] (pair/T i32/T i32/T) :effects [mark]
+  (if (or flag (do (mark 7) true))
+    (pair/make (mark 8) (mark 9))
+    (pair/make (missing) (missing))))
+
+; Consumes both fields of the selected pair.
+(fn both [(flag bool/T)] i32/T (let [a b] (pair-up flag) (+ a b)))
+
+; Skips a captured callback in the unreachable arm.
+(fn capture [(flag bool/T)] i32/T :effects [mark]
+  (let f missing (apply (lambda [] (if (and flag false) (f) (mark 10))))))
+
+; Starts the command.
+(fn main [] unit/T ())

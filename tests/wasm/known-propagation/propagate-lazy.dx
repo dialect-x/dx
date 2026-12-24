@@ -1,0 +1,18 @@
+(import std/option :as o)
+(import std/result :as r)
+
+(fn/private required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
+  (let n (try/option (do (mark log 1) v) :error (do (mark log 2) 42))
+    (do (mark log 3) (variant r/T Ok n))))
+
+(fn/private mark [(log (array/T i32/T)) (n i32/T)] unit/T
+  (array/set log 0 (+ (* 10 (array/get log 0)) n)))
+
+; Checks success and failure in one invocation.
+(fn main [] unit/T
+  (let log (array/literal _ 0)
+    (do
+      (if (= (r/value-or (required (variant o/T Some 7) log) 0) 7) () (trap))
+      (match (required (variant o/T None) log)
+        ((Err 42) (if (= (array/get log 0) 1312) () (trap)))
+        (_ (trap))))))

@@ -10,7 +10,7 @@ The [pattern tests](../../tests/standalone/pattern.test.dx) exercise nullable fi
 The [diagnostic tests](../../compiler/diagnostic.test.dx) verify literal types, redundant products and missing-case witnesses next to both signed minima.
 
 The [boolean match tests](../../tests/standalone/pattern.test.dx) check subject effects, guarded fallthrough and the selection of exactly one arm.
-The [command checks](../../tests/known-branch.mjs) compare both orders of a boolean match with the equivalent conditional at the byte level.
+The [command checks](../../tests/wasm/known-branches/check.dx) compare both orders of a boolean match with the equivalent conditional at the byte level.
 
 The [Wasm reader tests](../../tests/standalone/wasm.test.dx) check section spans, debug names, typed imports and exports, continuation handlers and instruction operands against fixed byte sequences.
 The [source loader tests](../../compiler/source.test.dx) check invalid and duplicate module names in both the entry file and an imported file.
@@ -22,7 +22,7 @@ The [pair tests](../../tests/standalone/pair.test.dx) cover stored values, gener
 The [host checks](../../tests/wasm/aggregates/run.sh) verify that fresh pairs cross both exits without record allocations or field reads and that the public signature stays unchanged.
 
 The [control tests](../../tests/standalone/control.test.dx) exercise nested loops, labeled transfers, generic calls and early exits across numeric widths.
-The [host tests](../../tests/known-branch.mjs) verify evaluation order, traps and skipped imports in short-circuit expressions.
+The [host tests](../../tests/wasm/known-branches/logical.dx) verify evaluation order, traps and skipped imports in short-circuit expressions.
 The [conversion checks](../../tests/scalar.mjs) exercise signed and unsigned boundaries and the [diagnostic tests](../../compiler/diagnostic.test.dx) reject incorrect operand types at each width.
 
 The [result tests](../../tests/standalone/result.test.dx) combine contextual success types, generic error mappers, guarded matches and nested branches.

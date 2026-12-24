@@ -6,7 +6,7 @@ The [effect checker](../../compiler/demand.dx) and [command optimizer](../../com
 The [operand model](../../verify/pattern.dx) compares effect reports and host calls in 320 guarded programs on both inputs.
 
 The [effect checker](../../compiler/effect.dx) recognizes match guards forced by a later `false` in `and` or `true` in `or`.
-The [model](../../verify/pattern.dx) checks both inputs and the [command tests](../../tests/known-branch.mjs) verify traps and calls in the evaluated prefix.
+The [model](../../verify/pattern.dx) checks both inputs and the [command tests](../../tests/wasm/known-branches/run.sh) verify traps and calls in the evaluated prefix.
 
 The [effect checker](../../compiler/effect.dx) follows negated constants in guards and callback predicates.
 The [command optimizer](../../compiler/fold.dx) keeps setup and earlier exits when it removes an unreachable arm.
@@ -66,7 +66,7 @@ The [rejectedGuards model](../../verify/control-flow.md#guard-setup-rejection-an
 
 Command builds [discard impossible match arms](../../compiler/fold.dx) after checking every arm.
 A literal false guard excludes its arm and a literal true guard on a catch-all excludes the following arms.
-[Emission checks](../../tests/known-branch.mjs) verify that the subject runs once and the command omits unused imports.
+[Emission checks](../../tests/wasm/known-branches/guarded.dx) verify that the subject runs once and the command omits unused imports.
 
 A guard ending in a boolean literal after `do` or `let` keeps its setup within the pattern that matched.
 Command builds exclude a rejected body or omit the fallback after an unconditional success.

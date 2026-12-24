@@ -1,0 +1,25 @@
+; Checks and clears the recorded operands.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks subjects and the selected guard prefix.
+(fn subjects [] bool/T (matches (array/literal _ 0 1 2 20 3 30 31)))
+
+; Checks guard evaluation through a pair result and an early return.
+(fn pairs [] bool/T (matches (array/literal _ 40 41 0 10 11 0 1 11 1 2 11 12)))
+
+; Checks the early return from a negated guard.
+(fn negated [] bool/T (matches (array/literal _ 0 51 52 54 1 52 54 2 52 53)))
+
+; Checks the evaluated prefixes of both logical guards.
+(fn logic [] bool/T (matches (array/literal _ 1 61 64 61 61 62 63 64)))
+
+; Checks the effect of a discarded result.
+(fn discarded [] bool/T (matches (array/literal _ 71 73 74 71 72)))
+
+; Checks short-circuiting under either host flag.
+(fn logical [(flag bool/T)] bool/T
+  (matches (array/literal _ 1 2 3 4 (if flag 6 5))))
+
+; Checks decisions with early exits and multiple results.
+(fn decisions [(flag bool/T)] bool/T
+  (matches (if flag (array/literal _ 1 2 3 8 9 10) (array/literal _ 2 4 7 8 9 10))))

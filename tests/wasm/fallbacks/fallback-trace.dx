@@ -1,0 +1,8 @@
+; Checks and clears the observed values.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks a two-step fallback trace.
+(fn two [(a i32/T) (b i32/T)] bool/T (matches (array/literal _ a b)))
+
+; Checks a three-step fallback trace.
+(fn three [(a i32/T) (b i32/T) (c i32/T)] bool/T (matches (array/literal _ a b c)))

@@ -75,9 +75,11 @@ They compare inferred signatures with explicit annotations for direct calls, gen
 Run `tests/run-wasm.sh closures closure-command` to exercise implicit module exports and stripped commands.
 Both suites compare the bytes of inlined closures with equivalent direct calls.
 
-[Propagation checks](../../tests/known-branch.mjs) exercise the resident command compiler.
+Run `tests/run-wasm.sh known-branches branch-command` to compare [boolean matches](../../tests/wasm/known-branches/check.dx) with direct conditionals and check the effects of guarded arms.
+Use `known-selection selection-command` for [strict operands and loop exits](../../tests/wasm/known-selection/run.sh) and `fallbacks fallback-command` for [callback evaluation](../../tests/wasm/fallbacks/check.dx).
+The [propagation checks](../../tests/wasm/known-propagation/run.sh) run with `known-propagation propagation-command`.
 They compare `try/option` with an explicit match and `try/result` with a capturing error mapper against a separate mapping call.
-Both alternatives run success and failure paths before the tests compare command sizes.
+Both alternatives run success and failure paths and the direct translation must be no larger than its expansion.
 
 [Conditional checking](../../compiler/body.dx) and [Wasm emission](../../compiler/emit.dx) use explicit work lists for nested `if` arms and conditions.
 The [command tests](../../tests/command-exports.mjs) exercise 2,048 levels in each position with both flag values.
