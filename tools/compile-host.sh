@@ -22,12 +22,9 @@ if [[ $host != test-host || ${1-} != --helpers ]]; then
     -ldl -lm -lpthread -o "$work/$host"
 fi
 if [[ $host == test-host ]]; then
-  wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools/../compiler::." --dir "$tools/../std::std" \
-    "$lib/dx.wasm" --std-preopen --entry test-output.dx build </dev/null >"$work/test-output.wasm"
-  wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools::." --dir "$tools/../std::std" \
-    "$lib/dx.wasm" --std-preopen --entry test-files.dx build </dev/null >"$work/test-files.wasm"
-  wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools/../compiler::." --dir "$tools/../std::std" \
-    "$lib/dx.wasm" --std-preopen --entry test-record.dx build </dev/null >"$work/test-record.wasm"
+  build_helper compiler test-output
+  build_helper tools test-files
+  build_helper compiler test-record
   mv -T -- "$work/test-record.wasm" "$lib/test-record.wasm"
   mv -T -- "$work/test-files.wasm" "$lib/test-files.wasm"
   mv -T -- "$work/test-output.wasm" "$lib/test-output.wasm"

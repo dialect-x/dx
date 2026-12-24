@@ -14,9 +14,33 @@ unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
 bash "$work/tools/test-host.sh" --install
 bash "$work/tools/test-host.sh" --check
+# Removing one path cannot silently narrow the recorded dependency set.
+cp "$work/lib/test-host.inputs" "$work/stamp"
+sed -i 's| ./std/command.dx | |' "$work/lib/test-host.inputs"
+if bash "$work/tools/test-host.sh" --check; then exit 1; fi
+mv "$work/stamp" "$work/lib/test-host.inputs"
+# An unused library edit leaves the helpers current until a helper imports it.
+cp "$work/std/xml.dx" "$work/original.dx"
+printf '\n' >>"$work/std/xml.dx"
+bash "$work/tools/test-host.sh" --check
+cp "$work/compiler/test-record.dx" "$work/record.dx"
+printf '(import std/xml)\n' >>"$work/compiler/test-record.dx"
+if bash "$work/tools/test-host.sh" --check; then exit 1; fi
 # A helper edit should not need a C toolchain or replace the native executable.
-printf '\n' >>"$work/compiler/test-record.dx"
 CC=false bash "$work/tools/test-host.sh" --refresh
+bash "$work/tools/test-host.sh" --check
+mv "$work/original.dx" "$work/std/xml.dx"
+touch -t 200001010000 "$work/std/xml.dx"
+if bash "$work/tools/test-host.sh" --check; then exit 1; fi
+mv "$work/record.dx" "$work/compiler/test-record.dx"
+CC=false bash "$work/tools/test-host.sh" --refresh
+bash "$work/tools/test-host.sh" --check
+# An indirect input still matters when its timestamp predates the entire checkout.
+cp "$work/std/command.dx" "$work/command.dx"
+printf '\n' >>"$work/std/command.dx"
+touch -t 200001010000 "$work/std/command.dx"
+if bash "$work/tools/test-host.sh" --check; then exit 1; fi
+mv "$work/command.dx" "$work/std/command.dx"
 bash "$work/tools/test-host.sh" --check
 bash tests/commands/changed.sh "$work"
 cd "$work/app"

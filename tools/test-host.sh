@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the native test engine and its dX reporter for the current installation.
-set -euC
+set -euCo pipefail
 [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo 'The test host requires Linux amd64.' >&2; exit 2; }
 host_inputs() {
   sha256sum tools/{test-host.sh,compile-host.sh,test-host.c,compiler-worker.h,command-engine.h,scalar-host.h,scalar-options.txt}
@@ -9,11 +9,45 @@ host_inputs() {
 host_identity() {
   stat -Lc '%d:%i:%s:%z' lib/test-host
 }
-# Check the helper sources independently of edits to the checkout compiler.
-inputs() (
+# Include the paths in the digest so a missing dependency invalidates the stamp.
+helper_inputs() (
   cd -- "$root" || exit 1
   export LC_ALL=C
-  host_inputs && sha256sum tools/{test-files,repository-path}.dx compiler/{test-import,test-output,test-record}.dx std/*.dx
+  host_inputs || exit 1
+  printf 'inputs %s\n' "$*"
+  sha256sum -- "$@" | sha256sum
+)
+# Compile with the seed and verify its exact import closure before publishing any helper.
+build_helper() (
+  cd -- "$root"
+  export LC_ALL=C
+  local dir=$1 name=$2 file actual
+  local -a proof paths args=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y
+    --dir "$root/$1::." --dir "$root/std::std" "$lib/dx.wasm" --std-preopen --entry "$2.dx")
+  if [[ -z $before ]]; then
+    "${args[@]}" build </dev/null >"$work/$name.wasm"
+    return
+  fi
+  if ! "${args[@]}" build-inputs -- --proof "$dir" . "$seed" \
+      </dev/null >"$work/$name.wasm" 2>"$work/$name.inputs"; then
+    cat "$work/$name.inputs" >&2
+    return 1
+  fi
+  mapfile -t proof <"$work/$name.inputs"
+  [[ ${proof[0]-} == 'dx-run-v1 '* && ${proof[1]-} =~ ^[0-9a-f]{64}$ ]] || {
+    echo "Missing input proof for $name" >&2
+    return 1
+  }
+  paths=(lib/dx.wasm "$dir/$name.dx")
+  for file in "${proof[@]:2}"; do
+    [[ $file =~ ^(std/)?[a-z0-9_-]+\.dx$ ]] || return 1
+    if [[ $file == std/* ]]; then paths+=("./$file"); else paths+=("$dir/$file"); fi
+  done
+  sha256sum - "${paths[@]}" <"$work/$name.wasm" >"$work/$name.sums"
+  actual=$(sha256sum <"$work/$name.sums")
+  [[ ${actual%% *} == "${proof[1]}" ]] || { echo "Changed inputs for $name" >&2; return 1; }
+  # Drop only the output and seed lines from the verified source list.
+  tail -n +3 "$work/$name.sums" >>"$work/sources"
 )
 outputs() (
   cd -- "$root" || exit 1
@@ -53,12 +87,18 @@ if [[ ${1-} == --check-eval ]]; then
 fi
 if [[ ${1-} == --check ]]; then
   [[ -f $stamp && ! -L $stamp ]]
-  current=$(inputs && outputs)
-  [[ $current == "$(<"$stamp")" ]]
+  saved=$(<"$stamp")
+  read -r -a files <<< "${saved#*$'\ninputs '}"
+  [[ ${files[*]} =~ ^((\./std|tools|compiler)/[a-z0-9_-]+\.dx( |$))+$ ]] || exit 1
+  current=$(helper_inputs "${files[@]}" && outputs)
+  [[ $current == "$saved" ]]
   exit
 fi
 host=test-host before=
-if [[ -f $root/tools/bootstrap.sh ]]; then before=$(inputs); fi
+if [[ -f $root/tools/bootstrap.sh ]]; then
+  before=$(cd -- "$root" && LC_ALL=C host_inputs)
+  seed=$(cd -- "$root" && sha256sum lib/dx.wasm)
+fi
 if [[ ${1-} == --refresh && -n $before ]] && "$root/tools/test-host.sh" --check-eval; then
   # Only the Wasm helpers changed, so keep the executable and verify it again before recording it.
   identity=$(cd "$root" && LC_ALL=C host_identity)
@@ -69,9 +109,12 @@ else
   source "$root/tools/compile-host.sh" --full
 fi
 if [[ -n $before ]]; then
-  after=$(inputs)
-  [[ $before == "$after" ]]
-  printf '%s\n' "$before" >"$work/inputs"
+  # Compare the combined stamp with the exact sources used for all three builds.
+  LC_ALL=C sort -k2,2 "$work/sources" | uniq >"$work/unique"
+  mapfile -t files < <(cut -c67- "$work/unique")
+  helper_inputs "${files[@]}" >"$work/inputs"
+  expected=$(sha256sum <"$work/unique")
+  [[ $(<"$work/inputs") == "$before"$'\ninputs '"${files[*]}"$'\n'"$expected" ]]
   outputs >>"$work/inputs"
   # Only record a positive result for a stable seed and engine.
   if key=$(eval_identity "$lib/dx.wasm") && eval_probe "$lib/dx.wasm" &&

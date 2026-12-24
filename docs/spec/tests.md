@@ -8,6 +8,11 @@ On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [direc
 Use [`tests/changed.sh`](../../tests/changed.sh) for fast feedback on checkout edits after a full `./dx test` run.
 When the installed test helpers are stale, the selector runs `tools/test-host.sh --refresh` before discovery, including for `--list`.
 This rebuilds the Wasm helpers and reuses the native executable if its sources and identity still match the installation record.
+The checkout records the union of the source paths read by the discovery, listing and reporting helpers.
+Each helper build checks the seed compiler’s input proof against the emitted Wasm, the seed and its source files.
+A change to a transitive input invalidates the record even if the file timestamp goes backwards.
+Edits to unused standard modules leave the helpers current.
+The selector still checks the dependencies of each test suite separately.
 The selector runs regular dX suites with changed direct or transitive inputs, including manifest and lockfile presence.
 Pass `--compiler FILE.wasm` to reuse a current command, then optionally `--list` to preview the selection and a base commit to compare against instead of `HEAD`.
 The selector includes untracked files, staged edits and both paths of a move.

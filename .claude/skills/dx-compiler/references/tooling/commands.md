@@ -199,6 +199,9 @@ Check completion order to see which group delayed the finish, since durations ex
 Run `tests/commands.sh script-runner` and `tests/commands.sh command-runner` after scheduling changes to check completion order, locking and failure handling.
 Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
+If a native test unexpectedly falls back to Node after library edits, run `tools/test-host.sh --check` and use `tools/test-host.sh --refresh` for stale helpers.
+Run `tests/commands.sh --native checkout-commands` to verify that imported modules invalidate the helpers and unrelated edits leave them current.
+
 For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
 The same command accepts `core`, `scalarStream`, `unsaved`, `checks`, `mixed`, `discovery`, `filtered`, `cache`, `examples`, `library`, `workspace`, `modules`, `loose`, `pool` and `pages` in any combination.
 Use `core` for all three single-file groups or choose `focused` for one-shot tests, `sessions` for resident edits and undo or `poolEdits` for pooled data and host changes.
