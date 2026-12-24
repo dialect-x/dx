@@ -1,0 +1,36 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Accepts an exact effect report or inferred type regardless of object member order.
+(fn matches [(line text/T) (key text/T) (expected text/T)] bool/T
+  (match (json/read line)
+    ((Ok (Object (:or
+      (:array {key "ok" value (Bool true)} {key name value (String value)})
+      (:array {key name value (String value)} {key "ok" value (Bool true)}))))
+      (and (or (text/= key "effects") (text/= key "type")) (text/= name key) (text/= value expected)))
+    (_ false)))
+
+(fn/private position [(s text/T)] bool/T
+  (match (text/parse-i32 s) ((Some n) (> n 0)) (_ false)))
+
+; Compare the complete message after a one-based location in the selected entry.
+(fn/private allowed [(message text/T) (file text/T) (diagnostics (array/T text/T))] bool/T
+  (let/* [
+    (prefix (text/format file ":"))
+    (_ (if (text/starts-with message prefix) () (return false)))
+    (location (text/slice-code-units message (text/code-unit-length prefix) (text/code-unit-length message)))
+    ([line rest] (match (text/split-once location ":") ((Some pair) pair) (_ (return false))))
+    ([column body] (match (text/split-once rest ": ") ((Some pair) pair) (_ (return false))))]
+    (and (position line) (position column) (! (text/= body ""))
+      (array/any diagnostics (lambda [candidate] (text/= candidate body))))))
+
+; Checks acceptance or an allowed rejection diagnostic for the given entry file.
+(fn checked [(line text/T) (file text/T) (rejected bool/T) (diagnostics (array/T text/T))] bool/T
+  (match (json/read line)
+    ((Ok (Object (:array {key "ok" value (Bool true)}))) (! rejected))
+    ((Ok (Object (:or
+      (:array {key "ok" value (Bool false)} {key "diagnostic" value (String message)})
+      (:array {key "diagnostic" value (String message)} {key "ok" value (Bool false)}))))
+      (and rejected (allowed message file diagnostics)))
+    (_ false)))

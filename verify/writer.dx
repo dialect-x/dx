@@ -25,7 +25,7 @@
 
 ; Renders the root query and diagnostic from the same predicted path.
 ; A null path requests an empty report and a missing path leaves explicit predictions alone.
-(fn/private complete [(item json/T)] json/T
+(fn complete [(item json/T)] json/T
   (match (json/field item "path")
     ((None) item)
     ((Some path)

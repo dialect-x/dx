@@ -42,18 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [effect verifier](verify/effects.md) now runs both baseline programs and mutation witnesses in Wasmtime with dX hosts.
-The [witness controls](tests/effect-witness.sh) distinguish the first forbidden call from unrelated traps, wrong setup order, normal returns and fuel exhaustion.
-Node still coordinates case generation, compiler sessions and mutation builds.
+The [standalone effect verifier](verify/effects.md) checks 4,406 programs across nine models with dX and Wasmtime.
+The clean bootstrap exercises the same entry point without Node.
+Node still coordinates executable models and mutations.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run a focused [effect model](verify/effects.md) end to end without Node.
-Start with the recursive callback model and compare generated sources, effect reports and bound diagnostics with the existing runner.
-Keep the ordinary and mutation paths available while expanding standalone coverage.
+Run the [pipeline models](verify/control-flow.md#pipelines-and-early-exits) end to end without Node.
+Send their compiled programs to the existing Wasmtime replay host and compare the observed calls and results with the full verifier.
 
 ## Bootstrap details
 

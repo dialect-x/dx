@@ -2,7 +2,7 @@
 
 [Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
 
-The [checker comparison](effect.mjs) generates every program in a small language and sends each one through the standalone compiler's `session` protocol.
+The [checker comparison](effect.sh) generates every program in a small language and sends each one through the standalone compiler's `session` protocol.
 It requires a host-access diagnostic naming a reachable import outside the declared bound.
 A syntax error or unrelated type error fails the comparison.
 
@@ -10,7 +10,13 @@ Use the [model index](models.md) to find a check by topic or selector and the [m
 
 ## Choose a compiler
 
-Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
+Run `verify/effect.sh` to check all nine [checker-only models](models.md#reachable-host-calls) with dX and Wasmtime.
+Use `verify/effect.sh --model callbacks --model methods` to check a subset.
+The [driver](effect-check.dx) validates the mutation sites, generates each program once and checks the ordered replies against its predictions.
+It rejects selectors that need runtime execution.
+
+Use `node verify/effect.mjs` for the [full suite](effect.mjs), including executable models, or add `--mutate` to check mutations.
+Both runners build the checkout compiler by default and accept `--compiler FILE.wasm` to use a particular command.
 The selected command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
 Loading a missing writer or generator also requires streaming support for `module-inputs`.
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler).

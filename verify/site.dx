@@ -80,7 +80,8 @@
 (fn/private fail [(message text/T)] text/T
   (do (cli/eprintln message) (cli/exit 2) (trap)))
 
-(fn/private load [(file text/T)] text/T
+; Reads a registered mutation source from a compiler directory grant.
+(fn load [(file text/T)] text/T
   (let path (match (text/split-once file "/") ((Some ["compiler" local]) local) (_ (trap)))
     (match (cli/read-file-text path)
       ((Err (Io code)) (fail (text/format file ": cannot read file (errno " code ")")))

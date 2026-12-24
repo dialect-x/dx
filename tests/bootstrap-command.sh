@@ -20,6 +20,7 @@ if ! bash tests/run-wasm.sh --modules --compiler "$command" 2> "$work/modules.er
   exit 1
 fi
 bash tests/run-wasm.sh --abi --compiler "$command"
+bash verify/effect.sh --compiler "$command"
 
 reject() {
   local expected=$1

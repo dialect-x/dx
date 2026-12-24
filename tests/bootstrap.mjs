@@ -89,6 +89,7 @@ async function verify() {
     'application', 'editor', 'frontend', 'propagation', 'in-memory', 'compile-snapshot', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
+  hostChecks.add(join(repo, 'verify/effect.sh'))
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
   // Quoted data imports are source inputs to the self-hosted test suites.
   const fixtures = join(repo, 'tests/fixtures')
@@ -105,7 +106,7 @@ async function verify() {
     '.claude-plugin/marketplace.json', 'plugins/dx-language/plugin.json', 'plugins/dx-language/skills/dx/SKILL.md',
   ]
   if (includeNative) files.push('Cargo.toml', 'Cargo.lock', 'rustfmt.toml')
-  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench', 'wit', 'host'] : []), guides]) {
+  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {
     const options = {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||

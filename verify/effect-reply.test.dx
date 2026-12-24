@@ -1,0 +1,63 @@
+(import effect-reply :as reply)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(test "inspection replies preserve the exact report and inferred type in either field order"
+  (and
+    (reply/matches "{\"ok\":true,\"effects\":\"(effects\\n  item)\"}" "effects" "(effects\n  item)")
+    (reply/matches "{\"type\":\"i32/T\", \"ok\":true}" "type" "i32/T")
+    (! (reply/matches "{\"ok\":true,\"effects\":\"(effects)\"}" "effects" "(effects )"))
+    (! (reply/matches "{\"ok\":true,\"type\":\"x\"}" "effects" "x"))
+    (! (reply/matches "{\"ok\":true,\"extra\":\"x\"}" "extra" "x"))))
+
+(test "inspection replies reject duplicates, incorrect shapes and malformed JSON"
+  (array/all (array/literal text/T
+    "{\"type\":\"x\",\"type\":\"x\"}"
+    "{\"ok\":true,\"type\":\"x\",\"type\":\"x\"}"
+    "{\"ok\":true,\"ok\":true,\"type\":\"x\"}"
+    "{\"ok\":true,\"type\":\"x\",\"extra\":0}"
+    "{\"ok\":false,\"type\":\"x\"}"
+    "{\"ok\":1,\"type\":\"x\"}"
+    "{\"ok\":true,\"type\":null}"
+    "{\"ok\":true,\"type\":\"x\"}garbage"
+    "{\"ok\":true"
+    "null")
+    (lambda [line] (! (reply/matches line "type" "x")))))
+
+(fn/private rejected [(message text/T)] bool/T
+  (reply/checked (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")
+    "callbacks.dx" true (array/literal text/T "first: a\nb" "second" "")))
+
+(test "bound diagnostics permit any complete predicted message including colons and newlines"
+  (and
+    (rejected "callbacks.dx:5:19: first: a\nb")
+    (rejected "callbacks.dx:5:19: second")
+    (reply/checked "{\"diagnostic\":\"callbacks.dx:1:1: second\",\"ok\":false}"
+      "callbacks.dx" true (array/literal text/T "second"))))
+
+(test "bound diagnostics require the exact entry and positive line and column"
+  (array/all (array/literal text/T
+    "other.dx:5:19: second"
+    "callbacks.dx.more:5:19: second"
+    "callbacks.dx:0:19: second"
+    "callbacks.dx:5:-1: second"
+    "callbacks.dx:5:19:second"
+    "callbacks.dx:5:x: second"
+    "callbacks.dx::1: second"
+    "callbacks.dx:1: second"
+    "callbacks.dx:1:1: "
+    "callbacks.dx:1:1: first: a"
+    "callbacks.dx:1:1: second\nextra")
+    (lambda [message] (! (rejected message)))))
+
+(test "check replies reject reversed decisions and extra or repeated fields"
+  (let options (array/literal text/T "second")
+    (and
+      (reply/checked "{\"ok\":true}" "callbacks.dx" false options)
+      (! (reply/checked "{\"ok\":true}" "callbacks.dx" true options))
+      (! (reply/checked "{\"ok\":true,\"ok\":true}" "callbacks.dx" false options))
+      (! (reply/checked "{\"ok\":true,\"extra\":0}" "callbacks.dx" false options))
+      (! (reply/checked "{\"ok\":false,\"diagnostic\":\"callbacks.dx:1:1: second\"}" "callbacks.dx" false options))
+      (! (reply/checked "{\"ok\":false,\"diagnostic\":\"callbacks.dx:1:1: second\",\"ok\":false}"
+        "callbacks.dx" true options)))))

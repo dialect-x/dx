@@ -1,0 +1,151 @@
+(import bound)
+(import effect-reply :as reply)
+(import grant)
+(import model)
+(import recursion)
+(import site)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/utf8)
+(import writer)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private (require A E) [(value (result/T A E)) (message text/T)] A
+  (match value
+    ((Ok item) item)
+    (_ (do (fail message) (trap)))))
+
+; Keep registration order and check every mutation site even on a focused run.
+(fn/private select-models [(names (array/T text/T))] unit/T
+  (let/* [
+    (table (model/table))
+    (indices (match (model/select table names)
+      ((Ok values) values)
+      ((Err message) (return (fail message)))))]
+    (do
+      (array/for-each (site/check (site/matching table "") site/load)
+        (lambda [result] (match result ((Err message) (fail message)) (_ ()))))
+      (array/for-each indices (lambda [i]
+        (let item (array/get (get table models) i)
+          (match (get item mode)
+            ((Check) (cli/println (text/format (get item name) " " (get item count))))
+            (_ (if (= (array/length names) 0) ()
+              (fail (text/format "Model requires execution: " (get item name))))))))))))
+
+(fn/private lookup [(name text/T)] model/T
+  (match (array/find (get (model/table) models) (lambda [item] (text/= name (get item name))))
+    ((Some item) item)
+    (_ (do (fail (text/format "Unknown model " name)) (trap)))))
+
+(fn/private generate [(item model/T)] json/T
+  (match item
+    ({module "verify/recursion.dx" entry "callbacks"} (recursion/encode (recursion/callbacks)))
+    ({module "verify/recursion.dx" entry "methods"} (recursion/encode (recursion/methods)))
+    ({module "verify/recursion.dx" entry "forwarding"} (recursion/encode (recursion/forwarding)))
+    ({module "verify/bound.dx" entry "derived"} (bound/encode (bound/derived)))
+    ({module "verify/bound.dx" entry "choices"} (bound/encode (bound/choices)))
+    ({module "verify/bound.dx" entry "matches"} (bound/encode (bound/matches)))
+    ({module "verify/bound.dx" entry "defaults"} (bound/encode (bound/defaults)))
+    ({module "verify/grant.dx" entry "allowances"} (grant/encode (grant/allowances)))
+    ({module "verify/grant.dx" entry "delegation"} (grant/encode (grant/delegation)))
+    (_ (do (fail (text/format "No generator for " (get item name))) (trap)))))
+
+(fn/private source [(row json/T)] text/T
+  (require (json/decode-field row "text" json/decode-text) "Missing program text"))
+
+(fn/private request [(row json/T)] unit/T
+  (let program (source row)
+    (do
+      (match (json/field row "report")
+        ((Some (String _))
+          (let unbounded (match (text/split-once program " :effects []")
+            ((Some [before after]) (text/format before after))
+            (_ (trap)))
+            (cli/println (text/format "inspect-source " (json/quote unbounded) "\teffects root"
+              (match (json/field row "helperType") ((Some (String _)) "\ttype 3 5") (_ ""))))))
+        ((None) ())
+        (_ (trap)))
+      (cli/println (text/format "inspect-source " (json/quote program) "\tcheck")))))
+
+; Save the predictions once so the reply checker consumes the same cases as the compiler.
+(fn/private prepare [(item model/T)] unit/T
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (match (generate item) ((Array values) (array/map values writer/complete)) (_ (trap))))
+    (name (get item name))
+    (path (text/format name ".json"))]
+    (do
+      (if (= (array/length cases) (get item count)) () (fail (text/format "Unexpected case count in " name)))
+      (array/for-each cases (lambda [row]
+        (if (set/insert seen (source row)) () (fail (text/format "Duplicate source in " name)))))
+      (let data (require (json/write (variant json/T Array cases)) path)
+        (require (cli/write-file path (require (utf8/encode data) path)) path))
+      (array/for-each cases request))))
+
+(type/alias/private Replies (iter/T (result/T text/T cli/TextReadError)))
+
+(fn/private next [(lines Replies) (file text/T)] text/T
+  (match (iter/next lines)
+    ((Some (Ok line)) line)
+    ((Some (Err e)) (do (fail (cli/format-stdin-error e)) (trap)))
+    (_ (do (fail (text/format "Missing compiler reply for " file)) (trap)))))
+
+(fn/private reported [(line text/T) (effects text/T) (row json/T)] bool/T
+  (match (text/split line "\t")
+    ((:array report inferred)
+      (and (reply/matches report "effects" effects)
+        (match (json/field row "helperType")
+          ((Some (String value)) (reply/matches inferred "type" value))
+          (_ false))))
+    ((:array report)
+      (and (reply/matches report "effects" effects)
+        (match (json/field row "helperType") ((Some (String _)) false) (_ true))))
+    (_ false)))
+
+(fn/private compare [(file text/T) (lines Replies) (row json/T)] i32/T
+  (let/* [
+    (rejected (require (json/decode-field row "expected" json/decode-bool) "Missing bound prediction"))
+    (diagnostics (require (json/decode-field row "diagnostics" (json/decode-array json/decode-text)) "Missing diagnostics"))]
+    (do
+      (match (json/field row "report")
+        ((Some (String effects))
+          (let line (next lines file)
+            (if (reported line effects row) ()
+              (fail (text/format file " unexpected inspection: " line "\n" (source row))))))
+        ((None) ())
+        (_ (trap)))
+      (let line (next lines file)
+        (if (reply/checked line file rejected diagnostics) ()
+          (fail (text/format file " unexpected bound reply: " line "\n" (source row)))))
+      (if rejected 1 0))))
+
+(fn/private check [(item model/T)] unit/T
+  (let/* [
+    (name (get item name))
+    (path (text/format name ".json"))
+    (file (text/format name ".dx"))
+    (data (require (cli/read-file-text path) path))
+    (cases (match (require (json/read data) path)
+      ((Array values) :when (= (array/length values) (get item count)) values)
+      (_ (do (fail (text/format "Invalid predictions for " name)) (trap)))))
+    (lines (cli/stdin-lines))
+    (denied (array/fold cases 0 (lambda [n row] (+ n (compare file lines row)))))]
+    (match (iter/next lines)
+      ((None) (cli/println (text/format "Host effect model (" name ") agreed on "
+        (- (get item count) denied) " accepted and " denied " rejected programs")))
+      (_ (fail (text/format "Unexpected extra compiler reply for " file))))))
+
+; Selects checker models, emits their inspections and validates the compiler replies.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "select" :rest names) (select-models names))
+    ((:array "prepare" name) (prepare (lookup name)))
+    ((:array "check" name) (check (lookup name)))
+    (_ (cli/exit 2))))
