@@ -1,0 +1,41 @@
+(import model)
+(import/fn record "host" "record" [i32/T] unit/T) ; Records an observed value.
+(fn unused [] i32/T 99) ; Precedes a live function.
+(fn unused-factory [] (-> i32/T) (lambda [] i32/T 100)) ; Creates a discarded closure.
+(global title text/T "abc") ; Supplies the initializer text.
+(fn boot [] unit/T (record (text/code-unit-length (global/get title)))) ; Reports the initial length.
+(start boot) ; Runs the initializer.
+(fn dead [] text/T "discard") ; Introduces an unused literal.
+(fn callback [] i32/T (text/code-unit-length "four")) ; Returns the retained literal length.
+(table slots funcref 1) ; Holds one callback.
+(elements slots 0 [callback]) ; Initializes the table.
+(fn unused-before-global [] i32/T 101) ; Separates the two retained targets.
+(fn remembered [] i32/T 5) ; Returns the saved value.
+(global saved (FnRef i32/T) (ref/func remembered)) ; Keeps a typed function alive.
+(fn adapter-target [] i32/T 6) ; Supplies the closure result.
+(fn unused-adapter [] (-> i32/T) adapter-target) ; Creates a discarded adapter.
+(fn provider [] (-> i32/T) adapter-target) ; Returns the surviving adapter.
+(fn main [] unit/T
+  (let/* [
+    (f (provider))
+    (g (lambda [] i32/T (+ (f) 1)))]
+    (do
+      (record (table/call slots 0 [] i32/T))
+      (record (apply (global/get saved)))
+      (record (g))))) ; Reports the table, global and closure results.
+(fn after [] unit/T (record 8)) ; Reports a value after entry.
+(fn exposed [] unit/T (after)) ; Calls the last retained function.
+(export/values "send" exposed) ; Exports `send`.
+(fn choose [(flag bool/T)] i32/T (if flag 9 10)) ; Distinguishes both boolean branches.
+(export "choose" choose) ; Exports `choose`.
+(struct Head [(links (array/T Link))]) ; Holds recursive links.
+(enum Link (End) (Next Head text/T byte-array/T)) ; Refers back to the head.
+(struct Dead [(link Link)]) ; Adds an unused type.
+(fn root [] (Nullable Head) (ref/null Head)) ; Returns a typed null.
+(export "root" root) ; Exports `root`.
+(fn test-model [(value (Nullable eq/T))] bool/T (ref/test model/Check value)) ; Checks an imported type.
+(export "test-model" test-model) ; Exports `test-model`.
+(fn helpers [] bool/T
+  (text/= (text/slice "abcd" 1 3)
+    (text/from-code-units (array/literal i32/T 98 99) 0 2))) ; Uses text and array helpers.
+(export "helpers" helpers) ; Exports `helpers`.

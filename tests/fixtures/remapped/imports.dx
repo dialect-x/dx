@@ -1,0 +1,28 @@
+(import std/pair)
+(import/fn lost "missing" "lost" [] bool/T) ; Declares an unused predicate.
+(import/fn initialize "host" "init" [] unit/T) ; Runs at startup.
+(import/fn in-table "host" "table" [] i32/T) ; Supplies the table entry.
+(import/global seed "host" "seed" i32/T) ; Keeps a global between function imports.
+(import/fn gone "missing" "gone" [bool/T] unit/T) ; Declares an unused sink.
+(import/fn truth "host" "truth" [] bool/T) ; Returns a noncanonical boolean.
+(import/fn saved "host" "saved" [] i32/T) ; Supplies a global callback.
+(import/values values "host" "values" [] (pair/T i32/T i32/T)) ; Returns two integers.
+(import/values flags "host" "flags" [] (pair/T bool/T i32/T)) ; Returns a flag and an integer.
+(import/fn echo "host" "echo" [i32/T] i32/T) ; Returns its argument.
+(import/fn last "missing" "last" [] i32/T) ; Declares a trailing dead import.
+(start initialize) ; Calls the host before entry.
+(table slots funcref 1) ; Holds an imported function.
+(elements slots 0 [in-table]) ; Installs the imported callback.
+(global original (FnRef i32/T) (ref/func saved)) ; Retains the other callback.
+(fn unused [] unit/T (do (lost) (gone false) (ref/func last) ())) ; References only dead imports.
+(fn dispatch [] i32/T (table/call slots 0 [] i32/T)) ; Calls through the table.
+(fn from-global [] i32/T (apply (global/get original))) ; Calls through the global.
+(fn both [] (pair/T i32/T i32/T) (values)) ; Forwards both integers.
+(fn normalized [] (pair/T bool/T i32/T) (flags)) ; Forwards the normalized flag.
+(fn main [] unit/T ()) ; Provides the command entry point.
+(export "table" dispatch) ; Exports `table`.
+(export "global" from-global) ; Exports `global`.
+(export "flag" truth) ; Exports `flag`.
+(export "echo" echo) ; Exports `echo`.
+(export/values "both" both) ; Exports `both`.
+(export/values "normalized" normalized) ; Exports `normalized`.

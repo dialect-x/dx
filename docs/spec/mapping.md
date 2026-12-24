@@ -55,6 +55,8 @@ A mapped command retaining TCP imports adds `tcp` immediately before `trace` in 
 The launcher supplies the current listen and connect ports even on a cache hit.
 A mapped library run identifies the retained imports without a loose-file proof, including when the compiler is selected explicitly.
 A build with other retained custom host imports can publish its module and map but cannot create a direct-run record.
+For loose commands built with an explicit compiler, the `dx-mapped-v1` response identifies these frames to the native launcher.
+Run `tests/commands.sh remapped-references` to [verify source positions and execute the retained callbacks](../../tests/commands/remapped-references.sh).
 The launcher checks the command, paths and markers together against the compiler and source inputs.
 It verifies content digests even when timestamps are unchanged.
 A failed check triggers a fresh compilation and another check of the retained host imports.

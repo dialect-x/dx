@@ -1,0 +1,22 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(fn/private load [(name text/T)] byte-array/T
+  (match (cli/read-file-bytes name 1048576) ((Ok bytes) bytes) (_ (trap))))
+
+; Checks the exact public function set and the order of retained imports.
+(fn main [] unit/T
+  (let/* [
+    (exports (match (wasm/exports (load "local.wasm")) ((Ok items) items) (_ (trap))))
+    (imports (match (wasm/imports (load "imports.wasm")) ((Ok items) items) (_ (trap))))
+    (names (array/literal text/T "_start" "choose" "helpers" "root" "send" "test-model"))]
+    (do
+      (if (and (= (list/length exports) (array/length names))
+        (array/all names (lambda [name]
+          (list/any exports (lambda [item] (text/= name (get item name)))))))
+        () (do (cli/eprintln "Unexpected compact command exports") (trap)))
+      (match (array/of-list (list/map imports (lambda [item] (get item name))))
+        ((:array "init" "table" "seed" "truth" "saved" "values" "flags" "echo") ())
+        (_ (do (cli/eprintln "Unexpected compact command import order") (trap)))))))

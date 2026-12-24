@@ -585,7 +585,9 @@
           (variant _ Ok (match proof
             ((Some stamp) :when (script-hosts hosts)
               (variant _ WithProof data (try/result (input-proof query stamp original files :module data :tag (script-tag hosts true)))))
-            (_ (variant _ Bytes data))))))
+            ; A custom host permits a mapped build without a reusable run record.
+            ((Some _) (variant _ WithProof data "dx-mapped-v1"))
+            ((None) (variant _ Bytes data))))))
       ((ComponentInputs)
         (let/* [
           (core (try/result (build/component input index)))

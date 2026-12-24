@@ -8,6 +8,7 @@ median tests/median.sh
 script-runner tests/script-runner.sh
 test-report tests/test-report.sh
 command-exports tests/run-wasm.sh --exports
+remapped-references tests/commands/remapped-references.sh
 paths tests/commands/paths.sh --native
 display tests/commands/display.sh --native
 files tests/commands/files.sh --native

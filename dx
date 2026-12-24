@@ -2274,6 +2274,10 @@ mapped_compile() {
   [[ $status == 0 ]] || return 1
   local header
   if IFS= read -r header < "$work/error"; then
+    if [[ $1 == --stream && $query == mapped-build && $header == dx-mapped-v1 ]]; then
+      trace_base=
+      return 0
+    fi
     local kind tag
     for kind in "${script_kinds[@]}"; do
       tag=${kind:+$kind-}trace

@@ -1,0 +1,1 @@
+(struct Check [(x i32/T)]) ; Names the type tested across namespaces.
