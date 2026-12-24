@@ -43,4 +43,5 @@ The [list constructor proof](../../verify/laws.md#list-constructor-laws) now run
 The [option laws](../../verify/laws.md#option-laws) cover ten operations, including both replies of a fallible transformation and both outcomes of a filter predicate.
 The [result laws](../../verify/laws.md#result-laws) check both constructors and nine operations with independent success and error types.
 The [reducer](../../verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
+Run `tests/commands.sh list-law array-law` for both groups without Node.
 The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.

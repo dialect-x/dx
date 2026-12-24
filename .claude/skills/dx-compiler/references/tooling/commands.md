@@ -8,10 +8,10 @@ Keep helpers used by focused tests above the early return in the test script.
 When changing how a test runner selects its compiler or forwards arguments, run `tests/commands.sh command-runner` to check the [isolated driver tests](../../../../../tests/command-runner.mjs) before full integration.
 Use [command-groups.txt](../../../../../tests/command-groups.txt) for the mixed runner's ordered inventory.
 Each row lists the scope (`all`, `native` or `linux-amd64`), group name and runner with its arguments.
-The `@scripts` row inserts all focused shell groups.
 Use `@compiler` for the selected compiler path and `@native` or `@timings` for conditional flags.
 The `emit` and `edit` runners select individual emission checks and checker scenarios.
-Register Node-free shell groups once in [command-scripts.txt](../../../../../tests/command-scripts.txt) with the group name, repository-relative path and optional `--native` flag.
+Register a focused shell group as `all NAME script PATH` with an optional `--native` flag.
+The `--exports` flag forwards the selected compiler to the Wasm runner.
 Run `tests/commands.sh script-runner GROUP` with Node blocked and `tests/commands.sh command-runner GROUP` for mixed dispatch.
 After moving a handler, check both a single file and discovery with the installed launcher and Node blocked.
 After changing [package contents](../../../../../tools/distribute.sh), run `node tests/launcher.mjs --compiler FILE.wasm --listings` to check the exact Wasm inventory and the listing paths with and without the test helpers.

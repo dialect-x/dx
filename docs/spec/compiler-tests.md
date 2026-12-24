@@ -5,9 +5,10 @@
 Use [`tests/changed.sh`](tests.md#native-test-discovery) for regular dX tests, including transitive library changes.
 Run `tests/commands.sh --list` for the [ordered command inventory](../../tests/command-groups.txt) or add `--native` to include host checks.
 Both listings and full change previews run without Node or a compiler seed.
-For edits to [command scripts](../../tests/command-scripts.txt), preview the selected groups with `tests/commands.sh --list --changed` or run them with `tests/commands.sh --changed`.
+For edits to [command scripts](../../tests/command-groups.txt), preview the selected groups with `tests/commands.sh --list --changed` or run them with `tests/commands.sh --changed`.
 Put options such as `--native` or `--compiler FILE.wasm` before `--changed` and an optional base commit after it.
 The [command input list](../../tests/command-inputs.txt) maps an exact repository path to one or more shell groups.
+Edits to `verify/array-law.dx` select `array-law` and edits to `verify/option-law.dx` select `list-law`.
 For example, editing `pkg/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
 Editing `app/median.dx` or `tests/median.dx` selects `median`.
 The runner schedules each group once even when several paths match.

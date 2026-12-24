@@ -7,17 +7,25 @@ work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 # Check the real inventory before exercising selection in a disposable repository.
 registered=" "
-while read -r name rest; do registered+="$name "; done < "$repo/tests/command-scripts.txt"
+while read -r scope name kind script flag; do
+  [[ $kind == script ]] || continue
+  [[ $scope == all && -f $repo/$script && ( -z $flag || $flag == --native || $flag == --exports ) ]] || {
+    echo "Invalid script group $name" >&2
+    exit 1
+  }
+  registered+="$name "
+done < "$repo/tests/command-groups.txt"
 while read -r path consumers; do
   [[ -f $repo/$path && -n $consumers ]] || { echo "Invalid command input $path" >&2; exit 1; }
   # New literal consumers must join the selection even when a fixture already has other users.
   if [[ $path == app/* ]]; then
-    while read -r name script rest; do
+    while read -r scope name kind script rest; do
+      [[ $kind == script ]] || continue
       if [[ $(<"$repo/$script") == *"$path"* && " $consumers " != *" $name "* ]]; then
         echo "Missing command group $name for $path" >&2
         exit 1
       fi
-    done < "$repo/tests/command-scripts.txt"
+    done < "$repo/tests/command-groups.txt"
   fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
@@ -45,11 +53,19 @@ chmod +x bin/node
 export PATH="$work/bin:$PATH" calls="$work/calls" DX_COMPILER=stale.wasm
 : > 'candidate compiler.wasm'
 cd 'sample suite/tests'
-printf '%s\n' 'all before node before.mjs' 'all @scripts' 'native extra bash extra.sh' 'all after node after.mjs' > command-groups.txt
-printf '%s\n' 'first tests/first.sh --native' 'second tests/second.sh' 'bad tests/bad.sh' > command-scripts.txt
-printf '%s\n' 'script-runner tests/inventory.sh' >> command-scripts.txt
+cat > command-groups.txt <<'GROUPS'
+all before node before.mjs
+all first script tests/first.sh --native
+all second script tests/second.sh
+all bad script tests/bad.sh
+all script-runner script tests/inventory.sh
+all slow script tests/slow.sh
+all silent script tests/silent.sh
+all command-exports script tests/run-wasm.sh --exports
+native extra bash extra.sh
+all after node after.mjs
+GROUPS
 printf '%s\n' 'echo inventory' > inventory.sh
-printf '%s\n' 'slow tests/slow.sh' 'silent tests/silent.sh' 'command-exports tests/run-wasm.sh --exports' >> command-scripts.txt
 cat > slow.sh <<'SH'
 for ((n=0; n<500; n++)); do
   if [[ -f release ]]; then echo slow; exit 0; fi

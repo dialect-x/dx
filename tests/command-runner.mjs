@@ -27,7 +27,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx suite driver-'))
 try {
   const dir = join(cwd, 'tests/commands')
   mkdirSync(dir, {recursive: true})
-  for (const name of ['bootstrap-worker.mjs', 'commands.mjs', 'commands.sh', 'command-scripts.txt', 'command-group.mjs', 'command-groups.txt']) {
+  for (const name of ['bootstrap-worker.mjs', 'commands.mjs', 'commands.sh', 'command-group.mjs', 'command-groups.txt']) {
     copyFileSync(new URL(name, import.meta.url), join(cwd, 'tests', name))
   }
   writeFileSync(join(dir, 'paths.sh'), 'sleep 0.1\necho first\necho diagnostic >&2\n')

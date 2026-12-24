@@ -100,7 +100,6 @@ async function verify() {
     hostChecks.add(join(repo, 'tests/csv-reference.py'))
     hostChecks.add(join(repo, 'tests/decimal-reference.py'))
     hostChecks.add(join(repo, 'tests/command-groups.txt'))
-    hostChecks.add(join(repo, 'tests/command-scripts.txt'))
     hostChecks.add(join(repo, 'tests/command-inputs.txt'))
     hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
     hostChecks.add(join(repo, 'tests/wasm/inputs.txt'))

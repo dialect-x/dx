@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh --list` or `tests/commands.sh --native --list` for the [complete command inventory](docs/spec/compiler-tests.md) without Node or a compiler seed.
-The same inventory handles full previews when `--changed` encounters a shared file.
+Run `tests/commands.sh list-law array-law` to [verify list, option, result and array laws](docs/spec/proofs.md) without Node.
+The focused and full runners share one [ordered command inventory](tests/command-groups.txt).
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Run the [list](tests/commands/list-law.sh) and [array](tests/commands/array-law.sh) law groups through the focused shell runner without Node.
-Preserve their position in the command inventory and verify the checks against both accepted and rejected programs.
+Run the remaining [verification scripts](docs/spec/proofs.md) through the focused runner without Node.
+Preserve the distinction between checking generated proof inputs and running the solver.
 
 ## Bootstrap details
 

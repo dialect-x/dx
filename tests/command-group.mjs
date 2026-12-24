@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs'
 
-/** Lists command groups in execution order, including the insertion point for shell groups. */
+/** Lists command groups in execution order for the mixed runner. */
 export const commandGroups = readFileSync(new URL('command-groups.txt', import.meta.url), 'utf8')
   .trimEnd().split('\n').map(line => line.split(/\s+/))
 

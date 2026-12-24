@@ -5,8 +5,8 @@ all component-string node tests/component-string.mjs @native
 all effect-model bash verify/effect.sh --compiler @compiler
 all compile-evaluator node tests/compile-evaluator.mjs
 all compile-transport node tests/compile-transport.mjs @compiler
-all list-law bash tests/commands/list-law.sh
-all array-law bash tests/commands/array-law.sh
+all list-law script tests/commands/list-law.sh
+all array-law script tests/commands/array-law.sh
 all ascii-law bash verify/ascii-law.sh --check
 all utf16-law bash verify/utf16-law.sh --check
 all search-window bash verify/search-window.sh --check
@@ -68,7 +68,42 @@ all search-cache node tests/search-cache.mjs
 all source-ranges node tests/source-ranges.mjs
 all supervise node tests/supervise.mjs
 all tree-tools node tests/tree-tools.mjs
-all @scripts
+all calendar script tests/calendar.sh
+all clock script tests/commands/clock.sh --native
+all markdown-input script tests/markdown-input.sh
+all markdown-discovery script tests/markdown-discovery.sh
+all format-errors script tests/format-errors.sh
+all lint script tests/commands/lint.sh
+all median script tests/median.sh
+all script-runner script tests/script-runner.sh
+all test-report script tests/test-report.sh
+all command-exports script tests/run-wasm.sh --exports
+all remapped-references script tests/commands/remapped-references.sh
+all command-markers script tests/commands/command-markers.sh
+all command-references script tests/commands/command-references.sh
+all compile-values script tests/commands/compile-values.sh
+all compile-refresh script tests/commands/compile-refresh.sh
+all compile-workspace script tests/commands/compile-workspace.sh
+all compile-session script tests/commands/compile-session.sh
+all paths script tests/commands/paths.sh --native
+all display script tests/commands/display.sh --native
+all files script tests/commands/files.sh --native
+all lines script tests/commands/lines.sh --native
+all arguments script tests/commands/arguments.sh --native
+all option-reachability script tests/commands/option-reachability.sh --native
+all integer-options script tests/commands/integer-options.sh --native
+all decimal-options script tests/commands/decimal-options.sh --native
+all duration-options script tests/commands/duration-options.sh --native
+all text-options script tests/commands/text-options.sh --native
+all choice-options script tests/commands/choice-options.sh --native
+all subcommands script tests/commands/subcommands.sh --native
+all repeated script tests/commands/repeated.sh --native
+all formats script tests/commands/formats.sh --native
+all csv-json script tests/commands/csv-json.sh --native
+all paste script tests/commands/paste.sh --native
+all locate script tests/commands/locate.sh
+all size script tests/commands/size.sh
+all rename-edits script tests/commands/rename-edits.sh
 all offline-help bash tests/offline-help.sh
 all completion bash tests/completion.bash
 all dx-test wasi tests/dx-test.mjs

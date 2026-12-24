@@ -19,11 +19,7 @@ list_groups() {
       linux-amd64) "$native" && [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || continue ;;
       *) echo "Invalid command scope $scope" >&2; return 1 ;;
     esac
-    if [[ $name == @scripts ]]; then
-      while read -r name rest; do printf '%s\n' "$name"; done < "$repo/tests/command-scripts.txt"
-    else
-      printf '%s\n' "$name"
-    fi
+    printf '%s\n' "$name"
   done < "$repo/tests/command-groups.txt"
 }
 
@@ -37,17 +33,17 @@ names=()
 scripts=()
 flags=()
 select_script() {
-  local name script flag seen
+  local scope name kind script flag seen
   for seen in "${names[@]-}"; do
     [[ $seen != "$1" ]] || return 0
   done
-  while read -r name script flag; do
-    [[ $name == "$1" ]] || continue
+  while read -r scope name kind script flag; do
+    [[ $kind == script && $name == "$1" ]] || continue
     names+=("$name")
     scripts+=("$script")
     flags+=("$flag")
     return 0
-  done < "$repo/tests/command-scripts.txt"
+  done < "$repo/tests/command-groups.txt"
   return 1
 }
 
@@ -137,12 +133,12 @@ if [[ -n $changed ]]; then
       spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) continue ;;
     esac
     matched=false
-    while read -r name script flag; do
-      if [[ $script == "$path" && -f $repo/$script ]]; then
+    while read -r scope name kind script flag; do
+      if [[ $kind == script && $script == "$path" && -f $repo/$script ]]; then
         select_script "$name"
         matched=true
       fi
-    done < "$repo/tests/command-scripts.txt"
+    done < "$repo/tests/command-groups.txt"
     while read -r input consumers; do
       [[ $input == "$path" && -f $repo/$input && -n $consumers ]] || continue
       read -r -a groups <<< "$consumers"

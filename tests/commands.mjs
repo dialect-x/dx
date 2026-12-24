@@ -1,7 +1,7 @@
 import {bootstrapJobs} from './bootstrap-worker.mjs'
 import {commandGroups, emissionGroups} from './command-group.mjs'
 import {execFile, execFileSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs'
+import {mkdtempSync, rmSync, statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -34,12 +34,10 @@ for (const [scope, name, kind, ...fields] of commandGroups) {
   if (!['all', 'native', 'linux-amd64'].includes(scope)) throw new Error('Invalid command scope ' + scope)
   if (scope !== 'all' && !values.native) continue
   if (scope === 'linux-amd64' && (process.platform !== 'linux' || process.arch !== 'x64')) continue
-  if (name === '@scripts') {
-    for (const line of readFileSync(join(repo, 'tests/command-scripts.txt'), 'utf8').trimEnd().split('\n')) {
-      const [group, script, flag] = line.split(/\s+/)
-      const args = flag === '--exports' ? [flag, '--compiler', command] : flag && values.native ? [flag] : []
-      register(group, ['bash', script, ...args])
-    }
+  if (kind === 'script') {
+    const [script, flag] = fields
+    const args = flag === '--exports' ? [flag, '--compiler', command] : flag && values.native ? [flag] : []
+    register(name, ['bash', script, ...args])
   } else if (kind === 'emit') {
     register(name, [...wasi, 'tests/signatures.mjs', '--compiler', command, '--' + name.slice(0, -'-emission'.length)])
   } else if (kind === 'edit') {

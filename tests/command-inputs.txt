@@ -66,3 +66,8 @@ tests/fixtures/remapped/imports.dx remapped-references
 tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
 tests/median.dx median
+verify/array-law.dx array-law
+verify/check-source.dx list-law
+verify/list-law.dx list-law
+verify/option-law.dx list-law
+verify/result-law.dx list-law
