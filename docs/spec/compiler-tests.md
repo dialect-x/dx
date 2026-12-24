@@ -14,6 +14,8 @@ Editing `app/median.dx` or `tests/median.dx` selects `median`.
 The runner schedules each group once even when several paths match.
 For example, `app/shared/csv-input.dx` selects both `formats` and `csv-json`.
 The projection in `app/json-csv.dx` also serves `locate` and `size`.
+Run `tests/commands.sh offline-help completion packaging` to exercise the help catalog, Bash completions and packaged command output without Node.
+Add `--native` to include the native executable in the packaging check.
 Run `tests/commands.sh script-runner` to check that each listed application includes all shell groups that use its literal path.
 Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.

@@ -65,7 +65,9 @@ tests/fixtures/remapped/host.wast remapped-references
 tests/fixtures/remapped/imports.dx remapped-references
 tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
+tests/help-catalog.sh offline-help
 tests/median.dx median
+tools/test-report.bash completion
 verify/array-law.dx array-law
 verify/ascii-law.dx ascii-law
 verify/ascii-pair.test.dx ascii-law

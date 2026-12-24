@@ -104,8 +104,8 @@ all paste script tests/commands/paste.sh --native
 all locate script tests/commands/locate.sh
 all size script tests/commands/size.sh
 all rename-edits script tests/commands/rename-edits.sh
-all offline-help bash tests/offline-help.sh
-all completion bash tests/completion.bash
+all offline-help script tests/offline-help.sh
+all completion script tests/completion.bash
 all dx-test wasi tests/dx-test.mjs
 all doc-test node tests/doc-test.mjs
 all build-session node tests/build-session.mjs --compiler @compiler @native
@@ -120,7 +120,7 @@ native tcp node tests/tcp.mjs
 native listener node tests/listener.mjs
 native process-host bash tests/process-host.sh
 native capabilities bash tests/capabilities.sh
-all packaging bash tests/commands/packaging.sh @native
+all packaging script tests/commands/packaging.sh --native
 all proposals bash tests/commands/proposals.sh @native
 all directory bash tests/commands/directory.sh @native
 all environment bash tests/commands/environment.sh @native
