@@ -289,9 +289,13 @@
       ((Ok value) value) (_ (trap))))]
     (do
       (map/put changes "/work/a.dx2" ())
-      (and (! (test-record/affected changes inputs))
-        (do (map/put changes "/work/dx.lib" ()) (test-record/affected changes inputs))
-        (test-record/affected changes (variant json/T Null))))))
+      (and (option/is-none (test-record/first-change changes inputs))
+        (do
+          (map/put changes "/work/dx.lib" ())
+          (match (test-record/first-change changes inputs) ((Some "/work/dx.lib") true) (_ false)))
+        (do
+          (map/put changes "/work/a.dx" ())
+          (match (test-record/first-change changes inputs) ((Some "/work/a.dx") true) (_ false)))))))
 
 (test "fresh and saved builds can defer either test section until input reporting succeeds"
   (let/* [

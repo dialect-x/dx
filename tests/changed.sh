@@ -2,12 +2,13 @@
 # Runs checkout suites whose verified inputs may differ from a Git revision.
 set -euCo pipefail
 cd "$(dirname "$0")/.."
-compiler= list=no limit=
+compiler= list=no limit= mode=--affected
 if [[ ${1-} == --compiler && -f ${2-} ]]; then compiler=$2; shift 2; fi
 if [[ ${1-} == --jobs && ${2-} =~ ^[1-9][0-9]{0,3}$ ]]; then limit=$2; shift 2; fi
+if [[ ${1-} == --explain ]]; then mode=--explain-affected; shift; fi
 if [[ ${1-} == --list ]]; then list=yes; shift; fi
 if (( $# > 1 )) || [[ ${1-} == -* ]]; then
-  echo 'Usage: tests/changed.sh [--compiler FILE.wasm] [--jobs N] [--list] [BASE]' >&2
+  echo 'Usage: tests/changed.sh [--compiler FILE.wasm] [--jobs N] [--explain] [--list] [BASE]' >&2
   exit 2
 fi
 base=$(git rev-parse --verify "${1-HEAD}^{commit}")
@@ -29,13 +30,20 @@ mapfile -d '' -t files <"$work/files"
 (( ${#files[@]} > 1 )) || { echo 'No checkout suites discovered' >&2; exit 1; }
 cache=${DX_CACHE_DIR:-$PWD/_build}/dx-tests-v4
 all=no
+reason=
 while IFS= read -r -d '' path; do
   case $path in
     *.test.dx) ;;
-    compiler/*|tools/test-*|tools/compile-host.sh|dx|lib/*|tests/changed.sh) all=yes; break ;;
+    compiler/*|tools/test-*|tools/compile-host.sh|dx|lib/*|tests/changed.sh) all=yes; printf -v reason "shared input %q" "$path"; break ;;
   esac
 done <"$work/changes"
-if [[ ! -d $cache || -L $cache ]]; then all=yes; fi
+if [[ $all == no && ( ! -d $cache || -L $cache ) ]]; then
+  all=yes
+  reason="no usable listing cache"
+fi
+if [[ $mode == --explain-affected && $all == yes ]]; then
+  printf 'All suites: %s\n' "$reason" >&2
+fi
 # A complete preview needs discovery only, even while the edited compiler cannot build.
 if [[ -z $compiler && ( $list == no || $all == no ) ]]; then
   compiler=$work/dx.wasm
@@ -64,7 +72,7 @@ if [[ $all == no ]]; then
       cat "$work/changes"
       printf '%s\0' "" "${files[@]}"
     } | "${runner[@]}" --dir "$cache::cache" --dir "$PWD/std::std" "${grants[@]}" \
-      lib/test-record.wasm --affected "$PWD" "$PWD/std" "${digest%% *}" "${roots[@]}" >"$work/part-$first"
+      lib/test-record.wasm "$mode" "$PWD" "$PWD/std" "${digest%% *}" "${roots[@]}" >"$work/part-$first"
   }
   # Spread large compiler suites across workers and restore discovery order below.
   workers=$limit
@@ -86,11 +94,26 @@ if [[ $all == no ]]; then
   if (( status )); then exit "$status"; fi
   declare -A picked=()
   for part in "${parts[@]}"; do
-    while IFS= read -r -d '' path; do picked[$path]=1; done <"$part"
+    while IFS= read -r -d '' path; do
+      cause=
+      if [[ $mode == --explain-affected ]]; then
+        IFS= read -r -d '' cause || { echo 'Missing selection reason' >&2; exit 1; }
+      fi
+      picked[$path]=$cause
+    done <"$part"
   done
   selected=()
   for file in "${files[@]:1}"; do
-    if [[ ${picked[$file]+x} ]]; then selected+=("$file"); fi
+    [[ ${picked[$file]+x} ]] || continue
+    selected+=("$file")
+    if [[ $mode == --explain-affected ]]; then
+      cause=${picked[$file]}
+      if [[ -n $cause ]]; then
+        printf '%q: changed input %q\n' "$file" "${cause#"$PWD"/}" >&2
+      else
+        printf '%q: missing or stale listing\n' "$file" >&2
+      fi
+    fi
   done
 fi
 printf 'Selected %d of %d suites\n' "${#selected[@]}" "$((${#files[@]}-1))" >&2

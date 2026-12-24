@@ -16,7 +16,15 @@ The selector still checks the dependencies of each test suite separately.
 The selector runs regular dX suites with changed direct or transitive inputs, including manifest and lockfile presence.
 Pass `--compiler FILE.wasm` to reuse a current command, then optionally `--list` to preview the selection and a base commit to compare against instead of `HEAD`.
 The selector includes untracked files, staged edits and both paths of a move.
-It distributes saved listings round-robin across up to 12 workers, using one worker per 32 suites rounded up and respecting the available CPU count.
+Use `tests/changed.sh --explain --list` to see why the selector chose each suite.
+For example, editing `std/xml.dx` can produce `tests/xml.test.dx: changed input std/xml.dx`.
+The first matching input follows the order in the saved listing.
+A missing or stale listing means the selector could not verify reuse.
+When a shared input or missing cache selects every suite, the command gives one reason for the entire checkout.
+Reasons go to standard error in discovery order and leave the ordinary output unchanged.
+Put `--explain` after `--jobs N` if present and omit `--list` to run the tests.
+
+The runner distributes saved listings round-robin across up to 12 workers, using one worker per 32 suites rounded up and respecting the available CPU count.
 Workers verify every recorded input as before.
 The runner waits for all workers and restores discovery order before printing or running the selection.
 If any worker fails, the runner exits without publishing a partial list.

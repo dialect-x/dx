@@ -20,19 +20,22 @@ echo '(test "unrelated" true)' >example/second.test.dx
 git add -f .
 git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
 changed=(bash tests/changed.sh --compiler "${DX_COMPILER:-$PWD/lib/dx.wasm}")
-"${changed[@]}" >"$work/cold"
+"${changed[@]}" --explain >"$work/cold" 2>"$work/cold-reason"
+grep -Fxq 'All suites: no usable listing cache' "$work/cold-reason"
 grep -qx '2 passed, 0 failed, 0 file errors' "$work/cold"
 "${changed[@]}" --list >"$work/clean"
 [[ ! -s $work/clean ]]
 printf '\n' >>example/leaf.dx
-"${changed[@]}" >"$work/edit"
+"${changed[@]}" --explain >"$work/edit" 2>"$work/edit-reason"
+grep -Fxq 'example/first.test.dx: changed input example/leaf.dx' "$work/edit-reason"
 grep -qx '1 passed, 0 failed, 0 file errors' "$work/edit"
 "${changed[@]}" --list >"$work/warm"
 echo example/first.test.dx | cmp - "$work/warm"
 # A compiler edit selects everything even without a buildable compiler.
 mkdir compiler
 echo '(' >compiler/lookup.dx
-bash tests/changed.sh --list >"$work/broad"
+bash tests/changed.sh --explain --list >"$work/broad" 2>"$work/broad-reason"
+grep -Fxq 'All suites: shared input compiler/lookup.dx' "$work/broad-reason"
 printf '%s\n' example/{first,second}.test.dx | cmp - "$work/broad"
 rm compiler/lookup.dx
 # The parallel listing must be available immediately after accepting the edit.
@@ -47,7 +50,8 @@ echo '(fn value [] i32/T 1)' >|example/leaf.dx
 if "${changed[@]}" >"$work/failing" 2>&1; then exit 1; fi
 grep -qx '0 passed, 1 failed, 0 file errors' "$work/failing"
 echo '(test "new suite" true)' >example/third.test.dx
-"${changed[@]}" --list >"$work/new"
+"${changed[@]}" --explain --list >"$work/new" 2>"$work/new-reasons"
+grep -Fxq 'example/third.test.dx: missing or stale listing' "$work/new-reasons"
 printf '%s\n' example/{first,third}.test.dx | cmp - "$work/new"
 echo '(fn value [] i32/T 0)' >|example/leaf.dx
 touch -t 200001010000 example/leaf.dx
@@ -60,6 +64,11 @@ printf '\n' >>example/second.test.dx
 "${changed[@]}" --jobs 2 --list >"$work/parallel"
 printf '%s\n' example/{first,second,third}.test.dx | cmp - "$work/parallel"
 cmp "$work/serial" "$work/parallel"
+"${changed[@]}" --jobs 2 --explain --list >"$work/explained" 2>"$work/why"
+cmp "$work/serial" "$work/explained"
+printf '%s\n' 'example/first.test.dx: changed input example/leaf.dx' \
+  'example/second.test.dx: changed input example/second.test.dx' \
+  'example/third.test.dx: changed input example/third.test.dx' 'Selected 3 of 3 suites' | cmp - "$work/why"
 if "${changed[@]}" --jobs 0 --list >"$work/invalid" 2>&1; then exit 1
 else [[ $? == 2 ]]; fi
 # A worker error must fail selection before any partial list reaches the caller.
