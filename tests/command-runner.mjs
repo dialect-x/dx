@@ -54,12 +54,11 @@ try {
   assert.equal(run('self-host').status, 2)
   // A complete run builds one adapter that every emission worker can read.
   mkdirSync(join(cwd, 'tools'))
-  writeFileSync(join(cwd, 'tools/bootstrap.mjs'), `
-    import {writeFileSync} from 'node:fs'
-    const [mode, path, seed] = process.argv.slice(2)
-    if (mode !== '--module' || seed !== process.env.DX_COMPILER) process.exit(1)
-    writeFileSync('built', seed, {flag: 'wx'})
-    writeFileSync(path, seed, {flag: 'wx'})
+  writeFileSync(join(cwd, 'tools/bootstrap.sh'), `
+    set -euC
+    [[ $1 == --module && $3 == "$DX_COMPILER" ]]
+    printf '%s' "$3" > built
+    printf '%s' "$3" > "$2"
   `, {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/signatures.mjs'), `
     import {readFileSync} from 'node:fs'
@@ -185,14 +184,10 @@ try {
     return adapter
   }
   assert.ok(!existsSync(checkAdapter()))
-  writeFileSync(join(cwd, 'tools/bootstrap.sh'), `
-    set -euC
-    [[ $1 == --module && $3 == "$DX_COMPILER" ]]
-    printf '%s' "$3" > built-native
-    printf '%s' "$3" > "$2"
-  `, {flag: 'wx'})
+  assert.equal(readFileSync(join(cwd, 'built'), 'utf8'), compiler)
+  rmSync(join(cwd, 'built'))
   assert.ok(!existsSync(checkAdapter('--native')))
-  assert.equal(readFileSync(join(cwd, 'built-native'), 'utf8'), compiler)
+  assert.equal(readFileSync(join(cwd, 'built'), 'utf8'), compiler)
   // A prebuilt adapter bypasses the exclusive bootstrap stub and remains owned by its caller.
   const shared = join(cwd, 'shared adapter.wasm')
   writeFileSync(shared, compiler, {flag: 'wx'})

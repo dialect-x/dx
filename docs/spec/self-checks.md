@@ -5,7 +5,7 @@
 A fresh checkout needs one compatible WasmGC seed for its [first build](../guide/compiler.md#bootstrap-the-standalone-compiler).
 Subsequent builds can use the local compiler.
 Use the pinned release for the launcher and CI so a later release cannot change the result of checking out an older commit.
-The shell bootstrap defaults to the checkout pin and the JavaScript bootstrap helper defaults to the latest release.
+The shell bootstrap defaults to the checkout pin.
 Keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
@@ -65,10 +65,14 @@ The directory bootstrap retains the [dX driver](../../tools/bootstrap.dx) as `bo
 With `--from-adapter ADAPTER.wasm DRIVER.wasm`, the same checks run in a checkout without a command seed.
 The driver must report a broken source at its original location and reproduce the module after repair.
 Only a validated result with the expected interface can be linked into a new destination.
-The [JavaScript bootstrap tool](../../tools/bootstrap.mjs) also accepts a trusted in-memory compiler with the current adapter interface and no host imports.
+The [JavaScript bootstrap tool](../../tools/bootstrap.mjs) requires a trusted in-memory compiler with the current adapter interface and no host imports.
 It builds the WASI command by default or the import-free adapter with `--module`.
 An in-memory seed needs only Node.js for either output.
-A command seed runs under Wasmtime with a temporary copy of the dX sources.
+Command seeds run through the shell bootstrap in both portable and native checks.
+Without wasm-tools, a trusted command builds the [interface reader](../../tools/bootstrap-interface.dx).
+The reader gets the candidate bytes on standard input without directory grants.
+It checks function exports and rejects imports on an adapter.
+Wasmtime compiles the candidate in temporary storage to validate function bodies before the launcher publishes the original Wasm bytes.
 The launcher uses the command format at `lib/dx.wasm`.
 
 Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts with the selected command.

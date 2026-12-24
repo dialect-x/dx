@@ -102,9 +102,12 @@ async function verify() {
   function run(command, ...args) {
     execFileSync(command, args, {cwd, env, stdio: 'inherit'})
   }
-  function rebuild(input, name) {
+  function rebuild(seedFile, name, fromAdapter = false) {
     const output = join(work, name + '.wasm')
-    timed(name + ' command', () => run('node', 'tools/bootstrap.mjs', output, input))
+    timed(name + ' command', () => {
+      if (fromAdapter) run('node', 'tools/bootstrap.mjs', output, seedFile)
+      else bootstrap('--command', output, seedFile)
+    })
     return output
   }
   function install(compiler) {
@@ -119,23 +122,25 @@ async function verify() {
   }
   const direct = includeNative && process.platform === 'linux' && process.arch === 'x64'
   const verified = join(work, 'verified compilers')
-  let compiler, standaloneSeed, shell
+  const path = join(work, 'without node')
+  mkdirSync(path)
+  const required = ['bash', 'cp', 'link', 'mkdir', 'mktemp', 'rm', 'wasmtime']
+  if (direct) required.push('cat', 'chmod', 'cmp', 'grep', 'ln', 'mv', 'sha256sum', 'wasm-tools')
+  for (const tool of required) linkTool(tool, path)
+  const shell = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
+  const bootstrap = (...args) => execFileSync('bash', ['tools/bootstrap.sh', ...args], {...shell, stdio: 'inherit'})
+  const input = resolve(seed)
+  const command = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(input)))
+    .some(item => item.kind === 'function' && item.name === '_start')
+  let compiler, standaloneSeed
   if (direct) {
-    const path = join(work, 'without node')
-    mkdirSync(path)
-    for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'grep', 'link', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasm-tools', 'wasmtime']) linkTool(tool, path)
-    shell = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
     writeFileSync(join(path, 'curl'), '#!/bin/bash\necho damaged\n', {mode: 0o755, flag: 'wx'})
     const bad = spawnSync('bash', ['tools/bootstrap.sh', verified], shell)
     assert.equal(bad.status, 1, bad.stderr)
     assert.match(bad.stderr, /Compiler seed checksum mismatch/)
     assert.equal(existsSync(verified), false)
-    const input = resolve(seed)
-    const command = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(input)))
-      .some(item => item.kind === 'function' && item.name === '_start')
     // Only an adapter seed needs the in-memory host to produce the initial WASI command.
-    const initial = command ? input : rebuild(input, 'first')
-    const bootstrap = (...args) => execFileSync('bash', ['tools/bootstrap.sh', ...args], {...shell, stdio: 'inherit'})
+    const initial = command ? input : rebuild(input, 'first', true)
     timed('Native compiler pair', () => bootstrap(verified, initial))
     compiler = join(verified, 'dx.wasm')
     standaloneSeed = join(verified, 'adapter.wasm')
@@ -150,9 +155,9 @@ async function verify() {
     assert.equal(conflict.status, 1)
     assert.match(conflict.stderr, /Output already exists/)
   } else {
-    const first = rebuild(resolve(seed), 'first')
+    const first = rebuild(input, 'first', !command)
     // An older seed may produce different bytes until the checkout's own emitter runs.
-    const previous = candidate ? resolve(seed) : rebuild(first, 'second')
+    const previous = candidate ? input : rebuild(first, 'second')
     compiler = candidate ? first : rebuild(previous, 'third')
     assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
     standaloneSeed = join(work, 'standalone-seed.wasm')
@@ -186,7 +191,9 @@ async function verify() {
   const warm = [() => buildExample('hello.dx')]
   if (!direct) warm.push(async () => {
     const since = performance.now()
-    await build('standalone adapter', 'node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler)
+    const child = spawn('bash', ['tools/bootstrap.sh', '--module', standaloneSeed, compiler], {...shell, stdio: 'inherit'})
+    const [code] = await once(child, 'close')
+    assert.equal(code, 0, 'Portable adapter bootstrap failed')
     console.log('Command to adapter ' + ((performance.now() - since) / 1000).toFixed(3) + 's')
   })
   await runPool(warm, jobs, task => task())
@@ -261,7 +268,7 @@ async function verify() {
   reject([adapter, 'missing.wasm'], /Output already exists/)
   const empty = join(work, 'empty.wasm')
   writeFileSync(empty, Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0), {flag: 'wx'})
-  reject([fromMemory, empty], /Expected a dX command or an import-free in-memory compiler seed/)
+  reject([fromMemory, empty], /Expected an import-free in-memory compiler seed/)
   assert.equal(existsSync(fromMemory), false)
   const next = join(work, 'next-adapter.wasm')
   const entry = join(cwd, 'compiler/adapter.dx')

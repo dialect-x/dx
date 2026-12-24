@@ -1,0 +1,28 @@
+(import std/byte-array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+(fn/private exports-function [(exports (list/T wasm/Export)) (name text/T)] bool/T
+  (list/any exports (lambda [entry]
+    (match (get entry kind)
+      ((Function) (text/= (get entry name) name))
+      (_ false)))))
+
+; Classifies a validated compiler artifact without instantiating it.
+(fn kind [(bytes byte-array/T)] text/T
+  (match (wasm/exports bytes)
+    ((Ok exports)
+      (if (exports-function exports "_start") "command"
+        (match (wasm/imports bytes)
+          ((Ok (Empty)) :when (and (exports-function exports "build-files")
+            (and (exports-function exports "build-command") (exports-function exports "compile-module"))) "module")
+          (_ "other"))))
+    (_ "other")))
+
+; Reads a compiler artifact from standard input and prints its interface kind.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 67108864)
+    ((Ok bytes) (cli/println (kind bytes)))
+    (_ (do (cli/eprintln "Cannot read compiler artifact within 64 MiB") (cli/exit 1)))))

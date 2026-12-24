@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64 the [native clean rebuild](docs/spec/self-checks.md) reuses both outputs from a single shell bootstrap.
-The launcher and in-memory host independently reproduce compiler artifacts.
-Native Linux amd64 installations omit all JavaScript tools.
+The [portable and native clean rebuilds](docs/spec/self-checks.md) use the shell bootstrap for all command seeds.
+Without wasm-tools, a [dX interface reader](tools/bootstrap-interface.dx) checks the compiler exports and Wasmtime validates the code before publication.
+The JavaScript bootstrap helper accepts only an in-memory adapter seed.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Move the portable command-seeded builds onto the same shell implementation.
-Support a minimal environment with Bash, core utilities and Wasmtime, keeping validation and diagnostics before output publication.
-Remove the duplicated command-seed build logic from `tools/bootstrap.mjs` and retain independent adapter checks.
+Retire the JavaScript bootstrap CLI and keep the independent in-memory compiler comparison in the test suite.
+Use the dX bootstrap driver for documented adapter builds and keep the clean rebuild able to start from an adapter alone.
+Preserve missing input, invalid module, failed edit and output conflict diagnostics.
 
 ## Bootstrap details
 

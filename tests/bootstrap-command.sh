@@ -53,10 +53,18 @@ cp -- tools/bootstrap.sh "$work/tools/"
 )
 
 # A successful process exit cannot certify a valid compiler or the requested interface.
-mkdir "$work/bin"
+mkdir "$work/bin" "$work/minimal"
+for tool in bash cat cp grep link mkdir mktemp rm; do
+  ln -s "$(type -P "$tool")" "$work/minimal/$tool"
+done
+export engine=$(type -P wasmtime)
 cat > "$work/bin/wasmtime" <<'SH'
 #!/bin/bash
 set -euC
+# Substitute only the compiler artifact and keep the real reader and validator.
+if [[ $1 == compile || $* == *tools/bootstrap-interface.dx* || $* == *../reader.wasm* ]]; then
+  exec "$engine" "$@"
+fi
 if [[ -n ${race-} ]]; then echo winner > "$race"; fi
 cat "$reply"
 exit "${status:-0}"
@@ -80,6 +88,17 @@ wasm-tools parse -o "$work/no-driver.wasm" <<'WAT'
   (func (export "compile-module")))
 WAT
 reply=$work/no-driver.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
+wasm-tools parse -o "$work/invalid-body.wasm" <<'WAT'
+(module (func (export "_start") i32.const 0))
+WAT
+(
+  export PATH="$work/bin:$work/minimal"
+  reply=$module reject 'Expected a WASI compiler command' --command "$bad" "$seed"
+  reply=$work/imports.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
+  reply=$work/no-driver.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
+  reply=$work/invalid-body.wasm reject 'type mismatch' --command "$bad" "$seed"
+  [[ ! -e $bad ]]
+)
 if reply=$command status=1 tools/bootstrap.sh --command "$bad" "$seed"; then exit 1; fi
 [[ ! -e $bad ]]
 printf 'damaged' > "$work/invalid"

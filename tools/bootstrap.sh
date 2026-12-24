@@ -38,7 +38,8 @@ mkdir "$work"/{source,source/compiler,source/std}
 cp -- "$repo"/compiler/*.dx "$work/source/compiler/"
 cp -- "$repo"/std/*.dx "$work/source/std/"
 cd "$work/source"
-run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=536870912 --dir .)
+features=gc=y,function-references=y,tail-call=y,exceptions=y
+run=(wasmtime run -W "$features" -O gc-heap-initial-size=536870912 --dir .)
 command_build() {
   "${run[@]}" "$1" --std --entry "$2" "$3" </dev/null > "$4"
 }
@@ -55,6 +56,7 @@ if [[ -n $mode ]]; then
   else entry=compiler/adapter.dx; query=module
   fi
   if [[ -n $from_adapter ]]; then
+    type -P wasm-tools >/dev/null || { echo 'Adapter seeds require wasm-tools' >&2; exit 1; }
     wasm-tools print --skeleton ../adapter.wasm > ../seed-interface
     if ! driver_interface ../seed-interface; then
       echo 'Expected an import-free adapter with a build-files export' >&2
@@ -65,15 +67,27 @@ if [[ -n $mode ]]; then
     command_build ../seed.wasm "$entry" "$query" ../artifact.wasm
   fi
   # Validate and inspect the interface without executing the new compiler.
-  wasm-tools validate ../artifact.wasm
-  wasm-tools print --skeleton ../artifact.wasm > ../interface
-  if [[ $mode == --command ]]; then
-    grep -q '^  (export "_start" (func ' ../interface ||
-      { echo 'Expected a WASI compiler command' >&2; exit 1; }
-  elif ! driver_interface ../interface ||
-       ! grep -q '^  (export "build-command" (func ' ../interface ||
-       ! grep -q '^  (export "compile-module" (func ' ../interface; then
-    echo 'Expected an import-free compiler module' >&2
+  kind=other
+  if type -P wasm-tools >/dev/null; then
+    wasm-tools validate ../artifact.wasm
+    wasm-tools print --skeleton ../artifact.wasm > ../interface
+    if grep -q '^  (export "_start" (func ' ../interface; then kind=command
+    elif driver_interface ../interface &&
+        grep -q '^  (export "build-command" (func ' ../interface &&
+        grep -q '^  (export "compile-module" (func ' ../interface; then kind=module
+    fi
+  else
+    # The trusted seed builds the reader, which receives only the new module's bytes.
+    mkdir tools
+    cp -- "$repo/tools/bootstrap-interface.dx" tools/
+    command_build ../seed.wasm tools/bootstrap-interface.dx build ../reader.wasm
+    kind=$(wasmtime run -W "$features" ../reader.wasm < ../artifact.wasm)
+    wasmtime compile -O opt-level=0 -W "$features" -o ../checked.cwasm ../artifact.wasm </dev/null
+  fi
+  if [[ $kind != "${mode#--}" ]]; then
+    if [[ $mode == --command ]]; then echo 'Expected a WASI compiler command' >&2
+    else echo 'Expected an import-free compiler module' >&2
+    fi
     exit 1
   fi
   link ../artifact.wasm "$out"

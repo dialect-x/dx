@@ -15,7 +15,7 @@ The [transfer tests](../../tests/in-memory.mjs) split a pair across pages and re
 The [binding](../../tools/in-memory.mjs) preserves raw UTF-16 replies and owns the bytes returned from each build.
 The adapter retains paths and source text across related snapshots.
 A dX caller that constructs text from packed units must leave those units unchanged once it supplies the text.
-Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COMMAND.wasm` before using it as a seed.
+Rebuild an older adapter with `tools/bootstrap.sh --module OUTPUT.wasm COMMAND.wasm` before using it as a seed.
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](../guide/embedding.md).
 The pure [text change API](../../std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.

@@ -6,11 +6,12 @@ On Linux amd64, run `tools/bootstrap.sh NEW_DIRECTORY [TRUSTED_COMMAND.wasm]` to
 The dX driver crosses the WasmGC module boundary with paths and source arrays so private workspace types stay inside the adapter.
 The native clean bootstrap compares both files against independent builds with Node absent from the driver's path.
 
-With a trusted command seed and wasm-tools, run `tools/bootstrap.sh --command OUTPUT.wasm SEED.wasm` or `tools/bootstrap.sh --module OUTPUT.wasm SEED.wasm` for a single generation without Node.
+With a trusted command seed, run `tools/bootstrap.sh --command OUTPUT.wasm SEED.wasm` or `tools/bootstrap.sh --module OUTPUT.wasm SEED.wasm` for a single generation without Node.
 The [single-output checks](../../../../../tests/bootstrap-command.sh) compare both outputs and cover competing writers.
 To reuse the driver from a trusted directory build, run `tools/bootstrap.sh --command OUTPUT.wasm --from-adapter DIR/adapter.wasm DIR/bootstrap.wasm`.
 Use `--module` for an adapter output.
-Both modes use a private source snapshot and require wasm-tools.
+Only the adapter and driver path requires wasm-tools.
+For the command path, run the portable bootstrap without wasm-tools to exercise [interface checks](../../../../../tools/bootstrap-interface.dx) and Wasmtime validation.
 Use [the JavaScript helper](../../../../../tools/bootstrap.mjs) for an in-memory seed without a matching driver.
 For repeated edits prefer a trusted import-free adapter seed when available.
 After using a newer language feature in the compiler or its dependencies, build once with the [pinned release](../../../../../spec.md#current-bootstrap) before starting the full suite.

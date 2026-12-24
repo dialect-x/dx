@@ -31,8 +31,10 @@ For an offline build, pass a new directory and a trusted WASI compiler command.
 tools/bootstrap.sh verified /path/to/seed.wasm
 ```
 
-To build just one compiler from a trusted WASI command on Linux amd64, add `--command` or `--module` and choose a new output file.
-These modes require wasm-tools and run the seed once with a private copy of the compiler and standard library sources.
+To build just one compiler from a trusted WASI command, add `--command` or `--module` and choose a new output file.
+These modes run the seed with a private copy of the compiler and standard library sources.
+With a local command seed they need only Bash, core utilities and Wasmtime.
+If wasm-tools is unavailable, the seed builds a [dX interface reader](../../tools/bootstrap-interface.dx) and Wasmtime validates the new compiler without executing it.
 Omit the final seed argument to download the pinned command.
 Each build validates the result and checks the expected exports before creating the destination.
 Use the directory build above when you need to verify that successive generations reproduce the same bytes.
@@ -43,6 +45,7 @@ tools/bootstrap.sh --module next-adapter.wasm /path/to/seed.wasm
 ```
 
 To rebuild after a compiler edit without Node or a command seed, reuse the adapter and driver from a trusted directory build.
+This adapter path requires wasm-tools.
 The driver reads a fresh snapshot of `compiler/` and `std/` on each invocation.
 Wasmtime preloads the adapter and links its `build-files` export to the driver.
 Use a matching pair if the interface changes.
@@ -63,20 +66,17 @@ Directory tests reuse it while its source inputs match.
 Cached directory listings hash the saved source bytes and decode text only when a test or example needs it.
 Repeat preparation after editing the discovery module or its dependencies.
 
-The Node.js bootstrap also accepts a trusted local command or in-memory compiler for offline builds.
+For an offline checkout with a trusted local command, use the shell bootstrap.
 
 ```sh
 unset DX_COMPILER
 mkdir -p lib
-node tools/bootstrap.mjs lib/dx.wasm /path/to/seed.wasm
+tools/bootstrap.sh --command lib/dx.wasm /path/to/seed.wasm
 ./dx run app/hello.dx "Hello from dX!"
 ```
 
 The bootstrap command creates a new file and refuses to overwrite an existing compiler.
-A local seed can be a WASI compiler command or a compatible [in-memory compiler](embedding.md).
-The bootstrap tool recognizes the format from the Wasm interface.
-A WASI seed runs in Wasmtime.
-An in-memory seed needs only Node.js with WasmGC for the bootstrap step.
+The JavaScript helper accepts only a compatible [in-memory compiler](embedding.md) as its seed.
 
 To rebuild both artifacts using only Node.js, start with a trusted in-memory seed and choose fresh output paths.
 
@@ -99,7 +99,7 @@ To use a fixed compiler directly and skip local rebuilds, select it for the curr
 
 ```sh
 work=$(mktemp -d)
-node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
+tools/bootstrap.sh --command "$work/dx.wasm" /path/to/seed.wasm
 export DX_COMPILER="$(cd "$work" && pwd)/dx.wasm"
 ./dx search 'fn main' app/hello.dx
 ./dx select '(form fn main)' app/hello.dx
@@ -146,13 +146,13 @@ Pass a Markdown path explicitly to run its named examples, as in `./dx test --co
 ## Rebuild and verify a compiler
 
 Keep the standalone `dx.wasm` from a [release](https://github.com/dialect-x/dx/releases) as a seed for the next build.
-The bootstrap helper uses Node.js and Wasmtime to compile the checkout once and requires a new output path.
+The shell bootstrap uses Wasmtime to compile the checkout and requires a new output path.
 
-To build a separate compiler from the latest release, use `node tools/bootstrap.mjs dx.wasm`.
-The helper compares the downloaded bytes with `dx.wasm.sha256` before executing the compiler.
+To build a separate compiler from the latest release, run `tools/seed.sh --latest release.wasm` followed by `tools/bootstrap.sh --command dx.wasm release.wasm`.
+The installer compares the downloaded bytes with `dx.wasm.sha256` before publishing the seed.
 This detects corrupt downloads and mismatched release files.
 You still need to trust the release publisher.
-Supply a trusted local seed as the second argument for an offline build or an older checkout.
+Supply a trusted local command after the output path for an offline build or an older checkout.
 For a reproducible build, use the pinned seed from the [quick start](../../README.md#quick-start).
 
 Use [the compiler guide](../../.claude/skills/dx-compiler/references/lookup/command.md#building-a-wasi-command) to compile a different entry or emit a library.
