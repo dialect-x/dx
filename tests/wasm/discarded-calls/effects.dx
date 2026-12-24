@@ -1,0 +1,26 @@
+; Compares the expected operands with the saved host calls and clears the trace.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks all three arguments of the discarded call.
+(fn arguments [] bool/T (matches (array/literal _ 1 2 3)))
+
+; Checks arguments evaluated before integer division traps.
+(fn arguments-trap [] bool/T (matches (array/literal _ 1 2)))
+
+; Checks the argument written to the live global.
+(fn live [] bool/T (matches (array/literal _ 41)))
+
+; Checks the initializer and the first closure argument.
+(fn capture [] bool/T (matches (array/literal _ 2 40)))
+
+; Checks both calls on the successful update path.
+(fn update [] bool/T (matches (array/literal _ 1 2)))
+
+; Checks the call before the update traps.
+(fn update-trap [] bool/T (matches (array/literal _ 1)))
+
+; Checks record field order and the operand evaluated before returning.
+(fn constructors [] bool/T (matches (array/literal _ 1 2 3 4)))
+
+; Checks the constructor operands evaluated before division traps.
+(fn constructors-trap [] bool/T (matches (array/literal _ 1 2 3)))

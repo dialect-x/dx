@@ -75,7 +75,7 @@ For an unused local, follow the reverse binding traversal in `compiler/demand.dx
 Compare binder tokens by identity because shadowed names and generated tokens can share a spelling or source offset.
 Run `./dx test --filter 'demand distinguishes generated' compiler/body.test.dx` to check local reads and scalar array slots for both binding orders at the same offset.
 Keep the demand pass and emitter on the same primitive classification so a retained effect always has its inputs.
-Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh command-exports` for byte comparisons and effect traces.
+Run `tests/run-wasm.sh --compiler FILE.wasm discard-command discarded-branch-command` and `tests/commands.sh command-exports` for byte comparisons and effect traces.
 
 For a call through a local, follow `demand/callee` in both the read analysis and the emitter.
 Resolve immutable targets in binding order before walking reads backwards.

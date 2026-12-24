@@ -1,0 +1,13 @@
+; Records an operand and returns it.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Supplies a value used only by discarded expressions.
+(global dead i32/T 99)
+
+; Stops at the return inside the last operand.
+(fn execute [] i32/T
+  (let/* [
+    (x (global/get dead))
+    (ignored (+ (* x (observe 1)) (- (observe 2) x)))
+    (_ (i32/count-ones (+ x (observe 3))))]
+    (+ (+ (observe 4) x) (+ (return (observe 5)) (observe 6)))))

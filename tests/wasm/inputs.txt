@@ -1,5 +1,5 @@
 tests/wasm/wasi.wast directory scoped-file stdin
-tests/wasm/trace.dx arithmetic booleans calls depth inference iterators record-fields loops trait-objects literal-arrays literals closures aggregates known-branches known-selection known-propagation fallbacks
+tests/wasm/trace.dx arithmetic booleans calls depth inference iterators record-fields loops trait-objects literal-arrays literals closures aggregates known-branches known-selection known-propagation fallbacks discard discarded-branches discarded-calls
 tests/fixtures/aggregate-exit.dx aggregates
 tests/fixtures/aggregate-field.dx aggregates
 tests/fixtures/aggregate-local.dx aggregates

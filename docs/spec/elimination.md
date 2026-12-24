@@ -34,7 +34,7 @@ The [runtime checks](../../tests/wasm/literal-arrays/run.sh) exercise large lite
 
 The [pipeline tests](../../compiler/pipeline.test.dx) compare an empty command with one containing unused local globals, host callbacks and a recursive function reference.
 The checker validates their initializers and signatures before pruning.
-The [discard checks](../../tests/discard.mjs) compare commands with and without unused constructors, local lambda calls and nested helper calls.
+The [discard checks](../../tests/wasm/discarded-calls/check.dx) compare commands with and without unused constructors, local lambda calls and nested helper calls.
 
 The emitter resolves named functions through local bindings and sequences while preserving effects before argument evaluation.
 It can inline a small local lambda used once or pass captured values as extra parameters when several calls share the same body.

@@ -1,0 +1,15 @@
+; Records an operand and returns it.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Carries the three exception fields.
+(tag failed [i32/T i32/T i32/T])
+
+; Discards the closure and extracts the middle exception payload.
+(fn execute [(n i32/T)] i32/T
+  (let/* [
+    (first (observe 1))
+    (unused (lambda [] i32/T (+ first (observe 99))))
+    (quotient (i32/div 42 n))
+    (last (observe 2))]
+    (try (throw failed 9 42 7)
+      (catch failed [_ value _] value))))

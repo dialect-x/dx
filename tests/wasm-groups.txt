@@ -37,6 +37,10 @@ known-selection module selection-command
 known-propagation module propagation-command
 fallbacks module fallback-command
 derivations module derivation-command
+discard module discard-command
+discarded-branches module discarded-branch-command
+discarded-calls module calls-command
+trait-reachability module reachability-command
 base64 module
 utf8 module
 directory module

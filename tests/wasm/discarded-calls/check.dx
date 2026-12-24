@@ -1,0 +1,119 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (let bytes (match (utf8/encode source) ((Ok data) data) (_ (trap)))
+    (match (cli/write-file (text/format name ".dx") bytes)
+      ((Ok _) ())
+      (_ (trap)))))
+
+(fn/private captured [(offset text/T) (argument text/T)] text/T
+  (text/format
+    "(fn main [] unit/T\n"
+    "  (let offset " offset "\n"
+    "    (let add (lambda [(x i32/T)] (+ x offset))\n"
+    "      (do (add " argument ") (add 41) ()))))\n"))
+
+(fn/private calls [(observe text/T) (empty text/T) (run text/T)] unit/T
+  (let inc "(fn inc [(x i32/T)] i32/T (+ x 1))\n"
+    (do
+      (save "discarded-increment" (text/format inc "(fn main [] unit/T (do (inc 41) ()))\n"))
+      (save "arguments" (text/format observe inc
+        "(fn sum [(x i32/T) (y i32/T) (z i32/T)] i32/T\n"
+        "  (+ (inc x) (+ y z)))\n"
+        "(fn run [(n i32/T)] unit/T\n"
+        "  (do (sum (inc (observe 1)) (i32/div (observe 2) n) (observe 3)) ()))\n"
+        run))
+      (save "arguments-reference" (text/format observe
+        "(fn run [(n i32/T)] unit/T\n"
+        "  (do (do (observe 1) (i32/div (observe 2) n) (observe 3)) ()))\n"
+        run))
+      (save "live" (text/format observe inc
+        "(global (mut count) i32/T 0)\n"
+        "(fn tick [(x i32/T)] i32/T (do (global/set count (observe x)) x))\n"
+        "(fn answer [] i32/T\n"
+        "  (let n (inc 40)\n"
+        "    (do (inc 0) (tick n) (inc (global/get count)))))\n"
+        "(export \"answer\" answer)\n"
+        "(export \"increment\" inc)\n"
+        empty)))))
+
+; Checks elision of private closure frames while preserving writes to a captured array.
+(fn/private closures [(observe text/T) (run text/T)] unit/T
+  (let twice "(fn twice [(n i32/T)] i32/T (let t (+ n 1) (+ t t)))\n"
+    (do
+      (save "discarded-twice" (text/format twice "(fn main [] unit/T (do (twice 20) ()))\n"))
+      (save "discarded-step" (text/format twice
+        "(fn step [(n i32/T)] i32/T\n"
+        "  (let/* [\n"
+        "    (x (twice n))\n"
+        "    (y (+ x 1))]\n"
+        "    (do (twice y) (if (< x 0) (return x) y))))\n"
+        "(fn main [] unit/T (do (step 20) ()))\n"))
+      (save "discarded-capture" (captured "2" "40"))
+      (save "capture-trace" (text/format observe (captured "(observe 2)" "(observe 40)")))
+      (save "capture-trace-reference" (text/format observe
+        "(fn main [] unit/T (do (observe 2) (observe 40) ()))\n"))
+      (save "closure-effects" (text/format observe twice
+        "(global (mut total) i32/T 0)\n"
+        "(fn update [(n i32/T)] i32/T\n"
+        "  (let/* [\n"
+        "    (unused (observe 1))\n"
+        "    (q (i32/div 42 n))]\n"
+        "    (do (global/set total q) (observe 2) (return 0))))\n"
+        "(fn run [(n i32/T)] i32/T\n"
+        "  (let/* [\n"
+        "    (cell (array/literal i32/T 0))\n"
+        "    (write (lambda [(v i32/T)] (do (array/set cell 0 v) 0)))]\n"
+        "    (do (update n) (write 1) (write (twice 20))\n"
+        "      (+ (global/get total) (array/get cell 0)))))\n"
+        run)))))
+
+(fn/private constructors [(observe text/T) (run text/T)] unit/T
+  (let/* [
+    (point "(struct Point [(x i32/T) (y i32/T)])\n")
+    (choice "(enum Choice (One i32/T) (Other))\n")]
+    (do
+      (save "discarded-point" (text/format point
+        "(fn main [] unit/T (do (new Point 40 2) ()))\n"))
+      (save "discarded-choice" (text/format choice
+        "(fn main [] unit/T (do (variant Choice One 42) ()))\n"))
+      (save "discarded-box" (text/format point choice
+        "(fn box [(x i32/T)] Point (new Point {y 2 x x}))\n"
+        "(fn main [] unit/T\n"
+        "  (let unused (box 40)\n"
+        "    (do (new Point {y 1 x 2}) (variant Choice Other) ())))\n"))
+      (save "constructor-effects" (text/format observe point choice
+        "(fn run [(n i32/T)] i32/T\n"
+        "  (do (new Point {y (observe 1) x (observe 2)})\n"
+        "    (variant Choice One (i32/div (observe 3) n))\n"
+        "    (new Point (observe 4) (return 42))\n"
+        "    (observe 5)))\n"
+        run))
+      (save "constructor-effects-reference" (text/format observe
+        "(fn run [(n i32/T)] i32/T\n"
+        "  (do (observe 1) (observe 2) (i32/div (observe 3) n)\n"
+        "    (observe 4) (return 42)))\n"
+        run))
+      (save "identity" (text/format point choice
+        "(fn run [] bool/T\n"
+        "  (let/* [\n"
+        "    (a (new Point 1 2))\n"
+        "    (b (new Point 1 2))\n"
+        "    (x (variant Choice Other))\n"
+        "    (y (variant Choice Other))]\n"
+        "    (and (ref/same a a) (! (ref/same a b)) (ref/same x x) (! (ref/same x y)))))\n"
+        run)))))
+
+; Generates discarded expressions and equivalent programs containing only their surviving effects.
+(fn main [] unit/T
+  (let/* [
+    (observe "(import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n")
+    (empty "(fn main [] unit/T ())\n")
+    (run (text/format "(export \"run\" run)\n" empty))]
+    (do
+      (save "empty" empty)
+      (calls observe empty run)
+      (closures observe run)
+      (constructors observe run))))

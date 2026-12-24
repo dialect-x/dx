@@ -58,8 +58,10 @@ The behavior exercised by [command reachability](../../tests/command-reachabilit
 The latter covers [large literals](../../tests/wasm/literal-arrays/check.dx), [enum derivations](../../tests/wasm/derivations/check.dx), [fresh field reads](../../tests/wasm/aggregates/reads.wast) and [deep bindings](../../tests/wasm/depth/check-binding.dx).
 The compiler compares unused length calls, field reads and discarded iterator construction with commands that omit them.
 
-[Trait and discard checks](../../tests/discard.mjs) compare stripped binaries with and without unused view specializations, host imports and collection dependencies.
+[Trait reachability checks](../../tests/wasm/trait-reachability/check.dx) compare stripped binaries with and without unused view specializations, host imports and collection dependencies.
 The compiler checks argument effects, traps, captured array writes and constructor identity.
+Use `tests/run-wasm.sh discard discard-command` for [unused values and captures](../../tests/wasm/discard/run.sh).
+Use `discarded-branches discarded-branch-command` for conditional arms, `discarded-calls calls-command` for [calls and constructors](../../tests/wasm/discarded-calls/run.sh) and `trait-reachability reachability-command` for trait imports.
 The shared byte comparisons check that discarded constructors and helper calls leave only observable operands.
 
 [Aggregate checks](../../tests/wasm/aggregates/run.sh) cover nested destructuring, field evaluation order, reference identity and traps in discarded results.
@@ -86,7 +88,7 @@ The [command tests](../../tests/command-exports.mjs) exercise 2,048 levels in ea
 They check host calls, eager `select` evaluation and branch hints.
 The [diagnostic tests](../../compiler/body.test.dx) check that an invalid condition is reported before either malformed arm.
 
-[Discarded conditionals](../../tests/discard.mjs) omit the branch when neither arm can affect execution.
+[Discarded conditionals](../../tests/wasm/discarded-branches/check.dx) omit the branch when neither arm can affect execution.
 The compiler still evaluates effects and possible traps in the condition.
 When a branch must remain, it keeps its hint and evaluates only the selected arm without producing an unused result.
 The [local demand analysis](../../compiler/demand.dx) and [Wasm emitter](../../compiler/emit.dx) share the same test for skippable expressions.

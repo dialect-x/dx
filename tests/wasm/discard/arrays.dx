@@ -1,0 +1,7 @@
+; Fails if unused code keeps its dependency.
+(import/fn missing "absent" "missing" [i32/T] i32/T)
+
+; Starts the command.
+(fn main [] unit/T
+  (do (array/literal (-> i32/T i32/T) missing (lambda [n] (missing n)))
+    (array/literal byte-array/T (byte-array/literal) (byte-array/literal 42)) ()))

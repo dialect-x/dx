@@ -1,0 +1,12 @@
+; Records an operand and returns it.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Supplies a value used only by discarded expressions.
+(global dead i32/T 10)
+
+; Evaluates the division only on the nonpositive path.
+(fn gated [(n i32/T)] i32/T
+  (do
+    (if (> n 0) 0 (if/likely (> (i32/div (observe 42) n) 0)
+      (global/get dead) (* n 2)))
+    (observe 7)))

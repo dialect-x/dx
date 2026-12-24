@@ -1,0 +1,11 @@
+; Fails if unused code keeps its dependency.
+(import/fn missing "absent" "missing" [] i32/T)
+
+; Keeps the captured alias after rebinding its source name.
+(fn read [(n i32/T)] i32/T
+  (let/* [
+    (x (+ 1 n))
+    (alias x)
+    (get-x (lambda [] i32/T alias))
+    (x (lambda [] i32/T (missing)))]
+    (do x (get-x))))

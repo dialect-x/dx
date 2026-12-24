@@ -1,0 +1,9 @@
+; Records an operand and returns it.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Preserves integer and floating-point traps in unused bindings.
+(fn execute [(n i32/T) (x f64/T)] unit/T
+  (let/* [
+    (_ (+ (observe 1) (* 0 (i32/div 42 n))))
+    (ignored (+ (observe 2) (i32/truncate-f64 x)))]
+    (do (i32/count-ones (observe 3)) ())))

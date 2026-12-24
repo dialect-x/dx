@@ -1,0 +1,13 @@
+; Records an operand and returns it.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Evaluates elements in order and returns the length of a fresh literal.
+(fn run [(n i32/T)] i32/T
+  (do (array/literal byte-array/T
+    (byte-array/literal (observe 1) (i32/div (observe 2) n))
+    (byte-array/literal (observe 3)))
+    (byte-array/length (byte-array/literal (observe 4) (observe 5)))))
+
+; Returns from an initializer before the last operand.
+(fn early [] i32/T
+  (do (byte-array/literal (observe 6) (return 42) (observe 7)) 0))

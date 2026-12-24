@@ -103,7 +103,7 @@ When changing which expressions a command can discard, keep reachability and emi
 For constructor shorthand, compare the explicit and abbreviated forms both as exported results and as discarded calls in a command.
 The [pipeline tests](../../../../../compiler/pipeline.test.dx) exercise `Default`, `Absent` and `Present` because identical live Wasm can hide different decisions about unused calls.
 Compare assembled bytes with a hand-simplified command (WAT identifiers and spacing can differ) and run a case with a nested host call followed by a possible trap.
-Run `node tests/command-exports.mjs --compiler FILE.wasm discard discarded-calls literal-arrays` for the [shared discard checks](../../../../../tests/discard.mjs).
+Run `tests/run-wasm.sh --compiler FILE.wasm discard-command discarded-branch-command calls-command literal-array-command` for the [shared discard checks](../../../../../tests/wasm/discard/run.sh).
 Check the observed calls before and after a trap and verify both outcomes of the surrounding branch.
 Use `demand/harmless` for the same bounded decision in local demand analysis and branch emission.
 Only use `demand/harmless-body` at a function boundary where skipping a return cannot change the caller’s control flow.

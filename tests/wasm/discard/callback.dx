@@ -1,0 +1,5 @@
+; Fails if unused code keeps its dependency.
+(import/fn missing "absent" "missing" [] i32/T)
+
+; Starts the command.
+(fn main [] unit/T (let f (lambda [] i32/T (missing)) ()))

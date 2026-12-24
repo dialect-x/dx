@@ -1,0 +1,10 @@
+; Fails if unused code keeps its dependency.
+(import/fn missing "absent" "missing" [] i32/T)
+
+; Starts the command.
+(fn main [] unit/T
+  (let/* [
+    (x "never")
+    (alias x)
+    (callback (ref/func missing))]
+    (do alias callback ())))

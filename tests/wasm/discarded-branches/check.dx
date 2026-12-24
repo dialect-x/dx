@@ -1,0 +1,47 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+; The two surviving conditionals should be likely and unlikely in that order.
+(fn/private hints [] unit/T
+  (let bytes (match (cli/read-file-bytes "selection.wasm" 1048576) ((Ok data) data) (_ (trap)))
+    (match (wasm/custom-sections bytes "metadata.code.branch_hint")
+      ((Ok (:array data))
+        (if (and (= (byte-array/length data) 9) (= (byte-array/get data 2) 2)
+          (= (byte-array/get data 5) 1) (= (byte-array/get data 8) 0))
+          () (do (cli/eprintln "Expected likely then unlikely hints") (trap))))
+      (_ (do (cli/eprintln "Expected one branch hint section") (trap))))))
+
+; Checks predictions and generates equivalent discarded operands.
+(fn main [] unit/T
+  (let/* [
+    (observe "(import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n")
+    (global-form "(global dead i32/T 10)\n")
+    (mixed (lambda [(name text/T) (expression text/T)]
+      (save name (text/format observe global-form "(fn main [] unit/T (do " expression " ()))"))))]
+    (do
+      (hints)
+      (save "direct" (text/format observe "(fn main [] unit/T (do (observe 1) ()))"))
+      (mixed "mixed" "(+ (observe 1) (* 2 (global/get dead)))")
+      (mixed "sequence" "(do (observe 1) (+ 2 (global/get dead)))")
+      (mixed "bindings" "(let/* [(x (global/get dead)) (y (observe 1))] (* x y))")
+      (mixed "operand" "(+ (do (observe 1) (global/get dead)) 2)")
+      (save "branch" (text/format observe global-form
+        "(fn main [] unit/T (let v (global/get dead)\n"
+        "  (do (if/likely (> (observe 1) v) (+ v 2) (do v (* v 3))) ())))"))
+      (save "pure" (text/format global-form
+        "(fn main [] unit/T (let v (global/get dead)\n"
+        "  (do (if (> v 2) (if (< v 9) (* v 2) 1) (+ 1 v)) ())))"))
+      (save "empty" "(fn main [] unit/T ())")
+      (save "division" (text/format observe global-form
+        "(fn gated [(n i32/T)] i32/T\n"
+        "  (do (if (> n 0) 0 (i32/div (observe 42) n)) (observe 7)))\n")))))

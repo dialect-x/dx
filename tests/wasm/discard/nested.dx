@@ -1,0 +1,9 @@
+; Calls an inner lambda that only needs the live captures.
+(fn nested [(n i32/T)] i32/T
+  (let/* [
+    (dead "never")
+    (outer (lambda [(x i32/T)] i32/T
+      (let inner (lambda [] i32/T
+        (if false (text/code-unit-length dead) (+ n x)))
+        (inner))))]
+    (outer 2)))

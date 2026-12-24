@@ -1,6 +1,5 @@
 import {fixtureCommand, fixtureResult} from './fixture.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
-import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -1233,9 +1232,9 @@ const checks = new Map([
   ['literal-arrays', 'literal-array-command'],
   ['derivations', 'derivation-command'],
   ['binding-depth', 'binding-depth'],
-  ['trait-reachability', () => residentBuilds(checkTraitReachability)],
-  ['discarded-calls', () => residentBuilds(checkDiscardedCalls)],
-  ['discard', () => residentBuilds(checkDiscard)],
+  ['trait-reachability', 'reachability-command'],
+  ['discarded-calls', 'calls-command'],
+  ['discard', ['discard-command', 'discarded-branch-command']],
   ['conditional-depth', () => residentBuilds(checkConditionalDepth)],
   ['order', 'order'],
   ['exports', checkExports],

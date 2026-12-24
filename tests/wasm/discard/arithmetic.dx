@@ -1,0 +1,10 @@
+; Supplies a value used only by discarded expressions.
+(global n i32/T 41)
+
+; Starts the command.
+(fn main [] unit/T
+  (let/* [
+    (x (global/get n))
+    (y (+ (* x 2) 1))
+    (_ (i64/from-i32 y))]
+    (do (! (< x y)) (f64// (f64/literal 1) (f64/literal 0)) ())))

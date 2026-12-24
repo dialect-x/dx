@@ -1,0 +1,20 @@
+; Checks and clears the recorded operands.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks the single surviving observation.
+(fn once [] bool/T (matches (array/literal _ 1)))
+
+; Checks that the outer guard still controls the division.
+(fn gated [] bool/T (matches (array/literal _ 7 42 7 42)))
+
+; Checks both predicted branches and the prefix before division by zero.
+(fn selection [] bool/T (matches (array/literal _ 1 11 33 2 11 44 -1 22 44 0 22)))
+
+; Checks the prefix before the nested trap.
+(fn trapped [] bool/T (matches (array/literal _ 1 2)))
+
+; Checks the global update and early return.
+(fn updated [] bool/T (matches (array/literal _ 1 2 3)))
+
+; Checks operands before the return cuts off the last addition.
+(fn ordered [] bool/T (matches (array/literal _ 1 2 3 4 5)))

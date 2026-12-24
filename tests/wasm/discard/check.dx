@@ -1,0 +1,17 @@
+; Checks and clears the trace after each group of calls.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks evaluation of all array elements before reading the length.
+(fn initialized [] bool/T (matches (array/literal _ 1 2 3 4 5)))
+
+; Checks the prefix before the division traps.
+(fn divided [] bool/T (matches (array/literal _ 1 2)))
+
+; Checks the prefix before the early return.
+(fn early [] bool/T (matches (array/literal _ 6)))
+
+; Checks successful numeric operations followed by two different traps.
+(fn numeric [] bool/T (matches (array/literal _ 1 2 3 1 1 2)))
+
+; Checks that creating the closure never executes its body.
+(fn caught [] bool/T (matches (array/literal _ 1 2 1)))

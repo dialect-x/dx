@@ -1,0 +1,55 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private program [(name text/T) (reference text/T) (forms text/T)] unit/T
+  (match (utf8/encode (text/format forms "\n"))
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) (cli/println (text/format name " " reference)))
+        (_ (trap))))
+    (_ (trap))))
+
+(fn/private views [(empty text/T)] unit/T
+  (let/* [
+    (source "(trait Source (type Item) (read [Self] Item))\n")
+    (integer "(import/fn missing \"absent\" \"read\" [i32/T] i32/T)\n(fn read [(x i32/T)] i32/T (missing x))\n(impl Source i32/T (type Item i32/T) (read read))\n")
+    (boolean (text/format source
+      "(trait/view (View E) :of (Source (Item E)) :pack pack)\n"
+      "(fn flag [(x bool/T)] bool/T x)\n"
+      "(impl Source bool/T (type Item bool/T) (read flag))\n"
+      "(fn main [] unit/T (if (method Source read (pack true)) () (trap)))"))]
+    (do
+      (program "unused-view" "empty" (text/format source
+        "(trait/view IntSource :of (Source (Item i32/T)) :pack pack)\n"
+        integer
+        "(fn unused [] IntSource (pack 42))\n"
+        empty))
+      (program "boolean-view" "-" boolean)
+      (program "unused-integer-view" "boolean-view" (text/format boolean "\n" integer
+        "(fn unused [] (View i32/T) (pack 42))")))))
+
+(fn/private collections [(empty text/T)] unit/T
+  (let plain (text/format "(import std/lookup)\n(import std/option)\n(import std/pair)\n"
+    "(fn main [] unit/T\n"
+    "  (let entries (array/literal _ (pair/make 1 42))\n"
+    "    (match (lookup/get entries 1) ((Some 42) ()) (_ (trap)))))")
+    (do
+      (array/for-each (array/literal text/T "default" "fold" "glob" "semver" "lookup")
+        (lambda [name]
+          (let alias (match name ("glob" " :as pattern") ("semver" " :as version") (_ ""))
+            (program (text/format "import-" name) "empty"
+              (text/format "(import std/" name alias ")\n" empty)))))
+      (program "lookup" "-" plain)
+      (program "unused-lookup" "lookup" (text/format plain "\n"
+        "(fn unused [(entries (array/T (pair/T i32/T i32/T)))] (option/T i32/T)\n"
+        "  (lookup/get (array/literal _ (lookup/of entries)) 1))")))))
+
+; Generates trait reachability fixtures and names their command byte references.
+(fn main [] unit/T
+  (let empty "(fn main [] unit/T ())"
+    (do
+      (program "empty" "-" empty)
+      (views empty)
+      (collections empty))))

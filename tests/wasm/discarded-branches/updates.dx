@@ -1,0 +1,15 @@
+; Records an operand and returns it.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Stores the value written before division.
+(global (mut total) i32/T 0)
+
+; Updates the global before a division that can trap.
+(fn run [(n i32/T)] i32/T
+  (do
+    (let v (observe 1)
+      (do
+        (global/set total (+ v 40))
+        (+ (observe 2) (i32/div (global/get total) n))))
+    (do (observe 3) (return (global/get total)))
+    (observe 4)))

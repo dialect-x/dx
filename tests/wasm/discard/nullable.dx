@@ -1,0 +1,3 @@
+; Requires a non-null array even when its value is discarded.
+(fn check [(xs (Nullable byte-array/T))] unit/T
+  (let _ (ref/require-non-null xs) ()))

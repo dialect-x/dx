@@ -50,7 +50,7 @@ Command builds omit unused host functions.
 When a live WASI Preview 1 import comes from a namespace that exports its memory as `memory`, standalone commands and [test suites](../../compiler/pipeline.test.dx) retain that export.
 Wasmtime and the test host require it even when the only call is `cli/exit`.
 A filtered suite that drops the last such call can also drop the memory if nothing else needs it.
-The compiler can remove [discarded local values](../../tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
+The compiler can remove [discarded local values](../../tests/wasm/discard/run.sh), including chains of aliases, callback literals and arrays of callbacks.
 The standalone compiler follows references to the original declaration through shadowing and nested closures.
 It can omit a discarded scalar operation or literal array while still evaluating operands in order.
 Command builds can also remove discarded calls to generic and monomorphic helpers whose bodies contain only nontrapping operations without observable effects.
