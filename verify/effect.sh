@@ -3,10 +3,12 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
-  echo 'Usage: verify/effect.sh [--compiler FILE.wasm] [--model NAME ...]' >&2
+  echo 'Usage: verify/effect.sh [--compiler FILE.wasm] [--jobs N] [--list] [--model NAME ...]' >&2
   exit 2
 }
 compiler=
+limit=
+list=no
 models=()
 while (( $# )); do
   case $1 in
@@ -14,6 +16,15 @@ while (( $# )); do
       [[ -z $compiler && -f ${2-} ]] || usage
       compiler=$2
       [[ $compiler == /* ]] || compiler=$PWD/$compiler
+      ;;
+    --jobs)
+      [[ -z $limit && ${2-} =~ ^[1-9][0-9]{0,8}$ ]] || usage
+      limit=$2
+      ;;
+    --list)
+      list=yes
+      shift
+      continue
       ;;
     --model)
       [[ -n ${2-} ]] || usage
@@ -24,6 +35,10 @@ while (( $# )); do
   shift 2
 done
 cd -- "$(dirname -- "$0")/.."
+if [[ -z $limit ]]; then
+  limit=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
+  [[ $limit =~ ^[1-9][0-9]{0,8}$ ]] || limit=8
+fi
 work=$(mktemp -d)
 trap 'wait; rm -rf -- "$work"' EXIT
 if [[ -z $compiler ]]; then
@@ -31,8 +46,14 @@ if [[ -z $compiler ]]; then
   ./dx build --compiler lib/dx.wasm compiler/lookup.dx -o "$compiler"
 fi
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=33554432)
-"${run[@]}" --dir verify::. --dir std::std "$compiler" --std-preopen --entry effect-check.dx build > "$work/driver.wasm"
-"${run[@]}" --dir compiler::. "$work/driver.wasm" select "${models[@]}" > "$work/models"
+build=("${run[@]}" --dir verify::. --dir std::std "$compiler" --std-preopen)
+"${build[@]}" --entry effect-select.dx build > "$work/select.wasm"
+"${run[@]}" --dir "$work::out" --dir compiler::. "$work/select.wasm" "${models[@]}" > "$work/models"
+if [[ $list == yes ]]; then
+  cat "$work/models"
+  exit 0
+fi
+"${build[@]}" build < "$work/driver.dx" > "$work/driver.wasm"
 check() {
   local name=$1 count=$2 mode=$3 denied runs
   "${run[@]}" --dir "$work::." "$work/driver.wasm" prepare "$name" > "$work/$name.requests"
@@ -48,20 +69,34 @@ check() {
 programs=0
 modules=0
 executions=0
-jobs=()
+# Give each worker its own cursor so even older Bash versions can drain jobs safely.
+worker() {
+  local index=0 name count mode
+  while read -r name count mode; do
+    if (( index % limit == $1 )); then
+      check "$name" "$count" "$mode" </dev/null > "$work/$name.log"
+    fi
+    index=$((index + 1))
+  done < "$work/models"
+}
+size=0
 while read -r name count mode; do
   programs=$((programs + count))
   if [[ $mode == run ]]; then
     if (( modules == 0 )); then bash verify/effect-replay.sh prepare-run "$work" "$compiler" </dev/null; fi
     modules=$((modules + count))
   fi
-  check "$name" "$count" "$mode" </dev/null > "$work/$name.log" &
-  jobs+=("$!")
+  size=$((size + 1))
 done < "$work/models"
+jobs=()
+for ((i=0; i<size && i<limit; i++)); do
+  worker "$i" &
+  jobs+=("$!")
+done
 for pid in "${jobs[@]}"; do wait "$pid"; done
 while read -r name count mode; do
   read -r denied runs < "$work/$name.counts"
   executions=$((executions + runs))
   cat "$work/$name.log"
 done < "$work/models"
-echo "Verified $programs programs across ${#jobs[@]} models with $executions executions of $modules Wasm modules"
+echo "Verified $programs programs across $size models with $executions executions of $modules Wasm modules"

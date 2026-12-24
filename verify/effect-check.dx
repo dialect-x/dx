@@ -1,10 +1,5 @@
-(import bound)
 (import effect-reply :as reply)
-(import grant)
 (import model)
-(import pipeline)
-(import recursion)
-(import site)
 (import std/array)
 (import std/cli)
 (import std/iter)
@@ -24,44 +19,10 @@
     ((Ok item) item)
     (_ (do (fail message) (trap)))))
 
-; Keep registration order and check every mutation site even on a focused run.
-(fn/private select-models [(names (array/T text/T))] unit/T
-  (let/* [
-    (table (model/table))
-    (indices (match (model/select table names)
-      ((Ok values) values)
-      ((Err message) (return (fail message)))))]
-    (do
-      (array/for-each (site/check (site/matching table "") site/load)
-        (lambda [result] (match result ((Err message) (fail message)) (_ ()))))
-      (array/for-each indices (lambda [i]
-        (let item (array/get (get table models) i)
-          (match item
-            ({mode (Check)} (cli/println (text/format (get item name) " " (get item count) " check")))
-            ({mode (Run) module "verify/pipeline.dx"} (cli/println (text/format (get item name) " " (get item count) " run")))
-            (_ (if (= (array/length names) 0) ()
-              (fail (text/format "Unsupported standalone model: " (get item name))))))))))))
-
 (fn/private lookup [(name text/T)] model/T
   (match (array/find (get (model/table) models) (lambda [item] (text/= name (get item name))))
     ((Some item) item)
     (_ (do (fail (text/format "Unknown model " name)) (trap)))))
-
-(fn/private generate [(item model/T)] json/T
-  (match item
-    ({module "verify/pipeline.dx" entry "pipelines"} (pipeline/encode (pipeline/pipelines)))
-    ({module "verify/pipeline.dx" entry "pipeline-apply"} (pipeline/encode (pipeline/pipeline-apply)))
-    ({module "verify/pipeline.dx" entry "pipeline-exits"} (pipeline/encode (pipeline/pipeline-exits)))
-    ({module "verify/recursion.dx" entry "callbacks"} (recursion/encode (recursion/callbacks)))
-    ({module "verify/recursion.dx" entry "methods"} (recursion/encode (recursion/methods)))
-    ({module "verify/recursion.dx" entry "forwarding"} (recursion/encode (recursion/forwarding)))
-    ({module "verify/bound.dx" entry "derived"} (bound/encode (bound/derived)))
-    ({module "verify/bound.dx" entry "choices"} (bound/encode (bound/choices)))
-    ({module "verify/bound.dx" entry "matches"} (bound/encode (bound/matches)))
-    ({module "verify/bound.dx" entry "defaults"} (bound/encode (bound/defaults)))
-    ({module "verify/grant.dx" entry "allowances"} (grant/encode (grant/allowances)))
-    ({module "verify/grant.dx" entry "delegation"} (grant/encode (grant/delegation)))
-    (_ (do (fail (text/format "No generator for " (get item name))) (trap)))))
 
 (fn/private source [(row json/T)] text/T
   (require (json/decode-field row "text" json/decode-text) "Missing program text"))
@@ -115,10 +76,10 @@
   (require (cli/write-file path (require (utf8/encode data) path)) path))
 
 ; Save the predictions once so the reply checker consumes the same cases as the compiler.
-(fn/private prepare [(item model/T)] unit/T
+(fn/private prepare [(item model/T) (generated json/T)] unit/T
   (let/* [
     (seen ((set/create text/T)))
-    (cases (match (generate item) ((Array values) (array/map values writer/complete)) (_ (trap))))
+    (cases (match generated ((Array values) (array/map values writer/complete)) (_ (trap))))
     (name (get item name))
     (path (text/format name ".json"))]
     (do
@@ -195,10 +156,9 @@
       ((None) (cli/println (text/format denied " " (if (executable item) (replay file modules) 0))))
       (_ (fail (text/format "Unexpected extra compiler reply for " file))))))
 
-; Selects models, emits inspections and checks compiler replies before replay.
-(fn main [] unit/T
+; Emits inspections from the selected generator and checks compiler replies before replay.
+(fn run [(generate (-> text/T json/T))] unit/T
   (match (cli/args)
-    ((:array "select" :rest names) (select-models names))
-    ((:array "prepare" name) (prepare (lookup name)))
+    ((:array "prepare" name) (prepare (lookup name) (generate name)))
     ((:array "check" name) (check (lookup name)))
     (_ (cli/exit 2))))

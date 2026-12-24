@@ -1,0 +1,18 @@
+(import effect-select)
+(import model)
+(import std/array)
+(import std/text)
+
+(test "focused drivers import a shared family once and dispatch by the registered export"
+  (let/* [
+    (table (model/table))
+    (items (array/filter (get table models) (lambda [item]
+      (match (get item name) ((:or "caughtCases" "caughtRecords" "callbacks") true) (_ false)))))
+    (code (effect-select/driver items))]
+    (and
+      (= (array/length (text/split code "(import delivery)")) 2)
+      (text/contains code "(import recursion)")
+      (! (text/contains code "(import pipeline)"))
+      (text/contains code "(\"caughtCases\" (delivery/encode (delivery/caught-cases)))")
+      (text/contains code "(\"caughtRecords\" (delivery/encode (delivery/caught-records)))")
+      (text/contains code "(\"callbacks\" (recursion/encode (recursion/callbacks)))"))))

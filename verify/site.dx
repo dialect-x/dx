@@ -81,9 +81,9 @@
   (do (cli/eprintln message) (cli/exit 2) (trap)))
 
 ; Reads a registered mutation source from a compiler directory grant.
-(fn load [(file text/T)] text/T
+(fn load-at [(directory i32/T) (file text/T)] text/T
   (let path (match (text/split-once file "/") ((Some ["compiler" local]) local) (_ (trap)))
-    (match (cli/read-file-text path)
+    (match (cli/read-file-text-at directory path)
       ((Err (Io code)) (fail (text/format file ": cannot read file (errno " code ")")))
       ((Err (InvalidUtf8 at)) (fail (text/format file ": invalid UTF-8 at byte " at)))
       ((Ok source) source))))
@@ -118,7 +118,7 @@
       (return (if quiet (do (cli/eprintln "--models cannot be combined with --check") (cli/exit 2))
         (list-models table term))) ()))
     (sites (matching table term))
-    (ok (array/fold (check sites load) true (lambda [valid result]
+    (ok (array/fold (check sites (lambda [file] (load-at 3 file))) true (lambda [valid result]
       (match result
         ((Ok line) (do (if quiet () (cli/println line)) valid))
         ((Err message) (do (cli/eprintln message) false))))))]

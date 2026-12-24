@@ -1,0 +1,67 @@
+(import model)
+(import site)
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/set)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Admit a generator family only once its predictions are covered by the driver.
+(fn/private supported [(item model/T)] bool/T
+  (match item
+    ({mode (Check)} true)
+    ({mode (Run) module (:or "verify/pipeline.dx" "verify/delivery.dx")} true)
+    (_ false)))
+
+(fn/private module-name [(item model/T)] text/T
+  (let file (get item module)
+    (match (text/split-once file "/")
+      ((Some ["verify" local]) :when (text/ends-with local ".dx")
+        (text/slice-code-units local 0 (- (text/code-unit-length local) 3)))
+      (_ (trap)))))
+
+; Builds a typed dispatch function using only the selected generator modules.
+(fn driver [(items (array/T model/T))] text/T
+  (let/* [
+    (seen ((set/create text/T)))
+    (modules (array/filter (array/map items module-name) (lambda [name] (set/insert seen name))))
+    (imports (array/map modules (lambda [name] (text/format "(import " name ")"))))
+    (cases (array/map items (lambda [item]
+      (let name (module-name item)
+        (text/format "    (" (json/quote (get item name)) " (" name "/encode (" name "/" (get item entry) ")))")))))]
+    (text/format "(import effect-check)\n(import std/json)\n(import std/text)\n"
+      (text/join imports "\n") "\n\n"
+      "(fn/private generate [(name text/T)] json/T\n  (match name\n"
+      (text/join cases "\n") "\n    (_ (trap))))\n\n"
+      "; Runs the selected model generators.\n(fn main [] unit/T (effect-check/run generate))\n")))
+
+(fn/private schedule [(items (array/T model/T))] text/T
+  (text/join (array/map items (lambda [item]
+    (text/format (get item name) " " (get item count) " "
+      (match (get item mode) ((Check) "check") (_ "run"))))) "\n"))
+
+; Validates all mutation sites and writes the selected driver and its work list.
+(fn main [] unit/T
+  (let/* [
+    (names (cli/args))
+    (table (model/table))
+    (indices (match (model/select table names)
+      ((Ok values) values)
+      ((Err message) (return (fail message)))))
+    (chosen (array/map indices (lambda [i] (array/get (get table models) i))))
+    (items (array/filter chosen supported))]
+    (do
+      (if (= (array/length names) 0) ()
+        (array/for-each chosen (lambda [item]
+          (if (supported item) () (fail (text/format "Unsupported standalone model: " (get item name)))))))
+      (array/for-each (site/check (site/matching table "") (lambda [file] (site/load-at 4 file)))
+        (lambda [result] (match result ((Err message) (fail message)) (_ ()))))
+      (match (utf8/encode (driver items))
+        ((Ok bytes) (match (cli/with-create-new "driver.dx" (lambda [out] (cli/write-chunk out bytes)))
+          ((Ok _) (cli/println (schedule items)))
+          (_ (fail "Cannot write driver"))))
+        (_ (trap))))))

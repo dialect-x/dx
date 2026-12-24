@@ -20,7 +20,10 @@ if ! bash tests/run-wasm.sh --modules --compiler "$command" 2> "$work/modules.er
   exit 1
 fi
 bash tests/run-wasm.sh --abi --compiler "$command"
-bash verify/effect.sh --compiler "$command"
+effects=(bash verify/effect.sh --compiler "$command")
+selected=$("${effects[@]}" --list --model caughtCases --model pipelineExits --model caughtCases)
+[[ $selected == $'pipelineExits 64 run\ncaughtCases 64 run' ]]
+"${effects[@]}"
 
 reject() {
   local expected=$1

@@ -10,9 +10,11 @@ Use the [model index](models.md) to find a check by topic or selector and the [m
 
 ## Choose a compiler
 
-Run `verify/effect.sh` to check nine [checker-only models](models.md#reachable-host-calls) and replay three [pipeline models](control-flow.md#pipelines-and-early-exits) with dX and Wasmtime.
-Use `verify/effect.sh --model callbacks --model methods` to check a subset.
-The [driver](effect-check.dx) validates the mutation sites, generates each program once and checks the ordered replies against its predictions.
+Run `verify/effect.sh` to check 47 models with dX and Wasmtime, including [pipelines](control-flow.md#pipelines-and-early-exits) and [exception handlers](exceptions.md).
+Use `verify/effect.sh --list` for each selector, program count and mode.
+Use `verify/effect.sh --model callbacks --model caughtCases` to combine a checker-only model with an executable one.
+The [selector](effect-select.dx) validates the mutation sites and generates typed calls to the selected generators from the [model table](model.dx).
+The [driver](effect-check.dx) generates each program once and checks the ordered replies against its predictions.
 For each pipeline case it compiles the declared program on acceptance or the unbounded program on rejection.
 The [replay host](effect-replay.dx) checks the result, call count and arguments at each stage, including early exits.
 
@@ -66,8 +68,11 @@ Even focused runs check that every registered mutation still matches one site in
 
 ## Parallel workers and compiler sessions
 
-Independent models run concurrently with up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
-Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
+The standalone runner assigns independent models to workers in round-robin order and prints results in registration order.
+It uses the processor count from `nproc` or `getconf` and defaults to eight workers when neither is available.
+Both runners accept `--jobs N` to change the limit or `--jobs 1` for serial execution.
+
+The full suite uses up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Parallel workers can finish revisions in a different order, which changes the order of printed witnesses.
 Compare complete witnesses by model or use `--jobs 1` to compare the combined logs byte for byte.
 

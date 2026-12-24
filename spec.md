@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [standalone effect verifier](verify/effects.md) checks 5,030 programs across 12 models with dX and Wasmtime.
-It replays 624 [pipeline programs](verify/control-flow.md#pipelines-and-early-exits) over 1,312 executions in the clean bootstrap without Node.
-Node still coordinates the remaining models and mutations.
+The [standalone effect verifier](verify/effects.md) checks 7,898 programs across 47 models and replays 3,492 modules over 6,992 executions without Node.
+The [selector](verify/effect-select.dx) generates typed calls from the model table and imports only selected generator families.
+Use `verify/effect.sh --list` for coverage and `--jobs N` to bound concurrent compiler sessions.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Generate the standalone verifier's generator calls from the [model table](verify/model.dx) so adding a model needs only one registration.
-Exercise the new path with [exception models](verify/exceptions.md) and bound the number of concurrent compiler sessions as coverage grows.
+Extend standalone replay to the remaining ordinary `Run` models in the [model table](verify/model.dx).
+Preserve extra queries, imported fixtures and forbidden-call predictions and compare the complete replies and replay inputs with the full verifier.
 
 ## Bootstrap details
 
