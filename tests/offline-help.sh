@@ -109,6 +109,24 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
     capture constructor help constructor
   ) &
   symbols=$!
+  (
+    capture index help std
+    capture serial help std/serial
+    capture catalog help --sexp std
+    capture member help --sexp std/array/maybe-get
+    capture member-parts help --sexp std array maybe-get
+    capture builtin-divide help --sexp std/f64//
+    capture builtin-format help --sexp std/text/format
+    capture builtin-compare help --sexp std/i32/less-equal-unsigned
+    capture matches-format help --sexp --search text/format
+    capture matches-compare help --sexp --search i32/less-equal-unsigned
+    capture matches-maybe help --sexp --search MAYBE-GET
+    capture bad-command help --sexp run
+    capture hidden-member help --sexp std/array/copy-range
+    capture parent-member help --sexp std/../dx
+    capture no-matches help --sexp --search absent-symbol-for-test
+  ) &
+  structured=$!
   capture from-elements help --search from-elements
   capture search-maybe help --search MAYBE-GET
   capture xor help --search 'bitwise XOR'
@@ -116,6 +134,7 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
   capture unsigned help --search unsigned
   wait "$modules"
   wait "$symbols"
+  wait "$structured"
 fi
 # A seeded checkout uses the same reader as a package without rebuilding the compiler.
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh && -f $root/lib/dx.wasm ]]; then

@@ -45,48 +45,20 @@ if (process.argv[2]) {
   assert.equal(delayed.stderr, 'No standard library documentation matches missing-dx-help-term.\n')
 }
 
-// Cross-check plain output against the structured member below, including before seed installation.
-const detail = run(['help', 'std/array/maybe-get'])
-const formatCall = '(text/format "score " 1)  text/T'
+// Check the fallback before seed installation and keep the full catalog for package selectors.
+const catalog = run(['help', '--sexp', 'std'])
+assert.deepEqual([...catalog.matchAll(/^\(module "std\/(.+)"$/gm)].map(match => match[1]), modules)
 if (!existsSync(join(root, 'lib/dx.wasm'))) {
+  const detail = run(['help', 'std/array/maybe-get'])
   assert.match(detail, /@param index/)
   assert.equal(detail, run(['help', 'std', 'array', 'maybe-get']))
   assert.match(run(['help', '--search', 'MAYBE-GET']), /std\/array\/maybe-get/)
-  assert.ok(run(['help', 'std/text/format']).includes(formatCall))
+  assert.ok(run(['help', 'std/text/format']).includes('(text/format "score " 1)  text/T'))
   run(['help', 'std/array/copy-range'], 2)
-}
-
-// Catalog generation must work before installation of a compiler.
-const catalog = run(['help', '--sexp', 'std'])
-assert.deepEqual([...catalog.matchAll(/^\(module "std\/(.+)"$/gm)].map(match => match[1]),
-  modules)
-assert.doesNotMatch(catalog, /^  \(member "std\/array\/copy-range"|^    \(fn\/private /m)
-assert.match(catalog, /^  \(member "std\/argument\/Spec"\n    \(struct\/opaque Spec\)$/m)
-assert.match(catalog, /^\(module "std\/serial"\n  \(doc "Dispatches .*\\n/m)
-const symbol = run(['help', '--sexp', 'std/array/maybe-get'])
-assert.equal(symbol, run(['help', '--sexp', 'std', 'array', 'maybe-get']))
-const [signature, doc] = detail.trimEnd().split(/\n\n(.*)/s)
-assert.equal(symbol, `(module "std/array"
-  (member "std/array/maybe-get"
-    ${signature}
-    (doc ${JSON.stringify(doc)})))
-`)
-assert.match(run(['help', '--sexp', 'std/f64//']), /\(builtin \(f64\/\/ left right\)  \(-> f64\/T f64\/T f64\/T\)\)/)
-for (const [path, signature] of [
-  ['text/format', formatCall],
-  ['i32/less-equal-unsigned', '(i32/less-equal-unsigned left right)  (-> i32/T i32/T bool/T)'],
-]) {
-  const builtin = run(['help', '--sexp', 'std/' + path])
-  assert.ok(builtin.includes('(builtin ' + signature + ')'))
-  assert.ok(catalog.includes('  (member "std/' + path + '"\n    (builtin ' + signature + ')'))
-  if (path === 'text/format') assert.match(builtin, /zero or more arguments.*\(import std\/text\)/)
-  assert.equal(run(['help', '--sexp', '--search', path]), builtin)
-}
-const search = run(['help', '--sexp', '--search', 'MAYBE-GET'])
-assert.deepEqual([...search.matchAll(/^  \(member "(.+)"$/gm)].map(match => match[1]),
-  run(['help', '--search', 'MAYBE-GET']).trimEnd().split('\n').map(line => line.split('  ')[0]))
-for (const args of [[], ['run'], ['std/array/copy-range'], ['std/../dx'], ['--search', 'absent-symbol-for-test']]) {
-  run(['help', '--sexp', ...args], 2)
+  assert.doesNotMatch(catalog, /^  \(member "std\/array\/copy-range"|^    \(fn\/private /m)
+  const symbol = run(['help', '--sexp', 'std/array/maybe-get'])
+  assert.equal(run(['help', '--sexp', '--search', 'std/array/maybe-get']), symbol)
+  assert.ok(symbol.includes('(doc ' + JSON.stringify(detail.trimEnd().split(/\n\n(.*)/s)[1]) + ')'))
 }
 
 // A local file can share a standard module name without inheriting its built-ins.

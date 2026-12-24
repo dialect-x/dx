@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [offline dX verifier](verify/help.dx) checks plain module pages, symbol lookup and documentation searches with Node blocked.
-The [help runner](tests/offline-help.sh) exercises the same cases in a seeded Linux amd64 checkout and a packaged installation.
+The [offline dX verifier](verify/help.dx) compares structured documentation with plain pages for a seeded Linux amd64 checkout and an installed package.
+The checks cover module and search order, signatures, escaped documentation and built-in examples with Node blocked.
 A fresh checkout still lists modules with Bash alone.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Verify structured standard library help in dX alongside the plain pages.
-Compare the module index, symbol signatures, documentation and search order with the corresponding S-expressions.
-Keep seedless catalog coverage and the release checks that compile documentation examples.
+Move local file and stdin help checks into the offline dX verifier.
+Cover unsaved edits, source locations, malformed input and private declarations through the ordinary launcher.
+Keep the independent release checks that use locations for type queries and compile documentation examples.
 
 ## Bootstrap details
 

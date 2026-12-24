@@ -1,6 +1,7 @@
 (import std/array)
 (import std/cli)
 (import std/equal)
+(import std/json)
 (import std/text)
 
 (fn/private require [(ok bool/T) (label text/T)] unit/T
@@ -123,6 +124,55 @@
     (unsigned "i64")
     (require (ordered (page "compare") (array/literal _ "no import required" "less than or equal") 0) "unsigned comparison")))
 
+(fn/private builtin [(catalog text/T) (name text/T) (path text/T) (signature text/T)] unit/T
+  (let/* [
+    (symbol (page (text/format "builtin-" name)))
+    (form (text/format "(builtin " signature ")"))
+    (header (text/format "  (member \"std/" path "\"\n    " form))]
+    (do
+      (require (text/contains symbol header) path)
+      (require (text/contains catalog header) (text/format "catalog " path))
+      (require (text/= symbol (page (text/format "matches-" name))) (text/format "search " path)))))
+
+; Compare the reader's escaped strings against names and documentation from plain pages.
+(fn/private catalog [] unit/T
+  (let/* [
+    (source (page "catalog"))
+    (names (array/map (forms (page "index") "std/") (lambda [name] (json/quote (text/format "std/" name)))))
+    (member (page "member"))
+    (matches (array/map (text/lines (page "search-maybe")) (lambda [line]
+      (match (text/split-once line "  ")
+        ((Some [name _]) (json/quote name))
+        (_ (do (require false line) (trap)))))))]
+    (do
+      (require (equal/same names (forms source "(module ")) "catalog module order")
+      (require (equal/same matches (forms (page "matches-maybe") "  (member ")) "catalog search order")
+      (excludes source "  (member \"std/array/copy-range\"")
+      (excludes source "\n    (fn/private ")
+      (require (text/contains source "  (member \"std/argument/Spec\"\n    (struct/opaque Spec)\n") "catalog opaque type")
+      (match (text/split (page "serial") "\n\n")
+        ((:array _ doc :rest _)
+          (do
+            (require (text/contains doc "\n") "multiline module documentation")
+            (require (text/contains source (text/format "(module \"std/serial\"\n  (doc " (json/quote doc) ")\n"))
+              "catalog escaped newline")))
+        (_ (require false "missing module documentation")))
+      (require (text/= member (page "member-parts")) "catalog symbol path")
+      (match (text/split-once (text/trim-end (page "maybe")) "\n\n")
+        ((Some [signature doc])
+          (require (text/= member (text/format "(module \"std/array\"\n  (member \"std/array/maybe-get\"\n    "
+            signature "\n    (doc " (json/quote doc) ")))\n")) "catalog signature and documentation"))
+        (_ (require false "missing symbol documentation")))
+      (includes "builtin-divide" "(builtin (f64// left right)  (-> f64/T f64/T f64/T))")
+      (builtin source "format" "text/format" "(text/format \"score \" 1)  text/T")
+      (contains "builtin-format" (array/literal _ "zero or more arguments" "(import std/text)"))
+      (builtin source "compare" "i32/less-equal-unsigned" "(i32/less-equal-unsigned left right)  (-> i32/T i32/T bool/T)")
+      (require (text/= (page "bad-command" :error true) (page "bad-format" :error true)) "catalog usage")
+      (require (text/= (page "hidden-member" :error true) (page "private" :error true)) "catalog hidden member")
+      (require (text/= (page "parent-member" :error true) (page "parent-module" :error true)) "catalog parent path")
+      (require (text/= (page "no-matches" :error true)
+        "No standard library documentation matches absent-symbol-for-test.\n") "catalog empty search"))))
+
 ; Verifies offline command pages captured from a checkout or installed launcher.
 (fn main [] unit/T
   (let/* [
@@ -133,7 +183,7 @@
     (type (array/literal text/T "--with-definition " "--offsets " "--select"))]
     (do
       (match (cli/args)
-        ((:array "modules") (modules))
+        ((:array "modules") (do (modules) (catalog)))
         ((:array) ())
         (_ (require false "verifier arguments")))
       (require (text/contains (page "upgrade" :error true) "managed installation") "upgrade")

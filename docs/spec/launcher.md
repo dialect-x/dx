@@ -182,6 +182,7 @@ The evaluator writes its help to stderr on success and the other commands use st
 The [offline checks](../../verify/help.dx) compare both output streams and exit statuses with Node blocked.
 For a seeded Linux amd64 checkout or an installed bundle, the [runner](../../tests/offline-help.sh) prepares one reader before querying modules, symbols and search terms in parallel.
 The dX verifier checks private declaration filtering, effects, built-in examples and alternative spellings of a symbol path.
+It compares the plain module list and search order with the structured catalog and checks quoted documentation against plain module and symbol pages.
 The compiler resolves leading source positions in diagnostics from inspections, direct loose-file checks, command or module rebuilds and checked edits.
 It uses the same display roots as a definition.
 Paths quoted inside the message stay as written.
