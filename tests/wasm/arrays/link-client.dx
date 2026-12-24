@@ -1,0 +1,81 @@
+(import link-type :as t)
+(import std/pair)
+
+; Obtains an array of nullable callbacks.
+(import/fn slots "slot" "slots" [] t/Slots)
+; Reads back the callback from another module.
+(import/fn read "provider" "read" [t/Slots] (Nullable t/Step))
+; Allocates an array of nullable object references.
+(import/fn objects "provider" "objects" [] (array/T (Nullable eq/T)))
+
+; Counts calls to the local callback installed through a type pattern.
+(global (mut installed) i32/T 0)
+; Increments a number and records the invocation in this instance.
+(fn increment [(x i32/T)] i32/T
+  (do (global/set installed (+ 1 (global/get installed))) (+ x 1)))
+; Retrieves the original callback slots.
+(fn make [] t/Slots (slots))
+; Installs and invokes a callback only for arrays of the expected type.
+(fn install [(v eq/T)] i32/T
+  (match v
+    ((:is t/Slots xs)
+      (do (array/set xs 0 (ref/nullable (ref/func increment)))
+        (apply (ref/require-non-null (read xs)) 41)))
+    (_ -1)))
+; Stores a reference in a provider array.
+(fn store [(obj eq/T)] (array/T (Nullable eq/T))
+  (let xs (objects)
+    (do (array/set xs 0 (ref/nullable obj)) xs)))
+
+; Obtains slots and flags as separate values.
+(import/values fetch "pair" "fetch" [(Nullable t/Flags)] t/Reply)
+; Sends an array through an indirect identity call.
+(import/fn echo "provider" "echo" [t/Slots] t/Slots)
+; Stores a multi-result function beside a single-result function.
+(table calls funcref 2)
+; Places the provider functions at their call indices.
+(elements calls 0 [fetch echo])
+; Builds the caller's flags.
+(fn flags [] t/Flags (array/literal bool/T true))
+; Counts invocations of the second callback.
+(global (mut updated) i32/T 0)
+; Increments a number and records the invocation separately.
+(fn inc [(n i32/T)] i32/T
+  (do (global/set updated (+ 1 (global/get updated))) (+ n 1)))
+; Distinguishes the two callbacks by their effects on this instance.
+(fn counts [] i32/T (+ (* 10 (global/get installed)) (global/get updated)))
+(fn/private direct [(flags (Nullable t/Flags))] t/Reply (fetch flags))
+(fn/private indirect [(flags (Nullable t/Flags))] t/Reply
+  (table/call-values calls 0 [(Nullable t/Flags)] t/Reply flags))
+(fn/private update [(flags t/Flags)] (pair/T (Nullable t/Flags) t/Slots)
+  (let/* [
+    (reply (fetch (ref/nullable flags)))
+    (xs (table/call calls 1 [t/Slots] t/Slots (get reply first)))]
+    (do (array/set xs 0 (ref/nullable (ref/func inc)))
+      (pair/make (get reply second) xs))))
+; Calls the provider directly.
+(export/values "direct" direct)
+; Calls the provider through a table.
+(export/values "indirect" indirect)
+; Installs a callback and reverses the two results.
+(export/values "update" update)
+
+; Exchanges closures with another module.
+(import/values capture "provider" "capture" [t/Closures] (pair/T t/Closures (Nullable t/Flags)))
+; Returns the record alongside its enum wrapper.
+(import/values wrap "provider" "wrap" [t/Record] t/Both)
+; Keeps distinct indirect signatures in one table.
+(table exchange funcref 2)
+; Installs the closure and record handlers.
+(elements exchange 0 [capture wrap])
+; Applies a closure whose environment depends on the original closure.
+(fn run [(base i32/T)] i32/T
+  (let/* [
+    (xs (array/literal (-> i32/T i32/T) (lambda [x] (+ base x))))
+    ([result flags] (table/call-values exchange 0 [t/Closures] (pair/T t/Closures (Nullable t/Flags)) xs))]
+    (if (ref/is-null flags) (apply (array/get result 0) 3) (trap))))
+(fn/private use [(x t/Record)] t/Both (table/call-values exchange 1 [t/Record] t/Both x))
+; Unpacks only the outer pair.
+(export/values "use" use)
+; Retrieves the record stored inside the enum.
+(fn unwrap [(c t/Choice)] t/Record (match c ((Some x) x) ((None) (trap))))

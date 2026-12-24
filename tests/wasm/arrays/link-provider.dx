@@ -1,0 +1,32 @@
+(import link-type :as t)
+(import std/pair)
+
+; Creates one empty callback slot.
+(fn slots [] t/Slots (array/literal (Nullable t/Step) (ref/null t/Step)))
+; Reads the current callback.
+(fn read [(xs t/Slots)] (Nullable t/Step) (array/get xs 0))
+; Creates an array with a distinct callback input type.
+(fn wrong [] (array/T (Nullable (FnRef bool/T i32/T)))
+  (array/literal _ (ref/null (FnRef bool/T i32/T))))
+; Creates a nullable reference slot.
+(fn objects [] (array/T (Nullable eq/T)) (array/literal _ (ref/null eq/T)))
+; Extracts the first stored reference.
+(fn object [(xs (array/T (Nullable eq/T)))] (Nullable eq/T) (array/get xs 0))
+
+(fn/private fetch [(flags (Nullable t/Flags))] t/Reply (pair/make (slots) flags))
+; Returns fresh slots with the original flags as separate results.
+(export/values "fetch" fetch)
+; Returns the array unchanged.
+(fn echo [(xs t/Slots)] t/Slots xs)
+
+(fn/private capture [(xs t/Closures)] (pair/T t/Closures (Nullable t/Flags))
+  (let n (apply (array/get xs 0) 2)
+    (pair/make (array/literal _ (lambda [x] (+ n x))) (ref/null t/Flags))))
+; Captures the caller's result inside a new closure array.
+(export/values "capture" capture)
+
+; Builds a record to send through an indirect call.
+(fn make [] t/Record (pair/make 42 true))
+(fn/private wrap [(x t/Record)] t/Both (pair/make x (variant t/Choice Some x)))
+; Returns the record and its enclosing enum separately.
+(export/values "wrap" wrap)

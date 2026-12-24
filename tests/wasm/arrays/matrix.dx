@@ -1,0 +1,62 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/utf8)
+
+; Empty arrays distinguish declared element types without any runtime elements.
+(fn/private types [] (array/T text/T)
+  (array/literal _
+    "eq/T" "(Nullable eq/T)" "i31/T" "(Nullable i31/T)" "arrayref" "structref"
+    "extern/T" "(Nullable extern/T)" "exception" "(Nullable exception)" "funcref" "non-null-funcref"
+    "(FnRef i32/T i32/T)" "(Nullable (FnRef i32/T i32/T))"
+    "(FnRef bool/T i32/T)" "(FnRef i32/T bool/T)"
+    "(FnRef (FnRef i32/T i32/T) i32/T)" "(FnRef (FnRef bool/T i32/T) i32/T)"
+    "(array/T (Nullable (FnRef i32/T i32/T)))" "(Nullable (array/T (FnRef i32/T i32/T)))"))
+
+(fn/private save [(path text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Retains one producer value through every test, pattern and cast in the row.
+(fn/private producer [(i i32/T) (element text/T)] text/T
+  (text/format
+    "(fn make" i " [] (array/T " element ") (array/literal " element "))\n"
+    "(fn select" i " [] unit/T (global/set current (ref/nullable (eq/of-ref (make" i ")))))"))
+
+(fn/private consumer [(i i32/T) (element text/T)] text/T
+  (text/format
+    "(type/alias A" i " (array/T " element "))\n"
+    "(fn test" i " [] bool/T (ref/test A" i " (current)))\n"
+    "(fn cast" i " [(v eq/T)] A" i " (ref/cast A" i " v))\n"
+    "(fn same" i " [] bool/T (let v (current) (ref/same v (eq/of-ref (cast" i " v)))))\n"
+    "(fn match" i " [] bool/T (match (current) ((:is A" i " _) true) (_ false)))"))
+
+(fn/private assertions [(actual i32/T) (expected i32/T)] unit/T
+  (let answer (if (= actual expected) 1 0)
+    (do
+      (cli/println (text/format "(assert_return (invoke \"test" expected "\") (i32.const " answer "))"))
+      (cli/println (text/format "(assert_return (invoke \"match" expected "\") (i32.const " answer "))"))
+      (cli/println (if (= actual expected)
+        (text/format "(assert_return (invoke \"same" expected "\") (i32.const 1))")
+        (text/format "(assert_trap (invoke \"same" expected "\") \"cast failure\")"))))))
+
+; Writes independently ordered fixtures and prints a Wasm script for every pair.
+(fn main [] unit/T
+  (let/* [
+    (items (types))
+    (n (array/length items))]
+    (do
+      (save "matrix-producer.dx" (text/format
+        "(global (mut current) (Nullable eq/T) (ref/null eq/T))\n"
+        "(fn read [] eq/T (ref/require-non-null (global/get current)))\n"
+        (text/join (array/init n (lambda [i] (producer i (array/get items i)))) "\n")))
+      (save "matrix-consumer.dx" (text/format
+        "(import/fn current \"producer\" \"read\" [] eq/T)\n"
+        (text/join (array/init n (lambda [j]
+          (let i (- (- n 1) j) (consumer i (array/get items i))))) "\n")))
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (do
+          (cli/println (text/format "(invoke $producer \"select" i "\")"))
+          (iter/for-each (iter/range 0 n) (lambda [j] (assertions i j)))))))))

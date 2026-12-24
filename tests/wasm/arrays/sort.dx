@@ -1,0 +1,123 @@
+(import row :as r)
+(import std/array :as a)
+(import std/byte-array)
+(import std/vector)
+(import std/option)
+(fn/private (wrap A) [(x A)] (array/T A) (array/literal _ x))
+(fn/private first [(rows (array/T (array/T i32/T)))] i32/T
+  (+ (array/length (array/get rows 0)) (array/get (array/get rows 1) 0)))
+
+; Builds nested arrays through a specialized helper.
+(fn nested [] i32/T
+  (first (array/literal _ (array/literal _) (wrap 42))))
+
+; Creates the sentinel output buffer.
+(fn buffer [] byte-array/T (byte-array/repeat 90 3))
+
+; Reads a packed byte.
+(fn at-byte [(out byte-array/T) (i i32/T)] i32/T (byte-array/get out i))
+
+; Packs the selected prefix at the requested offset.
+(fn pack [(out byte-array/T) (start i32/T) (length i32/T)] unit/T
+  (let items ((vector/create i32/T))
+    (do
+      (vector/append-range items (array/literal i32/T -1 256 263 0) 0 length)
+      (vector/pack-into items out start))))
+
+; Compares optional access on three storage types.
+(fn lookup [(i i32/T)] i32/T
+  (let/* [
+    (items (array/literal i32/T 42))
+    (xs ((vector/create i32/T)))
+    (data (byte-array/repeat 42 1))]
+    (do (vector/push xs 42)
+      (let value (option/value-or (a/maybe-get items i) -1)
+        (if (and (= value (option/value-or (vector/maybe-get xs i) -1))
+          (= value (option/value-or (byte-array/maybe-get data i) -1)))
+          value (trap))))))
+
+(import std/equal)
+(import std/order)
+(import std/pair)
+
+; Records each key extraction or argument evaluation.
+(import/fn visit "test" "visit" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
+
+(fn/private score [(left i32/T) (right i32/T)] i32/T (+ (* 10 left) right))
+
+; Calls the host in the written argument order.
+(fn labeled [] i32/T
+  (score :left (do (visit 4) 4) :right (do (visit 2) 2)))
+
+; Allocates distinct rows in serial order.
+(fn create [(length i32/T)] (array/T r/Row)
+  (a/init length (lambda [i] (new r/Row i))))
+
+; Sorts using a comparison closure.
+(fn by-comparison [(rows (array/T r/Row)) (direction i32/T)] (array/T r/Row)
+  (a/sorted-with rows (lambda [a b]
+    (order/compare (* direction (i32/rem (get a serial) 5))
+      (* direction (i32/rem (get b serial) 5))))))
+
+; Records the projection of each input row before sorting.
+(fn by-key [(rows (array/T r/Row)) (direction i32/T)] (array/T r/Row)
+  (a/sorted-by rows (lambda [row]
+    (let serial (get row serial)
+      (do (visit serial) (* direction (i32/rem serial 5)))))))
+(fn/private project [(row r/Row) (dir i32/T)] i32/T
+  (do (visit (get row serial)) (* dir (i32/rem (get row serial) 5))))
+
+; Finds the first projected key at least as large as the target.
+(fn lower [(rows (array/T r/Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/lower-bound-by rows k (lambda [row] (project row dir))))
+
+; Finds the first projected key greater than the target.
+(fn upper [(rows (array/T r/Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/upper-bound-by rows k (lambda [row] (project row dir))))
+(fn/private bounds [(rows (array/T r/Row)) (k i32/T) (dir i32/T)] (pair/T i32/T i32/T)
+  (a/equal-range-by rows k (lambda [row] (project row dir))))
+; Returns projected bounds as two results.
+(export/values "bounds" bounds)
+
+; Finds the left boundary with a custom comparison.
+(fn lower-with [(rows (array/T r/Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/lower-bound-with rows k (lambda [row key] (order/compare (project row dir) key))))
+
+; Finds the right boundary with a custom comparison.
+(fn upper-with [(rows (array/T r/Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/upper-bound-with rows k (lambda [row key] (order/compare (project row dir) key))))
+(fn/private bounds-with [(rows (array/T r/Row)) (k i32/T) (dir i32/T)] (pair/T i32/T i32/T)
+  (a/equal-range-with rows k (lambda [row key] (order/compare (project row dir) key))))
+; Returns comparator bounds as two results.
+(export/values "bounds-with" bounds-with)
+
+; Orders priorities from largest to smallest.
+(struct Desc [(value i32/T)])
+(fn/private same [(x Desc) (y Desc)] bool/T (= (get x value) (get y value)))
+(fn/private descending [(x Desc) (y Desc)] order/T (order/compare (get y value) (get x value)))
+(impl equal/Eq Desc (equal same))
+(impl order/Ord Desc (compare descending))
+(fn/private rank [(row r/Row)] Desc (new Desc (i32/rem (get row serial) 5)))
+(fn/private descending-bounds [(rows (array/T r/Row)) (target i32/T)] (pair/T i32/T i32/T)
+  (let ordered (a/sorted-by rows rank)
+    (a/equal-range-by ordered (new Desc target) rank)))
+; Returns bounds for a descending key type.
+(export/values "descending-bounds" descending-bounds)
+
+; Reads the original record reference at a sorted position.
+(fn at [(rows (array/T r/Row)) (i i32/T)] r/Row (array/get rows i))
+
+; Retains the buffer after each trap.
+(global (mut active) (Nullable byte-array/T) (ref/null byte-array/T))
+
+; Installs one shared buffer for successful and trapping writes.
+(fn reset [] unit/T (global/set active (ref/nullable (buffer))))
+
+; Writes to the same buffer across invocations.
+(fn write [(offset i32/T) (length i32/T)] unit/T
+  (pack (ref/require-non-null (global/get active)) offset length))
+
+; Combines all three bytes to expose partial writes after a trap.
+(fn packed [] i32/T
+  (let out (ref/require-non-null (global/get active))
+    (+ (* 65536 (at-byte out 0)) (+ (* 256 (at-byte out 1)) (at-byte out 2)))))

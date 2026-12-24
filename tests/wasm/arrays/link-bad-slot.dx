@@ -1,0 +1,2 @@
+; Changes the argument type of the callback stored in the array.
+(fn slots [] (array/T (Nullable (FnRef bool/T i32/T))) (trap))

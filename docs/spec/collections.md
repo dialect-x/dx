@@ -7,7 +7,9 @@ A search with a known predicate can call it directly.
 A loop shared by different predicates still uses the callback supplied by each caller.
 
 [`vector/pack-into`](../../std/vector.dx) writes the low byte of each integer in insertion order.
-The [Wasm checks](../../tests/projected-arrays.mjs) verify that an invalid range traps before any bytes change.
+The [packing checks](../../tests/wasm/arrays/pack.wast) verify that an invalid range traps before any bytes change.
+The [array driver](../../tests/wasm/arrays/check.dx) checks stable ordering by walking residue classes and compares binary search results with linear counts.
+It also checks probe counts, repeated visits and row identity after an interrupted sort.
 
 The [list](../../std/list.dx) and [array](../../std/array.dx) modules traverse list spines directly for reversal, concatenation and copying into arrays.
 [Recovery tests](../../tests/gc-recovery.mjs) rebuild a program that combines these operations twice and check that the last group remains shared.

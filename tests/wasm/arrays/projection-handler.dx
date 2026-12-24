@@ -1,0 +1,11 @@
+; Names a callback with one argument.
+(type/alias (Handler A B) (-> A B))
+
+; Associates each callback container with its argument and result types.
+(trait Invoke (type Input) (type Output) (run [Self Input] Output))
+
+(fn/private (first A B) [(xs (array/T (Handler A B))) (value A)] B
+  (apply (array/get xs 0) value))
+
+(impl Invoke (array/T (Handler I O)) :params [I O]
+  (type Input I) (type Output O) (run first))

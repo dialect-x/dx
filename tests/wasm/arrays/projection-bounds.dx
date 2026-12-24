@@ -1,0 +1,45 @@
+(import std/array)
+(import std/pair)
+(import std/order)
+(import std/equal)
+
+; Orders entries by descending priority.
+(struct Entry [(priority i32/T)])
+
+; Counts comparisons in the current search.
+(global (mut comparisons) i32/T 0)
+
+(fn/private descending [(a Entry) (b Entry)] order/T
+  (do
+    (global/set comparisons (+ (global/get comparisons) 1))
+    (order/compare (get b priority) (get a priority))))
+
+(impl order/Ord Entry (compare descending))
+
+(fn/private same-entry [(a Entry) (b Entry)] bool/T (= (get a priority) (get b priority)))
+
+(impl equal/Eq Entry (equal same-entry))
+
+(fn/private entries [(length i32/T)] (array/T Entry)
+  (array/init length (lambda [i] (new Entry (- 100 (i32/div i 3))))))
+
+; Finds the first entry at or below the key.
+(fn find-entry [(length i32/T) (key i32/T)] i32/T
+  (do (global/set comparisons 0) (array/lower-bound (entries length) (new Entry key))))
+
+; Finds the first entry below the key.
+(fn after-entry [(length i32/T) (key i32/T)] i32/T
+  (do (global/set comparisons 0) (array/upper-bound (entries length) (new Entry key))))
+
+(fn/private range-entry [(length i32/T) (key i32/T)] (pair/T i32/T i32/T)
+  (do (global/set comparisons 0) (array/equal-range (entries length) (new Entry key))))
+
+; Returns the equal range as two results.
+(export/values "range-entry" range-entry)
+
+; Reports comparisons since the last search began.
+(fn probes [] i32/T (global/get comparisons))
+
+; Finds the first integer at or above the key.
+(fn find-number [(key i32/T)] i32/T
+  (array/lower-bound (array/literal i32/T -2147483648 -5 -5 -5 3 2147483647) key))

@@ -1,0 +1,41 @@
+(import std/iter)
+
+; Carries the first interrupted serial number.
+(tag interrupted [i32/T])
+; Shares the interruption tag with the checker.
+(export "interrupted" (tag interrupted))
+; Stores serial numbers in evaluation order.
+(memory records 1 1)
+; Counts recorded visits.
+(global (mut count) i32/T 0)
+; Selects the serial number that interrupts a projection.
+(global (mut failure) i32/T -1)
+
+; Records each visit before raising the requested interruption.
+(fn visit [(n i32/T)] unit/T
+  (do
+    (memory/store-i32 records (* 4 (global/get count)) n)
+    (global/set count (+ 1 (global/get count)))
+    (if (= n (global/get failure)) (throw interrupted n) ())))
+
+; Selects the serial number that interrupts key extraction.
+(fn interrupt [(at i32/T)] unit/T (global/set failure at))
+
+(fn/private read [(i i32/T)] i32/T (memory/load-i32 records (* 4 i)))
+
+(fn/private reset [] i32/T
+  (let n (global/get count) (do (global/set count 0) n)))
+
+; Compares all recorded visits with the expected sequence and clears it.
+(fn matches [(expected (array/T i32/T))] bool/T
+  (let n (reset)
+    (and (= n (array/length expected))
+      (iter/all (iter/range 0 n) (lambda [i] (= (read i) (array/get expected i)))))))
+
+; Checks the logarithmic budget and rejects duplicate probes in a single search.
+(fn probes [(limit i32/T) (unique bool/T)] bool/T
+  (let n (reset)
+    (and (<= n limit)
+      (or (! unique)
+        (iter/all (iter/range 0 n) (lambda [i]
+          (iter/all (iter/range 0 i) (lambda [j] (! (= (read i) (read j)))))))))))

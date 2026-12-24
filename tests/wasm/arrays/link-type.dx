@@ -1,0 +1,19 @@
+(import std/pair)
+(import std/option)
+
+; Increments an integer in the callback owner.
+(type/alias Step (FnRef i32/T i32/T))
+; Holds optional callbacks across module boundaries.
+(type/alias Slots (array/T (Nullable Step)))
+; Carries boolean flags whose identity must survive the call.
+(type/alias Flags (array/T bool/T))
+; Returns slots alongside optional caller flags.
+(type/alias Reply (pair/T Slots (Nullable Flags)))
+; Stores closures with captured state.
+(type/alias Closures (array/T (-> i32/T i32/T)))
+; Carries a record that must remain intact when a pair is unpacked.
+(type/alias Record (pair/T i32/T bool/T))
+; Wraps the record in an enum.
+(type/alias Choice (option/T Record))
+; Returns a record directly and inside a choice.
+(type/alias Both (pair/T Record Choice))

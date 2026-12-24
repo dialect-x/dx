@@ -1,0 +1,7 @@
+; Reads the second element of an integer prefix.
+(fn second [(xs (array/T i32/T))] i32/T
+  (match xs ((:array _ n :rest) n) (_ 0)))
+
+; Reads the second byte of a packed prefix.
+(fn octet [(xs byte-array/T)] i32/T
+  (match xs ((:bytes _ n :rest) n) (_ 0)))

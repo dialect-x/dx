@@ -1,0 +1,76 @@
+(import link-type :as t)
+(import std/pair)
+
+; Reads the function from the original provider.
+(import/fn read "provider" "read" [t/Slots] (Nullable t/Step))
+; Creates an incompatible array.
+(import/fn wrong "provider" "wrong" [] (array/T (Nullable (FnRef bool/T i32/T))))
+; Returns the stored object.
+(import/fn object "provider" "object" [(array/T (Nullable eq/T))] (Nullable eq/T))
+; Creates a new record.
+(import/fn record "provider" "make" [] t/Record)
+; Obtains slots through the client.
+(import/fn make "client" "make" [] t/Slots)
+; Installs a callback by matching the erased array.
+(import/fn install "client" "install" [eq/T] i32/T)
+; Stores an erased reference in another array.
+(import/fn store "client" "store" [eq/T] (array/T (Nullable eq/T)))
+; Reports which callbacks ran in the client.
+(import/fn counts "client" "counts" [] i32/T)
+; Creates a non-null flag array.
+(import/fn flags "client" "flags" [] t/Flags)
+; Uses a direct call.
+(import/values direct "client" "direct" [(Nullable t/Flags)] t/Reply)
+; Uses an indirect call.
+(import/values indirect "client" "indirect" [(Nullable t/Flags)] t/Reply)
+; Installs the other callback and reverses the result order.
+(import/values update "client" "update" [t/Flags] (pair/T (Nullable t/Flags) t/Slots))
+; Exchanges closures across modules.
+(import/fn run "client" "run" [i32/T] i32/T)
+; Returns a record and a choice containing the same record.
+(import/values use "client" "use" [t/Record] t/Both)
+; Extracts the record from the choice.
+(import/fn unwrap "client" "unwrap" [t/Choice] t/Record)
+
+; Checks that the owner sees the installed callback and retains the original array.
+(fn slots [] bool/T
+  (let/* [
+    (before (counts))
+    (xs (make))]
+    (and (ref/is-null (read xs))
+      (= (install (eq/of-ref xs)) 42)
+      (= (counts) (+ before 10))
+      (= (apply (ref/require-non-null (read xs)) 8) 9)
+      (= (counts) (+ before 20))
+      (= (install (eq/of-ref (wrong))) -1)
+      (ref/same (object (store (eq/of-ref xs))) (ref/nullable (eq/of-ref xs))))))
+
+(fn/private fresh [(reply t/Reply) (input (Nullable t/Flags))] bool/T
+  (and (ref/same (get reply second) input)
+    (ref/is-null (read (get reply first)))))
+
+; Checks null and non-null identities and the callback installed through a table.
+(fn pairs [] bool/T
+  (let/* [
+    (before (counts))
+    (input (flags))
+    (some (ref/nullable input))
+    (none (ref/null t/Flags))]
+    (and (fresh (direct none) none)
+      (fresh (direct some) some)
+      (fresh (indirect none) none)
+      (fresh (indirect some) some)
+      (let [returned xs] (update input)
+        (and (ref/same returned some)
+          (= (apply (ref/require-non-null (read xs)) 41) 42)
+          (= (counts) (+ before 1)))))))
+
+; Checks that only the outer pair is unpacked.
+(fn nested [] bool/T
+  (let/* [
+    (x (record))
+    ([copy choice] (use x))]
+    (and (ref/same copy x) (ref/same (unwrap choice) x))))
+
+; Exercises captured environments in both directions.
+(fn closures [] bool/T (and (= (run 37) 42) (= (run -5) 0)))

@@ -1,0 +1,6 @@
+(import link-type :as t)
+(import std/pair)
+(fn/private mismatch [(flags (Nullable t/Flags))]
+  (pair/T (Nullable t/Slots) (Nullable t/Flags)) (trap))
+; Changes the nullability of the first result.
+(export/values "fetch" mismatch)

@@ -1,0 +1,61 @@
+# Runs the array fixtures with the selected compiler and shared Wasmtime settings.
+build_checker row.dx projection-check.dx
+cp tests/wasm/arrays/{sort,visit,projection-*,link-*}.dx "$work/"
+compile_fixture sort.dx row.dx std/*.dx >"$work/sort.wasm"
+compile_fixture visit.dx std/*.dx >"$work/visit.wasm"
+for name in prefix bare ignored suffix wrap access move; do
+  compile_fixture "projection-$name.dx" >"$work/projection-$name.wasm"
+done
+cmp "$work/projection-bare.wasm" "$work/projection-ignored.wasm"
+for name in prefix bare; do
+  wasm-tools print "$work/projection-$name.wasm" >"$work/projection-$name.wat"
+done
+compile_fixture projection-client.dx projection-handler.dx >"$work/projection-client.wasm"
+compile_fixture projection-bounds.dx std/*.dx >"$work/projection-bounds.wasm"
+modules=(--preload "test=$work/visit.wasm" --preload "sort=$work/sort.wasm")
+for name in projection-{suffix,wrap,client,bounds}; do
+  modules+=(--preload "$name=$work/$name.wasm")
+done
+"${engine[@]}" --dir "$work::." "${modules[@]}" "$work/check.wasm"
+
+build_driver arrays/matrix
+"${engine[@]}" --dir "$work::." "$work/matrix.wasm" >"$work/matrix.wast"
+compile_fixture matrix-producer.dx >"$work/matrix-producer.wasm"
+compile_fixture matrix-consumer.dx >"$work/matrix-consumer.wasm"
+for name in provider client check bad-step bad-flag bad-null bad-slot; do
+  compile_fixture "link-$name.dx" link-type.dx std/*.dx >"$work/link-$name.wasm"
+done
+
+# Keep the same instances across traps and relink the client after each incompatible change.
+{
+  binary_module visit
+  echo '(register "test")'
+  binary_module sort
+  cat tests/wasm/arrays/pack.wast
+  for name in projection-access projection-move; do
+    binary_module "$name"
+    cat "tests/wasm/arrays/$name.wast"
+  done
+  binary_module matrix-producer '$producer'
+  echo '(register "producer")'
+  binary_module matrix-consumer
+  cat "$work/matrix.wast"
+  binary_module link-provider '$provider'
+  echo '(register "provider" $provider) (register "pair" $provider) (register "slot" $provider)'
+  binary_module link-client
+  echo '(register "client")'
+  binary_module link-check
+  cat tests/wasm/arrays/link-check.wast
+  for name in step flag null slot; do
+    binary_module "link-bad-$name"
+    if [[ $name == slot ]]; then
+      echo '(register "pair" $provider) (register "slot")'
+    else
+      echo '(register "pair")'
+    fi
+    echo '(assert_unlinkable'
+    binary_module link-client
+    echo '"incompatible import type")'
+  done
+} >"$work/arrays.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/arrays.wast"

@@ -63,6 +63,10 @@ binary_module() {
   echo ')'
 }
 
+if [[ $group == arrays ]]; then
+  source tests/wasm/arrays/run.sh
+  exit 0
+fi
 if [[ $group == utf8 ]]; then
   build_checker
   cp tests/wasm/utf8/{provider,exchange}.dx "$work/"

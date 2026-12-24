@@ -1,0 +1,29 @@
+; Reads the second element even when the first result is discarded.
+(fn second [(n i32/T)] i32/T
+  (let/* [
+    (copies (lambda [seed count] (array/repeat seed count)))
+    (at (lambda [xs] (array/get xs 1)))]
+    (do (at (copies true n)) (at (copies 42 2)))))
+
+; Checks the discarded boolean access before returning the integer element.
+(fn read [(i i32/T)] i32/T
+  (let at (lambda [index (xs (array/T _))] (array/get xs index))
+    (do (at i (array/literal _ true)) (apply at 0 (array/literal _ 42)))))
+
+; Writes the integer after specializing the same closure for a boolean.
+(fn write [(i i32/T)] i32/T
+  (let/* [
+    (put (lambda [x (xs (array/T _)) index] (array/set xs index x)))
+    (xs (array/literal _ 0))]
+    (do (put true (array/literal _ false) 0)
+      (apply put 42 xs i)
+      (array/get xs 0))))
+
+; Fills a requested prefix of a one-element array.
+(fn fill [(count i32/T)] i32/T
+  (let/* [
+    (replace (lambda [n (xs (array/T _)) i x] (array/fill xs i x n)))
+    (xs (array/literal _ 0))]
+    (do (replace 1 (array/literal _ false) 0 true)
+      (replace count xs 0 42)
+      (array/get xs 0))))

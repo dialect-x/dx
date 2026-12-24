@@ -1,0 +1,93 @@
+(import std/array)
+(import std/cli)
+(import std/pair)
+(import std/text)
+
+; Reports the suffix length after dropping one element.
+(import/fn size "projection-suffix" "size" [i32/T] i32/T)
+; Checks the storage identity of a suffix starting at zero.
+(import/fn fresh "projection-suffix" "fresh" [i32/T] bool/T)
+; Alters a suffix while testing the guard.
+(import/fn guarded "projection-suffix" "guarded" [bool/T] i32/T)
+; Tests sharing of nested arrays in a suffix.
+(import/fn shallow "projection-suffix" "shallow" [] i32/T)
+; Binds two different suffixes through alternatives.
+(import/fn choice "projection-suffix" "choice" [i32/T] i32/T)
+; Constructs an array through a chain of local forwarders.
+(import/fn wrap "projection-wrap" "wrap" [i32/T] (array/T i32/T))
+; Invokes a callback array through its trait.
+(import/fn check "projection-client" "check" [i32/T] bool/T)
+; Finds an integer insertion point.
+(import/fn number "projection-bounds" "find-number" [i32/T] i32/T)
+; Finds the first priority at or below the key.
+(import/fn lower "projection-bounds" "find-entry" [i32/T i32/T] i32/T)
+; Finds the first priority below the key.
+(import/fn upper "projection-bounds" "after-entry" [i32/T i32/T] i32/T)
+; Finds the equal range of priorities.
+(import/values bounds "projection-bounds" "range-entry" [i32/T i32/T] (pair/T i32/T i32/T))
+; Counts comparisons during the latest search.
+(import/fn probes "projection-bounds" "probes" [] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected array " label)) (cli/exit 1))))
+
+(fn/private listing [(path text/T)] text/T
+  (match (cli/read-file-text path) ((Ok wat) wat) (_ (trap))))
+
+(fn/private no-copy [(wat text/T)] bool/T
+  (and (! (text/contains wat "array.new")) (! (text/contains wat "array.copy"))))
+
+(fn/private instructions [] unit/T
+  (let wat (listing "projection-prefix.wat")
+    (do
+      (expect "integer prefix loads" (= (array/length (text/split wat "array.get ")) 2))
+      (expect "byte prefix loads" (= (array/length (text/split wat "array.get_u ")) 2))
+      (expect "signed prefix load" (! (text/contains wat "array.get_s")))
+      (expect "prefix allocation" (no-copy wat))
+      (expect "ignored suffix allocation" (no-copy (listing "projection-bare.wat"))))))
+
+(fn/private suffixes [] unit/T
+  (do
+    (expect "suffix size" (and (= (size 0) 0) (= (size 1) 0) (= (size 2) 1) (= (size 8) 7)))
+    (expect "suffix identity" (and (fresh 0) (fresh 3)))
+    (expect "suffix guard" (and (= (guarded true) 42) (= (guarded false) 20)))
+    (expect "shallow copy" (= (shallow) 42))
+    (expect "alternatives" (and (= (choice 1) 21) (= (choice 2) 42) (= (choice 3) -1)))))
+
+; Scans priorities linearly without using the array search functions.
+(fn/private scan [(length i32/T) (key i32/T) (index i32/T)] i32/T
+  (if (or (= length index) (<= (- 100 (i32/div index 3)) key))
+    index
+    (scan length key (+ index 1))))
+
+; Returns the number of bits needed to represent the length.
+(fn/private limit [(length i32/T)] i32/T
+  (- 32 (i32/count-leading-zeros length)))
+
+(fn/private search [(length i32/T) (key i32/T)] unit/T
+  (let/* [
+    (first (scan length key 0))
+    (end (scan length (- key 1) first))
+    (budget (limit length))]
+    (do
+      (expect "lower bound" (= (lower length key) first))
+      (expect "lower bound comparisons" (<= (probes) budget))
+      (expect "upper bound" (= (upper length key) end))
+      (expect "upper bound comparisons" (<= (probes) budget))
+      (let [a b] (bounds length key)
+        (expect "equal range" (and (= a first) (= b end))))
+      (expect "equal range comparisons" (<= (probes) (+ budget (limit (- length first))))))))
+
+; Verifies storage identity, prefix loads and logarithmic searches across module boundaries.
+(fn main [] unit/T
+  (do
+    (instructions)
+    (suffixes)
+    (expect "forwarded allocation" (! (ref/same (wrap 42) (wrap 42))))
+    (expect "trait invocation" (and (check 41) (! (check 42))))
+    (expect "integer bounds" (and
+      (= (number -2147483648) 0) (= (number -5) 1) (= (number -4) 4)
+      (= (number 3) 4) (= (number 4) 5) (= (number 2147483647) 5)))
+    (array/for-each (array/literal i32/T 0 1 2 9 1024) (lambda [length]
+      (array/for-each (array/literal i32/T 101 100 99 98 0 -241 -242) (lambda [key]
+        (search length key)))))))

@@ -1,0 +1,6 @@
+(import link-type :as t)
+(import std/pair)
+(fn/private mismatch [(flags (Nullable t/Flags))]
+  (pair/T (array/T (Nullable (FnRef bool/T i32/T))) (Nullable t/Flags)) (trap))
+; Changes the argument type of the callback in the first result.
+(export/values "fetch" mismatch)

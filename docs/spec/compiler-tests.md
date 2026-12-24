@@ -4,7 +4,8 @@
 
 The [field tests](../../tests/fields.test.dx) check evaluation order and the [pipeline tests](../../compiler/pipeline.test.dx) compare implicit array defaults with explicit initializers.
 The [session checks](../../tests/check-session.mjs) track inferred types across edits to an imported declaration whose alias reverses type parameters.
-The [array checks](../../tests/reference-arrays.mjs) exercise captured closures across the host boundary.
+The [array checks](../../tests/wasm/arrays/link-check.dx) exercise captured closures across module boundaries.
+The [reference array matrix](../../tests/wasm/arrays/matrix.dx) checks casts, type tests and patterns for every pair of 20 element types in independently compiled modules.
 
 The [reachability checks](../../tests/command-reachability.mjs) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.

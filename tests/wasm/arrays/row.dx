@@ -1,0 +1,2 @@
+; Carries the original position through a stable sort.
+(struct Row [(serial i32/T)])

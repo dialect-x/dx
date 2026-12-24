@@ -1,0 +1,133 @@
+(import projection-check :as projection)
+(import row :as r)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/pair)
+(import std/text)
+
+; Stores a sequence of row references.
+(type/alias Rows (array/T r/Row))
+; Pairs the two ends of a half-open range.
+(type/alias Bounds (pair/T i32/T i32/T))
+
+; Identifies an interrupted projection.
+(import/tag interrupted "test" "interrupted" [i32/T])
+; Selects the visit that throws.
+(import/fn interrupt "test" "interrupt" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
+; Compares and resets the trace.
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+; Checks and resets the search trace.
+(import/fn probes "test" "probes" [i32/T bool/T] bool/T)
+; Evaluates labeled arguments.
+(import/fn labeled "sort" "labeled" [] i32/T)
+; Builds nested arrays.
+(import/fn nested "sort" "nested" [] i32/T)
+; Checks optional access across storage types.
+(import/fn lookup "sort" "lookup" [i32/T] i32/T)
+; Builds rows in serial order.
+(import/fn create "sort" "create" [i32/T] Rows)
+; Fetches an original row.
+(import/fn at "sort" "at" [Rows i32/T] r/Row)
+; Sorts by a projection.
+(import/fn by-key "sort" "by-key" [Rows i32/T] Rows)
+; Sorts by a comparator.
+(import/fn by-comparison "sort" "by-comparison" [Rows i32/T] Rows)
+; Searches for the lower bound using a projection.
+(import/fn lower "sort" "lower" [Rows i32/T i32/T] i32/T)
+; Searches for the upper bound using a projection.
+(import/fn upper "sort" "upper" [Rows i32/T i32/T] i32/T)
+; Searches for both boundaries using a projection.
+(import/values bounds "sort" "bounds" [Rows i32/T i32/T] Bounds)
+; Searches for the lower bound using a comparator.
+(import/fn lower-with "sort" "lower-with" [Rows i32/T i32/T] i32/T)
+; Searches for the upper bound using a comparator.
+(import/fn upper-with "sort" "upper-with" [Rows i32/T i32/T] i32/T)
+; Searches for both boundaries using a comparator.
+(import/values bounds-with "sort" "bounds-with" [Rows i32/T i32/T] Bounds)
+; Searches with a descending key type.
+(import/values descending-bounds "sort" "descending-bounds" [Rows i32/T] Bounds)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Array check failed for " label)) (cli/exit 1))))
+
+(fn/private limit [(n i32/T)] i32/T (- 32 (i32/count-leading-zeros n)))
+
+(fn/private in-range [(b Bounds) (first i32/T) (end i32/T)] bool/T
+  (and (= (get b first) first) (= (get b second) end)))
+
+; Counts matching serial numbers without sorting or binary search.
+(fn/private search [(indices (array/T i32/T)) (sorted Rows) (compared Rows) (dir i32/T) (key i32/T)] unit/T
+  (let/* [
+    (n (array/length indices))
+    (rank (lambda [(i i32/T)] (* dir (i32/rem i 5))))
+    (first (array/count-if indices (lambda [i] (< (rank i) key))))
+    (end (array/count-if indices (lambda [i] (<= (rank i) key))))
+    (one (limit n))
+    (both (+ one (limit (- n first))))]
+    (do
+      (expect "lower" (and (= (lower sorted key dir) first) (probes one true)))
+      (expect "upper" (and (= (upper sorted key dir) end) (probes one true)))
+      (expect "bounds" (and (in-range (bounds sorted key dir) first end) (probes both false)))
+      (expect "lower-with" (and (= (lower-with compared key dir) first) (probes one true)))
+      (expect "upper-with" (and (= (upper-with compared key dir) end) (probes one true)))
+      (expect "bounds-with" (and (in-range (bounds-with compared key dir) first end) (probes both false))))))
+
+(fn/private snapshot [(rows Rows)] Rows
+  (array/init (array/length rows) (lambda [i] (at rows i))))
+
+(fn/private unchanged [(rows Rows) (original Rows)] bool/T
+  (iter/all (iter/range 0 (array/length original)) (lambda [i]
+    (ref/same (at rows i) (array/get original i)))))
+
+; Walks each residue class in input order to check stability independently.
+(fn/private ordered [(rows Rows) (original Rows) (dir i32/T)] bool/T
+  (let/* [
+    (n (array/length rows))
+    (serials (iter/range 0 n))
+    (expected (if (= dir 0) serials
+      (iter/flat-map (iter/range 0 5) (lambda [bucket]
+        (let residue (if (> dir 0) bucket (- 4 bucket))
+          (iter/filter (iter/range 0 n) (lambda [i] (= (i32/rem i 5) residue))))))))]
+    (and (= n (array/length original))
+      (iter/all (iter/zip (iter/range 0 n) expected) (lambda [p]
+        (ref/same (at rows (get p first)) (array/get original (get p second))))))))
+
+(fn/private sorting [(n i32/T)] unit/T
+  (let/* [
+    (rows (create n))
+    (original (snapshot rows))
+    (indices (array/init n (lambda [i] i)))]
+    (array/for-each (array/literal i32/T 1 -1 0) (lambda [dir]
+      (let sorted (by-key rows dir)
+        (do
+          (expect "one visit per row" (matches indices))
+          (let compared (by-comparison rows dir)
+            (do
+              (expect "fresh arrays" (and (! (ref/same rows sorted)) (! (ref/same rows compared))))
+              (iter/for-each (iter/range -6 7) (lambda [key] (search indices sorted compared dir key)))
+              (expect "stable keys" (ordered sorted original dir))
+              (expect "stable comparison" (ordered compared original dir))
+              (expect "input identity" (unchanged rows original))))))))))
+
+(fn/private failure [] unit/T
+  (let/* [
+    (rows (create 8))
+    (original (snapshot rows))]
+    (do
+      (expect "descending" (in-range (descending-bounds rows 2) 2 4))
+      (interrupt 3)
+      (expect "interruption" (try (do (by-key rows 1) false) (catch interrupted [i] (= i 3))))
+      (expect "interrupted trace" (matches (array/literal i32/T 0 1 2 3)))
+      (expect "interrupted input" (unchanged rows original)))))
+
+; Checks projection, specialization, sorting and binary search across modules.
+(fn main [] unit/T
+  (do
+    (projection/main)
+    (expect "labeled arguments" (and (= (labeled) 42) (matches (array/literal i32/T 4 2))))
+    (expect "nested" (= (nested) 42))
+    (array/for-each (array/literal i32/T -2147483648 -1 0 1 2147483647) (lambda [i]
+      (expect "lookup" (= (lookup i) (if (= i 0) 42 -1)))))
+    (array/for-each (array/literal i32/T 0 1 17 128 1024) (lambda [n] (sorting n)))
+    (failure)))

@@ -109,14 +109,15 @@ The [UTF-8 checks](docs/spec/codecs.md) verify strict streaming errors, lossy ch
 The [JSON checks](docs/spec/json.md) verify duplicate member identity, exact number tokens, derived encoders and malformed UTF-16 without Node.
 The [JSON-RPC checks](docs/spec/collections.md) verify import-free providers, exact batch replies and pending request identity without Node.
 The [focused Wasm runner](tests/run-wasm.sh) discovers dX checkers directly and keeps mixed requests together.
+The [array checks](docs/spec/collections.md) verify stable sorting, search costs and reference identity on both compiler interfaces without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move projected and reference array checks to dX on both compiler interfaces without Node.
-Preserve tests for identity, sorting and binary search.
+Select focused Wasm checks automatically from changed fixture paths and measure feedback time.
+Keep broad coverage when shared inputs change.
 
 ## Bootstrap details
 

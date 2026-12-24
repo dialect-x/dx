@@ -6,8 +6,6 @@ import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
-import {checkProjectedArrays} from './projected-arrays.mjs'
-import {checkReferenceArrays} from './reference-arrays.mjs'
 import {checkBase64} from './base64.mjs'
 import {checkDirectory} from './directory.mjs'
 import {checkStdinLines} from './stdin-lines.mjs'
@@ -44,10 +42,7 @@ export const moduleGroups = {
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   bytes: dxGroup('bytes'),
-  arrays: (work, compile) => {
-    checkProjectedArrays(compile)
-    checkReferenceArrays(compile)
-  },
+  arrays: dxGroup('arrays'),
   base64: (work, compile) => checkBase64(compile),
   utf8: dxGroup('utf8'),
   directory: (work, compile) => checkDirectory(compile),

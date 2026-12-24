@@ -1,0 +1,6 @@
+(import link-type :as t)
+(import std/pair)
+(fn/private mismatch [(flags (Nullable t/Flags))]
+  (pair/T t/Slots (Nullable (array/T i32/T))) (trap))
+; Changes the element type in the second result.
+(export/values "fetch" mismatch)

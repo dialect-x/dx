@@ -1,0 +1,6 @@
+(import projection-handler :as h)
+
+; Applies a captured threshold through a method on the callback array.
+(fn check [(limit i32/T)] bool/T
+  (let callbacks (array/literal (h/Handler i32/T bool/T) (lambda [x] (> x limit)))
+    (method h/Invoke run callbacks 42)))

@@ -1,0 +1,7 @@
+; Forwards boolean and integer values through a shared chain of closures.
+(fn wrap [(n i32/T)] (array/T i32/T)
+  (let/* [
+    (pack (lambda [x] (array/literal _ x)))
+    (pass (lambda [x] (pack x)))
+    (again (lambda [x] (apply pass x)))]
+    (if (array/get (again true) 0) (again n) (trap))))
