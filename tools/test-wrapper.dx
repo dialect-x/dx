@@ -74,20 +74,27 @@
         (_ (trap))))
     (_ (trap))))
 
+; Keep missing imports in the report stream so later suites can run.
+(fn/private prepare [(bytes byte-array/T) (items (list/T wasm/Import))] text/T
+  (match items
+    ((Empty) "")
+    (_
+      (match (test-capture/adapt bytes items)
+        ((Some adapted) (do (require (cli/write-file "adapted.wasm" adapted)) " capture"))
+        (_
+          (match (test-capture/missing items)
+            ((Some message)
+              (do (require (cli/write-file "missing" (require (utf8/encode (json/quote message))))) " missing"))
+            (_ (do (cli/exit 2) ""))))))))
+
 ; Prepares a Wasmtime adapter and any source locations needed by the reporter.
 (fn main [] unit/T
   (let/* [
     (bytes (require (cli/read-file-bytes "suite.wasm" 67108864)))
     (count (locations bytes))
-    (items (require (wasm/imports bytes)))
-    (mode (match items
-      ((Empty) "")
-      (_
-        (match (test-capture/adapt bytes items)
-          ((Some adapted) (do (require (cli/write-file "adapted.wasm" adapted)) " capture"))
-          (_ (do (cli/exit 2) ""))))))]
+    (mode (if (= count 0) "" (prepare bytes (require (wasm/imports bytes)))))]
     (do
-      (if (= count 0) ()
+      (if (or (= count 0) (text/= mode " missing")) ()
         (let wat (wrapper (require (cli/read-stdin-text)) (require (wasm/exports bytes)))
           (require (cli/write-file "case.wat" (require (utf8/encode wat))))))
       (cli/println (text/format count mode)))))

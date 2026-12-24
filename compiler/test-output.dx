@@ -72,9 +72,6 @@
 (fn/private (require A E) [(input (result/T A E))] A
   (match input ((Ok value) value) (_ (do (cli/eprintln "Cannot read test report") (cli/exit 1) (trap)))))
 
-(fn/private rows [(s text/T)] (array/T json/T)
-  (match (require (json/read s)) ((Array items) items) (_ (trap))))
-
 (struct/private Suite [(label text/T) (source text/T) (seed i32/T) (cases i32/T)
   (out (-> text/T unit/T)) (err (-> text/T unit/T))])
 
@@ -143,6 +140,7 @@
     (err (text/builder))
     (suite (new Suite file source seed cases (capture out) (capture err)))
     (status (match (json/read results)
+      ((Ok (String message)) (do (text/append err (text/format file ": " message "\n")) 1))
       ((Ok (Array items)) :when (= (array/length tests) (array/length items))
         (summary (get suite out) (new Counts (array/length tests) (emit suite tests items 0 0) 0)))
       (_ (do (text/append err "Test result count mismatch\n") 1))))]
@@ -152,25 +150,31 @@
 ; Consumes the test list and results for each compiled suite, skipping diagnostic slots.
 (struct/private Run [(seed i32/T) (cases i32/T) (lines (iter/T (result/T text/T cli/TextReadError)))])
 
-(fn/private next-rows [(run Run)] (array/T json/T)
+(fn/private next-row [(run Run)] json/T
   (match (iter/next (get run lines))
-    ((Some line) (rows (require line)))
+    ((Some line) (require (json/read (require line))))
     (_ (trap))))
 
 (fn/private saved [(prefix text/T) (file text/T) (run Run) (counts Counts)
   (block text/T :default "")] Counts
-  (let/* [
-    (tests (next-rows run))
-    (results (next-rows run))
-    ; Only failures include source excerpts, and each page already retains its padded blocks.
-    (failed (array/any results (lambda [item]
-      (match item ((Array (:array _ _ (String "") :rest)) false) (_ true)))))
-    (source (if failed (require (cli/read-file-text (if (text/= block "") (text/format prefix "source") block))) ""))
-    (suite (new Suite file source (get run seed) (get run cases) (lambda [s] (cli/print s)) (lambda [s] (cli/eprint s))))]
-    (if (!= (array/length tests) (array/length results))
-      (do (cli/eprintln "Test result count mismatch") (cli/exit 1) counts)
-      (new Counts (+ (get counts selected) (array/length tests))
-        (emit suite tests results 0 (get counts failed)) (get counts errors)))))
+  (let tests (match (next-row run) ((Array items) items) (_ (trap)))
+    (match (next-row run)
+      ((String message)
+        (do
+          (cli/eprintln (text/format file ": " message))
+          (with counts {errors (if (text/= block "") (+ (get counts errors) 1) 1)})))
+      ((Array results)
+        (let/* [
+          ; Only failures include source excerpts, and each page already retains its padded blocks.
+          (failed (array/any results (lambda [item]
+            (match item ((Array (:array _ _ (String "") :rest)) false) (_ true)))))
+          (source (if failed (require (cli/read-file-text (if (text/= block "") (text/format prefix "source") block))) ""))
+          (suite (new Suite file source (get run seed) (get run cases) (lambda [s] (cli/print s)) (lambda [s] (cli/eprint s))))]
+          (if (!= (array/length tests) (array/length results))
+            (do (cli/eprintln "Test result count mismatch") (cli/exit 1) counts)
+            (new Counts (+ (get counts selected) (array/length tests))
+              (emit suite tests results 0 (get counts failed)) (get counts errors)))))
+      (_ (trap)))))
 
 ; Each diagnostic occupies a slot in the plan but has no suite directory.
 (fn/private batch [(fields (array/T text/T)) (i i32/T) (run Run) (counts Counts)] Counts

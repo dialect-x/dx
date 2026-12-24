@@ -93,6 +93,15 @@ portable_rows() (
   local count=$2 i=0 capture=0 last=0
   local -a preload=(--preload suite=suite.wasm)
   cd -- "$1" || exit 2
+  if [[ $count == *" missing" ]]; then
+    if [[ $count != "-1 missing" ]]; then
+      cat listing || exit 2
+      printf '\n'
+    fi
+    cat missing || exit 2
+    printf '\n'
+    exit
+  fi
   if [[ $count == *" capture" ]]; then
     capture=1 count=${count% capture}
     preload=(--preload "capture=$repo/tools/test-capture.wat" --preload suite=adapted.wasm)

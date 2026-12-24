@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [portable test runner](docs/spec/tests.md#portable-test-execution) keeps a compiler worker open for `dx test --stdio` on Linux amd64 with Bash 5 and procfs.
-The [live edit checks](tests/portable-check.sh) verify worker reuse, filtered listings and recovery after an invalid edit.
-The [package checks](tests/guest-output.sh) compare portable and native session replies, including guest startup output and a bounds trap between passing cases.
+The [portable test runner](docs/spec/tests.md#portable-test-execution) reports missing host imports directly in dX on Linux amd64.
+The [package checks](tests/portable-test.sh) cover filtered functions, imported globals and mixed results with Node blocked.
+The [live edit checks](tests/portable-check.sh) exercise repeated failures, listing and recovery in one compiler worker.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Report missing test host imports directly from dX in portable Linux amd64 packages.
-Preserve filtering, file labels and the import kind, module and name.
-Check one-shot and resident requests with Node blocked and verify that later supported tests still run.
+Give native Linux amd64 packages the same missing test import diagnostics without Node.
+Share the dX classification rules across runners and preserve checks for incompatible WASI signatures.
+Compare single files, mixed batches and resident requests with the portable runner.
 
 ## Bootstrap details
 

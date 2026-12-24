@@ -53,6 +53,35 @@ grep -Fx 'ok second.test.dx · edited' out
 grep -Fx '1 passed, 0 failed, 1 file error' out
 grep -F 'test expects bool/T, got i32/T' err
 
+mkdir imports
+printf '%s\n' '(import/global seed "theme" "seed" i32/T)' '(test "reads" (= (global/get seed) 42))' \
+  > imports/a.test.dx
+printf '%s\n' '(import/fn pulse "wasi_snapshot_preview1" "missing" [] i32/T)' \
+  '(test "calls" (= (pulse) 42))' '(test "pure" true)' > imports/b.test.dx
+echo '(test "after" true)' > imports/c.test.dx
+reject --filter absent imports/a.test.dx
+[[ ! -s out && $(<err) == 'No tests match "absent"' ]]
+reject imports/a.test.dx
+[[ ! -s out && $(<err) == 'imports/a.test.dx: Missing test host global "theme" "seed"' ]]
+"$dx" test --filter pure imports/b.test.dx >| out
+grep -Fx 'ok imports/b.test.dx · pure' out
+reject imports
+grep -Fx 'imports/a.test.dx: Missing test host global "theme" "seed"' err
+grep -Fx 'imports/b.test.dx: Missing test host function "wasi_snapshot_preview1" "missing"' err
+grep -Fx 'ok imports/c.test.dx · after' out
+grep -Fx '1 passed, 0 failed, 2 file errors' out
+
+for file in imports/*.test.dx; do
+  printf '```dx\n'
+  cat "$file"
+  printf '```\n'
+done > imports.md
+reject imports.md
+grep -Fx 'imports.md: Missing test host global "theme" "seed"' err
+grep -Fx 'imports.md: Missing test host function "wasi_snapshot_preview1" "missing"' err
+grep -Fx 'ok imports.md · after' out
+grep -Fx '1 passed, 0 failed, 1 file error' out
+
 # An anonymous input cannot import a sibling until the caller supplies a workspace.
 printf '%s\n' '(fn value [] i32/T 42)' > neighbor.dx
 source='(import neighbor) (test "import" (= 42 (compile (neighbor/value))))'

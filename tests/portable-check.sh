@@ -124,6 +124,12 @@ reply '{"status":1,"stdout":"","stderr":"project/live.test.dx:'
 printf '%s\n' '(fn value [] i32/T 43)' >| project/leaf.dx
 printf 'test\n' >&3
 reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer'
+printf '%s\n' '(import/fn pulse "demo" "pulse" [] i32/T)' '(fn value [] i32/T (pulse))' >| project/leaf.dx
+printf 'test\ntest\nlist\n' >&3
+missing='{"status":1,"stdout":"","stderr":"project/live.test.dx: Missing test host function \"demo\" \"pulse\"\n"}'
+reply "$missing"
+reply "$missing"
+reply "$listed"
 cp saved.dx project/leaf.dx
 printf 'list\ntest' >&3
 exec 3>&-

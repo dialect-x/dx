@@ -121,7 +121,11 @@ A failure stops the current property at its first failing seed.
 The launcher stages all results before printing so it can redirect an unsupported suite to the general runner without duplicating output.
 The runner sends Markdown fences to the reporter in source order alongside tests from directories and modules.
 It keeps Wasmtime warnings in `case.stderr` because the reporter reserves each fence's `error` file for compilation failures.
-Unsupported imports still use the general runner when the native host is absent.
+The [import check](../../tools/test-capture.dx) inspects the selected module before starting any guest code.
+An import outside the WASI Preview 1 function set produces a JSON string in place of the result array.
+The reporter labels the first missing import with its file, kind, module and field and continues with later suites.
+Multiple failing fences in one Markdown page count as one file error.
+Valid Preview 1 functions outside the adapter's subset still use the general runner.
 
 For `dx test --stdio FILE`, the [portable session](../../tools/portable-session.sh) pins the compiler image and opens the project and standard library by directory descriptor.
 The compiler retains source locations and sends a counted `DXTEST1` module for a new revision.

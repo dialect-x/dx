@@ -1,5 +1,6 @@
 (import std/array)
 (import std/byte-array)
+(import std/json)
 (import std/leb128)
 (import std/list)
 (import std/option)
@@ -17,6 +18,39 @@
       (or (needs-memory item)
         (match (get item name) ((:or "proc_exit" "fd_read" "environ_sizes_get" "environ_get") true) (_ false)))))
     (_ false)))
+
+; A valid Preview 1 function can still need a more capable execution host.
+(fn/private available [(item wasm/Import)] bool/T
+  (and (text/= (get item module) "wasi_snapshot_preview1")
+    (match (get item name)
+      ((:or "args_get" "args_sizes_get" "clock_res_get" "clock_time_get" "environ_get" "environ_sizes_get"
+        "fd_advise" "fd_allocate" "fd_close" "fd_datasync" "fd_fdstat_get" "fd_fdstat_set_flags"
+        "fd_fdstat_set_rights" "fd_filestat_get" "fd_filestat_set_size" "fd_filestat_set_times"
+        "fd_pread" "fd_prestat_get" "fd_prestat_dir_name" "fd_pwrite" "fd_read" "fd_readdir"
+        "fd_renumber" "fd_seek" "fd_sync" "fd_tell" "fd_write" "path_create_directory"
+        "path_filestat_get" "path_filestat_set_times" "path_link" "path_open" "path_readlink"
+        "path_remove_directory" "path_rename" "path_symlink" "path_unlink_file" "poll_oneoff"
+        "proc_exit" "proc_raise" "random_get" "sched_yield" "sock_accept" "sock_recv" "sock_send" "sock_shutdown") true)
+      (_ false))))
+
+(fn/private kind [(item wasm/Import)] text/T
+  (match (get item descriptor)
+    ((Function _) (if (available item) "" "function"))
+    ((ExactFunction _) (if (available item) "" "function"))
+    ((Table _ _) "table")
+    ((Memory _) "memory")
+    ((Tag _) "tag")
+    (_ "global")))
+
+; Describes the first import unavailable to the test host in module order.
+(fn missing [(items (list/T wasm/Import))] (option/T text/T)
+  (match items
+    ((Empty) (variant _ None))
+    ((Link item rest)
+      (let label (kind item)
+        (if (text/= label "") (missing rest)
+          (variant _ Some (text/format "Missing test host " label " "
+            (json/quote (get item module)) " " (json/quote (get item name)))))))))
 
 (fn/private name [(s text/T)] byte-array/T
   (match (wasm/encode-name s) ((Ok bytes) bytes) (_ (trap))))
