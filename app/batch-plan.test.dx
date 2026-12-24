@@ -21,10 +21,26 @@
     ((Some (:array (Finished 0 9) (Finished 0 0) (Finished 0 1))) true)
     (_ false)))
 
+(test "paced jobs keep their slots while the next token falls on the deadline"
+  (match (batch/maybe-plan 2 10 (array/literal i32/T 8 1 4 2 0) :spacing 5)
+    ((Some (:array (Finished 0 8) (Finished 5 6) (Waiting) (Waiting) (Queued))) true)
+    (_ false)))
+
+(test "a completion before refill admits a worker behind the existing waiter"
+  (match (batch/maybe-plan 2 13 (array/literal i32/T 2 8 1 0) :spacing 5)
+    ((Some (:array (Finished 0 2) (Stopped 5) (Finished 10 11) (Waiting))) true)
+    (_ false)))
+
+(test "a single worker starts immediately after idling beyond the next refill"
+  (match (batch/maybe-plan 1 20 (array/literal i32/T 8 1 0) :spacing 3)
+    ((Some (:array (Finished 0 8) (Finished 8 9) (Finished 11 11))) true)
+    (_ false)))
+
 (test "invalid plans reject empty batches, bad limits and negative costs"
   (let jobs (array/literal i32/T 1)
     (and
       (match (batch/maybe-plan 1 1 (array/literal i32/T)) ((None) true) (_ false))
+      (match (batch/maybe-plan 1 1 jobs :spacing -1) ((None) true) (_ false))
       (match (batch/maybe-plan 0 1 jobs) ((None) true) (_ false))
       (match (batch/maybe-plan 1 0 jobs) ((None) true) (_ false))
       (match (batch/maybe-plan 1 1 (array/literal i32/T 0 -1)) ((None) true) (_ false)))))

@@ -1,5 +1,6 @@
 .claude-plugin/marketplace.json guide-examples
 app/batch-plan.dx batch-plan
+app/batch-plan.test.dx batch-plan
 app/check-config.dx codec json-directory
 app/check-directory.dx json-directory
 app/checksum.dx compression

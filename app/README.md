@@ -63,6 +63,25 @@ At 30 ms the supervisor stops both active jobs and leaves the fourth queued.
 A job due exactly at the deadline also stops.
 The model assumes immediate cleanup and no scheduling overhead.
 
+Use `--spacing` to require a minimum interval between consecutive launches.
+The first job can start immediately.
+Each admitted job holds a worker slot even while it waits for a launch token.
+
+```sh
+./dx run app/batch-plan.dx -l 2 -b 10 --spacing 5 8 1 4 2 0
+```
+
+```text
+finished 0 8
+finished 5 6
+waiting
+waiting
+queued
+```
+
+The third and fourth jobs hold slots when the next token falls due at the deadline.
+They remain `waiting` and the last job stays `queued` because it never acquired a slot.
+
 ## Supervise asynchronous jobs
 
 Use the [dX supervisor](supervise.dx) to admit jobs, pace launches and wait for cleanup.

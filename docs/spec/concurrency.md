@@ -11,6 +11,10 @@ Cancellation during setup reaches [dX](../../app/supervise.dx) before the first 
 
 The [batch planner](../../app/README.md#plan-a-batch-before-launching-jobs) uses an ordered index of completion times and input positions to simulate the supervisor.
 It compares each duration with the remaining budget before adding it to the simulated time.
+With positive launch spacing, a shared bucket holds one token and refills once per interval.
+Only the first admitted waiter requests a token.
+A worker completion during a wait frees its slot and the newly admitted job joins the back of the queue.
+A refill at the deadline cannot start work.
 The [planner tests](../../app/batch-plan.test.dx) cover simultaneous completions and jobs whose finish time would overflow a signed 32-bit millisecond count.
 Run `tests/commands.sh batch-plan` to check the [launcher and standalone command](../../tests/commands/batch-plan.sh).
 
