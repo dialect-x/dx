@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Checks component target discovery, WIT dependencies and warm builds.
+set -euo pipefail
+unset CDPATH
+cd -- "$(dirname -- "$0")/../.."
+
+exec python3 -I - <<'PYTHON'
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def exec_checked(*args, input=b""):
+    result = subprocess.run(args, input=input, capture_output=True)
+    sys.stderr.buffer.write(result.stderr)
+    result.check_returncode()
+    return result.stdout
+
+
+def launcher(app, env):
+    dx = Path.cwd() / "dx"
+
+    def run(status, *args):
+        result = subprocess.run(
+            (dx, *args), cwd=app, env=env, input=b"", capture_output=True
+        )
+        assert result.returncode == status, (
+            f"Expected exit {status}, got {result.returncode} for {args!r}\n"
+            + (result.stdout + result.stderr).decode("utf-8", errors="replace")
+        )
+        stream = result.stdout if status else result.stderr
+        assert not stream, stream
+        return (result.stderr if status else result.stdout).decode("utf-8", errors="replace")
+
+    return run
+
+
+def put(path, data, mode=0o666):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    with os.fdopen(fd, "wb") as file:
+        file.write(data)
+
+
+def matches(pattern, text):
+    assert re.search(pattern, text, re.ASCII), text
+
+
+def targets(directory, wit, world, component):
+    root = directory / "workspace"
+    app = root / "app"
+    api = root / "local wit"
+    manifest = app / "dx.lib"
+    source = app / "motion.dx"
+    contract = api / "simulation.wit"
+    output = app / "motion.component.wasm"
+    flags = ("--workspace", "..", "--target", "motion")
+    run = launcher(app, os.environ)
+
+    # Allows target discovery and WIT validation while guarding against recompilation.
+    warm = directory / "warm"
+    warm.mkdir()
+    put(warm / "wasmtime", b"""#!/bin/sh
+for arg do
+  if [ "$arg" = component-inputs ]; then
+    echo "Unexpected component compilation" >&2
+    exit 1
+  fi
+done
+PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
+""", 0o755)
+    hit = launcher(app, {
+        **os.environ,
+        "PATH": f"{warm}:{os.environ['PATH']}",
+        "DX_ORIGINAL_PATH": os.environ["PATH"],
+    })
+    app.mkdir(parents=True)
+    api.mkdir()
+    config = Path("app/motion/dx.lib").read_bytes().replace(
+        f"../../{wit}".encode(), b"../local wit", 1
+    )
+    put(manifest, config)
+    libraries = json.loads(run(0, "deps", "--workspace", "..", "--json"))["libraries"]
+    assert libraries[0]["targets"] == [
+        {"name": "motion", "component": "motion.dx", "world": world, "path": "../local wit"}
+    ]
+    assert (
+        f'(target "motion" (component "motion.dx") (world "{world}" (path "../local wit")))'
+        in run(0, "deps", "--workspace", "..")
+    )
+    program = Path("app/motion/motion.dx").read_bytes()
+    definition = (wit / "simulation.wit").read_bytes()
+    put(source, program)
+    put(contract, definition)
+    matches(r"outside the granted workspace", run(1, "check", "--target", "motion"))
+    run(0, "check", *flags)
+    assert json.loads(hit(0, "deps", "--workspace", "..", "--json", "--target", "motion")) == {
+        "target": "motion", "world": world, "entry": "app/motion.dx", "imports": []
+    }
+    assert not output.exists(), output
+    hit(0, "build", *flags)
+    good = component.read_bytes()
+    assert output.read_bytes() == good, output
+    matches(r"component host", run(2, "run", *flags))
+    for extra in (("--format", "native"), ("--format", "wat"), ("--source-map",)):
+        matches(r"Component targets", run(2, "build", *flags, *extra))
+    for path in (manifest, source, contract):
+        alias = app / "alias.wasm"
+        os.link(path, alias)
+        # The launcher checks the entry before the component builder checks the other inputs.
+        matches(r"Invalid output path", hit(2 if path == source else 1, "build", *flags, "-o", alias))
+        alias.unlink()
+
+    mismatch = r"type mismatch[^\r\n\u2028\u2029]*position"
+    wrong_type = definition.replace(b"ticks: s32", b"ticks: s64", 1)
+    contract.write_bytes(wrong_type)
+    for mode in ("check", "build", "deps"):
+        matches(mismatch, hit(1, mode, *flags))
+    assert output.read_bytes() == good, output
+    contract.write_bytes(definition)
+    source.write_bytes(b"(fn position [] i32/T 0)")
+    matches(mismatch, run(1, "build", *flags))
+    source.write_bytes(program)
+    manifest.write_bytes(config.replace(b"@0.1.0", b"@0.2.0", 1))
+    matches(r"dx:motion@0\.2\.0", run(1, "build", *flags))
+    manifest.write_bytes(config)
+    contract.unlink()
+    contract.symlink_to(directory / "outside.wit")
+    matches(r"regular WIT file", run(1, "build", *flags))
+    assert output.read_bytes() == good, output
+    contract.unlink()
+    contract.write_bytes(definition)
+    run(0, "build", *flags, "-o", "repaired.wasm")
+    repaired = app / "repaired.wasm"
+    assert repaired.read_bytes() == good, repaired
+
+    # Resolves a transitive include using the directories listed by this target.
+    view = root / "view"
+    middle = root / "middle"
+    view.mkdir()
+    middle.mkdir()
+    put(view / "api.wit", b"package dx:view@0.1.0;\nworld preview { include dx:step/move@1.0.0; }\n")
+    put(middle / "api.wit", b"package dx:step@1.0.0;\nworld move { include dx:motion/simulation@0.1.0; }\n")
+    target = "dx:view/preview@0.1.0"
+    declared = b'''(library "motion"
+    (target motion (component "motion.dx")
+      (world "dx:view/preview@0.1.0" (path "../view")
+        (depend (path "../middle"))
+        (depend (path "../local wit")))))'''
+    manifest.write_bytes(declared)
+    graph = json.loads(run(0, "deps", "--workspace", "..", "--json"))
+    assert graph["libraries"][0]["targets"] == [{
+        "name": "motion",
+        "component": "motion.dx",
+        "world": target,
+        "path": "../view",
+        "witDependencies": ["../middle", "../local wit"],
+    }]
+    assert (
+        f'(world "{target}" (path "../view") (depend (path "../middle")) (depend (path "../local wit")))'
+        in run(0, "deps", "--workspace", "..")
+    )
+    run(0, "check", *flags)
+    hit(0, "build", *flags)
+    composed = output.read_bytes()
+    assert composed == good, output
+    value = exec_checked("wasmtime", "run", "--invoke", "position(3, -5, 3, 10)", output)
+    assert value == b"8\n", value
+
+    # Revalidates every WIT input on a core cache hit and preserves the working component.
+    contract.write_bytes(wrong_type)
+    for mode in ("check", "build", "deps"):
+        matches(mismatch, hit(1, mode, *flags))
+    contract.write_bytes(definition.replace(b"dx:motion@0.1.0", b"dx:motion@0.1.1", 1))
+    missing = r"dx:motion(?:/simulation)?@0\.1\.0"
+    matches(missing, hit(1, "check", *flags))
+    contract.write_bytes(b"invalid")
+    error = hit(1, "check", *flags)
+    assert str(contract) in error, error
+    assert str(directory.parent / "dx-wit-") not in error, error
+    assert str(view / "deps") not in error, error
+    # A missing package header can yield only a directory diagnostic.
+    contract.write_bytes(b"world simulation {}")
+    no_header = hit(1, "check", *flags)
+    assert str(api) in no_header, no_header
+    assert str(view / "deps") not in no_header, no_header
+    contract.unlink()
+    contract.symlink_to(middle / "api.wit")
+    matches(r"regular WIT file", hit(1, "check", *flags))
+    contract.unlink()
+    put(contract, definition)
+    alias = app / "linked.wasm"
+    os.link(contract, alias)
+    matches(r"Invalid output path", hit(1, "build", *flags, "-o", alias))
+    (api / "deps").mkdir()
+    matches(r"Declare WIT dependencies in dx.lib", hit(1, "check", *flags))
+    (api / "deps").rmdir()
+    (root / "link").symlink_to(api)
+    copy = root / "copy"
+    copy.mkdir()
+    put(copy / "api.wit", definition)
+    for invalid, pattern in (
+        (declared.replace(b"../middle", b"../copy", 1), r"defined in two different locations|duplicate package"),
+        (declared.replace(b"../local wit", b"../link", 1), r"without symlinks"),
+        (declared.replace(b"../local wit", b"../..", 1), r"outside the granted workspace"),
+        (declared.replace(target.encode(), world.encode(), 1), r"Expected WIT package dx:motion@0\.1\.0"),
+        (declared.replace(b'(depend (path "../local wit"))', b"", 1), missing),
+    ):
+        manifest.write_bytes(invalid)
+        matches(pattern, run(1, "build", *flags))
+    assert output.read_bytes() == composed, output
+    alias_paths = declared.replace(b"../middle", b"api", 1).replace(b"../local wit", b"../app/api", 1)
+    manifest.write_bytes(alias_paths)
+    matches(r"^dx\.lib:\d+:\d+: duplicate WIT directory", run(1, "deps"))
+    matches(r"^app/dx\.lib:\d+:\d+: duplicate WIT directory",
+            run(1, "deps", "--workspace", "..", "--json"))
+    matches(r"duplicate WIT directory", run(1, "check", *flags))
+    manifest.write_bytes(declared)
+    run(0, "build", *flags)
+    assert output.read_bytes() == composed, output
+
+
+with tempfile.TemporaryDirectory(prefix="dx component ") as name:
+    directory = Path(name)
+    wit = Path("wit/motion/0.1.0")
+    world = "dx:motion/simulation@0.1.0"
+    core = directory / "motion.wasm"
+    component = directory / "simulation.wasm"
+    exec_checked("./dx", "build", "--module", "app/motion/motion.dx", "-o", core)
+    embedded = exec_checked("wasm-tools", "component", "embed", "--world", world, wit, core)
+    exec_checked("wasm-tools", "component", "new", "-", "-o", component, input=embedded)
+    exec_checked("wasm-tools", "validate", component)
+    targets(directory, wit, world, component)
+PYTHON

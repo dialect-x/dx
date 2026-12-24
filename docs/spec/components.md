@@ -12,7 +12,7 @@ A plain `dx build --module ENTRY.dx` preserves the declared imports for raw Wasm
 Component checks and builds reuse the same adapted core module while the compiler and dX inputs remain unchanged.
 Each invocation still resolves the target and validates the current WIT packages before publishing any output.
 Declare each local WIT dependency inside the selected `world` with `(depend (path "..."))`.
-The [component checks](../../tests/component.mjs) revisit a transitive include after edits even on a core cache hit.
+The [component checks](../../tests/commands/component.sh) revisit a transitive include after edits even on a core cache hit.
 
 The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `dx.lib`.
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.

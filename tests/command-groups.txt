@@ -1,5 +1,5 @@
 all motion script tests/commands/motion.sh
-all component node tests/component.mjs
+all component script tests/commands/component.sh
 all provider node tests/provider.mjs
 all frame-page node --test host/gpu/web/frame.test.mjs
 all component-imports script tests/commands/component-imports.sh
