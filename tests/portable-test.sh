@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Exercises the packaged table adapter under the release project's Node blocker.
+set -euCo pipefail
+unset DX_COMPILER CDPATH
+root=$(cd -- "$1" && pwd -P)
+[[ ! -e $root/lib/test-host ]]
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+export DX_CACHE_DIR=$work/cache
+dx=$root/dx
+cat > first.test.dx <<'DX'
+(global (mut seen) i32/T 0)
+(test "quote \" 🌍" (= 42 (compile (* 6 7))))
+(test "isolated" [seed] (do (global/set seen (+ (global/get seen) 1)) (= (global/get seen) 1)))
+DX
+cat > second.test.dx <<'DX'
+(import std/text)
+(test "failure" (= 42 41))
+(test "wide" (i64/= (i64/literal "-9007199254740993") (i64/literal "0")))
+(test "single" (f32/= (f32/literal "0.5") (f32/literal "1.5")))
+(test "double" (f64/= (f64/literal 2.5) (f64/literal 3.5)))
+(test "diff" (text/= "🌍a" "🌍b"))
+(test "trap" (= (i32/div 1 0) 0))
+(test "replay" [seed] (= seed 2147483647))
+DX
+"$dx" test --filter quote > out
+grep -Fx 'ok first.test.dx · quote " 🌍' out
+grep -Fx '1 passed, 0 failed, 0 file errors' out
+[[ $("$dx" test --list --filter isolated | wc -l) == 1 ]]
+reject() {
+  if "$dx" test "$@" >| out 2>| err; then exit 1; else [[ $? == 1 ]]; fi
+}
+reject --seed 2147483647 --cases 3
+grep -Fx 'ok first.test.dx · isolated (3 cases)' out
+grep -Fx '2 passed, 7 failed, 0 file errors' out
+grep -Fx '  expected: 41' err
+grep -Fx '    actual: 42' err
+grep -Fx '    actual: -9007199254740993' err
+grep -Fx '    actual: 0.5' err
+grep -Fx '  expected: 3.5' err
+grep -Fx '  first difference at UTF-16 offset 2' err
+grep -F 'FAIL trap (divide by zero)' err
+grep -Fx '  case 2 of 3, replay with --seed -2147483648 --cases 1' err
+reject --filter missing
+grep -Fx 'No tests match "missing"' err
+printf '%s\n' '(test "edited" true)' >| second.test.dx
+"$dx" test second.test.dx >| out
+grep -Fx 'ok second.test.dx · edited' out
+printf '%s\n' '(test "bad" 1)' >| first.test.dx
+reject
+grep -Fx 'ok second.test.dx · edited' out
+grep -Fx '1 passed, 0 failed, 1 file error' out
+grep -F 'test expects bool/T, got i32/T' err
+
+# An anonymous input cannot import a sibling until the caller supplies a workspace.
+printf '%s\n' '(fn value [] i32/T 42)' > neighbor.dx
+source='(import neighbor) (test "import" (= 42 (compile (neighbor/value))))'
+reject - <<< "$source"
+grep -F '<stdin>:1:1: neighbor.dx: not found' err
+"$dx" test --workspace . - <<< "$source" >| out
+grep -Fx 'ok <stdin> · import' out
+printf '%s\n' '(test "disk" false)' > current.test.dx
+"$dx" test --workspace . --stdin-file current.test.dx <<< "$source" >| out
+grep -Fx 'ok current.test.dx · import' out
+grep -Fx '(test "disk" false)' current.test.dx
+reject --stdin-file current.test.dx <<< '(test "bad" 1)'
+grep -F 'current.test.dx:1:13: test expects bool/T, got i32/T' err
+reject - <<< '(test "trap" (= (compile (i32/div 1 0)) 0))'
+grep -Fx '<stdin>:1:18: compile-time expression trapped' err
+
+# A cached wide grant must never widen the next single-file request.
+mkdir consumer provider
+echo '(library "app" (depend dep (path "../provider")))' > consumer/dx.lib
+echo '(library "numbers" (expose api))' > provider/dx.lib
+echo '(fn answer [] i32/T 42)' > provider/api.dx
+echo '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' > consumer/use.test.dx
+"$dx" test --workspace . consumer/use.test.dx >| out
+grep -Fx 'ok consumer/use.test.dx · dependency' out
+reject consumer/use.test.dx
+grep -F 'outside the granted directory' err
+"$dx" test --workspace . consumer >| out
+grep -Fx 'ok consumer/use.test.dx · dependency' out

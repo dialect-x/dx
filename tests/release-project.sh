@@ -9,9 +9,22 @@ mkdir "$work/installed tools" "$work/project" "$work/home"
 tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
+saved_path=$PATH
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  mkdir "$work/no-node"
+  : > "$work/no-node/calls"
+  cat > "$work/no-node/node" <<'BLOCK'
+#!/bin/sh
+echo "Unexpected Node invocation: $1" >> "${0%/*}/calls"
+exit 42
+BLOCK
+  chmod +x "$work/no-node/node"
+  if (( BASH_VERSINFO >= 5 )); then export PATH="$work/no-node:$PATH"; fi
+fi
 bash "$tests/offline-help.sh" --package "$bundle"
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]]; then
   bash "$tests/portable-check.sh" "$bundle"
+  bash "$tests/portable-test.sh" "$bundle"
 fi
 [[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]]
 # Exercise the installed bundle’s own cache even when the caller redirects builds.
@@ -55,19 +68,16 @@ expect 42 wasmtime main.wasm
 rm -r -- "$bundle/_build"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 expect 42 dx run main.dx
+if [[ -s $work/no-node/calls ]]; then
+  cat "$work/no-node/calls" >&2
+  exit 1
+fi
+export PATH="$bundle:$saved_path"
 if [[ ${2-} == --native ]]; then
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     bash "$bundle/tools/build-host.sh"
     bash "$bundle/tools/test-host.sh" --install
     node "$tests/build-session.mjs" --compiler "$bundle/lib/dx.wasm" --launcher "$bundle/dx"
-    mkdir "$work/no-node"
-    : > "$work/no-node/calls"
-    cat > "$work/no-node/node" <<'BLOCK'
-#!/bin/sh
-echo "Unexpected Node invocation: $1" >> "${0%/*}/calls"
-exit 42
-BLOCK
-    chmod +x "$work/no-node/node"
     (
       # Keep the earlier general runner from warming any dX command or tool cache.
       export PATH="$work/no-node:$PATH" DX_CACHE_DIR="$work/native cache"

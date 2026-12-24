@@ -104,6 +104,25 @@ The compiler reads a private snapshot through a separate directory grant so stan
 The reporter uses that same snapshot for failure excerpts.
 The launcher never reads or updates saved test records for these requests.
 
+## Portable test execution
+
+Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
+The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.
+It keeps compiled modules under a separate `portable` cache directory because these suites need their literal data inside the module.
+The [scalar relay](../../tools/scalar-stream.sh) also handles compile-time expressions in saved tests and tests from stdin.
+An anonymous input has no sibling imports without a workspace.
+With `--stdin-file`, the compiler resolves imports relative to the supplied path and leaves the saved file unchanged.
+A single saved library file uses the discovery path so it gets the same import roots as a directory request.
+
+The [adapter generator](../../tools/test-wrapper.dx) reads the compiler's `dx.test-list` section and the exported table name from each import-free module.
+It escapes the name byte by byte and adds only the comparison readers present in that module to the [Wasmtime wrapper](../../tools/test-case.wat).
+Each property case gets a fresh Wasmtime process and the reporter receives the original source positions, operand bits and UTF-16 code units.
+A failure stops the current property at its first failing seed.
+The launcher stages all results before printing so it can redirect an unsupported suite to the general runner without duplicating output.
+Requests for guest I/O, resident tests and Markdown pages still use the general runner when the native host is absent.
+
+The [package regression](../../tests/portable-test.sh) exercises discovery, typed comparisons, mixed file errors and seed wraparound with Node blocked by the [external project check](../../tests/release-project.sh).
+
 ## Native focused tests
 
 On Linux amd64, `dx test --workspace DIR --list FILE.dx` prints matching names and positions without executing tests or starting Node.

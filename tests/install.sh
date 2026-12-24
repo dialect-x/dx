@@ -127,7 +127,6 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     dx build main.dx -o main.wasm
     expect 42 wasmtime main.wasm
     dx build --module answer.dx -o answer.wasm
-    dx build --module - > literal.wasm <<< '(fn value [] i32/T 42)'
     export DX_CACHE_DIR="$work/managed cache"
     check_release_loop "${active%/*}/dx-tools/lib/dx.wasm"
   )

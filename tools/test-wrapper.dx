@@ -1,0 +1,78 @@
+(import std/array)
+(import std/cli)
+(import std/hex)
+(import std/json)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+(fn/private (require A E) [(value (result/T A E))] A
+  (match value ((Ok item) item) (_ (do (cli/exit 2) (trap)))))
+
+; Encode every byte so the test label can never change the wrapper's syntax.
+(fn/private escape [(out text/Builder) (digits text/T) (at i32/T)] text/T
+  (if (= at (text/code-unit-length digits)) (text/of-builder out)
+    (do
+      (text/append out "\\")
+      (text/append out (text/slice digits at (+ at 2)))
+      (escape out digits (+ at 2)))))
+
+; Returns a WAT string body with one escape per UTF-8 byte of the export name.
+(fn table-name [(name text/T)] text/T
+  (match (utf8/encode name)
+    ((Ok bytes) (escape (text/builder) (hex/encode bytes) 0))
+    (_ (trap))))
+
+; The case returns zero for success and one for an unannotated failure.
+; Tags two through six carry numeric operands and tags seven and eight carry text and validation failures.
+(fn/private reader [(imports text/Builder) (body text/Builder) (kind text/T) (tag i32/T)] unit/T
+  (let/* [
+    (type (match kind ("bool" "i32") ("text" "(ref null $text)") (_ kind)))
+    (convert (match kind
+      ("f32" "i32.reinterpret_f32 i64.extend_i32_s")
+      ("f64" "i64.reinterpret_f64")
+      ("i64" "")
+      ("text" "call $units i64.const 0")
+      (_ "i64.extend_i32_s")))]
+    (do
+      (text/append imports (text/format "(import \"suite\" \"dx.failure:" kind "\" (func $read" kind " (result i32 " type " " type ")))\n"))
+      (text/append body (text/format
+        "call $read" kind " local.set $b" kind " local.set $a" kind " local.tee $tag if\n"
+        "i32.const " tag (if (text/= kind "text") " local.get $tag i32.add" "") "\n"
+        "local.get $a" kind " " convert "\nlocal.get $b" kind " " convert "\nreturn end\n")))))
+
+(fn/private wrapper [(template text/T) (exports (list/T wasm/Export))] text/T
+  (let/* [
+    (imports (text/builder))
+    (body (text/builder))
+    (table (match (list/find exports (lambda [item]
+      (match (get item kind) ((Table) (text/starts-with (get item name) "dx.test:")) (_ false))))
+      ((Some item) (get item name))
+      (_ (trap))))
+    (name (table-name table))]
+    (do
+      (array/for-each (array/literal text/T "i32" "i64" "f32" "f64" "bool" "text") (lambda [kind]
+        (if (list/any exports (lambda [item] (text/= (get item name) (text/format "dx.failure:" kind))))
+          (reader imports body kind (match kind ("i32" 2) ("i64" 3) ("f32" 4) ("f64" 5) (_ 6))) ())))
+      (text/replace (text/replace (text/replace template "dx.test:" name)
+        ";; Readers." (text/of-builder imports)) ";; Comparisons." (text/of-builder body)))))
+
+; Prepares a Wasmtime adapter and the reporter's original source locations for a pure suite.
+(fn main [] unit/T
+  (let/* [
+    (bytes (require (cli/read-file-bytes "suite.wasm" 67108864)))
+    (listing (match (require (wasm/custom-sections bytes "dx.test-list"))
+      ((:array data) data) (_ (trap))))
+    (count (match (require (json/read (require (utf8/decode listing))))
+      ((Array rows) (array/length rows)) (_ (trap))))]
+    (match (require (wasm/imports bytes))
+      ((Empty)
+        (do
+          (require (cli/write-file "listing" listing))
+          (if (= count 0) ()
+            (let wat (wrapper (require (cli/read-stdin-text)) (require (wasm/exports bytes)))
+              (require (cli/write-file "case.wat" (require (utf8/encode wat))))))
+          (cli/println (text/of-i32 count))))
+      (_ (cli/exit 2)))))

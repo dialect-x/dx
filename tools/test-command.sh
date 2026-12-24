@@ -14,6 +14,9 @@ test_number() {
   printf '%s expects an integer in %s..2147483647\n' "$1" "$min" >&2
   exit 2
 }
+test_needs_session() {
+  (( resident )) || [[ -n $test_workspace || -f ${label%/*}/dx.lib || ( $label != */* && -f dx.lib ) ]]
+}
 # Parse once so focused tests, listings and discovery accept the same options.
 test_request() {
   local list=0 has_page=0 number path root
@@ -73,9 +76,22 @@ test_request() {
     fi
   fi
   if (( ! list )); then
-    [[ -x $repo/lib/test-host && ! -L $repo/lib/test-host &&
-       -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
-    if [[ -n $unsaved || $resident == 1 || ( -n $label && $test_jobs == 0 ) ]]; then return 0; fi
+    [[ -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
+    if [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
+      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
+         ! -e $repo/lib/test-host && ! -e $repo/tools/bootstrap.sh && -f $repo/lib/test-wrapper.wasm &&
+         $resident == 0 ]] &&
+         type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
+      source "$repo/tools/test-portable.sh"
+      portable_tests=1
+      DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/portable
+    fi
+    if [[ -n $unsaved || $resident == 1 ]]; then return 0; fi
+    if [[ -n $label && $test_jobs == 0 ]]; then
+      # Without a resident host, prepare a library file like a discovered suite.
+      if (( ! portable_tests )) || ! test_needs_session; then return 0; fi
+      test_jobs=1
+    fi
   elif [[ -n $unsaved ]]; then return 0
   fi
   # Give the dX walker one preopen per directory and explicit files as labels only.
@@ -98,6 +114,7 @@ test_request() {
     fi
   done
   if (( has_page )); then
+    (( ! portable_tests )) || return 1
     label=${test_roots[0]} unsaved=page
     if (( list )); then listing=page; fi
     return 0
@@ -139,16 +156,25 @@ test_diagnostic() {
 report_tests() {
   local stage=$1
   shift
+  if (( portable_tests )); then portable_report "$@"; return; fi
   if "$repo/lib/test-host" --report "$stage" "$((1 + ${#report[@]}))" "$repo/lib/test-output.wasm" "${report[@]}" "$@" </dev/null; then return 0
   elif [[ $? == 2 ]]; then return 2
   else return 1
+  fi
+}
+# Both hosts consume the compiler's counted suite after any scalar requests.
+prepare_test_module() {
+  if (( portable_tests )); then
+    bash "$repo/tools/scalar-stream.sh" "$work" "$repo/tools" --tests "$@"
+  else
+    "$repo/lib/test-host" --prepare "$repo/tools" "$@"
   fi
 }
 # Keep the entry snapshot on descriptor 5 while the host exchanges evaluation requests on stdin.
 prepare_stream_suite() {
   local root=$1
   shift
-  "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+  prepare_test_module "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
     "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" "$@" \
     >"$work/suite.wasm" 2>"$work/log"
@@ -327,12 +353,12 @@ run_focused_test() (
       grant=(--dir "${page_block%/*}::stream")
       source+=(--test-block)
     else
-      "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --env DX_TEST_POOL=1 --dir "$dir::." --dir "$repo/std::std" \
+      "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --env DX_TEST_POOL=$((1 - portable_tests)) --dir "$dir::." --dir "$repo/std::std" \
         "$image" --std-preopen "${source[@]}" --test-block tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" <"$work/source" >"$run_module" 2>"$work/log" || status=$?
     fi
     if [[ -n $page_block || $status == 4 ]]; then
-      "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+      prepare_test_module "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
         --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} \
         "$image" --std-preopen "${source[@]}" tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" >"$run_module" 2>"$work/log" || {
@@ -367,6 +393,7 @@ run_focused_test() (
 )
 # Keep the compiler worker on the same verified checkout generation as the fallback.
 session_test() {
+  (( ! portable_tests )) || return 2
   local session_image=$test_compiler compiler=$test_compiler heap dir entry
   local -a source=() helper=() host=("$repo/lib/test-host")
   [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --focused-test || return 2
@@ -399,7 +426,7 @@ session_test() {
   if (( resident )); then exec "${host[@]}"; fi
   "${host[@]}" </dev/null
 }
-discover=0 listing=run page_stamp=
+discover=0 listing=run page_stamp= portable_tests=0
 test_args=("$@")
 test_request "$@" || test_fallback
 if [[ $listing == run && $discover == 0 && $unsaved != page ]]; then return 0; fi
@@ -1127,7 +1154,7 @@ list_discovered() (
     session_image=$work/dx.wasm
   fi
   if [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
-      digest=$(sha256sum <"$session_image"); then
+      type -P sha256sum >/dev/null && digest=$(sha256sum <"$session_image"); then
     listing_grant=(--dir "$cache::cache")
     digest=${digest%% *}
   else digest=

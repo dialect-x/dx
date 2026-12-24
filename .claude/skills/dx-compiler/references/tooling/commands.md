@@ -6,6 +6,11 @@ Keep command-specific shell functions in the corresponding [test](../../../../..
 When splitting the launcher, update [distribution](../../../../../tools/distribute.sh) and check an unrelated command with the deferred files absent.
 Keep helpers used by focused tests above the early return in the test script.
 After moving a handler, check both a single file and discovery with the installed launcher and Node blocked.
+After changing [package contents](../../../../../tools/distribute.sh), run `node tests/launcher.mjs --compiler FILE.wasm --listings` to check the exact Wasm inventory and the listing paths with and without the test helpers.
+Run `bash tests/portable-test.sh BUNDLE` before installing the native test host to check the [portable test runner](../../../../../docs/spec/tests.md#portable-test-execution).
+Use `tests/release-project.sh RELEASE_DIRECTORY` through Bash to block Node across the portable Linux amd64 project checks.
+Keep shared release fixtures in `tests/release-loop.sh` so installation and extracted packages exercise the same inputs.
+
 For changes to the [test reporter](../../../../../compiler/test-output.dx), run `./dx test compiler/test-output.test.dx` and check that stderr stays empty in portable discovery.
 Keep decoding in the session formatter independent of CLI error reporting so a pure suite does not acquire WASI imports.
 Time the first reply while the worker is still running so process shutdown stays outside the measurement.

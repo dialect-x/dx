@@ -1,0 +1,52 @@
+(module
+  ;; Match the recursive callback groups emitted by the compiler.
+  (rec (type $single (func (result i32))) (type (func (param i64))))
+  (rec (type $property (func (param i32) (result i32))) (type (func (param i32 i64))))
+  (type $text (array (mut i16)))
+  (import "suite" "dx.test:" (table 0 funcref))
+  (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+  ;; Readers.
+  (memory (export "memory") 1)
+  (data (i32.const 16) "0123456789abcdef")
+  (func $flush (param $size i32)
+    (i32.store (i32.const 0) (i32.const 32))
+    (i32.store (i32.const 4) (local.get $size))
+    (if (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8)) (then unreachable))
+    (if (i32.ne (local.get $size) (i32.load (i32.const 8))) (then unreachable)))
+  (func $line (param $size i32)
+    (i32.store8 offset=32 (local.get $size) (i32.const 10))
+    (call $flush (i32.add (local.get $size) (i32.const 1))))
+  ;; Preserve UTF-16 code units including unmatched surrogates.
+  (func $units (param $s (ref null $text)) (local $i i32) (local $size i32) (local $u i32) (local $shift i32)
+    (block $done
+      (br_if $done (ref.is_null (local.get $s)))
+      (loop $next
+        (br_if $done (i32.eq (local.get $i) (array.len (local.get $s))))
+        (local.set $u (array.get_u $text (local.get $s) (local.get $i)))
+        (local.set $shift (i32.const 16))
+        (loop $digit
+          (local.set $shift (i32.sub (local.get $shift) (i32.const 4)))
+          (i32.store8 offset=32 (local.get $size)
+            (i32.load8_u offset=16 (i32.and (i32.shr_u (local.get $u) (local.get $shift)) (i32.const 15))))
+          (local.set $size (i32.add (local.get $size) (i32.const 1)))
+          (br_if $digit (local.get $shift)))
+        (if (i32.eq (local.get $size) (i32.const 4096))
+          (then (call $flush (local.get $size)) (local.set $size (i32.const 0))))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br $next)))
+    (call $line (local.get $size)))
+  (func (export "run") (param $index i32) (param $seed i32) (result i32 i64 i64)
+    (local $prop i32) (local $tag i32)
+    (local $ai32 i32) (local $bi32 i32) (local $ai64 i64) (local $bi64 i64)
+    (local $af32 f32) (local $bf32 f32) (local $af64 f64) (local $bf64 f64)
+    (local $abool i32) (local $bbool i32) (local $atext (ref null $text)) (local $btext (ref null $text))
+    ;; Send the arity before calling a test that may trap.
+    (local.set $prop (ref.test (ref $property) (table.get (local.get $index))))
+    (i32.store8 (i32.const 32) (i32.add (local.get $prop) (i32.const 48)))
+    (call $line (i32.const 1))
+    (if (if (result i32) (local.get $prop)
+          (then (call_indirect (type $property) (local.get $seed) (local.get $index)))
+          (else (call_indirect (type $single) (local.get $index))))
+      (then (return (i32.const 0) (i64.const 0) (i64.const 0))))
+    ;; Comparisons.
+    (i32.const 1) (i64.const 0) (i64.const 0)))

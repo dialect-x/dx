@@ -1,0 +1,5 @@
+(import std/text)
+(import test-wrapper)
+
+(test "table names escape WAT delimiters and supplementary characters byte by byte"
+  (text/= (test-wrapper/table-name "\"\\\n🌍") "\\22\\5c\\0a\\f0\\9f\\8c\\8d"))

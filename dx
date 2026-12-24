@@ -1348,7 +1348,7 @@ if [[ $mode == test ]]; then
     if run_input_test; then exit 0
     elif [[ $? != 2 ]]; then exit 1
     fi
-  elif (( resident )) || [[ -n $test_workspace || -f ${label%/*}/dx.lib || ( $label != */* && -f dx.lib ) ]]; then
+  elif test_needs_session; then
     if session_test; then exit 0
     elif [[ $? != 2 ]]; then exit 1
     fi

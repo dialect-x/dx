@@ -4076,7 +4076,7 @@ async function checkLauncher() {
   assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'check-flow.wasm', 'component-input.wasm', 'component-report.wasm',
     'dependency-report.wasm', 'dx.wasm',
     ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'lint-files.wasm', 'lint.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
-    'session-line.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
+    'session-line.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'test-files.wasm', 'test-output.wasm', 'test-wrapper.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),
     {builtins: ['js-string']})
@@ -4295,7 +4295,14 @@ async function checkDirect() {
   }
   symlinkSync(process.execPath, join(bin, 'node'))
   checkTestDescriptor()
-  checkSavedListings()
+  // Exercise the saved listing cache used before a checkout has built its test helpers.
+  const helpers = ['test-files.wasm', 'test-output.wasm']
+  for (const name of helpers) renameSync(join(checkout, 'lib', name), join(work, name))
+  try {
+    checkSavedListings()
+  } finally {
+    for (const name of helpers) renameSync(join(work, name), join(checkout, 'lib', name))
+  }
   if (focus === '--listings') return console.log('Standalone test listing checks passed')
   checkFormatRetry()
   checkDirectoryParents()

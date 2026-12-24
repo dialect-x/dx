@@ -2635,6 +2635,7 @@ DX
   printf 'check\r\ntype 5 34\rcheck' | expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx
   dx build main.dx -o checked.wasm
   cmp main.wasm checked.wasm
+  dx build --module - > literal.wasm <<< '(fn value [] i32/T 42)'
   # Exercise saved sources with both a cold and a populated proof cache.
   printf '%s\n' '(fn value [] i32/T (compile (+ 40 2)))' > number.dx
   printf '%s\n' '(import std/cli)' '(import number)' \

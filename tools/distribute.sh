@@ -33,7 +33,7 @@ tools=(
   host-import.dx locate.dx provider.dx provider-report.dx wit.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx source-map.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt
-  test-files.dx test-host.c test-host.sh compiler-worker.h compile-host.sh
+  test-files.dx test-case.wat test-portable.sh test-host.c test-host.sh compiler-worker.h compile-host.sh
   build-host.c build-host.sh capability-host.c clock-host.h command-engine.h native-command.c process-host.h tcp-host.h
   command-help.sh portable-session.sh publish-module.sh component-command.sh eval-command.sh stream.sh test-command.sh dx-completion.bash dx-completion.fish dx-completion.zsh
 )
@@ -59,8 +59,10 @@ compile_entry pkg check-flow build > "$out/lib/check-flow.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 compile_entry pkg help build > "$out/lib/help.wasm"
 
-entries=(session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
-outputs=(preview.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
+compile_entry compiler test-output build > "$out/lib/test-output.wasm"
+
+entries=(test-files.dx test-wrapper.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
+outputs=(preview.wasm test-files.wasm test-wrapper.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
 previous=
 while IFS= read -r name; do
   if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then
