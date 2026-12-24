@@ -1187,71 +1187,23 @@ try {
 
   const broken = '(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T "🙂;)"'
   const fixed = broken.replace('2 ;', '2)) ;') + ')'
-  writeFileSync(path, broken)
-  const streamFix = (...args) => spawnSync(dx, ['fix', ...flags, ...args, '-'],
-    {cwd: dir, input: broken, encoding: 'utf8'})
-  assert.equal(streamFix().stdout, fixed)
   const edits = "code.dx:2:9: insert '))'\ncode.dx:4:22: insert ')'\n"
   assert.equal(session.repair('code.dx', broken, true), edits)
-  assert.equal(streamFix('--edits').stdout, edits.replaceAll('code.dx', '<stdin>'))
-  assert.equal(command('fix', '--edits', 'code.dx').stdout, edits)
-  assert.equal(command('fix', '--edits', '--write', 'code.dx').status, 1)
-  assert.equal(command('fix', '--write', '--edits', 'code.dx').status, 1)
-  assert.equal(read(), broken)
-  // A downstream reader can finish before it consumes the complete source.
-  for (const mode of ['fix', 'fmt']) {
-    const child = spawn(dx, [mode, ...flags, '-'], {cwd: dir})
-    child.stdout.destroy()
-    let errors = ''
-    child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk })
-    child.stdin.end(fixed)
-    const [status] = await once(child, 'close')
-    assert.equal(status, 1)
-    assert.equal(errors, '')
-  }
-  assert.equal(streamFix('--write').status, 1)
-  const preview = command('fix', 'code.dx')
-  assert.equal(preview.status, 0, preview.stderr)
-  assert.equal(preview.stdout, fixed)
-  assert.equal(read(), broken)
-  assert.equal(command('fix', '--write', 'code.dx').status, 0)
-  assert.equal(read(), fixed)
+  assert.equal(repair(broken), fixed)
+  writeFileSync(path, fixed)
   assert.equal(query('(form fn g)').length, 1)
-  assert.equal(command('fix', 'code.dx').stdout, fixed)
   assert.equal(query('--write', '(replace (child (form fn f) (form +)) (+ 1 3))')[0].text, '(+ 1 2)')
   assert.equal(read(), fixed.replace('1 2', '1 3'))
   assert.equal(repair('(f [{x 1'), '(f [{x 1}])')
   assert.throws(() => repair('(f\n x'), /ambiguous/)
   assert.throws(() => repair('(f\n(x)'), /unclear/)
   assert.throws(() => repair('(f [x)'), /expected/)
-  const missingPair = '(fn f [] i32/T\n  (let/* [(x 1) (answer (+ x 2)] ; ]\n    answer))'
-  writeFileSync(path, missingPair)
-  assert.equal(command('fix', '--edits', 'code.dx').stdout, "code.dx:2:32: insert ')'\n")
-  const pairPreview = command('fix', 'code.dx')
-  assert.equal(pairPreview.status, 0, pairPreview.stderr)
-  assert.equal(pairPreview.stdout, missingPair.replace('2)]', '2))]'))
-  assert.equal(read(), missingPair)
-  assert.equal(command('fix', '--write', 'code.dx').status, 0)
-  assert.equal(read(), pairPreview.stdout)
-  assert.equal(command('check', 'code.dx').status, 0)
   assert.equal(repair('(let/* [(x "a ] b"] x)'), '(let/* [(x "a ] b")] x)')
   for (const ambiguous of ['(f [(x 1] x)', '(let/* [(x] x)', '(let/* [(x 1 2] x)', '(let/* [(x (+ 1 2] x)']) {
     assert.throws(() => repair(ambiguous), /expected/)
   }
   assert.throws(() => repair('(f "open'), /unterminated/)
   assert.throws(() => repair('#!dx\r\n(🙂]'), /code\.dx:2:3: expected/)
-  writeFileSync(path, '(f :')
-  const invalidList = command('fix', '--edits', 'code.dx')
-  const invalid = command('fix', '--write', 'code.dx')
-  assert.equal(invalidList.status, 1)
-  assert.equal(invalidList.stdout, '')
-  assert.equal(invalidList.stderr, invalid.stderr)
-  assert.equal(invalid.status, 1)
-  assert.match(invalid.stderr, /code\.dx:1:4: expected a name/)
-  assert.equal(read(), '(f :')
-  writeFileSync(path, '(fn f [] i32/T\n 1')
-  assert.equal(command('fix', '--write', 'code.dx').status, 1)
-  assert.equal(read(), '(fn f [] i32/T\n 1')
   checkReplacementPermissions()
 } finally {
   rmSync(dir, {recursive: true, force: true})

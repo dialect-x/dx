@@ -55,6 +55,7 @@ all launcher node tests/launcher.mjs --compiler @compiler
 all source-map node tests/source-map.mjs --compiler @compiler
 all arithmetic-map node tests/arithmetic-map.mjs --compiler @compiler
 all search script tests/commands/search.sh --compiler
+all fix script tests/commands/fix.sh --compiler
 all select-source script tests/commands/select-source.sh --compiler
 all select-typed script tests/commands/select-typed.sh --compiler
 all select node tests/select.mjs --compiler @compiler
