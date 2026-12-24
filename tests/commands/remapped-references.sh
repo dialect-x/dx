@@ -32,6 +32,15 @@ binary() {
   od -An -v -tx1 "$name.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
   echo ')'
 }
+aliases=(applied direct generic-alias generic chain shadow same closure)
+for name in "${aliases[@]}"; do
+  "$repo/dx" build "$name.dx" -o "$name.wasm"
+  wasm-tools strip -d '^name$' "$name.wasm" >"$name.stripped"
+done
+for name in direct chain shadow; do
+  cmp applied.stripped "$name.stripped"
+done
+cmp generic.stripped generic-alias.stripped
 for name in globals cycles capture; do
   "$repo/dx" build "$fixture/$name.dx" -o "$name.wasm"
   binary "$name" >"$name.binary"
@@ -44,6 +53,10 @@ done
   cat "$fixture/check.wast"
   for name in globals cycles capture; do
     sed "/^;; COMMAND$/r $name.binary" "$fixture/$name.wast"
+  done
+  for name in "${aliases[@]}"; do
+    binary "$name"
+    echo "(assert_return (invoke \$$name \"answer\") (i32.const 42))"
   done
 } >remapped.wast
 wasmtime wast -W gc=y,function-references=y,tail-call=y remapped.wast

@@ -1,18 +1,43 @@
 (import std/array)
 (import std/cli)
 (import std/list)
+(import std/text)
+(import std/utf8)
 (import std/wasm)
 
 (fn/private load [(name text/T)] byte-array/T
   (match (cli/read-file-bytes name 1048576) ((Ok bytes) bytes) (_ (trap))))
 
-; Checks the exact public function set and the order of retained imports.
+(fn/private example [(name text/T) (body text/T)] unit/T
+  (match (utf8/encode (text/format
+    "(fn (identity A) [(x A)] A x)\n(fn increment [(x i32/T)] i32/T (+ x 1))\n(fn answer [] i32/T "
+    body
+    ")\n(export \"answer\" answer)\n(fn main [] unit/T ())"))
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+(fn/private aliases [] unit/T
+  (do
+    (example "applied" "(apply increment (apply identity 41))")
+    (example "direct" "(increment (identity 41))")
+    (example "generic-alias" "(let/* [(keep identity) (pass keep)] (if (keep true) (increment (apply pass 41)) 0))")
+    (example "generic" "(if (identity true) (increment (identity 41)) 0)")
+    (example "chain" "(let/* [(f increment) (g f) ((id (-> i32/T i32/T)) identity)] (apply g (id 41)))")
+    (example "shadow" "(let f increment (let f f (f (identity 41))))")
+    (example "same" "(let f increment (if (ref/same f f) (f 41) 0))")
+    (example "closure" "(let/* [(f increment) (g (lambda [] (f 41)))] (g))")))
+
+; Checks the compact interface and generates equivalent calls through known aliases.
 (fn main [] unit/T
   (let/* [
     (exports (match (wasm/exports (load "local.wasm")) ((Ok items) items) (_ (trap))))
     (imports (match (wasm/imports (load "imports.wasm")) ((Ok items) items) (_ (trap))))
     (names (array/literal text/T "_start" "choose" "helpers" "root" "send" "test-model"))]
     (do
+      (aliases)
       (if (and (= (list/length exports) (array/length names))
         (array/all names (lambda [name]
           (list/any exports (lambda [item] (text/= name (get item name)))))))

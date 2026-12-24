@@ -114,7 +114,7 @@ Use `tests/run-wasm.sh --changed` to [select affected module and command fixture
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
 Run `tests/commands.sh command-exports remapped-references` without Node to [check standalone exports and remapped references](docs/spec/emission-tests.md).
-Typed probes check global offsets, callback cycles and captured aliases after pruning.
+The focused runner executes eight known function alias cases and checks that direct and aliased calls emit identical code where applicable.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [known function alias checks](tests/command-reachability.mjs) to dX and Wasmtime.
-Compare stripped commands for direct calls, generic aliases and shadowed bindings and execute the escaping cases.
+Move the [command marker checks](tests/command-reachability.mjs) to dX and Wasmtime.
+Preserve the distinction between private type markers and types exposed across module boundaries.
 
 ## Bootstrap details
 

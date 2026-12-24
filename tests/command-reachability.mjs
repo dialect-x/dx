@@ -153,41 +153,6 @@ function checkCommandMarkers(build) {
   }
 }
 
-async function checkAliases(build) {
-  // Known targets need neither a closure adapter nor a runtime dispatch.
-  const named = `(fn (identity A) [(x A)] A x)
-(fn increment [(x i32/T)] i32/T (+ x 1))
-(fn answer [] i32/T (apply increment (apply identity 41)))
-(export "answer" answer)
-(fn main [] unit/T ())`
-  const applied = build(named)
-  assert.deepEqual(applied, build(named.replaceAll('(apply ', '(')))
-  const genericCalls = named.replace('(apply increment (apply identity 41))',
-    '(if (identity true) (increment (identity 41)) 0)')
-  const genericAliases = named.replace('(apply increment (apply identity 41))',
-    '(let/* [(keep identity) (pass keep)] (if (keep true) (increment (apply pass 41)) 0))')
-  assert.deepEqual(build(genericAliases), build(genericCalls))
-  const {instance: known} = await WebAssembly.instantiate(applied)
-  assert.equal(known.exports.answer(), 42)
-
-  for (const body of [
-    '(let/* [(f increment) (g f) ((id (-> i32/T i32/T)) identity)] (apply g (id 41)))',
-    '(let f increment (let f f (f (identity 41))))',
-  ]) {
-    const aliases = build(named.replace('(apply increment (apply identity 41))', body))
-    assert.deepEqual(aliases, applied)
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(aliases)).exports.answer(), 42)
-  }
-  for (const body of [
-    '(let f increment (if (ref/same f f) (f 41) 0))',
-    '(let/* [(f increment) (g (lambda [] (f 41)))] (g))',
-  ]) {
-    const bytes = build(named.replace('(apply increment (apply identity 41))', body))
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.answer(), 42)
-  }
-}
-
-
 try {
   const build = (program, module = false) => {
     writeFileSync(source, program)
@@ -276,7 +241,6 @@ try {
     for (const name of names) assert.deepEqual(build(client([name])), baseline, name)
     assert.deepEqual(combined, baseline, 'combined standard library')
   }
-  await checkAliases(build)
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }
