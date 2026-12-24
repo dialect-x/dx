@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `tests/commands.sh --compiler "$PWD/dx.wasm" search select-directory select-output select-source select-spans select-typed` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
+Run `tests/commands.sh --compiler "$PWD/dx.wasm" search select-directory select-output select-patch select-source select-spans select-typed` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
 Use an absolute compiler path because the fixtures run outside the checkout.
 
 When adding an import to a bundled tool, include its sources in [distribute.sh](../../../../../tools/distribute.sh).
@@ -43,7 +43,7 @@ The patch adapter reports matches after validation and copies edited text only f
 A source-only request returns the edit count without sending each original range.
 Copy at most 32,768 UTF-16 units per page and finish reading each result before reusing the page.
 The selector checks include an edit that grows beyond one page and a host-independent caller with `:effects []`.
-Run `tests/commands.sh --compiler lib/dx.wasm select-directory select-output select-source select-spans select-typed select tree-tools cold-tools search-reuse search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
+Run `tests/commands.sh --compiler lib/dx.wasm select-directory select-output select-patch select-source select-spans select-typed select tree-tools cold-tools search-reuse search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
 For checkout startup changes, compare cold and warm commands in separate checkout caches and include a same-size edit with restored timestamps.
 Exercise each checksum worker with a command that writes the correct output and then fails to ensure the launcher checks its exit status.
 Compare the captured list passed to the compiler with a separate serial checksum of the same files in dependency order.

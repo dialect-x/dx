@@ -26,28 +26,6 @@ function query(...args) {
   assert.equal(count, rows.length)
   return rows
 }
-function comparePatch(input, expr, expected) {
-  writeFileSync(path, input)
-  const apply = flags => {
-    const rows = []
-    run(['--json', ...flags, expr, path], session, line => rows.push(JSON.parse(line)))
-    return rows
-  }
-  if (expected instanceof RegExp) {
-    assert.throws(() => apply([]), expected)
-    assert.throws(() => apply(['--write']), expected)
-    assert.equal(read(), input)
-    return
-  }
-  const preview = apply([])
-  assert.equal(read(), input)
-  const edited = preview.reduceRight((source, {start, end, replacement}) =>
-    source.slice(0, start) + replacement + source.slice(end), input)
-  assert.equal(edited, expected)
-  assert.deepEqual(apply(['--write']), preview)
-  assert.equal(read(), expected)
-}
-
 function checkReplacementPermissions() {
   for (const [tool, before, after, mode, ...args] of [
     ['fix', '(f x', '(f x)', 0o751],
@@ -733,11 +711,6 @@ try {
   for (const arg of ['-1', '-0', '1.2', '2147483648', '"2"']) {
     assert.throws(() => query('(at ' + arg + ')'), /nonnegative decimal/)
   }
-  comparePatch('(f [🙂 x])', '(replace (path 5) name)', /Overlapping/)
-  comparePatch('(f [🙂 x])', '(replace (at 5) name)', '(f [name x])')
-  comparePatch('((get walk read) ; file\n path) ((get walk read) other)',
-    '(replace (exact ((get walk read) path)) (apply (get walk read) path) :expect 1)',
-    '(apply (get walk read) path) ((get walk read) other)')
   writeFileSync(path, '(new Box {:field}) (with box {:field}) {:field} [01] (f "\\u0061") (f "a")')
   assert.deepEqual(query('(exact {:field})').map(row => row.text), Array(3).fill('{:field}'))
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
@@ -850,38 +823,7 @@ try {
     assert.deepEqual(select(query).map(hit => hit.text), ['"changed"'])
     rmSync(file)
   }
-  comparePatch('🙂 (g x x)(g x) ; hi\r\n', '(replace (enclosing (form g) (atom x)) [🙂])',
-    '🙂 [🙂][🙂] ; hi\r\n')
-  comparePatch('(g)(g)', '(replace (form g) atom)', /merge/)
-  comparePatch('x(g)y', '(remove (form g))', /merge/)
-  comparePatch('(g)(g)', '(remove (form g))', '')
-  comparePatch('(g) (g)', '(remove (inside (file "code.dx") (form g)))', ' ')
-  comparePatch('🙂 (g)x(g) ; keep\r\n', '(patch (remove (form g)) (replace (atom x) (g)))', '🙂 (g) ; keep\r\n')
-  comparePatch('(g x)', '(patch (remove (form g)) (replace (atom x) y))', /Overlapping/)
-  comparePatch('(g x)', '(remove (form g) y)', /Expected/)
-  comparePatch('(g (g))', '(replace (form g) [1])', /Overlapping/)
-  comparePatch('(g) (g)tail', '(replace (form g) atom)', /merge/)
-  comparePatch('abc', '(replace (atom missing) x)', 'abc')
-  comparePatch('a b c', '(replace (any (atom b) (atom a) (at 0)) x)', 'x x c')
-  comparePatch('(f x)', '(replace (any (form f) (atom x)) x)', /Overlapping/)
-  const wide = '🙂'.repeat(17000)
-  comparePatch('x x', '(replace (atom x) "' + wide + '")', '"' + wide + '" "' + wide + '"')
   const swap = '(patch (replace (atom y) x) (replace (atom x) y))'
-  comparePatch('🙂 x y x ; x\r\n', swap, '🙂 y x y ; x\r\n')
-  comparePatch('x z', '(patch (replace (atom x) y) (replace (atom y) z))', 'y z')
-  comparePatch('x y', '(patch (replace (atom x) "' + wide + '") (replace (atom y) [y]))', '"' + wide + '" [y]')
-  comparePatch('x (f y)', '(patch (replace (atom x) a) (replace (form f) b) (replace (atom y) c))', /Overlapping/)
-  comparePatch('x', '(patch (replace (atom x) y) (replace (at 0) y))', /Overlapping/)
-  comparePatch('(x)(y)', '(patch (replace (form x) a) (replace (form y) b))', /merge/)
-  comparePatch('x', '(patch (replace (atom x) a) (replace (atom y) b c))', /Expected/)
-  comparePatch('x', '(patch)', /Expected/)
-  comparePatch('x', '(patch (atom x))', /Expected/)
-  comparePatch('x', '(patch (replace (inside (file "code.dx") (atom x)) a) (replace (atom y) b))', /file scope/)
-  comparePatch('x', '(patch (replace (rows Row) a))', /local struct/)
-  comparePatch('(struct Row [(x i32/T)]) (new Row 1) y',
-    '(patch (replace (column (rows Row) x) 2) (replace (atom y) z))',
-    '(struct Row [(x i32/T)]) (new Row 2) z')
-  comparePatch('x y', '(patch (replace (inside (file "code.dx") (atom x)) a) (replace (inside (file "code.dx") (atom y)) b))', 'a b')
   writeFileSync(path, 'y x')
   for (const flag of ['--forms', '--spans']) {
     assert.throws(() => run([flag, swap, path], session), /read-only/)

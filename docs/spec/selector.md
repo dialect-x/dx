@@ -189,6 +189,12 @@ Both the handbook file and its containing directory must yield the same fence un
 A simultaneous swap must print identical JSON for its preview and write, with both replacements referring to the original source.
 The [dX fixture](../../tests/fixtures/select-output.dx) computes expected UTF-16 spans for 8,193 forms and distinguishes scalar columns from code unit offsets.
 
+Run `tests/commands.sh select-patch` for [patch previews and writes](../../tests/commands/select-patch.sh) without Node.
+The [dX fixture](../../tests/fixtures/select-patch.dx) replays the preview in reverse order and compares the result with the expected source.
+The runner checks the same bytes after a write and requires rejected edits to leave the original file intact.
+Replacing an atom with itself reports a match and exits successfully.
+An unmatched selector prints no rows and exits with status 1.
+
 The [dX reader](../../tools/span.dx) formats default selector rows and patch previews in batches.
 Long overlapping matches use slices of the original source at UTF-16 offsets.
 JSON replies and resident queries retain their structured fields.

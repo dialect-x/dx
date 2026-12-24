@@ -1,0 +1,115 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+; Describes a single preview and write on the same file.
+(struct Case [(input text/T) (query text/T) (expected text/T) (diagnostic text/T) (status i32/T)])
+
+(fn/private accept [(input text/T) (query text/T) (expected text/T)] Case
+  (new Case input query expected "" 0))
+
+(fn/private reject [(input text/T) (query text/T) (message text/T)] Case
+  (new Case input query input message 2))
+
+(fn/private cases [(path text/T)] (array/T Case)
+  (let/* [
+    (wide (text/repeat "🙂" 17000))
+    (overlap (text/format "Overlapping matches in " path))
+    (merge "Replacement would merge with adjacent syntax")
+    (syntax "Expected (replace SELECTOR FORM), (rewrite SELECTOR FORM), (splice SELECTOR [FORM ...]) or (remove SELECTOR) with optional :expect N")]
+    (array/literal Case
+      (reject "(f [🙂 x])" "(replace (path 5) name)" overlap)
+      (accept "(f [🙂 x])" "(replace (at 5) name)" "(f [name x])")
+      (accept "((get walk read) ; file\n path) ((get walk read) other)"
+        "(replace (exact ((get walk read) path)) (apply (get walk read) path) :expect 1)"
+        "(apply (get walk read) path) ((get walk read) other)")
+      (accept "🙂 (g x x)(g x) ; hi\r\n" "(replace (enclosing (form g) (atom x)) [🙂])" "🙂 [🙂][🙂] ; hi\r\n")
+      (reject "(g)(g)" "(replace (form g) atom)" merge)
+      (reject "x(g)y" "(remove (form g))" merge)
+      (accept "(g)(g)" "(remove (form g))" "")
+      (accept "(g) (g)" "(remove (inside (file \"code.dx\") (form g)))" " ")
+      (accept "🙂 (g)x(g) ; keep\r\n" "(patch (remove (form g)) (replace (atom x) (g)))" "🙂 (g) ; keep\r\n")
+      (reject "(g x)" "(patch (remove (form g)) (replace (atom x) y))" overlap)
+      (reject "(g x)" "(remove (form g) y)" syntax)
+      (reject "(g (g))" "(replace (form g) [1])" overlap)
+      (reject "(g) (g)tail" "(replace (form g) atom)" merge)
+      (new Case "abc" "(replace (atom missing) x)" "abc" "" 1)
+      (accept "a b c" "(replace (any (atom b) (atom a) (at 0)) x)" "x x c")
+      (reject "(f x)" "(replace (any (form f) (atom x)) x)" overlap)
+      (accept "x x" (text/format "(replace (atom x) \"" wide "\")") (text/format "\"" wide "\" \"" wide "\""))
+      (accept "🙂 x y x ; x\r\n" "(patch (replace (atom y) x) (replace (atom x) y))" "🙂 y x y ; x\r\n")
+      (accept "x z" "(patch (replace (atom x) y) (replace (atom y) z))" "y z")
+      (accept "x y"
+        (text/format "(patch (replace (atom x) \"" wide "\") (replace (atom y) [y]))")
+        (text/format "\"" wide "\" [y]"))
+      (reject "x (f y)" "(patch (replace (atom x) a) (replace (form f) b) (replace (atom y) c))" overlap)
+      (reject "x" "(patch (replace (atom x) y) (replace (at 0) y))" overlap)
+      (reject "(x)(y)" "(patch (replace (form x) a) (replace (form y) b))" merge)
+      (reject "x" "(patch (replace (atom x) a) (replace (atom y) b c))" syntax)
+      (reject "x"
+        "(patch)"
+        "Expected (patch EDIT ...) with at least one replace, rewrite, splice or remove clause")
+      (reject "x" "(patch (atom x))" syntax)
+      (reject "x"
+        "(patch (replace (inside (file \"code.dx\") (atom x)) a) (replace (atom y) b))"
+        "A patch requires source selectors with the same file scope")
+      (reject "x" "(patch (replace (rows Row) a))" "Expected one local struct declaration for Row")
+      (accept "(struct Row [(x i32/T)]) (new Row 1) y"
+        "(patch (replace (column (rows Row) x) 2) (replace (atom y) z))"
+        "(struct Row [(x i32/T)]) (new Row 2) z")
+      (accept "x y"
+        "(patch (replace (inside (file \"code.dx\") (atom x)) a) (replace (inside (file \"code.dx\") (atom y)) b))"
+        "a b")
+      ; A replacement can match without changing the source.
+      (accept "abc" "(replace (atom abc) abc)" "abc"))))
+
+(fn/private prepare [(id i32/T) (item Case)] unit/T
+  (let/* [
+    (message (get item diagnostic))
+    (status (get item status))]
+    (do
+      (file/save (text/format id ".input") (get item input))
+      (file/save (text/format id ".query") (get item query))
+      (file/save (text/format id ".expected") (get item expected))
+      (file/save (text/format id ".error") (if (= status 2) (text/format message "\n") ""))
+      (cli/println (text/format id " " status)))))
+
+(fn/private field [(row json/T) (key text/T)] text/T
+  (match (json/decode-field row key json/decode-text) ((Ok value) value) (_ (trap))))
+
+; Applies the rightmost edit first so earlier offsets remain valid.
+(fn/private apply-row [(line text/T) (source text/T)] text/T
+  (let/* [
+    (row (match (json/read line) ((Ok value) value) (_ (trap))))
+    (start (match (json/decode-field row "start" json/decode-i32) ((Ok n) n) (_ (trap))))
+    (end (match (json/decode-field row "end" json/decode-i32) ((Ok n) n) (_ (trap))))
+    (size (text/code-unit-length source))]
+    (if (and (>= start 0) (< start end) (<= end size)
+      (text/= (field row "text") (text/slice-code-units source start end)))
+      (text/format (text/slice-code-units source 0 start) (field row "replacement")
+        (text/slice-code-units source end size))
+      (trap))))
+
+(fn/private replay [(id i32/T) (item Case)] unit/T
+  (match (cli/read-file-text (text/format id ".preview"))
+    ((Ok lines)
+      (let updated (array/fold-right (text/lines lines) (get item input) apply-row)
+        (if (text/= updated (get item expected)) ()
+          (do (cli/eprintln (text/format "Incorrect patch preview for case " id)) (cli/exit 1)))))
+    (_ (trap))))
+
+; Prepares the patch files or replays their JSON previews independently of the selector.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array mode path)
+      (let items (cases path)
+        (iter/for-each (iter/range 0 (array/length items))
+          (lambda [i]
+            (match mode
+              ("prepare" (prepare i (array/get items i)))
+              ("replay" (replay i (array/get items i)))
+              (_ (cli/exit 2)))))))
+    (_ (cli/exit 2))))

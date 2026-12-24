@@ -76,6 +76,7 @@ all search script tests/commands/search.sh --compiler
 all fix script tests/commands/fix.sh --compiler
 all select-directory script tests/commands/select-directory.sh --compiler
 all select-output script tests/commands/select-output.sh --compiler
+all select-patch script tests/commands/select-patch.sh --compiler
 all select-source script tests/commands/select-source.sh --compiler
 all select-spans script tests/commands/select-spans.sh --compiler
 all select-typed script tests/commands/select-typed.sh --compiler
