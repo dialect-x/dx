@@ -1,0 +1,10 @@
+(import model)
+; Matches the imported record layout.
+(struct Local [(x i32/T)])
+; Places a scalar signature beside the local record.
+(fn/type Digit (FnRef f64/T i64/T []))
+(wasm/rec [Local Digit])
+; Distinguishes the private sibling from an imported record.
+(fn inspect [(choice i32/T)] i32/T
+  (let item (if (= choice 0) (eq/of-ref (new Local 0)) (eq/of-ref (new model/Check 1)))
+    (if (ref/test model/Check item) 1 0)))

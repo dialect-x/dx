@@ -96,7 +96,7 @@ Check that direct dX calls still use the original body and that result counts ma
 
 ## Command size and reachability
 
-Run `tests/commands.sh --timings command-exports remapped-references command-references` for reachability and command size checks.
+Run `tests/commands.sh --timings command-exports remapped-references command-markers command-references` for reachability and command size checks.
 The source-map fixtures always use the launcher.
 
 When changing which expressions a command can discard, keep reachability and emission on the same rule.

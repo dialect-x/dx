@@ -81,7 +81,7 @@ Retries keep the lambda’s parameter bindings even when a nested variant still 
 Calls through immutable local aliases of a named function can use the same direct Wasm call as the function itself.
 This includes chained aliases and a generic function specialized by a local type annotation.
 When the program also reads the function value, the emitter keeps the binding so reference comparisons and escaping callbacks retain their identity.
-Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the binaries and execute both versions.
+Run `tests/commands.sh --compiler FILE.wasm remapped-references` to compare the binaries and execute both versions.
 
 [Local receivers](../../tests/standalone/callback.test.dx) can infer an earlier callback reference from a later typed parameter in a direct call or `apply`.
 Aliases keep the same closure and [definition queries](../../compiler/position.test.dx) follow the receiver visible at each use.

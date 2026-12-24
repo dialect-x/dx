@@ -1,0 +1,6 @@
+(import model)
+(import/fn make "host" "make" [] model/Check)
+(import/fn classify "command" "classify" [(Nullable eq/T)] i32/T)
+
+; Passes a library record to the command through its exported classifier.
+(fn test [] i32/T (classify (ref/nullable (eq/of-ref (make)))))

@@ -1,0 +1,2 @@
+; Supplies the same layout under two distinct owners.
+(struct Check [(x i32/T)])

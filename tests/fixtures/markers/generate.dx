@@ -1,0 +1,99 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private write [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+(fn/private records [(report text/T)] unit/T
+  (let/* [
+    (types "(import model) (import other) ")
+    (classify "(fn classify [(value (Nullable eq/T))] i32/T\n  (match value\n    ((:is model/Check item) (get item x))\n    ((:is other/Check item) (+ (get item x) 1))\n    (_ -1)))\n")
+    (local (text/format types report " " classify
+      "(fn main [] unit/T\n  (do\n"
+      "    (report (classify (ref/nullable (eq/of-ref (new model/Check 41)))))\n"
+      "    (report (classify (ref/nullable (eq/of-ref (new other/Check 41)))))))"))]
+    (do
+      (write "local" local)
+      (write "dead" (text/format local "\n(import/fn dead \"host\" \"dead\" [model/Check] other/Check)"))
+      (write "library" (text/format types classify "(fn make [] model/Check (new model/Check 41))"))
+      (write "exported" (text/format types classify "(fn main [] unit/T ())\n(export \"classify\" classify)"))
+      (write "made" (text/format types report " " classify
+        "(import/fn make \"host\" \"make\" [] model/Check)\n"
+        "(fn main [] unit/T (report (classify (ref/nullable (eq/of-ref (make))))))"))
+      (write "classified" (text/format types report "\n"
+        "(import/fn classify \"host\" \"classify\" [(Nullable eq/T)] i32/T)\n"
+        "(fn main [] unit/T (report (classify (ref/nullable (eq/of-ref (new other/Check 41))))))")))))
+
+(fn/private internal [(owner text/T)] unit/T
+  (do
+    (write (text/format "node-" owner) (text/format
+      "(namespace " owner " :as data\n"
+      "  (struct Node [(next (Nullable (FnRef Node i32/T))) (n i32/T)]))\n"
+      "(fn/private value [(node data/Node)] i32/T (get node n))\n"
+      "(fn answer [(x i32/T)] i32/T\n"
+      "  (value (new data/Node (ref/null (FnRef data/Node i32/T)) x)))"))
+    (write (text/format "flags-" owner) (text/format
+      "(namespace " owner " :as data (struct Cell [(n i32/T)]))\n"
+      "(fn/type Predicate (FnRef i32/T bool/T))\n"
+      "(fn/private positive [(cell data/Cell)] bool/T (> (get cell n) 0))\n"
+      "(fn check [(x i32/T)] bool/T :wasm/type Predicate (positive (new data/Cell x)))\n"
+      "(fn verify [] unit/T (if (check 1) () (trap)))\n"
+      "(export \"test\" check)\n(export \"again\" check)"))))
+
+(fn/private packed [(owner text/T) (kind text/T) (literal text/T) (length text/T)] unit/T
+  (let/* [
+    (t (text/format kind "/T"))
+    (types (text/format
+      "(namespace " owner " :as data (struct Box [(s " t ")]))\n"
+      "(fn/type Echo (FnRef " t " " t "))\n"
+      "(fn/private unpack [(box data/Box)] " t " (get box s))\n"))]
+    (do
+      (write (text/format kind "-send-" owner) (text/format types
+        "(fn value [] " t " " literal ")\n"
+        "(fn echo [(s " t ")] " t " :wasm/type Echo (unpack (new data/Box s)))\n"
+        "(fn maybe [(n i32/T)] (Nullable " t ")\n"
+        "  (if (= n 0) (ref/null " t ") (ref/nullable (value))))\n"
+        "(export \"copy\" echo)"))
+      (write (text/format kind "-receive-" owner) (text/format types
+        "(import/fn copy \"host\" \"copy\" [" t "] " t " :wasm/type Echo)\n"
+        "(import/fn maybe \"host\" \"maybe\" [i32/T] (Nullable " t "))\n"
+        "(fn size [(s " t ")] i32/T (" length " (copy (unpack (new data/Box s)))))\n"
+        "(fn fetch [(n i32/T)] (Nullable " t ") (maybe n))\n"
+        "(export \"relay\" copy)")))))
+
+(fn/private owner-cases [(owner text/T)] unit/T
+  (do
+    (internal owner)
+    (packed owner "text" "\"x🙂\"" "text/code-unit-length")
+    (packed owner "byte-array" "(byte-array/literal 0 128 255)" "byte-array/length")))
+
+(fn/private provider [(owner text/T)] unit/T
+  (write (text/format "provider-" owner) (text/format
+    "(import " owner " :as data)\n"
+    "(fn read [] i32/T :wasm/type data/Source 41)\n"
+    "(fn next [] i32/T :wasm/type data/Child 42)\n"
+    "(fn deep [] i32/T :wasm/type data/Indirect 43)")))
+
+(fn/private client [(report text/T) (name text/T) (kind text/T)] unit/T
+  (write name (text/format "(import input) " report "\n"
+    "(import/fn get-value \"host\" \"" name "\" [] i32/T :wasm/type input/" kind ")\n"
+    "(fn main [] unit/T (report (get-value)))")))
+
+; Generates programs that vary the owner of a private or exposed type.
+(fn main [] unit/T
+  (let report "(import/fn report \"sink\" \"report\" [i32/T] unit/T)"
+    (do
+      (records report)
+      (owner-cases "first")
+      (owner-cases "other")
+      (provider "input")
+      (provider "rival")
+      (client report "read" "Source")
+      (client report "next" "Child")
+      (client report "deep" "Indirect"))))

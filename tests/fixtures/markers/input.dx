@@ -1,0 +1,12 @@
+; Gives the recursion group its nominal identity.
+(struct Cell [(n i32/T)])
+; Shares the record's recursion group.
+(fn/type Source (FnRef i32/T) :wasm/open)
+(wasm/rec [Source Cell])
+; Inherits the nominal dependency through its parent.
+(fn/type Child (FnRef i32/T) :wasm/parent Source)
+; Carries the first group's type into a second group.
+(fn/type Link (FnRef Source i32/T))
+; Depends on the first group through its sibling.
+(fn/type Indirect (FnRef i32/T))
+(wasm/rec [Indirect Link])

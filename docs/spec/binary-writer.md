@@ -30,7 +30,7 @@ The [binary writer](../../compiler/binary.dx) omits the unit result of an effect
 
 The [binary writer](../../compiler/binary.dx) checks resolved imports and export slots before shortening private markers in a module or command.
 [Binary tests](../../compiler/binary.test.dx) check scalar aliases, canonical and nominal packed arrays, hidden reference functions and public tables and tags.
-The [link tests](../../tests/command-reachability.mjs) cover scalar signatures with type dependencies through a sibling, a parent or a nested recursion group.
+The [link tests](../../tests/commands/command-markers.sh) cover scalar signatures with type dependencies through a sibling, a parent or a nested recursion group.
 
 The writer copies marker chunks on registration and records the type count and any private marker numbers before resolving call-target hints.
 It measures the type section before expanding the markers directly into the final module.

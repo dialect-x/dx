@@ -188,7 +188,8 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
 | Standalone workspace grants and source tools | `tests/commands.sh --compiler dx.wasm libraries tree-tools test-report completion format-errors` |
-| Standalone callback and global references | `tests/commands.sh --compiler dx.wasm command-references` |
+| Standalone callback and global references | `tests/commands.sh --compiler dx.wasm remapped-references` |
+| Private and cross-module type markers | `tests/commands.sh --compiler dx.wasm command-markers` |
 
 When adding a command group, check the clean bootstrap copy for every script the group invokes.
 Run `node tests/bootstrap.mjs dx.wasm --candidate --native` with the optional shells available to exercise their completion adapters.

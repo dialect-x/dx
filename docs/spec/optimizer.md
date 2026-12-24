@@ -51,7 +51,7 @@ The helper returns the next byte offset by advancing twice the number of 16-bit 
 [Raw byte checks](../../compiler/binary.test.dx) and [command tests](../../tests/dx-test.mjs) cover empty text, non-ASCII values and surrogate pairs.
 
 The [binary writer](../../compiler/binary.dx) shortens nominal type markers when the types stay private.
-[Binary tests](../../compiler/binary.test.dx) check chunk identity and [command tests](../../tests/command-reachability.mjs) exchange values with separately compiled modules.
+[Binary tests](../../compiler/binary.test.dx) check chunk identity and [command tests](../../tests/commands/command-markers.sh) exchange values with separately compiled modules.
 The [linking probes](../../verify/abi.md) check raw and optimized Wasm.
 
 The [emitter](../../compiler/emit.dx) reads local operands directly and emits arguments already in parameter order without allocating a permutation array.

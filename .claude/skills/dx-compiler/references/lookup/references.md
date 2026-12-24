@@ -80,4 +80,4 @@ Run `tests/run-wasm.sh --compiler FILE.wasm discard-command discarded-branch-com
 For a call through a local, follow `demand/callee` in both the read analysis and the emitter.
 Resolve immutable targets in binding order before walking reads backwards.
 Keep the call site for source maps and retain a slot for any use that observes the function value.
-Run `tests/commands.sh --compiler FILE.wasm command-references` to check aliases against direct calls, including a captured alias and a reference comparison.
+Run `tests/commands.sh --compiler FILE.wasm remapped-references` to check aliases against direct calls, including a captured alias and a reference comparison.

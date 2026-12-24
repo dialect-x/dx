@@ -26,6 +26,13 @@ pkg/flow-source.dx lint
 pkg/flow-source.test.dx lint
 pkg/flow-tag.dx lint
 releases/v0.5.0.md lint
+tests/fixtures/markers/bridge.dx command-markers
+tests/fixtures/markers/collision.dx command-markers
+tests/fixtures/markers/generate.dx command-markers
+tests/fixtures/markers/input.dx command-markers
+tests/fixtures/markers/model.dx command-markers
+tests/fixtures/markers/packed.wast command-markers
+tests/fixtures/markers/report.wast command-markers
 tests/fixtures/remapped/capture.dx remapped-references
 tests/fixtures/remapped/capture.wast remapped-references
 tests/fixtures/remapped/check.dx remapped-references

@@ -60,7 +60,8 @@ The [mapped reference checks](../../tests/commands/remapped-references.sh) exerc
 The [alias generator](../../tests/fixtures/remapped/check.dx) covers direct calls, generic aliases, shadowing and closure captures.
 The runner executes every case and compares commands with only the name section removed for equivalent direct calls.
 Typed Wasm probes call the exported function references and read memory and table slots at the original global offsets.
-Use `remapped-references` alongside [`command-references`](../../tests/command-reachability.mjs) and `command-exports` for standalone reachability checks.
+The [command marker checks](../../tests/commands/command-markers.sh) compare private type encodings and link records and packed arrays across independent builds.
+Use `command-markers` and `remapped-references` alongside [`command-references`](../../tests/command-reachability.mjs) and `command-exports` for standalone reachability checks.
 The latter covers [large literals](../../tests/wasm/literal-arrays/check.dx), [enum derivations](../../tests/wasm/derivations/check.dx), [fresh field reads](../../tests/wasm/aggregates/reads.wast) and [deep bindings](../../tests/wasm/depth/check-binding.dx).
 The compiler compares unused length calls, field reads and discarded iterator construction with commands that omit them.
 

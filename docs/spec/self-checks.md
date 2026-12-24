@@ -16,7 +16,7 @@ Run `bash tests/test-report.sh` to [check the report CLI](../../tests/test-repor
 The [dX verifier](../../verify/test-report.dx) checks the selected protocol names, CSV quoting, NUL-terminated completions and diagnostics.
 The `test-report` command group compares the dX catalog with both [Wasm inventories](../../tests/wasm-groups.txt) without Node.
 The `command-runner` group compares the names and order with the [mixed runner](../../tests/focused.mjs).
-Select `command-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
+Select `remapped-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
 
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
 Select `check-edits` for cache reuse, suggestions, propagation, annotations, specialization growth, associated types and derived traits.

@@ -82,7 +82,7 @@ Imported globals, tags and tables and user-defined external tables require full 
 The generated test table permits local numbering because source code cannot address it and each test has an independent scalar signature.
 Numeric and boolean failure readers return a scalar tag and two scalar operands.
 Text failure readers and their length, code unit and common prefix helpers follow the same signature checks as other text functions.
-[Command checks](../../tests/command-reachability.mjs) link text and byte-array callbacks across independent builds and reject a matching nominal layout from a different owner.
+[Command checks](../../tests/commands/command-markers.sh) link text and byte-array callbacks across independent builds and reject a matching nominal layout from a different owner.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 [Layout tests](../../compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.

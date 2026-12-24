@@ -100,7 +100,7 @@ For negative link tests, bind the provider of each import separately and require
 The [recursive array checks](../../../../../verify/record-array.dx) exercise the argument and result positions independently.
 A matching immutable layout permits reads while a surrounding array or function may also consume values.
 With Binaryen 132 available, use `tests/run-wasm.sh --abi --compiler FILE.wasm --optimized` to check mixed links.
-Run `tests/commands.sh --compiler FILE.wasm command-references` to check which commands can shorten nominal markers.
+Run `tests/commands.sh --compiler FILE.wasm command-markers` to check which commands can shorten nominal markers.
 Use the final reachable imports and exports for that decision.
 Check the resolved signature index after interning.
 For exports, include two aliases of the same scalar function and a hidden function with a reference signature.
