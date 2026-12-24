@@ -1,0 +1,20 @@
+(import std/ascii :as a)
+
+; Checks whether the given integer is an ASCII separator.
+(fn whitespace [(code i32/T)] bool/T (a/is-whitespace code))
+
+; Checks whether the given integer is an ASCII digit.
+(fn digit [(code i32/T)] bool/T (a/is-digit code))
+
+(fn/private character [(code i32/T)] text/T
+  (text/from-code-units (array/literal i32/T code) 0 1))
+
+; Converts a single code unit to lowercase.
+(fn lower [(code i32/T)] i32/T (text/code-unit-at (a/lowercase (character code)) 0))
+
+; Converts a single code unit to uppercase.
+(fn upper [(code i32/T)] i32/T (text/code-unit-at (a/uppercase (character code)) 0))
+
+; Compares two characters ignoring ASCII case.
+(fn same [(a1 i32/T) (a2 i32/T)] bool/T
+  (a/equal-ignore-case (character a1) (character a2)))

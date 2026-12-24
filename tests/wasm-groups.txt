@@ -13,6 +13,7 @@ trait-objects module
 module-name module
 packed-refs module
 extern-refs module
+ascii module
 bytes module
 arrays module
 base64 module

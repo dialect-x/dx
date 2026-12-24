@@ -1,0 +1,42 @@
+(import std/array)
+(import std/bool)
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Tests separator membership.
+(import/fn whitespace "ascii" "whitespace" [i32/T] bool/T)
+; Tests digit membership.
+(import/fn digit "ascii" "digit" [i32/T] bool/T)
+; Returns the lowercase code unit.
+(import/fn lower "ascii" "lower" [i32/T] i32/T)
+; Returns the uppercase code unit.
+(import/fn upper "ascii" "upper" [i32/T] i32/T)
+; Compares two code units without case distinctions.
+(import/fn same "ascii" "same" [i32/T i32/T] bool/T)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private classify [(code i32/T)] unit/T
+  (let space (or (= code 32) (and (>= code 9) (<= code 13)))
+    (do
+      (if (bool/= (whitespace code) space) () (fail (text/format "whitespace " code)))
+      (if (bool/= (digit code) (and (>= code 48) (<= code 57))) () (fail (text/format "digit " code))))))
+
+(fn/private folded [(code i32/T)] i32/T
+  (if (and (>= code 65) (<= code 90)) (text/code-unit-at "abcdefghijklmnopqrstuvwxyz" (- code 65)) code))
+
+; Checks both conversions and every ordered pair against the literal alphabets.
+(fn main [] unit/T
+  (do
+    (iter/for-each (iter/range 0 128) (lambda [i]
+      (let capital (if (and (>= i 97) (<= i 122)) (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZ" (- i 97)) i)
+        (do
+          (classify i)
+          (if (= (lower i) (folded i)) () (fail (text/format "lower " i)))
+          (if (= (upper i) capital) () (fail (text/format "upper " i)))
+          (iter/for-each (iter/range 0 128) (lambda [j]
+            (if (bool/= (same i j) (= (folded i) (folded j))) ()
+              (fail (text/format "same " i " " j)))))))))
+    (array/for-each (array/literal i32/T -2147483648 -1 160 1632 65296 2147483647) classify)))
