@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh --native run-map` for [mapped runtime diagnostics](tests/commands/run-map.sh) without Node on Linux amd64.
-Run `bash tests/commands/run-map.sh --native` with `DX_COMPILER` unset to exercise automatic compiler selection, including array and memory bounds traps.
+Run `tests/commands.sh --native component-string` to exercise the [label component](docs/spec/components.md) without Node.
+The [dX generator](tests/fixtures/label/check.dx) checks raw memory, UTF-8 handling and post-return lifetimes across 815 core calls, including 116 expected traps.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [component string checks](tests/component-string.mjs) off Node.
-Exercise the public label component, native host and direct core calls, including malformed UTF-8, allocation failures and result lifetimes.
+Move motion checks from [component integration](tests/component.mjs) to a focused Node-free group.
+Compare all small inputs with an independent step-by-step calculation in dX and retain component boundary cases and WIT diagnostics.
 
 ## Bootstrap details
 

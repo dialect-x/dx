@@ -10,6 +10,8 @@ app/format-json.dx json-directory formats
 app/inflate.dx compression
 app/json-csv.dx formats csv-json locate size
 app/json-field.dx formats
+app/label/dx.lib component-string
+app/label/label.dx component-string
 app/latest-event.dx codec
 app/list-directory.dx directory
 app/median.dx median
@@ -38,10 +40,11 @@ pkg/flow-source.dx lint
 pkg/flow-source.test.dx lint
 pkg/flow-tag.dx lint
 releases/v0.5.0.md lint
-tests/commands/binary.sh remapped-references command-markers command-references compile-values compile-workspace environment
+tests/commands/binary.sh component-string remapped-references command-markers command-references compile-values compile-workspace environment
 tests/commands/edit-fixture.sh fix select-directory select-output select-source select-typed
 tests/commands/git-fixture.sh git-graph git-libraries
 tests/commands/tool-checkout.sh cold-tools search-reuse
+tests/component-string.c component-string
 tests/fixtures/bound-method.dx packed-view
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
@@ -55,6 +58,8 @@ tests/fixtures/compile-workspace/units.wast compile-workspace
 tests/fixtures/default.dx derived-traits
 tests/fixtures/environment/empty.wast environment
 tests/fixtures/environment/wasi.wast environment
+tests/fixtures/label/check.dx component-string
+tests/fixtures/label/page.wast component-string
 tests/fixtures/markers/bridge.dx command-markers
 tests/fixtures/markers/collision.dx command-markers
 tests/fixtures/markers/generate.dx command-markers
@@ -121,3 +126,4 @@ verify/text-pool.dx text-pool
 verify/text-size.dx text-pool
 verify/utf16-law.dx utf16-law
 verify/utf16.test.dx utf16-law
+wit/label/0.1.0/label.wit component-string

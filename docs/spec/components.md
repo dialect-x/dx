@@ -75,4 +75,5 @@ The `initial` export returns the first Unicode scalar as text and retains the pa
 Both `measure` and `initial` use `utf8/scalar-count` to validate the complete buffer without constructing decoded text.
 The `inspect` export accepts arbitrary bytes as `list<u8>` and returns a scalar count or the first malformed byte offset as `result<u32, u32>`.
 An error result releases the page through the same post-return hook as a successful count.
+The [dX test generator](../../tests/fixtures/label/check.dx) exercises raw core calls with a [memory probe](../../tests/fixtures/label/page.wast) to verify result bytes before and after rejected calls.
 The [host test](../../tests/component-string.c) alternates all four exports on one instance and checks each allocation trap in a fresh store.

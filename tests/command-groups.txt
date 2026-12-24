@@ -1,7 +1,7 @@
 all component node tests/component.mjs
 all provider node tests/provider.mjs
 all frame-page node --test host/gpu/web/frame.test.mjs
-all component-string node tests/component-string.mjs @native
+all component-string script tests/commands/component-string.sh --native
 all effect-model script verify/effect.sh --compiler
 all compile-evaluator node tests/compile-evaluator.mjs
 all compile-transport node tests/compile-transport.mjs @compiler

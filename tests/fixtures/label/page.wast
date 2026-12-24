@@ -1,0 +1,15 @@
+(register "label" $label)
+(module $page
+  (import "label" "memory" (memory 1 1))
+  (func (export "size") (result i32) memory.size)
+  (func (export "grow") (result i32) i32.const 1 memory.grow)
+  (func (export "word") (param i32) (result i32) local.get 0 i32.load)
+  (func (export "byte") (param i32) (result i32) local.get 0 i32.load8_u)
+  (func (export "put") (param i32 i32) local.get 0 local.get 1 i32.store8)
+  (func (export "clear") i32.const 0 i32.const 0 i32.const 65536 memory.fill)
+  (func (export "repeat-four") (local $n i32)
+    (local.set $n (i32.const 4))
+    (loop $copy
+      (memory.copy (local.get $n) (i32.const 0) (local.get $n))
+      (local.set $n (i32.add (local.get $n) (local.get $n)))
+      (br_if $copy (i32.lt_u (local.get $n) (i32.const 65536))))))

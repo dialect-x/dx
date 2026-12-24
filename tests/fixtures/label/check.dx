@@ -1,0 +1,182 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/utf8)
+
+(fn/private constant [(n i32/T)] text/T (text/format " (i32.const " n ")"))
+
+(fn/private emit [(module text/T) (name text/T) (args (array/T i32/T)) (result text/T)] unit/T
+  (let invoke (text/format "(invoke $" module " \"" name "\"" (text/join (array/map args constant) "") ")")
+    (cli/println
+      (if (text/= result "trap") (text/format "(assert_trap " invoke " \"unreachable\")")
+        (text/format "(assert_return " invoke result ")")))))
+
+(fn/private call [(name text/T) (args (array/T i32/T)) (result text/T)] unit/T
+  (emit "label" name args result))
+
+(fn/private page [(name text/T) (args (array/T i32/T)) (result text/T)] unit/T
+  (emit "page" name args result))
+
+(fn/private reserve [(size i32/T) (offset i32/T)] unit/T
+  (call "cabi_realloc" (array/literal _ 0 0 1 size) (constant offset)))
+
+(fn/private lower [(data byte-array/T) (offset i32/T)] unit/T
+  (do
+    (reserve (byte-array/length data) offset)
+    (iter/for-each (iter/range 0 (byte-array/length data))
+      (lambda [i] (page "put" (array/literal _ (+ offset i) (byte-array/get data i)) "")))))
+
+(fn/private bytes [(source text/T)] byte-array/T
+  (match (utf8/encode source) ((Ok data) data) (_ (trap))))
+
+(fn/private invalid [(fresh text/T)] unit/T
+  (do
+    (array/for-each
+      (array/literal _
+        (array/literal _ 1 0 1 1)
+        (array/literal _ 0 1 1 1)
+        (array/literal _ 0 0 2 1)
+        (array/literal _ 0 0 1 -1)
+        (array/literal _ 0 0 1 65537))
+      (lambda [args] (do (cli/print fresh) (call "cabi_realloc" args "trap"))))
+    (cli/print fresh)
+    (reserve 65536 0)
+    (reserve 0 65536)
+    (call "cabi_realloc" (array/literal _ 0 0 1 1) "trap")
+    (array/for-each
+      (array/literal _
+        (array/literal _ 1 0)
+        (array/literal _ 0 -1)
+        (array/literal _ 0 65537)
+        (array/literal _ 0 5)
+        (array/literal _ 0 3))
+      (lambda [args] (do (cli/print fresh) (lower (bytes "🙂") 0) (call "measure" args "trap"))))
+    (array/for-each
+      (array/literal _ (byte-array/literal 97 255) (byte-array/literal 128) (byte-array/literal 240 159 153))
+      (lambda [data]
+        (do
+          (cli/print fresh)
+          (lower data 0)
+          (call "initial" (array/literal _ 0 (byte-array/length data)) "trap"))))
+    (array/for-each
+      (array/literal _
+        (array/literal _ -1 2 0 4)
+        (array/literal _ 0 4 -1 2)
+        (array/literal _ 0 -1 4 4)
+        (array/literal _ 0 4 4 -1)
+        (array/literal _ 0 4 0 4)
+        (array/literal _ 0 8 4 4)
+        (array/literal _ 4 4 0 8)
+        (array/literal _ 0 4 4 5)
+        (array/literal _ 9 0 0 4)
+        (array/literal _ 0 3 4 4)
+        (array/literal _ 0 4 4 3))
+      (lambda [args] (do (cli/print fresh) (lower (bytes "🙂🙂") 0) (call "starts-with" args "trap"))))))
+
+(fn/private verify [(expected byte-array/T)] unit/T
+  (do
+    (page "word" (array/literal _ 4) (constant 0))
+    (page "word" (array/literal _ 8) (constant (byte-array/length expected)))
+    (iter/for-each (iter/range 0 (byte-array/length expected))
+      (lambda [i] (page "byte" (array/literal _ i) (constant (byte-array/get expected i)))))))
+
+; A returned string must remain intact until its own post-return hook runs.
+(fn/private initial [(input text/T) (first text/T) (full bool/T :default false)] unit/T
+  (let/* [
+    (data (bytes input))
+    (size (if full 65536 (byte-array/length data)))
+    (expected (bytes first))]
+    (do
+      (if full
+        (do
+          (reserve size 0)
+          (iter/for-each (iter/range 0 4)
+            (lambda [i] (page "put" (array/literal _ i (byte-array/get data i)) "")))
+          (page "repeat-four" (array/literal _) ""))
+        (lower data 0))
+      (call "initial" (array/literal _ 0 size) (constant 4))
+      (verify expected)
+      (call "cabi_realloc" (array/literal _ 0 0 1 0) "trap")
+      (call "cabi_realloc" (array/literal _ 0 0 1 1) "trap")
+      (call "inspect" (array/literal _ 0 0) "trap")
+      (call "cabi_post_inspect" (array/literal _ 4) "trap")
+      (call "initial" (array/literal _ 0 0) "trap")
+      (call "measure" (array/literal _ 0 0) "trap")
+      (call "starts-with" (array/literal _ 0 0 0 0) "trap")
+      (call "cabi_post_initial" (array/literal _ 8) "trap")
+      (verify expected)
+      (call "cabi_post_initial" (array/literal _ 4) "")
+      (call "cabi_post_initial" (array/literal _ 4) "trap")
+      (reserve 65536 0)
+      (call "measure" (array/literal _ 0 0) (constant 0)))))
+
+(fn/private inspect [(data byte-array/T) (tag i32/T) (payload i32/T)] unit/T
+  (let size (byte-array/length data)
+    (do
+      (if (= size 65536) (do (reserve size 0) (page "clear" (array/literal _) "")) (lower data 0))
+      (call "inspect" (array/literal _ 0 size) (constant 4))
+      (call "cabi_post_initial" (array/literal _ 4) "trap")
+      (call "cabi_realloc" (array/literal _ 0 0 1 1) "trap")
+      (page "byte" (array/literal _ 4) (constant tag))
+      (page "word" (array/literal _ 8) (constant payload))
+      (call "cabi_post_inspect" (array/literal _ 4) "")
+      (call "cabi_post_inspect" (array/literal _ 4) "trap"))))
+
+; Compares UTF-8 bytes independently of the guest's text predicate.
+(fn/private prefix [(label byte-array/T) (other byte-array/T) (at i32/T)] i32/T
+  (if (= at (byte-array/length other)) 1
+    (if (or (= at (byte-array/length label)) (!= (byte-array/get label at) (byte-array/get other at))) 0
+      (prefix label other (+ at 1)))))
+
+(fn/private pairs [] unit/T
+  (let/* [
+    (labels (array/literal _ "" "a" "a\u0000" "a\u0000é" "e" "é" "e\u0301" "🙂" "🙂木" "木🙂"))
+    (counts (array/literal _ 0 1 2 3 1 1 2 1 2 2))
+    (indices (array/length labels))]
+    (iter/for-each (iter/range 0 indices)
+      (lambda [i]
+        (let/* [
+          (label (bytes (array/get labels i)))
+          (n (byte-array/length label))]
+          (do
+            (iter/for-each (iter/range 0 indices)
+              (lambda [j]
+                (let/* [
+                  (other (bytes (array/get labels j)))
+                  (m (byte-array/length other))
+                  (expected (constant (prefix label other 0)))]
+                  (do
+                    (lower label 0)
+                    (lower other n)
+                    (call "starts-with" (array/literal _ 0 n n m) expected)
+                    (lower other 0)
+                    (lower label m)
+                    (call "starts-with" (array/literal _ m n 0 m) expected)))))
+            (lower label 0)
+            (call "measure" (array/literal _ 0 n) (constant (array/get counts i)))))))))
+
+; Emits WAST assertions using the supplied module and memory probe for each fresh instance.
+(fn main [] unit/T
+  (let fresh (match (cli/read-stdin-text) ((Ok source) source) (_ (trap)))
+    (do
+      (invalid fresh)
+      (cli/print fresh)
+      (page "size" (array/literal _) (constant 1))
+      (page "grow" (array/literal _) (constant -1))
+      (call "cabi_post_initial" (array/literal _ 4) "trap")
+      (initial "" "")
+      (initial "\u0000x" "\u0000")
+      (initial "abc" "a")
+      (initial "éx" "é")
+      (initial "木" "木")
+      (initial "e\u0301" "e")
+      (initial "🙂木" "🙂")
+      (initial "🙂" "🙂" :full true)
+      (inspect (byte-array/literal) 0 0)
+      (inspect (byte-array/literal 255) 1 0)
+      (inspect (byte-array/literal 65 0 66) 0 3)
+      (inspect (byte-array/literal 192 128) 1 0)
+      (inspect (byte-array/literal 195 169 240 159) 1 2)
+      (inspect (byte-array/repeat 0 65536) 0 65536)
+      (pairs))))

@@ -26,7 +26,8 @@ For a string result, keep the descriptor and its bytes live until the runtime ca
 Use `(export/values "cabi_post_initial" release)` to give the hook one descriptor argument and zero Wasm results.
 Check for `post-return` in the component with `wasm-tools print` and retain a lifted value across the next call in the host.
 Initialize C result slots with `{0}` before each call and delete each owned result once.
-Use `component-string` for Wasmtime calls and core boundary checks.
+Run `tests/commands.sh component-string` for Wasmtime calls and core boundary checks.
+When changing the [WAST generator](../../../../../tests/fixtures/label/check.dx), verify the [call and trap counts](../../../../../tests/commands/component-string.sh) so truncated output cannot silently drop coverage.
 Add `--native` to exercise repeated calls on one instance and isolate each expected trap in a fresh store.
 Check the trap reason so a failed instance cannot satisfy a later input rejection test.
 
