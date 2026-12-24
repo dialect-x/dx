@@ -9,7 +9,6 @@ import {checkAggregates} from './aggregate.mjs'
 import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
-import {checkArrayData} from './array-data.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -1373,7 +1372,7 @@ const checks = new Map([
   ['data', checkData],
   ['data-runs', () => execFileSync('bash', ['tests/wasm/group.sh', 'data-command', ...selected], {stdio: 'inherit'})],
   ['integer-data', () => execFileSync('bash', ['tests/wasm/group.sh', 'integer-command', ...selected], {stdio: 'inherit'})],
-  ['array-data', () => checkSegments(checkArrayData)],
+  ['array-data', () => execFileSync('bash', ['tests/wasm/group.sh', 'array-data-command', ...selected], {stdio: 'inherit'})],
   ['indirect', async () => {
     checkSegments(checkIndirect)
     checkSegments(checkIndirectResults)

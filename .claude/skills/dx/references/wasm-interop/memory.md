@@ -126,6 +126,10 @@ An out-of-bounds copy traps before changing any element.
 Dropping the segment makes its source length zero for both memory and array operations in that instance.
 Existing arrays keep their contents.
 
+Run `tests/run-wasm.sh array-data array-data-command` for [module and command checks](../../../../../tests/wasm/array-data/run.sh).
+The client compares the raw bits of every element after each trapping write, including negative zero in floating-point arrays.
+The packed tests instantiate the same Wasm again to check that dropping an imported segment only affects its own instance.
+
 Use `(memory/load-i32 heap :offset 8 :align 2 address)` or `(memory/store-i32 heap :offset 8 :align 2 address value)`.
 Both immediate options are optional and can appear in either order.
 Memory32 accepts an unsigned 32-bit offset.

@@ -1,0 +1,103 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(path text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private provider [(kind text/T)] text/T
+  (let/* [
+    (t (text/format kind "/T"))
+    (a (text/format "(array/T " t ")"))]
+    (text/format
+      "(fn make-" kind " [(start i32/T) (n i32/T)] " a " (array/from-data " t " samples/source start n))\n"
+      "(fn patch-" kind " [(a " a ") (at i32/T) (from i32/T) (n i32/T)] unit/T\n"
+      "  (array/init-data samples/source a at from n))\n"
+      "(fn get-" kind " [(a " a ") (i i32/T)] " t " (array/get a i))\n")))
+
+; Keep each destination alive across host calls, including traps and a drop of the shared segment.
+(fn/private client [(kind text/T)] text/T
+  (let/* [
+    (a (text/format "(array/T " kind "/T)"))
+    (slot (text/format "(ref/require-non-null (global/get saved-" kind "))"))
+    (read (text/format "(get-" kind " " slot " i)"))
+    (result (match kind ("f32" "i32") ("f64" "i64") (_ kind)))]
+    (text/format
+      "(import/fn make-" kind " \"data\" \"make-" kind "\" [i32/T i32/T] " a ")\n"
+      "(import/fn patch-" kind " \"data\" \"patch-" kind "\" [" a " i32/T i32/T i32/T] unit/T"
+      " :wasm/type (FnRef " a " i32/T i32/T i32/T unit/T))\n"
+      "(import/fn get-" kind " \"data\" \"get-" kind "\" [" a " i32/T] " kind "/T)\n"
+      "(global (mut saved-" kind ") (Nullable " a ") (ref/null " a "))\n"
+      "(fn load-" kind " [(n i32/T)] unit/T (global/set saved-" kind " (ref/nullable (make-" kind " 1 n))))\n"
+      "(fn write-" kind " [(to i32/T) (from i32/T) (n i32/T)] unit/T (patch-" kind " " slot " to from n))\n"
+      "(fn bits-" kind " [(i i32/T)] " result "/T "
+      (if (text/= result kind) read (text/format "(" result "/reinterpret-" kind " " read ")")) ")\n"
+      "(fn end-" kind " [] i32/T (array/length (make-" kind " 17 0)))\n")))
+
+(fn/private args [(a i32/T) (b i32/T)] text/T
+  (text/format " (i32.const " a ") (i32.const " b ")"))
+
+(fn/private write [(kind text/T) (to i32/T) (from i32/T) (n i32/T)] text/T
+  (text/format "(invoke \"write-" kind "\"" (args to from) " (i32.const " n "))"))
+
+; Independent little-endian bit patterns distinguish the two source offsets and preserve negative zero.
+(fn/private initial [(kind text/T)] (array/T text/T)
+  (match kind
+    ((:or "i32" "f32") (array/literal text/T "i32.const 0x04030201" "i32.const 0xbff00605"
+      "i32.const 0x80000000" "i32.const 0x80000000"))
+    ((:or "i64" "f64") (array/literal text/T "i64.const 0xbff0060504030201" "i64.const 0x8000000080000000"))
+    (_ (array/literal text/T "v128.const i32x4 0x04030201 0xbff00605 0x80000000 0x80000000"))))
+
+(fn/private snapshot [(kind text/T) (patched bool/T)] unit/T
+  (let/* [
+    (values (initial kind))
+    (n (array/length values))
+    (at (if (= n 1) 0 1))
+    (replacement (match n
+      (4 "i32.const 0x03020163")
+      (2 "i64.const 0xf006050403020163")
+      (_ "v128.const i32x4 0x03020163 0xf0060504 0x000000bf 0x00000080")))]
+    (iter/for-each (iter/range 0 n) (lambda [i]
+      (cli/println (text/format "(assert_return (invoke \"bits-" kind "\" (i32.const " i ")) ("
+        (if (and patched (= i at)) replacement (array/get values i)) "))"))))))
+
+(fn/private assertions [(kind text/T)] unit/T
+  (let/* [
+    (n (array/length (initial kind)))
+    (at (if (= n 1) 0 1))]
+    (do
+      (cli/println (text/format "(assert_return (invoke \"load-" kind "\" (i32.const " n ")) (i32.const 0))"))
+      (snapshot kind false)
+      (cli/println (text/format "(assert_return " (write kind at 0 1) " (i32.const 0))"))
+      (snapshot kind true)
+      (array/for-each (array/literal text/T (write kind (- n 1) 0 2) (write kind 0 2 n)
+        (write kind -1 0 1) (write kind 0 0 -1)) (lambda [call]
+          (do
+            (cli/println (text/format "(assert_trap " call " \"out of bounds\")"))
+            (snapshot kind true))))
+      (cli/println (text/format "(assert_return " (write kind n 17 0) " (i32.const 0))"))
+      (cli/println (text/format "(assert_return (invoke \"end-" kind "\") (i32.const 0))"))
+      (array/for-each (array/literal text/T (args 2 n) (args 1 (+ n 1)) (args 18 0) (args -1 0) (args 0 -1))
+        (lambda [params]
+          (cli/println (text/format "(assert_trap (invoke $data \"make-" kind "\"" params ") \"out of bounds memory access\")")))))))
+
+; Generates both sides of the array interface and ordered assertions for all numeric widths.
+(fn main [] unit/T
+  (let types (array/literal text/T "i32" "i64" "f32" "f64" "v128")
+    (do
+      (save "numeric.dx" (text/format "(import samples/data :as samples)\n"
+        "(fn drop [] unit/T (data/drop samples/source))\n"
+        "(fn early [] i32/T (array/init-data samples/source (return 42) (trap) (trap) (trap)))\n"
+        (text/join (array/map types provider) "")))
+      (save "numeric-client.dx" (text/join (array/map types client) ""))
+      (array/for-each types assertions)
+      (cli/println "(assert_return (invoke $data \"early\") (i32.const 42))")
+      (cli/println "(assert_return (invoke $data \"drop\") (i32.const 0))")
+      (array/for-each types (lambda [kind]
+        (do
+          (snapshot kind true)
+          (cli/println (text/format "(assert_trap (invoke $data \"make-" kind "\"" (args 0 1) ") \"out of bounds memory access\")"))))))))

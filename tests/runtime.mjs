@@ -1,6 +1,5 @@
 import {execFileSync} from 'node:child_process'
 import {checkPassiveElements} from './passive-elements.mjs'
-import {checkArrayData} from './array-data.mjs'
 import assert from 'node:assert/strict'
 import {readdirSync, readFileSync} from 'node:fs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
@@ -2819,8 +2818,6 @@ assert.equal(defaultArrays.once(), 41)
 assert.equal(defaultArrays.length(0), 0)
 assert.throws(() => defaultArrays.length(-1), WebAssembly.RuntimeError)
 assert.equal(defaultArrays['exit-size'](), 42)
-
-checkArrayData((input, modules) => compile(input, modules))
 
 checkPassiveElements((input, modules) => compile(input, modules))
 

@@ -1,0 +1,27 @@
+(import pkg/blobs :as blobs)
+
+; Shares its name with the imported segment.
+(passive-data seed [7])
+
+; Copies a slice of the imported segment into a new array.
+(fn make [(offset i32/T) (n i32/T)] byte-array/T
+  (byte-array/from-data blobs/seed offset n))
+
+; Replaces a range of an existing array with imported bytes.
+(fn patch [(out byte-array/T) (to i32/T) (from i32/T) (n i32/T)] unit/T
+  (byte-array/init-data blobs/seed out to from n))
+
+; Writes the local byte to the beginning of the array.
+(fn local [(out byte-array/T)] unit/T (byte-array/init-data seed out 0 0 1))
+
+; Drops the imported segment in this instance.
+(fn drop [] unit/T (data/drop blobs/seed))
+
+; Reads one unsigned byte.
+(fn byte [(out byte-array/T) (i i32/T)] i32/T (byte-array/get out i))
+
+; Returns the byte count.
+(fn size [(out byte-array/T)] i32/T (byte-array/length out))
+
+; Returns before evaluating the length or allocating the array.
+(fn early [] i32/T (byte-array/length (byte-array/from-data blobs/seed (return 42) (trap))))

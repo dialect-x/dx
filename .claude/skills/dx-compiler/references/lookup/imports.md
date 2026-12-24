@@ -45,7 +45,7 @@ For fixtures shared by library and command builds, use `fn/private` with explici
 Run the `array-data` group in the same command to check packed and numeric arrays against the same segments.
 Use `memory/data-slot` for both array instructions and bulk memory instructions.
 When a strict operand exits, propagate that exit through enclosing operations before selecting a storage type.
-The nested `byte-array/length` case in `tests/array-data.mjs` checks this path.
+The nested `byte-array/length` case in [the packed array fixture](../../../../../tests/wasm/array-data/packed.dx) checks this path.
 
 The [search fixture](../../../../../tests/fixtures/search-host.dx) wraps `scan-with` for the host interoperability checks.
 Its scanner module imports `search.hit` and exports the scratch memory.
