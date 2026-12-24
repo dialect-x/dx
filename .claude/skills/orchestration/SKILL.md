@@ -49,6 +49,8 @@ Check that consuming a byte before the comparison makes the test fail.
 For Node removal, run the original command cases with a failing `node` first on `PATH` inside the test driver.
 Record which launcher calls still invoke it after installing matching native helpers and check those cases again after migration.
 When replacing a reference library, check the generated inputs too, since a different encoder can change the cases under test.
+When comparing builds of [rewritten fixtures](../../../tests/commands/callback-parameters.sh), check that the intended rewrite occurred before comparing the bytes.
+Disable one rewrite and verify that the test rejects the unchanged input.
 Probe differences in what the decoders accept, such as whether an escaped slash in a source URL can become a path separator.
 Deliberately perturb one result to confirm the new check detects the error.
 For example, add a byte to the output of a rejected command and check that the comparison fails even when its exit status and diagnostic match.

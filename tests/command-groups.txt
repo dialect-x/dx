@@ -54,6 +54,7 @@ all callback-results script tests/commands/callback-results.sh --compiler
 all callback-fields script tests/commands/callback-fields.sh --compiler
 all callback-parameters script tests/commands/callback-parameters.sh --compiler
 all script-effects script tests/commands/script-effects.sh --compiler
+all library-effects script tests/commands/library-effects.sh --compiler
 all script wasi tests/script.mjs --compiler @compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler
 all derived-traits script tests/commands/derived-traits.sh --compiler

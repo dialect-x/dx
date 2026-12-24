@@ -63,4 +63,4 @@ The checker also excludes these types from globals, tables, tags and concrete ca
 A constrained helper can be imported and called through a local name in dX.
 It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
 These checks prevent the requirement from being erased where callers cannot be checked.
-The [self-host tests](../../tests/script.mjs) compare the emitted bytes with an equivalent program without annotations.
+The [callback parameter tests](../../tests/commands/callback-parameters.sh) compare the emitted bytes with an equivalent program without annotations.

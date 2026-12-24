@@ -55,7 +55,7 @@ pkg/section.dx manual
 plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples
 releases/v0.5.0.md lint
-tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters motion component-boolean component-string remapped-references command-markers command-references compile-values compile-workspace environment
+tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters library-effects motion component-boolean component-string remapped-references command-markers command-references compile-values compile-workspace environment
 tests/commands/callback-fixture.sh callback-results callback-fields callback-parameters
 tests/commands/edit-fixture.sh fix select-directory select-output select-source select-typed
 tests/commands/git-fixture.sh git-graph git-libraries
@@ -75,7 +75,7 @@ tests/fixtures/compile-workspace/units.wast compile-workspace
 tests/fixtures/default.dx derived-traits
 tests/fixtures/environment/empty.wast environment
 tests/fixtures/environment/wasi.wast environment
-tests/fixtures/function-imports.dx component-imports component-boolean
+tests/fixtures/function-imports.dx library-effects component-imports component-boolean
 tests/fixtures/label/check.dx component-string
 tests/fixtures/label/page.wast component-string
 tests/fixtures/markers/bridge.dx command-markers

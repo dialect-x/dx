@@ -38,13 +38,13 @@ Editor queries qualify permission names in the caller’s namespace and invalida
 
 Required native callbacks now accept empty and named effect bounds, including multi-result references.
 The [native model](../../verify/bounds.md#callback-permissions-and-native-references) checks both outcomes and runs a counterexample after treating native targets as host-independent.
-The [self-host suite](../../tests/script.mjs) checks erasure, export rejection and byte equality with ordinary typed callbacks.
+The [callback parameter suite](../../tests/commands/callback-parameters.sh) checks erasure, export rejection and byte equality with ordinary typed callbacks.
 
 Required and optional parameters now accept a bounded callback in consecutive standard options.
 The [optionalBounds model](../../verify/optional-callbacks.md#nullable-and-optional-bounds) checks both representations and counts host calls after replay.
 
 A bounded callback in a standard option can default to `(variant _ None)`.
-The [self-host suite](../../tests/script.mjs) compares its Wasm bytes with an explicit absent argument for both closures and native references.
+The [callback parameter suite](../../tests/commands/callback-parameters.sh) compares its Wasm bytes with an explicit absent argument for both closures and native references.
 
 Named functions can now declare a closure result with empty or named host permissions.
 The [producers model](../../verify/producers.md#closures-and-native-references) checks early returns, captured calls and discarded results.
@@ -52,28 +52,28 @@ The [editor tests](../../tests/check-session.mjs) recheck the producer and its c
 
 Native callback results now use the same permission checks as closures.
 The [nativeProducers model](../../verify/producers.md#closures-and-native-references) checks both outcomes of direct and aliased reference choices.
-The [self-host suite](../../tests/script.mjs) checks the order of host calls and byte equality for a multi-result reference.
+The [returned callback suite](../../tests/commands/callback-results.sh) checks the order of host calls and byte equality for a multi-result reference.
 
 Named functions can now return a standard option containing a bounded closure or native callback.
 The [optionalProducers model](../../verify/producers.md#optional-and-result-producers) checks early returns, forwarding, invocation and discarded results.
-The self-host suite compares multi-result native references inside options with the same programs after removing annotations.
+The [returned callback suite](../../tests/commands/callback-results.sh) compares multi-result native references inside options with the same programs after removing annotations.
 
 Immutable record fields now support direct closure and native callback bounds.
 The [fieldBounds model](../../verify/storage.md#field-bounds-and-writes) verifies initializers and replacements including discarded records.
-The self-host suite compares emitted bytes and checks the timing of host calls for captured and replaced callbacks.
+The [field and payload suite](../../tests/commands/callback-fields.sh) compares emitted bytes and checks the timing of host calls for captured and replaced callbacks.
 
 Immutable callback fields accept consecutive standard options with explicit values, an optional payload or an absent default.
 The [optionalFields model](../../verify/storage.md#field-bounds-and-writes) checks both representations against host counters.
-The self-host suite compares annotated and unannotated bytes and checks that clearing a closure and installing a native reference runs only the replacement.
+The [field and payload suite](../../tests/commands/callback-fields.sh) compares annotated and unannotated bytes and checks that clearing a closure and installing a native reference runs only the replacement.
 
 Mutable callback fields now check assignments through direct and aliased receivers.
 The [fieldWrites model](../../verify/storage.md#field-bounds-and-writes) covers closures and native references with and without an option.
-The self-host suite checks that a callback read before reassignment still invokes the earlier value.
+The [field and payload suite](../../tests/commands/callback-fields.sh) checks that a callback read before reassignment still invokes the earlier value.
 
 Enum cases now support callback bounds directly and inside consecutive standard options.
 The [payloadBounds model](../../verify/storage.md#payload-bounds-and-constructor-aliases) checks both payload positions and observes the results and host calls of each program.
-The self-host suite checks a constructor passed to a helper with two independently bounded callback parameters.
+The [field and payload suite](../../tests/commands/callback-fields.sh) checks a constructor passed to a helper with two independently bounded callback parameters.
 
 Local constructor aliases now carry payload requirements through calls, generic specialization and forwarding.
 The [constructorAliases model](../../verify/storage.md#payload-bounds-and-constructor-aliases) checks both accepted and rejected calls and executes a counterexample with the argument proof removed.
-The self-host suite checks byte equality and invocation timing and the annotation session checks edits to an imported case.
+The [field and payload suite](../../tests/commands/callback-fields.sh) checks byte equality and invocation timing and the annotation session checks edits to an imported case.
