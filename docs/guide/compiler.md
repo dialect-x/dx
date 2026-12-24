@@ -131,6 +131,7 @@ An invalid compiler selection stops the command.
 To inspect the generated module as text, run `./dx build app/hello.dx --format wat`.
 Standalone WAT output requires `wasm-tools` on your path.
 Standalone builds and runs support `--source-map` without a WAT assembler.
+For a profiler that reads Wasm function names, use `./dx build --module api.dx --source-map -o api.wasm` and keep `api.wasm.map` beside the binary.
 Run `unset DX_COMPILER` to restore automatic selection.
 If the seed is missing, run `tools/seed.sh` from the checkout root or supply a trusted compiler explicitly.
 Use a trusted compiler because Wasmtime gives it access to the source workspace and this checkout’s `std/` directory.

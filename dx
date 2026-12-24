@@ -1548,7 +1548,7 @@ module_flags=()
 if [[ $mode == build && ${1-} == --module ]]; then
   module_flags=(--module)
   shift
-  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target ) ]] || { usage; exit 2; }
+  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target || $1 == --source-map ) ]] || { usage; exit 2; }
 fi
 stdio=0
 if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
@@ -1999,8 +1999,8 @@ case $mode in
         fi ;;
       *) usage; exit 2 ;;
     esac
-    if (( ${#module_flags[@]} )) && [[ $format == native || ${#map_flags[@]} != 0 ]]; then
-      echo 'Module builds support wasm and wat output without source maps.' >&2
+    if (( ${#module_flags[@]} )) && [[ $format == native ]]; then
+      echo 'Module builds support wasm and wat output.' >&2
       exit 2
     fi
     if [[ ( $allow_clock == 1 || $tcp_port != 0 || $listen_port != 0 || ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
@@ -2185,7 +2185,8 @@ save_trace() (
 )
 # Keep source names and markers from the exact compilation that produced the guest.
 mapped_compile() {
-  local entry=$entry root name=${entry##*/} compiler=$standalone status=0 snapshot
+  local entry=$entry root name=${entry##*/} compiler=$standalone status=0 snapshot query=mapped-build
+  if (( ${#module_flags[@]} )); then query=mapped-module; fi
   if [[ $entry == "$PWD"/../* ]]; then relative_query "${entry#"$PWD"/}" || return 1; fi
   root=${entry%/*}
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
@@ -2217,7 +2218,7 @@ mapped_compile() {
     root=$dir
   fi
   mapped_root=$root
-  if (( ${#source[@]} == 2 )) && [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
+  if (( ${#source[@]} == 2 )) && [[ $query == mapped-build && $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
     # A checkout verifies the mapper and guest independently against private copies.
     if [[ $1 == --stream && -f $repo/tools/bootstrap.sh && -d $cache ]]; then
@@ -2253,7 +2254,7 @@ mapped_compile() {
     diagnostic=1
   fi
   "${args[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    "${source[@]}" mapped-build -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
+    "${source[@]}" "$query" -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] || return 1
   local header

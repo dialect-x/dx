@@ -3240,6 +3240,23 @@
             (_ false))))
       (_ false))))
 
+(test "mapped library modules record the public function and its private dependency without main"
+  (let/* [
+    (input (editor (text/format
+      "(fn/private shift [(x i32/T)] i32/T\n"
+      "  (+ x 1))\n"
+      "(fn move [(x i32/T)] i32/T\n"
+      "  (shift x))")))
+    (table (line-map/create))
+    (compiled (build/plain (get input graph) (get input index) (variant _ Some table)))
+    (positions ((vector/create i32/T)))
+    (paths (line-map/stream table (lambda [word] (vector/push positions word))))]
+    (and (result/is-ok compiled)
+      (text/= paths "[\"sample.dx\"]")
+      (match (array/of-vector positions)
+        ((:array 4 0 0 1 3 2 0 _ 1 3 2 0 _ 0 1 0 1 1 2) true)
+        (_ false)))))
+
 (test "the loop header keeps the function position and its back edge points to the call"
   (let/* [
     (input (editor (text/format

@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
 The [dX source mapper](../../tools/source-map.dx) resolves instruction markers, fallback positions and unmapped gaps between functions.
-Mapped builds keep command bytes and instruction markers in separate [binary frames](../../.claude/skills/dx-compiler/references/lookup/output.md).
+Mapped builds keep Wasm bytes and instruction markers in separate [binary frames](../../.claude/skills/dx-compiler/references/lookup/output.md).
 The compiler records each source path once and writes the ordered marker count and fields with unsigned LEB128.
 The dX reader decodes the markers and assigns source indices on first use after resolving equal offsets.
 Mapped runs defer position lookup until a trap.
@@ -14,6 +14,9 @@ The [binary writer](../../compiler/binary.dx) attaches test locations and source
 [Custom section tests](../../compiler/binary.test.dx) check repeated names, non-ASCII labels, empty data and independence from the input buffers.
 
 [Source maps](../../.claude/skills/dx/references/commands/wasm.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, table dispatch, explicit traps, integer division and remainder and trapping float-to-integer conversions.
+Use `./dx build --module FILE --source-map -o library.wasm` to keep function names and write `library.wasm.map` for a plain module.
+The [module checks](../../tests/source-map.mjs) compare stripped bytes and verify a trap in a dependency with an imported host function.
+A mapped module keeps its ordinary exports and bypasses the command trace cache.
 With `./dx build FILE --source-map`, [nested divisions](../../tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
 The self-hosted compiler also maps bounds checks for array, byte-array, table and linear memory accesses, including bulk operations and passive segment reads.
 Each location spans the opcode and any prefix, indices, alignment, offset and SIMD lane immediates.
@@ -27,7 +30,7 @@ A failed `table/call` or `table/call-values` dispatch points to the call itself.
 A successful tail dispatch replaces the caller’s frame.
 The [CLI trace reader](../../tools/trace.dx) forwards stderr byte for byte as the guest runs and inspects only its final 128 KiB for a trap naming the command.
 It runs without directory grants and passes the reported offsets to the mapper in frame order.
-On Linux amd64 with wasm-tools the default compiler can build mapped commands and run mapped WASI commands without Node for loose files and local or workspace library commands.
+On Linux amd64 with wasm-tools the default compiler can build mapped modules and commands and run mapped WASI commands without Node for loose files and local or workspace library commands.
 A current compiler selected through `--compiler` or `DX_COMPILER` can also build and run loose `.dx` commands directly.
 Both compiler selections support extensionless scripts with a shebang and count the interpreter line in reported positions.
 The launcher reuses the mapped command only while the selected compiler and reported inputs match.

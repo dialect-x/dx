@@ -15,12 +15,46 @@ try {
   const wasm = join(work, 'bin', 'out #.wasm')
   const map = wasm + '.map'
   const helper = join(work, 'support.dx')
+  checkModule(file, helper, wasm, map)
   checkBodies(file, helper, wasm, map)
   checkClosures(file, helper, wasm, map)
   checkTraps(file, helper, wasm, map)
   checkSpecializations(file, helper, wasm, map)
 } finally {
   rmSync(work, {recursive: true, force: true})
+}
+
+function checkModule(file, helper, wasm, map) {
+  const ordinary = wasm + '.plain'
+  writeFileSync(helper, ['(fn/private add [(x i32/T)] i32/T', '  (+ x 2))',
+    '(fn forward [(x i32/T)] i32/T', '  (if (= x 0) (trap) (add x)))'].join('\n'), {flag: 'wx'})
+  writeFileSync(file, ['(import support)', '(import/fn change "host" "change" [i32/T] i32/T)',
+    '(fn move [(x i32/T)] i32/T (support/forward (change x)))'].join('\n'), {flag: 'wx'})
+  execFileSync(dx, ['build', '--module', file, '-o', ordinary])
+  execFileSync(dx, ['build', '--module', file, '--source-map', '-o', wasm])
+  const strip = path => execFileSync('wasm-tools', ['strip', '--all', path])
+  assert.deepEqual(strip(wasm), strip(ordinary))
+  const compiled = new WebAssembly.Module(readFileSync(wasm))
+  assert.deepEqual(WebAssembly.Module.exports(compiled), [{name: 'move', kind: 'function'}])
+  assert.equal(WebAssembly.Module.customSections(compiled, 'name').length, 1)
+  assert.equal(WebAssembly.Module.customSections(compiled, 'sourceMappingURL').length, 1)
+  const {move} = new WebAssembly.Instance(compiled, {host: {change: x => 2 * x}}).exports
+  assert.equal(move(20), 42)
+  assert.throws(() => move(0), WebAssembly.RuntimeError)
+  const decoded = new SourceMap(JSON.parse(readFileSync(map)))
+  const wat = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
+  assert.match(wat, /\(func \$support\/add /)
+  const [, hex] = /^\(;@([\da-f]+)\s+;\) +unreachable$/m.exec(wat)
+  const pos = decoded.findEntry(0, Number.parseInt(hex, 16))
+  assert.deepEqual([pos.originalSource, pos.originalLine, pos.originalColumn], ['../support.dx', 3, 14])
+  // A mapped command for the same source must never supply a module's exports.
+  writeFileSync(file, '(fn main [] unit/T ())\n(fn answer [] i32/T 42)\n')
+  for (const flags of [[], ['--module'], []]) {
+    execFileSync(dx, ['build', ...flags, '--source-map', file, '-o', wasm])
+    const names = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(wasm))).map(x => x.name)
+    assert.equal(names.includes('_start'), !flags.length)
+    assert.equal(names.includes('answer'), !!flags.length)
+  }
 }
 
 function checkBodies(file, helper, wasm, map) {

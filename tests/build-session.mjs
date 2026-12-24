@@ -1024,7 +1024,12 @@ async function buildSessions() {
     assert.equal(JSON.parse(failed).ok, false)
     assert.deepEqual(readFileSync(wat), fresh('wat'))
   }
-  for (const args of [['--format', 'native'], ['--source-map'], ['-o', entry]]) {
+  for (const flags of [[], ['--module']]) {
+    assert.equal(spawnSync(dx, ['build', ...flags, '--stdio', entry, '--source-map'], {cwd}).status, 2)
+  }
+  execFileSync(dx, ['build', '--module', entry, '--source-map'], {cwd})
+  assert.equal(JSON.parse(readFileSync(join(cwd, 'main.wasm.map'))).file, 'main.wasm')
+  for (const args of [['--format', 'native'], ['-o', entry]]) {
     assert.equal(spawnSync(dx, ['build', '--stdio', entry, ...args], {cwd}).status, 2)
     assert.equal(spawnSync(dx, ['build', '--module', entry, ...args], {cwd}).status, 2)
     assert.equal(spawnSync(dx, ['build', '--module', '--stdio', entry, ...args], {cwd}).status, 2)
