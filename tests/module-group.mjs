@@ -6,7 +6,6 @@ import {execFileSync} from 'node:child_process'
 import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkLoops} from './loop.mjs'
-import {checkBooleans} from './boolean.mjs'
 import {checkTraitObjects} from './trait-objects.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
@@ -51,7 +50,7 @@ export const moduleGroups = {
   exceptions: (work, compile) => checkExceptions(compile),
   loops: (work, compile) => checkLoops(compile),
   'branch-hints': dxGroup('branch-hints'),
-  booleans: (work, compile) => checkBooleans(compile),
+  booleans: dxGroup('booleans'),
   'trait-objects': (work, compile) => checkTraitObjects(compile),
   'module-name': dxGroup('module-name'),
   'packed-refs': (work, compile) => checkPackedReferences(compile),

@@ -1,0 +1,17 @@
+; Names the boolean supplied by the host.
+(type/alias Flag bool/T)
+; Returns the host integer as an unnormalized flag.
+(import/fn enabled "host" "enabled" [i32/T] Flag)
+; Stores a flag for field projection.
+(struct Row [(flag Flag)])
+; Carries an optional flag.
+(enum Item (Value Flag) (Empty))
+; Returns the matched field through a pattern alias.
+(fn field [(flag Flag)] bool/T
+  (match (new Row flag) ({flag (:as true active)} active) (_ false)))
+; Projects the host flag from an array.
+(fn element [(n i32/T)] bool/T
+  (match (array/literal _ (enabled n)) ((:array (:as true active)) active) (_ false)))
+; Matches the flag returned through a native function reference.
+(fn payload [(n i32/T)] i32/T
+  (match (variant Item Value (apply (ref/func enabled) n)) ((Value true) 1) (_ 0)))

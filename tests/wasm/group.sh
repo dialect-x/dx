@@ -21,6 +21,17 @@ compile_fixture() {
   fi
 }
 
+reject_fixture() {
+  local pattern=$1 status=0
+  shift
+  compile_fixture "$@" >"$work/$1.out" 2>"$work/$1.err" || status=$?
+  if [[ $status != 1 || -s $work/$1.out ]] || ! grep -Eq "$pattern" "$work/$1.err"; then
+    cat "$work/$1.err" >&2
+    echo "Expected invalid operand diagnostic for $1" >&2
+    exit 1
+  fi
+}
+
 if [[ $kind == --adapter ]]; then build_driver adapter; fi
 if [[ $group == branch-hints ]]; then
   build_driver branch-hints/check
@@ -71,6 +82,26 @@ fi
 build_driver "$group/check"
 build_driver trace module
 case $group in
+  booleans)
+    cp tests/wasm/booleans/{operators,projected}.dx "$work/"
+    for name in bindings explicit; do
+      compile_fixture "$name.dx" std/{option,result,equal,hash,order,bool}.dx >"$work/$name.wasm"
+    done
+    cmp "$work/bindings.wasm" "$work/explicit.wasm"
+    compile_fixture projected.dx >"$work/projected.wasm"
+    compile_fixture operators.dx std/bool.dx >"$work/operators.wasm"
+    for name in bad-and bad-or bad-not; do
+      reject_fixture 'bool/T.*i32/T' "$name.dx" std/bool.dx
+    done
+    "${engine[@]}" --preload "test=$work/trace.wasm" --preload host=tests/wasm/booleans/host.wat \
+      --preload "operators=$work/operators.wasm" --preload "projected=$work/projected.wasm" \
+      --preload probe=tests/wasm/booleans/probe.wat --preload "bindings=$work/bindings.wasm" "$work/check.wasm"
+    if "${engine[@]}" --invoke lazy "$work/operators.wasm" 0 >"$work/lazy.out" 2>"$work/lazy.err" ||
+        ! grep -Fq 'wasm trap: wasm `unreachable` instruction executed' "$work/lazy.err"; then
+      cat "$work/lazy.err" >&2
+      echo 'Expected false to reach the trap' >&2
+      exit 1
+    fi ;;
   depth)
     modules=(--preload "test=$work/trace.wasm")
     for name in siblings applications annotations records nullable; do
@@ -100,12 +131,6 @@ case $group in
     compile_fixture shadow.dx math.dx >"$work/shadow.wasm"
     "${engine[@]}" --preload "test=$work/trace.wasm" --preload "deep=$work/deep.wasm" \
       --preload "shadow=$work/shadow.wasm" "$work/check.wasm"
-    status=0
-    compile_fixture bad.dx >"$work/output" 2>"$work/error" || status=$?
-    if [[ $status != 1 || -s $work/output ]] || ! grep -Eq 'i32/T.*bool/T' "$work/error"; then
-      cat "$work/error" >&2
-      echo 'Expected invalid arithmetic operand diagnostic' >&2
-      exit 1
-    fi ;;
+    reject_fixture 'i32/T.*bool/T' bad.dx ;;
   *) exit 2 ;;
 esac

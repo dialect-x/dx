@@ -92,14 +92,15 @@ The [arithmetic and call checks](docs/spec/depth.md) run without Node through bo
 The [depth checks](docs/spec/depth.md) compare inferred and annotated binaries and verify evaluation order through the standalone compiler and adapter without Node.
 The [module name checks](docs/spec/scope-tests.md) read emitted metadata and execute named and anonymous entries through Wasmtime without Node.
 The [branch hint tests](docs/spec/compiler-tests.md) compare the exact custom section, independent Wasm disassembly and runtime results without Node.
+The [boolean ABI tests](docs/spec/optimizer.md) preserve raw host bits and compare conditional binding effects and output bytes without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Port the [boolean checks](docs/spec/optimizer.md) to the shared dX Wasm driver.
-Keep noncanonical host inputs, short-circuit traps, conditional binding traces and byte comparisons with explicit matches.
+Move the loop group to the dX Wasm driver.
+Keep coverage of pattern loops, nested transfers, invalid labels and exits during operand evaluation.
 
 ## Bootstrap details
 

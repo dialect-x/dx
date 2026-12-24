@@ -18,7 +18,9 @@ The [loop model](../../verify/pattern.dx) checks calls during the condition and 
 
 The [emitter](../../compiler/emit.dx) combines predicates as it projects record, array and enum fields.
 It evaluates every selected field in order and preserves the payload cast even when no predicate remains.
-[ABI tests](../../tests/boolean.mjs) pass host booleans through aliases, array elements and enum payloads.
+The [ABI tests](../../tests/wasm/booleans/check.dx) pass host booleans through aliases, array elements and enum payloads.
+The [Wasm host](../../tests/wasm/booleans/host.wat) supplies noncanonical bits and the [probe](../../tests/wasm/booleans/probe.wat) exposes the exact integer results to the dX driver.
+Run `tests/run-wasm.sh booleans` to check normalization and short-circuit traps without Node.
 
 The [layout pass](../../compiler/layout.dx) and [local binding analysis](../../compiler/demand.dx) keep collision links in their existing records.
 Lookups still compare the full type or the identity of the binding token.

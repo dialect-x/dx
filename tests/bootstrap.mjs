@@ -88,6 +88,7 @@ async function verify() {
     'application', 'editor', 'frontend', 'propagation', 'in-memory', 'compile-snapshot', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
+  for (const file of ['host.wat', 'probe.wat']) hostChecks.add(join(repo, 'tests/wasm/booleans', file))
   for (const file of ['effect.sh', 'effect-mutation.sh', 'effect-replay.sh', 'effect-environment.wast', 'effect-exchange.wast']) {
     hostChecks.add(join(repo, 'verify', file))
   }

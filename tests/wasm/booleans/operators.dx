@@ -1,0 +1,8 @@
+(import std/bool :as b)
+; Compares two aliased booleans.
+(fn same [(x b/T) (y b/T)] b/T (b/= x y))
+; Tests inequality through the alias.
+(fn different [(x b/T) (y b/T)] b/T (b/!= x y))
+; Traps only when the input is false.
+(fn lazy [(x b/T)] b/T
+  (b/&& (b/&&) (b/! (b/||)) (b/|| x (trap))))

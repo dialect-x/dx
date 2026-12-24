@@ -57,7 +57,7 @@ The self-hosted compiler checks [conditional pattern bindings](../../.claude/ski
 In `(if/let pattern value then else)`, the subject runs once and only the successful branch sees the new bindings.
 An optional `:when guard` after the value runs in the pattern scope only after a match.
 A false guard selects the fallback in the outer scope.
-The [boolean tests](../../tests/boolean.mjs) compare emitted bytes with explicit matches and check evaluation order.
+The [boolean tests](../../tests/wasm/booleans/generate.dx) compare emitted bytes with explicit matches and check evaluation order.
 
 The self-hosted compiler lowers [pattern loops](../../.claude/skills/dx/references/language/expressions.md#pattern-loops) to a loop with a match and an implicit break.
 The [loop tests](../../tests/loop.mjs) compare emitted bytes and verify cursor reads through exhaustion, nested transfers and guard failure.

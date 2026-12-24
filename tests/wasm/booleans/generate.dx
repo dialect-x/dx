@@ -1,0 +1,41 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(file text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file file bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private program [(explicit bool/T)] text/T
+  (let choose (lambda [(pattern text/T) (value text/T) (guard text/T) (yes text/T) (no text/T)]
+    (if explicit
+      (text/format "(match " value " (" pattern guard " " yes ") (_ " no "))")
+      (text/format "(if/let " pattern " " value guard " " yes " " no ")")))
+    (text/format "\n(import std/option)\n(import/fn visit \"host\" \"visit\" [i32/T] i32/T)\n"
+      "(struct Row [(active bool/T) (value i32/T)])\n"
+      "(fn run [(x i32/T)] i32/T\n"
+      "  (let row (if (< x 0) (variant option/T None) (variant option/T Some (new Row (> x 0) 42)))\n    "
+      (choose "(Some {active true value x})" "(do (visit 1) row)" "" "(visit x)" "(visit x)") "))\n"
+      "(fn guarded [(x i32/T)] i32/T\n"
+      "  (let row (if (< x 0) (variant option/T None) (variant option/T Some (+ x 10)))\n    "
+      (choose "(Some x)" "(do (visit 2) row)" " :when (> (visit x) 10)" "(visit (+ 100 x))" "(visit x)") "))\n"
+      "(fn wildcard [(flag bool/T)] i32/T\n  " (choose "_" "(visit 3)" " :when flag" "42" "0") ")\n"
+      "(fn prefix [(n i32/T)] i32/T\n  "
+      (choose "(:array first :rest tail)" "(array/repeat 10 n)" "" "(+ first (array/length tail))" "-1") ")\n"
+      "(fn infer [(flag bool/T)] i32/T\n  (let out "
+      (choose "true" "flag" "" "(array/literal _)" "(array/literal _ 7)") "\n    (array/length out)))\n"
+      "(fn capture [(n i32/T)] i32/T\n  (let f "
+      (choose "(:array x)" "(array/repeat 21 n)" "" "(lambda [] (+ x x))" "(lambda [] n)") "\n    (f)))")))
+
+(fn/private invalid [(file text/T) (expression text/T)] unit/T
+  (save file (text/format "(import std/bool :as b) (fn f [] b/T " expression ")")))
+
+; Emits equivalent conditional forms and ill-typed operands behind aliased operators.
+(fn main [] unit/T
+  (do
+    (save "bindings.dx" (program false))
+    (save "explicit.dx" (program true))
+    (invalid "bad-and.dx" "(b/&& false 1)")
+    (invalid "bad-or.dx" "(b/|| true 1)")
+    (invalid "bad-not.dx" "(b/! 0)")))

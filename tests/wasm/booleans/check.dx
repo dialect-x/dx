@@ -1,0 +1,65 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Checks and clears the host call trace.
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+; Executes the nested record pattern.
+(import/fn run "bindings" "run" [i32/T] i32/T)
+; Records explicit guard effects.
+(import/fn guarded "bindings" "guarded" [i32/T] i32/T)
+; Tests the wildcard guard.
+(import/fn wildcard "bindings" "wildcard" [bool/T] i32/T)
+; Returns the first element plus the tail length.
+(import/fn prefix "bindings" "prefix" [i32/T] i32/T)
+; Infers a common array type across branches.
+(import/fn infer "bindings" "infer" [bool/T] i32/T)
+; Calls a closure that captures the matched value.
+(import/fn capture "bindings" "capture" [i32/T] i32/T)
+; Compares raw boolean arguments.
+(import/fn same "probe" "same" [i32/T i32/T] i32/T)
+; Tests raw arguments for inequality.
+(import/fn different "probe" "different" [i32/T i32/T] i32/T)
+; Runs a short-circuit expression containing a trap.
+(import/fn lazy "probe" "lazy" [i32/T] i32/T)
+; Projects a raw host flag from a record.
+(import/fn field "probe" "field" [i32/T] i32/T)
+; Projects a raw host flag from an array.
+(import/fn element "probe" "element" [i32/T] i32/T)
+; Matches the boolean payload of a variant.
+(import/fn payload "projected" "payload" [i32/T] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected " label)) (cli/exit 1))))
+
+(fn/private bindings [] unit/T
+  (do
+    (expect "pattern binding" (and (= (run -7) -7) (= (run 0) 0) (= (run 1) 42)))
+    (expect "binding trace" (matches (array/literal _ 1 -7 1 0 1 42)))
+    (expect "guard" (and (= (guarded -1) -1) (= (guarded 0) 0) (= (guarded 1) 111)))
+    (expect "guard trace" (matches (array/literal _ 2 -1 2 10 0 2 11 111)))
+    (expect "wildcard" (and (= (wildcard false) 0) (= (wildcard true) 42)))
+    (expect "wildcard trace" (matches (array/literal _ 3 3)))
+    (expect "prefix" (and (= (prefix 0) -1) (= (prefix 1) 10) (= (prefix 4) 13)))
+    (expect "inferred array" (and (= (infer false) 1) (= (infer true) 0)))
+    (expect "capture" (and (= (capture 0) 0) (= (capture 1) 42) (= (capture 2) 2)))))
+
+(fn/private project [(n i32/T)] unit/T
+  (let bit (if (= n 0) 0 1)
+    (expect (text/format "projection for " n)
+      (and (= (field n) bit) (= (element n) bit) (= (payload n) bit)))))
+
+(fn/private compare [(x i32/T) (y i32/T)] unit/T
+  (let bit (if (= (if (= x 0) 0 1) (if (= y 0) 0 1)) 1 0)
+    (expect (text/format "comparison for " x " and " y)
+      (and (= (same x y) bit) (= (different x y) (- 1 bit))))))
+
+; Compares raw results with canonical zero or one and checks conditional side effects.
+(fn main [] unit/T
+  (do
+    (bindings)
+    (iter/for-each (iter/of-array (array/literal _ 0 1 2 -1 -2 -2147483648 2147483647)) project)
+    (iter/for-each (iter/of-array (array/literal _ 0 1 7)) (lambda [x]
+      (iter/for-each (iter/of-array (array/literal _ 0 1 -2)) (lambda [y] (compare x y)))))
+    (expect "short circuit" (= (lazy 1) 1))))
