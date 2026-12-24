@@ -1,0 +1,44 @@
+(import std/pair)
+
+; Replays a saved exception.
+(import/fn foreign "host" "foreign" [] i32/T)
+
+; Stores a value shared through two payload fields.
+(struct Cell [(mut value i32/T)])
+
+; Carries a pair and an alias of its first member.
+(tag failed [(pair/T Cell i32/T) Cell])
+
+; Raises a tagged payload with shared mutable state.
+(fn fail [] i32/T
+  (let cell (new Cell 20)
+    (throw failed (pair/make cell 2) cell)))
+
+; Mutates a captured field before rethrowing the original exception.
+(fn forward [] i32/T
+  (try (foreign)
+    (catch/ref failed [[{:value} delta] (:as {value before} cell) caught]
+      (do
+        (set cell value (+ before delta))
+        (if (= value before) (rethrow caught) (trap))))))
+
+; Reads both aliases through a destructured catch.
+(fn observe [] i32/T
+  (try (foreign)
+    (catch failed [[{:value} delta] {value other}]
+      (if (= value other) (+ value delta) (trap)))))
+
+; Captures the original value and mutated cell in a returned closure.
+(fn capture [] i32/T
+  (let read (try (do (fail) (lambda [] 0))
+    (catch failed [[(:as {:value} cell) delta] other]
+      (do
+        (set other value (+ value delta))
+        (lambda [] (+ value (get cell value))))))
+    (read)))
+
+; Infers an array element type from the sibling branch.
+(fn inferred [] i32/T
+  (let xs (try (do (fail) (array/literal i32/T))
+    (catch failed [[_ delta] _] (array/literal _ delta)))
+    (array/get xs 0)))

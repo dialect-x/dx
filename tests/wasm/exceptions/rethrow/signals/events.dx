@@ -1,0 +1,2 @@
+; Identifies the signal carrying a status and its detail.
+(import/tag problem "host" "problem" [i32/T i64/T])

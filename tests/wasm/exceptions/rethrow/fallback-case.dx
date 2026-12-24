@@ -1,0 +1,21 @@
+(import lib/fallback :as f)
+
+; Raises an exception unknown to the provider.
+(import/fn foreign "host" "foreign" [] i32/T)
+
+; Marks a known exception.
+(tag known [i32/T])
+
+; Distinguishes normal returns, tagged catches, traps and fallback values.
+(fn run [(mode i32/T)] i32/T
+  (try
+    (match mode (0 7) (1 (throw known 13)) (2 (trap)) (_ (foreign)))
+    (catch known [n] n)
+    (catch/all (f/value))))
+
+; Uses only the catch-all handler.
+(fn only [] i32/T (try (foreign) (catch/all 51)))
+
+; Throws from the inner handler to the outer one.
+(fn outer [] i32/T
+  (try (try (foreign) (catch/all (throw known 55))) (catch known [n] n)))

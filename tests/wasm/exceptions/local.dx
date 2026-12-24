@@ -1,0 +1,24 @@
+; Identifies the first local signal.
+(tag a [i32/T])
+; Identifies the second local signal.
+(tag b [i32/T])
+; Leaves the surrounding block from a handler.
+(fn leave-arm [] i32/T
+  (block :result i32/T
+    (try (throw a 42)
+      (catch a [n] (leave :result n))
+      (catch b [n] n)
+      (catch/all 0))))
+; Breaks the enclosing loop from the second handler.
+(fn exit-loop [] i32/T
+  (do
+    (while true
+      (try (throw b 42)
+        (catch a [_] (trap))
+        (catch b [_] (break))
+        (catch/all (trap))))
+    42))
+; Leaves the surrounding block from the protected expression.
+(fn from-body [] i32/T
+  (block :result i32/T
+    (try (leave :result 42) (catch a [n] n) (catch/all 0))))

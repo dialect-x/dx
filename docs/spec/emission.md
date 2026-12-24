@@ -105,6 +105,8 @@ The compiler supports [labeled loops](../../tests/wasm/loops/control.dx).
 The standalone compiler resolves `break` and `continue` to the enclosing loop even when a value block shares its name.
 A typed block that always exits keeps its declared type for checking later bindings without making those bindings reachable.
 
-The standalone compiler supports [ordered exception handlers](../../tests/exception.mjs).
+The standalone compiler supports [ordered exception handlers](../../tests/wasm/exceptions/ordered/ordered-multi.dx).
 The first matching tag wins even when two imports share a tag instance.
 Exceptions raised by a handler propagate to the enclosing `try`.
+Run `tests/run-wasm.sh exceptions` to check tag aliases, payloads, rethrows and [handler diagnostics](../../tests/wasm/exceptions/run.sh) on the standalone compiler.
+Pass `--adapter FILE.wasm` before `exceptions` to run the same cases through the in-memory compiler.

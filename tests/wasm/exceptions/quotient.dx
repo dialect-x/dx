@@ -1,0 +1,9 @@
+; Carries a native callback and an integer.
+(tag send [(FnRef i32/T) i32/T])
+; Returns the expected result.
+(fn local [] i32/T 42)
+; Invokes the thrown function unless division traps first.
+(fn run [(n i32/T)] i32/T :effects []
+  (try (throw send (ref/func local) (i32// 8 n))
+    (catch send [act _] (act))
+    (catch/all 0)))

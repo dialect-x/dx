@@ -1,0 +1,81 @@
+(import std/pair)
+
+; Names the tag that leaves the outer block.
+(import/tag first "host" "first" [i32/T])
+; Names the tag that leaves the inner block.
+(import/tag second "host" "second" [i32/T])
+; Carries two values in order.
+(tag pair [i32/T i32/T])
+
+; Carries no values.
+(tag stop [])
+
+; Selects the first matching target when tags coincide.
+(fn ordered [] i32/T
+  (block :outer i32/T
+    (+ 1 (block :inner i32/T
+      (try (throw second 41)
+        (catch first [n] (leave :outer n))
+        (catch second [n] (leave :inner n)))))))
+
+; Forwards the payload in its original order.
+(fn direct [] i32/T
+  (let [a b] (block :done (pair/T i32/T i32/T)
+    (try (throw pair 20 22)
+      (catch pair [a b] (leave :done (new pair/T a b)))))
+    (- b a)))
+
+; Exchanges fields before leaving the handler.
+(fn swapped [] i32/T
+  (let [a b] (block :done (pair/T i32/T i32/T)
+    (try (throw pair 20 22)
+      (catch pair [a b] (leave :done (new pair/T b a)))))
+    (- b a)))
+
+; Returns a captured value instead of the payload.
+(fn captured [(n i32/T)] i32/T
+  (block :done i32/T
+    (try (throw first 13)
+      (catch first [unused] (leave :done n)))))
+
+; Leaves a block without a payload.
+(fn empty [] i32/T
+  (do
+    (block :done unit/T
+      (do (try (throw stop) (catch stop [] (leave :done ()))) (trap)))
+    42))
+
+; Branches to targets with different result counts.
+(fn mixed [(n i32/T)] i32/T
+  (block :answer i32/T
+    (do
+      (block :skip unit/T
+        (match n
+          (0 (leave :answer 0))
+          (_ (leave :skip ()))))
+      42)))
+
+; Distinguishes records by identity.
+(struct Box [(code i32/T)])
+
+; Carries the original record.
+(tag boxed [Box])
+
+; Creates the record used for both handlers.
+(fn box [] Box (new Box 42))
+
+; Forwards a reference without changing its type.
+(fn exact [(x Box)] Box
+  (block :done Box
+    (try (throw boxed x) (catch boxed [v] (leave :done v)))))
+
+; Widens a reference before leaving the handler.
+(fn wider [(x Box)] (Nullable Box)
+  (block :done (Nullable Box)
+    (try (throw boxed x) (catch boxed [v] (leave :done (ref/nullable v))))))
+
+; Checks that both forwarding paths preserve the original record.
+(fn identity [] bool/T
+  (let x (box)
+    (and (ref/same (exact x) x)
+      (ref/same (wider x) (ref/nullable x)))))

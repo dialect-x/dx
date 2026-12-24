@@ -1,0 +1,4 @@
+; Names the first imported payload tag.
+(import/tag first "host" "first" [i32/T])
+; Names the second imported payload tag.
+(import/tag second "host" "second" [i32/T])

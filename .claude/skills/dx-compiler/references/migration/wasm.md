@@ -54,6 +54,8 @@ Register shared runtime checks as `module` in [the ordered inventory](../../../.
 Use `focused` for groups shared by both focused compiler interfaces outside the runtime suite and `command` for command-only groups.
 For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
+When several invalid inputs share a prelude, [compile a valid example](../../../../../tests/wasm/exceptions/run.sh) first and use `reject_fixture` to match each intended diagnostic.
+A reserved name in the prelude can otherwise make every rejection pass for the wrong reason.
 Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continuation-recovery` to build the reader once and recompile recovered source with the same compiler.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

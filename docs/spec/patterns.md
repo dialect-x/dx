@@ -75,7 +75,7 @@ The [call tests](../../tests/wasm/calls/alias.dx) check identity, closure captur
 
 The self-hosted compiler accepts [handler patterns](../../.claude/skills/dx/references/wasm-interop/exceptions.md#handler-patterns) in `catch`, `catch/ref` and suspension handlers.
 Each tag payload retains one Wasm slot and the handler projects fields before executing its body.
-[Exception tests](../../tests/exception.mjs) check captured field values, sibling inference and the identity of a rethrown exception.
+[Exception tests](../../tests/wasm/exceptions/rethrow/pattern.dx) check captured field values, sibling inference and the identity of a rethrown exception.
 
 [Fresh pair bindings](../../.claude/skills/dx/references/language/destructuring.md) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.

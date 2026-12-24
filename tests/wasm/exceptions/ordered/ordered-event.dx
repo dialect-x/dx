@@ -1,0 +1,5 @@
+; Carries a typed callback.
+(tag event [(FnRef i32/T)])
+
+; Shares the callback tag with the host.
+(export "event" (tag event))

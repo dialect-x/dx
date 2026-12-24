@@ -1,0 +1,36 @@
+; Dispatches a tag with an integer payload.
+(import/fn dispatch "multi" "dispatch" [i32/T] i32/T)
+; Raises an exception from a handler.
+(import/fn outward "multi" "outward" [] i32/T)
+; Dispatches a tag with a function payload.
+(import/fn run "consumer" "run" [i32/T] i32/T)
+; Returns the callback count.
+(import/fn calls "env" "calls" [] i32/T)
+; Chooses one of two nested block targets.
+(import/fn ordered "forward" "ordered" [] i32/T)
+; Preserves field order.
+(import/fn direct "forward" "direct" [] i32/T)
+; Exchanges payload fields.
+(import/fn swapped "forward" "swapped" [] i32/T)
+; Returns a captured value.
+(import/fn captured "forward" "captured" [i32/T] i32/T)
+; Leaves a block with an empty payload.
+(import/fn empty "forward" "empty" [] i32/T)
+; Selects a block by result count.
+(import/fn mixed "forward" "mixed" [i32/T] i32/T)
+; Verifies the identity of both returned references.
+(import/fn identity "forward" "identity" [] bool/T)
+
+; Checks the first matching handler for integer and callback payloads.
+(fn dispatches [(shared bool/T)] bool/T
+  (and (= (dispatch 0) 90) (= (dispatch 1) (if shared 13 23))
+    (= (dispatch 2) 5) (= (dispatch 3) 17) (= (outward) 31)
+    (= (run 0) 3) (= (run 1) (if shared 7 5)) (= (run 2) 3)
+    (= (calls) (if shared 1 0))))
+
+; Checks nested exits, pair order and the identity of forwarded references.
+(fn targets [(shared bool/T)] bool/T
+  (and (= (ordered) (if shared 41 42))
+    (= (direct) 2) (= (swapped) -2) (= (captured 7) 7)
+    (= (empty) 42) (= (mixed 0) 0) (= (mixed 1) 42)
+    (identity)))

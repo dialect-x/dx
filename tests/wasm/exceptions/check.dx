@@ -1,0 +1,15 @@
+(import/fn leave-arm "local" "leave-arm" [] i32/T) ; Leaves a block from a handler.
+(import/fn exit-loop "local" "exit-loop" [] i32/T) ; Breaks a loop from a handler.
+(import/fn from-body "local" "from-body" [] i32/T) ; Exits before a handler runs.
+(import/fn wide "wide" "wide" [bool/T] i32/T) ; Dispatches to the last of 129 tags.
+(import/fn divide "quotient" "run" [i32/T] i32/T) ; Evaluates a payload before the throw.
+
+; Verifies local exits and typed callback payloads.
+(fn exits [] bool/T
+  (and (= (leave-arm) 42) (= (exit-loop) 42) (= (from-body) 42) (= (divide 2) 42)))
+
+; Verifies normal return and dispatch beyond a single-byte tag index.
+(fn many [] bool/T (and (= (wide false) 42) (= (wide true) 128)))
+
+; Ensures an arithmetic trap bypasses the exception handlers.
+(fn trap-before-throw [] i32/T (divide 0))

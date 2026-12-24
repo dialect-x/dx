@@ -1,0 +1,11 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Crosses the one-byte boundary for the arm count, target depths and tag indices.
+(fn main [] unit/T
+  (cli/println (text/format
+    (text/join (array/init 129 (lambda [i] (text/format "(tag t" i " [])"))) "\n")
+    "\n(fn wide [(fail bool/T)] i32/T\n  (try (if fail (throw t128) 42)\n    "
+    (text/join (array/init 129 (lambda [i] (text/format "(catch t" i " [] " i ")"))) "\n    ")
+    "))")))

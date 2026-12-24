@@ -1,0 +1,11 @@
+(import signals/events :as e)
+
+; Replays a saved exception.
+(import/fn fail "host" "fail" [] i64/T)
+
+; Combines a positive code and detail or rethrows a negative code.
+(fn handle [] i64/T
+  (try (fail)
+    (catch/ref e/problem [code detail original]
+      (if (< code 0) (rethrow original) (i64/+ (i64/from-i32 code) detail)))
+    (catch/all (i64/from-i32 -1))))

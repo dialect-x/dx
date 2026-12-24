@@ -1,0 +1,19 @@
+; Records an invocation of the second payload.
+(import/fn read "env" "read" [] i32/T)
+; Identifies the invoking handler.
+(import/tag first "env" "first" [(FnRef i32/T)])
+; Identifies the reference handler.
+(import/tag second "env" "second" [(FnRef i32/T)])
+; Carries a local callback.
+(tag third [(FnRef i32/T)])
+(fn/private local [] i32/T 3)
+
+; Invokes the first matching callback or handles its exception reference.
+(fn run [(mode i32/T)] i32/T
+  (try (match mode
+    (0 (throw first (ref/func local)))
+    (1 (throw second (ref/func read)))
+    (_ (throw third (ref/func local))))
+    (catch first [act] (act))
+    (catch/ref second [_ e] 5)
+    (catch third [act] (act))))

@@ -1,0 +1,17 @@
+
+; Replays a saved exception.
+(import/fn fail "host" "fail" [] i32/T)
+(fn/private (identity T) [(x T)] T x)
+(fn/private propagate [(original exception)] i32/T (rethrow original))
+
+; Rethrows an exception through two helpers.
+(fn forward [] i32/T
+  (try (fail) (catch/all [caught] (propagate (identity caught)))))
+
+; Returns a closure over the exception.
+(fn delayed [] (-> i32/T)
+  (try (do (fail) (lambda [] i32/T 0))
+    (catch/all [caught] (lambda [] i32/T (rethrow caught)))))
+
+; Calls a captured handler after the original catch exits.
+(fn invoke [(callback (-> i32/T))] i32/T (apply callback))

@@ -6,7 +6,7 @@ The [emitter](../../compiler/emit.dx) lets a suspension branch directly to an en
 [Continuation tests](../../tests/continuation-recovery.mjs) check direct transfers, computed handlers and switch clauses without labels.
 
 The [emitter](../../compiler/emit.dx) forwards exception payloads straight to matching block labels when every arm passes its binders in order.
-The [handler tests](../../tests/exception.mjs) check aliased tags, ordered pairs, outer values and labels with different result counts.
+The [handler tests](../../tests/wasm/exceptions/ordered/ordered-forward.dx) check aliased tags, ordered pairs, outer values and labels with different result counts.
 
 [Unconditional loops](../../compiler/emit.dx) omit the test for a literal `true` while keeping the break and continue targets.
 The [Wasm interface tests](../../tests/wasm-sections.mjs) check that the loop frequency survives recovery and that a second recovery produces the same bytes.

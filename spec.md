@@ -102,15 +102,15 @@ The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exer
 The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tests/run-wasm.sh --changed`, including consumers of shared fixtures.
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
-The [wide arithmetic checks](docs/spec/runtime-tests.md) compare portable multi-value results and native instructions with independent base-256 arithmetic on both compiler interfaces without Node.
+The [exception checks](docs/spec/emission.md) exercise shared tags, forwarded payloads, delayed rethrows and handler diagnostics on both compiler interfaces without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move ordered exception checks to dX on both compiler interfaces without Node.
-Preserve payload binding, shared and distinct tags, handler forwarding and invalid handler diagnostics.
+Move external reference checks to dX and Wasmtime on both compiler interfaces without Node.
+Check opaque value identity, nullability, table operations, bounds and incompatible imports.
 
 ## Bootstrap details
 

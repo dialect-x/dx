@@ -1,0 +1,2 @@
+; Returns the value for an unmatched exception.
+(fn value [] i32/T 42)

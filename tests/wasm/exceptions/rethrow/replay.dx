@@ -1,0 +1,88 @@
+; Saves the exception reference for subsequent host calls.
+(import/fn save "replay" "save" [exception] unit/T)
+; Identifies the exception crossing the catch-all handlers.
+(import/tag foreign "replay" "foreign-tag" [i64/T])
+; Identifies the structured signal handled by the provider.
+(import/tag problem "host" "problem" [i32/T i64/T])
+; Matches the structured signal signature with a different identity.
+(tag unrelated [i32/T i64/T])
+
+; Runs one of the provider's fallback paths.
+(import/fn run "fallback" "run" [i32/T] i32/T)
+; Executes a catch-all without preceding handlers.
+(import/fn only "fallback" "only" [] i32/T)
+; Replaces a foreign exception with a known one.
+(import/fn outer "fallback" "outer" [] i32/T)
+
+; Rethrows a saved exception through a generic helper.
+(import/fn forward "capture" "forward" [] i32/T)
+; Retains a closure capturing the exception.
+(import/fn delay "closure" "delay" [] unit/T)
+; Calls the returned closure.
+(import/fn invoke "closure" "invoke" [] i32/T)
+; Handles or forwards an exception according to its status.
+(import/fn handle "tagged" "handle" [] i64/T)
+
+; Raises a payload with two references to the same cell.
+(import/fn fail "pattern" "fail" [] i32/T)
+; Mutates the shared cell and rethrows the captured exception.
+(import/fn mutate "pattern" "forward" [] i32/T)
+; Inspects a replayed payload.
+(import/fn observe "pattern" "observe" [] i32/T)
+; Reads captured bindings after a handler exits.
+(import/fn capture "pattern" "capture" [] i32/T)
+; Reads a value from an array inferred across handler arms.
+(import/fn inferred "pattern" "inferred" [] i32/T)
+
+(fn/private remember [(action (-> i32/T))] exception
+  (try (do (action) (trap)) (catch/all [caught] caught)))
+
+; Exercises normal returns, specific catches and fallback behavior.
+(fn defaults [] bool/T
+  (do
+    (try (throw foreign (i64/from-i32 123)) (catch/all [e] (save e)))
+    (and (= (run 0) 7) (= (run 1) 13) (= (run 3) 42) (= (only) 51) (= (outer) 55))))
+
+; Requires immediate and deferred rethrows to retain the imported tag and its full payload.
+(fn closures [] bool/T
+  (let n (i64/literal "9876543210")
+    (do
+      (try (throw foreign n) (catch/all [e] (save e)))
+      (and
+        (try (do (forward) false) (catch foreign [value] (i64/= value n)))
+        (do
+          (delay)
+          ; Change the host slot before invoking the closure to distinguish replay from capture.
+          (try (throw unrelated 7 (i64/from-i32 2)) (catch/all [e] (save e)))
+          (try (do (invoke) false) (catch foreign [value] (i64/= value n))))))))
+
+; Checks tagged destructuring, selective rethrow and an unrelated tag of the same signature.
+(fn signals [] bool/T
+  (do
+    (try (throw problem 7 (i64/literal "12345678910")) (catch/all [e] (save e)))
+    (and
+      (i64/= (handle) (i64/literal "12345678917"))
+      (do
+        (try (throw problem -3 (i64/from-i32 999)) (catch/all [e] (save e)))
+        (try (do (handle) false)
+          (catch problem [code detail] (and (= code -3) (i64/= detail (i64/from-i32 999))))))
+      (do
+        (try (throw unrelated 7 (i64/from-i32 2)) (catch/all [e] (save e)))
+        (i64/= (handle) (i64/from-i32 -1))))))
+
+; Checks that the original exception and its rethrow observe each other's mutations.
+(fn patterns [] bool/T
+  (let original (remember fail)
+    (do
+      (save original)
+      (and (= (observe) 22)
+        (let forwarded (remember mutate)
+          (do
+            (save forwarded)
+            (and (= (observe) 24)
+              (do
+                (remember mutate)
+                (save original)
+                (= (observe) 26)))))
+        (= (capture) 42)
+        (= (inferred) 2)))))

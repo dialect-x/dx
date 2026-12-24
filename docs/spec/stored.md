@@ -21,7 +21,7 @@ The [effect checker](../../compiler/effect.dx) follows a returned callback past 
 Its [exit tests](../../verify/factory.test.dx) distinguish earlier setup, the selected callback and unreachable code.
 
 The [effect checker](../../compiler/effect.dx) tracks callbacks delivered to each local exception tag, including equally named tags from different modules.
-[Execution checks](../../tests/exception.mjs) exercise two imported tags with distinct and shared identities.
+[Execution checks](../../tests/wasm/exceptions/ordered/ordered-check.dx) exercise two imported tags with distinct and shared identities.
 
 Inherited read-only callbacks may narrow their allowed host imports.
 Writable callbacks require the same effect bound in both views, including when a declaration uses a type alias.
