@@ -1,0 +1,31 @@
+; Records an evaluated operand.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+; Holds an integer used to infer sibling constructors.
+(struct P [(x i32/T)])
+; Wraps a generic value.
+(struct (Box T) [(value T)])
+; Requires two fields of the same type.
+(struct (Pair A) [(left A) (right A)])
+(fn/private (keep A) [(left A) (right A)] A left)
+; Infers a constructor from the next argument.
+(fn call-sibling [] i32/T
+  (get (keep (new {x (mark 12)}) (new P (mark 13))) x))
+; Infers a constructor from the next field.
+(fn field-sibling [] i32/T
+  (get (get (new Pair {right (new {x (mark 14)}) left (new P (mark 15))}) right) x))
+; Infers the first branch from an explicit alternative.
+(fn first [(flag bool/T)] i32/T
+  (get (if flag (new {x (mark 1)}) (new P (mark 2))) x))
+; Infers the second branch from an existing record.
+(fn second [(flag bool/T)] i32/T
+  (let p (new P 3) (get (if flag p (new {x (mark 4)})) x)))
+; Infers both inner branches from the outer alternative.
+(fn nested [(a bool/T) (b bool/T)] i32/T
+  (get (if a (let saved 5 (if b (new {value (mark saved)}) (new {value (mark 6)})))
+    (new Box (mark 7))) value))
+; Infers a record across match arms.
+(fn matched [(flag bool/T)] i32/T
+  (get (match flag (true (new {x (mark 8)})) (false (new P (mark 9)))) x))
+; Evaluates both constructors before selecting a value.
+(fn selected [(flag bool/T)] i32/T
+  (get (select (new {x (mark 10)}) (new P (mark 11)) flag) x))

@@ -1,0 +1,108 @@
+(import std/result :as r)
+(import std/option :as o)
+
+; Records an operand and returns it unchanged.
+(import/fn visit "test" "mark" [i32/T] i32/T)
+
+; Infers both result parameters across eager select operands.
+(fn pick [(flag i32/T)] i32/T
+  (match (select (variant r/T Ok (visit 10))
+    (variant r/T Err (visit 20)) (!= (visit flag) 0))
+    ((Ok n) n)
+    ((Err e) e)))
+
+; Carries an inferred phantom type.
+(struct (Tagged V Tag) [(value V)])
+
+; Infers the phantom tag from the opposite arm.
+(fn record [(flag bool/T)] i32/T
+  (let existing (new (Tagged i32/T bool/T) 8)
+    (get (if flag (new Tagged (visit 17)) existing) value)))
+
+; Applies an inferred callback.
+(fn (invoke T U) [(callback (-> T U)) (item T)] U (callback item))
+
+; Infers a shared intermediate callback type.
+(fn (compose A B C) [(g (-> B C)) (f (-> A B)) (x A)] C (g (f x)))
+
+; Passes a captured integer through composed callbacks.
+(fn composed [(bias i32/T)] i32/T
+  (compose
+    (lambda [b] (if b (visit bias) 0))
+    (lambda [a] (= (visit a) 41))
+    (visit 41)))
+
+; Captures a binding introduced by a match arm.
+(fn captured-arm [(n i32/T)] i32/T
+  (let outcome
+    (match (variant o/T Some n)
+      ((Some bias) (invoke (lambda [x] (+ bias x)) 41))
+      ((None) 0))
+    outcome))
+
+; Captures a parameter in a generic call.
+(fn closure [(bias i32/T)] i32/T
+  (invoke (lambda [x] (visit (+ x bias))) (visit 41)))
+
+; Constrains two options through a final seed.
+(struct (History T) [(first (o/T T)) (second (o/T T)) (seed T)])
+
+; Infers a record from its final field.
+(fn history [] i32/T
+  (get (new History (empty-after 1) (variant o/T None) (visit 42)) seed))
+
+; Traps in a record field before evaluating the seed.
+(fn stop-history [] i32/T
+  (get (new History (empty-after 1) (stop-after 2) (visit 42)) seed))
+
+; Records an operand before producing a polymorphic empty option.
+(fn (empty-after T) [(marker i32/T)] (o/T T)
+  (do (visit marker) (variant o/T None)))
+
+; Obtains a type from the final operand.
+(fn (last T) [(first (o/T T)) (middle i32/T) (third (o/T T)) (final T)] T final)
+
+; Infers two option arguments from a later integer.
+(fn operands [] i32/T
+  (last (empty-after 1) (visit 2) (empty-after 3) (visit 4)))
+
+; Records the stopping point before trapping.
+(fn (stop-after T) [(marker i32/T)] (o/T T)
+  (do (visit marker) (trap)))
+
+; Traps in a call argument before the final value.
+(fn stopped [] i32/T
+  (last (empty-after 1) (visit 2) (stop-after 3) (visit 4)))
+
+; Leaves the successful type to the surrounding match.
+(fn (failure A E) [(code E)] (r/T A E) (variant r/T Err code))
+
+; Leaves the error type to the surrounding match.
+(fn (success A E) [(item A)] (r/T A E) (variant r/T Ok item))
+
+; Combines partial results from generic constructors.
+(fn factory [(n i32/T)] i32/T
+  (match
+    (match (visit n)
+      (0 (failure (= (visit 3) 3)))
+      (_ (success (visit 42))))
+    ((Ok x) x)
+    ((Err e) (if e -1 0))))
+
+; Infers a result from guarded arms.
+(fn guarded [(n i32/T)] i32/T
+  (match
+    (match (variant o/T Some (visit n))
+      ((Some x) :when (< 0 (visit x)) (variant r/T Ok (visit (+ x 10))))
+      ((Some x) (variant r/T Err (visit (- x 10))))
+      ((None) (variant r/T Err (visit 100))))
+    ((Ok x) x)
+    ((Err e) e)))
+
+; Infers both result types through nested hinted branches.
+(fn branch [(flag i32/T)] i32/T
+  (match (if/likely (< (visit flag) 1)
+    (if/unlikely (= (visit -1) flag) (variant r/T Err (visit 30)) (variant r/T Err (visit 20)))
+    (variant r/T Ok (visit 10)))
+    ((Ok n) n)
+    ((Err e) e)))

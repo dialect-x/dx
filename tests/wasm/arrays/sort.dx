@@ -3,6 +3,32 @@
 (import std/byte-array)
 (import std/vector)
 (import std/option)
+(import std/list :as l)
+
+(struct/private Cell [(mut value i32/T)])
+
+; Checks that conversions copy the container and preserve reference identity.
+(fn snapshot [] bool/T
+  (let/* [
+    (one (new Cell 1))
+    (two (new Cell 2))
+    (items (a/literal Cell one two one))
+    (xs (l/of-array items))
+    (out (a/of-list xs))]
+    (do
+      (a/set items 0 two)
+      (set (a/get out 0) value 3)
+      (a/set out 1 one)
+      (let again (a/of-list xs)
+        (and (ref/same (a/get again 0) one) (ref/same (a/get again 1) two)
+          (ref/same (a/get again 2) one) (= (get one value) 3))))))
+
+; Checks that converting through a list preserves the length and order.
+(fn roundtrip [(n i32/T)] bool/T
+  (let items (a/of-list (l/of-array (a/init n (lambda [i] i))))
+    (and (= (a/length items) n)
+      (= (a/fold items 0 (lambda [i v] (if (= i v) (+ i 1) -1))) n))))
+
 (fn/private (wrap A) [(x A)] (array/T A) (array/literal _ x))
 (fn/private first [(rows (array/T (array/T i32/T)))] i32/T
   (+ (array/length (array/get rows 0)) (array/get (array/get rows 1) 0)))

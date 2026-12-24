@@ -102,15 +102,15 @@ The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exer
 The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tests/run-wasm.sh --changed`, including consumers of shared fixtures.
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
-Run `tests/run-wasm.sh ascii` to check every ASCII case pair and out-of-range classification through the [shared Wasm runner](docs/spec/compiler-tests.md) without Node.
+Run `tests/run-wasm.sh module-inputs inference record-fields i31-keys` for [shared checks](docs/spec/compiler-tests.md) of dependency replacement, generic evaluation order, contextual constructors and map aliases.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the runtime module input checks to dX.
-Exercise a replaced dependency, a missing module and an invalid function result through both compiler interfaces.
+Check scalar and vector data runs against independently assembled Wasm without Node.
+Cover both compiler interfaces and the exported command memories.
 
 ## Bootstrap details
 

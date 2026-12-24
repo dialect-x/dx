@@ -1,0 +1,37 @@
+(import model :as m)
+; Records an evaluated operand.
+(import/fn visit "host" "mark" [i32/T] i32/T)
+; Pairs a callback with a value of its input type.
+(struct (Mapper T) [(callback (-> T T)) (item T) (ready bool/T)])
+; Wraps a positional integer.
+(struct Box [(x i32/T)])
+; Represents an empty record with identity.
+(struct Empty [])
+(fn/private map [(x i32/T)] i32/T (+ x 1))
+; Initializes an imported point in reverse field order.
+(fn order [] i32/T
+  (let p (new m/Point {y (visit 3) x (visit 2)})
+    (+ (* 10 (get p x)) (get p y))))
+; Infers the callback parameter from the later item field.
+(fn infer [] i32/T
+  (let m (new Mapper {ready true callback (lambda [x] (+ x 1)) item 41})
+    (apply (get m callback) (get m item))))
+; Returns while computing the second field.
+(fn early [] i32/T
+  (get (new m/Point {y (visit 5) x (return 42)}) x))
+; Returns before evaluating the later field.
+(fn skip [] i32/T
+  (get (new m/Point {y (return 17) x (visit 8)}) x))
+; Uses a local call as a positional field.
+(fn positional [] i32/T (get (new Box (map 9)) x))
+(fn/private from-result [] m/Point (new {y 9 x 6}))
+(fn/private boxed [(b Box)] i32/T (get b x))
+; Infers the constructor type from the receiving parameter.
+(fn contextual [] i32/T (boxed (new {x (get (from-result) x)})))
+(fn/private generic-result [] (Mapper i32/T)
+  (new {item 21 callback (lambda [x] (+ x x)) ready true}))
+; Applies a callback inferred from the generic result type.
+(fn contextual-generic [] i32/T
+  (let m (generic-result) (apply (get m callback) (get m item))))
+; Compares two newly constructed empty records by identity.
+(fn fresh [] bool/T (ref/same (new Empty {}) (new Empty {})))

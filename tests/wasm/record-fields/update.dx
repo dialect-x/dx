@@ -1,0 +1,21 @@
+; Records an evaluated operand.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+; Stores a mutable first field and two remaining values.
+(struct (Row T) [(mut first T) (second T) (third T)])
+; Copies the row without overrides.
+(fn (clone T) [(r (Row T))] (Row T) (with r {}))
+; Encodes the original and copied fields after mutating a fresh clone.
+(fn copy [] i32/T
+  (let/* [
+    (r (new Row 1 2 3))
+    (c (with (do (mark 1) r) {third (do (set r first 9) (mark 3)) second (mark 2)}))
+    (fresh (clone c))]
+    (do
+      (set fresh first 8)
+      (if (or (ref/same r c) (ref/same c fresh)) 0
+        (+ (* 1000 (get r first)) (+ (* 100 (get c first)) (+ (* 10 (get c second)) (get c third))))))))
+; Returns the original row during a field override.
+(fn exit [(r (Row i32/T))] (Row i32/T)
+  (with r {third (mark 7) second (return r) first (mark 8)}))
+; Reads the preserved first field after an early return.
+(fn early [] i32/T (get (exit (new Row 42 0 0)) first))

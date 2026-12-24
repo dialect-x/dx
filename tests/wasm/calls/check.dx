@@ -30,6 +30,15 @@
 ; Runs eleven callbacks.
 (import/fn eleven "chain11" "run" [] i32/T)
 
+; Invokes an imported generic function.
+(import/fn imported "callback" "imported" [] i32/T)
+; Calls a locally shadowed function through a closure.
+(import/fn shadow "callback" "shadow" [i32/T] i32/T)
+; Calls a callback stored in a record.
+(import/fn mapper "callback" "mapper" [i32/T] i32/T)
+; Calls a callback stored in a variant.
+(import/fn action "callback" "action" [] i32/T)
+
 (fn/private expect [(message text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln message) (cli/exit 1))))
 
@@ -40,6 +49,10 @@
 ; Verifies the return value and observed effects on both sides of loop lowering.
 (fn main [] unit/T
   (do
+    (expect "Imported callback" (= (imported) 42))
+    (expect "Shadowed callback" (= (shadow 3) 44))
+    (expect "Record callback" (and (= (mapper 2) 42) (matches (array/literal _ 1 40 3 42))))
+    (expect "Variant callback" (and (= (action) 17) (matches (array/literal _ 17))))
     (expect "Binding aliases" (and (= (aliases) 42) (matches (array/literal _ 1))))
     (expect "Parameter aliases" (and (= (parameters) 50) (= (infer) 42)))
     (expect "Local calls" (= (local 2) 8001))

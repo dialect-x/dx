@@ -1,0 +1,13 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private repeat [(fragment text/T)] text/T
+  (text/join (array/repeat fragment 512) ""))
+
+; Builds two chains of 512 conditionals with opposite nesting directions.
+(fn main [] unit/T
+  (cli/println (text/format
+    "(fn left [(flag bool/T)] i32/T " (repeat "(if flag ") "42" (repeat " 0)") ")\n"
+    "(fn deep [(flag bool/T)] i32/T (match " (repeat "(if flag (variant o/T None) ")
+    "(variant o/T Some 42)" (repeat ")") " ((None) 0) ((Some n) n)))")))

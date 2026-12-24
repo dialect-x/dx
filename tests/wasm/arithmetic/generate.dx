@@ -22,6 +22,7 @@
   (do
     (save "deep.dx" (text/format
       "(import/fn mark \"test\" \"mark\" [i32/T] i32/T)\n"
+      "(fn roundtrip [(x i64/T)] i64/T (i64/reinterpret-f64 (f64/reinterpret-i64 x)))\n"
       "(fn left [(x i32/T)] i32/T " (left "x") ")\n"
       "(fn right [(x i32/T)] i32/T " (right "x") ")\n"
       "(fn early [] i32/T " (left "(return 42)") ")\n"

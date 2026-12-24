@@ -30,6 +30,7 @@ reject_fixture() {
     echo "Expected diagnostic matching $pattern for $1" >&2
     exit 1
   fi
+  rm "$work/$1.out" "$work/$1.err"
 }
 
 build_checker() {

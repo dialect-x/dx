@@ -1,6 +1,13 @@
 (import std/cli)
 (import std/text)
 
+; Reinterprets the raw bits through f64 without changing the payload.
+(import/fn roundtrip "deep" "roundtrip" [i64/T] i64/T)
+
+(fn/private bits [(value i64/T)] unit/T
+  (if (i64/= (roundtrip value) value) ()
+    (do (cli/eprintln (text/format "Changed f64 payload " value)) (cli/exit 1))))
+
 ; Evaluates a left-nested subtraction and addition chain.
 (import/fn left "deep" "left" [i32/T] i32/T)
 ; Evaluates a right-nested subtraction chain.
@@ -25,6 +32,12 @@
 ; Checks deep evaluation, return propagation and the exact sequence of observable calls.
 (fn main [] unit/T
   (do
+    ; Covers zero, a subnormal, negative zero and two distinct NaN payloads.
+    (bits (i64/from-i32 0))
+    (bits (i64/from-i32 1))
+    (bits (i64/literal "-9223372036854775808"))
+    (bits (i64/literal "9218868437227405313"))
+    (bits (i64/literal "-2231783815341380"))
     (expect "left" (left 2) 12002)
     (expect "right" (right 7) 7)
     (expect "early" (early) 42)

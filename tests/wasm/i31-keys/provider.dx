@@ -1,0 +1,35 @@
+(import std/map)
+(import std/hash)
+(import std/equal)
+(import std/text)
+
+; Checks the signed decimal representation of a key.
+(fn shows [(value i31/T) (expected i32/T)] bool/T (text/= (text/of value) (text/of-i32 expected)))
+
+; Retains the low 31 bits of an input.
+(fn key [(bits i32/T)] i31/T (i31/from-i32 bits))
+
+; Computes the key hash.
+(fn hash [(value i31/T)] i32/T (hash/of value))
+
+; Compares two keys by value.
+(fn same [(left i31/T) (right i31/T)] bool/T (equal/same left right))
+
+; Creates an empty map of integer keys.
+(fn make [] (map/T i31/T i32/T) ((map/create i31/T i32/T)))
+
+; Inserts or replaces a value.
+(fn put [(m (map/T i31/T i32/T)) (k i31/T) (v i32/T)] unit/T (map/put m k v))
+
+; Returns the stored value or a negative sentinel.
+(fn lookup [(m (map/T i31/T i32/T)) (k i31/T)] i32/T
+  (match (map/get m k) ((Some x) x) ((None) -1)))
+
+; Collects the map keys in traversal order.
+(fn keys [(m (map/T i31/T i32/T))] (array/T i31/T) (map/keys m))
+
+; Returns the key at the given position.
+(fn at [(keys (array/T i31/T)) (index i32/T)] i31/T (array/get keys index))
+
+; Counts the collected keys.
+(fn length [(keys (array/T i31/T))] i32/T (array/length keys))

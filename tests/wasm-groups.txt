@@ -14,6 +14,10 @@ module-name module
 packed-refs module
 extern-refs module
 ascii module
+module-inputs module
+inference module
+record-fields module
+i31-keys module
 bytes module
 arrays module
 base64 module

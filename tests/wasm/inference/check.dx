@@ -1,0 +1,58 @@
+(import std/array)
+
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T) ; Checks and clears the visit trace.
+(import/fn guarded "provider" "guarded" [i32/T] i32/T) ; Evaluates a guarded match.
+(import/fn factory "provider" "factory" [i32/T] i32/T) ; Constructs a partial result.
+(import/fn record "provider" "record" [bool/T] i32/T) ; Chooses a tagged record.
+(import/fn captured "provider" "captured-arm" [i32/T] i32/T) ; Captures an arm binding.
+(import/fn composed "provider" "composed" [i32/T] i32/T) ; Composes two inferred callbacks.
+(import/fn closure "provider" "closure" [i32/T] i32/T) ; Captures a parameter.
+(import/fn history "provider" "history" [] i32/T) ; Infers a record from its seed.
+(import/fn operands "provider" "operands" [] i32/T) ; Infers argument types from the last value.
+(import/fn left "provider" "left" [bool/T] i32/T) ; Nests conditionals in the first arm.
+(import/fn deep "provider" "deep" [bool/T] i32/T) ; Nests option constructors in the second arm.
+(import/fn pick "provider" "pick" [i32/T] i32/T) ; Evaluates eager select operands.
+(import/fn branch "provider" "branch" [i32/T] i32/T) ; Evaluates nested branches.
+
+; Checks the result and the guard trace for each inferred arm.
+(fn arms [] bool/T
+  (and (= (guarded 3) 13) (matches (array/literal _ 3 3 13))
+    (= (guarded -2) -12) (matches (array/literal _ -2 -2 -12))
+    (= (factory 0) -1) (matches (array/literal _ 0 3))
+    (= (factory 1) 42) (matches (array/literal _ 1 42))
+    (= (record false) 8) (matches (array/literal i32/T))
+    (= (record true) 17) (matches (array/literal _ 17))))
+
+; Checks closure capture and callback argument order.
+(fn callbacks [] bool/T
+  (and (= (captured 1) 42) (matches (array/literal i32/T))
+    (= (composed 42) 42) (matches (array/literal _ 41 41 42))
+    (= (closure 1) 42) (matches (array/literal _ 41 42))))
+
+; Checks the visits in a completed record.
+(fn fields [] bool/T (and (= (history) 42) (matches (array/literal _ 1 42))))
+
+; Checks that no field follows the trap.
+(fn stopped-fields [] bool/T (matches (array/literal _ 1 2)))
+
+; Checks the visits in a completed call.
+(fn arguments [] bool/T (and (= (operands) 4) (matches (array/literal _ 1 2 3 4))))
+
+; Checks that no argument follows the trap.
+(fn stopped-arguments [] bool/T (matches (array/literal _ 1 2 3)))
+
+; Exercises both paths through each deep conditional.
+(fn depth [] bool/T
+  (and (= (left false) 0) (= (left true) 42) (= (deep false) 42) (= (deep true) 0)))
+
+; Checks that both operands precede the selector.
+(fn eager [] bool/T
+  (and (= (pick 0) 20) (matches (array/literal _ 10 20 0))
+    (= (pick -1) 10) (matches (array/literal _ 10 20 -1))
+    (= (pick 1) 10) (matches (array/literal _ 10 20 1))))
+
+; Checks that only the selected arm runs.
+(fn lazy [] bool/T
+  (and (= (branch 1) 10) (matches (array/literal _ 1 10))
+    (= (branch 0) 20) (matches (array/literal _ 0 -1 20))
+    (= (branch -1) 30) (matches (array/literal _ -1 -1 30))))

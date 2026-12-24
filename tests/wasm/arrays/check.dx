@@ -6,6 +6,11 @@
 (import std/pair)
 (import std/text)
 
+; Checks aliasing across copies.
+(import/fn list-snapshot "sort" "snapshot" [] bool/T)
+; Checks element order through a list.
+(import/fn roundtrip "sort" "roundtrip" [i32/T] bool/T)
+
 ; Stores a sequence of row references.
 (type/alias Rows (array/T r/Row))
 ; Pairs the two ends of a half-open range.
@@ -125,6 +130,9 @@
 (fn main [] unit/T
   (do
     (projection/main)
+    (expect "list snapshot" (list-snapshot))
+    (array/for-each (array/literal i32/T 0 1 37 20000) (lambda [n]
+      (expect (text/format "list roundtrip " n) (roundtrip n))))
     (expect "labeled arguments" (and (= (labeled) 42) (matches (array/literal i32/T 4 2))))
     (expect "nested" (= (nested) 42))
     (array/for-each (array/literal i32/T -2147483648 -1 0 1 2147483647) (lambda [i]

@@ -1,0 +1,24 @@
+(import helper :as h)
+; Records callback arguments and returns each unchanged.
+(import/fn visit "test" "mark" [i32/T] i32/T)
+; Stores a callback with its input and neighboring evaluation markers.
+(struct (Mapper A B) [(first i32/T) (callback (-> A B)) (seed A) (last i32/T)])
+; Applies a captured callback after constructing the record.
+(fn mapper [(bias i32/T)] i32/T
+  (let m (new Mapper (visit 1) (lambda [x] (visit (+ x bias))) (visit 40) (visit 3))
+    (apply (get m callback) (get m seed))))
+; Pairs a callback with its operand.
+(enum (Action A B) (Map (-> A B) A))
+; Invokes an imported generic function stored in a variant.
+(fn action [] i32/T
+  (match (variant Action Map h/id (visit 17)) ((Map f x) (f x))))
+; Passes a value through a generic callback.
+(fn (invoke T U) [(callback (-> T U)) (item T)] U (callback item))
+; Provides a global identity function for the local binding to shadow.
+(fn (id T) [(v T)] T v)
+; Specializes the imported identity function at an integer.
+(fn imported [] i32/T (let x (invoke h/id 42) x))
+; Calls the local identity binding through a nested closure.
+(fn shadow [(bias i32/T)] i32/T
+  (let id (lambda [(x i32/T)] (+ x bias))
+    (let run (lambda [] (let y (invoke id 41) y)) (run))))

@@ -1,7 +1,8 @@
 build_generated
-cp tests/wasm/calls/alias.dx "$work/alias.dx"
+cp tests/wasm/calls/{alias,callback,helper}.dx "$work/"
+compile_fixture callback.dx helper.dx >"$work/callback.wasm"
 compile_fixture alias.dx std/{pair,equal,hash,order,bool}.dx >"$work/alias.wasm"
-modules=(--preload "test=$work/trace.wasm" --preload "alias=$work/alias.wasm")
+modules=(--preload "test=$work/trace.wasm" --preload "callback=$work/callback.wasm" --preload "alias=$work/alias.wasm")
 for name in local deep chain2 chain9 chain10 chain11; do
   compile_fixture "$name.dx" >"$work/$name.wasm"
   modules+=(--preload "$name=$work/$name.wasm")

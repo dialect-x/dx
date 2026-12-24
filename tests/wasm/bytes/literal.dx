@@ -1,0 +1,12 @@
+; Holds packed integers at unaligned offsets.
+(memory heap 1)
+; Exposes the original bytes to the checker.
+(export "heap" (memory heap))
+; Mixes explicit widths with bare bytes and an empty sequence.
+(data heap 1 [7 (:i16 4660 -2) (:i8) 9])
+; Stores an integer beyond exact f64 precision followed by the minimum signed i64.
+(data heap 17 [(:i64 "9007199254740993" "-9223372036854775808")])
+; Combines unsigned words with a negative byte.
+(passive-data seed [(:i32 2309737967) (:i8 -1) (:i64 "18446744073709551615")])
+; Copies the passive segment over part of the active data.
+(fn copy [] unit/T (memory/init heap seed 7 0 13))

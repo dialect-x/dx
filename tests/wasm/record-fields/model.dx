@@ -1,0 +1,5 @@
+; Declares coordinates in the opposite order to the named arguments.
+(struct Point [(x i32/T) (y i32/T)])
+
+; Declares a row whose flag is specialized by an importing alias.
+(struct (Row Flag A) [(enabled Flag) (item A)])

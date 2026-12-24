@@ -19,11 +19,27 @@
 ; Matches the word field.
 (import/fn read-size "pattern" "read-size" [header/T] i32/T)
 
+; Exposes active data and the result of memory initialization.
+(import/memory heap "literal" "heap" 1)
+; Copies the passive integer data.
+(import/fn initialize "literal" "copy" [] unit/T :wasm/type (FnRef unit/T))
+
 (fn/private expect [(label text/T) (n i32/T) (actual i32/T) (expected i32/T)] unit/T
   (if (= actual expected) ()
     (do
       (cli/eprintln (text/format label " at " n " expected " expected " but got " actual))
       (cli/exit 1))))
+
+(fn/private bytes [(offset i32/T) (values (array/T i32/T))] unit/T
+  (iter/for-each (iter/range 0 (array/length values)) (lambda [i]
+    (expect "Integer data at byte" (+ offset i) (memory/load-byte heap (+ offset i)) (array/get values i)))))
+
+(fn/private literals [] unit/T
+  (do
+    (bytes 1 (array/literal _ 7 52 18 254 255 9 0))
+    (bytes 17 (array/literal _ 1 0 0 0 0 0 32 0 0 0 0 0 0 0 0 128))
+    (initialize)
+    (bytes 7 (array/literal _ 239 205 171 137 255 255 255 255 255 255 255 255 255))))
 
 (fn/private patterns [] unit/T
   (do
@@ -43,6 +59,7 @@
 ; Checks packed matches and emits the trapping load cases for Wasmtime.
 (fn main [] unit/T
   (do
+    (literals)
     (patterns)
     (order/check)
     (variable/check)))

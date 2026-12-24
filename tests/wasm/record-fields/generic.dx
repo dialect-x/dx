@@ -1,0 +1,68 @@
+(import model :as m)
+; Records an evaluated operand.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+; Wraps a value for inference from a generic parameter.
+(struct (Box A) [(value A)])
+; Retains its input type.
+(type/alias (Identity X) X)
+; Specializes the imported row flag through an alias.
+(type/alias (Input X) (Identity (m/Row bool/T X)))
+(fn/private (score A) [(box (Box A))] i32/T 7)
+(fn/private (score-row A) [(row (Input A))] bool/T (get row enabled))
+; Infers the box from a generic function argument.
+(fn run [] i32/T (score (new {value (mark 11)})))
+; Infers the imported row through two aliases.
+(fn row [] bool/T (score-row (new {item (mark 12) enabled true})))
+; Wraps a nested box.
+(struct (Outer T) [(inside (Box T))])
+; Infers the inner box from a field.
+(fn nested [] i32/T (get (get (new Outer {inside (new {value (mark 13)})}) inside) value))
+; Tracks a phantom tag alongside the value type.
+(struct (Token A Tag) [(value A)])
+(fn/private (tagged A) [(item (Token A bool/T))] i32/T 42)
+; Infers the phantom parameter from a generic signature.
+(fn phantom [] i32/T (tagged (new {value (mark 14)})))
+(fn/private (from-tag A B) [(token (Token A B)) (tag B)] A (get token value))
+; Infers the tag from a later argument.
+(fn late [] i32/T (let item (from-tag (new {value (mark 15)}) false) item))
+; Pairs a token with its phantom tag.
+(struct (Stamped A B) [(token (Token A B)) (tag B)])
+; Infers the tag from a later field.
+(fn late-field [] i32/T
+  (get (get (new Stamped {token (new {value (mark 16)}) tag true}) token) value))
+; Wraps the specialized imported row.
+(type/alias (Layer A) (Box (Input A)))
+(fn/private (read-deep A) [(box (Layer A))] bool/T (get (get box value) enabled))
+; Infers nested constructors across aliases.
+(fn deep [] bool/T
+  (read-deep (new {value (new {item (mark 17) enabled true})})))
+; Infers both branches from the outer call.
+(fn choose [(flag bool/T)] i32/T
+  (score (if flag (new {value (mark 18)}) (new {value (mark 19)}))))
+; Infers nested constructors in a match with local bindings.
+(fn choose-deep [(flag bool/T)] bool/T
+  (read-deep (match flag
+    (true (let n (mark 20) (new {value (new {enabled true item n})})))
+    (false (do (mark 21) (new {value (new {enabled false item 0})}))))))
+; Passes an eagerly selected box to a generic call.
+(fn eager [(flag bool/T)] i32/T
+  (score (select (new {value (mark 22)}) (new {value (mark 23)}) flag)))
+(fn/private (tag-first A B) [(tag B) (token (Token A B))] A (get token value))
+; Reads the token before evaluating the following tag.
+(fn tag-after [(flag bool/T)] i32/T
+  (let item (from-tag (if flag (new {value (mark 24)}) (new {value (mark 25)})) (mark 26))
+    item))
+; Reads the token after evaluating the preceding tag.
+(fn tag-before [(flag bool/T)] i32/T
+  (let item (tag-first (mark 27) (if flag (new {value (mark 28)}) (new {value (mark 29)})))
+    item))
+; Reads a token selected by a match before evaluating the tag field.
+(fn tag-field [(flag bool/T)] i32/T
+  (get (get (new Stamped {token (match flag
+    (true (new {value (mark 30)}))
+    (false (new {value (mark 31)}))) tag (mark 32)}) token) value))
+; Evaluates both tokens and the selection condition before the tag.
+(fn tag-select [(flag bool/T)] i32/T
+  (let n (from-tag (select (new {value (mark 33)}) (new {value (mark 34)})
+    (do (mark 35) flag)) (mark 36))
+    n))

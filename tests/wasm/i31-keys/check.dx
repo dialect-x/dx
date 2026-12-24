@@ -1,0 +1,54 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/map)
+(import std/text)
+
+; Checks the rendered key against a signed integer.
+(import/fn shows "i31-keys" "shows" [i31/T i32/T] bool/T)
+; Converts raw input bits to a key.
+(import/fn key "i31-keys" "key" [i32/T] i31/T)
+; Hashes a key.
+(import/fn hash "i31-keys" "hash" [i31/T] i32/T)
+; Checks key equality.
+(import/fn same "i31-keys" "same" [i31/T i31/T] bool/T)
+; Creates the shared map.
+(import/fn make "i31-keys" "make" [] (map/T i31/T i32/T))
+; Stores a value in the map.
+(import/fn put "i31-keys" "put" [(map/T i31/T i32/T) i31/T i32/T] unit/T
+  :wasm/type (FnRef (map/T i31/T i32/T) i31/T i32/T unit/T))
+; Reads the value for a key.
+(import/fn lookup "i31-keys" "lookup" [(map/T i31/T i32/T) i31/T] i32/T)
+; Collects the keys.
+(import/fn keys "i31-keys" "keys" [(map/T i31/T i32/T)] (array/T i31/T))
+; Reads a collected key.
+(import/fn at "i31-keys" "at" [(array/T i31/T) i32/T] i31/T)
+; Counts the collected keys.
+(import/fn length "i31-keys" "length" [(array/T i31/T)] i32/T)
+
+(fn/private expect [(label text/T) (value i32/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "i31 " label " failed for " value)) (cli/exit 1))))
+
+(fn/private insert [(m (map/T i31/T i32/T)) (n i32/T)] unit/T
+  (let/* [
+    (original (key n))
+    (alias (key (i32/^ n -2147483648)))]
+    (do
+      (expect "display" n (shows alias n))
+      (expect "equality" n (same original alias))
+      (expect "hash" n (= (hash original) (hash alias)))
+      (put m original 1)
+      (put m alias 42)
+      (expect "replacement" n (= (lookup m original) 42)))))
+
+; Verifies that toggling the discarded bit preserves key identity and traversal order.
+(fn main [] unit/T
+  (let/* [
+    (m (make))
+    (_ (array/for-each (array/literal i32/T 0 -1 1073741823 -1073741824 -7 12) (lambda [n] (insert m n))))
+    (actual (keys m))
+    (expected (array/literal i32/T -1073741824 -7 -1 0 12 1073741823))]
+    (do
+      (expect "key count" (length actual) (= (length actual) (array/length expected)))
+      (iter/for-each (iter/range 0 (array/length expected)) (lambda [i]
+        (expect "key order at index" i (= (i32/from-i31 (at actual i)) (array/get expected i))))))))
