@@ -199,7 +199,8 @@ check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-fie
 check_json_csv() {
   local status=0
   "$@" --help > out
-  grep -Fq 'Required scalar field' out
+  grep -Fq 'Scalar field, in output order.' out
+  grep -Fq -- '--missing <TEXT>' out
   "$@" </dev/null > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
   grep -Fxq 'json-csv: missing argument <key>' err
@@ -216,6 +217,15 @@ check_json_csv() {
   [[ $status == 1 ]]
   printf '%s\n' x '""' | cmp - out
   printf '%s\n' 'line 2, $["x"]: missing field' | cmp - err
+  printf '%s\n' '{"y":null}' '{"x":"","y":false}' | "$@" --missing $'a,"b"\nc' x y x > out
+  printf '%s\n' 'x,y,x' '"a,""b""' 'c",,"a,""b""' 'c"' ',false,' | cmp - out
+  printf '{}\n' | "$@" --missing= x > out
+  printf 'x\n""\n' | cmp - out
+  status=0
+  printf '%s\n' '{}' '{"x":{}}' | "$@" x --missing absent > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'x\nabsent\n' | cmp - out
+  printf '%s\n' 'line 2, $["x"]: validation failed: "expected a scalar or null"' | cmp - err
   status=0
   printf '%s\n' '{"x":[]}' | "$@" x > out 2> err || status=$?
   [[ $status == 1 ]]

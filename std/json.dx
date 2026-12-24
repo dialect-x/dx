@@ -835,13 +835,18 @@
           (result/map-error (decode child) (lambda [error] (variant DecodeError AtField key error))))))
     (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
 
-; Builds a decoder for required object fields in the requested order.
-; Preserves repeated selections and stops at the first missing or invalid field.
-(fn (decode-fields Item) [(keys (array/T text/T)) (decode (Decoder Item))] (Decoder (array/T Item))
+; Decodes object fields in request order, including repeated keys.
+; Requires each field unless missing supplies a value for that key.
+; Calls missing once per absent selection and passes explicit nulls to the decoder.
+(fn (decode-fields Item) [(keys (array/T text/T)) (decode (Decoder Item))
+  (missing (option/T (-> text/T Item)) :optional)] (Decoder (array/T Item))
   (lambda [value]
     (do
       (try/result (decode-object value))
-      (array/try-map keys (lambda [key] (decode-field value key decode))))))
+      (array/try-map keys (lambda [key]
+        (match missing
+          ((None) (decode-field value key decode))
+          ((Some fallback) (decode-field-or-else value key decode (lambda [] (fallback key))))))))))
 
 ; Decodes a property or calls the fallback once if the key is absent.
 ; Explicit null and invalid values go through the decoder.

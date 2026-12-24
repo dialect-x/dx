@@ -205,7 +205,19 @@ name,id
 
 The filter writes each row as it arrives and preserves the original spelling of numbers.
 Both `null` and an empty string produce an empty cell.
-A missing key, array or object in a selected field stops the filter with the line number and field path on stderr.
+Use `--missing TEXT` to put a marker in each missing cell.
+The CSV writer quotes that text like any other field.
+
+```sh
+printf '%s\n' '{"id":42}' '{"id":43,"name":null}' | ./dx run app/json-csv.dx --missing 'not listed' name id
+# name,id
+# not listed,42
+# ,43
+```
+
+By default a missing field stops the filter.
+An array or object in a selected field always stops it.
+The diagnostic on stderr includes the line number and field path.
 Rows already written remain in the output.
 
 ## Process numbers

@@ -48,17 +48,17 @@ Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.
 The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
 The [decimal filter](app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](app/format-json.dx) selects one mode before scanning files.
 The [JSON Lines filter](app/json-field.dx) accepts `--default JSON` to replace missing fields or paths without changing explicit nulls.
+Use `--missing TEXT` with [json-csv](app/json-csv.dx) or pass a [missing field callback](.claude/skills/dx/references/standard-library/decoding.md) to `json/decode-fields`.
 Run `tests/commands.sh --timings clock formats` or `tests/commands.sh --native paths display files lines` for [focused command checks](docs/spec/test-discovery.md) without Node.
-The [runner tests](tests/script-runner.sh) cover output order, silent failures and timing reports at whole-second boundaries.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Let the [JSON Lines to CSV filter](app/json-csv.dx) accept `--missing TEXT` for absent fields.
-Keep required fields as the default, write explicit nulls as empty cells and preserve path diagnostics for invalid values.
-Exercise repeated keys and fallback text containing quotes, commas and newlines.
+Add JSON Pointer selection to [json-csv](app/json-csv.dx) for nested fields and array elements.
+Parse the requested pointers once before writing the header and preserve column order.
+Use `--missing` only for absent values and keep invalid array indices and ambiguous matches as errors.
 
 ## Bootstrap details
 

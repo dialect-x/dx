@@ -60,7 +60,10 @@ The formatter runs only for `Input`, so syntax errors keep their scalar columns 
 
 `(json/decode-fields keys decoder)` requires an object and applies the decoder to each requested field in order.
 It preserves repeated selections, uses the first occurrence of each key and passes explicit nulls to the decoder.
-Missing keys fail even with a nullable decoder.
+Missing keys fail by default even with a nullable decoder.
+Pass `:missing (lambda [key] ...)` to supply a decoded value for each absent selection.
+Repeated absent keys call the function again in selection order.
+Present fields still use the decoder, including explicit nulls.
 See the [streaming CSV example](../../../../../app/json-csv.dx).
 
 ```dx

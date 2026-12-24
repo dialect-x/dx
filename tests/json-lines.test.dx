@@ -156,6 +156,23 @@
         ((Err (Decode (AtField "b" (UnexpectedKind _ _)))) true)
         (_ false)))))
 
+(test "a projection fills each missing selection and never masks a decoding failure"
+  (let/* [
+    (calls (array/literal text/T ""))
+    (decode (json/decode-fields (array/literal _ "b" "a" "b" "c") json/decode-text
+      :missing (lambda [key]
+        (do
+          (array/set calls 0 (text/format (array/get calls 0) key))
+          (array/get calls 0)))))]
+    (and
+      (match (json/read-with "{\"a\":\"A\"}" decode)
+        ((Ok (:array "b" "A" "bb" "bbc")) true) (_ false))
+      (match (json/read-with "{\"a\":null}" decode)
+        ((Err (Decode (AtField "a" (UnexpectedKind _ _)))) true) (_ false))
+      (match (json/read-with "[]" decode)
+        ((Err (Decode (UnexpectedKind (Object) (Array)))) true) (_ false))
+      (text/= (array/get calls 0) "bbcb"))))
+
 (test "even an empty projection requires an object"
   (match (json/read-with "[]" (json/decode-fields (array/literal text/T) json/decode-text))
     ((Err (Decode (UnexpectedKind (Object) (Array)))) true)

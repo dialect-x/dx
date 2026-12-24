@@ -2,6 +2,7 @@
 (import std/command)
 (import std/csv)
 (import std/iter)
+(import std/option)
 (import std/json)
 (import std/result)
 
@@ -12,14 +13,13 @@
     ((:or (Number s) (String s)) (variant _ Ok s))
     (_ (raise (variant _ Validation "expected a scalar or null")))))
 
-; Writes selected fields from JSON Lines as CSV with a header.
-; Requires each key and writes null as an empty cell.
-(fn main [] unit/T
-  (let keys (cli/parse-as "json-csv" "Convert JSON objects on stdin to CSV. Null becomes an empty cell."
-    (command/rest "key" "Required scalar field, in output order." :required true))
+(fn/private run [(keys csv/Row) (missing (option/T text/T))] unit/T
+  (let decode (match missing
+    ((None) (json/decode-fields keys cell))
+    ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
     (do
       (cli/println (csv/write-row keys))
-      (iter/for-each (json/try-lines (cli/stdin-chunks) (json/decode-fields keys cell))
+      (iter/for-each (json/try-lines (cli/stdin-chunks) decode)
         (lambda [row]
           (match row
             ((Ok fields) (cli/println (csv/write-row fields)))
@@ -27,3 +27,12 @@
               (do
                 (cli/eprintln (json/format-line-error error cli/format-stdin-error))
                 (cli/exit 1)))))))))
+
+; Writes selected fields from JSON Lines as CSV with a header.
+; Requires each key by default and writes null as an empty cell.
+(fn main [] unit/T
+  (cli/parse-as "json-csv" "Convert JSON objects on stdin to CSV. Null becomes an empty cell."
+    (command/combine
+      (command/rest "key" "Scalar field, in output order." :required true)
+      (command/option "missing" :help "Use this text for absent fields. By default every field is required.")
+      run)))

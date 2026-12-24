@@ -85,8 +85,10 @@ The [JSON Lines totals command](../../app/json-total.dx) reports the line and Un
 `json/LineError` implements `text/Display` when its upstream error does.
 `json/format-line-error` takes a formatter for the upstream cause, such as [`cli/format-stdin-error`](../../std/cli.dx) for standard input.
 Use `json/line-position` for the same coordinates when reading a single line.
-The [JSON Lines to CSV filter](../../app/json-csv.dx) uses `json/decode-fields` to select required keys in order.
-It writes null as an empty cell and reports missing or non-scalar fields by line and path.
+The [JSON Lines to CSV filter](../../app/json-csv.dx) uses `json/decode-fields` to select keys in order.
+It requires all keys by default.
+With `--missing TEXT` it uses the [missing field callback](../../.claude/skills/dx/references/standard-library/decoding.md) for each absent selection.
+It writes null as an empty cell and reports non-scalar fields by line and path in both modes.
 
 The self-hosted compiler supports [derived record defaults](../../.claude/skills/dx/references/standard-library/defaults.md#derived-record-defaults).
 Written defaults and optional omissions take precedence over trait calls.
