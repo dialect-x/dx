@@ -52,6 +52,8 @@ Run `node tests/local-compiler.mjs --compiler FILE.wasm --explicit` to check the
 Isolate the cache when an earlier probe could populate a record whose first compiler call the test measures.
 Check failing output order with `tests/commands.sh dx-test doc-test`.
 Use `tests/commands.sh markdown-input` for unsaved pages, `markdown-discovery` for guide trees and `markdown-fences` for saved pages.
+Run `tests/commands.sh markdown-cache` to check independent fence invalidation.
+Pin cached files with hard links across edits so inode reuse cannot hide a replacement.
 When inspecting a runner’s cache, invoke that runner directly to populate its records.
 Compare recursion diagnostics between worker counts on the same engine because stack limits vary.
 For execution workers, measure wall time, CPU time and peak memory on a warm full run and a single filtered test.
