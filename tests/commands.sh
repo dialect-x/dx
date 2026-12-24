@@ -69,12 +69,17 @@ select_entry() {
   return 1
 }
 
-# Accept inserted consumers only when all previous names remain in order.
-select_new_consumers() {
-  local group next=0 seen=' '
+# A row may grow or shrink while retaining the order of the shorter list.
+select_consumer_changes() {
+  local group next=0 seen=' ' shrinking=false
   local -a previous groups
   read -r -a previous <<< "$1"
   read -r -a groups <<< "$2"
+  if (( ${#groups[@]} < ${#previous[@]} )); then
+    shrinking=true
+    read -r -a previous <<< "$2"
+    read -r -a groups <<< "$1"
+  fi
   (( ${#groups[@]} > ${#previous[@]} )) || return 1
   for group in "${groups[@]}"; do
     [[ $seen != *" $group "* ]] || return 1
@@ -83,13 +88,20 @@ select_new_consumers() {
       next=$((next + 1))
     else
       select_script "$group" || return 1
+      if "$shrinking"; then
+        removed_groups+=("$group")
+      else
+        inserted_groups+="$group "
+      fi
     fi
   done
   (( next == ${#previous[@]} ))
 }
 
-# Keep all previous mappings in order and admit new script names and test inputs.
-select_additions() {
+# A removed consumer must appear among the additions to another input.
+select_inventory_changes() {
+  local group inserted_groups=' '
+  local removed_groups=()
   local file=$1 row input consumers index=0 added=0 keys=' ' key flag previous
   local old=()
   [[ -f $repo/$file && ! -L $repo/$file ]] || return 1
@@ -130,11 +142,16 @@ select_additions() {
       fi
     fi
     [[ -f $repo/$input && ! -L $repo/$input ]] || return 1
-    select_new_consumers "$previous" "$consumers" || return 1
+    select_consumer_changes "$previous" "$consumers" || return 1
     added=$((added + 1))
     keys+="$key "
   done < "$repo/$file"
-  (( added && index == ${#old[@]} ))
+  (( added && index == ${#old[@]} )) || return 1
+  for group in "${removed_groups[@]-}"; do
+    [[ -n $group ]] || continue
+    [[ $inserted_groups == *" $group "* ]] || return 1
+    inserted_groups=${inserted_groups/" $group "/ }
+  done
 }
 
 while (( $# )); do
@@ -199,7 +216,7 @@ if [[ -n $changed ]]; then
   while IFS= read -r -d '' path; do
     case $path in
       tests/command-inputs.txt|tests/command-groups.txt)
-        if select_additions "$path"; then continue; fi
+        if select_inventory_changes "$path"; then continue; fi
         echo 'Changed command mapping requires the full command suite' >&2
         if "$preview"; then list_groups; exit 0; fi
         rm -rf -- "$work"

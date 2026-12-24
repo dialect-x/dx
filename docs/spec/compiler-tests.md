@@ -49,8 +49,12 @@ If the file itself changes, the runner selects all its consumers.
 For example, adding a group to the `binary.sh` mapping selects that group and `script-runner`.
 Editing `binary.sh` also selects every existing group that embeds Wasm in a WAST script.
 You can add groups and mappings together and the runner schedules each affected group once.
-Keep all earlier rows and consumer names in their original order.
-Removing, replacing, reordering or duplicating a mapping or adding a mapping for another kind of input selects the full command suite.
+You can also move a consumer between fixture or helper rows while keeping the other consumers in order.
+Each removal needs a separate addition of the same group on another row.
+For example, moving `select-directory` from `edit-fixture.sh` to `query-fixture.sh` selects `script-runner` and `select-directory` even if the helpers are unchanged.
+Keep all earlier rows in their original order and only add or only remove consumers within each row.
+An unmatched removal, a replaced or reordered consumer list or a missing or duplicate row selects the full command suite.
+Adding a mapping for another kind of input also selects the full suite.
 A deleted script or any other unrecognized input also selects the full command suite.
 Executing the full suite still requires Node.
 Keep full integration checks for shared changes.

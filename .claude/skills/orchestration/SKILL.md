@@ -38,6 +38,8 @@ Have workers return their changes, verification results and unresolved assumptio
 Review each change against the original behavior and correct omissions before integration.
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
+For [affected test selection](../../../docs/spec/compiler-tests.md), commit the candidate runner in a disposable checkout before replaying a real change.
+Compare the exact group list and run it because editing the runner itself triggers full coverage.
 For [position queries](../../../tests/fixtures/local-definitions.dx), compare the requested line and column even when answers agree.
 Two uses of the same type can resolve to the same declaration.
 For [resident checkers](../../../tests/commands/local-definitions.sh), preserve file paths, edit order, process reuse and whether the client waits for each reply.

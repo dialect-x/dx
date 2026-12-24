@@ -217,6 +217,8 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   printf '%s\n' 'one.dx first' 'both.dx second first' 'missing.dx absent' > tests/command-inputs.txt
   mkdir tests/fixtures
   : >tests/fixtures/existing.dx
+  : >tests/fixtures/shared.dx
+  echo 'tests/fixtures/shared.dx first second' >>tests/command-inputs.txt
   : >tests/fixtures/known.dx
   printf '%s\n' 'tests/fixtures/known.dx first' >>tests/command-inputs.txt
   mkdir -p tests/commands
@@ -327,8 +329,29 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   printf 'script-runner\nsecond\nproof\nfirst\n' | cmp - ../changed-helper
   git restore tests/commands/common.sh tests/command-inputs.txt
   rm tests/commands/helper.sh
-  # Removed or reordered consumers and mappings outside the test directories still require integration.
-  for change in replaced deleted shared duplicate missing unknown reordered dropped repeated unregistered; do
+  # Moving a consumer selects it once regardless of which mapping comes first.
+  for order in before after; do
+    sed 's/common.sh first second/common.sh first/' tests/command-inputs.txt >|../reduced
+    {
+      if [[ $order == before ]]; then echo 'tests/fixtures/existing.dx second'; fi
+      cat ../reduced
+      if [[ $order == after ]]; then echo 'tests/fixtures/existing.dx second'; fi
+    } >|tests/command-inputs.txt
+    bash "$runner" --list --changed >|../moved-consumer
+    printf 'script-runner\nsecond\n' | cmp - ../moved-consumer
+    bash "$runner" --jobs 1 --compiler "$candidate" --changed >|../moved-run
+    printf 'inventory\nsecond\ndX command checks passed\n' | cmp - ../moved-run
+    git restore tests/command-inputs.txt
+  done
+  # Moving a consumer to an existing input still checks the remaining users of an edited helper.
+  sed 's/known.dx first/known.dx first second/;s/common.sh first second/common.sh first/' tests/command-inputs.txt >../moved-existing
+  cp ../moved-existing tests/command-inputs.txt
+  printf '\n' >>tests/commands/common.sh
+  bash "$runner" --list --changed >../moved-helper
+  printf 'script-runner\nsecond\nfirst\n' | cmp - ../moved-helper
+  git restore tests/commands/common.sh tests/command-inputs.txt
+  # Unmatched removals and reordered consumers still require integration.
+  for change in replaced deleted shared duplicate missing unknown reordered dropped removed unrelated unmatched repeated unregistered; do
     case $change in
       reordered|dropped|repeated|unregistered)
         case $change in
@@ -338,6 +361,11 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
           unregistered) groups='first absent second' ;;
         esac
         sed "s/common.sh first second/common.sh $groups/" tests/command-inputs.txt > "../$change.inventory" ;;
+      unmatched)
+        sed 's/common.sh first second/common.sh first/;s/shared.dx first second/shared.dx first/;s/known.dx first/known.dx first second/' tests/command-inputs.txt > "../$change.inventory" ;;
+      removed|unrelated)
+        sed 's/common.sh first second/common.sh first/' tests/command-inputs.txt > "../$change.inventory"
+        if [[ $change == unrelated ]]; then echo 'tests/fixtures/existing.dx proof' >> "../$change.inventory"; fi ;;
       replaced) sed 's/^one.dx first$/one.dx second/' tests/command-inputs.txt > "../$change.inventory" ;;
       deleted) sed '1d' tests/command-inputs.txt > "../$change.inventory" ;;
       shared|duplicate|missing|unknown)
