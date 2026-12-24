@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh select-tree` to check [directory views](tests/commands/select-tree.sh) without Node.
-The dX fixture checks duplicate JSON fields, original spans and exact multiline library targets.
+Run `tests/commands.sh span-pages` to check [reader output limits](tests/fixtures/span/check.dx) without Node.
+The typed client checks UTF-8 budgets, retained UTF-16 sizes and errors for projected documents.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Check the [reader bridge](tools/span.dx) JSON output limits with a typed dX client.
-Cover escaped and multibyte strings, exact trailing newline budgets and syntax diagnostics before overflow.
+Move the [CSV and Markdown edit sequences](tests/select.mjs) to resident dX selector sessions.
+Preserve source ranges, read-only diagnostics, recovery from malformed input and invalidation after edits.
 
 ## Bootstrap details
 

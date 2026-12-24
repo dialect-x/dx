@@ -36,6 +36,8 @@ cd "$work"
 (assert_return (invoke "pages" (i32.const 32769)) (i32.const 1))
 (assert_return (invoke "invalid" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "invalid-views" (ref.extern 1)) (i32.const 1))
+(assert_return (invoke "json-limits" (ref.extern 1)) (i32.const 1))
+(assert_return (invoke "text-limits" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "split-pair") (i32.const 1))
 (assert_return (invoke "replacements" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "projections" (ref.extern 1)) (i32.const 1))

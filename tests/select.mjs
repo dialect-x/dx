@@ -428,15 +428,6 @@ try {
     assert.deepEqual(result, ['g'])
   }
   writeFileSync(join(dir, 'value.json'), '{"x":9007199254740993}', {flag: 'wx'})
-  for (const [input, rendered] of [['"🙂"', '"🙂"'], ['"⽇"', '"⽇"'], ['"\\u00e9"', '"é"'],
-    ['null', '(nil)'], ['[true,1.00]', '(array (bool "true") (number "1.00"))']]) {
-    const limit = Buffer.byteLength(rendered) + 1
-    assert.equal(session.document('value.json', input, {limit}).source, rendered + '\n')
-    assert.throws(() => session.document('value.json', input, {limit: limit - 1}),
-      {message: 'value.json: JSON view exceeds output limit'})
-  }
-  assert.throws(() => session.document('value.json', '["🙂",]', {limit: 1}),
-    {message: 'value.json: invalid JSON at UTF-16 offset 6'})
   {
     const file = join(dir, 'value.json')
     let conversions = 0
@@ -470,9 +461,6 @@ try {
     const view = "(markdown (heading \"Read this 🍋\" \"1\" \"1\" (heading \"Nested\" \"3\" \"2\" (fence \"dx\" \"3\" \"(trap)\\n\"))) (heading \"Other\" \"1\" \"6\" (fence \"dx\" \"7\" \"(ok)\\n\")))"
     const body = "(fence \"dx\" \"3\" \"(trap)\\n\")"
     const query = '(inside (form heading "Read this 🍋") (form fence "dx"))'
-    const limit = Buffer.byteLength(view) + 1
-    assert.equal(session.document(file, source, {limit}).source, view + '\n')
-    assert.throws(() => session.document(file, source, {limit: limit - 1}), /handbook\.md: Markdown view exceeds output limit/)
     writeFileSync(file, source, {flag: 'wx'})
     const select = selectionSession(session, [file])
     const [hit] = select(query)
@@ -496,9 +484,6 @@ try {
     const file = join(dir, 'values.csv')
     const source = 'id,name\r\n0012,"a,b"\r\n'
     const view = '(csv (row "id" "name") (row "0012" "a,b"))'
-    const limit = Buffer.byteLength(view) + 1
-    assert.equal(session.document(file, source, {limit}).source, view + '\n')
-    assert.throws(() => session.document(file, source, {limit: limit - 1}), /values\.csv: CSV view exceeds output limit/)
     writeFileSync(file, source, {flag: 'wx'})
     const select = selectionSession(session, [file])
     const query = '(column (where (rows csv) id "0012") name)'

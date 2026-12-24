@@ -207,10 +207,11 @@
 ; Supplies each command argument only when requested by the reader.
 (elements client/calls 2 [argument])
 
-(fn/private bad-document [(original extern/T) (name text/T) (source text/T) (message text/T)] bool/T
-  (let reply (session/document (client/field source) (client/field name) original
-    (ref/null (array/T (array/T text/T))) 2147483647 67108864)
-    (session/same-text (session/document-error (get reply first)) message)))
+(fn/private rejected-view [(original extern/T) (name text/T) (source text/T) (limit i32/T) (message text/T)] bool/T
+  (let [doc [view [units skip]]] (session/document (client/field source) (client/field name)
+    original (ref/null (array/T (array/T text/T))) 2147483647 limit)
+    (and (ref/is-null view) (= units -1) (! skip)
+      (session/same-text (session/document-error doc) message))))
 
 ; Checks selector and command diagnostics for UTF-16 units unavailable in UTF-8 files.
 (fn invalid-views [(original extern/T)] bool/T
@@ -221,5 +222,41 @@
     (and
       (session/same-text (query-error (session/query (client/field (bad-query)))) message)
       (session/same-text (query-error (get (command original 3) first)) message)
-      (bad-document original "input.json" bad-json "input.json: unpaired UTF-16 surrogate at offset 3")
-      (bad-document original bad-label "null" "<label>:1:1: unpaired UTF-16 surrogate"))))
+      (rejected-view original "input.json" bad-json 67108864 "input.json: unpaired UTF-16 surrogate at offset 3")
+      (rejected-view original bad-label "null" 67108864 "<label>:1:1: unpaired UTF-16 surrogate"))))
+
+; The byte budget and retained UTF-16 size include the newline appended by the host.
+(fn/private fits-view [(original extern/T) (name text/T) (kind text/T) (source text/T)
+  (expected text/T) (limit i32/T)] bool/T
+  (let/* [
+    ([doc [view [units skip]]] (session/document (client/field source) (client/field name)
+      original (ref/null (array/T (array/T text/T))) 2147483647 limit))
+    (size (+ (text/code-unit-length source) (+ (text/code-unit-length expected) 1)))]
+    (and
+      (! skip)
+      (= units size)
+      (= (session/units (session/document-error doc)) 0)
+      (session/same-text (ref/require-non-null view) expected)
+      (rejected-view original name source (- limit 1) (text/format name ": " kind " view exceeds output limit")))))
+
+; Checks exact JSON byte limits and gives syntax errors precedence over overflow.
+(fn json-limits [(original extern/T)] bool/T
+  (let fits (lambda [(source text/T) (expected text/T) (limit i32/T)]
+    (fits-view original "value.json" "JSON" source expected limit))
+    (and
+      (fits "\"🙂\"" "\"🙂\"" 7)
+      (fits "\"⽇\"" "\"⽇\"" 6)
+      (fits "\"\\u00e9\"" "\"é\"" 5)
+      (fits "null" "(nil)" 6)
+      (fits "[true,1.00]" "(array (bool \"true\") (number \"1.00\"))" 38)
+      (rejected-view original "value.json" "[\"🙂\",]" 1 "value.json: invalid JSON at UTF-16 offset 6"))))
+
+; Checks rendered Markdown and CSV budgets across CRLF and escaped contents.
+(fn text-limits [(original extern/T)] bool/T
+  (and
+    (fits-view original "tree views/handbook.md" "Markdown"
+      "# Read `this` 🍋\r\n### Nested\n~~~dx\n(trap)\n~~~\n# Other\n~~~dx\n(ok)\n~~~"
+      (text/format "(markdown (heading \"Read this 🍋\" \"1\" \"1\" (heading \"Nested\" \"3\" \"2\" (fence \"dx\" \"3\" \"(trap)\\n\"))) "
+        "(heading \"Other\" \"1\" \"6\" (fence \"dx\" \"7\" \"(ok)\\n\")))") 153)
+    (fits-view original "tree views/values.csv" "CSV" "id,name\r\n0012,\"a,b\"\r\n"
+      "(csv (row \"id\" \"name\") (row \"0012\" \"a,b\"))" 43)))

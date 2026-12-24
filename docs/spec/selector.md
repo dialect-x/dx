@@ -151,6 +151,10 @@ Larger scans still read and validate every selected file without displacing earl
 The [selector checks](../../tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
 
 The [reader](../../tools/span.dx) prepares read-only JSON documents without copying the rendered text back into the parser through JavaScript.
+The [reader bridge checks](../../tests/fixtures/span/check.dx) exercise the UTF-8 byte budget for JSON, Markdown and CSV with `tests/commands.sh span-pages`.
+The host appends a newline to the projected text.
+Both the output budget and the retained UTF-16 size reserve space for it.
+
 [`sexp/json-view`](../../std/sexp.dx) writes a single S-expression directly from validated JSON, preserving duplicate keys, number spellings and the depth limit of the tagged tree.
 For JSON details, the renderer records both pairs of UTF-16 boundaries as each value closes.
 Field ranges begin at the opening quote of the key and end immediately after the value.
