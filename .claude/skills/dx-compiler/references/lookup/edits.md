@@ -90,7 +90,7 @@ Change the target behind two different callback factories and inspect both types
 Validate exports on the first whole-program request even when a cursor query already checked the bodies.
 Only an independently prepared snapshot can replace the baseline, so retained functions cannot form a chain through previous edits.
 Keep the baseline’s [standard helper cache](../../../../../compiler/program.dx) read-only during edits because each newly checked body retains its revision’s symbol index.
-Compare `node bench/check-session.mjs --position` and `--large` for the same error in the entry and in an import.
+Compare `bench/check-session.sh --position` and `--large` for the same error in the entry and in an import.
 The diagnostic walk can visit modules in a different order, so locate each module’s original functions before checking declaration identity.
 Share a failed declaration diagnostic only within the recording for that graph and symbol index.
 Keep export and test errors separate because a whole check validates exports before tests and a position query skips export validation.

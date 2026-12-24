@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
 Small interactive checks can [reuse compiled code](../../bench/heap.md#compiler-heap-sizing) from ordinary queries on Linux hosts with ample memory.
-The [editing benchmark](../../bench/check-session.mjs) includes the Wasm recovery helper when building a temporary project.
+The [editing benchmark](../../bench/check-session.sh) includes the Wasm recovery helper when building a temporary project.
 
 The single-source commands `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` accept `-` for stdin.
 Diagnostics and local definitions retain `<stdin>`.
@@ -16,7 +16,7 @@ Append a checker query after the JSON string to inspect the same revision, for e
 The next plain request reads the saved file.
 Use `bench/query-session.sh --unsaved` to time mixed queries on the same unsaved source.
 Repeated identical revisions reuse answers only after validating dependencies, including manifests and lockfiles.
-Use `node bench/check-session.mjs --unsaved` to measure repeated edits against `dx check -`.
+Use `bench/check-session.sh --unsaved` to measure repeated edits against `dx check -`.
 
 The launcher defaults to a 128 MiB Wasmtime compiler heap for one-shot queries, test listings and test execution.
 Evaluation sessions and ordinary batch workers start with 32 MiB.

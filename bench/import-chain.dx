@@ -1,0 +1,9 @@
+(import std/iter)
+(import std/text)
+
+; Links step63 to an editable step0 through successive calls to value.
+(fn create [(save (-> text/T text/T unit/T))] unit/T
+  (iter/for-each (iter/range 1 64) (lambda [i]
+    (let dep (text/format "step" (- i 1))
+      (save (text/format "step" i ".dx")
+        (text/format "(import " dep ") (fn value [] i32/T (+ 1 (" dep "/value)))"))))))

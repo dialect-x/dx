@@ -1,0 +1,52 @@
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+
+; Constructs an edit from its revision number and whether it should fail checking.
+(type/alias Edit (-> i32/T bool/T text/T))
+
+; Locates exactly one dependency edit before any timed requests.
+(fn fixture [(name text/T) (source text/T)] (result/T Edit text/T)
+  (if (text/= name "import-chain")
+    (variant _ Ok (lambda [n invalid]
+      (text/format "(fn value [] i32/T " (if invalid "false" (text/of-i32 n)) ")")))
+    (let/* [
+      (fallback "(option/value-or (line-index/maybe-offset (source/lines file) line column) ")
+      (site (match name
+        ((:or "position" "compiler") (text/format fallback "-1"))
+        ("wasm-to-dx" "(array/repeat \"\" count)")
+        (_ "(get item cents)")))]
+      (match (text/split source site)
+        ((:array left right)
+          (variant _ Ok (lambda [n invalid]
+            (let body (match name
+              ((:or "position" "compiler")
+                (text/format fallback (if invalid "false" (text/format "-" (+ n 1)))))
+              (_ :when invalid "false")
+              ("wasm-to-dx" (text/format "(array/repeat \"" n "\" count)"))
+              (_ (text/format "(+ (get item cents) " n ")")))
+              (text/format left body right)))))
+        (_ (raise (text/format "Expected one edit site in " name)))))))
+
+; Returns the entire diagnostic for a failed check and empty text for a successful check.
+(fn diagnostic [(line text/T) (invalid bool/T)] (result/T text/T text/T)
+  (match (json/read line)
+    ((Ok (:as (Object fields) reply))
+      (match (json/field reply "ok")
+        ((Some (Bool true)) :when (and (! invalid) (= (array/length fields) 1)) (variant _ Ok ""))
+        ((Some (Bool false)) :when (and invalid (= (array/length fields) 2))
+          (match (json/field reply "diagnostic")
+            ((Some (String message)) :when (! (text/= message "")) (variant _ Ok message))
+            (_ (raise "Missing diagnostic"))))
+        (_ (raise (text/format "Unexpected checker response " line)))))
+    (_ (raise "Invalid checker response"))))
+
+; Normalizes only the leading stdin location before comparing the complete diagnostic.
+(fn normalize [(message text/T) (leaf text/T) (unsaved bool/T)] (result/T text/T text/T)
+  (let s (text/trim-end message)
+    (if unsaved
+      (if (text/starts-with s "<stdin>:")
+        (variant _ Ok (text/format leaf (text/slice-code-units s 7 (text/code-unit-length s))))
+        (raise s))
+      (if (text/contains s (text/format leaf ":")) (variant _ Ok s) (raise s)))))

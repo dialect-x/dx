@@ -45,7 +45,7 @@
           ((Ok (Exited 0)) ())
           (_ (fail "One-shot build failed")))
         (do
-          (cli/println target)
+          (cli/println (text/format target " build"))
           (match (iter/next (get run replies))
             ((Some (Ok line)) (if (accepted line) () (fail (text/format target " rejected build " line))))
             (_ (fail (text/format "Missing " target " reply"))))))

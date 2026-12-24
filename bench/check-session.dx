@@ -1,0 +1,126 @@
+(import check-case :as cases)
+(import check-sample :as sample)
+(import import-chain)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Run [(once text/T) (args (array/T text/T)) (leaf text/T) (unsaved bool/T)
+  (lines (iter/T (result/T text/T cli/TextReadError))) (rows (array/T sample/T))])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private (require A) [(value (result/T A text/T))] A
+  (match value ((Ok x) x) ((Err why) (do (fail why) (trap)))))
+
+(fn/private encode [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok bytes) bytes) (_ (trap))))
+
+(fn/private save [(name text/T) (s text/T)] unit/T
+  (match (cli/write-file name (encode s))
+    ((Ok _) ())
+    (_ (fail (text/format "Cannot write " name)))))
+
+(fn/private input [(name text/T) (leaf text/T)] text/T
+  (if (text/= name "import-chain")
+    (do
+      (save "main.dx" "(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))")
+      (import-chain/create save)
+      "")
+    (match (cli/read-file-text leaf)
+      ((Ok s) s)
+      (_ (do (fail (text/format "Cannot read " leaf)) (trap))))))
+
+(fn/private single [(run Run) (source text/T) (invalid bool/T)] text/T
+  (let/* [
+    (stdin (if (get run unsaved) (encode source) (byte-array/literal)))
+    (output (process/capture-input (get run once) (get run args) stdin 16777216))
+    (_ (match (cli/file-equals-at 3 "stdout" (byte-array/literal))
+      ((Ok true) ())
+      (_ (fail "Expected empty stdout from one-shot checker"))))]
+    (match output
+      ((Ok {status (Exited 0) :stdout}) :when (and (! invalid) (= (byte-array/length stdout) 0)) "")
+      ((Ok {status (Exited 1) :stdout}) :when invalid
+        (match (utf8/decode stdout)
+          ((Ok message) (require (cases/normalize message (get run leaf) (get run unsaved))))
+          (_ (do (fail "Invalid diagnostic text") (trap)))))
+      (_ (do (fail "Unexpected one-shot checker result") (trap))))))
+
+(fn/private resident [(run Run) (target text/T) (source text/T) (invalid bool/T)] text/T
+  (do
+    (cli/println (text/format target " "
+      (if (get run unsaved) (text/format "check-source " (json/quote source)) "check")))
+    (match (iter/next (get run lines))
+      ((Some (Ok line)) (require (cases/diagnostic line invalid)))
+      (_ (do (fail (text/format "Missing reply from " target)) (trap))))))
+
+(fn/private timed [(run Run) (row sample/T) (source text/T) (invalid bool/T) (at i32/T) (repeat bool/T)] text/T
+  (let/* [
+    (name (get row name))
+    (start (clock/now))
+    (answer (if (text/= name "single") (single run source invalid) (resident run name source invalid)))
+    (ns (duration/nanoseconds (clock/since start)))]
+    (do
+      (if (< at 0) () (array/set (if repeat (get row repeats) (get row edits)) at ns))
+      answer)))
+
+(fn/private compare [(run Run) (source text/T) (i i32/T)] unit/T
+  (let/* [
+    (rows (get run rows))
+    (n (array/length rows))
+    (invalid (= (i32/% i 3) 1))
+    (at (- i 3))
+    (answers (array/init n (lambda [step]
+      (let index (if (= (i32/& i 1) 1) step (- (- n 1) step))
+        (timed run (array/get rows index) source invalid at false)))))
+    (expected (array/get answers 0))]
+    (do
+      (if (array/all answers (lambda [answer] (text/= answer expected))) ()
+        (fail (text/format "Changed check disagrees at revision " (+ i 1) "\n" (text/join answers "\n"))))
+      (iter/for-each (iter/range 0 (- n 1)) (lambda [j]
+        (let answer (timed run (array/get rows j) source invalid at true)
+          (if (text/= answer expected) ()
+            (fail (text/format "Repeated check disagrees at revision " (+ i 1) "\n" answer)))))))))
+
+; Compares each edit, rejection and recovery with a one-shot check before reporting.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array once dx dir name entry leaf baseline)
+      (let/* [
+        (unsaved (text/= name "unsaved-json-total"))
+        (paired (text/= baseline "compare"))
+        (file (text/format dir "/" entry))
+        (args (array/literal _ dx (if unsaved "-" file) (text/format dir "/stdout")))
+        (rows (array/map (if paired (array/literal _ "session" "baseline" "single")
+          (array/literal _ "session" "single")) sample/create))
+        (run (new Run once args (text/format dir "/" leaf) unsaved (cli/stdin-lines) rows))
+        (original (input name leaf))
+        (edit (require (cases/fixture name original)))
+        (initial (edit 0 false))
+        (_ (if unsaved () (save leaf initial)))
+        (start (clock/now))
+        (_ (cli/println "start"))
+        (_ (resident run "session" initial false))
+        (first (duration/nanoseconds (clock/since start)))]
+        (do
+          (if paired (do (resident run "baseline" initial false) ()) ())
+          (iter/for-each (iter/range 0 18) (lambda [i]
+            (let source (edit (+ i 1) (= (i32/% i 3) 1))
+              (do
+                (if unsaved () (save leaf source))
+                (compare run source i)))))
+          (if unsaved
+            (match (cli/file-equals-at 3 entry (encode original))
+              ((Ok true) ())
+              (_ (fail "Unsaved check changed the on-disk entry"))) ())
+          (save "report" (sample/report name first rows)))))
+    (_ (cli/exit 2))))

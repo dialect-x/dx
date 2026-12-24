@@ -4,14 +4,15 @@
 
 ## Valid and invalid edits
 
-Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
+Run `bench/check-session.sh` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
 It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions.
 Set `DX_COMPILER` to the candidate command and optionally set `DX_BASELINE` to a previous command to measure both sessions on identical revisions.
 Both sessions must agree with the candidate’s one-shot diagnostics.
 For example, compare a leaf edit with the default workload and an entry edit with `--payments`.
 
-Session timing includes sending the request and reading its complete reply.
-One-shot timing includes process startup.
+The [dX driver](check-session.dx) checks each session with the same temporary files and publishes timings only after every worker exits successfully.
+Session timing includes sending the request through the shell relay and parsing its complete reply.
+One-shot timing includes process startup and checking stdout separately from the diagnostic.
 
 The benchmark repeats each session request before the next edit.
 A changed file still invokes the compiler.
@@ -19,11 +20,12 @@ It validates the complete diagnostic against the one-shot command after each edi
 Its `valid_edit` and `invalid_edit` fields separate the two workloads.
 The first request includes startup with the current compiler build state.
 
-Run `node bench/check-session.mjs --unsaved` to send the payment edits as JSON strings over a resident session and compare each reply with `dx check -`.
+Run `bench/check-session.sh --unsaved` to send the payment edits as JSON strings over a resident session and compare each reply with `dx check -`.
 The benchmark keeps the entry on disk unchanged and normalizes the one-shot `<stdin>` path before comparing diagnostics.
 Times include JSON encoding, transport and response parsing.
+The driver verifies that the saved entry remains byte-identical after the last request.
 
-Run `node bench/check-session.mjs --payments` to edit the payment amount expression in a temporary copy of `app/json-total.dx`.
+Run `bench/check-session.sh --payments` to edit the payment amount expression in a temporary copy of `app/json-total.dx`.
 The entry includes derived decoders and calls a generic fold.
 A valid edit adds an integer to the amount and an invalid edit replaces the expression with a boolean.
 The default workload edits a leaf in a chain of 64 modules.

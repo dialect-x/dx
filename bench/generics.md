@@ -62,7 +62,7 @@ These timings exclude filesystem and stdio overhead.
 The final stdio runs included file reads and checked each response against a fresh CLI invocation.
 Median times in milliseconds on the same machine were as follows.
 
-| `node bench/check-session.mjs` option | Valid edit | Invalid edit |
+| `bench/check-session.sh` option | Valid edit | Invalid edit |
 |---|---:|---:|
 | `--payments` | 17.31 | 19.01 |
 | Default 64-module chain | 7.19 | 7.15 |

@@ -93,7 +93,7 @@ Use `--bindings` for initializer diagnostics and the first malformed entry in a 
 With `--compiler dx.wasm --bindings`, renaming a shadowing local must change both the inferred callback parameter type and the selected definition in fresh and resident queries.
 Use `--results` to compare private return annotations across edits to helpers and their callers.
 The command suite already runs the session and reachability groups.
-Use `node bench/check-session.mjs` for first, unchanged, valid and invalid edit timings.
+Use `bench/check-session.sh` for first, unchanged, valid and invalid edit timings.
 Add `--wasm` for edits in a library-heavy tool or `--payments` for a script with derived decoders.
 After changing local imports in `tools/wasm-to-dx.dx` or `app/json-total.dx`, run the matching workload and check that its temporary project includes each dependency.
 Use `--large` to edit an imported compiler file while checking `lookup.dx`.

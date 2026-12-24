@@ -4,11 +4,11 @@
 
 ## Editor check latency
 
-Run `node bench/check-session.mjs --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.
+Run `bench/check-session.sh --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.
 After three warmups it measures ten valid body edits, five invalid edits and a repeat of each check.
 Each edit compares the entire session response with a fresh check, including the diagnostic location.
 
-Run `node bench/check-session.mjs --large` to check `lookup.dx` while editing the fallback in `position/offset` in a temporary copy of the compiler.
+Run `bench/check-session.sh --large` to check `lookup.dx` while editing the fallback in `position/offset` in a temporary copy of the compiler.
 Each cycle changes a valid integer, introduces a type error and repairs it.
 The `recovery_edit` medians cover the five repairs included in `valid_edit`.
 The `edit_cycle` medians sum the three changed checks in each cycle before comparing cycles.
@@ -17,7 +17,7 @@ The edit invalidates `position`, `pipeline`, `rename` and `lookup`.
 
 Set `DX_BASELINE` to an earlier compiler command to compare both sessions against fresh checks on the same files.
 
-Run `node bench/check-session.mjs --position` to use the same edits with `position.dx` as the entry.
+Run `bench/check-session.sh --position` to use the same edits with `position.dx` as the entry.
 This puts a type error before its dependencies in loader order.
 The checker must still diagnose dependencies first and match the fresh diagnostic.
 Both workloads use a temporary project outside the compiler checkout, so the entry size and available memory determine the initial heap.

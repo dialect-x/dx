@@ -1,3 +1,4 @@
+(import import-chain)
 (import sample)
 (import std/array)
 (import std/byte-array)
@@ -26,10 +27,7 @@
 (fn/private fixture [] unit/T
   (do
     (save "main.dx" "(import step63) (import std/cli) (import std/text) (fn main [] unit/T (cli/println (text/of-i32 (step63/value))))")
-    (iter/for-each (iter/range 1 64) (lambda [i]
-      (let dep (text/format "step" (- i 1))
-        (save (text/format "step" i ".dx")
-          (text/format "(import " dep ") (fn value [] i32/T (+ 1 (" dep "/value)))")))))))
+    (import-chain/create save)))
 
 (fn/private invoke [(program text/T) (args (array/T text/T))] unit/T
   (match (process/run program args)

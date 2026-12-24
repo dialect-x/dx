@@ -1,0 +1,36 @@
+(import check-case :as cases)
+(import check-sample :as sample)
+(import std/array)
+(import std/text)
+
+(test "checker edits require one site and always start from the original input"
+  (and
+    (match (cases/fixture "json-total" "(get item cents)")
+      ((Ok edit)
+        (and
+          (text/= (edit 1 false) "(+ (get item cents) 1)")
+          (text/= (edit 2 true) "false")
+          (text/= (edit 3 false) "(+ (get item cents) 3)")))
+      (_ false))
+    (match (cases/fixture "json-total" "") ((Err _) true) (_ false))
+    (match (cases/fixture "json-total" "(get item cents) (get item cents)") ((Err _) true) (_ false))))
+
+(test "checker diagnostics keep the body and replace only the stdin location"
+  (and
+    (match (cases/normalize "<stdin>:2:1: unexpected <stdin>:\n  line\n" "main.dx" true)
+      ((Ok "main.dx:2:1: unexpected <stdin>:\n  line") true)
+      (_ false))
+    (match (cases/normalize "other.dx:2:1: bad input" "main.dx" false) ((Err _) true) (_ false))
+    (match (cases/diagnostic "{\"diagnostic\":\"error\\nline\",\"ok\":false}" true)
+      ((Ok "error\nline") true) (_ false))
+    (match (cases/diagnostic "{\"ok\":true}" true) ((Err _) true) (_ false))
+    (match (cases/diagnostic "{\"ok\":false,\"diagnostic\":\"\"}" true) ((Err _) true) (_ false))
+    (match (cases/diagnostic "{\"ok\":true,\"type\":null}" false) ((Err _) true) (_ false))))
+
+(test "checker edit cycle totals include recovery before selecting any median"
+  (let totals (sample/cycles (array/init 15 (lambda [i] (i64/from-i32 (+ i 1)))))
+    (and
+      (= (array/length totals) 5)
+      (i64/= (array/get totals 0) (i64/from-i32 6))
+      (i64/= (array/get totals 2) (i64/from-i32 24))
+      (i64/= (array/get totals 4) (i64/from-i32 42)))))

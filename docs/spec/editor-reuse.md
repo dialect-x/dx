@@ -49,7 +49,7 @@ The [build benchmark](../../bench/build-session.sh) measures both modes with a s
 
 The resident checker reuses decoded text and parsed documents for unchanged files across edits.
 The [source tests](../../compiler/source.test.dx) exercise syntax identity, changed namespace resolution, eviction and repair.
-The [edit benchmark](../../bench/check-session.mjs) can compare two standalone sessions against fresh one-shot checks with `DX_BASELINE`.
+The [edit benchmark](../../bench/check-session.sh) can compare two standalone sessions against fresh one-shot checks with `DX_BASELINE`.
 
 The self-hosted session validates exact file bytes before reusing prepared declarations or replies.
 The [file comparison](../../std/cli.dx) reads up to 4 KiB first and then fills the remaining scratch page on long matches.

@@ -1,0 +1,65 @@
+(import sample)
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Records one measured edit and its immediate repeat in each of fifteen slots.
+(struct T [(name text/T) (edits (array/T i64/T)) (repeats (array/T i64/T))])
+
+; Creates five valid, invalid and recovery cycles after the warmup.
+(fn create [(name text/T)] T
+  (new T name (array/repeat (i64/from-i32 0) 15) (array/repeat (i64/from-i32 0) 15)))
+
+; Adds each complete cycle before taking a median so pauses can move between phases.
+(fn cycles [(values (array/T i64/T))] (array/T i64/T)
+  (array/init 5 (lambda [cycle]
+    (let i (* 3 cycle)
+      (i64/+ (array/get values i) (i64/+ (array/get values (+ i 1)) (array/get values (+ i 2))))))))
+
+(fn/private phase [(values (array/T i64/T)) (kind text/T)] (array/T i64/T)
+  (match kind
+    ("edit_cycle" (cycles values))
+    ("invalid_edit" (array/filter-indexed values (lambda [i _] (= (i32/% i 3) 1))))
+    ("recovery_edit" (array/filter-indexed values (lambda [i _] (= (i32/% i 3) 2))))
+    (_ (array/filter-indexed values (lambda [i _] (! (= (i32/% i 3) 1)))))))
+
+(fn/private median [(times (array/T i64/T))] text/T
+  (let n (array/length times)
+    (if (= (i32/& n 1) 0) (sample/middle-ms times)
+      (sample/milliseconds (array/get (array/sorted times) (i32/>>> n 1))))))
+
+(fn/private group [(rows (array/T T)) (kind text/T)] text/T
+  (let fields (array/map rows (lambda [row]
+    (text/format "\"" (get row name) "_ms\":" (median (phase (get row edits) kind)))))
+    (text/format (json/quote kind) ":{" (text/join fields ",") "}")))
+
+(fn/private samples [(name text/T) (times (array/T i64/T))] text/T
+  (text/format (json/quote name) ":[" (text/join (array/map times sample/milliseconds) ",") "]"))
+
+(fn/private raw [(row T)] text/T
+  (let/* [
+    (label (get row name))
+    (normal (samples label (get row edits)))
+    (key (if (text/= label "session") "unchanged" "baselineUnchanged"))]
+    (if (text/= label "single") normal
+      (text/format normal "," (samples key (phase (get row repeats) "valid_edit")) ","
+        (samples (text/format key "Invalid") (phase (get row repeats) "invalid_edit"))))))
+
+(fn/private repeats [(row T) (prefix text/T)] text/T
+  (text/format ",\"" prefix "unchanged_ms\":" (median (phase (get row repeats) "valid_edit"))
+    ",\"" prefix "unchanged_invalid_ms\":" (median (phase (get row repeats) "invalid_edit"))))
+
+; Reports comparable medians for each checker with all measured samples in request order.
+(fn report [(workload text/T) (first i64/T) (rows (array/T T))] text/T
+  (let/* [
+    (primary (array/get rows 0))
+    (single (array/get rows (- (array/length rows) 1)))
+    (keys (array/literal _ "edit_cycle" "valid_edit" "invalid_edit" "recovery_edit"))]
+    (text/format "{\"workload\":" (json/quote workload) ","
+      (text/join (array/map keys (lambda [key] (group rows key))) ",")
+      ",\"first_session_ms\":" (sample/milliseconds first)
+      ",\"session_ms\":" (median (get primary edits))
+      ",\"single_ms\":" (median (get single edits))
+      (repeats primary "")
+      (if (= (array/length rows) 3) (repeats (array/get rows 1) "baseline_") "")
+      ",\"samples\":{" (text/join (array/map rows raw) ",") "}}\n")))
