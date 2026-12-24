@@ -1,0 +1,100 @@
+(import client)
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+
+; Enables output only when comparing a complete input against the range command.
+(global (mut emit) bool/T false)
+; Counts the offsets already transferred for the current source.
+(global (mut received) i32/T 0)
+
+(fn/private row [(i i32/T)] text/T
+  (let offset (* 8 i)
+    (text/format "[" (memory/load-i32 client/page offset) "," (memory/load-i32 client/page (+ offset 4)) "]")))
+
+; Consumes one page of little-endian range pairs before the reader can overwrite it.
+(fn/private report [(count i32/T)] unit/T
+  (do
+    (if (or (<= count 0) (> count 8192)) (trap) ())
+    (if (global/get emit)
+      (do
+        (cli/print (if (= (global/get received) 0) "[" ","))
+        (cli/print (text/join (array/init count row) ",")))
+      ())
+    (global/set received (+ (global/get received) count))))
+
+; Forwards the reader's callback without a Wasm result.
+(elements client/calls 0 [(ref/values report)])
+
+(fn/private parse [(name text/T) (source text/T)] unit/T
+  (do
+    (global/set received 0)
+    (let result (client/ranges (client/field source) (client/field name))
+      (let error (client/edit-error result)
+        (if (text/= error "") () (do (cli/eprintln error) (cli/exit 1)))))))
+
+; Checks each file independently before concatenation so neighboring files cannot balance each other.
+(fn/private read [(path text/T)] text/T
+  (match (cli/read-file-text path)
+    ((Ok source) (do (parse path source) source))
+    ((Err _) (do (cli/eprintln path) (trap)))))
+
+(fn/private directory [(path text/T)] text/T
+  (match (cli/read-directory path)
+    ((Ok entries)
+      (let/* [
+        (names (array/map entries (lambda [entry] (get entry name))))
+        (sources (array/filter names (lambda [name] (text/ends-with name ".dx"))))
+        (paths (array/map (array/sorted sources) (lambda [name] (text/format path "/" name))))]
+        (if (= (array/length paths) 0) (trap)
+          (text/join (array/map paths read) "\n"))))
+    ((Err _) (trap))))
+
+(fn/private decimal [(i i32/T)] text/T
+  (text/format "(new {x [" (if (= (i32/& i 1) 0) "" "-") "1.234567890123456789e" (- i 350) "] :y})"))
+
+(fn/private example [(name text/T)] text/T
+  (match name
+    ("sugar" "[] {} (new {:x}) (with p {a :key :b}) (with {:map 2}) (new T x {:k 1})")
+    ("atoms" "same same :same ::other :true true false null null? (new Foo {:x :y})")
+    ("numbers" (text/format "0 -0 -0.0 1.20e+2 1e400 -1e400 -1e-400 5e-324 9007199254740993 "
+      "1.7976931348623157e308 2.2250738585072014e-308 01 -01 +1 .5 1. 1e+ - 0xff"))
+    ("generated" (text/join (array/init 701 decimal) " ; number\n"))
+    ("empty" ", ; [ignored]")
+    ("mixed" "a, (😀 [a,a] {:key 1}) ;} \"\"\r\n[]\u2003true\u0085null\r;end\rx")
+    ("strings" "\"a\\\";]\" \"\\\\\" \"\\uD83D\\uDE00\" \"😀\"")
+    ("deep" (text/format (text/repeat "(" 4096) "x" (text/repeat ")" 4096)))
+    (_ (trap))))
+
+(fn/private errors [(source text/T)] unit/T
+  (match (json/read source)
+    ((Ok (Array cases))
+      (do
+        (if (= (array/length cases) 0) (trap) ())
+        (array/for-each cases (lambda [item]
+          (match item
+            ((Array (:array (String bad) (String message)))
+              (do
+                (global/set received 0)
+                (let reply (client/ranges (client/field bad) (client/field "<stdin>"))
+                  (if (and (= (global/get received) 0)
+                    (text/= (client/edit-error reply) (text/format "<stdin>:" message))) () (trap)))))
+            (_ (trap)))))))
+    (_ (trap))))
+
+; Generates a comparison input or emits the reader's complete range array for stdin.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "errors") (match (cli/read-stdin-text) ((Ok source) (errors source)) (_ (trap))))
+    ((:array "example" name) (cli/print (example name)))
+    ((:array "directory" path) (cli/print (directory path)))
+    ((:array)
+      (match (cli/read-stdin-text)
+        ((Ok source)
+          (do
+            (global/set emit true)
+            (parse "<stdin>" source)
+            (cli/println (if (= (global/get received) 0) "[]" "]"))))
+        ((Err _) (trap))))
+    (_ (cli/exit 2))))

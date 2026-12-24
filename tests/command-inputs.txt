@@ -121,7 +121,9 @@ tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
 tests/fixtures/script-depth.dx expression-depth constructor-depth
 tests/fixtures/span/check.dx span-pages
-tests/fixtures/span/host.dx span-pages
+tests/fixtures/span/client.dx span-pages span-corpus
+tests/fixtures/span/corpus.dx span-corpus
+tests/fixtures/span/host.dx span-pages span-corpus
 tests/help-catalog.sh offline-help
 tests/median.dx median
 tests/step-inference.test.dx local-inference

@@ -1,0 +1,37 @@
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/transfer)
+
+; Represents the optional replacement and the diagnostic from a reader operation.
+(type/alias Edit (result/T (Nullable text/T) text/T))
+; Shares the reader's fixed input and output page.
+(import/memory page "span" "memory" 1 1)
+; Receives range pages while the reader is still running.
+(import/table calls "reader" "calls" funcref 1)
+; Allocates an unsealed text handle.
+(import/fn buffer "span" "text-buffer" [i32/T] transfer/TextInput)
+; Loads the staged units into a handle.
+(import/fn copy "span" "copy-units" [transfer/TextInput i32/T i32/T] unit/T
+  :wasm/type (FnRef transfer/TextInput i32/T i32/T unit/T))
+; Reports all written ranges.
+(import/fn ranges "span" "ranges" [transfer/TextInput transfer/TextInput] Edit)
+; Returns an editing diagnostic or empty text.
+(import/fn edit-error "span" "edit-error" [Edit] text/T)
+; Returns null for reuse or the replacement text.
+(import/fn edit-source "span" "edit-source" [Edit] (Nullable text/T))
+
+(fn/private load-pages [(data transfer/TextInput) (s text/T) (start i32/T)] unit/T
+  (let/* [
+    (left (- (text/code-unit-length s) start))
+    (n (if (> left 32768) 32768 left))]
+    (do
+      (iter/for-each (iter/range 0 n)
+        (lambda [i] (memory/store-i16 page (* i 2) (text/code-unit-at s (+ start i)))))
+      (copy data start n)
+      (if (> left n) (load-pages data s (+ start n)) ()))))
+
+; Stages a complete field in chunks of at most one page.
+(fn field [(s text/T)] transfer/TextInput
+  (let data (buffer (text/code-unit-length s))
+    (do (load-pages data s 0) data)))

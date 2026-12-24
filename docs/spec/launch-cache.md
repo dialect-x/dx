@@ -79,6 +79,8 @@ An empty text result still replaces the source or reports that no insertions are
 Run `tests/commands.sh span-pages` to [exercise the reader directly](../../tests/commands/span-pages.sh) without Node.
 The [dX client](../../tests/fixtures/span/check.dx) verifies both sealed handles and reads every offset before the next page can overwrite it.
 It checks exact and partial batches of 8,192 ranges and surrogate pairs split between pages of 32,768 UTF-16 units.
+Run `tests/commands.sh span-corpus` to compare every range reported by [the dX client](../../tests/fixtures/span/corpus.dx) with [the standalone command](../../compiler/range.dx).
+The client reads each project file separately before joining files in name order for a second pass.
 The [adapter tests](../../tests/source-ranges.mjs) also check the JavaScript caller’s view of the results.
 
 On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory can share the bootstrap heap with compiler test workers.

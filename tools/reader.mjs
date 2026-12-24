@@ -137,8 +137,3 @@ export function standaloneReader(compiler) {
     },
   }
 }
-
-/** Reads written form ranges in closing order. */
-export function rangesOf(session, path, source) {
-  return session.form_ranges(path, source)
-}

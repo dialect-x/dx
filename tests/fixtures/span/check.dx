@@ -1,3 +1,4 @@
+(import client)
 (import std/array)
 (import std/iter)
 (import std/pair)
@@ -8,17 +9,6 @@
 
 ; Represents the document and the diagnostic returned by the reader.
 (type/alias Document (result/T input/T text/T))
-; Represents the optional replacement and the diagnostic from a reader operation.
-(type/alias Edit (result/T (Nullable text/T) text/T))
-; Shares the reader's fixed input and output page.
-(import/memory page "span" "memory" 1 1)
-; Receives range pages while the reader is still running.
-(import/table calls "reader" "calls" funcref 1)
-; Allocates an unsealed text handle.
-(import/fn buffer "span" "text-buffer" [i32/T] transfer/TextInput)
-; Loads the staged units into a handle.
-(import/fn copy "span" "copy-units" [transfer/TextInput i32/T i32/T] unit/T
-  :wasm/type (FnRef transfer/TextInput i32/T i32/T unit/T))
 ; Counts units returned by the reader.
 (import/fn units "span" "units" [text/T] i32/T)
 ; Writes a slice of the returned text to the shared page.
@@ -30,33 +20,12 @@
   (pair/T Document (pair/T (Nullable text/T) (pair/T i32/T bool/T))))
 ; Returns a document diagnostic or empty text.
 (import/fn document-error "span" "document-error" [Document] text/T)
-; Reports all written ranges.
-(import/fn ranges "span" "ranges" [transfer/TextInput transfer/TextInput] Edit)
 ; Formats the complete file.
-(import/fn format-file "span" "format-file" [transfer/TextInput transfer/TextInput] Edit)
+(import/fn format-file "span" "format-file" [transfer/TextInput transfer/TextInput] client/Edit)
 ; Repairs missing delimiters.
-(import/fn repair "span" "repair" [transfer/TextInput transfer/TextInput] Edit)
+(import/fn repair "span" "repair" [transfer/TextInput transfer/TextInput] client/Edit)
 ; Reports necessary insertions.
-(import/fn repair-edits "span" "repair-edits" [transfer/TextInput transfer/TextInput] Edit)
-; Returns an editing diagnostic or empty text.
-(import/fn edit-error "span" "edit-error" [Edit] text/T)
-; Returns null for reuse or the replacement text.
-(import/fn edit-source "span" "edit-source" [Edit] (Nullable text/T))
-
-(fn/private load-pages [(data transfer/TextInput) (s text/T) (start i32/T)] unit/T
-  (let/* [
-    (left (- (text/code-unit-length s) start))
-    (n (if (> left 32768) 32768 left))]
-    (do
-      (iter/for-each (iter/range 0 n)
-        (lambda [i] (memory/store-i16 page (* i 2) (text/code-unit-at s (+ start i)))))
-      (copy data start n)
-      (if (> left n) (load-pages data s (+ start n)) ()))))
-
-(fn/private field [(s text/T)] transfer/TextInput
-  (let data (buffer (text/code-unit-length s))
-    (do (load-pages data s 0) data)))
-
+(import/fn repair-edits "span" "repair-edits" [transfer/TextInput transfer/TextInput] client/Edit)
 ; Retains the source handle across calls.
 (global (mut source) (Nullable transfer/TextInput) (ref/null transfer/TextInput))
 ; Retains the label handle across calls.
@@ -65,36 +34,36 @@
 ; Retains both fields and stages a different character for subsequent write attempts.
 (fn retain [(original extern/T)] bool/T
   (let/* [
-    (a (field "a"))
-    (b (field "a"))
+    (a (client/field "a"))
+    (b (client/field "a"))
     ({first parsed second {first view second {first size second skip}}} (document a b original (ref/null (array/T (array/T text/T))) 1 0))]
     (do
       (global/set source (ref/nullable a))
       (global/set label (ref/nullable b))
-      (memory/store-i16 page 0 41)
+      (memory/store-i16 client/page 0 41)
       (and (ref/is-null view) (= size 1) (! skip) (= (units (document-error parsed)) 0)))))
 
 ; Attempts a write through one of the retained handles.
 (fn overwrite [(name bool/T)] unit/T
-  (copy (ref/require-non-null (if name (global/get label) (global/get source))) 0 1))
+  (client/copy (ref/require-non-null (if name (global/get label) (global/get source))) 0 1))
 
 ; Verifies the transfer page cannot grow.
 (fn fixed [] bool/T
-  (and (= (memory/size page) 1) (= (memory/grow page 1) -1)))
+  (and (= (memory/size client/page) 1) (= (memory/grow client/page 1) -1)))
 
-(fn/private empty [(edit Edit) (reuse bool/T)] bool/T
-  (and (= (units (edit-error edit)) 0)
-    (match (edit-source edit)
+(fn/private empty [(edit client/Edit) (reuse bool/T)] bool/T
+  (and (= (units (client/edit-error edit)) 0)
+    (match (client/edit-source edit)
       (null reuse)
       ((non-null value) (and (! reuse) (= (units value) 0))))))
 
 ; Distinguishes null reuse from an empty replacement or insertion list.
 (fn edits [] bool/T
   (and
-    (empty (format-file (field "(x)") (field "input.dx")) true)
-    (empty (repair (field "(x)") (field "input.dx")) true)
-    (empty (format-file (field " \t") (field "input.dx")) false)
-    (empty (repair-edits (field "(x)") (field "input.dx")) false)))
+    (empty (format-file (client/field "(x)") (client/field "input.dx")) true)
+    (empty (repair (client/field "(x)") (client/field "input.dx")) true)
+    (empty (format-file (client/field " \t") (client/field "input.dx")) false)
+    (empty (repair-edits (client/field "(x)") (client/field "input.dx")) false)))
 
 ; Counts all offsets checked so far in pairs.
 (global (mut received) i32/T 0)
@@ -111,28 +80,28 @@
       (iter/for-each (iter/range 0 count)
         (lambda [i]
           (let start (* 2 (+ base i))
-            (if (and (= (memory/load-i32 page (* 8 i)) start)
-              (= (memory/load-i32 page (+ (* 8 i) 4)) (+ start 1))) () (trap)))))
+            (if (and (= (memory/load-i32 client/page (* 8 i)) start)
+              (= (memory/load-i32 client/page (+ (* 8 i) 4)) (+ start 1))) () (trap)))))
       (global/set received (+ base count)))))
 
 ; Routes each page to a callback with no Wasm result.
-(elements calls 0 [(ref/values report)])
+(elements client/calls 0 [(ref/values report)])
 
 ; Verifies exact page delivery and the final empty result.
 (fn pages [(n i32/T)] bool/T
   (do
     (global/set expected n)
     (global/set received 0)
-    (and (empty (ranges (field (text/repeat "λ " n)) (field "input.dx")) false)
+    (and (empty (client/ranges (client/field (text/repeat "λ " n)) (client/field "input.dx")) false)
       (= (global/get received) n))))
 
 (fn/private reject [(original extern/T) (s text/T) (name text/T) (message text/T)] bool/T
-  (let reply (document (field s) (field name) original (ref/null (array/T (array/T text/T))) 0 0)
+  (let reply (document (client/field s) (client/field name) original (ref/null (array/T (array/T text/T))) 0 0)
     (and
       (text/= (document-error (get reply first)) message)
-      (text/= (edit-error (format-file (field s) (field name))) message)
-      (text/= (edit-error (repair (field s) (field name))) message)
-      (text/= (edit-error (ranges (field s) (field name))) message))))
+      (text/= (client/edit-error (format-file (client/field s) (client/field name))) message)
+      (text/= (client/edit-error (repair (client/field s) (client/field name))) message)
+      (text/= (client/edit-error (client/ranges (client/field s) (client/field name))) message))))
 
 ; Keeps source and label validation independent even when their adjacent units could form a pair.
 (fn invalid [(original extern/T)] bool/T
@@ -150,7 +119,7 @@
     (copy-text actual start count)
     (iter/for-each (iter/range 0 count)
       (lambda [i]
-        (if (= (memory/load-u16 page (* i 2)) (text/code-unit-at expected (+ start i))) () (trap))))
+        (if (= (memory/load-u16 client/page (* i 2)) (text/code-unit-at expected (+ start i))) () (trap))))
     true))
 
 ; Transfers both halves of a surrogate pair on different pages in each direction.
@@ -159,15 +128,15 @@
     (prefix (text/format ";" (text/repeat "." 32766) "🙂\r\n"))
     (name (text/format (text/repeat "p" 32767) "𐐷.dx"))
     (expected (text/format prefix "(λ x)"))
-    (edit (format-file (field (text/format prefix "  (λ x)")) (field name)))]
+    (edit (format-file (client/field (text/format prefix "  (λ x)")) (client/field name)))]
     (and
-      (empty (format-file (field expected) (field name)) true)
-      (= (units (edit-error edit)) 0)
-      (match (edit-source edit)
+      (empty (format-file (client/field expected) (client/field name)) true)
+      (= (units (client/edit-error edit)) 0)
+      (match (client/edit-source edit)
         (null false)
         ((non-null value)
           (and (= (units value) (text/code-unit-length expected))
             (check-page value expected 0 32768)
             (check-page value expected 32768 (- (units value) 32768)))))
-      (text/= (edit-error (ranges (field (text/format prefix ")")) (field name)))
+      (text/= (client/edit-error (client/ranges (client/field (text/format prefix ")")) (client/field name)))
         (text/format name ":2:1: unexpected closing delimiter )")))))
