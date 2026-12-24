@@ -123,6 +123,10 @@ export DX_CACHE_DIR=$work/cache
 
 run_group() {
   local i=$1 flag=${flags[$1]}
+  if [[ $flag == --exports ]]; then
+    bash "${scripts[i]}" --exports --compiler "$DX_COMPILER" --jobs "$jobs"
+    return
+  fi
   "$native" || flag=
   bash "${scripts[i]}" ${flag:+"$flag"}
 }

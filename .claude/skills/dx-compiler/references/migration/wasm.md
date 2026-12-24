@@ -16,6 +16,8 @@ Append `--list` to validate the inventory and entry points without compiling.
 Use `--compiler dx.wasm --list` to list supported module and diagnostic groups.
 Omit group names to exercise the complete module, CLI, runtime and ABI suites with that compiler.
 The runtime, ABI and CLI checks share the bootstrap worker limit and use separate temporary directories.
+For shared-memory bounds traps use [explicit bounds checks](../../../../../tests/wasm/atomic-memory/run.sh) with `-O signals-based-traps=n`.
+Wasmtime 48 can abort on the fault before a WAST assertion receives the trap.
 With multiple workers the full run schedules each dX module group and `wasm-interface` separately in the same worker pool.
 The adapter runtime runs dX groups through the parallel focused runner before checking the remaining modules.
 Use `tests/run-wasm.sh --compiler dx.wasm --jobs 1` for a serial full run or `--check-jobs 1` on the clean bootstrap.

@@ -26,6 +26,7 @@ memory-imports module memory-command
 integer-data module integer-command
 scalar-memory module scalar-command
 bulk-memory module bulk-command
+atomic-memory module atomic-command
 literal-arrays module literal-array-command
 literals module literal-command
 arrays module

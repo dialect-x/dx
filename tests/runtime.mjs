@@ -1,7 +1,6 @@
 import {execFileSync} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {readdirSync, readFileSync} from 'node:fs'
-import {checkAtomicMemory} from './atomic-memory.mjs'
 import {memoryFixtures, moduleCompiler} from './fixture.mjs'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
@@ -1446,8 +1445,6 @@ ${types}
     assert.throws(() => new WebAssembly.Instance(incompatible, {p: provider}), WebAssembly.LinkError)
   }
 }
-
-for (const width of ['i32', 'i64']) await checkAtomicMemory(compile, width)
 
 for (const width of ['i32', 'i64']) {
   const source = `(import/memory heap "host" "heap" ${width}/T 1)

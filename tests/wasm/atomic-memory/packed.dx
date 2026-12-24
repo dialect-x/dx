@@ -1,0 +1,117 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private constant [(kind text/T) (value i64/T)] text/T
+  (text/format "(" kind ".const "
+    (if (text/= kind "i32")
+      (text/format (i64/low-bits value))
+      (text/format value))
+    ")"))
+
+(fn/private returned [(call text/T) (expected text/T)] unit/T
+  (cli/println (text/format "(assert_return " call " " expected ")")))
+
+(fn/private trapped [(call text/T) (reason text/T)] unit/T
+  (cli/println (text/format "(assert_trap " call " \"" reason "\")")))
+
+; Compares all 32 bytes as four little-endian words with the packed cell contained in one word.
+(fn/private snapshot [(offset i32/T) (mask i64/T) (expected i64/T)] unit/T
+  (let/* [
+    (sentinel (i64/literal "0xa5a5a5a5a5a5a5a5"))
+    (words (array/map (array/literal i32/T 0 8 16 24)
+      (lambda [at]
+        (constant "i64"
+          (if (and (<= at offset) (< offset (+ at 8)))
+            (let shift (i64/from-i32 (* (- offset at) 8))
+              (i64/| (i64/& sentinel (i64/^ (i64/<< mask shift) (i64/from-i32 -1))) (i64/<< expected shift)))
+            sentinel)))))]
+    (returned "(invoke $packed \"snapshot\")" (text/join words " "))))
+
+(fn/private updated [(op text/T) (old i64/T) (operand i64/T) (comparison i64/T) (mask i64/T)] i64/T
+  (i64/& (match op
+    ("add" (i64/+ old operand))
+    ("sub" (i64/- old operand))
+    ("and" (i64/& old operand))
+    ("or" (i64/| old operand))
+    ("xor" (i64/^ old operand))
+    ("exchange" operand)
+    ("compare" (if (i64/= old (i64/& comparison mask)) operand old))
+    (_ (trap))) mask))
+
+(fn/private packed-cell [(address text/T) (bits i32/T) (storage i32/T)] unit/T
+  (let/* [
+    (kind (text/format "i" bits))
+    (suffix (text/format bits "x" storage))
+    (span (i32// storage 8))
+    (offset (* 3 span))
+    (modulus (i64/<< (i64/from-i32 1) (i64/from-i32 storage)))
+    (mask (i64/- modulus (i64/from-i32 1)))
+    (value (i64/- modulus (i64/from-i32 2)))
+    (operand (i64/literal "0x100000003"))
+    (pattern (i64/literal "0x12345678fedcba98"))
+    (low (i64/& pattern mask))
+    (call (lambda [(instance text/T) (op text/T) (at i32/T) (args text/T)] text/T
+      (text/format "(invoke " instance " \"" op suffix "\" " (constant address (i64/from-i32 at)) args ")")))
+    (store (lambda [(n i64/T)] unit/T
+      (do
+        (cli/println "(invoke $packed \"fill\")")
+        (cli/println (call "$writer" "write" offset (text/format " " (constant kind n)))))))]
+    (do
+      (store pattern)
+      (returned (call "$reader" "read" offset "") (constant kind low))
+      (snapshot offset mask low)
+      (array/for-each (array/literal text/T "add" "sub" "and" "or" "xor" "exchange" "compare")
+        (lambda [op]
+          (let/* [
+            (compare (text/= op "compare"))
+            (match-value (i64/+ value modulus))
+            (miss-value (i64/- value (i64/from-i32 1)))
+            (second-operand (if compare operand (i64/from-i32 -1)))
+            (arguments (lambda [(comparison i64/T) (n i64/T)] text/T
+              (text/format
+                (if compare (text/format " " (constant kind comparison)) "")
+                " " (constant kind n))))
+            (exercise (lambda [(args text/T) (expected i64/T)] unit/T
+              (do
+                (store value)
+                (returned (call "$writer" op offset args) (constant kind value))
+                (snapshot offset mask expected))))
+            (first-args (arguments match-value operand))
+            (last-result (updated op value second-operand miss-value mask))
+            ; The provider starts with one page and these checks do not grow it.
+            (bad-address (if (> span 1) (+ offset 1) 65536))
+            (reason (if (> span 1) "unaligned atomic" "out of bounds memory access"))]
+            (do
+              (exercise first-args (updated op value operand match-value mask))
+              (exercise (arguments miss-value second-operand) last-result)
+              (trapped (call "$writer" op bad-address first-args) reason)
+              (snapshot offset mask last-result)))))
+      (if (> span 1)
+        (do
+          (trapped (call "$writer" "write" (+ offset 1) (text/format " " (constant kind (i64/from-i32 0)))) "unaligned atomic")
+          (trapped (call "$reader" "read" (+ offset 1) "") "unaligned atomic")
+          (snapshot offset mask value))
+        ()))))
+
+(fn/private checks [(address text/T)] unit/T
+  (do
+    (cli/println
+      (text/format "(module $packed\n"
+        "  (import \"env\" \"heap\" (memory " address " 1 2 shared))\n"
+        "  (func (export \"fill\") (" address ".const 0) (i32.const 165) (" address ".const 32) memory.fill)\n"
+        "  (func (export \"snapshot\") (result i64 i64 i64 i64)\n"
+        "    (i64.load (" address ".const 0)) (i64.load (" address ".const 8))\n"
+        "    (i64.load (" address ".const 16)) (i64.load (" address ".const 24))))"))
+    (packed-cell address 32 8)
+    (packed-cell address 32 16)
+    (packed-cell address 64 8)
+    (packed-cell address 64 16)
+    (packed-cell address 64 32)))
+
+; Emits packed atomic memory checks for the requested address type.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "i32" :rest) (checks "i32"))
+    ((:array "i64" :rest) (checks "i64"))
+    (_ (cli/exit 2))))

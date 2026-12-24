@@ -55,16 +55,17 @@ for (const [name, checks] of Object.entries(standaloneEditGroups)) {
   groups.set(name, [...wasi, 'tests/check-session.mjs', '--compiler', command,
     ...checks.map(check => '--' + check)])
 }
-for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
-  const node = ['script', 'type-query', 'command-exports'].includes(name) ? wasi : [process.execPath]
+for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'source-map', 'arithmetic-map', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
+  const node = ['script', 'type-query'].includes(name) ? wasi : [process.execPath]
   groups.set(name, [...node, `tests/${name}.mjs`, '--compiler', command])
 }
 for (const name of ['codec', 'command-runner', 'compression', 'http', 'libraries', 'search-cache', 'source-ranges', 'supervise', 'tree-tools']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 for (const line of readFileSync(join(repo, 'tests/command-scripts.txt'), 'utf8').trim().split('\n')) {
-  const [name, script, native] = line.split(' ')
-  groups.set(name, ['bash', script, ...(native && values.native ? [native] : [])])
+  const [name, script, flag] = line.split(' ')
+  const args = flag === '--exports' ? [flag, '--compiler', command] : flag && values.native ? [flag] : []
+  groups.set(name, ['bash', script, ...args])
 }
 groups.set('offline-help', ['bash', 'tests/offline-help.sh'])
 groups.set('completion', ['bash', 'tests/completion.bash'])

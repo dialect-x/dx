@@ -95,14 +95,14 @@ try {
   `, {flag: 'wx'})
   assert.equal(run('environment').stdout, compiler + '\ndX command checks passed\n')
   assert.deepEqual(JSON.parse(run('core-emission').stdout.split('\n')[0]), ['--compiler', compiler, '--core'])
-  copyFileSync(new URL('run-wasm.sh', import.meta.url), join(cwd, 'tests/run-wasm.sh'))
+  writeFileSync(join(cwd, 'tests/run-wasm.sh'), 'node tests/focused.mjs "$@"\n', {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/focused.mjs'), `
     console.log(JSON.stringify([...process.argv.slice(2)]))
   `, {flag: 'wx'})
-  copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/command-exports.mjs'), constants.COPYFILE_EXCL)
   const exportsRun = run(...selected, '--jobs', '3', 'command-exports')
   assert.equal(exportsRun.status, 0, exportsRun.stderr)
-  assert.deepEqual(JSON.parse(exportsRun.stdout.split('\n')[0]), ['--compiler', compiler, '--jobs', '3'])
+  assert.deepEqual(JSON.parse(exportsRun.stdout.split('\n')[0]), ['--exports', '--compiler', compiler, '--jobs', '3'])
+  copyFileSync(new URL('run-wasm.sh', import.meta.url), join(cwd, 'tests/run-wasm.sh'))
   if (native.includes('check-session')) {
     copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/build-session.mjs'), constants.COPYFILE_EXCL)
     const split = run(...selected, '--native', '--jobs', '1', 'check-session', 'build-session')

@@ -1,0 +1,112 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private address [(width text/T) (offset i32/T)] text/T
+  (text/format "(" width ".const " offset ")"))
+
+(fn/private constant [(bits i32/T) (value i64/T)] text/T
+  (text/format "(i" bits ".const " (text/of-i64 value) ")"))
+
+(fn/private invoke [(instance text/T) (op text/T) (bits i32/T) (pointer text/T) (args text/T)] text/T
+  (text/format "(invoke " instance " \"" op bits "\" " pointer
+    (if (text/= args "") "" (text/format " " args)) ")"))
+
+(fn/private returns [(call text/T) (bits i32/T) (value i64/T)] unit/T
+  (cli/println (text/format "(assert_return " call " " (constant bits value) ")")))
+
+(fn/private read-cell [(instance text/T) (bits i32/T) (pointer text/T) (expected i64/T)] unit/T
+  (returns (invoke instance "read" bits pointer "") bits expected))
+
+(fn/private write-cell [(instance text/T) (bits i32/T) (pointer text/T) (value i64/T)] unit/T
+  (cli/println (invoke instance "write" bits pointer (constant bits value))))
+
+; Computes the expected value with ordinary integer operations at the cell width.
+(fn/private update-result [(op text/T) (bits i32/T) (before i64/T) (operand i64/T)] i64/T
+  (let value
+    (match op
+      ("sub" (i64/- before operand))
+      ("and" (i64/& before operand))
+      ("or" (i64/| before operand))
+      ("xor" (i64/^ before operand))
+      ("exchange" operand)
+      (_ (trap)))
+    (if (= bits 32) (i64/from-i32 (i64/low-bits value)) value)))
+
+(fn/private update-case [(op text/T) (bits i32/T) (pointer text/T) (before i64/T) (operand i64/T)] unit/T
+  (do
+    (write-cell "$writer" bits pointer before)
+    (returns (invoke "$reader" op bits pointer (constant bits operand)) bits before)
+    (read-cell "$writer" bits pointer (update-result op bits before operand))))
+
+(fn/private compare-cell [(instance text/T) (bits i32/T) (pointer text/T) (expected i64/T) (replacement i64/T) (before i64/T)] unit/T
+  (returns
+    (invoke instance "compare" bits pointer (text/format (constant bits expected) " " (constant bits replacement)))
+    bits before))
+
+(fn/private trapped-accesses [(bits i32/T) (pointer text/T) (value i64/T) (replacement i64/T) (reason text/T)] unit/T
+  (let/* [
+    (one (constant bits (i64/from-i32 1)))
+    (old (constant bits value))
+    (next (constant bits replacement))]
+    (array/for-each
+      (array/literal text/T
+        (invoke "$writer" "add" bits pointer one)
+        (invoke "$reader" "compare" bits pointer (text/format old " " next))
+        (invoke "$writer" "write" bits pointer old)
+        (invoke "$reader" "read" bits pointer ""))
+      (lambda [call] (cli/println (text/format "(assert_trap " call " \"" reason "\")"))))))
+
+(fn/private full-width [(width text/T) (bits i32/T) (value i64/T) (replacement i64/T) (maximum i64/T)] unit/T
+  (let/* [
+    (page-size 65536)
+    (offset (- page-size (i32// bits 8)))
+    (pointer (address width offset))
+    (one (i64/from-i32 1))
+    (minimum (i64/- (i64/- (i64/from-i32 0) maximum) one))]
+    (do
+      (write-cell "$writer" bits pointer value)
+      (read-cell "$reader" bits pointer value)
+      (read-cell "$full" bits pointer value)
+      (write-cell "$full" bits pointer replacement)
+      (read-cell "$reader" bits pointer replacement)
+      (compare-cell "$writer" bits pointer value maximum replacement)
+      (compare-cell "$reader" bits pointer replacement maximum replacement)
+      (returns (invoke "$writer" "add" bits pointer (constant bits one)) bits maximum)
+      (read-cell "$full" bits pointer minimum)
+      (compare-cell "$reader" bits pointer minimum replacement minimum)
+      (array/for-each (array/literal text/T "sub" "and" "or" "xor" "exchange")
+        (lambda [op]
+          (do
+            (update-case op bits pointer minimum one)
+            (update-case op bits pointer value replacement)
+            (update-case op bits pointer maximum value))))
+      (write-cell "$writer" bits pointer replacement)
+      (trapped-accesses bits (address width (- offset 1)) value replacement "unaligned atomic")
+      (trapped-accesses bits (address width page-size) value replacement "out of bounds memory access")
+      (read-cell "$full" bits pointer replacement))))
+
+; Emits ordinary memory accessors as an independent check of the client instructions.
+(fn/private host-access [(width text/T) (bits i32/T)] unit/T
+  (cli/println
+    (text/format
+      "  (func (export \"read" bits "\") (param " width ") (result i" bits ")"
+      " (i" bits ".load (local.get 0)))\n"
+      "  (func (export \"write" bits "\") (param " width " i" bits ")"
+      " (i" bits ".store (local.get 0) (local.get 1)))")))
+
+; Emits full-width atomic memory assertions for the requested address type.
+(fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (width (match (array/maybe-get args 0)
+      ((Some "i32") "i32")
+      ((Some "i64") "i64")
+      (_ (do (cli/exit 2) (trap)))))]
+    (do
+      (cli/println (text/format "(module $full (memory (import \"env\" \"heap\") " width " 1 2 shared)"))
+      (host-access width 32)
+      (host-access width 64)
+      (cli/println ")")
+      (full-width width 32 (i64/from-i32 -123456789) (i64/from-i32 42) (i64/from-i32 2147483647))
+      (full-width width 64 (i64/literal "9007199254740993") (i64/from-i32 -42) (i64/literal "9223372036854775807")))))

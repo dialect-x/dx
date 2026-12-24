@@ -86,6 +86,12 @@ The [linear memory tests](../../tests/standalone/memory.test.dx) exercise mixed-
 Run `tests/run-wasm.sh scalar-memory bulk-memory` for the [scalar layouts](../../tests/wasm/scalar-memory/check.dx) and [bulk operations](../../tests/wasm/bulk-memory/check.wast) without Node.
 The scalar checks read the stored bits from the host memory at an unaligned address and at the end of the page.
 The bulk checks retain the same memory across traps and instantiate the same binary with a new memory after dropping a segment.
+
+Run `tests/run-wasm.sh atomic-memory atomic-command` for shared memories with 32-bit and 64-bit addresses.
+The [worker checks](../../tests/wasm/atomic-memory/wait.sh) share a memory with a new instance, wait on 32-bit and 64-bit cells and require one notification to wake each worker.
+The [full-width checks](../../tests/wasm/atomic-memory/full.dx) compare updates at the end of a page with ordinary arithmetic.
+The [packed checks](../../tests/wasm/atomic-memory/packed.dx) compare all 32 surrounding bytes after writes, updates and traps.
+The runner uses explicit Wasmtime bounds checks for these shared-memory traps.
 Use `bash tests/wasm/group.sh scalar-command --compiler FILE.wasm` or `bulk-command` in place of `scalar-command` to check command exports.
 The [host checks](../../tests/signatures.mjs) inspect the largest static offsets and verify that effective addresses trap on overflow.
 The [decimal tests](../../tests/decimal.test.dx) cover exact exponent cancellation, long fractional tails and underflow.

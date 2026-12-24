@@ -46,7 +46,7 @@ export PATH="$work/bin:$PATH" calls="$work/calls" DX_COMPILER=stale.wasm
 : > 'candidate compiler.wasm'
 cd 'sample suite/tests'
 printf '%s\n' 'first tests/first.sh --native' 'second tests/second.sh' 'bad tests/bad.sh' > command-scripts.txt
-printf '%s\n' 'slow tests/slow.sh' 'silent tests/silent.sh' >> command-scripts.txt
+printf '%s\n' 'slow tests/slow.sh' 'silent tests/silent.sh' 'command-exports tests/run-wasm.sh --exports' >> command-scripts.txt
 cat > slow.sh <<'SH'
 for ((n=0; n<500; n++)); do
   if [[ -f release ]]; then echo slow; exit 0; fi
@@ -162,6 +162,10 @@ bash "$wasm" --exports --list | grep -qx export-bytes
 bash "$wasm" --exports --compiler "$candidate" | grep -qx 'export-bytes passed'
 bash "$wasm" --compiler "$candidate" export-bytes | grep -qx 'export-bytes passed'
 grep -qx export-bytes 'sample suite/export-calls'
+rm 'sample suite/export-calls'
+bash "$runner" --native --compiler "$candidate" --jobs 1 command-exports > exports-output
+printf 'export-bytes passed\ndX command checks passed\n' | cmp - exports-output
+printf 'export-bytes\n' | cmp - 'sample suite/export-calls'
 rm 'sample suite/export-calls'
 if bash "$wasm" --exports --adapter "$candidate" --list 2>/dev/null; then exit 1; fi
 for row in 'other module' 'bytes module' 'bad unknown' 'new-group focused alias' \

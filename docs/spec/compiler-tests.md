@@ -31,7 +31,7 @@ Use either column directly with the command compiler, for example `tests/run-was
 Both groups check runtime behavior through linked dX clients and Wasm trap assertions.
 The command group also compares stripped binaries for discarded expressions, constant reads and unused imports.
 Command names and group names must be unique across the inventory.
-The broader `tests/commands.sh command-exports` suite runs the remaining JavaScript checks and schedules the full export inventory once.
+The `tests/commands.sh command-exports` group runs the same inventory as `tests/run-wasm.sh --exports` without Node.
 Use `tests/commands.sh --jobs 1 command-exports` to serialize the command fixtures for troubleshooting.
 For a single migrated check use its command name directly through `tests/run-wasm.sh`.
 

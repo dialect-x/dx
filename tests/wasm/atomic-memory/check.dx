@@ -1,0 +1,83 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(struct/private Program [(body text/Builder) (exports text/Builder) (address text/T)])
+
+(fn/private save [(path text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private emit [(out Program) (name text/T) (args text/T) (result text/T) (op text/T)] unit/T
+  (do
+    (text/append (get out body) (text/format "(fn " name " [" args "] " result " (" op "))\n"))
+    (text/append (get out exports) (text/format "(export \"" name "\" " name ")\n"))))
+
+(fn/private atomic [(out Program) (name text/T) (args text/T) (result text/T) (op text/T) (operands text/T)] unit/T
+  (emit out name (text/format "(p " (get out address) ")" args) result
+    (text/format "memory/atomic-" op " c/heap p" operands)))
+
+(fn/private update [(out Program) (cell text/T) (ty text/T) (suffix text/T) (op text/T)] unit/T
+  (atomic out (text/format op cell) (text/format " (n " ty ")") ty (text/format op "-" suffix) " n"))
+
+(fn/private compare [(out Program) (cell text/T) (ty text/T) (suffix text/T)] unit/T
+  (atomic out (text/format "compare" cell) (text/format " (e " ty ") (n " ty ")") ty
+    (text/format "compare-exchange-" suffix) " e n"))
+
+(fn/private access [(out Program) (cell text/T) (ty text/T) (load text/T) (store text/T) (packed bool/T)] unit/T
+  (let/* [
+    (read (lambda [] (atomic out (text/format "read" cell) "" ty (text/format "load-" load) "")))
+    (write (lambda [] (atomic out (text/format "write" cell) (text/format " (x " ty ")") "unit/T"
+      (text/format "store-" store) " x")))]
+    (if packed (do (read) (write)) (do (write) (read)))))
+
+(fn/private client [(out Program)] unit/T
+  (let/* [
+    (updates (array/literal _ "sub" "and" "or" "xor" "exchange"))
+    (packed (lambda [(cell text/T) (ty text/T) (suffix text/T)] unit/T
+      (do
+        (update out cell ty suffix "add")
+        (array/for-each updates (lambda [op] (update out cell ty suffix op)))
+        (compare out cell ty suffix))))]
+    (do
+      (array/for-each updates (lambda [op]
+        (do (update out "32" "i32/T" "i32" op) (update out "64" "i64/T" "i64" op))))
+      (access out "32x8" "i32/T" "byte" "byte" true)
+      (access out "32x16" "i32/T" "u16" "i16" true)
+      (access out "64x8" "i64/T" "u8-as-i64" "i64-as-i8" true)
+      (access out "64x16" "i64/T" "u16-as-i64" "i64-as-i16" true)
+      (access out "64x32" "i64/T" "u32-as-i64" "i64-as-i32" true)
+      (packed "32x8" "i32/T" "u8-as-i32")
+      (packed "32x16" "i32/T" "u16-as-i32")
+      (packed "64x8" "i64/T" "u8-as-i64")
+      (packed "64x16" "i64/T" "u16-as-i64")
+      (packed "64x32" "i64/T" "u32-as-i64")
+      (atomic out "wait32" " (e i32/T) (t i64/T)" "i32/T" "wait-i32" " e t")
+      (atomic out "wait64" " (e i64/T) (t i64/T)" "i32/T" "wait-i64" " e t")
+      (atomic out "signal" " (n i32/T)" "i32/T" "notify" " n")
+      (emit out "fence" "" "unit/T" "atomic/fence")
+      (update out "32" "i32/T" "i32" "add")
+      (update out "64" "i64/T" "i64" "add")
+      (compare out "32" "i32/T" "i32")
+      (compare out "64" "i64/T" "i64")
+      (access out "32" "i32/T" "i32" "i32" false)
+      (access out "64" "i64/T" "i64" "i64" false))))
+
+; Generates a shared memory provider and a client for each address width.
+(fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (width (array/get args 0))
+    (address (text/format width "/T"))
+    (entry (if (text/= (array/get args 1) "atomic-command") "(fn main [] unit/T ())\n" ""))
+    (out (new Program (text/builder) (text/builder) address))]
+    (do
+      (save "provider.dx" (text/format "(memory heap " address " 1 2 :shared)\n(export \"heap\" (memory heap))\n" entry))
+      (save (text/format "shared/cells-" width ".dx")
+        (text/format "(import/memory heap \"env\" \"heap\" " address " 1 2 :shared)\n"))
+      (client out)
+      (save "client.dx" (text/format "(import shared/cells-" width " :as c)\n"
+        (text/of-builder (get out body)) entry
+        (if (text/= entry "") "" (text/of-builder (get out exports))))))))
