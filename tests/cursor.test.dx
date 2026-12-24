@@ -19,6 +19,24 @@
 (fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
   (method iter/Cursor next cursor))
 
+(test "dedup-by emits immediately and computes one key per consumed item"
+  (let/* [
+    (c (new Countdown 5 0))
+    (calls (array/literal _ 0))
+    (heads (iter/dedup-by (iter/of-cursor c) (lambda [n]
+      (do (array/set calls 0 (+ 1 (array/get calls 0))) (> n 3)))))]
+    (and
+      (= (get c pulls) 0)
+      (match (iter/next heads) ((Some 5) true) (_ false))
+      (= (get c pulls) 1)
+      (= (array/get calls 0) 1)
+      (match (iter/next heads) ((Some 3) true) (_ false))
+      (= (get c pulls) 3)
+      (= (array/get calls 0) 3)
+      (match (iter/next heads) ((None) true) (_ false))
+      (= (get c pulls) 6)
+      (= (array/get calls 0) 5))))
+
 (test "runs-by reads one item ahead and saves its key across pulls"
   (let/* [
     (c (new Countdown 5 0))

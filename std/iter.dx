@@ -276,6 +276,20 @@
 (fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
   (new T (lambda [] (find items keep))))
 
+(struct/private (RunKey Key) [(mut previous (option/T Key))])
+
+; Yields the first item of each consecutive run of equal keys without reading ahead.
+; Computes each key once and retains only the last emitted key.
+(fn (dedup-by Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key))] (T Item)
+  (let state (new (RunKey Key) (variant option/T None))
+    (filter items (lambda [item]
+      (let current (apply key item)
+        (if (match (get state previous)
+          ((Some last) (equal/same last current))
+          ((None) false))
+          false
+          (do (set state previous (variant option/T Some current)) true)))))))
+
 ; Yields the first item for each distinct key in source order.
 ; Computes each key once on demand and retains one key per distinct result.
 (fn (distinct-by Item (Key hash/Hash)) [(items (T Item)) (key (-> Item Key))] (T Item)

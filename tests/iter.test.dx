@@ -2,6 +2,19 @@
 (import std/iter)
 (import std/text)
 
+(test "dedup-by retains the first item of each run including keys that return"
+  (let values (array/literal text/T "a" "b" "cd" "e" "f")
+    (match (array/of-iter (iter/dedup-by (iter/of-array values) (lambda [s] (text/code-unit-length s))))
+      ((:array "a" "cd" "e") true)
+      (_ false))))
+
+(test "dedup-by skips long runs and handles empty input"
+  (and
+    (match (iter/next (iter/dedup-by (iter/range 0 0) (lambda [n] n))) ((None) true) (_ false))
+    (match (array/of-iter (iter/dedup-by (iter/range 0 100001) (lambda [n] (< n 100000))))
+      ((:array 0 100000) true)
+      (_ false))))
+
 (test "runs-by keeps separated keys in independent arrays"
   (let/* [
     (values (array/literal text/T "a" "b" "cd" "e" "f"))

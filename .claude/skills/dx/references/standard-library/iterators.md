@@ -50,6 +50,23 @@ The first pull waits for a key change or the end of the input, so every run must
       (_ false))))
 ```
 
+Use `iter/dedup-by` when you only need the first item of each run.
+It emits that item immediately and remembers one key for comparison with the next item.
+A later item with the same key survives if another key intervenes.
+Use `iter/distinct-by` to suppress repetitions across the entire stream.
+Asking for another item during an infinite run of equal keys will wait forever.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "keep the first reading after each change of sign"
+  (let numbers (iter/of-array (array/literal _ -3 -1 0 4 -2))
+    (match (array/of-iter (iter/dedup-by numbers (lambda [n] (< n 0))))
+      ((:array -3 0 -2) true)
+      (_ false))))
+```
+
 Use `(iter/windows items size)` for overlapping runs of exactly `size` items.
 For example, `(iter/windows (iter/range 1 5) 3)` yields the arrays `[1 2 3]` and `[2 3 4]`.
 The first pull fills the window and each later pull advances by one item.
