@@ -53,7 +53,7 @@ Use [range.dx](../../../../../compiler/range.dx) for the separate stdin inspecti
 
 ## Checking local library graphs
 
-Run `node tests/deps.mjs --compiler dx.wasm` to compare local reports and diagnostics with the default launcher.
+Run `tests/commands.sh --compiler dx.wasm deps` to compare local reports and diagnostics with the default launcher.
 Use `deps` or `deps-json` on the standalone command with the library directory in `--entry` relative to the workspace preopen.
 The default Linux amd64 launcher runs [dependency-report.dx](../../../../../compiler/dependency-report.dx) for library graphs.
 Keep manifest and lockfile reads in [library-input.dx](../../../../../compiler/library-input.dx) so the command and the compiler agree on missing files and workspace boundaries.
@@ -77,7 +77,7 @@ The graph supplies a resolver to `source/load-library`.
 Resolve each import and inline namespace in `module/bind` before consulting the loaded namespace cache.
 Keep the written alias and use the provider’s declared name for namespace identity.
 Exercise a private import from a later file after its provider has loaded the same namespace.
-The integration fixture in `tests/deps.mjs` checks shared opaque types, position queries and separate workspace and script grants.
+The integration fixture in `tests/commands/deps.sh` checks shared opaque types, position queries and separate workspace and script grants.
 
 ## Checking pinned libraries
 

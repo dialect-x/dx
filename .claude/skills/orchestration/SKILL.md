@@ -35,6 +35,8 @@ Have workers return their changes, verification results and unresolved assumptio
 Review each change against the original behavior and correct omissions before integration.
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
+For Node removal, run the original command cases with a failing `node` first on `PATH` inside the test driver.
+Record which launcher calls still invoke it after installing matching native helpers and check those cases again after migration.
 When replacing a reference library, check the generated inputs too, since a different encoder can change the cases under test.
 Deliberately perturb one result to confirm the new check detects the error.
 For example, add a byte to the output of a rejected command and check that the comparison fails even when its exit status and diagnostic match.

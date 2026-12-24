@@ -500,8 +500,9 @@ list_workspace() (
   local compiler=$test_compiler work dir entry heap=134217728 status=0
   local -a source=()
   [[ ! -L $repo/std && ! -L $repo/tools && ! -L $repo/tools/test.mjs ]] &&
-    stream_arguments "$workspace" "$label" "$filter" "$repo" "$compiler" &&
-    inspection_file "$workspace" --saved-test && stream_work || exit 2
+    stream_arguments "$workspace" "$label" "$filter" "$repo" "$compiler" || exit 2
+  require_workspace_entry --saved-test "$label: "
+  stream_work || exit 2
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
   local -a grant=()

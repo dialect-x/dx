@@ -38,7 +38,7 @@ These local timings include concurrent test activity.
 
 The [resident project checks](../../tests/check-session.mjs) switch a dependency between two loaded providers by editing only a manifest.
 They compare the resulting direct and inferred type errors with a fresh check and verify recovery after restoring the original binding.
-The [dependency checks](../../tests/deps.mjs) share an opaque type across a diamond even when its defining library contains a namespace cycle.
+The [dependency checks](../../tests/commands/deps.sh) share an opaque type across a diamond even when its defining library contains a namespace cycle.
 
 [Library reports](../../compiler/library.test.dx) remain readable as dX data when the workspace moves and dependency declarations change order.
 [Manifest](../../compiler/manifest.test.dx) and [lockfile](../../compiler/lock.test.dx) tests check relative HTTPS paths and prevent pinned providers from granting repository access or adding editable dependencies.
