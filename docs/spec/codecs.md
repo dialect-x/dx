@@ -18,7 +18,7 @@ When reading a whole file or standard input, the [command library](../../std/cli
 It widens ASCII runs directly into UTF-16 and feeds mixed regions to the streaming decoder.
 An ASCII byte cannot continue a multibyte sequence, so the reader checks for incomplete input before each direct copy.
 The decoder's offsets include skipped bytes when reported to callers.
-The [input tests](../../tests/stdin-lines.mjs) cover every byte lane, shorter suffixes, split UTF-8 sequences and host read errors after skipped blocks.
+The [input tests](../../tests/wasm/stdin/check.dx) cover every byte lane, shorter suffixes, split UTF-8 sequences and host read errors after skipped blocks.
 
 The [UTF-8 encoder](../../std/utf8.dx) counts complete groups of four ASCII code units at the start of a string.
 It validates the rest before allocating the output and copies the prefix at the same offsets.
@@ -79,7 +79,9 @@ The [writer tests](../../tests/scoped-file.mjs) exercise partial writes, invalid
 
 The [CLI byte reader](../../std/cli.dx) combines short reads in a scratch page before copying complete pages into the result.
 A whole-stream read of oversized stdin consumes one byte beyond the limit and leaves all later bytes for the next read.
-The [stream tests](../../tests/stdin-lines.mjs) cover partial words, page boundaries, exact limits and failures after complete pages.
+The [stream tests](../../tests/wasm/stdin/check.dx) cover partial words, page boundaries, exact limits and failures after complete pages.
+The [dX host](../../tests/wasm/stdin/host.dx) supplies only the reads allowed for each cursor step and verifies output bytes, buffer capacities and descriptor lifetimes.
+Run `tests/run-wasm.sh stdin` to exercise both file and standard input paths without Node.
 
 The [CLI byte writer](../../std/cli.dx) fills the first scratch page before writing the next slice.
 It retries only the unwritten suffix and reports a host error on invalid progress.

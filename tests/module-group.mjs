@@ -7,7 +7,6 @@ import {checkExceptions} from './exception.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkDirectory} from './directory.mjs'
-import {checkStdinLines} from './stdin-lines.mjs'
 import {checkWebSocket} from './websocket.mjs'
 import {checkProcess} from './process.mjs'
 import {checkRandom} from './random.mjs'
@@ -46,7 +45,7 @@ export const moduleGroups = {
   utf8: dxGroup('utf8'),
   directory: (work, compile) => checkDirectory(compile),
   'scoped-file': (work, compile) => checkScopedFile(compile),
-  stdin: (work, compile) => checkStdinLines(compile),
+  stdin: dxGroup('stdin'),
   csv: dxGroup('csv'),
   jsonrpc: dxGroup('jsonrpc'),
   websocket: (work, compile) => checkWebSocket(compile),

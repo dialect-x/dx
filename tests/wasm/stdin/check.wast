@@ -1,0 +1,7 @@
+(assert_return (invoke "buffers") (i32.const 1))
+(assert_return (invoke "line-cursors") (i32.const 1))
+(assert_return (invoke "chunk-cursors") (i32.const 1))
+(assert_return (invoke "row-cursors") (i32.const 1))
+(assert_return (invoke "folds") (i32.const 1))
+(assert_return (invoke "finalizers") (i32.const 1))
+(assert_return (invoke "complete-input") (i32.const 1))

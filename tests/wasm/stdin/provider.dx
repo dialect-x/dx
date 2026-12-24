@@ -1,0 +1,73 @@
+(import std/cli)
+(import std/result)
+(import std/iter)
+(import std/csv)
+
+; Represents a line or chunk cursor.
+(type/alias Chunks (iter/T (result/T text/T cli/TextReadError)))
+
+; Represents a CSV cursor.
+(type/alias Rows (iter/T (result/T csv/Row (csv/ReadError cli/TextReadError))))
+
+; Creates a lazy line cursor.
+(fn lines [] Chunks (cli/stdin-lines))
+
+; Creates a lazy UTF-8 cursor.
+(fn chunks [] Chunks (cli/stdin-chunks))
+
+; Creates a CSV reader over the UTF-8 cursor.
+(fn rows [] Rows (csv/try-rows (cli/stdin-chunks)))
+
+(fn/private input-error [(error cli/TextReadError)] i64/T
+  (match error
+    ((Io errno) (i64/from-i32 (- 0 errno)))
+    ((InvalidUtf8 at) (i64/- (i64/from-i32 -100) at))))
+
+; Emits one text item and returns its UTF-16 length or an input status.
+(fn pull [(source Chunks)] i64/T
+  (match (iter/next source)
+    ((None) (i64/from-i32 0))
+    ((Some (Err error)) (input-error error))
+    ((Some (Ok text)) (do (cli/print text) (i64/from-i32 (text/code-unit-length text))))))
+
+; Emits one CSV row or returns a source or syntax error.
+(fn row [(source Rows)] i64/T
+  (match (iter/next source)
+    ((None) (i64/from-i32 0))
+    ((Some (Err (Input _ error))) (input-error error))
+    ((Some (Err (Syntax _ at))) (i64/- (i64/from-i32 -1000) at))
+    ((Some (Ok fields)) (do (cli/println (csv/write-row fields)) (i64/from-i32 1)))))
+
+; Invokes the host hook before processing each line.
+(import/fn visit "test" "visit" [] unit/T)
+
+(fn/private step [(count i32/T) (line text/T)] (result/T i32/T text/T)
+  (do (visit) (if (text/= line "STOP") (variant result/T Err "stopped")
+    (do (cli/println line) (variant result/T Ok (+ count 1))))))
+
+(fn/private status [(outcome (result/T i32/T (cli/LineError text/T)))] i64/T
+  (match outcome
+    ((Ok n) (i64/from-i32 n))
+    ((Err (Io e)) (i64/from-i32 (- 0 e)))
+    ((Err (Consumer reason)) (if (text/= reason "stopped") (i64/from-i32 -1) (trap)))
+    ((Err (InvalidUtf8 at)) (i64/- (i64/from-i32 -100) at))))
+
+; Folds standard input until an error, a stop request or EOF.
+(fn run [] i64/T (status (cli/fold-stdin-lines 0 step)))
+
+; Folds lines from a named file.
+(fn file [] i64/T (status (cli/fold-file-lines "lines" 0 step)))
+
+; Echoes a bounded binary input and reports its byte length.
+(fn binary [(limit i32/T)] i32/T
+  (match (cli/read-stdin-bytes limit)
+    ((Ok data) (do (cli/write-bytes data) (byte-array/length data)))
+    ((Err (InputLimit)) -1000)
+    ((Err (Io errno)) (- 0 errno))))
+
+; Echoes a complete text input and reports its UTF-16 length.
+(fn whole [(from-file bool/T)] i64/T
+  (match (if from-file (cli/read-file-text "source") (cli/read-stdin-text))
+    ((Ok contents) (do (cli/print contents) (i64/from-i32 (text/code-unit-length contents))))
+    ((Err (Io e)) (i64/from-i32 (- 0 e)))
+    ((Err (InvalidUtf8 at)) (i64/- (i64/from-i32 -100) at))))

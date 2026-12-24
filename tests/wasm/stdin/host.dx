@@ -1,0 +1,117 @@
+(import std/equal)
+(import std/iter)
+(import std/utf8)
+
+; Calls back into the checker through the shared mock interface.
+(import/table callbacks "test" "calls" funcref 5)
+; Holds the provider's actual iovecs and byte buffers.
+(import/memory scratch "provider" "memory" 1)
+; Identifies the callback failure expected to pass through the file finalizer.
+(tag interrupted [])
+
+; Describes a short read, capacity probe or input error.
+(enum Read (Data byte-array/T) (Sized i32/T byte-array/T) (Failure i32/T))
+
+; Stores the expected transcript and descriptor state of one call.
+(struct/opaque Request [
+  (input (array/T Read)) (output byte-array/T) (file bool/T) (opening i32/T) (closing i32/T)
+  (mut index i32/T) (mut written i32/T) (mut opened bool/T) (mut closed bool/T) (mut fail bool/T)])
+
+; Keeps the pending request visible to the WASI callbacks.
+(global (mut active) (Nullable Request) (ref/null Request))
+
+; Traps on any unexpected status, byte or host operation.
+(fn expect [(ok bool/T)] unit/T (if ok () (trap)))
+
+; Encodes plain input and expected output.
+(fn bytes [(s text/T)] byte-array/T (match (utf8/encode s) ((Ok b) b) (_ (trap))))
+
+; Installs exactly the reads and writes allowed for one operation.
+(fn begin [(input (array/T Read)) (output byte-array/T) (file bool/T :default false)
+  (opening i32/T :default 0) (closing i32/T :default 0)] unit/T
+  (do
+    (expect (ref/is-null (global/get active)))
+    (global/set active (ref/nullable (new Request input output file opening closing 0 0 false false false)))))
+
+(fn/private current [] Request (ref/require-non-null (global/get active)))
+
+; Requires all expected bytes before advancing to a deferred input error.
+(fn output-complete [] unit/T
+  (let r (current)
+    (expect (= (get r written) (byte-array/length (get r output))))))
+
+; Requires all input, output and descriptor operations before disabling further host calls.
+(fn finish [] unit/T
+  (let r (current)
+    (do
+      (expect (= (get r index) (array/length (get r input))))
+      (output-complete)
+      (expect (equal/same (get r file) (get r opened)))
+      (expect (equal/same (get r closed) (and (get r opened) (= (get r opening) 0))))
+      (global/set active (ref/null Request)))))
+
+(fn/private file-ready [(r Request)] bool/T
+  (and (get r opened) (= (get r opening) 0) (! (get r closed))))
+
+(fn/private open [(dir i32/T) (out i32/T)] i32/T
+  (let r (current)
+    (do
+      (expect (and (= dir 3) (get r file) (! (get r opened))))
+      (set r opened true)
+      (if (= (get r opening) 0) (memory/store-i32 scratch out 4) ())
+      (get r opening))))
+
+(fn/private close [(fd i32/T)] i32/T
+  (let r (current)
+    (do
+      (expect (and (= fd 4) (file-ready r)))
+      (set r closed true)
+      (get r closing))))
+
+(fn/private supply [(data byte-array/T) (iov i32/T) (size i32/T)] i32/T
+  (let/* [
+    (ptr (memory/load-i32 scratch iov))
+    (n (byte-array/length data))]
+    (do
+      (expect (<= n (memory/load-i32 scratch (+ iov 4))))
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (memory/store-byte scratch (+ ptr i) (byte-array/get data i))))
+      (memory/store-i32 scratch size n)
+      0)))
+
+(fn/private read [(fd i32/T) (iov i32/T) (count i32/T) (size i32/T)] i32/T
+  (let/* [
+    (r (current))
+    (i (get r index))]
+    (do
+      (expect (and (= count 1) (if (get r file) (and (= fd 4) (file-ready r)) (= fd 0))))
+      (set r index (+ i 1))
+      (match (array/get (get r input) i)
+        ((Failure code) code)
+        ((Data data) (supply data iov size))
+        ((Sized capacity data)
+          (do
+            (expect (= capacity (memory/load-i32 scratch (+ iov 4))))
+            (supply data iov size)))))))
+
+(fn/private write [(fd i32/T) (iov i32/T) (count i32/T) (size i32/T)] i32/T
+  (let/* [
+    (r (current))
+    (ptr (memory/load-i32 scratch iov))
+    (n (memory/load-i32 scratch (+ iov 4)))
+    (at (get r written))]
+    (do
+      (expect (and (= fd 1) (= count 1)))
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (expect (= (memory/load-byte scratch (+ ptr i)) (byte-array/get (get r output) (+ at i))))))
+      (set r written (+ at n))
+      (memory/store-i32 scratch size n)
+      0)))
+
+; Requests an exception at the next line callback.
+(fn interrupt [] unit/T (set (current) fail true))
+
+(fn/private visit [] i32/T (if (get (current) fail) (throw interrupted) 0))
+
+; Connects the WASI trampoline to this checker after the provider is instantiated.
+(elements callbacks 0 [read write open close visit])
