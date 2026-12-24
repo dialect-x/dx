@@ -840,8 +840,6 @@ try {
     assert.equal(hit.end, hit.start + body.length)
     assert.equal(hit.text, body)
     assert.deepEqual(select('(form trap)'), [])
-    assert.equal(command('select', '--forms', query, 'handbook.md').stdout, body + '\n')
-    assert.equal(command('select', '--forms', '(inside (file "handbook.md") ' + query + ')', '.').stdout, body + '\n')
     for (const flag of ['--write', '--source', '--check']) {
       assert.throws(() => run([flag, '(remove (form fence))', file], session, assert.fail), /Markdown views are read-only/)
     }
@@ -917,14 +915,7 @@ try {
     '(patch (replace (column (rows Row) x) 2) (replace (atom y) z))',
     '(struct Row [(x i32/T)]) (new Row 2) z')
   comparePatch('x y', '(patch (replace (inside (file "code.dx") (atom x)) a) (replace (inside (file "code.dx") (atom y)) b))', 'a b')
-  writeFileSync(path, 'x y')
-  const swapPreview = command('select', '--json', swap, 'code.dx')
-  assert.equal(swapPreview.status, 0, swapPreview.stderr)
-  assert.equal(read(), 'x y')
-  const written = command('select', '--write', '--json', swap, 'code.dx')
-  assert.equal(written.status, 0, written.stderr)
-  assert.equal(written.stdout, swapPreview.stdout)
-  assert.equal(read(), 'y x')
+  writeFileSync(path, 'y x')
   for (const flag of ['--forms', '--spans']) {
     assert.throws(() => run([flag, swap, path], session), /read-only/)
   }
@@ -938,16 +929,9 @@ try {
   writeFileSync(path, src)
   compareSpans('(nth (form fn) 2 0 0)', '(nth (form g) -1)')
   assert.deepEqual(query('(nth (form fn f) 2 0 0)').map(m => m.text), ['x'])
-  assert.equal(command('select', '--forms', '(nth (form fn/private h) -1)', 'code.dx').stdout, '(g 1)\n')
   compareSpans('(form fn f)', '(inside (child (form fn f) (form do)) (form g))',
     '(child (form fn f) (form do) (form g))', '(child (form fn f) (form g))',
     '(inside (form fn f) (child (form g) (atom x)))', '(enclosing (form fn) (atom g))')
-  const result = command('select', '--json', '(inside (child (form fn f) (form do)) (form g))', 'code.dx')
-  assert.equal(result.status, 0, result.stderr)
-  const matches = result.stdout.trim().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(matches.map(m => [m.path, m.line, m.column, m.text]),
-    [['code.dx', 3, 15, '(g (g x))'], ['code.dx', 3, 18, '(g x)']])
-  for (const m of matches) assert.equal(src.slice(m.start, m.end), m.text)
   assert.equal(query('(child (form fn f) (form g))').length, 0)
   assert.equal(query('(child (form fn f) (form do) (form g))').length, 1)
   assert.equal(query('(inside (form fn f) (child (form g) (atom x)))').length, 1)

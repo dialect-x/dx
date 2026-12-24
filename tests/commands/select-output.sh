@@ -22,6 +22,24 @@ success 'value.json:1:20: (number "9007199254740993")' '(form number)' value.jso
 success '(span "values.csv#sexp" 23 41)' --spans '(form row "0012")' values.csv
 success 'large.dx:2:1: (fn name [] unit/T ())' '(form fn name)' large.dx
 
+heading='(inside (form heading "Read this 🍋") (form fence "dx"))'
+body='(fence "dx" "3" "(trap)\n")'
+success "$body" --forms "$heading" handbook.md
+success "$body" --forms "(inside (file \"handbook.md\") $heading)" .
+
+# Both edits use the original source and the preview leaves it intact.
+swap='(patch (replace (atom y) x) (replace (atom x) y))'
+printf 'x y' >code.dx
+success "$(<swap)" --json "$swap" code.dx
+printf 'x y' | cmp - code.dx
+success "$(<swap)" --write --json "$swap" code.dx
+printf 'y x' | cmp - code.dx
+
+cp nested code.dx
+success '(g 1)' --forms '(nth (form fn/private h) -1)' code.dx
+success "$(<matches)" --json '(inside (child (form fn f) (form do)) (form g))' code.dx
+cmp nested code.dx
+
 listing() {
   local code=$1 expected=$2 status=0
   shift 2

@@ -34,11 +34,32 @@
     (file/save "large.dx" (text/format ";" (text/repeat "🙂" 20000) "\n(fn name [] unit/T ())"))
     (file/save "long" (text/format "(g \"" (text/repeat "🙂" 17000) "\")"))))
 
+(fn/private match-row [(source text/T) (column i32/T) (start i32/T) (end i32/T) (name text/T)] text/T
+  (text/format "{\"path\":\"code.dx\",\"line\":3,\"column\":" column ",\"start\":" start ",\"end\":" end
+    ",\"text\":" (json/quote (text/slice-code-units source start end)) ",\"head\":\"g\",\"name\":" (json/quote name) "}"))
+
+(fn/private documents [] unit/T
+  (let source (text/join (array/literal text/T
+    "; (fn f (g x))"
+    "(fn (f T) [(x T)] T"
+    "  (do \"(g 🙂)\" (g (g x))))"
+    "(fn/private h [] i32/T (g 1))"
+    "") "\r\n")
+    (do
+      (file/save "nested" source)
+      (file/line "matches" (text/format (match-row source 15 52 61 "g") "\n" (match-row source 18 55 60 "x")))
+      (file/save "handbook.md" (text/format "# Read `this` 🍋\r\n### Nested\n~~~dx\n(trap)\n~~~\n"
+        "# Other\n~~~dx\n(ok)\n~~~"))
+      (file/line "swap" (text/format
+        "{\"path\":\"code.dx\",\"line\":1,\"column\":1,\"start\":0,\"end\":1,\"text\":\"x\",\"replacement\":\"y\"}\n"
+        "{\"path\":\"code.dx\",\"line\":1,\"column\":3,\"start\":2,\"end\":3,\"text\":\"y\",\"replacement\":\"x\"}")))))
+
 ; Writes selector inputs and expected output for page boundaries and projected documents.
 (fn main [] unit/T
   (match (cli/args)
     ((:array name broken path)
       (do
         (listings name broken)
+        (documents)
         (sources path)))
     (_ (cli/exit 2))))
