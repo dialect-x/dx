@@ -123,6 +123,7 @@ Include `tests/commands.sh --native component-host` for the viewport hosts.
 For standalone module changes, reuse the shared host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
 For repeated recovery checks, build a [module adapter](.claude/skills/dx-compiler/references/backend/aggregates.md) and use `tests/run-wasm.sh --adapter FILE.wasm --list` to see the supported groups.
+Run `tests/run-wasm.sh --shared` for all shared module groups without Node or `tests/run-wasm.sh --shared --adapter FILE.wasm` to exercise the adapter.
 Use `tests/run-wasm.sh --modules --compiler FILE.wasm` for linking and export checks.
 For fast runtime feedback after emitter edits, rebuild `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
 Keep the command run for filesystem, CLI and ABI coverage.

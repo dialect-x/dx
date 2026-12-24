@@ -174,8 +174,9 @@ try {
   // The parallel runtime checks split the interface suite once and share the private compiler copy.
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler() {}', {flag: 'wx'})
-  writeFileSync(join(cwd, 'tests/module-group.mjs'), "export const driverGroups = ['bytes']", {flag: 'wx'})
-  mkdirSync(join(cwd, 'tests/wasm'))
+  writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'bytes module\nsecond focused\nthird command\n', {flag: 'wx'})
+  mkdirSync(join(cwd, 'tests/wasm/bytes'), {recursive: true})
+  for (const file of ['check.dx', 'run.sh']) writeFileSync(join(cwd, 'tests/wasm/bytes', file), '', {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/wasm/group.sh'), `test "$1" = bytes && test "$2" = --compiler && test -f "$3" || exit 9
     exec node tests/runtime.mjs ignored "$2" "$3" "$1"`, {flag: 'wx'})
   for (const [jobs, parts] of [
@@ -196,9 +197,9 @@ try {
   const adapterArgs = ['--adapter', compiler]
   env.NO_SEED = '1'
   assert.deepEqual(JSON.parse(wasm('--runtime', ...adapterArgs).stdout), [...adapterArgs])
-  writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'first module\nsecond focused\nthird command\n', {flag: 'wx'})
-  assert.equal(wasm('--list').stdout, 'first\nsecond\nthird\n')
-  assert.equal(wasm(...adapterArgs, '--list').stdout, 'first\nsecond\n')
+  assert.equal(wasm('--shared', '--list').stdout, 'bytes\n')
+  assert.equal(wasm('--list').stdout, 'bytes\nsecond\nthird\n')
+  assert.equal(wasm(...adapterArgs, '--list').stdout, 'bytes\nsecond\n')
   assert.equal(wasm('text').status, 1)
   assert.equal(run('--list').stdout, listing.stdout)
   assert.match(run('environment').stderr, /tools\/seed\.sh/)

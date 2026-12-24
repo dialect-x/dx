@@ -1,6 +1,6 @@
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
-import {moduleGroups} from './module-group.mjs'
-import {cliGroups, runFixtures} from './cli-files.mjs'
+import {execFileSync} from 'node:child_process'
+import {cliGroups, runFixtures, sharedGroups} from './cli-files.mjs'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -41,8 +41,8 @@ const recoveryGroups = {
     checkFloatRecovery(work, recoveredModules, compile)
   },
 }
+const drivers = sharedGroups()
 const groups = {
-  ...moduleGroups,
   ...recoveryGroups,
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [
     name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
@@ -62,8 +62,8 @@ const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : 
 const requested = names[0] === '--jobs' ? names.splice(0, 2)[1] : undefined
 // These groups only need the module compiler and never launch the command themselves.
 const available = adapter
-  ? Object.keys(groups).filter(name => name !== 'wasm-sections')
-  : [...Object.keys(groups), ...cliGroups]
+  ? [...drivers, ...Object.keys(groups).filter(name => name !== 'wasm-sections')]
+  : [...drivers, ...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
   console.log(available.join('\n'))
@@ -73,7 +73,7 @@ if (names.length === 1 && names[0] === '--list') {
 } else {
   const work = mkdtempSync(join(tmpdir(), 'dx-focused-'))
   try {
-    let compile = adapter ? memoryFixtures(adapter).compile : undefined
+    let compile
     // Share compiled code across recovery fixtures and give each one a fresh instance.
     const fullInterface = names.includes('wasm-interface')
     const precompile = fullInterface || names.some(name => Object.hasOwn(recoveryGroups, name)) ||
@@ -85,11 +85,16 @@ if (names.length === 1 && names[0] === '--list') {
     for (const name of names) {
       if (included.includes(name) || cliGroups.includes(name)) continue
       const start = performance.now()
-      compile ??= moduleCompiler(work, selected, {precompile})
-      if (name === 'wasm-interface' && included.length) {
-        console.log('wasm-interface includes ' + included.join(', '))
+      if (drivers.includes(name)) {
+        const selection = adapter ? ['--adapter', adapter] : ['--compiler', selected]
+        execFileSync('bash', ['tests/wasm/group.sh', name, ...selection], {stdio: 'inherit'})
+      } else {
+        compile ??= adapter ? memoryFixtures(adapter).compile : moduleCompiler(work, selected, {precompile})
+        if (name === 'wasm-interface' && included.length) {
+          console.log('wasm-interface includes ' + included.join(', '))
+        }
+        await groups[name](work, compile)
       }
-      await groups[name](work, compile, adapter ? ['--adapter', adapter] : ['--compiler', selected])
       console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))

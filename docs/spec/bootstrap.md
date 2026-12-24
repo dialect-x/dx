@@ -29,7 +29,8 @@ The signature suite rebuilds the command from the checkout’s seed.
 The standalone graph check discovers declarations from source and compares the types reported through each entry graph with queries on individual files.
 The clean bootstrap compares the command and adapter output for an explicit module with a renamed private function and executes that export.
 
-Run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to exercise the [shared module groups](../../tests/module-group.mjs) and the broader runtime suite with a rebuilt compiler.
+Run `tests/run-wasm.sh --shared` to exercise all [shared module groups](../../tests/wasm-groups.txt) without Node.
+Use `tests/run-wasm.sh --runtime --compiler FILE.wasm` for the broader runtime suite with a rebuilt compiler.
 Use `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm` with a module built from `compiler/adapter.dx` for faster local checks.
 The adapter shares one compiler instance and standard library across the suite and gives each fixture its own files.
 

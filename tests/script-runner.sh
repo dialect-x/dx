@@ -128,6 +128,24 @@ calls="$work/wasm-calls" bash "$wasm" --adapter "$candidate" --jobs 2 bytes othe
 [[ $status == 39 && ! -s wasm-mixed ]]
 printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --adapter "$candidate" --jobs 2 bytes other | cmp - wasm-calls
 
+# Only shared groups run, and a malformed inventory must fail before the first job.
+inventory='sample suite/tests/wasm-groups.txt'
+printf '%s\n' 'bytes module' 'calls focused' 'other command' 'new-group module' > "$inventory"
+bash "$wasm" --shared --list > shared-list
+printf 'bytes\nnew-group\n' | cmp - shared-list
+bash "$wasm" --shared --adapter "$candidate" --jobs 1 > shared-adapter
+bash "$wasm" --shared --compiler "$candidate" --jobs 2 > shared-command
+cmp shared-adapter shared-command
+printf 'bytes passed\nnew-group passed\n' | cmp - shared-command
+for row in 'other module' 'bytes module' 'bad unknown'; do
+  printf '%s\n' 'bytes module' "$row" >| "$inventory"
+  if bash "$wasm" --shared --compiler "$candidate" >| unexpected 2>/dev/null; then exit 1; fi
+  [[ ! -s unexpected && ! -e calls ]]
+done
+printf 'calls focused\n' >| "$inventory"
+if bash "$wasm" --shared --list 2>/dev/null; then exit 1; fi
+rm "$inventory"
+
 # Exercise change discovery in an isolated repository with a space in its path.
 (
   cd 'sample suite'

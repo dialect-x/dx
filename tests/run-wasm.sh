@@ -4,13 +4,14 @@ cd "$(dirname "$0")/.."
 unset DX_COMPILER
 mode=full
 case ${1-} in
-  --abi|--runtime|--modules) mode=${1#--}; shift ;;
+  --abi|--runtime|--modules|--shared) mode=${1#--}; shift ;;
 esac
 compiler=
 selection=()
 usage() {
   echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--list | [--jobs N] [GROUP ...]]' >&2
   echo '       tests/run-wasm.sh [--compiler FILE.wasm | --adapter FILE.wasm] --changed [BASE]' >&2
+  echo '       tests/run-wasm.sh --shared [--compiler FILE.wasm | --adapter FILE.wasm] [--list | --jobs N]' >&2
   echo '       tests/run-wasm.sh (--modules | --runtime) [--compiler FILE.wasm]' >&2
   echo '       tests/run-wasm.sh --abi [--compiler FILE.wasm] [--optimized]' >&2
   echo '       tests/run-wasm.sh --adapter FILE.wasm (--list | [--jobs N] GROUP ...)' >&2
@@ -23,11 +24,49 @@ case ${1-} in
     compiler=$2
     shift 2 ;;
   --adapter)
-    [[ -f ${2-} && ( ( $mode == runtime && $# == 2 ) || ( $mode == full && $# -gt 2 ) ) ]] || usage
+    [[ -f ${2-} && ( $mode == shared || ( $mode == runtime && $# == 2 ) || ( $mode == full && $# -gt 2 ) ) ]] || usage
     selection=(--adapter "$2")
     shift 2 ;;
 esac
 if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
+has_checker() {
+  [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx && -f tests/wasm/$1/run.sh ]]
+}
+
+# Validate the entire selection before starting any compiler or worker.
+if [[ $mode == shared || ${1-} == --list ]]; then
+  [[ $mode == shared || $mode == full ]] || usage
+  case ${1-} in
+    --list) (( $# == 1 )) || usage ;;
+    --jobs) (( $# == 2 )) || usage ;;
+    *) (( $# == 0 )) || usage ;;
+  esac
+  inventory=()
+  while read -r name scope || [[ -n $name ]]; do
+    case $scope in
+      module) ;;
+      focused) if [[ $mode == shared ]]; then continue; fi ;;
+      command) if [[ $mode == shared || ${selection[0]-} == --adapter ]]; then continue; fi ;;
+      *) echo "Unknown Wasm group scope for $name" >&2; exit 1 ;;
+    esac
+    if [[ $mode == shared ]] && ! has_checker "$name"; then
+      echo "Missing check.dx or run.sh for shared Wasm group $name" >&2
+      exit 1
+    fi
+    case " ${inventory[*]} " in
+      *" $name "*) echo "Duplicate Wasm group $name" >&2; exit 1 ;;
+    esac
+    inventory+=("$name")
+  done < tests/wasm-groups.txt
+  (( ${#inventory[@]} )) || { echo 'No Wasm groups selected' >&2; exit 1; }
+  if [[ ${1-} == --list ]]; then
+    printf '%s\n' "${inventory[@]}"
+    exit 0
+  fi
+  set -- "$@" "${inventory[@]}"
+  mode=full
+fi
+
 jobs=
 case ${1-} in
   --jobs)
@@ -36,27 +75,12 @@ case ${1-} in
     shift 2 ;;
   --changed)
     [[ $mode == full && $# -le 2 && ${2-HEAD} != -* ]] || usage ;;
-  --list)
-    [[ $mode == full && $# == 1 ]] || usage
-    while read -r name scope; do
-      case $scope in
-        module|focused) ;;
-        command) if [[ ${selection[0]-} == --adapter ]]; then continue; fi ;;
-        *) echo "Unknown Wasm group scope for $name" >&2; exit 1 ;;
-      esac
-      printf '%s\n' "$name"
-    done < tests/wasm-groups.txt
-    exit 0 ;;
   --optimized)
     [[ $mode == abi && $# == 1 ]] || usage ;;
   --*) usage ;;
 esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-has_checker() {
-  [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx && -f tests/wasm/$1/run.sh ]]
-}
-
 if [[ ${1-} == --changed ]]; then
   # Include both sides of moves, staged and unstaged edits and new fixtures.
   base=$(git rev-parse --verify "${2-HEAD}^{commit}")

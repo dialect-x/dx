@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process'
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
 import {constants, copyFileSync, mkdirSync, realpathSync} from 'node:fs'
 import {join} from 'node:path'
@@ -6,6 +7,12 @@ import {takeCompiler} from '../tools/standalone.mjs'
 
 /** Lists the file-based groups accepted by the focused runner. */
 export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery', 'cli-array-recovery']
+
+/** Lists the shared dX groups after validating their entry points. */
+export function sharedGroups() {
+  const runner = fileURLToPath(new URL('run-wasm.sh', import.meta.url))
+  return execFileSync('bash', [runner, '--shared', '--list'], {encoding: 'utf8'}).trimEnd().split('\n')
+}
 
 /** Runs file, runtime and ABI checks under a single worker limit. */
 export async function runFixtures(work, groups, compiler, requested) {
@@ -17,7 +24,7 @@ export async function runFixtures(work, groups, compiler, requested) {
   const driver = join(work, 'cli-driver.wasm')
   copyFileSync(compiler, driver, constants.COPYFILE_EXCL)
 
-  const drivers = jobs > 1 && groups.includes('runtime') ? (await import('./module-group.mjs')).driverGroups : []
+  const drivers = jobs > 1 && groups.includes('runtime') ? sharedGroups() : []
   const fixtures = groups.flatMap(group => {
     if (group === 'cli-diagnostics') return [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls', 'cli-diagnostics-patterns']
     // Function interface recovery takes about as long as all other runtime checks together.

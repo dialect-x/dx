@@ -2,6 +2,12 @@
 
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
+Run `tests/run-wasm.sh --shared` for every `module` group in the [Wasm inventory](../../tests/wasm-groups.txt) without Node.
+Use `--shared --list` to validate the selection before building a compiler.
+Both `--shared --compiler FILE.wasm` and `--shared --adapter FILE.wasm` use the same groups in inventory order.
+Append `--jobs N` to limit concurrency.
+A missing entry point, duplicate group or empty selection fails before any group starts.
+
 Run `tests/run-wasm.sh --changed` for edits inside `tests/wasm/GROUP/`.
 The runner compares the working tree with `HEAD`, adds untracked fixtures and runs each affected group once.
 Pass a base commit after `--changed` to include committed work.
