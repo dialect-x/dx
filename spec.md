@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh comment-examples` to [check attached examples](docs/spec/documentation.md) without Node on Linux amd64.
-A separate dX library compares `std/comment` locations with the test runner for CRLF, LF and CR input.
+Run `tests/commands.sh markdown-fences` to [check saved Markdown pages](docs/spec/tests.md) without Node on Linux amd64.
+The launcher checks cover selection, seeded replay, import changes, diagnostics and formatting.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move Markdown fence discovery, replay and diagnostics from [documentation integration](tests/doc-test.mjs) to a focused launcher group.
-Keep the general runner’s per-fence cache checks until the native runner covers them.
+Verify native per-fence cache reuse after editing a neighboring Markdown example.
+Check that editing the imported helper still invalidates the dependent module.
 
 ## Bootstrap details
 

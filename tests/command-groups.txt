@@ -122,6 +122,7 @@ all documentation script tests/commands/documentation.sh
 all manual script tests/commands/manual.sh
 all guide-examples script tests/commands/guide-examples.sh
 all comment-examples script tests/commands/comment-examples.sh
+all markdown-fences script tests/commands/markdown-fences.sh --compiler
 all doc-test node tests/doc-test.mjs
 all build-session node tests/build-session.mjs --compiler @compiler @native
 all run-map script tests/commands/run-map.sh --native

@@ -39,7 +39,7 @@ For a direct stdin path, start with its own empty cache and count Node launches 
 Use distinct input on each call so replaying a cached result or consuming stdin twice fails the test.
 Compare file labels, invalid UTF-8, byte order marks and early pipe closure with the live reader in the `launcher` and `select` groups.
 Use a compiler built from the current sources for launcher and guide checks because they exercise newer syntax.
-Run `tests/commands.sh --compiler FILE.wasm doc-test format-errors packaging` in a checkout without `lib/dx.wasm` to catch accidental use of the seed.
+Run `tests/commands.sh --compiler FILE.wasm markdown-fences format-errors packaging` in a checkout without `lib/dx.wasm` to catch accidental use of the seed.
 These fixtures pass the selected compiler to `dx fmt` with `--compiler`.
 Use `tests/commands.sh --compiler FILE.wasm cold-tools` to check formatter reuse and reader selection with an explicit seed.
 In a warm Wasmtime cache test, permit the prepared tool to execute and reject compiler launches separately.

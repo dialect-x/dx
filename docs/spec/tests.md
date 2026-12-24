@@ -49,6 +49,7 @@ The [discovery checks](../../tests/markdown-discovery.sh) exercise nested pages,
 The native host checks the imports of all selected suites before it runs the first test.
 A module and its documentation examples form one suite while each Markdown fence forms a separate suite.
 Several invalid fences in one page count as one file error.
+Run `tests/commands.sh markdown-fences` to [check replay, import edits and diagnostics on a saved page](../../tests/commands/markdown-fences.sh).
 Workers use a single compiler snapshot and resolve imports relative to each source file.
 For requests with Markdown pages, `--compiler` and `DX_COMPILER` share a separate cache under `explicit/dx-test-v1` so they cannot evict the default compiler's suites.
 The launcher verifies checkout helpers before using either compiler selection.

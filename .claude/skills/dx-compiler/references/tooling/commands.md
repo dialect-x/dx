@@ -188,7 +188,8 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Manual rendering and section extraction | `tests/commands.sh manual` |
 | Plugin catalog and nested Markdown examples | `tests/commands.sh guide-examples` |
 | Attached examples and source locations | `tests/commands.sh comment-examples` |
-| Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
+| Saved Markdown discovery, replay and formatting | `tests/commands.sh markdown-fences` |
+| General runner cache and test replay | `tests/commands.sh doc-test dx-test` |
 | External scripts, deep expressions, effects and mapped traps | `tests/commands.sh --compiler dx.wasm script` |
 | Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
