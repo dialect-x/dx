@@ -17,22 +17,9 @@ invoke 1 '' /dev/null "${fix[@]}" --write --edits code.dx
 grep -Fq 'Usage: dx fix' err
 printf %s "$broken" | cmp - code.dx
 
-# Wait for the reader to close before either command can write a byte.
-mkfifo pipe
-: <pipe &
-reader=$!
-exec 5>pipe
-wait "$reader"
 for mode in fix fmt; do
-  status=0
-  "$repo/dx" "$mode" --compiler "$compiler" - <repaired >&5 2>err || status=$?
-  if [[ $status != 1 || -s err ]]; then
-    printf 'Unexpected %s result on closed pipe (%s)\n' "$mode" "$status" >&2
-    cat err >&2
-    exit 1
-  fi
+  closed_output 1 repaired "$mode" --compiler "$compiler" -
 done
-exec 5>&-
 
 invoke 1 '' code.dx "${fix[@]}" --write -
 grep -Fq 'Cannot write to stdin' err

@@ -51,7 +51,7 @@ A patch can skip a document only when every alternative of every clause lacks a 
 A positive `:expect` always requires a count check.
 A replacement atom beginning with `#!` becomes a script header when read on its own, so a missing match must still report the invalid replacement.
 The [reader](../../std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords.
-[Command tests](../../tests/select.mjs) cover escaped names, malformed field shorthand and missing closers after a successful match.
+[Command tests](../../tests/commands/select-output.sh) cover escaped names, malformed field shorthand and missing closers after a successful match.
 
 The [dX selector](../../tools/select.dx) lists matches and previews simultaneous edits in a source stream or directory.
 It supports filename filters, JSON output and `--source`.
@@ -183,12 +183,12 @@ The [structural reader](../../tools/span.dx) prints span records in packed batch
 The host slices the original source at those offsets so overlapping forms retain their exact spelling.
 Source-only edits return the count and revised text without reporting individual ranges.
 The [source output checks](../../tests/commands/select-source.sh) verify line endings, workspace imports and empty stdout on rejected edits.
-[Projection tests](../../tests/select.mjs) check quoted file names, ordered output, partial failures and closed pipes.
+[Projection tests](../../tests/commands/select-output.sh) check quoted file names, ordered output, partial failures and closed pipes.
 
 The [dX reader](../../tools/span.dx) formats default selector rows and patch previews in batches.
 Long overlapping matches use slices of the original source at UTF-16 offsets.
 JSON replies and resident queries retain their structured fields.
-The [selector tests](../../tests/select.mjs) check output across page boundaries, removals, read failures and closed pipes.
+The [adapter checks](../../tests/select.mjs) compare the concatenated pages against the expected spans and preview rows.
 
 The [search scanner](../../tools/search.dx) batches complete command-line rows in one page of scratch memory per scanner.
 It copies the path prefix and writes the line number alongside the original bytes, then reports the number of matches.

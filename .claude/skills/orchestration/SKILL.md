@@ -35,6 +35,8 @@ Have workers return their changes, verification results and unresolved assumptio
 Review each change against the original behavior and correct omissions before integration.
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
+For editing commands, compare file bytes after each preview, rejection and write.
+For closed pipes, make the reader exit before the writer starts and check status and stderr with a [shared fixture](../../../tests/commands/edit-fixture.sh).
 When rejection must preserve stdin, let the command and a subsequent byte comparison inherit the same open file descriptor.
 Check that consuming a byte before the comparison makes the test fail.
 For Node removal, run the original command cases with a failing `node` first on `PATH` inside the test driver.

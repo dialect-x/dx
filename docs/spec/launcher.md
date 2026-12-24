@@ -99,7 +99,7 @@ Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or lists 
 `dx fmt` uses Wasmtime for all [named writes](formatting.md).
 The launcher checks the output lengths and compares each source with its open file before writing through the original descriptors.
 [Launcher tests](../../tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
-The [repair and formatting checks](../../tests/commands/fix.sh) and [selector tests](../../tests/select.mjs) cover closed output pipes.
+The [repair and formatting checks](../../tests/commands/fix.sh) and [selector tests](../../tests/commands/select-output.sh) cover closed output pipes.
 
 Linux checkouts with `sha256sum` can reuse the same [preview command](../../tools/preview.dx) across repairs and formatting checks.
 On Linux amd64 with wasm-tools, the first repair or formatting check can build it directly from the bundled seed without Node.

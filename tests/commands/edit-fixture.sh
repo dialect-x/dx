@@ -21,3 +21,21 @@ invoke() {
     exit 1
   fi
 }
+
+# Waits for the reader to close before the command can write a byte.
+closed_output() (
+  local code=$1 stdin=$2 status=0 reader
+  shift 2
+  mkfifo pipe
+  : <pipe &
+  reader=$!
+  exec 5>pipe
+  wait "$reader"
+  rm pipe
+  "$repo/dx" "$@" <"$stdin" >&5 2>err || status=$?
+  if [[ $status != "$code" || -s err ]]; then
+    printf 'Unexpected closed pipe result (%s) for %s\n' "$status" "$*" >&2
+    cat err >&2
+    exit 1
+  fi
+)

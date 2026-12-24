@@ -295,7 +295,7 @@ function checkReplacementTransfer() {
   assert.equal(updated, '(f ' + wide + ' ' + wide + '  x ' + wide + ')')
 }
 
-async function checkProjections() {
+function checkProjections() {
   const name = 'odd "\\ 🙂\t\n.dx'
   const file = join(dir, name)
   const form = '(f ; 🙂\r\n  x)'
@@ -306,16 +306,7 @@ async function checkProjections() {
     return `(span ${JSON.stringify(name)} ${start} ${start + form.length})`
   })
   writeFileSync(file, source, {flag: 'wx'})
-  const spans = command('select', '--spans', '(form f)', name)
-  assert.equal(spans.status, 0, spans.stderr)
-  assert.equal(spans.stdout, rows.join('\n') + '\n')
-  const preview = command('select', '(form f)', name)
   const lines = label => rows.map((_, i) => label + ':' + (2 * i + 1) + ':1: ' + form)
-  assert.equal(preview.status, 0, preview.stderr)
-  assert.equal(preview.stdout, lines(name).join('\n') + '\n')
-  const forms = command('select', '--forms', '(form f)', name)
-  assert.equal(forms.status, 0, forms.stderr)
-  assert.equal(forms.stdout, source)
   const seen = []
   assert.equal(run(['--forms', '(form f)', file], session, row => seen.push(row)), rows.length)
   assert.equal(seen.length, rows.length)
@@ -329,77 +320,14 @@ async function checkProjections() {
   const request = session.compileRequest('(form f)')
   assert.equal(session.spans(request, input, true, chunk => chunks.push(chunk)), rows.length)
   assert.ok(chunks.length > 1 && chunks.every(chunk => chunk.length <= 32768))
-  assert.equal(chunks.join('\n') + '\n', spans.stdout)
+  assert.equal(chunks.join('\n'), rows.join('\n'))
 
   chunks.length = 0
   const listing = session.matches(request, {source, ...input}, false, 'preview', true)
   assert.equal(listing.render(chunk => chunks.push(chunk)), rows.length)
   assert.ok(chunks.length > 1 && chunks.every(chunk => chunk.length <= 32768))
-  assert.equal(chunks.join('\n') + '\n', preview.stdout)
+  assert.equal(chunks.join('\n'), lines(name).join('\n'))
 
-  for (const projection of [[], ['--spans']]) {
-    const closed = spawn(dx, ['select', ...flags, ...projection, '(form f)', name], {cwd: dir})
-    closed.stdout.destroy()
-    const [status] = await once(closed, 'close')
-    assert.equal(status, 0)
-  }
-
-  // A partial document is unusable, so a closed source pipe must fail quietly.
-  const edited = spawn(dx, ['select', ...flags, '--source', '(replace (atom x) y)', name], {cwd: dir})
-  edited.stdout.destroy()
-  let errors = ''
-  edited.stderr.on('data', data => { errors += data })
-  const [status] = await once(edited, 'close')
-  assert.equal(status, 1, errors)
-  assert.equal(errors, '')
-
-  // Complete output from earlier inputs survives a parse error in the next one.
-  const broken = join(dir, 'broken.sexp')
-  writeFileSync(broken, '(f)', {flag: 'wx'})
-  const both = command('select', '--spans', '(form f)', name, broken)
-  assert.equal(both.status, 0, both.stderr)
-  assert.equal(both.stdout, spans.stdout + `(span ${JSON.stringify(broken)} 0 3)\n`)
-  writeFileSync(broken, '(f) (')
-  const partial = command('select', '--spans', '(form f)', name, broken)
-  assert.equal(partial.status, 2)
-  assert.match(partial.stderr, /unclosed delimiter/)
-  assert.equal(partial.stdout, spans.stdout)
-  const previous = command('select', '(form f)', name, broken)
-  assert.equal(previous.status, 2)
-  assert.equal(previous.stderr, partial.stderr)
-  assert.equal(previous.stdout, preview.stdout)
-  const skipped = command('select', '--forms', '(form absent)', name, broken)
-  assert.equal(skipped.status, 2)
-  assert.equal(skipped.stderr, partial.stderr)
-  assert.equal(skipped.stdout, '')
-
-  // A file without the requested literal must still report its own first syntax error.
-  writeFileSync(file, '(test "\\u0061" true)')
-  writeFileSync(broken, '; ignored )\r\n  [value')
-  const missing = command('select', '--forms', '(form test "a")', name, broken)
-  assert.equal(missing.status, 2)
-  assert.equal(missing.stdout, '(test "\\u0061" true)\n')
-  assert.equal(missing.stderr, broken + ':2:3: unclosed delimiter, expected ]\n')
-  writeFileSync(broken, '(new T {:true})')
-  const shorthand = command('select', '(atom absent)', broken)
-  assert.equal(shorthand.status, 2)
-  assert.equal(shorthand.stderr, broken + ":1:9: expected a name after ':'\n")
-
-  // A long original can sit between an earlier row and its own replacement suffix.
-  const long = '(g "' + '🙂'.repeat(17000) + '")'
-  const before = '(f) 🙂 ' + long + '\r\n  (g 2)'
-  writeFileSync(file, before)
-  const patch = '(patch (replace (form g) (h λ)) (remove (form f)))'
-  const written = command('select', '--write', patch, name)
-  assert.equal(written.status, 0, written.stderr)
-  assert.equal(written.stdout, [
-    name + ':1:1: (f) => <removed>',
-    name + ':1:7: ' + long + ' => (h λ)',
-    name + ':2:3: (g 2) => (h λ)',
-    '',
-  ].join('\n'))
-  assert.equal(readFileSync(file, 'utf8'), ' 🙂 (h λ)\r\n  (h λ)')
-  rmSync(broken)
   rmSync(file)
 }
 
@@ -787,7 +715,7 @@ try {
   await checkDirectorySession()
   await checkFileSession()
   checkReplacementTransfer()
-  await checkProjections()
+  checkProjections()
   {
     writeFileSync(path, `(import std/selector)
 (import std/result)
