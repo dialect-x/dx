@@ -80,7 +80,9 @@ Wasmtime compiles the candidate in temporary storage to validate function bodies
 The launcher uses the command format at `lib/dx.wasm`.
 
 Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts with the selected command.
-The [script checks](../../tests/script.mjs) exercise host access, effect bounds, deep expressions, mapped traps and position queries.
+The [script checks](../../tests/script.mjs) exercise host access, effect bounds and imported diagnostics.
+Run `tests/commands.sh expression-depth constructor-depth` for the [deep inputs generated in dX](../../tests/fixtures/script-depth.dx).
+Run `tests/commands.sh local-inference` for mapped traps and source positions.
 
 The [bootstrap test](../../tests/bootstrap.mjs) starts from a trusted command such as `lib/dx.wasm`.
 The first build can differ from later builds when the seed predates a change to the emitter.

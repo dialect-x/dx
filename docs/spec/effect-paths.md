@@ -31,7 +31,7 @@ The [session test](../../tests/check-session.mjs) edits just the field in a patt
 Dynamically selected argument specifications still lack a known constructor.
 
 The self-hosted compiler checks and emits 4,096 nested generic enum constructors on the default stack.
-The [self-host test](../../tests/script.mjs) supplies `(Chain i32/T)` once and mixes inferred `_` heads with immediate `variant/fn` applications under `:effects []`.
+The [self-host test](../../tests/commands/constructor-depth.sh) supplies `(Chain i32/T)` once and mixes inferred `_` heads with immediate `variant/fn` applications under `:effects []`.
 It checks the innermost case’s type and definition, executes a length calculation and observes payload order before and after an early return.
 
 The same test checks 4,096 alternating pairs of enum and record constructors with inferred generic types.

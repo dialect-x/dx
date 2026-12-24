@@ -31,7 +31,7 @@ Run `helperResults` to exercise both an effectful factory returning a local func
 Follow final callbacks, field reads, constructors and named factory calls through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
 Evaluate factory arguments on the `Parent` stack before marking the declaration active so nested calls to the same helper remain valid.
 Cache each checked call by expression identity inside its own scope to avoid revisiting the rest of a deep argument chain.
-Use `verify/effect.sh --model returns --mutate` for direct callback results and the 4,000 nested calls in `tests/script.mjs` for stack safety.
+Use `verify/effect.sh --model returns --mutate` for direct callback results and the 4,000 nested calls in `tests/commands.sh expression-depth` for stack safety.
 Keep direct and optional callback resolution in `targets`.
 For aggregate results, cache each pair of shared subtrees in `effect/merge-known`, including pairs with no known result.
 Run `node tests/check-session.mjs --compiler "$candidate" --annotations` to check sharing and invalidation after an edit.

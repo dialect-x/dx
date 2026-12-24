@@ -60,7 +60,7 @@ Run `./dx test --compiler FILE.wasm compiler/position.test.dx` before a full reb
 That test compiles the current query implementation even when the seed predates the edit.
 Pass the chain directly to a helper under `:effects []` to exercise `effect/descend` as well.
 An unannotated entry can pass every other depth check without reaching that walk.
-Check both chains in `tests/script.mjs` and run `node tests/check-session.mjs --compiler FILE.wasm --constructors` for dependency edits and delayed generic payloads.
+Check both chains in `tests/commands.sh constructor-depth` and run `node tests/check-session.mjs --compiler FILE.wasm --constructors` for dependency edits and delayed generic payloads.
 Group cursor assertions on the same deep input with `checkPositions` so they share one checker session.
 
 For conditionals, run `tests/run-wasm.sh --runtime --compiler FILE.wasm` on a self-built compiler.

@@ -19,7 +19,7 @@ Run `tests/run-wasm.sh depth calls arithmetic` to check all three groups without
 The [depth driver](../../tests/wasm/depth/check.dx) checks values and complete traces from the generated modules.
 The [call driver](../../tests/wasm/calls/check.dx) verifies every callback around the loop threshold at lengths 2, 9, 10 and 11.
 
-The [standalone compiler](../../tests/script.mjs) checks, reports and emits a chain of 4,000 field reads followed by a callback selection on the default Wasm stack.
+The [standalone compiler](../../tests/commands/expression-depth.sh) checks, reports and emits a chain of 4,000 field reads followed by a callback selection on the default Wasm stack.
 The receiver runs once and an early return skips all pending reads.
 
 The compiler handles [deep field assignments, annotations and generic calls](../../tests/wasm/depth/aggregate.dx) on the default Wasm stack.
@@ -41,9 +41,9 @@ An early return skips pending stores and calls.
 
 The compiler runs [512 nested conditionals](../../tests/runtime.mjs) with the deep expression in either arm.
 The standalone emitter uses an explicit work list for the two arms and the end of each block.
-The [standalone command](../../tests/script.mjs) also executes 1,024 nested conditionals and resolves the innermost local by type and definition.
+The [standalone command](../../tests/commands/expression-depth.sh) also executes 1,024 nested conditionals and resolves the innermost local by type and definition.
 
 The compiler handles [1,024 nested initializers](../../tests/wasm/depth/binding.dx) with `let`, `let/*` and `do` on the default Wasm stack.
 The initializer sees the surrounding bindings and a new local becomes visible only after its value is computed.
 The standalone compiler also handles deeply nested binding bodies and later initializers in a binding list.
-The [editor checks](../../tests/script.mjs) query the innermost shadowed local by type and definition.
+The [editor checks](../../tests/commands/expression-depth.sh) query the innermost shadowed local by type and definition.

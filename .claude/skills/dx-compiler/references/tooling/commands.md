@@ -209,6 +209,8 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Iterator, ordering and forwarded effects | `tests/commands.sh library-effects` |
 | Widened function references | `tests/commands.sh reference-widening` |
 | Inferred locals, mapped traps and Unicode source positions | `tests/commands.sh local-inference` |
+| Deep projections, control flow and bindings | `tests/commands.sh expression-depth` |
+| Deep enum and record constructors | `tests/commands.sh constructor-depth` |
 | Batch scheduling and deadline diagnostics | `tests/commands.sh batch-plan` |
 | Namespace traversal, module names and graph diagnostics | `tests/commands.sh dependency-graph` |
 | JSON conversion and tagged records | `tests/commands.sh tree-query` |

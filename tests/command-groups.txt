@@ -57,6 +57,8 @@ all reference-widening script tests/commands/reference-widening.sh --compiler
 all script-effects script tests/commands/script-effects.sh --compiler
 all library-effects script tests/commands/library-effects.sh --compiler
 all local-inference script tests/commands/local-inference.sh --compiler
+all expression-depth script tests/commands/expression-depth.sh --compiler
+all constructor-depth script tests/commands/constructor-depth.sh --compiler
 all script wasi tests/script.mjs --compiler @compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler
 all derived-traits script tests/commands/derived-traits.sh --compiler

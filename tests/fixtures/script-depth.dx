@@ -1,0 +1,127 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+(import std/utf8)
+
+(struct/private Answer [(signature text/T) (location text/T)])
+
+(fn/private save [(path text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Removes the cursor markers and records the positions in the unmarked source.
+(fn/private query [(root text/T) (name text/T) (marked text/T) (answers (array/T Answer))] unit/T
+  (let/* [
+    (parts (text/split marked "@"))
+    (path (text/format name ".dx"))
+    (prefix (text/builder))
+    (offsets (array/map-indexed answers
+      (lambda [i _]
+        (do
+          (text/append prefix (array/get parts i))
+          (text/format (text/builder-length prefix) "\n")))))
+    (rows (array/map answers
+      (lambda [answer]
+        (let location (text/format root "/" path ":" (get answer location))
+          (text/format "{\"type\":" (json/quote (get answer signature))
+            ",\"definition\":" (json/quote location) "}")))))]
+    (do
+      (if (!= (array/length parts) (+ 1 (array/length answers))) (trap) ())
+      (save path (text/join parts ""))
+      (save (text/format name ".offsets") (text/join offsets ""))
+      (save (text/format name ".expected") (text/format "[" (text/join rows ",") "]\n")))))
+
+(fn/private projections [(root text/T)] unit/T
+  (let/* [
+    (path (text/format (text/repeat "(get " 4001) "x @next)" (text/repeat " next)" 3999) " run)"))
+    (source (text/format "(struct Link [(next Link) (run (-> i32/T))])\n"
+      "(fn use [(x Link)] i32/T :effects [(call " path ")] (apply " path "))\n\n"
+      "(struct Cell [(mut value i32/T)])\n(struct Box [(cell Cell)])\n"
+      "(fn once [] i32/T\n  (let cell (new Cell 0)\n"
+      "    (get (get (do (set cell value (+ (get cell value) 1)) (new Box cell)) cell) value)))\n"
+      "(fn early [] i32/T (get (get (as Box (return 42)) cell) value))"))]
+    (do
+      (query root "reads" source (array/repeat (new Answer "Link" "1:16") 2))
+      (save "reads.effects"
+        (text/format "(effects\n  (callback \"x\"" (text/repeat " \"next\"" 4000) " \"run\" (path \"use\")))\n")))))
+
+(fn/private branch [(root text/T) (name text/T) (open text/T) (close text/T) (flag text/T)] unit/T
+  (query root name
+    (text/format "(fn deep [(flag bool/T) (leaf i32/T)] i32/T "
+      (text/repeat open 1024) "@leaf" (text/repeat close 1024) ")\n"
+      "(fn main [] unit/T (if (= (deep " flag " 42) 42) () (trap)))")
+    (array/literal _ (new Answer "i32/T" "1:26"))))
+
+(fn/private expressions [(root text/T)] unit/T
+  (let/* [
+    (prefix (text/format "(fn shadow [(x bool/T)] i32/T " (text/repeat "(let/* [(y x) ((x _) (do () () " 1024)))
+    (close (text/repeat ")" 4000))
+    (keep "(fn (keep A) [(x A)] A x)\n")]
+    (do
+      (projections root)
+      (query root "deep"
+        (text/format "(fn deep [(x i32/T)] i32/T " (text/repeat "(i32/+ " 12000) "@x" (text/repeat " 1)" 12000) ")")
+        (array/literal _ (new Answer "i32/T" "1:12")))
+      (branch root "left" "(if flag " " 0)" "true")
+      (branch root "right" "(if flag 0 " ")" "false")
+      (query root "bindings"
+        (text/format prefix "(let x 42 @x)" (text/repeat "))] (let z x z))" 1024)
+          ")\n(fn main [] unit/T (if (= (shadow true) 42) () (trap)))")
+        (array/literal _ (new Answer "i32/T" (text/format "1:" (+ (text/code-unit-length prefix) 6)))))
+      (query root "nested"
+        (text/format "(struct Cell [(mut value unit/T)])\n" keep
+          "(fn writes [(cell Cell)] unit/T " (text/repeat "(set cell value " 3999) "(set cell @value ()" close ")\n"
+          "(fn wrap [(n i32/T)] i32/T " (text/repeat "(keep " 4000) "@n" close ")\n"
+          "(fn stop [(n i32/T)] i32/T " (text/repeat "(keep " 3999) "(@keep (as i32/T (return n))" close ")")
+        (array/literal _ (new Answer "unit/T" "1:20") (new Answer "i32/T" "4:12") (new Answer "(-> i32/T i32/T)" "2:6")))
+      (save "forwarded.dx"
+        (text/format keep "(fn run [(f (-> i32/T))] i32/T :effects [(call f)] (apply "
+          (text/repeat "(keep " 4000) "f" close "))"))
+      (save "forwarded.effects" "(effects\n  (callback \"f\" (path \"run\")))\n"))))
+
+(fn/private trace [] text/T
+  (text/format "(struct Log [(mut count i32/T)])\n"
+    "(fn mark [(log Log) (want i32/T)] i32/T\n"
+    "  (if (= (get log count) want) (do (set log count (+ want 1)) want) (trap)))\n"))
+
+; Alternates explicit and inferred constructors with effects before and after the child.
+(fn/private chain [(root text/T)] unit/T
+  (let/* [
+    (opens (array/init 1024 (lambda [i]
+      (text/format "(variant " (if (= i 0) "(Chain i32/T)" "_")
+        " Next (variant _ Next (apply (variant/fn _ Next) (variant _ Pair (mark log " i ") "))))
+    (closes (array/init 1024 (lambda [i] (text/format " (mark log " (+ 1024 i) ")))))"))))]
+    (query root "chain"
+      (text/format "(enum (Chain T) (End) (Next (Chain T)) (Pair T (Chain T) T))\n" (trace)
+        "(fn length [(x (Chain i32/T)) (n i32/T)] i32/T\n  (match x\n    ((End) n)\n"
+        "    ((Next tail) (length tail (+ n 1)))\n    ((Pair _ tail _) (length tail (+ n 1)))))\n"
+        "(fn run [(stop bool/T)] i32/T :effects []\n  (let log (new Log 0)\n    (let count (length "
+        (text/join opens "") "(if stop (return (get log count)) (variant _ @End))" (text/join closes "")
+        " 0)\n      (if (= (get log count) 2048) count (trap)))))")
+      (array/literal _ (new Answer "(-> (Chain i32/T))" "1:18")))))
+
+; Evaluates named fields in written order and reads them back in declaration order.
+(fn/private links [(root text/T)] unit/T
+  (let/* [
+    (opens (array/init 4096 (lambda [i]
+      (text/format "(variant _ Next (new {before (mark log " i ") " (if (= i 4095) "@" "") "tail "))))
+    (closes (array/init 4096 (lambda [i] (text/format " after (mark log " (+ 4096 i) ")}))"))))]
+    (query root "links"
+      (text/format "(enum (Chain T) (End) (Next (Link T)))\n"
+        "(struct (Link T) [(after T) (weight i32/T :default 1) (tail (Chain T)) (before T)])\n" (trace)
+        "(fn length [(x (Chain i32/T)) (n i32/T)] i32/T\n  (match x\n    ((End) n)\n    ((Next link)\n"
+        "      (if (and (= (get link after) (- 8191 n)) (= (get link before) n))\n"
+        "        (length (get link tail) (+ n (get link weight))) (trap)))))\n"
+        "(fn run [(stop bool/T)] i32/T :effects []\n  (let log (new Log 0)\n    (length\n"
+        (text/join opens "") "(if stop (return (- 0 (get log count))) (variant _ @End))"
+        (text/join closes "") "\n      0)))")
+      (array/literal _ (new Answer "(Chain i32/T)" "2:56") (new Answer "(-> (Chain i32/T))" "1:18")))))
+
+; Generates the external project and its expected editor answers for one depth group.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "expressions" root) (expressions root))
+    ((:array "constructors" root) (do (chain root) (links root)))
+    (_ (cli/exit 2))))

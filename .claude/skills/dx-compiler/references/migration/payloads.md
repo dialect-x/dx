@@ -51,7 +51,7 @@ Use `effect/known-value` for both local bindings and call arguments.
 Preserve the field map on a forwarded local even when its declared type is generic.
 Use `effect/select-field` for both intermediate projections and the final callback read.
 Keep each pending read on an explicit stack during type checking, effect analysis and emission.
-Run the deep projection in `tests/script.mjs` to exercise definition lookup in the bound and body as well as the complete effect report.
+Run the deep projection in `tests/commands.sh expression-depth` to exercise definition lookup in the bound and body as well as the complete effect report.
 Compare record summaries at visit and cache lookups using the concrete type, field identity and child value.
 Reuse successful pairs within one comparison to avoid expanding every path through shared children.
 Check the `fields` benchmark before moving this work into record construction because many intermediate records never reach a call.

@@ -33,7 +33,7 @@ The mutation skips the fallback and must admit a forbidden read on the missing-v
 Run `verify/effect.sh --model eager --mutate` for 144 programs that invoke or discard an ordinary callback or native function reference.
 The [dX models](delivery.dx) compare `select` with `if` for both flag values.
 Count reads in each evaluated operand, the flag expression and the invoked callback separately when computing the expected total.
-The [host trace](../tests/script.mjs) also records the order of these evaluations.
+The [host trace](../tests/commands/callback-order.sh) also records the order of these evaluations.
 
 Run `verify/effect.sh --model selection --mutate` for 144 programs that choose a helper with a conditional, a pattern or an eager selection.
 Repeat choices inside sequences and local bindings to test how the receiving requirement reaches the result.
