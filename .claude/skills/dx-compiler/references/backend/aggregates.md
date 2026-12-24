@@ -24,7 +24,7 @@ tests/run-wasm.sh --runtime --adapter "$work/adapter.wasm"
 ```
 
 When removing a temporary aggregate, save initializer values in source order and delay pattern field reads until construction finishes.
-In [command tests](../../../../../tests/aggregate.mjs), let a later ignored initializer mutate a record returned by the first.
+In [command tests](../../../../../tests/wasm/aggregates/slots.dx), let a later ignored initializer mutate a record returned by the first.
 Check that a nested pattern observes the new value and that a retained reference keeps its identity.
 
 Exercise native result annotations inside a namespace as well as at the root.

@@ -1,0 +1,6 @@
+(import std/pair)
+(fn/private wrap [(x i32/T) (y i32/T)] (pair/T i32/T i32/T) (new pair/T x y))
+
+; Sums three nested fields.
+(fn sum [(n i32/T)] i32/T
+  (let [a [b c]] (new pair/T n (new pair/T 1 2)) (+ a (+ b c))))

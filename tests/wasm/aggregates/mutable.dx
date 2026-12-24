@@ -1,0 +1,24 @@
+; Records the value of an initializer.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+; Holds a mutable value.
+(struct Cell [(mut x i32/T)])
+; Couples a cell with an effect.
+(struct Row [(cell Cell) (effect unit/T)])
+; Stores a cell and a nested row.
+(struct Outer [(prefix Cell) (row Row)])
+; Reads the first cell after the nested initializer mutates the shared cell.
+(fn shared [] i32/T
+  (let c (new Cell 0)
+    (let {prefix {x first} row {cell {:x}}}
+      (new Outer (new Cell (mark 2)) (new Row c (set c x (mark 40))))
+      (+ first x))))
+
+; Delays reading the cell until both initializers finish.
+(fn delayed [] i32/T
+  (let c (new Cell 1)
+    (let {cell {:x}} (new Row c (set c x 42)) x)))
+
+; Reads a copied field.
+(fn copy [] i32/T
+  (let c (new Cell 42)
+    (let {:x} (with c {x (+ (get c x) 1)}) (- x 1))))

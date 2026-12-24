@@ -19,7 +19,7 @@ The [dX driver](../../tests/wasm/module-name/check.dx) executes both entries and
 It checks the escaped Unicode name, the absence of a name on the anonymous entry and the dependency’s own name when built separately.
 
 The [pair tests](../../tests/standalone/pair.test.dx) cover stored values, generic bindings and early returns inside nested constructors.
-The [host checks](../../tests/aggregate.mjs) verify that fresh pairs cross both exits without record allocations or field reads and that the public signature stays unchanged.
+The [host checks](../../tests/wasm/aggregates/run.sh) verify that fresh pairs cross both exits without record allocations or field reads and that the public signature stays unchanged.
 
 The [control tests](../../tests/standalone/control.test.dx) exercise nested loops, labeled transfers, generic calls and early exits across numeric widths.
 The [host tests](../../tests/known-branch.mjs) verify evaluation order, traps and skipped imports in short-circuit expressions.

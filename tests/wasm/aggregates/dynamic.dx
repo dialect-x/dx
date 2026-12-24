@@ -1,0 +1,11 @@
+; Records a branch.
+(import/fn trace "host" "trace" [i32/T] unit/T)
+
+; Records the selected branch.
+(fn run [(flag bool/T)] unit/T
+  (if/likely (do (trace 1) flag)
+    (trace 2)
+    (if false (trap) (trace 3))))
+
+; Executes both branches in order.
+(fn main [] unit/T (do (run false) (run true)))

@@ -1,0 +1,50 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+; Checks the four flattened result slots of the nested tree.
+(fn/private layout [(types wasm/TypeSection) (block wasm/BlockType)] bool/T
+  (match block
+    ((TypeIndex i)
+      (match (wasm/function-type-at types i)
+        ((Ok {results (Link (Numeric (I32)) (Link (Numeric (I64)) (Link (Numeric (I32)) (Link (Numeric (I32)) (Empty)))))}) true)
+        (_ false)))
+    (_ false)))
+
+; Visits every operand even after finding a matching block.
+(fn/private scan [(types wasm/TypeSection) (ops (list/T wasm/Instruction))] bool/T
+  (list/fold ops false (lambda [found op]
+    (match op
+      ((:or (StructNew _) (StructNewDefault _) (StructNewDesc _) (StructNewDefaultDesc _)
+        (StructGet _ _) (StructGetS _ _) (StructGetU _ _))
+        (do (cli/eprintln "Unexpected record allocation or field read") (trap)))
+      ((Block signature body)
+        (or (scan types body) (or found (layout types signature))))
+      ((:or (Loop _ _ body) (TryTable _ _ body))
+        (or (scan types body) found))
+      ((If _ _ yes no)
+        (let first (scan types yes)
+          (or (match no ((Some body) (scan types body)) (_ false)) (or first found))))
+      (_ found)))))
+
+(fn/private check [(name text/T) (tree bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes name 1048576) ((Ok data) data) (_ (trap))))
+    (types (match (wasm/type-section bytes) ((Ok section) section) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (found (array/fold bodies false (lambda [seen body]
+      (match (wasm/body-instructions bytes body)
+        ((Ok ops) (or (scan types ops) seen))
+        (_ (trap))))))]
+    (if (and tree (bool/! found))
+      (do (cli/eprintln (text/format "Missing four-result block in " name)) (trap))
+      ())))
+
+; Checks scalarization in the compiled fixtures.
+(fn main [] unit/T
+  (do
+    (check "sum.wasm" false)
+    (check "aggregate-record.wasm" false)
+    (check "aggregate-tree.wasm" true)))

@@ -79,7 +79,7 @@ Each tag payload retains one Wasm slot and the handler projects fields before ex
 
 [Fresh pair bindings](../../.claude/skills/dx/references/language/destructuring.md) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.
-The [command tests](../../tests/aggregate.mjs) compare binaries and exercise effects, traps and identity.
+The [command tests](../../tests/wasm/aggregates/run.sh) compare binaries and exercise effects, traps and identity.
 
 [Named record patterns](../../.claude/skills/dx/references/types/fields.md) can bind fields directly from fresh constructors and copies.
 The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility.

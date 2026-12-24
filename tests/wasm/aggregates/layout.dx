@@ -1,0 +1,11 @@
+(import std/pair)
+(fn/private tree [] (pair/T (pair/T i32/T i32/T) (pair/T i32/T i32/T))
+  (pair/make (pair/make 1 2) (pair/make 3 4)))
+
+; Destructures the left pair but keeps the right pair intact.
+(fn read [] i32/T
+  (let [[a b] keep] (tree)
+    (+ (* 100 a) (+ (* 10 b) (get keep second)))))
+
+; Exposes the reference followed by the two scalar fields.
+(export/values "native" tree)

@@ -3,7 +3,6 @@ import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkDerivations} from './derivation.mjs'
 import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
-import {checkAggregates} from './aggregate.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -1230,7 +1229,7 @@ const checks = new Map([
   ['bindings', checkBindings],
   ['known-branches', () => residentBuilds(build => checkKnownBranches(build))],
   ['command-results', 'results-command'],
-  ['aggregates', () => residentBuilds(build => checkAggregates(build))],
+  ['aggregates', 'aggregate-command'],
   ['closures', 'closure-command'],
   ['literal', 'literal-command'],
   ['literal-arrays', 'literal-array-command'],

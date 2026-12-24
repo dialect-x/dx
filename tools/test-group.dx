@@ -21,6 +21,7 @@
       (new Row "data-runs" (variant Area Wasm) "Scalar and vector data against independent Wasm stores")
       (new Row "integer-data" (variant Area Wasm) "Active and passive packed integer data")
       (new Row "scalar-memory" (variant Area Wasm) "Scalar loads, stores and effective addresses")
+      (new Row "aggregates" (variant Area Wasm) "Aggregate construction, exits and field reads")
       (new Row "closures" (variant Area Wasm) "Closure identity, evaluation order and local returns")
       (new Row "result-inference" (variant Area Wasm) "Inferred results and host import compaction")
       (new Row "indirect-calls" (variant Area Wasm) "Indirect result signatures, tail dispatch and callback identity")

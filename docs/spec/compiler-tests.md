@@ -94,7 +94,7 @@ The [trait diagnostics](../../tests/cli-diagnostics-traits.mjs) trace nested req
 The [emission checks](../../tests/signatures.mjs) verify that byte and floating-point loads retain the maximum Memory64 offset and trap on address overflow.
 
 The [pipeline tests](../../compiler/pipeline.test.dx) compare pair parameters with explicit bindings and check packed masks on fresh nested records.
-The [aggregate tests](../../tests/aggregate.mjs) verify initializer order, traps and delayed reads through shared references.
+The [aggregate tests](../../tests/wasm/aggregates/run.sh) verify initializer order, traps and delayed reads through shared references.
 The [link tests](../../tests/wasm/link/result/check.dx) compare native procedure identities and call two-result entries through table defaults and overrides.
 The [program tests](../../compiler/program.test.dx) verify that a reported missing constructor pattern completes its original match.
 

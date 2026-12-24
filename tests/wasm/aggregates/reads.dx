@@ -1,0 +1,23 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file (text/format "reads-" name ".dx") bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private projected [(name text/T) (args text/T)] unit/T
+  (save name (text/format
+    "(struct Point [(mut x i32/T) (y i32/T)])\n"
+    "(fn read [] i32/T (get (new Point " args ") x))\n")))
+
+; Writes equivalent projections and commands with no observable effects.
+(fn main [] unit/T
+  (do
+    (save "direct" "(fn read [] i32/T 42)\n")
+    (projected "positional" "42 1")
+    (projected "named" "{y 1 x 42}")
+    (save "empty" "(fn main [] unit/T ())\n")
+    (save "unused" (text/format "(import std/iter)\n(import std/vector)\n"
+      "(fn main [] unit/T (do (iter/of-vector ((vector/create i32/T))) ()))\n"))))

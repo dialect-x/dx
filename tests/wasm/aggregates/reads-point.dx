@@ -1,0 +1,47 @@
+; Records a field initializer.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Stores a mutable field next to an immutable one.
+(struct Point [(mut x i32/T) (y i32/T)])
+
+; Provides a changing input for positional construction.
+(global (mut current) i32/T 42)
+
+; Truncates initializers to their declared widths.
+(struct Bits [(lo i32/T :packed 8) (hi i32/T :packed 16)])
+
+; Holds two references with distinct identities.
+(struct Pair [(first Point) (second Point)])
+
+; Changes the input after the first initializer.
+(fn changed [(n i32/T)] i32/T (do (global/set current n) (observe n)))
+
+; Reads the original input despite a later mutation.
+(fn positional [] i32/T
+  (get (new Point (global/get current) (changed 1)) x))
+
+; Evaluates named fields in source order.
+(fn ordered [] i32/T
+  (get (new Point {y (observe 2) x (observe 3)}) y))
+
+; Preserves the first field across a mutation inside the update.
+(fn copied [] i32/T
+  (let base (new Point 41 2)
+    (get (with base {y (do (set base x 99) (observe 4))}) x)))
+
+; Retains the division in the discarded field.
+(fn trapped [(n i32/T)] i32/T
+  (get (new Point (observe 5) (i32/div (observe 6) n)) x))
+
+; Returns before evaluating the selected field.
+(fn early [] i32/T
+  (get (new Point {y (return 42) x (observe 7)}) x))
+
+; Sums the truncated unsigned fields.
+(fn packed [] i32/T
+  (+ (get (new Bits -1 0) lo) (get (new Bits {hi 65538 lo 0}) hi)))
+
+; Preserves the first reference through projection.
+(fn same [] bool/T
+  (let p (new Point 1 2)
+    (ref/same p (get (new Pair p (new Point 1 2)) first))))

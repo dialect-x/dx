@@ -1,0 +1,11 @@
+; Checks and clears the trace.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks that both discarded reads ran.
+(fn both [] bool/T (matches (array/literal _ 1 2)))
+
+; Checks that the null receiver stopped the second read.
+(fn stopped [] bool/T (matches (array/literal _ 1)))
+
+; Checks initialization order across mutation, trapping and early return.
+(fn ordered [] bool/T (matches (array/literal _ 1 2 3 4 5 6)))

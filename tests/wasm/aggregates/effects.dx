@@ -1,0 +1,47 @@
+; Checks and clears the trace after each sequence of calls.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks operand order for pair-nested.
+(fn pair-nested [] bool/T (matches (array/literal _ 5 6 7 5 6)))
+
+; Checks operand order for named.
+(fn named [] bool/T (matches (array/literal _ 2 4)))
+
+; Checks operand order for ignored.
+(fn ignored [] bool/T (matches (array/literal _ 1 2 3)))
+
+; Checks operand order for wrappers.
+(fn wrappers [] bool/T (matches (array/literal _ 2 4 9)))
+
+; Checks operand order for ordered.
+(fn ordered [] bool/T (matches (array/literal _ 9 2 4)))
+
+; Checks operand order for trapped.
+(fn trapped [] bool/T (matches (array/literal _ 5 6 7 5 6)))
+
+; Checks operand order for empty.
+(fn empty [] bool/T (matches (array/literal _ 1 2 3)))
+
+; Checks operand order for record-nested.
+(fn record-nested [] bool/T (matches (array/literal _ 65539 257 5 -1)))
+
+; Checks operand order for discarded.
+(fn discarded [] bool/T (matches (array/literal _ -1 257 5)))
+
+; Checks operand order for shared.
+(fn shared [] bool/T (matches (array/literal _ 2 40)))
+
+; Checks operand order for taken.
+(fn taken [] bool/T (matches (array/literal _ 1 3 4)))
+
+; Checks operand order for fallthrough.
+(fn fallthrough [] bool/T (matches (array/literal _ 5 7 8)))
+
+; Checks operand order for exits.
+(fn exits [] bool/T (matches (array/literal _ 4 2 1 3 8 8 5 6 7 5 6)))
+
+; Checks operand order for branches.
+(fn branches [] bool/T (matches (array/literal _ 1 2 3 4 2 3)))
+
+; Checks operand order for dynamic.
+(fn dynamic [] bool/T (matches (array/literal _ 1 3 1 2)))

@@ -1,0 +1,18 @@
+; Records a read before its receiver is checked.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+
+; Holds two fields for discarded reads.
+(struct Point [(mut x i32/T) (y i32/T)])
+
+; Projects the first field through a call.
+(fn read [(p Point)] i32/T (get p x))
+
+; Discards both results while retaining effects and null traps.
+(fn probe [(p (Nullable Point))] unit/T
+  (do
+    (read (do (observe 1) (ref/require-non-null p)))
+    (get (do (observe 2) (ref/require-non-null p)) y)
+    ()))
+
+; Exercises both reads with a non-null receiver.
+(fn run [] unit/T (probe (ref/nullable (new Point 1 2))))

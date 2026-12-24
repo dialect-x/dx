@@ -1,0 +1,51 @@
+(import std/pair)
+
+; Carries a scalar between two references to the same array.
+(type/alias Reply (pair/T byte-array/T (pair/T i32/T byte-array/T)))
+
+; Makes the provider's mutable array.
+(import/fn buffer "field" "buffer" [] byte-array/T)
+; Reads the first result after the last initializer has mutated it.
+(import/fn first "field" "first" [byte-array/T] i32/T)
+; Returns both references and the quotient.
+(import/values fresh "field" "fresh" [byte-array/T i32/T] Reply)
+; Chooses among three result paths.
+(import/values choose "field" "choose" [byte-array/T i32/T i32/T] Reply)
+; Checks and clears the trace.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Retains the original array across both successful and trapping calls.
+(global (mut saved) (Nullable byte-array/T) (ref/null byte-array/T))
+
+; Checks reference identity and the mutation visible through the first result.
+(fn initialize [] bool/T
+  (let data (buffer)
+    (let [left [n right]] (fresh data 2)
+      (do
+        (global/set saved (ref/nullable data))
+        (and (ref/same left data) (ref/same right data) (= n 2) (= (first left) 4)
+          (matches (array/literal _ 1 2 3 4)))))))
+
+; Traps before the final initializer executes.
+(fn divide [] Reply (fresh (ref/require-non-null (global/get saved)) 0))
+
+; Compares each returned slot against its original reference or expected scalar.
+(fn branch [(flag i32/T) (divisor i32/T) (expected i32/T)] bool/T
+  (let data (ref/require-non-null (global/get saved))
+    (let [left [n right]] (choose data flag divisor)
+      (and (ref/same left data) (ref/same right data) (= n expected)))))
+
+; Checks the initializers that ran before division failed.
+(fn divided [] bool/T (matches (array/literal _ 1 2 3)))
+; Checks the early exit that bypassed the second mark.
+(fn stopped [] bool/T (matches (array/literal _ 5)))
+; Checks both completed initializers.
+(fn completed [] bool/T (matches (array/literal _ 5 6)))
+; Checks the positive branch.
+(fn positive [] bool/T (matches (array/literal _ 10 1 11)))
+; Checks the zero branch.
+(fn zero [] bool/T (matches (array/literal _ 10 0 0 12 13)))
+; Checks the negative branch and nested construction.
+(fn negative [] bool/T (matches (array/literal _ 10 -1 -1 1 2 3 4)))
+; Checks the zero branch that failed before the final initializer.
+(fn failed [] bool/T (matches (array/literal _ 10 0 0 12)))

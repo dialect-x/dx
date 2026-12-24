@@ -42,7 +42,7 @@ Escaping callbacks keep their identity and [deep applications](../../tests/wasm/
 
 The emitter can bind fields of a fresh record directly to locals and read one field without constructing the record.
 Initializers still run in written order, including unused fields that can trap or change state.
-The [aggregate checks](../../tests/aggregate.mjs) compare a pair factory with direct construction and verify that nested projections observe later mutations.
+The [aggregate checks](../../tests/wasm/aggregates/run.sh) compare a pair factory with direct construction and verify that nested projections observe later mutations.
 
 [Native exports](../../.claude/skills/dx/references/wasm-interop/exports.md) can return fresh right-nested pairs as separate Wasm results.
 The standalone compiler emits the fields of positional `new pair/T` and `pair/make` in order through sequential bindings, explicit returns and final conditionals.
@@ -52,7 +52,7 @@ Guarded matches and dense integer dispatch can return multiple values while pres
 [Recovery tests](../../tests/cli-recovery.mjs) verify that compiling a recovered two-result conditional twice produces identical bytes.
 Conditions run once and preserve branch hints.
 Direct and indirect tail calls forward all results without extra field reads.
-[Command checks](../../tests/aggregate.mjs) cover reference identity, traps, effects and early returns.
+[Command checks](../../tests/wasm/aggregates/run.sh) cover reference identity, traps, effects and early returns.
 
 A [single-use local lambda](../../.claude/skills/dx/references/types/lambdas.md) passed to a generic function can infer its inputs from other arguments or the expected call result.
 Without a mapper, `try/result` uses the surrounding return type for errors and the expression context for successes.
