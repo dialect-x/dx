@@ -110,7 +110,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   dx upgrade
   active=$(readlink "$bin")
   [[ $active != "$updated" && -x $updated ]]
-  for file in {component,eval,eval-runtime,check-session,build-session,standalone-session,test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs; do
+  for file in {artifact,cache-dir,compile-evaluator,local-compiler,source-map,standalone-cache,standalone,transfer,component,eval,eval-runtime,check-session,build-session,standalone-session,test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs; do
     [[ ! -e ${active%/*}/dx-tools/tools/$file && -f ${updated%/*}/dx-tools/tools/$file ]]
   done
   [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]

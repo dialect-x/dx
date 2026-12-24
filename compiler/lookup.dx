@@ -1405,6 +1405,13 @@
       :when (and (get entry library) (get entry separate) (option/is-none owner)
         (match query ((CheckInputs) true) (_ false)))
       (library-check entry root standard compiler false))
+    ; A silent compiler cannot certify a successful check, even for a file without functions.
+    ((:array "--status" root standard)
+      :when (and (option/is-some (get entry entry)) (match query ((Check) true) (_ false)))
+      (do
+        (try/result (show-diagnostic entry (locations root standard false)
+          (batch entry owner query (array/literal text/T))))
+        (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
     ((:array "--locations" root standard) :when (match query
       ((CheckSource) true)
       ((Check) (or (get entry library) (option/is-none (get entry entry))))

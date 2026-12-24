@@ -1123,25 +1123,25 @@ SH
   if dx run task > no-marker 2> marker; then exit 1; else [[ $? == 2 ]]; fi
   [[ ! -s no-marker && $(<marker) == *'extensionless script with a shebang.' ]]
 
-  # A command that returns no proof must defer to the general runner without executing stale output.
+  # A command that returns no proof must fail without executing stale output.
   mkdir fallback
   printf '%s\n' '#!/bin/sh' 'echo fallback >&2' 'exit 91' > fallback/node
   chmod +x fallback/node
   wasm-tools parse -o legacy.wasm <<< '(module (func (export "_start")))'
   mv legacy.wasm selected.wasm
   touch -r initial.wasm selected.wasm
-  if PATH="$PWD/fallback:$PATH" dx run "${flags[@]}" capture.dx /usr/bin/printf stale > result 2> diagnostic; then exit 1; else [[ $? == 91 ]]; fi
-  [[ ! -s result && $(<diagnostic) == fallback && replaced.wasm -ef ${records[0]} ]]
-  if PATH="$PWD/fallback:$PATH" dx check check.dx > no-report 2> legacy-error; then exit 1; else [[ $? == 91 ]]; fi
-  [[ ! -s no-report && $(<legacy-error) == fallback && replaced.inputs -ef ${checks[0]} ]]
-  if PATH="$PWD/fallback:$PATH" dx build command.dx -o changed.wasm > no-build 2> old-error; then exit 1; else [[ $? == 91 ]]; fi
-  [[ ! -s no-build && $(<old-error) == fallback ]]
+  if PATH="$PWD/fallback:$PATH" dx run "${flags[@]}" capture.dx /usr/bin/printf stale > result 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s result && $(<diagnostic) == "Cannot compile source: "* && replaced.wasm -ef ${records[0]} ]]
+  if PATH="$PWD/fallback:$PATH" dx check check.dx > no-report 2> legacy-error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s no-report && $(<legacy-error) == "Cannot check source: "* && replaced.inputs -ef ${checks[0]} ]]
+  if PATH="$PWD/fallback:$PATH" dx build command.dx -o changed.wasm > no-build 2> old-error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s no-build && $(<old-error) == "Cannot compile source: "* ]]
   cmp changed.wasm saved.wasm
-  if PATH="$PWD/fallback:$PATH" dx build --module command.dx -o changed-module.wasm > no-module 2> module-error; then exit 1; else [[ $? == 91 ]]; fi
-  [[ ! -s no-module && $(<module-error) == fallback ]]
+  if PATH="$PWD/fallback:$PATH" dx build --module command.dx -o changed-module.wasm > no-module 2> module-error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s no-module && $(<module-error) == "Cannot compile source: "* ]]
   cmp replaced-module.wasm changed-module.wasm
-  if PATH="$PWD/fallback:$PATH" dx build --source-map command.dx -o mapped.wasm > no-map 2> map-error; then exit 1; else [[ $? == 91 ]]; fi
-  [[ ! -s no-map && $(<map-error) == fallback ]]
+  if PATH="$PWD/fallback:$PATH" dx build --source-map command.dx -o mapped.wasm > no-map 2> map-error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s no-map && $(<map-error) == "Cannot compile source: "* ]]
   cmp mapped.wasm saved-mapped.wasm
   cmp mapped.wasm.map saved-mapped.map
 )
@@ -1689,7 +1689,40 @@ DX
 )
 
 # The caller supplies the compiler path for its installation layout.
+check_uncached_commands() (
+  local compiler=$1 command
+  local -a flags=()
+  [[ -z $(find "${compiler%/*}/../tools" -name '*.mjs' -print -quit) ]]
+  mkdir "$work/uncached commands"
+  cd "$work/uncached commands"
+  printf '%s\n' '#!/bin/sh' 'echo unexpected-node >&2' 'exit 91' > node
+  chmod +x node
+  ln -s "$compiler" selected.wasm
+  printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println (compile (+ 40 2))))' > answer.dx
+  printf '%s\n' '(fn main [] unit/T 42)' > invalid.dx
+  export PATH="$PWD:$PATH" DX_CACHE_DIR="$PWD/answer.dx/cache"
+  for command in check build run; do
+    if dx "$command" missing.dx >| result 2>| error; then exit 1; else [[ $? == 1 ]]; fi
+    [[ ! -s result && $(<error) == 'missing.dx: not found' ]]
+    if dx "$command" invalid.dx >| result 2>| error; then exit 1; else [[ $? == 1 ]]; fi
+    [[ ! -s result && $(<error) == "$PWD/invalid.dx:1:20: function result expects unit/T, got i32/T" ]]
+  done
+  for command in default explicit; do
+    if [[ $command == explicit ]]; then flags=(--compiler ./selected.wasm --workspace .); fi
+    expect '' dx check "${flags[@]}" answer.dx
+    expect 42 dx run "${flags[@]}" answer.dx
+    expect '' dx build "${flags[@]}" answer.dx -o answer.wasm
+    wasm-tools validate answer.wasm
+    expect '' dx build "${flags[@]}" --module answer.dx -o answer.wat --format wat
+    wasm-tools validate answer.wat
+    expect '' dx build "${flags[@]}" --source-map answer.dx -o mapped.wasm
+    [[ -s mapped.wasm.map ]]
+    expect 42 dx run "${flags[@]}" --source-map answer.dx
+  done
+)
+
 check_release_loop() {
+  check_uncached_commands "$1"
   check_session_layout "$1" check
   check_session_layout "$1" build
   check_native_tests "$1"
@@ -2565,8 +2598,8 @@ SH
       mkdir fallback
       printf '%s\n' '#!/bin/sh' 'echo "$1" >&2' 'exit 45' > fallback/node
       chmod +x fallback/node
-      if PATH="$PWD/fallback:$PATH" dx run --target app 2>| error; then exit 1; else [[ $? == 45 ]]; fi
-      [[ $(<error) == */tools/standalone.mjs ]]
+      if PATH="$PWD/fallback:$PATH" dx run --target app 2>| error; then exit 1; else [[ $? == 1 ]]; fi
+      [[ $(<error) == "Cannot compile source: "* ]]
       cp -p original-manifest dx.lib
       expect 42 dx run --target app
     )

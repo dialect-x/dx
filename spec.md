@@ -42,16 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-Native Linux amd64 installations omit the portable JavaScript checker, builder and test session drivers.
-[Resident checks and builds](docs/spec/sessions.md) keep the selected compiler across directory replacements and changes between loose files and libraries.
-With wasm-tools, the native publisher can print WAT without Node and preserves earlier output when printing fails.
+Native Linux amd64 installations now omit all JavaScript tools.
+When the cache is unavailable, `dx check`, `dx build` and `dx run` can use the selected compiler directly for loose files and libraries.
+The [portable distribution](docs/guide/installation.md#working-without-node) still carries JavaScript for other installations.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run one-shot `dx check`, `dx build` and `dx run` without Node when the cache is unavailable or the source is missing.
-Cover explicit and default compilers, loose files, workspaces, compile-time expressions and source diagnostics.
-Remove the remaining standalone JavaScript driver and its dependencies from native Linux amd64 installations once these paths are verified.
+Use the native one-shot paths for Linux amd64 development checkouts with a build host.
+Verify that a changed compiler is rebuilt before use even with an unwritable cache.
+Cover a failed rebuild, an explicit compiler and a successful retry without Node.
 
 ## Bootstrap details
 

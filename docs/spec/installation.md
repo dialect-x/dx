@@ -36,7 +36,9 @@ If the launcher reports an incompatible response, omit `--compiler` and unset `D
 Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](../../tools/local-compiler.mjs).
 The build cache checks the seed and compiler input graph including standard library imports.
 A cached self-build can reuse the seed digest when its bytes match exactly.
-The [standalone cache](../../tools/standalone-cache.mjs) uses the selected bytes for a cache miss.
+When a native installation cannot cache a loose file, the launcher asks the compiler for an explicit check result or sends the source to the [build host](../../tools/build-host.c).
+An empty reply cannot certify a check or replace a previous build.
+The portable [standalone cache](../../tools/standalone-cache.mjs) uses the selected bytes for a cache miss.
 The [test compiler](../../tools/test-compiler.mjs) verifies the command file again before publishing newly compiled tests.
 Search, test and source query commands select the checkout compiler in the process that serves the request.
 The [launcher checks](../../tests/local-compiler.mjs) count host starts and exercise failed rebuilds.

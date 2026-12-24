@@ -49,7 +49,8 @@ The installer runs `cc` unless you set `CC` to another compiler executable.
 If you already installed a bundle with those sources, set the same variables and run `dx upgrade` to add the hosts.
 
 The installer builds and checks the hosts before switching the launcher.
-For a native installation it removes the portable JavaScript session drivers and the evaluation, component and test runners from the staged toolchain.
+On Linux amd64 it removes all JavaScript tools from the staged native installation.
+The portable archive still includes them for installations without the native hosts.
 It checks a piped text expression and a test suite before activation.
 Keep the SDK configured for future release upgrades.
 If setup fails, the old launcher stays active.
@@ -58,6 +59,7 @@ An unchanged release with the hosts already installed skips compilation.
 ### Working without Node
 
 With the native hosts installed, run loose scripts, check and build commands and Wasm modules, discover tests and run them.
+If the cache directory is unavailable, `dx check`, `dx build` and `dx run` can still compile files directly with the bundled compiler or a matching `--compiler`.
 In a library directory, use `dx check --target NAME`, `dx build --target NAME` and `dx run --target NAME` for commands that use only the standard runtime.
 Use `dx check --workspace . app/main.dx` and `dx build --workspace . app/main.dx -o app.wasm` for a library that imports siblings.
 Add `--module` before the entry file to build a Wasm module.

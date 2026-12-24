@@ -42,6 +42,8 @@ Keep JavaScript only for browser host integration such as the [frame host](../..
 The exception excludes Node-based tests of browser hosts, development tools and the installed CLI.
 Track these separately from whether a particular command can run with Node blocked.
 At the v0.4.0 tag the repository tracks 227 `.mjs` files and one `.js` grammar, and the toolchain ships 30 `.mjs` files.
+The [native installation checks](../../tests/release-loop.sh) now require an empty JavaScript inventory under `tools/` on Linux amd64.
+The portable archive and the checkout still have separate migration work.
 
 - Move remaining command behavior into dX, including package fetching, general evaluation and component tooling.
   Keep platform integration in small hosts and verify the [supported commands](../guide/installation.md#working-without-node) on each native platform before removing their fallbacks.
