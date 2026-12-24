@@ -20,9 +20,9 @@ Test a captured alias, a shadowed name and a choice with an unknown alternative.
 Use a dX script with `./dx run --read-dir` for a command that reads the snapshot and opens source files.
 To time an already built command with the same input, pass a private directory to the runtime explicitly.
 
-During [self-hosting](../../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
+During [self-hosting](../../../../../spec.md#self-hosting), run `tests/commands.sh span-pages` after scanner or reader changes.
 Run `tests/commands.sh range-values` for standalone offsets, values and diagnostics.
-Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command.
+Run `tests/commands.sh --compiler FILE.wasm span-corpus` to compare the editing API with the range command.
 Both consume the same parser, so keep independent expected spans and values for mixed Unicode, escapes and synthetic heads.
 Run `tests/commands.sh --compiler FILE.wasm forms-emission` for the reader, source positions and type parameter identity.
 When private scanner signatures or frame types change, update the [reader fixture](../../../../../tests/signatures.mjs) and its direct Wasm calls together.

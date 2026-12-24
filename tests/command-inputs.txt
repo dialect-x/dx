@@ -112,6 +112,7 @@ tests/fixtures/rpc-replace.dx selector-rpc
 tests/fixtures/select-output.dx select-output
 tests/fixtures/select-patch.dx select-patch
 tests/fixtures/type-reports.dx type-reports
+tests/fixtures/range-errors.json range-values span-corpus
 tests/fixtures/reachability/check.dx command-references
 tests/fixtures/reachability/host.wast command-references
 tests/fixtures/reachability/metadata.dx command-references
@@ -145,10 +146,11 @@ tests/fixtures/span/corpus.dx span-corpus
 tests/fixtures/span/example.dx select-spans
 tests/fixtures/span/host.dx span-pages span-corpus select-spans
 tests/fixtures/span/selection.dx select-spans
+tests/fixtures/span/range.dx span-pages
+tests/fixtures/span/session.dx span-pages
 tests/help-catalog.sh offline-help
 tests/median.dx median
 tests/select.mjs select
-tests/source-ranges.mjs source-ranges
 tests/step-inference.test.dx local-inference
 tests/type-query.mjs type-query
 tools/check-docs.sh documentation

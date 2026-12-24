@@ -7,7 +7,7 @@ It keeps the original use and declaration tokens and expands aliases in their de
 It checks the requested header only.
 Scalar and vector defaults share the literal reader used by ordinary expressions.
 A continuation signature shares its input and native result syntax with `FnRef` and has a distinct heap type.
-Run `./dx test compiler` and `tests/commands.sh signature-queries tree-tools type-query source-ranges` for compiler and editor checks.
+Run `./dx test compiler` and `tests/commands.sh signature-queries tree-tools type-query span-pages` for compiler and editor checks.
 
 The [body checker](../../compiler/body.dx) builds a typed expression tree for one explicitly annotated function.
 It retains binder and declaration identity through shadowing, imports and aliases.

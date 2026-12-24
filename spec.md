@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh span-pages` to check [invalid UTF-16 in queries and command arguments](tests/fixtures/span/check.dx) without Node.
-Both entry points report the unpaired surrogate at the same scalar column.
+Run `tests/commands.sh span-pages` for [range order, literal filters and preview slices](tests/fixtures/span/range.dx) without Node.
+Use `tests/commands.sh span-corpus` to compare the reader with standalone range output over the checkout.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the remaining [source range checks](tests/source-ranges.mjs) to the dX reader fixtures.
-Preserve literal filtering on fresh and indexed documents, split pairs, closing order and long preview slices.
+Move the [selector session edit sequence](tests/select.mjs) to the resident dX command.
+Split a UTF-8 character across the comparison buffer and check same-length replacement, malformed input, recovery, truncation and growth in one process.
 
 ## Bootstrap details
 

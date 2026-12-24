@@ -1,0 +1,134 @@
+(import client)
+(import session)
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/pair)
+(import std/text)
+
+; Holds the literal groups for the host substring test.
+(type/alias Groups (array/T (array/T text/T)))
+; Reads the groups and flags from a compiled query.
+(import/values query-info "span" "query-info" [session/Request]
+  (pair/T (Nullable text/T) (pair/T Groups (pair/T bool/T bool/T))))
+; Checks whether a query needs the original text or an existing document index.
+(import/fn may-match "span" "may-match" [Groups extern/T (Nullable session/Document) session/Request] bool/T)
+
+; Supplies the host's current source for a synchronous literal search.
+(global (mut current) (Nullable text/T) (ref/null text/T))
+; Counts replacement callbacks separately from returned match counts.
+(global (mut hits) i32/T 0)
+; Counts the pairs in the current range page.
+(global (mut pairs) i32/T 0)
+
+(fn/private contains [(word text/T)] bool/T
+  (text/contains (ref/require-non-null (global/get current)) word))
+
+(fn/private hit [(start i32/T) (end i32/T) (replacement (Nullable text/T)) (line i32/T) (column i32/T)] unit/T
+  (if (and (= start 32774) (= end 32775) (= line 2) (= column 4)
+    (session/same-text (ref/require-non-null replacement) "\"🙂\""))
+    (global/set hits (+ (global/get hits) 1))
+    (trap)))
+
+(fn/private report [(count i32/T)] unit/T
+  (if (= (global/get pairs) 0) (global/set pairs count) (trap)))
+
+; Captures one page of offsets, detailed matches and literal searches.
+(elements client/calls 0 [(ref/values report) (ref/values hit)])
+; Routes the reader's host substring search to this document.
+(elements client/calls 3 [contains])
+
+(fn/private ranges [(label text/T) (source text/T) (expected (array/T i32/T))] bool/T
+  (do
+    (global/set pairs 0)
+    (let result (client/ranges (client/field source) (client/field label))
+      (and (= (session/units (client/edit-error result)) 0)
+        (= (* 2 (global/get pairs)) (array/length expected))
+        (do
+          (iter/for-each (iter/range 0 (array/length expected))
+            (lambda [i] (if (= (memory/load-i32 client/page (* 4 i)) (array/get expected i)) () (trap))))
+          true)))))
+
+; Checks closing order across CRLF, a supplementary character and an escaped quote.
+(fn nested [] bool/T
+  (ranges "nested" "; ]\r\n(😀 [\"a\\\"b\" -0])" (array/literal i32/T 6 8 10 16 17 19 9 20 5 21)))
+
+(fn/private document [(original extern/T) (label text/T) (source text/T)] session/Document
+  (get (session/document (client/field source) (client/field label) original
+    (ref/null Groups) 2147483647 67108864) first))
+
+(fn/private request [(expr text/T)] session/Request
+  (session/query (client/field expr)))
+
+(fn/private needed [(original extern/T) (source text/T) (plan session/Request) (cached (Nullable session/Document))] bool/T
+  (let groups (get (get (query-info plan) second) first)
+    (do
+      (global/set current (ref/nullable source))
+      (may-match groups original cached plan))))
+
+(fn/private filters [(original extern/T) (label text/T) (source text/T) (doc session/Document)] bool/T
+  (let/* [
+    (word (text/format (text/repeat "x" 32767) "🙂"))
+    (plan (request (text/format "(any (atom absent) (atom " word "))")))
+    (none (ref/null session/Document))
+    (cached (ref/nullable doc))]
+    (and
+      (! (needed original "other" plan none))
+      (needed original word plan none)
+      (! (needed original (text/slice-code-units word 1 (text/code-unit-length word)) plan none))
+      (needed original source plan cached)
+      (! (needed original source plan (ref/nullable (document original label source))))
+      (! (needed original source (request "(replace (atom absent) x)") cached))
+      (= (get (session/find-matches plan doc true false false) first) 0))))
+
+(fn/private patch [(prefix text/T) (label text/T) (doc session/Document)] bool/T
+  (let/* [
+    (plan (request (text/format prefix "(replace (atom x) \"🙂\")")))
+    (expected (text/format prefix "(λ \"🙂\")"))
+    ([count [updated _]] (session/find-matches plan doc true false false))
+    ([total [_ view]] (session/find-matches plan doc false false true))
+    ([rows [chunk [start [end at]]]] (session/preview-rows view 0))
+    ([n [edited _]] (session/find-matches plan doc false false false))]
+    (and (= count 1) (= total 1) (= rows 1) (= n 1) (= (global/get hits) 1)
+      (= start 0) (= end 0) (= at 0)
+      (session/same-text updated expected)
+      (session/same-text chunk (text/format label ":2:4: x => \"🙂\""))
+      (session/same-text edited expected))))
+
+; Uses the same indexed document for an edit, a preview and a literal filter.
+(fn split [(original extern/T)] bool/T
+  (let/* [
+    (prefix (text/format ";" (text/repeat "." 32766) "🙂\r\n"))
+    (label (text/format (text/repeat "p" 32767) "𐐷.dx"))
+    (source (text/format prefix "(λ x)"))
+    (doc (document original label source))]
+    (do
+      (global/set hits 0)
+      (and
+        (ranges label source (array/literal i32/T 32772 32773 32774 32775 32771 32776))
+        (patch prefix label doc)
+        (filters original label source doc)
+        (= (global/get hits) 1)
+        (let [count row] (session/rows (session/spans (request "(form λ)") doc) 0 true)
+          (and (= count 1) (session/same-text row (text/format "(span " (json/quote label) " 32771 32776)"))))))))
+
+(fn/private form [(size i32/T)] text/T
+  (text/format "(f " (text/repeat "x" (- size 4)) ")"))
+
+; Verifies the host slice for an outer form and a nested form just above the 512-unit limit.
+(fn slices [(original extern/T)] bool/T
+  (let/* [
+    (a (form 511))
+    (b (form 512))
+    (c (form 513))
+    (source (text/format "(outer " a " " b " " c ")"))
+    (doc (document original "p" source))
+    ([count [_ view]] (session/find-matches (request "(form)") doc false false true))
+    ([first [header [lo [hi at]]]] (session/preview-rows view 0))
+    ([rest [chunk [start [end offset]]]] (session/preview-rows view first))
+    (expected (text/format "p:1:8: " a "\np:1:520: " b "\np:1:1033: "))]
+    (and (= count 4) (= first 1) (= rest 3)
+      (= lo 0) (= hi (text/code-unit-length source)) (= at 7) (session/same-text header "p:1:1: ")
+      (= start 1032) (= end (+ start 513)) (= offset (text/code-unit-length expected))
+      (text/= (text/slice-code-units source start end) c)
+      (session/same-text chunk expected))))

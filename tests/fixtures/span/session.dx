@@ -1,0 +1,62 @@
+(import client)
+(import selector-command)
+(import std/array)
+(import std/iter)
+(import std/pair)
+(import std/result)
+(import std/selector)
+(import std/selector-input :as input)
+(import std/text)
+(import std/transfer)
+
+; Represents the document and the diagnostic returned by the reader.
+(type/alias Document (result/T input/T text/T))
+; Counts units returned by the reader.
+(import/fn units "span" "units" [text/T] i32/T)
+; Writes a slice of the returned text to the shared page.
+(import/fn copy-text "span" "copy-text" [text/T i32/T i32/T] unit/T
+  :wasm/type (FnRef text/T i32/T i32/T unit/T))
+; Retains the input handles and returns a parsed document.
+(import/values document "span" "document"
+  [transfer/TextInput transfer/TextInput extern/T (Nullable (array/T (array/T text/T))) i32/T i32/T]
+  (pair/T Document (pair/T (Nullable text/T) (pair/T i32/T bool/T))))
+; Returns a document diagnostic or empty text.
+(import/fn document-error "span" "document-error" [Document] text/T)
+; Keeps the compiled selector request in the reader between calls.
+(type/alias Request (result/T selector/Request text/T))
+; Parses one query from staged UTF-16 units.
+(import/fn query "span" "query" [transfer/TextInput] Request)
+; Retains a selected document for rendering.
+(type/alias Matches (result/T selector-command/Matches text/T))
+; Returns the hit count, updated source and an opaque preview handle.
+(import/values find-matches "span" "find-matches" [Request Document bool/T bool/T bool/T]
+  (pair/T i32/T (pair/T text/T Matches)))
+
+; Keeps a prepared range listing between page requests.
+(type/alias Listing (result/T selector-command/Spans text/T))
+; Prepares the original form ranges for rendering.
+(import/fn spans "span" "spans" [Request Document] Listing)
+; Renders a page of complete span records.
+(import/values rows "span" "rows" [Listing i32/T bool/T] (pair/T i32/T text/T))
+; Renders a preview page with optional offsets for a long source slice.
+(import/values preview-rows "span" "preview-rows" [Matches i32/T]
+  (pair/T i32/T (pair/T text/T (pair/T i32/T (pair/T i32/T i32/T)))))
+
+; Compares a single page against the corresponding UTF-16 input slice.
+(fn check-page [(actual text/T) (expected text/T) (start i32/T) (count i32/T)] bool/T
+  (do
+    (copy-text actual start count)
+    (iter/for-each (iter/range 0 count)
+      (lambda [i]
+        (if (= (memory/load-u16 client/page (* i 2)) (text/code-unit-at expected (+ start i))) () (trap))))
+    true))
+
+(fn/private same-pages [(actual text/T) (expected text/T) (start i32/T)] bool/T
+  (let left (- (text/code-unit-length expected) start)
+    (if (<= left 32768) (check-page actual expected start left)
+      (and (check-page actual expected start 32768)
+        (same-pages actual expected (+ start 32768))))))
+
+; Checks a returned text handle through the shared page, including its length.
+(fn same-text [(actual text/T) (expected text/T)] bool/T
+  (and (= (units actual) (text/code-unit-length expected)) (same-pages actual expected 0)))

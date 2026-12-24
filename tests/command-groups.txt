@@ -97,7 +97,6 @@ all search-cache node tests/search-cache.mjs
 all range-values script tests/commands/range-values.sh
 all span-pages script tests/commands/span-pages.sh --compiler
 all span-corpus script tests/commands/span-corpus.sh --compiler
-all source-ranges node tests/source-ranges.mjs
 all batch-plan script tests/commands/batch-plan.sh
 all supervise node tests/supervise.mjs
 all tree-query script tests/commands/tree-query.sh

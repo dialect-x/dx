@@ -1,27 +1,12 @@
 (import client)
-(import selector-command)
+(import session)
 (import std/array)
 (import std/iter)
 (import std/pair)
 (import std/result)
-(import std/selector)
-(import std/selector-input :as input)
 (import std/text)
 (import std/transfer)
 
-; Represents the document and the diagnostic returned by the reader.
-(type/alias Document (result/T input/T text/T))
-; Counts units returned by the reader.
-(import/fn units "span" "units" [text/T] i32/T)
-; Writes a slice of the returned text to the shared page.
-(import/fn copy-text "span" "copy-text" [text/T i32/T i32/T] unit/T
-  :wasm/type (FnRef text/T i32/T i32/T unit/T))
-; Retains the input handles and returns a parsed document.
-(import/values document "span" "document"
-  [transfer/TextInput transfer/TextInput extern/T (Nullable (array/T (array/T text/T))) i32/T i32/T]
-  (pair/T Document (pair/T (Nullable text/T) (pair/T i32/T bool/T))))
-; Returns a document diagnostic or empty text.
-(import/fn document-error "span" "document-error" [Document] text/T)
 ; Formats the complete file.
 (import/fn format-file "span" "format-file" [transfer/TextInput transfer/TextInput] client/Edit)
 ; Repairs missing delimiters.
@@ -38,12 +23,12 @@
   (let/* [
     (a (client/field "a"))
     (b (client/field "a"))
-    ({first parsed second {first view second {first size second skip}}} (document a b original (ref/null (array/T (array/T text/T))) 1 0))]
+    ({first parsed second {first view second {first size second skip}}} (session/document a b original (ref/null (array/T (array/T text/T))) 1 0))]
     (do
       (global/set source (ref/nullable a))
       (global/set label (ref/nullable b))
       (memory/store-i16 client/page 0 41)
-      (and (ref/is-null view) (= size 1) (! skip) (= (units (document-error parsed)) 0)))))
+      (and (ref/is-null view) (= size 1) (! skip) (= (session/units (session/document-error parsed)) 0)))))
 
 ; Attempts a write through one of the retained handles.
 (fn overwrite [(name bool/T)] unit/T
@@ -54,10 +39,10 @@
   (and (= (memory/size client/page) 1) (= (memory/grow client/page 1) -1)))
 
 (fn/private empty [(edit client/Edit) (reuse bool/T)] bool/T
-  (and (= (units (client/edit-error edit)) 0)
+  (and (= (session/units (client/edit-error edit)) 0)
     (match (client/edit-source edit)
       (null reuse)
-      ((non-null value) (and (! reuse) (= (units value) 0))))))
+      ((non-null value) (and (! reuse) (= (session/units value) 0))))))
 
 ; Distinguishes null reuse from an empty replacement or insertion list.
 (fn edits [] bool/T
@@ -98,9 +83,9 @@
       (= (global/get received) n))))
 
 (fn/private reject [(original extern/T) (s text/T) (name text/T) (message text/T)] bool/T
-  (let reply (document (client/field s) (client/field name) original (ref/null (array/T (array/T text/T))) 0 0)
+  (let reply (session/document (client/field s) (client/field name) original (ref/null (array/T (array/T text/T))) 0 0)
     (and
-      (text/= (document-error (get reply first)) message)
+      (text/= (session/document-error (get reply first)) message)
       (text/= (client/edit-error (format-file (client/field s) (client/field name))) message)
       (text/= (client/edit-error (repair (client/field s) (client/field name))) message)
       (text/= (client/edit-error (client/ranges (client/field s) (client/field name))) message))))
@@ -116,14 +101,6 @@
       (reject original "ok" (text/join (array/literal _ "bad" low) "") "<label>:1:4: unpaired UTF-16 surrogate")
       (reject original (text/join (array/literal _ "x" high) "") low "<label>:1:1: unpaired UTF-16 surrogate"))))
 
-(fn/private check-page [(actual text/T) (expected text/T) (start i32/T) (count i32/T)] bool/T
-  (do
-    (copy-text actual start count)
-    (iter/for-each (iter/range 0 count)
-      (lambda [i]
-        (if (= (memory/load-u16 client/page (* i 2)) (text/code-unit-at expected (+ start i))) () (trap))))
-    true))
-
 ; Transfers both halves of a surrogate pair on different pages in each direction.
 (fn split-pair [] bool/T
   (let/* [
@@ -133,41 +110,22 @@
     (edit (format-file (client/field (text/format prefix "  (λ x)")) (client/field name)))]
     (and
       (empty (format-file (client/field expected) (client/field name)) true)
-      (= (units (client/edit-error edit)) 0)
+      (= (session/units (client/edit-error edit)) 0)
       (match (client/edit-source edit)
         (null false)
         ((non-null value)
-          (and (= (units value) (text/code-unit-length expected))
-            (check-page value expected 0 32768)
-            (check-page value expected 32768 (- (units value) 32768)))))
+          (and (= (session/units value) (text/code-unit-length expected))
+            (session/check-page value expected 0 32768)
+            (session/check-page value expected 32768 (- (session/units value) 32768)))))
       (text/= (client/edit-error (client/ranges (client/field (text/format prefix ")")) (client/field name)))
         (text/format name ":2:1: unexpected closing delimiter )")))))
-
-; Keeps the compiled selector request in the reader between calls.
-(type/alias Request (result/T selector/Request text/T))
-; Parses one query from staged UTF-16 units.
-(import/fn query "span" "query" [transfer/TextInput] Request)
-; Retains a selected document for rendering.
-(type/alias Matches (result/T selector-command/Matches text/T))
-; Returns the hit count, updated source and an opaque preview handle.
-(import/values find-matches "span" "find-matches" [Request Document bool/T bool/T bool/T]
-  (pair/T i32/T (pair/T text/T Matches)))
 
 ; Tracks the next replacement while the reader is reporting edits.
 (global (mut next-hit) i32/T -1)
 ; Retains the literal used for three matches.
 (global (mut literal) (Nullable text/T) (ref/null text/T))
 
-(fn/private same-pages [(actual text/T) (expected text/T) (start i32/T)] bool/T
-  (let left (- (text/code-unit-length expected) start)
-    (if (<= left 32768) (check-page actual expected start left)
-      (and (check-page actual expected start 32768)
-        (same-pages actual expected (+ start 32768))))))
-
-(fn/private same-text [(actual text/T) (expected text/T)] bool/T
-  (and (= (units actual) (text/code-unit-length expected)) (same-pages actual expected 0)))
-
-(fn/private hit [(start i32/T) (end i32/T) (replacement (Nullable text/T))] unit/T
+(fn/private hit [(start i32/T) (end i32/T) (replacement (Nullable text/T)) (line i32/T) (column i32/T)] unit/T
   (let/* [
     (i (global/get next-hit))
     (expected (match i
@@ -175,7 +133,8 @@
       (3 "x")
       (_ (ref/require-non-null (global/get literal)))))]
     (if (and (>= i 0) (< i 5) (= start (+ 3 (* i 2))) (= end (+ start 1))
-      (same-text (ref/require-non-null replacement) expected))
+      (= line 1) (= column (+ start 1))
+      (session/same-text (ref/require-non-null replacement) expected))
       (global/set next-hit (+ i 1))
       (trap))))
 
@@ -185,38 +144,28 @@
 ; Splits a surrogate pair at the output page boundary and interleaves a removal and a short edit.
 (fn replacements [(original extern/T)] bool/T
   (let/* [
-    (doc (document (client/field "(f x x y z x)") (client/field "transfer.dx") original
+    (doc (session/document (client/field "(f x x y z x)") (client/field "transfer.dx") original
       (ref/null (array/T (array/T text/T))) 2147483647 67108864))
     (wide (text/format "\"" (text/repeat "a" 32766) "🙂\""))
-    (plan (query (client/field (text/format "(patch (replace (atom x) " wide
+    (plan (session/query (client/field (text/format "(patch (replace (atom x) " wide
       ") (remove (atom y)) (replace (atom z) x))"))))]
     (do
       (global/set literal (ref/nullable wide))
       (global/set next-hit 0)
-      (let reply (find-matches plan (get doc first) true false false)
+      (let reply (session/find-matches plan (get doc first) true false false)
         (and (= (get reply first) 5) (= (global/get next-hit) 5)
-          (same-text (get (get reply second) first) (text/format "(f " wide " " wide "  x " wide ")")))))))
-
-; Keeps a prepared range listing between page requests.
-(type/alias Listing (result/T selector-command/Spans text/T))
-; Prepares the original form ranges for rendering.
-(import/fn spans "span" "spans" [Request Document] Listing)
-; Renders a page of complete span records.
-(import/values rows "span" "rows" [Listing i32/T bool/T] (pair/T i32/T text/T))
-; Renders a preview page with optional offsets for a long source slice.
-(import/values preview-rows "span" "preview-rows" [Matches i32/T]
-  (pair/T i32/T (pair/T text/T (pair/T i32/T (pair/T i32/T i32/T)))))
+          (session/same-text (get (get reply second) first) (text/format "(f " wide " " wide "  x " wide ")")))))))
 
 ; Short forms fit entirely in each returned page.
-(fn/private preview [(view Matches) (first i32/T)] (pair/T i32/T text/T)
-  (let [count [chunk [start [end at]]]] (preview-rows view first)
+(fn/private preview [(view session/Matches) (first i32/T)] (pair/T i32/T text/T)
+  (let [count [chunk [start [end at]]]] (session/preview-rows view first)
     (if (and (= start 0) (= end 0) (= at 0)) (pair/make count chunk) (trap))))
 
 (fn/private listing [(page (-> i32/T (pair/T i32/T text/T))) (row (-> i32/T text/T)) (first i32/T)] bool/T
   (let [count chunk] (page first)
-    (if (= first 8193) (and (= count 0) (= (units chunk) 0))
-      (and (> count 0) (< count 8193) (<= count (- 8193 first)) (<= (units chunk) 32768)
-        (same-text chunk (text/join (array/init count (lambda [i] (row (+ first i)))) "\n"))
+    (if (= first 8193) (and (= count 0) (= (session/units chunk) 0))
+      (and (> count 0) (< count 8193) (<= count (- 8193 first)) (<= (session/units chunk) 32768)
+        (session/same-text chunk (text/join (array/init count (lambda [i] (row (+ first i)))) "\n"))
         (listing page row (+ first count))))))
 
 ; Checks every span and preview row with an escaped label and CRLF inside each form.
@@ -226,13 +175,13 @@
     (form "(f ; 🙂\r\n  x)")
     (width (text/code-unit-length form))
     (source (text/repeat (text/format form "\n") 8193))
-    (doc (get (document (client/field source) (client/field name) original
+    (doc (get (session/document (client/field source) (client/field name) original
       (ref/null (array/T (array/T text/T))) 2147483647 67108864) first))
-    (request (query (client/field "(form f)")))
-    (view (spans request doc))
-    ([count [_ matches]] (find-matches request doc false false true))]
+    (request (session/query (client/field "(form f)")))
+    (view (session/spans request doc))
+    ([count [_ matches]] (session/find-matches request doc false false true))]
     (and (= count 8193)
-      (listing (lambda [first] (rows view first true))
+      (listing (lambda [first] (session/rows view first true))
         (lambda [i]
           (let start (* (+ width 1) i)
             (text/format "(span \"odd \\\"\\\\ 🙂\\t\\n.dx\" " start " " (+ start width) ")"))) 0)
@@ -240,10 +189,10 @@
         (lambda [i] (text/format name ":" (+ (* 2 i) 1) ":1: " form)) 0))))
 
 ; Returns the selector diagnostic or empty text for a valid request.
-(import/fn query-error "span" "query-error" [Request] text/T)
+(import/fn query-error "span" "query-error" [session/Request] text/T)
 ; Parses arguments supplied through the reader callback.
 (import/values command "span" "command" [extern/T i32/T]
-  (pair/T Request (pair/T text/T (pair/T i32/T (pair/T i32/T (pair/T bool/T bool/T))))))
+  (pair/T session/Request (pair/T text/T (pair/T i32/T (pair/T i32/T (pair/T bool/T bool/T))))))
 
 (fn/private bad-query [] text/T
   (text/join (array/literal text/T "(replace (atom a) \"x" (ref/cast text/T (u16-array/literal 56320)) "\")") ""))
@@ -259,9 +208,9 @@
 (elements client/calls 2 [argument])
 
 (fn/private bad-document [(original extern/T) (name text/T) (source text/T) (message text/T)] bool/T
-  (let reply (document (client/field source) (client/field name) original
+  (let reply (session/document (client/field source) (client/field name) original
     (ref/null (array/T (array/T text/T))) 2147483647 67108864)
-    (same-text (document-error (get reply first)) message)))
+    (session/same-text (session/document-error (get reply first)) message)))
 
 ; Checks selector and command diagnostics for UTF-16 units unavailable in UTF-8 files.
 (fn invalid-views [(original extern/T)] bool/T
@@ -270,7 +219,7 @@
     (bad-json (text/join (array/literal text/T "\"🙂" (ref/cast text/T (u16-array/literal 57343)) "\"") ""))
     (bad-label (ref/cast text/T (u16-array/literal 55296)))]
     (and
-      (same-text (query-error (query (client/field (bad-query)))) message)
-      (same-text (query-error (get (command original 3) first)) message)
+      (session/same-text (query-error (session/query (client/field (bad-query)))) message)
+      (session/same-text (query-error (get (command original 3) first)) message)
       (bad-document original "input.json" bad-json "input.json: unpaired UTF-16 surrogate at offset 3")
       (bad-document original bad-label "null" "<label>:1:1: unpaired UTF-16 surrogate"))))

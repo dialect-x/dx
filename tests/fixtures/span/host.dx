@@ -1,7 +1,7 @@
 (import std/transfer)
 
 ; Lets the client inspect the reader memory during each callback.
-(table calls funcref 3)
+(table calls funcref 4)
 ; Shares the dispatch table with the client.
 (export "calls" (table calls))
 
@@ -12,12 +12,13 @@
 
 (fn/private hit [(start i32/T) (end i32/T) (head i32/T) (head-end i32/T) (name i32/T) (name-end i32/T)
   (replacement (Nullable text/T)) (line i32/T) (column i32/T) (from i32/T) (to i32/T)] unit/T
-  (table/call calls 1 [i32/T i32/T (Nullable text/T)] unit/T start end replacement))
+  (table/call calls 1 [i32/T i32/T (Nullable text/T) i32/T i32/T] unit/T start end replacement line column))
 ; Delivers each original span and its replacement to the checker.
 (export/values "hit" hit)
 
-; Rejects unexpected substring searches.
-(fn contains [(original extern/T) (word text/T)] bool/T (trap))
+; Delegates substring searches to the current source owner.
+(fn contains [(original extern/T) (word text/T)] bool/T
+  (table/call calls 3 [text/T] bool/T word))
 ; Loads command arguments from the active client.
 (fn argument [(args extern/T) (index i32/T)] transfer/TextInput
   (table/call calls 2 [i32/T] transfer/TextInput index))

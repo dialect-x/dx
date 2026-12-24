@@ -9,7 +9,7 @@ The shell bootstrap defaults to the checkout pin.
 Keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
-Select `launcher build-session search cold-tools search-reuse search-cache fix select-directory select-output select-source select-typed select source-ranges git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
+Select `launcher build-session search cold-tools search-reuse search-cache fix select-directory select-output select-source select-typed select span-pages span-corpus git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `libraries` for sibling workspace grants, local dependency edits and diamond imports.
 Use `tests/commands.sh tree-tools` for [directory and manifest selection](../../tests/commands/tree-tools.sh) without Node.
 Select `tree-query dependency-graph test-report completion format-errors` for tagged trees, dependency inspection and scripting tools.

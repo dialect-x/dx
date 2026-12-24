@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Links the reader between its callback host and a dX client on one shared page.
+# Links the reader between its callback host and two dX clients on one shared page.
 set -euCo pipefail
 [[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
 compiler=$2
@@ -9,9 +9,11 @@ source tests/commands/binary.sh
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 # Both sides import the same named preview type from selector-command.
-cp tests/fixtures/span/{check,client}.dx tools/selector-command.dx "$work/"
+cp tests/fixtures/span/{check,client,range,session}.dx tools/selector-command.dx "$work/"
 ./dx build --compiler "$compiler" --module tests/fixtures/span/host.dx -o "$work/host.wasm"
-./dx build --compiler "$compiler" --module "$work/check.dx" -o "$work/check.wasm"
+for name in check range; do
+  ./dx build --compiler "$compiler" --module "$work/$name.dx" -o "$work/$name.wasm"
+done
 ./dx build --compiler "$compiler" --module tools/span.dx -o "$work/span.wasm"
 cd "$work"
 {
@@ -37,6 +39,12 @@ cd "$work"
 (assert_return (invoke "split-pair") (i32.const 1))
 (assert_return (invoke "replacements" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "projections" (ref.extern 1)) (i32.const 1))
+WAST
+  binary_module range
+  cat <<'WAST'
+(assert_return (invoke "nested") (i32.const 1))
+(assert_return (invoke "split" (ref.extern 1)) (i32.const 1))
+(assert_return (invoke "slices" (ref.extern 1)) (i32.const 1))
 WAST
 } >span.wast
 wasmtime wast -W gc=y,function-references=y,tail-call=y span.wast

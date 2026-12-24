@@ -85,7 +85,9 @@ It supplies malformed UTF-16 through both direct query input and a command argum
 An unpaired surrogate must identify the same selector column in both cases.
 Run `tests/commands.sh span-corpus` to compare every range reported by [the dX client](../../tests/fixtures/span/corpus.dx) with [the standalone command](../../compiler/range.dx).
 The client reads each project file separately before joining files in name order for a second pass.
-The [adapter tests](../../tests/source-ranges.mjs) also check the JavaScript caller’s view of the results.
+The [range checks](../../tests/fixtures/span/range.dx) compare literal filters on a fresh document and on the same source after an index has been built.
+They check nested forms in closing order and preview slices around the 512-unit threshold.
+Both clients use [the same typed reader imports](../../tests/fixtures/span/session.dx).
 
 On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory can share the bootstrap heap with compiler test workers.
 This lets Wasmtime reuse compiled code across an edit, a check and a focused test.
