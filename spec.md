@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh format-errors` for [formatter diagnostics and batch writes](tests/format-errors.sh) without Node.
-A malformed middle file leaves both neighboring files unchanged, including CRLF separators and fenced examples.
+Run `tests/commands.sh select-output` for [large listings, UTF-16 spans and projected documents](tests/commands/select-output.sh) without Node.
+The [dX fixture](tests/fixtures/select-output.dx) splits a supplementary character across query transfer pages and checks 8,193 form spans.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the large source and span output checks from the [selector suite](tests/select.mjs) into focused launcher checks.
-Preserve UTF-16 offsets and the supplementary character split across transfer pages.
+Move the Markdown fence launcher checks from the [selector suite](tests/select.mjs) into the focused output group.
+Compare direct file and directory selection under a heading with inline markup and a supplementary character.
 
 ## Bootstrap details
 

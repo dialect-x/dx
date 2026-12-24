@@ -103,7 +103,8 @@ tests/fixtures/packed-method/view.dx packed-view
 tests/fixtures/packed-view.dx packed-view
 tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/position-queries.dx position-queries
-tests/fixtures/query-file.dx position-queries type-reports
+tests/fixtures/query-file.dx position-queries select-output type-reports
+tests/fixtures/select-output.dx select-output
 tests/fixtures/type-reports.dx type-reports
 tests/fixtures/reachability/check.dx command-references
 tests/fixtures/reachability/host.wast command-references

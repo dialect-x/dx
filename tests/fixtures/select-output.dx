@@ -1,0 +1,44 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+; Counts UTF-16 units from the literal source instead of querying the selector.
+(fn/private listings [(name text/T) (broken text/T)] unit/T
+  (let/* [
+    (form "(f ; 🙂\r\n  x)")
+    (count 8193)
+    (width (text/code-unit-length form))
+    (quoted (json/quote name))
+    (spans (text/join (array/init count (lambda [i]
+      (let start (* (+ width 1) i)
+        (text/format "(span " quoted " " start " " (+ start width) ")\n")))) ""))
+    (preview (text/join (array/init count (lambda [i]
+      (text/format name ":" (+ (* 2 i) 1) ":1: " form "\n"))) ""))]
+    (do
+      (file/save name (text/repeat (text/format form "\n") count))
+      (file/save "spans" spans)
+      (file/save "preview" preview)
+      (file/line "both" (text/format spans "(span " (json/quote broken) " 0 3)")))))
+
+; Splits a supplementary character across the first two query transfer pages.
+(fn/private sources [(path text/T)] unit/T
+  (do
+    (file/save "code.dx" " (f [🙂 x]) ; gap\n ()")
+    (file/save "argument" (text/format ";" (text/repeat "." 32766) "🙂\n(atom x)"))
+    (file/line "atom" (text/format "{\"path\":" (json/quote path)
+      ",\"line\":1,\"column\":8,\"start\":8,\"end\":9,\"text\":\"x\"}"))
+    (file/save "value.json" "{\"x\":9007199254740993}")
+    (file/save "values.csv" "id,name\r\n0012,\"a,b\"\r\n")
+    (file/save "large.dx" (text/format ";" (text/repeat "🙂" 20000) "\n(fn name [] unit/T ())"))
+    (file/save "long" (text/format "(g \"" (text/repeat "🙂" 17000) "\")"))))
+
+; Writes selector inputs and expected output for page boundaries and projected documents.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array name broken path)
+      (do
+        (listings name broken)
+        (sources path)))
+    (_ (cli/exit 2))))
