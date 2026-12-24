@@ -10,6 +10,7 @@ compiler=
 selection=()
 usage() {
   echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--list | [--jobs N] [GROUP ...]]' >&2
+  echo '       tests/run-wasm.sh [--compiler FILE.wasm | --adapter FILE.wasm] --changed [BASE]' >&2
   echo '       tests/run-wasm.sh (--modules | --runtime) [--compiler FILE.wasm]' >&2
   echo '       tests/run-wasm.sh --abi [--compiler FILE.wasm] [--optimized]' >&2
   echo '       tests/run-wasm.sh --adapter FILE.wasm (--list | [--jobs N] GROUP ...)' >&2
@@ -33,6 +34,8 @@ case ${1-} in
     [[ $mode == full && ${2-} =~ ^[1-9][0-9]*$ && ( ${#selection[@]} == 0 || -n $compiler || $# -gt 2 ) && ${3-} != --* ]] || usage
     jobs=$2
     shift 2 ;;
+  --changed)
+    [[ $mode == full && $# -le 2 && ${2-HEAD} != -* ]] || usage ;;
   --list)
     [[ $mode == full && $# == 1 ]] || usage
     exec node tests/focused.mjs "${selection[@]}" --list ;;
@@ -42,6 +45,39 @@ case ${1-} in
 esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+has_checker() {
+  [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx ]]
+}
+
+if [[ ${1-} == --changed ]]; then
+  # Include both sides of moves, staged and unstaged edits and new fixtures.
+  base=$(git rev-parse --verify "${2-HEAD}^{commit}")
+  git diff --no-renames --name-only -z "$base" -- >"$work/changed"
+  git ls-files --others --exclude-standard -z >>"$work/changed"
+  broad=no
+  set --
+  while IFS= read -r -d '' path; do
+    case $path in
+      tests/wasm/*/*)
+        group=${path#tests/wasm/}
+        group=${group%%/*}
+        if has_checker "$group"; then
+          case " $* " in *" $group "*) ;; *) set -- "$@" "$group" ;; esac
+          continue
+        fi ;;
+      spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) continue ;;
+    esac
+    printf 'Shared or unrecognized input %q requires the full suite\n' "$path" >&2
+    broad=yes
+    set --
+    if [[ ${selection[0]-} == --adapter ]]; then mode=runtime; fi
+    break
+  done <"$work/changed"
+  if [[ $broad == no && $# == 0 ]]; then
+    echo 'No changed Wasm checks'
+    exit 0
+  fi
+fi
 if (( ! ${#selection[@]} )); then
   # Reuse the checkout build cache before isolating the fixture cache.
   compiler=$work/dx.wasm
@@ -62,7 +98,7 @@ case $mode in
       # Keep mixed requests in the shared scheduler until all groups have dX drivers.
       native=yes
       for group in "$@"; do
-        if [[ ! $group =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$group/check.dx ]]; then
+        if ! has_checker "$group"; then
           native=no
           break
         fi

@@ -126,6 +126,33 @@ calls="$work/wasm-calls" bash "$wasm" --adapter "$candidate" --jobs 2 bytes othe
 [[ $status == 39 && ! -s wasm-mixed ]]
 printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --adapter "$candidate" --jobs 2 bytes other | cmp - wasm-calls
 
+# Exercise change discovery in an isolated repository with a space in its path.
+(
+  cd 'sample suite'
+  git init -q
+  printf 'sample\n' > tests/wasm/bytes/input.dx
+  git add -f .
+  git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
+  : > spec.md
+  bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
+  git mv tests/wasm/{bytes,new-group}/input.dx
+  printf 'edited\n' >> tests/wasm/bytes/check.dx
+  bash "$wasm" --adapter "$candidate" --changed HEAD > ../moved
+  printf 'bytes passed\nnew-group passed\n' | cmp - ../moved
+  : > tests/wasm/calls/$'new\nfixture.dx'
+  status=0
+  bash "$wasm" --compiler "$candidate" --changed > ../partial 2> ../partial-errors || status=$?
+  [[ $status == 1 ]]
+  grep -qx 'calls failed (8)' ../partial-errors
+  : > tests/wasm/trace.dx
+  status=0
+  calls="$work/shared-calls" bash "$wasm" --adapter "$candidate" --changed > ../shared 2> ../notice || status=$?
+  [[ $status == 39 && ! -s ../shared ]]
+  grep -qx 'tests/runtime.mjs' ../shared-calls
+  grep -q 'trace.dx' ../notice
+  if bash "$wasm" --compiler "$candidate" --changed missing-revision 2>/dev/null; then exit 1; fi
+)
+
 # A mixed request must reach the full runner exactly once before any group starts.
 status=0
 bash "$runner" "${selected[@]}" first other > mixed || status=$?

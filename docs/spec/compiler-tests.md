@@ -2,6 +2,14 @@
 
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
+Run `tests/run-wasm.sh --changed` for edits inside `tests/wasm/GROUP/`.
+The runner compares the working tree with `HEAD`, adds untracked fixtures and runs each affected group once.
+Pass a base commit after `--changed` to include committed work.
+A move between groups selects both, even if Git would report a rename.
+Shared files, unknown paths and missing checker entry points select the full Wasm suite or the full runtime suite with `--adapter`.
+Changes confined to the main guides, specification, skill Markdown or documentation pages do not start a compiler.
+Use the ordinary full command for integration.
+
 The [field tests](../../tests/fields.test.dx) check evaluation order and the [pipeline tests](../../compiler/pipeline.test.dx) compare implicit array defaults with explicit initializers.
 The [session checks](../../tests/check-session.mjs) track inferred types across edits to an imported declaration whose alias reverses type parameters.
 The [array checks](../../tests/wasm/arrays/link-check.dx) exercise captured closures across module boundaries.
