@@ -1,0 +1,23 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Returns the number of exported functions in the benchmark.
+(fn count [] i32/T 600)
+
+; Builds a module with one named addition per function.
+(fn module-text [(size i32/T)] text/T
+  (let functions (array/init size (lambda [i]
+    (text/format "(func $f" i " (export \"sum" i "\") (param i32) (result i32) local.get 0 i32.const " i " i32.add)")))
+    (text/format "(module " (text/join functions "\n") ")")))
+
+; Specifies all recovered declarations followed by the ordered export list.
+(fn expected [(size i32/T)] text/T
+  (let/* [
+    (functions (array/init size (lambda [i]
+      (text/format "(fn/private f" i " [(p0 i32/T)] i32/T\n  (i32/+ p0 " i "))"))))
+    (exports (array/init size (lambda [i] (text/format "(export \"sum" i "\" f" i ")"))))]
+    (text/format (text/join functions "\n") "\n" (text/join exports "\n"))))
+
+; Sends the fixture to wasm-tools before starting the timed reader.
+(fn main [] unit/T (cli/print (module-text (count))))

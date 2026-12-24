@@ -61,14 +61,15 @@ Use [paste](docs/guide/filters.md#join-two-inputs-by-line) to pair lines with `c
 Use [option/transpose and result/transpose](.claude/skills/dx/references/standard-library/results.md#transposing-nested-options-and-results) to exchange nested wrappers while preserving errors.
 Use `source-map/segments` to [inspect mapped call positions](bench/emission.md#repeated-call-positions) with `bench/call-positions.sh`.
 Run `bench/binary-emission.sh` to [measure ten binary emission fixtures](bench/emission.md#direct-binary-emission-for-fixtures) without Node.
+Use `bench/recover.sh` to [measure Wasm recovery](bench/emission.md#wasm-source-recovery) with and without transfer costs.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [Wasm recovery benchmark](bench/emission.md#wasm-source-recovery) to dX.
-Keep one reader instance, measure both direct recovery and transfer overhead and verify the entire recovered source.
+Add `dx locate --segments` to list decoded byte offsets and source positions from a sidecar on stdin.
+Show explicit gaps and repeated offsets and reject a mixture of listing and point queries.
 
 ## Bootstrap details
 

@@ -15,9 +15,12 @@ Use paired runs only when both compilers should emit identical code and location
 
 ## Wasm source recovery
 
-Run `node bench/recover.mjs` to recover 600 exported functions with one reader instance.
+Run `bench/recover.sh` with Wasmtime and wasm-tools to recover 600 exported functions with one reader instance.
+The [dX driver](recover.dx) calls the reader directly and copies data through its exported 64 KiB page.
 The `median_ms` field covers binary decoding, source emission and taking the final text snapshot.
-The `with_transfers_ms` median also covers copying the binary into the reader and reading the text back in the host.
+The `with_transfers_ms` median also covers copying the binary into the reader and reading the text back into the driver.
+The [fixture](recovery-case.dx) fits the input on one page and spans two pages of UTF-16 output.
+Remeasure the same compiler on Wasmtime when comparing with historical results because the earlier harness used Node buffers.
 Assembly and reader compilation take place outside both timers.
 The benchmark checks the complete generated source and reports its digest and byte count alongside 45 samples after 40 warmups.
 
@@ -30,9 +33,4 @@ The fixture set covers constants, mixed signatures, arithmetic, direct calls, ta
 Every timed build must match its untimed reference byte for byte.
 The runner validates all ten reference binaries before printing results.
 The empty command must stay byte-identical after adding 129 unused functions.
-
-## Direct command builds
-
-The same benchmark builds an empty command with and without 129 dead functions.
-It verifies that unreachable functions add no bytes.
 Run `tests/commands.sh command-references command-exports` for checks covering imports, exports and host calls.

@@ -1,0 +1,94 @@
+(import recovery-case :as fixture)
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/pair)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+; Shares the reader's single transfer page.
+(import/memory page "reader" "memory" 1 1)
+; Allocates the input on the reader side.
+(import/fn buffer "reader" "buffer" [i32/T] byte-array/T)
+; Loads a page of input into the reader's buffer.
+(import/fn copy-input "reader" "copy-input" [byte-array/T i32/T i32/T] unit/T)
+; Creates the export selection for a recovery request.
+(import/fn labels "reader" "labels" [i32/T] (array/T text/T))
+; Returns the recovery status and complete text.
+(import/values recover "reader" "recover" [byte-array/T (array/T text/T) bool/T] (pair/T i32/T text/T))
+; Measures the reader's result in UTF-16 code units.
+(import/fn units "reader" "units" [text/T] i32/T)
+; Copies one result page out of the reader.
+(import/fn copy-text "reader" "copy-text" [text/T i32/T i32/T] unit/T)
+
+(fn/private store-bytes [(data byte-array/T) (count i32/T)] unit/T
+  (if (= count 0) ()
+    (let i (- count 1)
+      (do
+        (memory/store-byte page i (byte-array/get data i))
+        (store-bytes data i)))))
+
+(fn/private input [(data byte-array/T)] byte-array/T
+  (let/* [
+    (size (byte-array/length data))
+    (bytes (buffer size))]
+    (do
+      (store-bytes data size)
+      (copy-input bytes 0 size)
+      bytes)))
+
+(fn/private load-units [(out u16-array/T) (at i32/T) (count i32/T)] unit/T
+  (if (= count 0) ()
+    (let i (- count 1)
+      (do
+        (u16-array/set out (+ at i) (memory/load-u16 page (* 2 i)))
+        (load-units out at i)))))
+
+(fn/private read-pages [(value text/T) (out u16-array/T) (at i32/T)] unit/T
+  (let remaining (- (u16-array/length out) at)
+    (if (= remaining 0) ()
+      (let n (if (> remaining 32768) 32768 remaining)
+        (do
+          (copy-text value at n)
+          (load-units out at n)
+          (read-pages value out (+ at n)))))))
+
+(fn/private snapshot [(value text/T)] text/T
+  (let out (u16-array/repeat 0 (units value))
+    (do (read-pages value out 0) (ref/cast text/T out))))
+
+(fn/private milliseconds [(ns i64/T)] text/T
+  (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
+
+(fn/private median [(samples (array/T i64/T))] text/T
+  (milliseconds (array/get (array/sorted samples) 22)))
+
+; Measures one reader with and without copying input and output through the transfer page.
+(fn main [] unit/T
+  (let/* [
+    (data (match (cli/read-stdin-bytes 65536) ((Ok bytes) bytes) (_ (trap))))
+    (expected (fixture/expected (fixture/count)))
+    (direct (array/repeat (i64/from-i32 0) 45))
+    (total (array/repeat (i64/from-i32 0) 45))]
+    (do
+      (iter/for-each (iter/range -40 45) (lambda [i]
+        (let/* [
+          (before (sample/now))
+          (bytes (input data))
+          (names (labels 0))
+          (start (sample/now))
+          ([status value] (recover bytes names false))
+          (elapsed (i64/- (sample/now) start))
+          (source (snapshot value))
+          (duration (i64/- (sample/now) before))]
+          (do
+            (if (and (= status 0) (text/= source expected)) ()
+              (do (cli/eprintln (text/format "Recovery mismatch at round " i)) (cli/exit 1)))
+            (if (< i 0) () (do (array/set direct i elapsed) (array/set total i duration)))))))
+      (let encoded (match (utf8/encode expected) ((Ok bytes) bytes) (_ (trap)))
+        (cli/println (text/format "{\"functions\":" (fixture/count) ",\"wasm_bytes\":" (byte-array/length data)
+          ",\"source_bytes\":" (byte-array/length encoded) ",\"sha256\":\"" (sha256/hex encoded)
+          "\",\"median_ms\":" (median direct) ",\"samples_ms\":[" (text/join (array/map direct milliseconds) ",")
+          "],\"with_transfers_ms\":" (median total) "}"))))))

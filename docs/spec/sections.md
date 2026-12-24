@@ -27,6 +27,7 @@ The [Wasm library](../../.claude/skills/dx/references/wasm-reader/metadata.md#ta
 The [dX inspector](../../tools/wasm-features.dx) lists the declarations from stdin without running the module.
 
 [Wasm recovery](../../tools/wasm-to-dx.dx) transfers module bytes, export names and recovered text through a single 64 KiB page.
+The reader uses `export/values` for the unit-returning `copy-input` and `copy-text` functions so dX clients can [import them with empty result lists](../../.claude/skills/dx/references/wasm-interop/imports.md).
 The [recovery benchmark](../../bench/emission.md#wasm-source-recovery) measures dX processing and the complete transfer separately.
 
 Use `dx recover module.wat` for WebAssembly text or `dx recover module.wasm` for a binary.

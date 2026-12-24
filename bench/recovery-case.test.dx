@@ -1,0 +1,16 @@
+(import recovery-case :as fixture)
+(import std/text)
+
+(test "the recovery module gives each exported function a distinct immediate"
+  (text/= (fixture/module-text 2)
+    (text/format "(module (func $f0 (export \"sum0\") (param i32) (result i32) local.get 0 i32.const 0 i32.add)\n"
+      "(func $f1 (export \"sum1\") (param i32) (result i32) local.get 0 i32.const 1 i32.add))")))
+
+(test "the source comparison covers every declaration and every export in order"
+  (text/= (fixture/expected 2)
+    (text/format "(fn/private f0 [(p0 i32/T)] i32/T\n  (i32/+ p0 0))\n"
+      "(fn/private f1 [(p0 i32/T)] i32/T\n  (i32/+ p0 1))\n"
+      "(export \"sum0\" f0)\n(export \"sum1\" f1)")))
+
+(test "the recovery fixture exercises more than one UTF-16 transfer page"
+  (> (text/code-unit-length (fixture/expected (fixture/count))) 32768))

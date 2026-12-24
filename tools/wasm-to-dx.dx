@@ -4,9 +4,9 @@
 
 (export "memory" (memory transfer/page)) ; Shares the transfer page.
 (export "buffer" transfer/byte-buffer) ; Allocates the input.
-(export "copy-input" transfer/read-bytes) ; Loads one page of input.
+(export/values "copy-input" transfer/read-bytes) ; Loads one page of input.
 (export "units" transfer/unit-count) ; Counts the output code units.
-(export "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
+(export/values "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
 
 ; Prepares a selection of Wasm exports.
 ; Allocates the requested number of empty name slots.
