@@ -62,6 +62,7 @@ jobs:
       - name: Check the candidate sources
         run: |
           tools/seed.sh
+          tools/offline-help.sh --check lib/dx.wasm
           # Exercise the checkout formatter with the pinned compiler.
           ./dx fmt --check README.md
           tools/check-docs.sh --source

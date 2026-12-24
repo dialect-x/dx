@@ -1,5 +1,4 @@
 import {builtins} from '../tools/builtin-help.mjs'
-import {catalog as checkoutCatalog} from '../tools/checkout-catalog.mjs'
 import {catalogReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {testCachePath} from '../tools/test-compiler.mjs'
@@ -8,7 +7,7 @@ import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {basename, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -61,6 +60,29 @@ try {
 
   // Keep the pre-seed renderer in sync even when a query includes both source and built-in operations.
   const doc = '; @module\r\n; Index.\r\n\r\n; Keeps "x".\r\n; Uses ΟΣ.\r\n(fn get [] i32/T 1)\r\n'
+  function checkoutCatalog(source, name, {symbol = '', term, sexp, local, extra = []}) {
+    const args = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
+    const help = join(repo, 'tools/offline/help.wasm')
+    const format = sexp ? 'sexp' : 'plain'
+    if (term) {
+      const dir = mkdtempSync(join(cwd, 'catalog '))
+      const operations = join(dir, 'operations')
+      mkdirSync(operations)
+      const leaf = basename(name)
+      writeFileSync(join(dir, leaf + '.dx'), source, {flag: 'wx'})
+      extra.forEach((body, i) => writeFileSync(join(operations, leaf + '-' + i + '.dx'), body, {flag: 'wx'}))
+      args.push('--dir', dir, '--dir', operations, help, 'library', format, term)
+    } else {
+      args.push(help, format, local ? 'file' : 'module', name, symbol, ...extra)
+    }
+    const result = spawnSync('wasmtime', args, {encoding: 'utf8', input: source})
+    if (term && result.status === 2) {
+      assert.equal(result.stderr, 'No standard library documentation matches ' + term + '.\n')
+      return ''
+    }
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.slice(0, -1)
+  }
   function compareCatalog(name, query) {
     for (const sexp of [false, true]) {
       const options = {...query, sexp}

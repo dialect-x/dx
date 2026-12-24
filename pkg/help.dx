@@ -20,7 +20,7 @@
     ((Ok value) value)
     (_ (do (cli/exit 4) (trap)))))
 
-; Keep unusual module names with the host's URL resolver.
+; Restricts library entries to standard module names.
 (fn/private ordinary [(name text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length name)) (> i 0)
     (let c (text/code-unit-at name i)

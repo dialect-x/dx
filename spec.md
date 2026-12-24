@@ -42,16 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64, direct checks, builds and runs of [loose files](docs/spec/launcher.md) can create their own input records even after a JavaScript runner populated its cache.
-With `DX_COMPILER` set to a current command, `./dx build --module compiler/adapter.dx -o adapter.wasm` works without Node in either cache state.
+[Module help](docs/spec/documentation.md) now uses dX and Wasmtime before and after compiler installation.
+The checkout includes two [offline commands](tools/offline) reproducible with `tools/offline-help.sh --check PINNED.wasm`.
+Run `./dx help std` with just Bash or `./dx help std/array/maybe-get` with Wasmtime.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Retire the JavaScript module help reader in favor of the dX implementation.
-Preserve module lookup, symbol search, diagnostics and structured output in the checkout and installed toolchain.
+Replace the remaining JavaScript built-in example generator used by documentation and launcher tests.
+Verify the installed examples against the source templates independently of the packager and keep the [operation checks](tests/help-examples.sh) runnable without Node.
 
 ## Bootstrap details
 

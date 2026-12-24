@@ -1,4 +1,4 @@
-# Loaded only by seeded source checkouts.
+# Loaded only by source checkouts.
 # A saved list only selects inputs to hash, never their expected contents.
 help_inputs() (
   set -o pipefail
@@ -78,4 +78,18 @@ checkout_help() (
   digest=$(help_outputs "$bundle") || return 1
   [[ $digest == "$(<"$bundle/digest")" ]] || return 1
   printf '%s' "$bundle"
+)
+
+# Use a reproducible snapshot before seed installation or when the cache is unavailable.
+offline_help() (
+  local help_command=$repo/tools/offline/help.wasm operations
+  [[ -f $help_command ]] || exit 4
+  if [[ $kind == library || $kind == module ]]; then
+    operations=$(mktemp -d) || exit 4
+    trap 'rm -rf -- "$operations"' EXIT
+    "${plain_compiler[@]}" --dir "$operations::." --dir "$repo/tools/builtin::builtin" \
+      "$repo/tools/offline/operation-example.wasm" </dev/null || exit 4
+  fi
+  show_module_help "$@"
+  exit 4
 )

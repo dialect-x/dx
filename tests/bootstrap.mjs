@@ -93,6 +93,9 @@ async function verify() {
     hostChecks.add(join(repo, 'verify', file))
   }
   hostChecks.add(join(repo, 'bench/callback-input.sh'))
+  for (const name of ['help.wasm', 'operation-example.wasm']) {
+    hostChecks.add(join(repo, 'tools/offline', name))
+  }
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
   // Quoted data imports are source inputs to the self-hosted test suites.
   const fixtures = join(repo, 'tests/fixtures')

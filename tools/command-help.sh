@@ -162,10 +162,19 @@ module_help() {
   if [[ ! -f $help_command ]]; then
     [[ -f $repo/tools/checkout-help.sh ]] || return 0
     source "$repo/tools/checkout-help.sh"
-    bundle=$(checkout_help </dev/null 2>/dev/null) || return 0
+    if ! bundle=$(checkout_help </dev/null 2>/dev/null); then
+      offline_help "$@" || status=$?
+      if [[ $status != 4 ]]; then exit "$status"; fi
+      return 0
+    fi
     help_command=$bundle/help.wasm
     operations=$bundle/operation
   fi
+  show_module_help "$@"
+}
+
+# Use the same output and diagnostic handling for all reader builds.
+show_module_help() {
   if [[ $kind == library ]]; then
     [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
     for path in "$repo/std" "$operations"; do

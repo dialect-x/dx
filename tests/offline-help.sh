@@ -225,10 +225,28 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh &&
     tree=$work/'checkout with spaces'
     mkdir -p "$tree/lib"
     cp -R "$root"/{dx,pkg,std,tools} "$tree/"
-    cp "$root/lib/dx.wasm" "$tree/lib/"
     export DX_CACHE_DIR="$work/checkout cache" DX_COMPILER="$work/missing.wasm"
     export PATH="$work/bin:$PATH"
     cd "$tree"
+    # Exercise the snapshot before installing a compiler or compiling any helpers.
+    (cd "$work" && CDPATH=. bash "checkout with spaces/dx" help test) > "$work/relative"
+    cmp "$work/relative" "$work/pages/topic-test.out"
+    ./dx help --sexp std > "$work/unseeded"
+    cmp "$work/unseeded" "$work/pages/catalog.out"
+    ./dx help std array maybe-get > "$work/detail"
+    ./dx help std/array/maybe-get | cmp - "$work/detail"
+    grep -Fq '@param index' "$work/detail"
+    ./dx help --sexp --search std/array/maybe-get | cmp - "$work/pages/member.out"
+    ./dx help --sexp --file - < "$work/pages/builtin \"helper\"/buffer" | cmp - "$work/pages/unsaved.out"
+    status=0
+    ./dx help --search missing-dx-help-term 2> "$work/unseeded.err" || status=$?
+    [[ $status == 2 ]]
+    cmp "$work/unseeded.err" "$work/pages/missing-term.err"
+    [[ ! -e $DX_CACHE_DIR ]]
+    cp "$root/lib/dx.wasm" "$tree/lib/"
+    # An unavailable cache must not consume the caller's source or require Node.
+    DX_CACHE_DIR="$work/detail" ./dx help std/text/format | cmp - "$work/pages/format.out"
+    DX_CACHE_DIR="$work/detail" ./dx help --file - < "$work/pages/builtin \"helper\"/partial" | cmp - "$work/pages/partial.out"
     ./dx help std/i64/+ > "$work/integer" &
     first=$!
     printf '%s\n' '; A local value.' '(fn local [] i32/T 1)' | ./dx help --file - local > "$work/local"

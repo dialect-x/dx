@@ -79,7 +79,6 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
       if stream_arguments "$@"; then
         source "$repo/tools/command-help.sh" module "$@"
       fi
-      if [[ -f $repo/tools/help.mjs ]]; then exec node "$repo/tools/help.mjs" "$@"; fi
       if ! type -P wasmtime >/dev/null; then echo 'Module help requires Wasmtime.' >&2
       else printf 'Cannot read documentation for %s.\n' "$*" >&2; fi
       exit 2 ;;

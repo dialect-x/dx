@@ -83,13 +83,16 @@ It runs before reader preparation and leaves stdin untouched.
 
 `dx help std/MODULE` and `dx help --file FILE` can show a module or a single symbol without Node.
 The [dX help command](../../pkg/help.dx) reads one source on stdin without directory grants.
-The launcher supplies the same built-in examples as the host reader when the request names a standard module.
+The launcher supplies the same built-in examples for checkout and installed standard modules.
 For `dx help --search TERM` and `dx help --sexp std`, the command requests directory listings and file reads under `std` and the prepared examples directory.
 It sorts module names before reading the examples in numbered order and waits for every page before printing.
 The dX reader replaces malformed UTF-8 in a standard module for both direct queries and full searches.
 Local files and unsaved sources report invalid UTF-8.
 Installed declaration queries require Wasmtime and report a failure if the reader cannot load the requested documentation.
-A source checkout can retry through the JavaScript reader before seed installation, when preparation fails or when Wasmtime is unavailable.
+Before seed installation or when the checkout cache is unavailable, Wasmtime runs [the offline reader](../../tools/offline/help.wasm).
+For library queries the [example generator](../../tools/offline/operation-example.wasm) expands the live templates in a temporary directory removed on exit.
+Reading a local file or stdin skips that step.
+If Wasmtime is unavailable, declaration queries report status 2 and the module name index still works.
 Help never needs a compiler rebuild.
 
 Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.

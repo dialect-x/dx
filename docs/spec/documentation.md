@@ -31,9 +31,10 @@ The packaged [help command](../../pkg/help.dx) uses [the dX catalog](../../pkg/c
 Wasmtime runs the command with the prepared examples in declaration order.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.
 On Linux amd64 a [seeded checkout](launcher.md) builds the same dX help command used by the distribution.
-Before the first compiler download, declaration queries can use the [JavaScript fallback](../../tools/checkout-catalog.mjs).
-The distribution omits this fallback.
-Both help paths work without a compiler or a configured cache.
+Before the first compiler download, Wasmtime can run the [checkout snapshots](../../tools/offline) against live source files and example templates.
+The [snapshot builder](../../tools/offline-help.sh) reproduces both commands with the compiler pinned in `tools/seed.txt`.
+The release workflow checks their bytes before packaging.
+An installed toolchain uses its own reader and expanded examples.
 The [launcher checks](../../tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 
 Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.

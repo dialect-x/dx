@@ -14,6 +14,7 @@ Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
 On Linux amd64 a checkout with `lib/dx.wasm` prepares the reader and built-in examples on the first documentation request.
 Later requests reuse them while the inputs match.
+Before seed installation, [offline help](../../../../../docs/spec/documentation.md) needs Wasmtime for declaration queries and only Bash for the module list.
 
 Use `./dx help --file FILE [SYMBOL | --search TERM]` to inspect public top-level declarations without checking the source, loading imports or running the module.
 Pass `-` for stdin, including unsaved edits.
