@@ -440,6 +440,16 @@ entries=("${fixtures[@]/%/.dx}")
 "${run_compiler[@]}" --dir "$work::." --dir std::std "$compiler" --std-preopen --entry "${entries[0]}" module -- --batch "${entries[@]:1}" |
   "${run_compiler[@]}" --dir "$work::." "$work/unpack.wasm" "${fixtures[@]/%/.wasm}"
 
+# Use binary strings so the engine sees the emitted bytes without a text round trip.
+{
+  echo '(module binary'
+  od -An -v -tx1 "$work/test.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
+  echo ')'
+  echo '(register "suite")'
+  cat tests/fixtures/module-scalar.wast
+} > "$work/module.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/module.wast"
+
 node --input-type=module - "$work" <<'JS'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -459,31 +469,6 @@ assert.equal(api.one, api.two)
 assert.equal(api.one(), 42)
 const instance = load('test')
 const {emptyText, sampleText, escapedSmile, literalSmile, textLength, unitAt} = instance.exports
-const {negativeZero, subnormal, maxFinite, overflowFloat, roundedInteger, assembleFloat, floatArray} = instance.exports
-const {quotient, remainder, widen} = instance.exports
-for (const [input, signed, unsigned] of [[-1, -1, 2147483647],
-  [1073741824, -1073741824, 1073741824], [-2147483648, 0, 0], [42, 42, 42]]) {
-  assert.equal(instance.exports.signed31(input), signed)
-  assert.equal(instance.exports.unsigned31(input), unsigned)
-  assert.equal(instance.exports.nullable31(input), signed)
-}
-assert.equal(instance.exports.same31(-1, 2147483647), 1)
-assert.equal(instance.exports.same31(0, 1), 0)
-assert.equal(quotient(-7, 3), -2)
-assert.equal(remainder(-7, 3), -1)
-assert.equal(remainder(-2147483648, -1), 0)
-assert.throws(() => quotient(-2147483648, -1), WebAssembly.RuntimeError)
-assert.throws(() => quotient(7, 0), WebAssembly.RuntimeError)
-assert.throws(() => remainder(7, 0), WebAssembly.RuntimeError)
-assert.equal(widen(-2147483648), -2147483648)
-assert.ok(Object.is(negativeZero(), -0))
-assert.equal(subnormal(), Number.MIN_VALUE)
-assert.equal(maxFinite(), Number.MAX_VALUE)
-assert.equal(overflowFloat(), -Infinity)
-assert.equal(roundedInteger(), 2 ** 53)
-assert.equal(assembleFloat(0x3ff80000, 0), 1.5)
-assert.equal(assembleFloat(0, -1), 0xffffffff * Number.MIN_VALUE)
-assert.ok(Object.is(floatArray(assembleFloat(-2147483648, 0)), -0))
 const sample = sampleText()
 const units = [65, 10, 34, 92, 0, 0xd83d, 0xde42, 0xffff]
 assert.equal(textLength(sample), units.length)
@@ -494,46 +479,24 @@ assert.throws(() => unitAt(sample, -1), WebAssembly.RuntimeError)
 assert.throws(() => unitAt(sample, units.length), WebAssembly.RuntimeError)
 assert.strictEqual(escapedSmile(), literalSmile())
 assert.strictEqual(sampleText(), sample)
-const { factorial, choose, difference } = instance.exports
 assert.equal(instance.exports.y(instance.exports.point(8, 21)), 21)
-assert.equal(instance.exports.endpoint(0), 2)
-assert.equal(instance.exports.endpoint(1), 4)
-assert.equal(instance.exports.shadow(7), 12)
-const { makeCounter, bump, readCounter, twice, resetOrSkip } = instance.exports
-const {integer, flag, unwrapInt, unwrapFlag, optionList, sumOptions, bodyOnly} = instance.exports
+const { makeCounter, bump, readCounter, resetOrSkip } = instance.exports
+const {integer, flag, unwrapInt, unwrapFlag, optionList, sumOptions} = instance.exports
 assert.equal(unwrapInt(integer(9)), 9)
 assert.equal(unwrapFlag(flag(1)), 1)
 assert.equal(unwrapFlag(flag(0)), 0)
 assert.equal(sumOptions(optionList()), 17)
-assert.equal(bodyOnly(), 42)
-assert.equal(instance.exports.countMapped(0), 0)
-assert.equal(instance.exports.decimalFold(), 9123)
-assert.equal(instance.exports.countMapped(100000), 100000)
-assert.equal(instance.exports.bounce(100000), 42)
-const { adder, invoke, nested, shadowClosure, mapped, emptyMap } = instance.exports
+const { adder, invoke } = instance.exports
 const add4 = adder(4)
 const add7 = adder(7)
 assert.equal(invoke(add4, 38), 42)
 assert.equal(invoke(add7, 38), 45)
-assert.equal(nested(), 42)
-assert.equal(shadowClosure(40), 42)
-assert.equal(instance.exports.inferAcrossBindings(42), 42)
-assert.equal(instance.exports.inferViaAlias(42), 42)
-assert.equal(mapped(), 1)
-assert.equal(emptyMap(), 1)
-assert.equal(instance.exports.secondOr(8, 42), 42)
-assert.equal(instance.exports.emptyOr(), 99)
-assert.equal(instance.exports.fallbackInt(17), 17)
-assert.equal(instance.exports.actualBool(0), 0)
-assert.equal(instance.exports.lastInt(), 42)
 assert.equal(instance.exports.identity, undefined)
 const {nil, cons, sum, inspectOnce} = instance.exports
 const list = cons(5, cons(-1, cons(38, nil())))
 assert.equal(sum(nil()), 0)
 assert.equal(sum(list), 42)
 const {sameInts, samePoints, point} = instance.exports
-assert.equal(sameInts(-3, -3), 1)
-assert.equal(sameInts(3, -3), 0)
 assert.equal(samePoints(point(2, 3), point(2, 3)), 1)
 assert.equal(samePoints(point(2, 3), point(2, 4)), 0)
 const observations = makeCounter(0)
@@ -597,16 +560,10 @@ resetOrSkip(counter, 0)
 assert.equal(readCounter(counter), 10)
 resetOrSkip(counter, 1)
 assert.equal(readCounter(counter), 0)
-assert.equal(twice(40), 42)
 assert.equal(instance.exports.advance(counter, 5), 0)
 assert.equal(readCounter(counter), 5)
 instance.exports.advance(counter, 2)
 assert.equal(readCounter(counter), 5)
-assert.equal(factorial(6), 720)
-assert.equal(choose(1, 13, 4), 13)
-assert.equal(choose(0, 13, 4), 4)
-assert.equal(difference(7, 2), 5)
-assert.equal(difference(-2147483648, 1), 2147483647)
 JS
 for fixture in "${fixtures[@]}"; do
   wasm-tools validate --features all "$work/$fixture.wasm"

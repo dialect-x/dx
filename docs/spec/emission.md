@@ -66,6 +66,8 @@ When the native signature needs no conversion, re-exports and function reference
 A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
 Run `tests/run-wasm.sh --modules` to check module exports and imports.
+The [scalar script](../../tests/fixtures/module-scalar.wast) checks the emitted binary in Wasmtime, including exact float bits and distinct division traps.
+A second module passes negative zero between two exports before checking its sign.
 The [module fixtures](../../tests/run-wasm.sh) and [packaged commands](../../tools/distribute.sh) use [one compiler process](../../.claude/skills/dx-compiler/references/lookup/output.md) per set of sibling entries with the same directory grants.
 Each build checks a fresh graph and returns its own binary or diagnostic.
 Both paths pass the compiler stream to the [dX batch decoder](../../tools/unpack-builds.dx) in a private directory.

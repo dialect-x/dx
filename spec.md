@@ -42,16 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [module checks](tests/run-wasm.sh) now build twelve sibling fixtures with the standalone compiler and the [dX batch decoder](tools/unpack-builds.dx).
-The [emission checks](docs/spec/emission.md) keep independent host assertions after decoding succeeds.
+The [scalar module checks](tests/fixtures/module-scalar.wast) exercise the original compiler output in Wasmtime without JavaScript.
+They distinguish integer overflow from division by zero and check negative zero across two exports.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Move the scalar assertions in `tests/run-wasm.sh --modules` from JavaScript to a Wasmtime test script.
-Exercise the original module bytes, preserving signed and unsigned i31 boundaries, exact floating-point results and traps.
-Check the script independently with Node blocked and retain cross-call coverage for values passed between exports.
+Run `tests/run-wasm.sh --modules --compiler FILE.wasm` with Node blocked.
+Replace the remaining JavaScript assertions with independent module clients and dX export checks.
+Preserve reference identity, shared mutable state across traps and exact export sets.
 
 ## Bootstrap details
 
