@@ -38,6 +38,8 @@ Keep a fresh source table per fixture and verify a missing import immediately af
 Use the standalone command for file loading and permission checks.
 Use `wasm-tools parse` for shared WAT fixtures.
 Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.
+Put each Node-free driver in `tests/wasm/GROUP/check.dx` and add its build and execution steps to `tests/wasm/group.sh`.
+The focused runner discovers these entry points directly and sends a mixed request to the shared runner as a whole.
 Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.
 For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.

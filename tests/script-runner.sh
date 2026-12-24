@@ -84,7 +84,10 @@ printf 'second\nsilent\nsilent failed (9)\nslow\ntotal\n' | cmp - labels
 # Exercise the Wasm runner with a third group that releases the first worker.
 wasm="$work/sample suite/tests/run-wasm.sh"
 candidate="$work/candidate compiler.wasm"
-mkdir 'sample suite/tests/wasm'
+for group in bytes calls new-group; do
+  mkdir -p "sample suite/tests/wasm/$group"
+  : > "sample suite/tests/wasm/$group/check.dx"
+done
 cat > 'sample suite/tests/wasm/group.sh' <<'SH'
 set -eu
 [[ -f $3 ]]
@@ -98,23 +101,30 @@ case $2 in
         done
         exit 92 ;;
       calls) echo 'unexpected call' >&2; exit 8 ;;
-      loops) : > released ;;
+      new-group) : > released ;;
     esac ;;
   --adapter)
     case $1 in
       bytes) : > first ;;
-      loops) test -f first ;;
+      new-group) test -f first ;;
     esac ;;
   *) exit 93 ;;
 esac
 SH
 status=0
-bash "$wasm" --compiler "$candidate" --jobs 2 bytes calls loops > wasm-out 2> wasm-err || status=$?
+bash "$wasm" --compiler "$candidate" --jobs 2 bytes calls new-group > wasm-out 2> wasm-err || status=$?
 [[ $status == 1 && ! -e calls ]]
-printf 'bytes passed\nloops passed\n' | cmp - wasm-out
+printf 'bytes passed\nnew-group passed\n' | cmp - wasm-out
 printf 'unexpected call\ncalls failed (8)\n' | cmp - wasm-err
-bash "$wasm" --adapter "$candidate" --jobs 1 bytes loops > adapter-out
-printf 'bytes passed\nloops passed\n' | cmp - adapter-out
+bash "$wasm" --adapter "$candidate" --jobs 1 bytes new-group > adapter-out
+printf 'bytes passed\nnew-group passed\n' | cmp - adapter-out
+
+# A directory without a checker leaves the entire request with the shared runner.
+mkdir 'sample suite/tests/wasm/other'
+status=0
+calls="$work/wasm-calls" bash "$wasm" --adapter "$candidate" --jobs 2 bytes other > wasm-mixed || status=$?
+[[ $status == 39 && ! -s wasm-mixed ]]
+printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --adapter "$candidate" --jobs 2 bytes other | cmp - wasm-calls
 
 # A mixed request must reach the full runner exactly once before any group starts.
 status=0

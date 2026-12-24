@@ -62,7 +62,10 @@ case $mode in
       # Keep mixed requests in the shared scheduler until all groups have dX drivers.
       native=yes
       for group in "$@"; do
-        case $group in args|arithmetic|booleans|branch-hints|bytes|calls|constants|csv|depth|iterators|json|jsonrpc|loops|module-name|text|trait-objects|trees|utf8) ;; *) native=no ;; esac
+        if [[ ! $group =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$group/check.dx ]]; then
+          native=no
+          break
+        fi
       done
       if [[ $native == yes ]]; then
         if (( $# == 1 )); then
