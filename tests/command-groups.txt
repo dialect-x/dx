@@ -64,7 +64,7 @@ all json-directory script tests/commands/json-directory.sh
 all command-runner node tests/command-runner.mjs
 all compression script tests/commands/compression.sh
 all http script tests/commands/http.sh
-all libraries node tests/libraries.mjs
+all libraries script tests/commands/libraries.sh
 all search-cache node tests/search-cache.mjs
 all source-ranges node tests/source-ranges.mjs
 all supervise node tests/supervise.mjs
