@@ -97,6 +97,12 @@ Index resolution and proposal validation belong to the module validator.
 
 Compact imports share a module name and can also share a descriptor.
 `wasm/imports` expands both encodings in declaration order.
+Use `wasm/import-name-ranges` to find the field names in the same expanded order.
+Each `wasm/NameRange` starts at the first UTF-8 byte after the length prefix and ends just past the last byte.
+Both offsets are relative to the start of the binary.
+An empty field has equal offsets and an empty group contributes no ranges.
+The reader validates the entire import section before returning ranges.
+
 To inspect the original layout, use `wasm/import-groups`.
 Its `Single`, `Fields` and `Shared` variants preserve group boundaries, empty groups and the common descriptor of an empty shared group.
 A nonempty outer field name reports the byte offset of that name’s length prefix.

@@ -1,7 +1,6 @@
 (import std/array)
 (import std/cli)
 (import std/iter)
-(import std/list)
 (import std/text)
 (import std/wasm)
 
@@ -37,17 +36,9 @@
 ; Rename the last occurrence in a copy so two distinct results expose reversed indices.
 (fn/private split [(bytes byte-array/T)] unit/T
   (let/* [
-    (sections (match (wasm/sections bytes) ((Ok entries) entries) (_ (trap))))
-    (section (match (list/find sections (lambda [s] (= (get s id) 2)))
-      ((Some s) s) (_ (trap))))
-    (start (get section payload-offset))
-    (end (+ start (get section length)))
-    (at (iter/fold (iter/range (+ start 4) end) -1 (lambda [last i]
-      (if (and (= (byte-array/get bytes (- i 4)) 4)
-        (iter/all (iter/range 0 4) (lambda [j]
-          (= (byte-array/get bytes (+ (- i 3) j)) (text/code-unit-at "read" j)))))
-        i last))))]
-    (byte-array/set bytes at (text/code-unit-at "2" 0))))
+    (ranges (match (wasm/import-name-ranges bytes) ((Ok names) names) (_ (trap))))
+    (last (array/get ranges (- (array/length ranges) 1)))]
+    (byte-array/set bytes (- (get last end) 1) (text/code-unit-at "2" 0))))
 
 ; Checks the original import sequence before separating the two host lookups.
 (fn main [] unit/T

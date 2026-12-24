@@ -259,7 +259,7 @@
 (enum ExportError (Read ReadError) (InvalidNameUtf8 i32/T)
   (UnknownExportKind i32/T) (TrailingBytes i32/T))
 
-(struct/private Name [(value text/T) (end i32/T)])
+(struct/private Name [(value text/T) (start i32/T) (end i32/T)])
 (enum/private NameError (Read ReadError) (InvalidUtf8 i32/T))
 
 (fn/private read-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name NameError)
@@ -272,7 +272,7 @@
           (let next (+ start (get size value))
             (match (utf8/decode-range bytes start next)
               ((Err offset) (variant (result/T Name NameError) Err (variant NameError InvalidUtf8 offset)))
-              ((Ok value) (variant (result/T Name NameError) Ok (new Name value next))))))))))
+              ((Ok value) (variant (result/T Name NameError) Ok (new Name value start next))))))))))
 
 ; Diagnoses malformed custom metadata.
 ; Reports invalid UTF-8, unsorted indices, trailing bytes or a failed read.
@@ -942,45 +942,51 @@
   (let count (try/result (import-u32 bytes at end))
     (vector-items (get count end) (get count value) ((list/empty T)) read)))
 
-(fn/private read-field [(bytes byte-array/T) (at i32/T) (end i32/T)] (ReadStep ImportField ImportError)
+(fn/private read-field [(bytes byte-array/T) (at i32/T) (end i32/T) (visit (-> Name unit/T))] (ReadStep ImportField ImportError)
   (let name (try/result (import-name bytes at end))
     (let desc (try/result (import-descriptor bytes (get name end) end))
-      (variant (ReadStep ImportField ImportError) Ok
-        (pair/make (new ImportField (get name value) (get desc value)) (get desc end))))))
+      (do
+        (visit name)
+        (variant (ReadStep ImportField ImportError) Ok
+          (pair/make (new ImportField (get name value) (get desc value)) (get desc end)))))))
 
-(fn/private read-field-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (ReadStep text/T ImportError)
+(fn/private read-field-name [(bytes byte-array/T) (at i32/T) (end i32/T) (visit (-> Name unit/T))] (ReadStep text/T ImportError)
   (let name (try/result (import-name bytes at end))
-    (variant (ReadStep text/T ImportError) Ok (pair/make (get name value) (get name end)))))
+    (do
+      (visit name)
+      (variant (ReadStep text/T ImportError) Ok (pair/make (get name value) (get name end))))))
 
-(fn/private compact-group [(bytes byte-array/T) (at i32/T) (end i32/T) (module text/T) (kind i32/T)]
+(fn/private compact-group [(bytes byte-array/T) (at i32/T) (end i32/T) (module text/T) (kind i32/T) (visit (-> Name unit/T))]
   (ReadStep ImportGroup ImportError)
   (if (= kind 127)
     (let [fields next] (try/result (import-vector bytes at end
       (lambda [(pos i32/T)] (ReadStep ImportField ImportError)
-        (read-field bytes pos end))))
+        (read-field bytes pos end visit))))
       (variant (ReadStep ImportGroup ImportError) Ok
         (pair/make (variant ImportGroup Fields module fields) next)))
     (let desc (try/result (import-descriptor bytes at end))
       (let [names next] (try/result (import-vector bytes (get desc end) end
         (lambda [(pos i32/T)] (ReadStep text/T ImportError)
-          (read-field-name bytes pos end))))
+          (read-field-name bytes pos end visit))))
         (variant (ReadStep ImportGroup ImportError) Ok
           (pair/make (variant ImportGroup Shared module (get desc value) names) next))))))
 
-(fn/private read-group [(bytes byte-array/T) (at i32/T) (end i32/T)] (ReadStep ImportGroup ImportError)
+(fn/private read-group [(bytes byte-array/T) (at i32/T) (end i32/T) (visit (-> Name unit/T))] (ReadStep ImportGroup ImportError)
   (let owner (try/result (import-name bytes at end))
     (let field (try/result (import-name bytes (get owner end) end))
       (let kind-at (get field end)
         (let kind (try/result (import-byte bytes kind-at end))
           (if (or (= kind 127) (= kind 126))
             (if (= 0 (text/code-unit-length (get field value)))
-              (compact-group bytes (+ kind-at 1) end (get owner value) kind)
+              (compact-group bytes (+ kind-at 1) end (get owner value) kind visit)
               (variant (ReadStep ImportGroup ImportError) Err
                 (variant ImportError NonemptyGroupName (get owner end))))
             (let desc (try/result (descriptor-for-kind bytes kind-at end kind))
               (let entry (new Import (get owner value) (get field value) (get desc value))
-                (variant (ReadStep ImportGroup ImportError) Ok
-                  (pair/make (variant ImportGroup Single entry) (get desc end)))))))))))
+                (do
+                  (visit field)
+                  (variant (ReadStep ImportGroup ImportError) Ok
+                    (pair/make (variant ImportGroup Single entry) (get desc end))))))))))))
 
 ; Inspects compact import encodings.
 ; Reads imports while preserving their group boundaries.
@@ -988,7 +994,23 @@
   (let directory (try/result (sections bytes) :map-error (lambda [e] (variant ImportError Read e)))
     (import-groups-in bytes directory)))
 
+; Identifies a half-open byte range in the original Wasm binary.
+(struct NameRange [(start i32/T) (end i32/T)])
+
+; Locates each field name in the order returned by `imports`, excluding its length prefix.
+(fn import-name-ranges [(bytes byte-array/T)] (result/T (array/T NameRange) ImportError)
+  (let/* [
+    (directory (try/result (sections bytes) :map-error (lambda [e] (variant ImportError Read e))))
+    (ranges ((vector/create NameRange)))
+    (_ (try/result (visit-imports bytes directory (lambda [name]
+      (vector/push ranges (new NameRange (get name start) (get name end)))))))]
+    (variant _ Ok (array/of-vector ranges))))
+
 (fn/private import-groups-in [(bytes byte-array/T) (sections (list/T Section))] (result/T (list/T ImportGroup) ImportError)
+  (visit-imports bytes sections (lambda [_] ())))
+
+(fn/private visit-imports [(bytes byte-array/T) (sections (list/T Section)) (visit (-> Name unit/T))]
+  (result/T (list/T ImportGroup) ImportError)
   (match (first-section sections 2)
     ((None) (variant (result/T (list/T ImportGroup) ImportError) Ok ((list/empty ImportGroup))))
     ((Some s)
@@ -996,7 +1018,7 @@
         (let end (+ start (get s length))
           (let [groups next] (try/result (import-vector bytes start end
             (lambda [(pos i32/T)] (ReadStep ImportGroup ImportError)
-              (read-group bytes pos end))))
+              (read-group bytes pos end visit))))
             (if (= next end) (variant (result/T (list/T ImportGroup) ImportError) Ok groups)
               (variant (result/T (list/T ImportGroup) ImportError) Err (variant ImportError TrailingBytes next)))))))))
 
