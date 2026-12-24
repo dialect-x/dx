@@ -6,7 +6,6 @@ import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
-import {checkBase64} from './base64.mjs'
 import {checkDirectory} from './directory.mjs'
 import {checkStdinLines} from './stdin-lines.mjs'
 import {checkWebSocket} from './websocket.mjs'
@@ -43,7 +42,7 @@ export const moduleGroups = {
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   bytes: dxGroup('bytes'),
   arrays: dxGroup('arrays'),
-  base64: (work, compile) => checkBase64(compile),
+  base64: dxGroup('base64'),
   utf8: dxGroup('utf8'),
   directory: (work, compile) => checkDirectory(compile),
   'scoped-file': (work, compile) => checkScopedFile(compile),

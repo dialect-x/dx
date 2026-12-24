@@ -1,0 +1,85 @@
+(import std/base64 :as codec)
+(import std/result)
+
+; Names the output or error of a decoding step.
+(type/alias Part (result/T byte-array/T codec/ChunkError))
+
+; Allocates an encoder with no pending bytes.
+(fn encoder [] codec/Encoder (codec/encoder))
+
+; Encodes complete groups from one chunk.
+(fn append [(state codec/Encoder) (data byte-array/T)] text/T (codec/encode-chunk state data))
+
+; Returns the final padded group.
+(fn close [(state codec/Encoder)] text/T (codec/finish-encode state))
+
+; Begins decoding a stream.
+(fn decoder [] codec/Decoder (codec/decoder))
+
+; Feeds one UTF-16 chunk.
+(fn push [(d codec/Decoder) (a (array/T i32/T))] Part
+  (codec/decode-chunk d (text/from-code-units a 0 (array/length a))))
+
+; Returns bytes emitted before any error.
+(fn output [(r Part)] byte-array/T
+  (match r ((Ok data) data) ((Err problem) (get problem prefix))))
+
+; Reports the error of a failed step.
+(fn problem [(r Part)] (Nullable codec/Error)
+  (match r ((Ok _) (ref/null codec/Error)) ((Err e) (ref/nullable (get e error)))))
+
+; Finishes a decoder without throwing away an earlier error.
+(fn finish [(d codec/Decoder)] (Nullable codec/Error)
+  (match (codec/finish-decode d) ((Ok _) (ref/null codec/Error)) ((Err e) (ref/nullable e))))
+
+; Checks the complete input.
+(fn whole [(a (array/T i32/T))] (Nullable codec/Error)
+  (match (codec/decode (text/from-code-units a 0 (array/length a)))
+    ((Ok _) (ref/null codec/Error)) ((Err e) (ref/nullable e))))
+
+; Classifies a decoding error.
+(fn kind [(e codec/Error)] i32/T
+  (match e ((InvalidCharacter _) 1) ((InvalidPadding _) 2) ((UnexpectedEnd _) 3) ((NonzeroBits _) 4)))
+
+; Reads the absolute UTF-16 error position.
+(fn offset [(e codec/Error)] i64/T
+  (match e ((:or (InvalidCharacter n) (InvalidPadding n) (UnexpectedEnd n) (NonzeroBits n)) n)))
+
+; Creates a zeroed byte buffer.
+(fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+
+; Writes an input byte.
+(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
+
+; Reads an output byte.
+(fn read [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+
+; Counts bytes.
+(fn size [(b byte-array/T)] i32/T (byte-array/length b))
+
+; Encodes a complete input.
+(fn encode [(b byte-array/T)] text/T (codec/encode b))
+
+; Measures the encoded output.
+(fn encoded-length [(b byte-array/T)] i32/T (codec/encoded-length b))
+
+; Writes the encoding at an offset.
+(fn encode-into [(b byte-array/T) (out byte-array/T) (at i32/T)] unit/T (codec/encode-into b out at))
+
+; Counts encoded code units.
+(fn length [(s text/T)] i32/T (text/code-unit-length s))
+
+; Reads one encoded code unit.
+(fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+
+; Allocates a code unit array.
+(fn units [(n i32/T)] (array/T i32/T) (array/new-default i32/T n))
+
+; Sets an input code unit.
+(fn set-unit [(a (array/T i32/T)) (i i32/T) (v i32/T)] unit/T (array/set a i v))
+
+; Returns the decoded payload or null.
+(fn decode [(a (array/T i32/T))] (Nullable byte-array/T)
+  (match (codec/decode (text/from-code-units a 0 (array/length a)))
+    ((Ok bytes) (ref/nullable bytes))
+    ((Err _) (ref/null byte-array/T))))

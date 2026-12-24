@@ -1,0 +1,157 @@
+(import api)
+(import reference)
+(import std/array)
+(import std/base64 :as codec)
+(import std/byte-array)
+(import std/cli)
+(import std/equal)
+(import std/iter)
+(import std/text)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Base64 check failed for " label)) (cli/exit 1))))
+
+(fn/private units [(s text/T)] (array/T i32/T)
+  (let/* [
+    (n (text/code-unit-length s))
+    (a (api/units n))]
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i] (api/set-unit a i (text/code-unit-at s i))))
+      a)))
+
+(fn/private issue [(error (Nullable codec/Error)) (kind i32/T) (at i32/T)] bool/T
+  (match error
+    (null (= kind 0))
+    ((non-null e) (and (= (api/kind e) kind) (i64/= (api/offset e) (i64/from-i32 at))))))
+
+(fn/private same [(part byte-array/T) (expected byte-array/T) (start i32/T)] bool/T
+  (and (<= (+ start (api/size part)) (byte-array/length expected))
+    (iter/all (iter/range 0 (api/size part)) (lambda [i]
+      (= (api/read part i) (byte-array/get expected (+ start i)))))))
+
+; Checks emitted bytes as they arrive and verifies sticky failures on repeated finish.
+(fn/private feed [(state codec/Decoder) (chunks (array/T text/T)) (expected byte-array/T)
+  (kind i32/T) (at i32/T) (i i32/T) (start i32/T)] bool/T
+  (if (= i (array/length chunks))
+    (and (= start (byte-array/length expected)) (issue (api/finish state) kind at))
+    (let/* [
+      (part (api/push state (units (array/get chunks i))))
+      (data (api/output part))
+      (end (+ start (api/size data)))
+      (error (api/problem part))]
+      (and (same data expected start)
+        (if (ref/is-null error) (feed state chunks expected kind at (+ i 1) end)
+          (and (= end (byte-array/length expected))
+            (issue error kind at)
+            (issue (api/finish state) kind at)
+            (issue (api/finish state) kind at)))))))
+
+(fn/private stream [(chunks (array/T text/T)) (expected byte-array/T) (kind i32/T) (at i32/T)] bool/T
+  (feed (api/decoder) chunks expected kind at 0 0))
+
+(fn/private chunks [(s text/T) (width i32/T)] (array/T text/T)
+  (let n (text/code-unit-length s)
+    (array/init (i32/div (+ n (- width 1)) width) (lambda [i]
+      (let end (* (+ i 1) width)
+        (text/slice-code-units s (* i width) (if (< end n) end n)))))))
+
+(fn/private splits [(s text/T) (prefix byte-array/T) (kind i32/T) (at i32/T)] unit/T
+  (let n (text/code-unit-length s)
+    (do
+      (expect s (issue (api/whole (units s)) kind at))
+      (iter/for-each (iter/range 0 (+ n 1)) (lambda [i]
+        (expect (text/format s " split at " i)
+          (stream (array/literal _ (text/slice-code-units s 0 i) "" (text/slice-code-units s i n)) prefix kind at))))
+      (expect s (stream (chunks s 1) prefix kind at)))))
+
+(fn/private short [] unit/T
+  (let foo (byte-array/literal 102 111 111)
+    (do
+      (splits "" (byte-array/literal) 0 0)
+      (splits "Zg==" (byte-array/literal 102) 0 0)
+      (splits "Zm8=" (byte-array/literal 102 111) 0 0)
+      (splits "Zm9v" foo 0 0)
+      (splits "Zm9vYg==" (byte-array/literal 102 111 111 98) 0 0)
+      (splits "Zm9vYmE=" (byte-array/literal 102 111 111 98 97) 0 0)
+      (splits "+///" (byte-array/literal 251 255 255) 0 0)
+      (splits "Zm9vA" foo 3 5)
+      (splits "Zm9vZg" foo 3 6)
+      (splits "Zm9vZg=" foo 3 7)
+      (splits "Zm9vZm8" foo 3 7)
+      (splits "Zm9vZh==" foo 4 5)
+      (splits "Zm9vZm9=" foo 4 6)
+      (splits "Zm9vZg=x" foo 2 7)
+      (splits "Zm9v=" foo 2 4)
+      (splits "Zm9vA=" foo 2 5)
+      (splits "Zm9vA!" foo 1 5)
+      (splits "Zm9vA A" foo 1 5)
+      (splits "Zm9vé" foo 1 4)
+      (splits "Zm9vZg==A" (byte-array/literal 102 111 111 102) 2 8)
+      (splits "Zm9vZm8==" (byte-array/literal 102 111 111 102 111) 2 8))))
+
+; Compares each chunk with only the complete groups available at that point.
+(fn/private write [(state codec/Encoder) (bytes byte-array/T) (expected text/T) (start i32/T)] bool/T
+  (let/* [
+    (n (byte-array/length bytes))
+    (pos (* 4 (i32/div start 3)))]
+    (if (= start n)
+      (and (text/= (api/close state) (text/slice-code-units expected pos (text/code-unit-length expected)))
+        (text/= (api/close state) ""))
+      (let/* [
+        (end (if (< start 2) (+ start 1) (if (< (+ start 997) n) (+ start 997) n)))
+        (part (match (byte-array/slice bytes start end) ((Some data) data) (_ (trap))))
+        (fragment (api/append state part))]
+        (and (text/= fragment (text/slice-code-units expected pos (* 4 (i32/div end 3))))
+          (text/= (api/append state (byte-array/literal)) "")
+          (write state bytes expected end))))))
+
+(fn/private check [(input byte-array/T)] unit/T
+  (let/* [
+    (n (byte-array/length input))
+    (bytes (api/buffer n))
+    (_ (iter/for-each (iter/range 0 n) (lambda [i] (api/put bytes i (byte-array/get input i)))))
+    (expected (reference/encode input))
+    (length (text/code-unit-length expected))
+    (out (api/buffer (+ length 1)))
+    (encoded (api/encode bytes))
+    (label (text/format "input length " n))]
+    (do
+      (if (> n 256) (expect label (stream (chunks expected 997) input 0 0)) ())
+      (expect label (write (api/encoder) bytes expected 0))
+      (expect label (= (api/encoded-length bytes) length))
+      (api/encode-into bytes out 1)
+      (expect label (= (api/read out 0) 0))
+      (expect label (= (api/length encoded) length))
+      (expect label (iter/all (iter/range 0 length) (lambda [i]
+        (let digit (text/code-unit-at expected i)
+          (and (= (api/read out (+ i 1)) digit) (= (api/unit-at encoded i) digit))))))
+      (expect label (match (api/decode (units expected))
+        (null false)
+        ((non-null data) (and (= (api/size data) n) (same data input 0))))))))
+
+(fn/private accepts [(s text/T) (valid bool/T)] unit/T
+  (expect s (equal/same (! (ref/is-null (api/decode (units s)))) valid)))
+
+; One leftover byte requires four unused zero bits and two require two.
+(fn/private canonical [] unit/T
+  (let digits "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=?!"
+    (iter/for-each (iter/range 0 (text/code-unit-length digits)) (lambda [i]
+      (let digit (text/slice-code-units digits i (+ i 1))
+        (do
+          (accepts (text/format "A" digit "==") (and (< i 64) (= (i32/rem i 16) 0)))
+          (accepts (text/format "AB" digit "=") (and (< i 64) (= (i32/rem i 4) 0)))
+          (accepts (text/format "ABC" digit) (< i 64))
+          (accepts (text/format "AA=" digit) (= i 64))
+          (accepts (text/format "AA==" digit) false)))))))
+
+; Exercises whole inputs, partitions and canonical padding across the module boundary.
+(fn main [] unit/T
+  (do
+    (short)
+    (iter/for-each (iter/range 0 256) (lambda [i] (check (byte-array/literal i))))
+    (array/for-each (array/literal i32/T 0 2 3 4 255 256 257 65537) (lambda [n]
+      (let input (byte-array/repeat 0 n)
+        (do
+          (iter/for-each (iter/range 0 n) (lambda [i] (byte-array/set input i (+ (* 73 i) 19))))
+          (check input)))))
+    (canonical)))

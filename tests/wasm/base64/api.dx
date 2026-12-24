@@ -1,0 +1,51 @@
+(import std/base64 :as codec)
+(import std/result)
+
+; Names the output or error of a decoding step.
+(type/alias Part (result/T byte-array/T codec/ChunkError))
+; Allocates an encoder with no pending bytes.
+(import/fn encoder "base64" "encoder" [] codec/Encoder)
+; Encodes complete groups from one chunk.
+(import/fn append "base64" "append" [codec/Encoder byte-array/T] text/T)
+; Returns the final padded group.
+(import/fn close "base64" "close" [codec/Encoder] text/T)
+; Begins decoding a stream.
+(import/fn decoder "base64" "decoder" [] codec/Decoder)
+; Feeds one UTF-16 chunk.
+(import/fn push "base64" "push" [codec/Decoder (array/T i32/T)] Part)
+; Returns bytes emitted before any error.
+(import/fn output "base64" "output" [Part] byte-array/T)
+; Reports the error of a failed step.
+(import/fn problem "base64" "problem" [Part] (Nullable codec/Error))
+; Finishes a decoder without throwing away an earlier error.
+(import/fn finish "base64" "finish" [codec/Decoder] (Nullable codec/Error))
+; Checks the complete input.
+(import/fn whole "base64" "whole" [(array/T i32/T)] (Nullable codec/Error))
+; Classifies a decoding error.
+(import/fn kind "base64" "kind" [codec/Error] i32/T)
+; Reads the absolute UTF-16 error position.
+(import/fn offset "base64" "offset" [codec/Error] i64/T)
+; Creates a zeroed byte buffer.
+(import/fn buffer "base64" "buffer" [i32/T] byte-array/T)
+; Writes an input byte.
+(import/fn put "base64" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Reads an output byte.
+(import/fn read "base64" "read" [byte-array/T i32/T] i32/T)
+; Counts bytes.
+(import/fn size "base64" "size" [byte-array/T] i32/T)
+; Encodes a complete input.
+(import/fn encode "base64" "encode" [byte-array/T] text/T)
+; Measures the encoded output.
+(import/fn encoded-length "base64" "encoded-length" [byte-array/T] i32/T)
+; Writes the encoding at an offset.
+(import/fn encode-into "base64" "encode-into" [byte-array/T byte-array/T i32/T] unit/T :wasm/type (FnRef byte-array/T byte-array/T i32/T unit/T))
+; Counts encoded code units.
+(import/fn length "base64" "length" [text/T] i32/T)
+; Reads one encoded code unit.
+(import/fn unit-at "base64" "unit-at" [text/T i32/T] i32/T)
+; Allocates a code unit array.
+(import/fn units "base64" "units" [i32/T] (array/T i32/T))
+; Sets an input code unit.
+(import/fn set-unit "base64" "set-unit" [(array/T i32/T) i32/T i32/T] unit/T :wasm/type (FnRef (array/T i32/T) i32/T i32/T unit/T))
+; Returns the decoded payload or null.
+(import/fn decode "base64" "decode" [(array/T i32/T)] (Nullable byte-array/T))

@@ -1,0 +1,3 @@
+(import std/base64 :as codec)
+; Rejects text at the byte input boundary.
+(fn bad [] text/T (codec/encode "abc"))

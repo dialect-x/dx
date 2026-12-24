@@ -1,0 +1,22 @@
+(import api)
+(import std/iter)
+
+; Holds the same output between failed writes.
+(global (mut out) (Nullable byte-array/T) (ref/null byte-array/T))
+
+; Creates a buffer that fits exactly four encoded input bytes.
+(fn reset [] unit/T (global/set out (ref/nullable (api/buffer 8))))
+
+; Attempts an overlapping encoding with insufficient capacity.
+(fn alias [] unit/T
+  (let input (api/buffer 4)
+    (api/encode-into input input 0)))
+
+; Requests a write into the retained output buffer.
+(fn write [(size i32/T) (at i32/T)] unit/T
+  (api/encode-into (api/buffer size) (ref/require-non-null (global/get out)) at))
+
+; Detects any partial writes left behind by a failed call.
+(fn unchanged [] bool/T
+  (let data (ref/require-non-null (global/get out))
+    (iter/all (iter/range 0 (api/size data)) (lambda [i] (= (api/read data i) 0)))))

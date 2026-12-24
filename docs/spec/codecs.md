@@ -45,7 +45,8 @@ Conversions and `Display` share the emitter’s packed decimal writer.
 
 [Base64 encoding](../../std/base64.dx) writes ASCII units into a fresh packed array and returns the finished text without copying.
 The resident compiler uses `base64/encoded-length` and `base64/encode-into` to write the padded ASCII field directly into each test, build, module or evaluation reply.
-The [buffer checks](../../tests/base64.mjs) compare the exact bytes and ensure an invalid destination range traps before the first write.
+The [Base64 driver](../../tests/wasm/base64/check.dx) compares complete and streamed encodings with an [independent six-bit window](../../tests/wasm/base64/reference.dx).
+The [buffer checks](../../tests/wasm/base64/traps.wast) ensure an invalid destination range traps before the first write.
 The [stream tests](../../tests/base64.test.dx) check that reusing the input buffer and encoding more chunks leave earlier results intact.
 
 [Streaming UTF-8](../../.claude/skills/dx/references/standard-library/encoding.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
