@@ -283,91 +283,6 @@ function compareRpcBatches(rpc) {
   assert.deepEqual(replies.at(-1).result.edits, [])
 }
 
-function checkTypedPatch() {
-  const folder = mkdtempSync(join(dir, 'checked patch '))
-  const file = join(folder, 'entry.dx')
-  const original = '(import dep)\r\n(fn answer [] i32/T (dep/value)) ; original\r\n'
-  writeFileSync(file, original, {flag: 'wx'})
-  writeFileSync(join(folder, 'dep.dx'), '(fn value [] i32/T 42) (fn enabled [] bool/T true)', {flag: 'wx'})
-  const change = '(replace (atom dep/value) dep/enabled)'
-  const patch = '(patch ' + change + ' (replace (atom i32/T) bool/T))'
-  const edited = original.replace('dep/value', 'dep/enabled').replace('i32/T', 'bool/T')
-  const select = (...args) => command('select', '--check', ...args, file)
-  const replaceCall = select('--source', '(replace (exact (dep/value)) 42 :expect 1)')
-  assert.equal(replaceCall.status, 0, replaceCall.stderr)
-  assert.equal(replaceCall.stdout, original.replace('(dep/value)', '42'))
-  const wrap = select('--source', '(rewrite (form dep/value) (+ 1 (:use)) :expect 1)')
-  assert.equal(wrap.status, 0, wrap.stderr)
-  assert.equal(wrap.stdout, original.replace('(dep/value)', '(+ 1 (dep/value))'))
-  const addTest = '(splice (form fn answer) [(test "value" (= (answer) 42))\r\n(:use)] :expect 1)'
-  const tested = original.replace('(fn answer', '(test "value" (= (answer) 42))\r\n(fn answer')
-  const testPreview = select('--source', addTest)
-  assert.equal(testPreview.status, 0, testPreview.stderr)
-  assert.equal(testPreview.stdout, tested)
-  assert.equal(readFileSync(file, 'utf8'), original)
-  const invalidSibling = select('--write', addTest.replace('(= (answer) 42)', '(missing)'))
-  assert.equal(invalidSibling.status, 2)
-  assert.match(invalidSibling.stderr, /missing/)
-  assert.equal(readFileSync(file, 'utf8'), original)
-  const inserted = select('--write', addTest)
-  assert.equal(inserted.status, 0, inserted.stderr)
-  assert.equal(readFileSync(file, 'utf8'), tested)
-  writeFileSync(file, original)
-  const untyped = select('--write', '(rewrite (form dep/value) (= 42 (:use)))')
-  assert.equal(untyped.status, 2)
-  assert.match(untyped.stderr, /function result expects i32\/T, got bool\/T/)
-  assert.equal(readFileSync(file, 'utf8'), original)
-  // The first edit alone would pass the type checker.
-  const partial = '(patch (replace (atom answer) renamed :expect 1) (remove (atom stale) :expect 1))'
-  for (const edit of [partial, '(remove (atom stale) :expect 1)']) {
-    const miss = select('--write', edit)
-    assert.equal(miss.status, 2)
-    assert.match(miss.stderr, /edit [12] expected 1 match, found 0/)
-    assert.equal(miss.stdout, '')
-    assert.equal(readFileSync(file, 'utf8'), original)
-  }
-  for (const options of [[], ['--write'], ['--source']]) {
-    const bad = select(...options, change)
-    assert.equal(bad.status, 2)
-    assert.equal(bad.stdout, '')
-    assert.ok(bad.stderr.includes(file + ':2:'), bad.stderr)
-    assert.match(bad.stderr, /function result expects i32\/T, got bool\/T/)
-    assert.equal(readFileSync(file, 'utf8'), original)
-  }
-  const preview = select(patch)
-  assert.equal(preview.status, 0, preview.stderr)
-  assert.equal(readFileSync(file, 'utf8'), original)
-  const revised = select('--source', patch)
-  assert.equal(revised.status, 0, revised.stderr)
-  assert.equal(revised.stdout, edited)
-  assert.equal(readFileSync(file, 'utf8'), original)
-  const counted = '(patch (replace (atom dep/value) dep/enabled :expect 1) (replace (atom i32/T) bool/T :expect 1))'
-  const applied = select('--workspace', dir, '--write', counted)
-  assert.equal(applied.status, 0, applied.stderr)
-  assert.equal(applied.stdout, preview.stdout)
-  assert.equal(readFileSync(file, 'utf8'), edited)
-  // The original can be ill-typed as long as the complete patch repairs it.
-  writeFileSync(file, original.replace('dep/value', 'dep/enabled'))
-  const repair = select('--write', '(replace (atom i32/T) bool/T)')
-  assert.equal(repair.status, 0, repair.stderr)
-  assert.equal(readFileSync(file, 'utf8'), edited)
-  assert.equal(select('(atom answer)').status, 2)
-  assert.equal(select(change, file).status, 2)
-  assert.equal(select('--write', change).status, 1)
-  assert.equal(readFileSync(file, 'utf8'), edited)
-  const missing = select('--write', '(remove (form import))')
-  assert.equal(missing.status, 2)
-  assert.equal(missing.stdout, '')
-  assert.equal(readFileSync(file, 'utf8'), edited)
-  const inline = '(patch (remove (form import)) (replace (form dep/enabled) true))'
-  const expected = '\r\n(fn answer [] bool/T true) ; original\r\n'
-  assert.equal(select('--source', inline).stdout, expected)
-  const appliedInline = select('--write', inline)
-  assert.equal(appliedInline.status, 0, appliedInline.stderr)
-  assert.match(appliedInline.stdout, /\(import dep\) => <removed>/)
-  assert.equal(readFileSync(file, 'utf8'), expected)
-}
-
 function checkReplacementTransfer() {
   const label = 'transfer.dx'
   const source = '(f x x y z x)'
@@ -1337,7 +1252,6 @@ try {
   writeFileSync(path, '(fn f [] i32/T\n 1')
   assert.equal(command('fix', '--write', 'code.dx').status, 1)
   assert.equal(read(), '(fn f [] i32/T\n 1')
-  checkTypedPatch()
   checkReplacementPermissions()
 } finally {
   rmSync(dir, {recursive: true, force: true})

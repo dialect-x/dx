@@ -1,34 +1,13 @@
 #!/usr/bin/env bash
 # Checks exact source output and diagnostics for proposed selector edits.
 set -euo pipefail
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-if [[ $# != 2 || $1 != --compiler || ! -f $2 ]]; then
-  echo 'Expected --compiler FILE.wasm' >&2
-  exit 2
-fi
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx edit XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd -P "$work"
-work=$PWD
+source "$(dirname -- "$0")/edit-fixture.sh"
 file=$work/revision.dx
 input=$'; 42 stays here 🙂\r\n(fn answer [] i32/T 42)'
 expected=$'; 42 stays here 🙂\r\n(fn answer [] i32/T 43)'
 patch='(replace (atom 42) 43)'
 printf %s "$input" >"$file"
 source_command=(select --compiler "$compiler" --source)
-
-invoke() {
-  local code=$1 output=$2 stdin=$3 status=0
-  shift 3
-  "$repo/dx" "$@" <"$stdin" >out 2>err || status=$?
-  if [[ $status != "$code" ]] || ! printf %s "$output" | cmp - out; then
-    printf 'Unexpected result (%s) for %s\n' "$status" "$*" >&2
-    cat err >&2
-    exit 1
-  fi
-}
 
 invoke 0 "$expected" /dev/null "${source_command[@]}" "$patch" "$file"
 mv out edited

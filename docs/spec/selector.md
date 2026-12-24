@@ -177,6 +177,7 @@ The [selector library](../../std/selector.dx) checks that every replacement has 
 [Structural edits](../../.claude/skills/dx/references/commands/patch.md) support `(remove SELECTOR)` alone or alongside `(replace SELECTOR FORM)` in a patch.
 Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.
 The [selector checks](../../tests/select.mjs) replay mixed edits through the CLI and JSON-RPC.
+The [typed patch checks](../../tests/commands/select-typed.sh) verify the complete edit and compare the file after every preview, rejection and write.
 
 The [structural reader](../../tools/span.dx) prints span records in packed batches and sends raw form offsets one page at a time.
 The host slices the original source at those offsets so overlapping forms retain their exact spelling.

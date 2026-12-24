@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh select-source` to check [`select --source`](tests/commands/select-source.sh) without Node on Linux amd64.
-The checks preserve line endings and comments, verify workspace imports and require empty stdout on rejected edits.
+Run `tests/commands.sh select-source select-typed` to check [source output](tests/commands/select-source.sh) and [typed patches](tests/commands/select-typed.sh) without Node on Linux amd64.
+A patch can repair an ill-typed file, but a failed edit must leave every original byte intact.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move typed patch checks in [selector integration](tests/select.mjs) into a focused command group.
-Check the complete proposed edit before writing and verify that rejected changes preserve the original file.
+Move the `dx fix` command checks from [selector integration](tests/select.mjs) into a focused group.
+Preserve the reader adapter checks and verify file contents, diagnostics and closed output pipes.
 
 ## Bootstrap details
 
