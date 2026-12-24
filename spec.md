@@ -75,18 +75,16 @@ Use the adapter’s [prepare-queries callback](docs/guide/compiler.md) to [measu
 Use `prepare-renames` to [preview local replacements](docs/guide/compiler.md) on one immutable snapshot and [measure repeated requests](bench/locations.md#renaming-and-type-queries) in dX.
 Cached [rename previews](docs/spec/positions.md) reuse the original parsed dependencies and check each replacement in a private revision.
 Use [dx rename --edits](.claude/skills/dx/references/commands/types.md) for checked UTF-16 replacements in files, stdin and resident editor sessions.
-Use [prepare-edits](docs/guide/compiler.md) to check sequential in-memory edits and [measure revisions](bench/edits.md#in-memory-document-edits) without Node.
-The [command edit benchmark](bench/builds.md#editing-one-imported-function) compares fresh builds with edits to a cached command and verifies the emitted bytes without Node.
-Run the [expression benchmark](bench/workloads.md#expression-evaluation) to compare fresh and resident evaluation in dX with checked values, types and timeouts.
-The [resident query benchmark](bench/queries.md) locates its own source positions and checks saved and unsaved replies in dX.
+Use [prepare-editor](docs/guide/compiler.md) to edit in-memory files and inspect types and definitions on the last accepted revision.
+The [snapshot](bench/edits.md#in-memory-document-edits), [command edit](bench/builds.md#editing-one-imported-function), [expression](bench/workloads.md#expression-evaluation) and [resident query](bench/queries.md) benchmarks run without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Let [in-memory editors](docs/guide/compiler.md) query types and definitions on the latest accepted revision.
-Keep query results stable after rejected edits and refresh changed dependencies on success.
+Move [type query measurements](bench/locations.md#renaming-and-type-queries) to dX for both resident sessions and in-memory adapters.
+Compare line and column requests, UTF-16 offsets and reordered batches on both fixture sizes.
 
 ## Bootstrap details
 

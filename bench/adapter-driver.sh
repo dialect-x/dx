@@ -6,7 +6,7 @@ shift
 case $driver in
   definition-batch) export_name=prepare-queries; reply=Query ;;
   rename) export_name=prepare-renames; reply=Preview ;;
-  snapshot-edit) export_name=prepare-edits; reply=Edit ;;
+  snapshot-edit) export_name=prepare-editor; reply=Editor ;;
   *) exit 2 ;;
 esac
 if (( $# == 0 )); then
@@ -17,6 +17,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cp "$repo/bench/$driver.dx" "$repo/bench/sample.dx" "$work/"
+if [[ $driver == snapshot-edit ]]; then cp "$repo/bench/rename.dx" "$work/"; fi
 imports=()
 queries=()
 {

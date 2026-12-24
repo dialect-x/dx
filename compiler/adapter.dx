@@ -10,6 +10,7 @@
 (import std/line-index)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/text)
 (import std/text-change)
 (import std/transfer)
@@ -343,27 +344,43 @@
 (fn/private workspace-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Workspace text/T)
   (variant _ Ok (loader (try/result (files-of paths sources)) (files))))
 
-(struct/private EditSession [(mut current Files)])
+(struct/private EditSession [(mut current Files) (mut prepared pipeline/Prepared)])
 
-; Checks the initial entry and returns a callback for sequential changes to one file per request.
-; A successful entry check commits the batch and returns the revised file text.
+; Pairs the edit callback with the inspection callback for one checked revision.
+; Both sides of a Wasm import use std/pair so their record has the same nominal identity.
+(type/alias Editor (pair/T
+  (-> text/T (array/T text-change/T) (result/T text/T text/T))
+  (-> (array/T i32/T) (result/T text/T text/T))))
+
+(fn/private checked [(entry text/T) (workspace Workspace)] (result/T pipeline/Prepared text/T)
+  (let/* [
+    (prepared (try/result (open entry workspace true)))
+    (_ (try/result (pipeline/verify prepared)))]
+    (variant _ Ok prepared)))
+
+; Checks the initial entry and returns callbacks for sequential edits and inspections.
+; A successful edit commits the batch and returns the revised file text.
 ; An invalid range or failed check leaves the last successful snapshot in place.
-(fn prepare-edits [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
-  (result/T (-> text/T (array/T text-change/T) (result/T text/T text/T)) text/T)
+; Inspections return paired types and definitions at UTF-16 offsets in the current entry.
+(fn prepare-editor [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))] (result/T Editor text/T)
   (let/* [
     (initial (try/result (files-of paths sources)))
     (library (files))
-    (_ (try/result (check (open entry (loader initial library) true))))
-    (session (new EditSession initial))]
-    (variant _ Ok (lambda [path batch]
+    (prepared (try/result (checked entry (loader initial library))))
+    (session (new EditSession initial prepared))
+    (revise (lambda [(path text/T) (batch (array/T text-change/T))] (result/T text/T text/T)
       (let/* [
         (before (get session current))
         (text (try/result (revised-text before path batch)))
         (next (new Files (map/clone (get before texts)) (source/fork-cache (get before cache))
           (pipeline/fork-history (get before history)) (get before builds)))
         (_ (put next path text))
-        (_ (try/result (check (open entry (loader next library) true))))]
-        (do (set session current next) (variant _ Ok text)))))))
+        (accepted (try/result (checked entry (loader next library))))]
+        (do
+          (set session current next)
+          (set session prepared accepted)
+          (variant _ Ok text)))))]
+    (variant _ Ok (pair/make revise (lambda [(offsets (array/T i32/T))] (pipeline/query-details (get session prepared) offsets))))))
 
 ; Checks an entry from parallel arrays of paths and source texts and returns empty text on success.
 (fn check-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
@@ -393,8 +410,7 @@
   (result/T (-> (array/T i32/T) bool/T (result/T text/T text/T)) text/T)
   (let/* [
     (workspace (try/result (workspace-of paths sources)))
-    (prepared (try/result (open entry workspace true)))
-    (_ (try/result (pipeline/verify prepared)))]
+    (prepared (try/result (checked entry workspace)))]
     (variant _ Ok (lambda [offsets definition] (pipeline/query-offsets prepared offsets definition)))))
 
 ; Queries a type or definition at a one-based position in the supplied entry.

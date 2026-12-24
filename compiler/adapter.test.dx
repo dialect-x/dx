@@ -1,6 +1,7 @@
 (import adapter)
 (import std/array)
 (import std/line-index)
+(import std/text)
 (import std/text-change)
 
 (fn/private change [(start i32/T) (end i32/T) (value text/T)] text-change/T
@@ -11,9 +12,9 @@
     (entry "main.dx")
     (paths (array/literal _ entry))
     (sources (array/literal _ "(fn n [] i32/T 0)"))
-    (session (adapter/prepare-edits entry paths sources))]
+    (session (adapter/prepare-editor entry paths sources))]
     (match session
-      ((Ok edit)
+      ((Ok {first edit})
         (do
           (array/set sources 0 "invalid")
           (and
@@ -34,8 +35,8 @@
     (dep "dep.dx")
     (paths (array/literal _ entry dep))
     (sources (array/literal _ "(import dep) (fn main [] i32/T (dep/n))" "(fn n [] i32/T 1)"))]
-    (match (adapter/prepare-edits entry paths sources)
-      ((Ok edit)
+    (match (adapter/prepare-editor entry paths sources)
+      ((Ok {first edit})
         (and
           (match (edit dep (array/literal text-change/T (variant _ Replace "(fn n [] bool/T true)")))
             ((Err _) true) (_ false))
@@ -46,8 +47,48 @@
       (_ false))))
 
 (test "checked edit sessions reject an invalid initial snapshot"
-  (match (adapter/prepare-edits "main.dx" (array/literal _ "main.dx") (array/literal _ "(fn n [] i32/T false)"))
+  (match (adapter/prepare-editor "main.dx" (array/literal _ "main.dx") (array/literal _ "(fn n [] i32/T false)"))
     ((Err _) true) (_ false)))
+
+(test "editor inspection refreshes dependency types and locations and rejects invalid revisions"
+  (let/* [
+    (entry "main.dx")
+    (paths (array/literal _ entry "dep.dx"))
+    (sources (array/literal _ "(import dep) (fn main [] unit/T (do (dep/n) ()))" "(fn n [] i32/T 1)"))
+    (offsets (array/literal _ 37))
+    (updated "[{\"type\":\"(-> bool/T)\",\"definition\":\"dep.dx:2:5\"}]")]
+    (match (adapter/prepare-editor entry paths sources)
+      ((Ok [edit inspect])
+        (and
+          (match (inspect offsets)
+            ((Ok "[{\"type\":\"(-> i32/T)\",\"definition\":\"dep.dx:1:5\"}]") true) (_ false))
+          (match (edit "dep.dx" (array/literal text-change/T (variant _ Replace "; changed\n(fn n [] bool/T true)")))
+            ((Ok _) true) (_ false))
+          (match (inspect offsets) ((Ok s) (text/= s updated)) (_ false))
+          (match (edit "dep.dx" (array/literal text-change/T (variant _ Replace "(fn other [] i32/T 0)")))
+            ((Err _) true) (_ false))
+          (match (inspect (array/literal _ 999)) ((Err _) true) (_ false))
+          (match (inspect offsets) ((Ok s) (text/= s updated)) (_ false))))
+      (_ false))))
+
+(test "editor inspection follows current UTF-16 offsets with misses and duplicate positions"
+  (let/* [
+    (entry "main.dx")
+    (source "(fn foo [(x i32/T)] i32/T (do x x ))")
+    (paths (array/literal _ entry))
+    (sources (array/literal _ source))]
+    (match (adapter/prepare-editor entry paths sources)
+      ((Ok [edit inspect])
+        (and
+          (match (edit entry (array/literal _ (change 0 0 "; 🙂\r\n")))
+            ((Ok _) true) (_ false))
+          (match (inspect (array/literal _ 38 0 36 38))
+            ((Ok s)
+              (let hit "{\"type\":\"i32/T\",\"definition\":\"main.dx:2:11\"}"
+                (text/= s (text/format "[" hit ",{\"type\":null,\"definition\":null}," hit "," hit "]"))))
+            (_ false))
+          (match (inspect (array/literal i32/T)) ((Ok "[]") true) (_ false))))
+      (_ false))))
 
 (test "prepared queries keep the checked snapshot across batches"
   (let/* [

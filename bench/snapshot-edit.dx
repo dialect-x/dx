@@ -1,17 +1,21 @@
+(import rename)
 (import sample)
 (import std/array)
 (import std/cli)
 (import std/iter)
 (import std/json)
 (import std/line-index)
+(import std/pair)
 (import std/result)
 (import std/text)
 (import std/text-change)
 
-; Checks an ordered batch against the last accepted file snapshot.
-(type/alias Edit (-> text/T (array/T text-change/T) (result/T text/T text/T)))
+; Matches the adapter's two callbacks for one checked snapshot.
+(type/alias Editor (pair/T
+  (-> text/T (array/T text-change/T) (result/T text/T text/T))
+  (-> (array/T i32/T) (result/T text/T text/T))))
 ; Checks the entry and opens an independent revision history.
-(type/alias Prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Edit text/T)))
+(type/alias Prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Editor text/T)))
 
 (fn/private fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
@@ -31,11 +35,11 @@
     ((Ok input) input)
     (_ (do (fail (text/format "cannot read " path)) (trap)))))
 
-(struct/private Case [(adapter text/T) (edit Edit) (times (array/T i64/T)) (cpu (array/T i64/T))])
+(struct/private Case [(adapter text/T) (editor Editor) (times (array/T i64/T)) (cpu (array/T i64/T))])
 
 (fn/private measure [(item Case) (entry text/T) (batch (array/T text-change/T)) (expected text/T) (round i32/T)] unit/T
   (let/* [
-    (edit (get item edit))
+    (edit (get (get item editor) first))
     (cpu (sample/thread-cpu))
     (start (sample/now))
     (reply (edit entry batch))
@@ -61,6 +65,26 @@
       (if (array/all (get item cpu) (lambda [n] (i64/>= n (i64/from-i32 0))))
         (text/format ",\"median_thread_cpu_ms\":" (median (get item cpu))) "") "}")))
 
+; Moves the declaration after the timed rounds and checks the paired callback across modules.
+(fn/private verify-inspection [(item Case) (entry text/T) (input text/T)] unit/T
+  (let/* [
+    ([edit inspect] (get item editor))
+    (zero (new line-index/Position 0 0))
+    (batch (array/literal text-change/T (variant _ Edit zero zero "; 🙂\n")))
+    (text (match (edit entry batch)
+      ((Ok s) s) ((Err why) (do (fail why) (trap)))))
+    (expected (text/format "; 🙂\n" input))
+    (start (match (rename/anchor expected "(fn/private total " "total")
+      ((Ok n) n) ((Err why) (do (fail why) (trap)))))
+    (call (match (rename/anchor expected "(total batch)" "total")
+      ((Ok n) n) ((Err why) (do (fail why) (trap)))))
+    (pos (line-index/position (line-index/create expected) start))
+    (where (text/format entry ":" (get pos line) ":" (get pos column)))
+    (answer (text/format "[{\"type\":\"(-> Batch i64/T)\",\"definition\":" (json/quote where) "}]"))]
+    (match (inspect (array/literal _ call))
+      ((Ok s) :when (and (text/starts-with text "; 🙂\n") (text/= s answer)) ())
+      (_ (fail (text/format (get item adapter) ": incorrect inspection after edit"))))))
+
 ; Alternates adapter order and checks every revision before reporting nine samples per adapter.
 (fn run [(adapters (array/T Prepare))] unit/T
   (let/* [
@@ -78,7 +102,7 @@
     (cases (array/map-indexed adapters (lambda [i prepare]
       (let name (array/get args i)
         (match (prepare entry paths sources)
-          ((Ok edit) (new Case name edit (array/repeat (i64/from-i32 0) 9) (array/repeat (i64/from-i32 -1) 9)))
+          ((Ok editor) (new Case name editor (array/repeat (i64/from-i32 0) 9) (array/repeat (i64/from-i32 -1) 9)))
           ((Err why) (do (fail (text/format name ": " why)) (trap))))))))]
     (do
       (iter/for-each (iter/range 0 13) (lambda [round]
@@ -90,4 +114,5 @@
           (iter/for-each (iter/range 0 count) (lambda [j]
             (let i (if (= (i32/& round 1) 0) j (- (- count 1) j))
               (measure (array/get cases i) entry batch expected round)))))))
+      (array/for-each cases (lambda [item] (verify-inspection item entry input)))
       (cli/println (text/format "[" (text/join (array/map cases report) ",") "]")))))

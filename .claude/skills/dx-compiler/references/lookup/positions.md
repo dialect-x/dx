@@ -7,7 +7,9 @@ Compare both diagnostics and emitted bytes with a fresh snapshot in `tests/edito
 Use `source/parse-count` after a load to distinguish parsing from import resolution in `compiler/pipeline.test.dx`.
 The count includes a failed parse even when the cache keeps the last complete graph.
 Use `bench/snapshot-edit.sh BEFORE.wasm AFTER.wasm` to measure an edit followed by a check with standard imports.
-Query the original snapshot again after a rejected batch and after a successful edit to an import.
+For [prepare-editor](../../../../../docs/guide/compiler.md), check the previous answers after a rejected batch and the new locations after a successful edit to an import.
+Use the same nominal record on both sides of a Wasm import that returns multiple callbacks.
+The [snapshot driver](../../../../../bench/snapshot-edit.dx) uses `std/pair` and exercises both callbacks across modules.
 Use the pinned seed without `--candidate` for bootstrap checks if compiler dependencies changed since the command was built.
 
 For a [mapped file](../../../../../compiler/content.dx), query a quoted name by selector, UTF-16 offset and line and character coordinates.

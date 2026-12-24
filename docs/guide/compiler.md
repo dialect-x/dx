@@ -64,13 +64,19 @@ Each successful batch returns JSON text with one string or `null` per offset in 
 The callback holds its own snapshot and can answer more batches after the caller edits the source array.
 The [definition benchmark](../../bench/definition-batch.dx) shows the callback type and a first batch.
 
-For sequential edits, call `prepare-edits` with the entry, paths and sources.
-It checks the entry and returns a callback in `Ok` or a diagnostic in `Err`.
-Pass the callback a supplied file path and an array of [text changes](../../std/text-change.dx).
+For sequential edits, call `prepare-editor` with the entry, paths and sources.
+It checks the entry and returns a pair of callbacks in `Ok` or a diagnostic in `Err`.
+Match the success case with `(Ok [edit inspect])`.
+Pass `edit` a supplied file path and an array of [text changes](../../std/text-change.dx).
 Each range uses zero-based lines and UTF-16 columns in the text produced by the preceding change.
 The callback checks the original entry against the revised files and returns the complete edited file in `Ok`.
 An unknown path, invalid range or failed check leaves the last accepted revision intact.
-The [edit benchmark](../../bench/snapshot-edit.dx) shows how to submit successive batches.
+Pass `inspect` an array of zero-based UTF-16 offsets in the latest accepted entry.
+It returns JSON text in `Ok` with one object per offset, including duplicates, or a diagnostic in `Err` for an invalid offset.
+Each object contains `type` and `definition`, with `null` for missing answers.
+A successful dependency edit updates both fields even if the entry text is unchanged.
+The [edit benchmark](../../bench/snapshot-edit.dx) shows how to import the callback pair and query a moved definition.
+Rebuild adapters and clients that used the earlier edit-only export.
 
 For local rename previews, `prepare-renames` accepts the same entry, paths and sources and returns a callback in `Ok`.
 It copies the file table immediately and opens the entry on the first preview.
