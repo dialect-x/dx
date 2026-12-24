@@ -39,6 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
+Mapped builds retain [direct calls through known closure parameters](docs/spec/elimination.md) and report the position of each selected call instruction.
+
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 

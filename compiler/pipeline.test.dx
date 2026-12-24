@@ -5677,6 +5677,24 @@
             (array/any ops (lambda [op] (match op ((ReturnCall _ 1) true) (_ false)))))))
       (_ false))))
 
+(test "mapped calls through a forwarded closure still use its code directly"
+  (let/* [
+    (input (editor (text/format
+      "(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T\n"
+      "  (step (step x)))\n"
+      "(fn/private relay [(step (-> i32/T i32/T))] i32/T (twice 1 step))\n"
+      "(fn run [(n i32/T)] i32/T (relay (lambda [x] (+ x n))))")))
+    (table (line-map/create))
+    (bytes (match (build/plain (get input graph) (get input index) (variant _ Some table))
+      ((Ok data) data) (_ (trap))))]
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ _ twice))
+        (let ops (instructions bytes twice)
+          (and
+            (array/any ops (lambda [op] (match op ((Call _ 1) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((ReturnCall _ 1) true) (_ false)))))))
+      (_ false))))
+
 (test "later calls forwarding the same closure to the same slot keep one direct body"
   (let bytes (output (editor (text/format
     "(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T (step (step x)))\n"

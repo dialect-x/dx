@@ -650,7 +650,7 @@
 (fn defer-instructions [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (+ 536870912 index)))
 
-; Defines the next deferred sequence in index order without nested metadata.
+; Defines the next deferred sequence in index order with optional source markers.
 (fn define-instructions [(heap Heap) (code (array/T i32/T))] unit/T
   (vector/push (get heap deferred) (variant _ Instructions code)))
 
@@ -767,7 +767,8 @@
           (match hints
             ((Some tables)
               (match (array/get (get tables deferred) (- word 536870912))
-                ((Instructions code) (instructions out code hosts))
+                ((Instructions code)
+                  (write-words out code hosts mapping ordinal (variant _ None) start 0))
                 ((GlobalRead slot) (do (vector/push out 35) (unsigned out slot)))
                 ((PoolLoad index helper)
                   (do (vector/push out 65) (signed out index)
