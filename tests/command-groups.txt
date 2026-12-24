@@ -62,6 +62,7 @@ all expression-depth script tests/commands/expression-depth.sh --compiler
 all constructor-depth script tests/commands/constructor-depth.sh --compiler
 all script script tests/commands/script.sh --compiler
 all repository-queries script tests/commands/repository-queries.sh --compiler
+all snapshots script tests/commands/snapshots.sh --compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler
 all derived-traits script tests/commands/derived-traits.sh --compiler
 all packed-view script tests/commands/packed-view.sh --compiler

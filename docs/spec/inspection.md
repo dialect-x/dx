@@ -51,7 +51,7 @@ The resident checker retains successful inspections as UTF-8 bytes and revalidat
 Callback inference still sees every checked body.
 The [replay tests](../../compiler/position.test.dx) check repeated offsets within a token and exclude its end.
 
-The [type-query checks](../../tests/type-query.mjs) compare batched command output with individual resident answers at the same source locations.
+The [repository queries](../../tests/commands/repository-queries.sh) compare batched command output with individual resident answers at the same source locations.
 Raw lookups share compiled code in fresh instances and compare granted and denied reads with the Wasmtime command.
 
 [Direct position queries](../../compiler/symbol.dx) can share callee and member resolutions outside the queried file.

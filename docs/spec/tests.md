@@ -507,6 +507,11 @@ Run `tests/commands.sh --native directory-entries` to exercise [file and link re
 The [fixture](../../tests/fixtures/directory-entries.dx) checks read-only and writable grants, distinct descriptors, multibyte paths, embedded NULs and preservation of link targets.
 The command import checks require each operation alone to retain exactly its own WASI function.
 
+Run `tests/commands.sh snapshots` to check the [call snapshot fixture](../../tests/fixtures/snapshot/calls.dx) through `dx calls` without Node.
+Two `wait` declarations start at the same UTF-16 offset in different files.
+The [analysis library](../../pkg/analysis/call.dx) checks source revisions and links calls to declarations before the fixture compares argument slots in written order.
+An edit to the dependency must produce the source diagnostic and no partial snapshot.
+
 Run `tests/commands.sh repository-queries` to compare batched UTF-16 offsets with one-based line and scalar column requests without Node.
 The [dX fixture](../../tests/fixtures/repository-queries.dx) finds each unique source fragment and resolves the token on the same line.
 It checks 20 types and definitions in `tools/find-files.dx`, `std/map.dx`, `std/fold.dx` and `std/lookup.dx`.

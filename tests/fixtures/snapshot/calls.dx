@@ -1,0 +1,81 @@
+(import analysis/call)
+(import std/array)
+(import std/cli)
+(import std/reader)
+(import std/text)
+
+(fn/private local [] text/T "(fn wait [(id i32/T)] i32/T id)")
+
+(fn/private imported [] text/T
+  "(fn wait [(id i32/T) (delay i32/T) (limit i32/T :default 7)] i32/T delay)")
+
+(fn/private schedule [] text/T
+  (text/format "; 🙂\r\n(import timer :as t)\r\n" (local)
+    "\r\n(fn use [] i32/T (+ (t/wait :delay (wait 5) :id 3) (t/wait 0 2 7)))"
+    "\r\n(fn alias [(f (-> i32/T i32/T))] i32/T (let/* [(a t/wait) (b a) (a f)] (+ (b 1 2 3) (a 8))))"
+    "\r\n(fn shadow [(wait (-> i32/T i32/T))] i32/T (wait 9))"))
+
+; Both declarations start at offset 28 and both names start at 32.
+(fn/private timer [] text/T
+  (text/format ";" (text/repeat " " 26) "\n" (imported)))
+
+(fn/private written [(source text/T) (form reader/Form)] text/T
+  (text/slice-code-units source (get form start) (get form end)))
+
+(fn/private target [(source text/T) (callee call/Target)] text/T
+  (match callee
+    ((Indirect form) (written source form))
+    ((Direct {file {id owner path path} form form name name})
+      (let content (if (= owner 0) source (timer))
+        (if (and (= (get form start) 28) (= (get name start) 32)
+          (text/= (written content name) "wait")
+          (text/= (written content form) (if (= owner 0) (local) (imported))))
+          path (trap))))))
+
+(fn/private describe [(source text/T) (site call/Site)] text/T
+  (let inputs (array/map (get site inputs) (lambda [input]
+    (match (get input value)
+      ((Some form) (text/format (get input slot) "=" (written source form)))
+      ((None) (text/format (get input slot) "=omitted")))))
+    (text/format (written source (get site form)) " -> " (target source (get site target))
+      " " (text/join inputs " "))))
+
+(fn/private check [(report text/T)] unit/T
+  (let/* [
+    (source (schedule))
+    (facts (match (call/try-load report (lambda [id path]
+      (match path
+        ("schedule.dx" :when (= id 0) (variant _ Ok source))
+        ("timer.dx" :when (= id 1) (variant _ Ok (timer)))
+        (_ (variant _ Err path)))))
+      ((Ok value) value)
+      ((Err message) (do (cli/eprintln message) (trap)))))
+    (sites (array/map (get facts sites) (lambda [site] (describe source site))))
+    (expected (array/literal text/T
+      "(t/wait :delay (wait 5) :id 3) -> timer.dx 1=(wait 5) 0=3 2=omitted"
+      "(t/wait 0 2 7) -> timer.dx 0=0 1=2 2=7"
+      "(wait 5) -> schedule.dx 0=5"
+      "(b 1 2 3) -> timer.dx 0=1 1=2 2=3"
+      "(a 8) -> a 0=8"
+      "(wait 9) -> wait 0=9"))]
+    (do
+      ; Count raw rows too because the public decoder retains only reachable declarations.
+      (match (reader/read-one report)
+        ((Ok (Some {value (Group 40 (:as (:array _ _
+          {value (Group 40 (:array _ {value (Number "0" _)} _ _))}
+          {value (Group 40 (:array _ {value (Number "1" _)} _ _))} :rest) parts))}))
+          :when (and (= (array/length parts) 12)
+            (= (array/length (get facts files)) 2) (= (array/length sites) 6)
+            (match (get facts bindings) ((None) true) (_ false))) ())
+        (_ (trap)))
+      (array/for-each expected (lambda [row]
+        (if (array/any sites (lambda [actual] (text/= actual row))) ()
+          (do (cli/eprintln (text/format "Missing call " row)) (cli/exit 1))))))))
+
+; Emits either fixture file or checks the compiler’s complete call snapshot on stdin.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "schedule") (cli/print (schedule)))
+    ((:array "timer") (cli/print (timer)))
+    ((:array "check") (match (cli/read-stdin-text) ((Ok report) (check report)) (_ (trap))))
+    (_ (cli/exit 2))))

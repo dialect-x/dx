@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use [cli/unlink, cli/remove-directory and cli/symlink](.claude/skills/dx/references/commands/directories.md#removing-entries-and-creating-symbolic-links) to change a single directory entry under a write grant.
-Each has a descriptor-first `-at` variant and returns a WASI error on failure.
+Run `tests/commands.sh snapshots` to check `dx calls` through the [dX analysis library](pkg/analysis/call.dx) without Node.
+The [fixture](tests/fixtures/snapshot/calls.dx) distinguishes same-named declarations at identical offsets in different files and checks written and omitted arguments.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [call snapshot fixture](tests/type-query.mjs) to dX and exercise it through `dx calls`.
-Keep the equal offsets of the two same-named declarations, named and omitted arguments, indirect targets and the edit that breaks the dependency.
+Move the [binding snapshot checks](tests/type-query.mjs) into the dX fixture.
+Verify each read against its declaration, including shadowing, captures and record shorthand, and compare combined output with both standalone reports.
 
 ## Bootstrap details
 

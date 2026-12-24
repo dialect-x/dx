@@ -33,8 +33,8 @@ host/viewport-browser.json component-imports provider
 host/viewport-native.json provider
 pkg/analysis/batch.dx lint
 pkg/analysis/batch.test.dx lint
-pkg/analysis/binding.dx lint
-pkg/analysis/call.dx lint
+pkg/analysis/binding.dx lint snapshots
+pkg/analysis/call.dx lint snapshots
 pkg/analysis/call.test.dx lint
 pkg/analysis/check.dx lint
 pkg/analysis/combined.dx lint
@@ -42,7 +42,7 @@ pkg/analysis/diagnostic.dx lint
 pkg/analysis/flow.dx lint
 pkg/analysis/lint.dx lint
 pkg/analysis/lint.test.dx lint
-pkg/analysis/snapshot.dx lint
+pkg/analysis/snapshot.dx lint snapshots
 pkg/check-flow.dx lint
 pkg/check-docs.dx documentation
 pkg/check-links.dx documentation
@@ -126,6 +126,8 @@ tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
 tests/fixtures/repository-queries.dx repository-queries
 tests/fixtures/script-depth.dx expression-depth constructor-depth
+tests/fixtures/snapshot/calls.dx snapshots
+tests/fixtures/snapshot/dx.lib snapshots
 tests/fixtures/span/check.dx span-pages
 tests/fixtures/span/client.dx span-pages span-corpus
 tests/fixtures/span/corpus.dx span-corpus

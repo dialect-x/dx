@@ -178,53 +178,6 @@ try {
   const imported = callColumn('h/value')
   {
     const args = ['--compiler', standalone]
-    const timer = join(cwd, 'timer.dx')
-    const program = join(cwd, 'schedule.dx')
-    const wait = '(fn wait [(id i32/T) (delay i32/T) (limit i32/T :default 7)] i32/T delay)'
-    const localWait = '(fn wait [(id i32/T)] i32/T id)'
-    const named = '(t/wait :delay (wait 5) :id 3)'
-    const positional = '(t/wait 0 2 7)'
-    const source = ['; 🙂', '(import timer :as t)', localWait,
-      `(fn use [] i32/T (+ ${named} ${positional}))`,
-      '(fn alias [(f (-> i32/T i32/T))] i32/T (let/* [(a t/wait) (b a) (a f)] (+ (b 1 2 3) (a 8))))',
-      '(fn shadow [(wait (-> i32/T i32/T))] i32/T (wait 9))'].join('\r\n')
-    // The two declarations deliberately share their name and their numeric offset.
-    const dependency = ';'.padEnd(source.indexOf(localWait) - 1) + '\n' + wait
-    writeFileSync(timer, dependency, {flag: 'wx'})
-    writeFileSync(program, source, {flag: 'wx'})
-    const report = run(0, 'calls', ...args, program).stdout
-    const sha = text => createHash('sha256').update(text).digest('hex')
-    assert.ok(report.startsWith(`(calls 1 (file 0 "schedule.dx" "sha256:${sha(source)}") (file 1 "timer.dx" "sha256:${sha(dependency)}")`), report)
-    const targets = new Map()
-    for (const [, id, file, start, end, from, to] of report.matchAll(/\(decl (\d+) (\d+) (\d+) (\d+) (\d+) (\d+)\)/g)) {
-      const content = [source, dependency][file]
-      assert.equal(content.slice(from, to), 'wait')
-      assert.equal(content.slice(start, end), [localWait, wait][file])
-      targets.set(id, Number(file))
-    }
-    assert.equal(targets.size, 2)
-    const sites = new Map()
-    const siteIds = new Set()
-    for (const [, id, start, end, direct, from, to, inputs] of report.matchAll(
-      /\(call (\d+) (\d+) (\d+) \((?:direct (\d+)|indirect (\d+) (\d+))\)((?: \((?:arg \d+ \d+ \d+|omitted \d+)\))*)\)/g)) {
-      siteIds.add(id)
-      const target = direct === undefined ? source.slice(from, to) : targets.get(direct)
-      const slots = [...inputs.matchAll(/\((?:arg (\d+) (\d+) (\d+)|omitted (\d+))\)/g)].map(
-        ([, slot, lo, hi, omitted]) => omitted ? [Number(omitted)] : [Number(slot), source.slice(lo, hi)])
-      sites.set(source.slice(start, end), [target, ...slots])
-    }
-    assert.equal(siteIds.size, 6)
-    assert.deepEqual(sites, new Map([
-      [named, [1, [1, '(wait 5)'], [0, '3'], [2]]],
-      [positional, [1, [0, '0'], [1, '2'], [2, '7']]],
-      ['(wait 5)', [0, [0, '5']]],
-      ['(b 1 2 3)', [1, [0, '1'], [1, '2'], [2, '3']]],
-      ['(a 8)', ['a', [0, '8']]],
-      ['(wait 9)', ['wait', [0, '9']]]
-    ]))
-    writeFileSync(timer, dependency + '\n(fn broken [] i32/T missing)')
-    assert.match(run(1, 'calls', ...args, program).stderr, /unbound name 'missing'/)
-    run(2, 'calls', ...args, program, 'extra')
     const fixture = join(cwd, 'locals.dx')
     const code = `; 🙂
 (struct Point [(x i32/T) (y i32/T)])
