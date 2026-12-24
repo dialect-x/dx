@@ -22,6 +22,18 @@ compile_fixture() {
 }
 
 if [[ $kind == --adapter ]]; then build_driver adapter; fi
+if [[ $group == module-name ]]; then
+  cp tests/wasm/module-name/{named,anonymous,reader,sample}.dx "$work/"
+  build_driver module-name/check
+  compile_fixture reader.dx std/*.dx >"$work/reader.wasm"
+  compile_fixture sample.dx >"$work/sample.wasm"
+  for name in named anonymous; do
+    compile_fixture "$name.dx" sample.dx >"$work/$name.wasm"
+  done
+  "${engine[@]}" --dir "$work::." --preload "reader=$work/reader.wasm" \
+    --preload "named=$work/named.wasm" --preload "anonymous=$work/anonymous.wasm" "$work/check.wasm"
+  exit 0
+fi
 if [[ $group == depth || $group == binding-depth ]]; then
   build_driver depth/generate
   "${engine[@]}" --dir "$work::." "$work/generate.wasm" "$group"

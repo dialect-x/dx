@@ -1,0 +1,8 @@
+(import std/option)
+(import std/wasm)
+
+; Reads the optional name and rejects malformed metadata.
+(fn name [(bytes byte-array/T)] (option/T text/T)
+  (match (wasm/module-name bytes)
+    ((Ok result) result)
+    (_ (trap))))

@@ -9,7 +9,6 @@ import {checkLoops} from './loop.mjs'
 import {checkBranchHints} from './branch-hint.mjs'
 import {checkBooleans} from './boolean.mjs'
 import {checkTraitObjects} from './trait-objects.mjs'
-import {checkModuleName} from './module-name.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkByteFields} from './byte-fields.mjs'
@@ -55,7 +54,7 @@ export const moduleGroups = {
   'branch-hints': (work, compile) => checkBranchHints(compile),
   booleans: (work, compile) => checkBooleans(compile),
   'trait-objects': (work, compile) => checkTraitObjects(compile),
-  'module-name': (work, compile) => checkModuleName(compile),
+  'module-name': dxGroup('module-name'),
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   bytes: (work, compile) => checkByteFields(compile),

@@ -1,0 +1,4 @@
+(import sample)
+
+; Exposes the dependency without declaring an entry name.
+(fn answer [] i32/T (sample/value))

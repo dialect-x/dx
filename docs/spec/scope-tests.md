@@ -14,7 +14,9 @@ The [command checks](../../tests/known-branch.mjs) compare both orders of a bool
 
 The [Wasm reader tests](../../tests/standalone/wasm.test.dx) check section spans, debug names, typed imports and exports, continuation handlers and instruction operands against fixed byte sequences.
 The [source loader tests](../../compiler/source.test.dx) check invalid and duplicate module names in both the entry file and an imported file.
-The [host check](../../tests/module-name.mjs) reads the emitted binary to verify that only the entry file supplies its name.
+Run `tests/run-wasm.sh module-name` to verify that only the entry file supplies its name.
+The [dX driver](../../tests/wasm/module-name/check.dx) executes both entries and passes their emitted bytes to a [reader](../../tests/wasm/module-name/reader.dx) built with the selected compiler.
+It checks the escaped Unicode name, the absence of a name on the anonymous entry and the dependency’s own name when built separately.
 
 The [pair tests](../../tests/standalone/pair.test.dx) cover stored values, generic bindings and early returns inside nested constructors.
 The [host checks](../../tests/aggregate.mjs) verify that fresh pairs cross both exits without record allocations or field reads and that the public signature stays unchanged.

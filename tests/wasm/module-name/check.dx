@@ -1,0 +1,26 @@
+(import std/cli)
+(import std/equal)
+(import std/option)
+(import std/text)
+
+; Reads metadata through a module built by the compiler under test.
+(import/fn name "reader" "name" [byte-array/T] (option/T text/T))
+; Executes the named entry.
+(import/fn named "named" "answer" [] i32/T)
+; Executes the anonymous entry.
+(import/fn anonymous "anonymous" "answer" [] i32/T)
+
+(fn/private check [(file text/T) (expected (option/T text/T))] unit/T
+  (let actual (match (cli/read-file-bytes file 1048576)
+    ((Ok bytes) (name bytes))
+    (_ (trap)))
+    (if (equal/same actual expected)
+      () (do (cli/eprintln (text/format "Unexpected module name in " file)) (cli/exit 1)))))
+
+; Checks that only the entry file supplies the module name.
+(fn main [] unit/T
+  (do
+    (if (and (= (named) 42) (= (anonymous) 42)) () (trap))
+    (check "sample.wasm" (variant _ Some "dependency"))
+    (check "named.wasm" (variant _ Some "計算 \"example\" \\ 🙂"))
+    (check "anonymous.wasm" (variant _ None))))

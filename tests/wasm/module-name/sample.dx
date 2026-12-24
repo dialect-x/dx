@@ -1,0 +1,4 @@
+(module/name "dependency")
+
+; Supplies the value shared by named and anonymous entries.
+(fn value [] i32/T 42)

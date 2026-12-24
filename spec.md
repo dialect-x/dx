@@ -90,14 +90,15 @@ The [benchmark drivers](bench/README.md) run without Node and check cached launc
 The [time zone installer](.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) checks and compiles pinned IANA releases with dX and supports offline archives.
 The [arithmetic and call checks](docs/spec/depth.md) run without Node through both the standalone compiler and the in-memory adapter.
 The [depth checks](docs/spec/depth.md) compare inferred and annotated binaries and verify evaluation order through the standalone compiler and adapter without Node.
+The [module name checks](docs/spec/scope-tests.md) read emitted metadata and execute named and anonymous entries through Wasmtime without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run the Wasm `module-name` group with a dX driver on both compiler interfaces.
-Check the escaped Unicode name, anonymous entry and imported module name in the emitted bytes.
+Port the [branch hint checks](docs/spec/compiler-tests.md) to dX.
+Check the emitted metadata bytes and branch behavior and retain independent verification of instruction placement with `wasm-tools print`.
 
 ## Bootstrap details
 
