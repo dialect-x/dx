@@ -25,7 +25,7 @@ case $name in
   wasm-to-dx) cp tools/wasm-to-dx.dx "$dir/main.dx"; cp tools/recovery.dx "$dir/" ;;
   *json-total) cp app/json-total.dx "$dir/main.dx" ;;
 esac
-mkfifo "$dir"/{replies,input,output,old-input,old-output}
+mkfifo "$dir"/{replies,input,old-input}
 ./dx run --allow-clock --write-dir "$dir" --allow-run "$PWD/bench/check-once.sh" \
   --env PATH --env TMPDIR --env DX_COMPILER --env DX_CACHE_DIR \
   bench/check-session.dx "$PWD/bench/check-once.sh" "$PWD/dx" "$dir" "$name" "$entry" "$leaf" "${DX_BASELINE:+compare}" \

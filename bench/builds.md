@@ -48,7 +48,8 @@ Set `DX_BASELINE` to another compatible standalone command for a second resident
 Each workload alternates invocation order, excludes one warmup and compares the published Wasm bytes against a fresh launcher after every dependency edit.
 The [driver](build-session.dx) also rejects an unchanged one-shot output after an edit.
 It publishes all four JSON rows together once both modes pass and the workers exit successfully.
-Session times include the request, shell relay, compilation, publication and the JSON reply.
+Session times include routing the request, compilation, publication and parsing the JSON reply.
+Workers write replies directly to the driver because only one request is outstanding at a time.
 They exclude startup.
 
 ### Earlier build sessions

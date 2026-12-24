@@ -8,7 +8,7 @@ When testing a changed import target, keep a second path from the entry to the e
 The source loader registers inline namespaces consecutively with the same source identity and original reader roots.
 Compare the written forms in order, including imports and module directives, before any declaration expansion.
 Reject the entire plan if any changed file fails validation.
-Use `node bench/edit-query.mjs --files COMMAND.wasm BASELINE.wasm` to compare a pair of edits with overlapping importers.
+Use `bench/edit-query.sh --files COMMAND.wasm BASELINE.wasm` to compare a pair of edits with overlapping importers.
 Ignore gaps only between reader forms at file scope or inside a namespace.
 If a file or namespace changes its declaration count, compare all forms other than free functions, type aliases and tests in their original order.
 A different count or a change to a type alias, test, record field or enum case requires ordinary checking of every affected unit.
@@ -19,8 +19,8 @@ Change mutability through an imported alias and check the diagnostic and a packe
 Use `./dx test --filter "enum case edits" compiler/revision.test.dx` to check missing cases, payload changes and restored tags through an importer.
 To force independent preparation in a revision test, add or rename a record declaration.
 Recheck the entire affected set if a function replacement changes a code unit before or after the body.
-Run `node bench/edit-query.mjs --site gap COMMAND.wasm BASELINE.wasm` to compare a saved comment edit with fresh sessions.
-Run `node bench/edit-query.mjs --multiple COMMAND.wasm BASELINE.wasm` to check shifted declarations against fresh sessions.
+Run `bench/edit-query.sh --site gap COMMAND.wasm BASELINE.wasm` to compare a saved comment edit with fresh sessions.
+Run `bench/edit-query.sh --multiple COMMAND.wasm BASELINE.wasm` to check shifted declarations against fresh sessions.
 When changing a compiler function used as an edit fixture, search `bench/` for the old source fragment and verify each matching workload.
 Use `signature/has-hole` to require ordinary checking when the result of an edited function contains an inference hole.
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
@@ -111,6 +111,6 @@ Test both the initial reply and later copies by mutating their bytes and compari
 Measure distinct edits separately from repeated requests because compiler tiering depends on the number of builds that actually ran.
 Compare metadata on an unchanged dependency with a fresh build after editing its caller.
 Selected exports and one-shot command builds still start with a fresh checking pass.
-Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]`.
+Measure the first follow-up request with `bench/edit-query.sh COMMAND.wasm [BASELINE.wasm]`.
 Use `--site validate-offset` for a private compound result, `--site spelling-at` for a public one or `--site record` for a generic function.
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.

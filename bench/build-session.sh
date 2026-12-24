@@ -10,7 +10,7 @@ source "$(dirname -- "$0")/compare-session.sh"
 for mode in command module; do
   dir="$work/$mode"
   mkdir "$dir"
-  mkfifo "$dir"/{replies,input,output,old-input,old-output}
+  mkfifo "$dir"/{replies,input,old-input}
   flags=()
   if [[ $mode == module ]]; then flags+=(--module); fi
   ./dx run --allow-clock --write-dir "$dir" --allow-run "$PWD/dx" \

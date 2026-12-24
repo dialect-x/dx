@@ -1,0 +1,39 @@
+(import edit-query :as driver)
+(import edit-site :as site)
+(import std/text)
+
+(test "editor post-check locations track the declaration and use after an inserted line"
+  (let source "; 🙂\r\n(fn/private spelling [(query Query)] text/T\n  (match query\n    ((Function) \"fn\")))"
+    (match (site/locate source)
+      ((Ok {point "3 10" definition "lookup.dx:2:24"}) true)
+      (_ false))))
+
+(test "post-edit answers require the intended definition, type and call listing"
+  (and
+    (driver/valid "{\"ok\":true,\"definition\":\"lookup.dx:2:24\"}" "definition 3 10" "lookup.dx:2:24")
+    (! (driver/valid "{\"ok\":true,\"definition\":\"lookup.dx:1:24\"}" "definition 3 10" "lookup.dx:2:24"))
+    (! (driver/valid "{\"ok\":true,\"type\":null}" "type 3 10" ""))
+    (! (driver/valid "{\"ok\":true,\"calls\":\"\"}" "calls --bindings" ""))))
+
+(test "post-edit probes preserve each original site across revisions"
+  (let source "(fn/private offset [x] unit/T ())"
+    (and
+      (match (site/position source "gap")
+        ((Ok edit)
+          (and
+            (text/= (edit 0) (text/format "; Offset 🙂 0\r\n" source))
+            (text/= (edit 5) (text/format "; Offset 🙂 5\r\n" source))))
+        (_ false))
+      (match (site/position (text/format source source) "gap") ((Err _) true) (_ false))
+      (match (site/revision "(+ width 1)")
+        ((Ok edit) (text/= (edit 3) "(+ width (let step3 1 step3))"))
+        (_ false)))))
+
+(test "a wider fallback literal leaves the second replacement in the right function"
+  (let/* [
+    (prefix "(option/value-or (line-index/maybe-offset (source/lines file) line column) -")
+    (suffix ") expected a written symbol at this position")
+    (source (text/format prefix "1" suffix))]
+    (match (site/position source "multiple")
+      ((Ok edit) (text/= (edit 2) (text/format prefix "22" suffix " 2")))
+      (_ false))))

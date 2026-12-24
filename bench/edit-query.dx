@@ -1,0 +1,146 @@
+(import edit-site :as site)
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Worker [(name text/T) (target text/T) (checks (array/T i64/T))
+  (types (array/T i64/T)) (calls (array/T i64/T))])
+(struct/private Run [(runtime text/T) (args (array/T text/T)) (location site/T)
+  (lines (iter/T (result/T text/T cli/TextReadError)))])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private (require A) [(r (result/T A text/T))] A
+  (match r ((Ok value) value) ((Err why) (do (fail why) (trap)))))
+
+(fn/private encode [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok bytes) bytes) (_ (trap))))
+
+(fn/private read [(name text/T)] text/T
+  (match (cli/read-file-text name)
+    ((Ok source) source)
+    (_ (do (fail (text/format "Cannot read " name)) (trap)))))
+
+(fn/private write [(name text/T) (source text/T)] unit/T
+  (match (cli/overwrite-file-at 3 name (encode source))
+    ((Ok _) ())
+    (_ (fail (text/format "Cannot edit " name)))))
+
+(fn/private worker [(name text/T) (target text/T)] Worker
+  (new Worker name target (array/repeat (i64/from-i32 0) 6)
+    (array/repeat (i64/from-i32 0) 3) (array/repeat (i64/from-i32 0) 3)))
+
+; Requires an accurate independent query result before comparing raw session replies.
+(fn valid [(line text/T) (query text/T) (definition text/T)] bool/T
+  (match (json/read line)
+    ((Ok (:as (Object fields) reply))
+      (and
+        (match (json/field reply "ok") ((Some (Bool true)) true) (_ false))
+        (match query
+          ("check" (= (array/length fields) 1))
+          ("calls --bindings" (match (json/field reply "calls")
+            ((Some (String calls)) (text/starts-with calls "(calls ")) (_ false)))
+          (_ :when (text/starts-with query "type ")
+            (match (json/field reply "type") ((Some (String "Query")) true) (_ false)))
+          (_ (match (json/field reply "definition")
+            ((Some (String s)) (text/= s definition)) (_ false))))))
+    (_ false)))
+
+(fn/private fresh [(run Run) (queries (array/T text/T))] (array/T text/T)
+  (let/* [
+    (input (encode (text/format (text/join queries "\n") "\n")))
+    (reply (process/capture-input (get run runtime) (get run args) input 16777216))
+    (lines (match reply
+      ((Ok {status (Exited 0) :stdout}) (match (utf8/decode stdout)
+        ((Ok s) (text/lines (text/trim-end s)))
+        (_ (do (fail "Invalid fresh checker text") (trap)))))
+      (_ (do (fail "Fresh checker failed") (trap)))))]
+    (do
+      (if (= (array/length lines) 4) () (fail "Expected four fresh replies"))
+      (iter/for-each (iter/range 0 4) (lambda [i]
+        (let query (array/get queries i)
+          (if (valid (array/get lines i) query (get (get run location) definition)) ()
+            (fail (text/format "Unexpected fresh response for " query))))))
+      lines)))
+
+(fn/private request [(run Run) (item Worker) (query text/T) (round i32/T) (slot i32/T)] text/T
+  (let/* [
+    (start (clock/now))
+    (_ (cli/println (text/format (get item target) " " query)))
+    (line (match (iter/next (get run lines))
+      ((Some (Ok s)) s)
+      (_ (do (fail (text/format "Missing reply for " query)) (trap)))))
+    (ns (duration/nanoseconds (clock/since start)))]
+    (do
+      (match slot
+        (0 (array/set (get item checks) round ns))
+        (1 (array/set (if (text/= query "calls --bindings") (get item calls) (get item types))
+          (i32/>>> round 1) ns))
+        (_ ()))
+      line)))
+
+(fn/private compare [(run Run) (workers (array/T Worker)) (round i32/T)] unit/T
+  (let/* [
+    (point (get (get run location) point))
+    (kind (text/format "type " point))
+    (location (text/format "definition " point))
+    (queries (if (= (i32/& round 1) 0)
+      (array/literal _ "check" kind location "calls --bindings")
+      (array/literal _ "check" "calls --bindings" kind location)))
+    (expected (fresh run queries))
+    (count (array/length workers))]
+    (iter/for-each (iter/range 0 count) (lambda [j]
+      (let item (array/get workers (if (< (i32/% round 4) 2) j (- (- count 1) j)))
+        (iter/for-each (iter/range 0 4) (lambda [i]
+          (let query (array/get queries i)
+            (if (text/= (request run item query round i) (array/get expected i)) ()
+              (fail (text/format (get item name) " disagrees with fresh " query " at revision " round)))))))))))
+
+(fn/private report [(item Worker) (name text/T) (files text/T)] text/T
+  (let/* [
+    (keys (array/literal _ "check" "type" "calls"))
+    (times (array/literal _ (get item checks) (get item types) (get item calls)))
+    (medians (array/map-indexed times (lambda [i row]
+      (text/format (json/quote (array/get keys i)) ":"
+        (if (= i 0) (sample/middle-ms row) (sample/milliseconds (array/get (array/sorted row) 1)))))))
+    (rows (array/map-indexed times (lambda [i row]
+      (text/format (json/quote (array/get keys i)) ":[" (text/join (array/map row sample/milliseconds) ",") "]"))))]
+    (text/format "{\"name\":" (json/quote (get item name)) ",\"site\":" (json/quote name) ",\"files\":" files
+      ",\"medians_ms\":{" (text/join medians ",") "},\"samples_ms\":{" (text/join rows ",") "}}\n")))
+
+; Checks every post-edit reply against a fresh compiler before reporting first visits.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array name files paired runtime :rest args)
+      (let/* [
+        (run (new Run runtime args (require (site/locate (read "lookup.dx"))) (cli/stdin-lines)))
+        (change (require (site/position (read "position.dx") name)))
+        (two (text/= files "2"))
+        (other (if two (require (site/revision (read "revision.dx"))) (lambda [(i i32/T)] "")))
+        (primary (worker "current" "session"))
+        (workers (if (text/= paired "compare")
+          (array/literal _ primary (worker "baseline" "baseline")) (array/literal _ primary)))]
+        (do
+          (cli/println "start")
+          (array/for-each workers (lambda [item]
+            (if (valid (request run item "check" 0 -1) "check" "") () (fail "Initial check failed"))))
+          (iter/for-each (iter/range 0 6) (lambda [round]
+            (do
+              (write "position.dx" (change round))
+              (if two (write "revision.dx" (other round)) ())
+              (compare run workers round))))
+          (let out (text/join (array/map workers (lambda [item] (report item name files))) "")
+            (match (cli/write-file "report" (encode out))
+              ((Ok _) ())
+              (_ (fail "Cannot write report")))))))
+    (_ (cli/exit 2))))

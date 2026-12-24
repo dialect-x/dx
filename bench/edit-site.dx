@@ -1,0 +1,56 @@
+(import rename)
+(import std/line-index)
+(import std/result)
+(import std/text)
+
+; Carries one query location and the expected location of its binding.
+(struct T [(point text/T) (definition text/T)])
+
+; Resolves the spelling parameter from source independently of the checker.
+(fn locate [(input text/T)] (result/T T text/T)
+  (let/* [
+    (index (line-index/create input))
+    (start (try/result (rename/anchor input "(match query\n    ((Function) \"fn\")" "query")))
+    (binding (try/result (rename/anchor input "(fn/private spelling [(query Query)]" "query")))
+    (point (line-index/position index start))
+    (pos (line-index/position index binding))]
+    (variant _ Ok (new T (text/format (get point line) " " (get point column))
+      (text/format "lookup.dx:" (get pos line) ":" (get pos column))))))
+
+; Produces a revision from the original file, keeping later edit sites independent of earlier widths.
+(type/alias Edit (-> i32/T text/T))
+
+(fn/private replace [(source text/T) (marker text/T) (change Edit)] (result/T Edit text/T)
+  (match (text/split source marker)
+    ((:array left right) (variant _ Ok (lambda [i] (text/format left (change i) right))))
+    (_ (raise (text/format "Expected one occurrence of " marker)))))
+
+; Changes the fallback, a source gap, a diagnostic or a local binding.
+(fn position [(source text/T) (site text/T)] (result/T Edit text/T)
+  (let/* [
+    (gap "(fn/private offset ")
+    (fallback "(option/value-or (line-index/maybe-offset (source/lines file) line column) -")
+    (diagnostic "expected a written symbol at this position")
+    (invalid "UTF-16 offset outside source")]
+    (match site
+      ("gap" (replace source gap (lambda [i] (text/format "; Offset 🙂 " i "\r\n" gap))))
+      ("record" (replace source "(variant _ Ok previous)"
+        (lambda [i] (text/format "(let cached" i " previous (variant _ Ok cached" i "))"))))
+      ("validate-offset" (replace source invalid (lambda [i] (text/format invalid " " i))))
+      ("spelling-at" (replace source diagnostic (lambda [i] (text/format diagnostic " " i))))
+      ((:or "offset" "multiple")
+        (let/* [
+          (both (text/= site "multiple"))
+          (first (try/result (replace source (text/format fallback "1")
+            (lambda [i] (text/format fallback (+ i (if both 20 2)))))))]
+          (if both
+            (do
+              (try/result (rename/anchor source diagnostic diagnostic))
+              (variant _ Ok (lambda [i]
+                (text/replace (first i) diagnostic (text/format diagnostic " " i)))))
+            (variant _ Ok first))))
+      (_ (raise "Unknown position edit")))))
+
+; Inserts a local binding into revision/common-prefix.
+(fn revision [(source text/T)] (result/T Edit text/T)
+  (replace source "(+ width 1)" (lambda [i] (text/format "(+ width (let step" i " 1 step" i "))"))))

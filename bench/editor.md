@@ -24,8 +24,10 @@ Both workloads use a temporary project outside the compiler checkout, so the ent
 
 ### First request after an edit
 
-Run `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]` to measure the first request after an edit check.
-The benchmark copies the compiler sources and makes six valid edits to `position/offset` with a 512 MiB initial heap.
+Run `bench/edit-query.sh COMMAND.wasm [BASELINE.wasm]` to measure the first request after an edit check.
+The [driver](edit-query.dx) copies the workload into a private workspace and makes six valid edits to `position/offset`.
+Resident and fresh compilers use the same 1,536 MiB initial Wasmtime heap.
+The driver locates the declaration and reference independently of the query results.
 It alternates which request follows `check` immediately, giving three samples each for `type` in `lookup/spelling` and `calls --bindings`.
 It also asks for the definition and compares all four replies byte for byte with a fresh session on every revision.
 
