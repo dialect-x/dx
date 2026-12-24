@@ -16,7 +16,10 @@
   (match (get item descriptor)
     ((Function _) (and (text/= (get item module) "wasi_snapshot_preview1")
       (or (needs-memory item)
-        (match (get item name) ((:or "proc_exit" "fd_read" "environ_sizes_get" "environ_get") true) (_ false)))))
+        (match (get item name)
+          ((:or "proc_exit" "fd_read" "environ_sizes_get" "environ_get" "fd_close" "fd_readdir"
+            "path_open" "path_filestat_get" "path_create_directory" "path_rename" "path_unlink_file") true)
+          (_ false)))))
     (_ false)))
 
 (fn/private kind [(item wasm/Import)] text/T
@@ -52,7 +55,8 @@
         (match (get item descriptor)
           ((Function index)
             (do
-              (vector/push parts (if (or (needs-memory item) (text/= (get item name) "proc_exit")) owner wasi))
+              (vector/push parts (if (or (needs-memory item)
+                (match (get item name) ((:or "proc_exit" "fd_close") true) (_ false))) owner wasi))
               (vector/push parts (name (get item name)))
               (vector/push parts (byte-array/literal 0))
               (vector/push parts (leb128/encode-u32 index))))

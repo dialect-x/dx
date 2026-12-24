@@ -139,7 +139,11 @@ Before invoking a case, the wrapper records its arity in bit zero and whether it
 The host can return the correct number of rows even when the last test traps.
 The [live edit checks](../../tests/portable-check.sh) verify that one worker handles a sequence of requests, including a broken import and recovery.
 
-The [dX adapter](../../compiler/test-capture.dx) redirects WASI Preview 1 writes, exits and argument access to a [capture module](../../tools/test-capture.wat).
+The [dX adapter](../../compiler/test-capture.dx) redirects WASI Preview 1 writes, descriptor closes, exits and argument access to a [capture module](../../tools/test-capture.wat).
+Closing stdout or stderr affects only the current guest.
+Further writes or closes on that descriptor return the bad descriptor error while the runner keeps its reporting channel.
+Wasmtime handles the filesystem calls used by `std/cli` without any preopened directories.
+A guest cannot open the project files or the staged suite through those calls.
 Guests see the program name `dx-test` and no user arguments.
 Wasmtime handles reads from empty stdin and supplies an empty environment.
 Neither the next session request nor the property seed is visible through those interfaces.

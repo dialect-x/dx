@@ -69,6 +69,30 @@ check labeled other.test.dx --stdin-file other.test.dx
 check discovered output.test.dx .
 
 if [[ $mode == portable ]]; then
+  cat > files.dx <<'DX'
+(import std/byte-array)
+(import std/cli)
+(import/fn close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
+(import/fn write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
+(test "paths" (and
+  (match (cli/read-file-text "files.dx") ((Err _) true) (_ false))
+  (match (cli/read-file-text "suite.wasm") ((Err _) true) (_ false))
+  (match (cli/read-directory ".") ((Err _) true) (_ false))
+  (match (cli/path-kind-at 3 "files.dx") ((Err _) true) (_ false))
+  (match (cli/create-directory "new") ((Err _) true) (_ false))
+  (match (cli/write-file "new" (byte-array/literal 42)) ((Err _) true) (_ false))
+  (match (cli/replace-file "new" (byte-array/literal 42)) ((Err _) true) (_ false))
+  (match (cli/rename "new" "other") ((Err _) true) (_ false))
+  (do (cli/println "denied") true)))
+(test "close" (and
+  (= (close 1) 0)
+  (= (close 1) 8)
+  (= (write 1 0 0 0) 8)
+  (do (cli/eprintln "closed") true)
+  (= (close 2) 0)
+  (= (write 2 0 0 0) 8)))
+(test "fresh" (do (cli/println "open") true))
+DX
   cat > missing.dx <<'DX'
 (import std/cli)
 (import/fn pulse "démø" "line\n\"pulse" [] i32/T)
@@ -91,6 +115,10 @@ DX
   (match (cli/env "PATH") ((None) true) (_ false))))
 DX
 fi
+exercise files 0 files.dx
+grep -Fxq 'denied' "$mode-files.out"
+grep -Fxq 'open' "$mode-files.out"
+[[ $(<"$mode-files.err") == closed && ! -e new && ! -e other && ! -e new.dx-stage ]]
 exercise missing 1 missing.dx
 [[ ! -s $mode-missing.out ]]
 grep -Fxq 'missing.dx: Missing test host function "démø" "line\n\"pulse"' "$mode-missing.err"
@@ -107,7 +135,7 @@ exercise imports 1 missing.dx global.dx after.dx
 grep -Fxq 'global.dx: Missing test host global "theme" "seed"' "$mode-imports.err"
 grep -Fxq 'ok after.dx · after' "$mode-imports.out"
 grep -Fxq '1 passed, 0 failed, 2 file errors' "$mode-imports.out"
-for file in output.test.dx resident.dx missing.dx; do
+for file in output.test.dx resident.dx missing.dx files.dx; do
   printf 'list\r\ntest\ntest\nlist\rtest' |
     "$root/dx" test --cases 3 --stdio "$file" > "$mode-$file.out" 2> "$mode-$file.err"
   [[ ! -s $mode-$file.err && $(wc -l < "$mode-$file.out") == 5 ]]
@@ -119,6 +147,8 @@ done
 [[ $(grep -Fc 'FAIL bounds (array element access out of bounds)' "$mode-resident.dx.out") == 3 ]]
 
 [[ $(grep -Fc 'Missing test host function' "$mode-missing.dx.out") == 3 ]]
+
+[[ $(grep -Fc '3 passed, 0 failed, 0 file errors' "$mode-files.dx.out") == 3 ]]
 
 cd ../pages
 # The reporter reserves each fence's error file for compiler diagnostics.

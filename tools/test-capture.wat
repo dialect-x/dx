@@ -1,5 +1,6 @@
 (module
   (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_close" (func $close (param i32) (result i32)))
   ;; Holds the private WASI iovec and one hexadecimal record.
   (memory $private (export "memory") 1)
   ;; Supplies the test module's linear memory at its original index.
@@ -69,11 +70,21 @@
     (i64.gt_u (i64.add (i64.extend_i32_u (local.get $ptr)) (local.get $size))
       (i64.shl (i64.extend_i32_u (memory.size $guest)) (i64.const 16))))
 
+  ;; A guest can close its output streams without closing the adapter's channel.
+  (global $closed (mut i32) (i32.const 0))
+  (func (export "fd_close") (param $fd i32) (result i32)
+    (if (i32.gt_u (i32.sub (local.get $fd) (i32.const 1)) (i32.const 1))
+      (then (return (call $close (local.get $fd)))))
+    (if (i32.and (global.get $closed) (local.get $fd)) (then (return (i32.const 8))))
+    (global.set $closed (i32.or (global.get $closed) (local.get $fd)))
+    (i32.const 0))
+
   ;; Captures the first nonempty guest vector, matching Wasmtime's Preview 1 writes.
   (func (export "fd_write") (param $fd i32) (param $io i32) (param $count i32) (param $out i32) (result i32)
     (local $len i32) (local $ptr i32)
     (if (i32.gt_u (i32.sub (local.get $fd) (i32.const 1)) (i32.const 1))
       (then (return (i32.const 8))))
+    (if (i32.and (global.get $closed) (local.get $fd)) (then (return (i32.const 8))))
     (if (i32.or (call $outside (local.get $out) (i64.const 4))
           (call $outside (local.get $io) (i64.shl (i64.extend_i32_u (local.get $count)) (i64.const 3))))
       (then (return (i32.const 21))))

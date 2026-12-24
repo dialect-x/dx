@@ -39,6 +39,14 @@
           (_ false))))
     (_ false)))
 
+(test "closing guest output routes through capture without importing an extra memory"
+  (match (adapt "fd_close" 1)
+    ((Some bytes)
+      (match (wasm/imports bytes)
+        ((Ok (Link {module "capture" name "fd_close" descriptor (Function 0)} (Empty))) true)
+        (_ false)))
+    (_ false)))
+
 (test "other WASI requests and incompatible memories require the general runner"
   (and (match (adapt "fd_other" 1) ((None) true) (_ false))
     (match (adapt "fd_write" 2) ((None) true) (_ false))))
