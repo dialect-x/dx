@@ -10,6 +10,9 @@ tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 bash "$tests/offline-help.sh" --package "$bundle"
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]]; then
+  bash "$tests/portable-check.sh" "$bundle"
+fi
 [[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]]
 # Exercise the installed bundle’s own cache even when the caller redirects builds.
 unset DX_COMPILER DX_CACHE_DIR

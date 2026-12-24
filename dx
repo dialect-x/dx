@@ -1928,6 +1928,13 @@ if [[ $mode == check ]]; then
     if [[ -n $session_image ]]; then
       resident_session --check
     fi
+    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && -z $local_seed && -f $standalone &&
+          -f $repo/lib/session-line.wasm && -f $repo/tools/check-session.sh && ! -L $repo/tools &&
+          -d /proc/self/fd && -d ${entry%/*} && $entry != *::* && $repo != *::* ]] &&
+        stream_arguments "$entry" "$repo" "$workspace"; then
+      source "$repo/tools/check-session.sh"
+      portable_checker
+    fi
     if [[ ! -f $repo/tools/check-session.mjs ]]; then
       echo 'Cannot open native check session. Check the input paths and installed build host.' >&2
       exit 1

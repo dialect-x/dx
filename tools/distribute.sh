@@ -35,7 +35,7 @@ tools=(
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-stream.sh eval-helpers.txt
   test-files.dx test-host.c test-host.sh compiler-worker.h compile-host.sh
   build-host.c build-host.sh capability-host.c clock-host.h command-engine.h native-command.c process-host.h tcp-host.h
-  command-help.sh component-command.sh eval-command.sh stream.sh test-command.sh dx-completion.bash dx-completion.fish dx-completion.zsh
+  command-help.sh check-session.sh component-command.sh eval-command.sh stream.sh test-command.sh dx-completion.bash dx-completion.fish dx-completion.zsh
 )
 sources=()
 for file in "${tools[@]}"; do sources+=("$repo/tools/$file"); done
@@ -59,8 +59,8 @@ compile_entry pkg check-flow build > "$out/lib/check-flow.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 compile_entry pkg help build > "$out/lib/help.wasm"
 
-entries=(component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
-outputs=(preview.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
+entries=(session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
+outputs=(preview.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
 previous=
 while IFS= read -r name; do
   if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then

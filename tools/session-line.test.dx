@@ -1,0 +1,8 @@
+(import session-line)
+(import std/text)
+
+(test "request escaping preserves literal backslash commands and JSON escapes"
+  (text/= (session-line/escape "\\c\\n\\\"") "\\\\c\\\\n\\\\\""))
+
+(test "octal digits after a NUL are separate"
+  (text/= (session-line/escape "x\u00007\u0000") "x\\00007\\0000"))

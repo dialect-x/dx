@@ -18,7 +18,7 @@ The [file tests](../../tests/scoped-file.mjs) cover short reads across block bou
 [Build sessions](../../tools/build-session.mjs) reuse the initial Wasmtime heap setting of ordinary project builds when at least 1 GiB is available.
 The [launcher tests](../../tests/local-compiler.mjs) exercise the memory threshold and check that batch workers keep their smaller heap.
 
-The public resident checker uses `session check` to validate requests in [dX](../../compiler/session-request.dx).
+The public resident checker uses `session check` or `session inspect` to validate requests in [dX](../../compiler/session-request.dx).
 It preserves selector text and source overlays and rejects build and evaluation requests without closing the session.
 
 The resident checker accepts `type --sexp [--with-definition] --select QUERY` for saved and unsaved entries.
@@ -29,7 +29,11 @@ The [resident checker](../../tools/standalone-session.mjs) considers the entry s
 If either spans at least 32 KiB and the system has at least 1 GiB available, a project check starts with 256 MiB to hold its snapshot during an edit.
 Later edits keep the same worker and the [launcher tests](../../tests/local-compiler.mjs) check the threshold and low-memory behavior.
 
-The [session host](../../tools/standalone-session.mjs) separates UTF-8 records on LF, CRLF or CR across read boundaries.
+On Linux amd64 with Bash 5 and procfs, a package without the native build host uses the [portable checker](../../tools/check-session.sh) for direct layouts.
+It pins a private copy of the compiler and restarts the worker when the manifest appears or disappears or a granted directory changes identity.
+The [dX line reader](../../tools/session-line.dx) separates requests on LF, CRLF or CR and escapes backslashes and NUL bytes for the shell.
+The compiler handles requests in `session inspect` mode and resolves diagnostics using the original display paths.
+The [general session host](../../tools/standalone-session.mjs) uses the same record boundaries.
 Unicode line and paragraph separators inside a string survive a [rename preview](../../tests/check-session.mjs) without changing the next request.
 The public selector, evaluator and builder use the same framing on pipes.
 

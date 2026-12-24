@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-Linux amd64 packages can evaluate scalar expressions in stdin builds without Node or a native build host.
-The [portable relay](tools/scalar-stream.sh) uses the compiler's binary exchange and runs Wasmtime with the same limits as the native evaluator.
-Run `bash tests/scalar-stdin.sh BUNDLE` to check the installed launcher before adding native hosts.
+The [portable checker](docs/spec/sessions.md) runs `dx check --stdio FILE` without Node or a native build host in Linux amd64 packages with Bash 5 and procfs.
+A dX line reader handles pipelined edits while the launcher checks directory identity before each request.
+The [package test](tests/portable-check.sh) replaces a project directory and changes the manifest while keeping the originally selected compiler.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run `dx check --stdio FILE` in a portable Linux amd64 package without Node or the native build host.
-Start with the loose project and unsaved edits in the [external project checks](tests/release-project.sh).
-Preserve line framing, source locations, workspace grants and recovery after a rejected request.
+Run `dx build --module --stdio FILE` for loose modules without Node or the native build host in Linux amd64 packages.
+Reuse the portable checker's line framing and preserve the compiler's publication checks.
+Validate the module before atomic replacement and reject aliases of the compiler or any input even on a repeated build.
 
 ## Bootstrap details
 
