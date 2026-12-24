@@ -28,7 +28,7 @@ jobs:
       - name: Check the checkout with Apple's Bash and the standalone compiler
         run: |
           test "$(uname -m)" = arm64
-          node tools/seed.mjs
+          tools/seed.sh
           test "$(/bin/bash ./dx run app/hello.dx standalone)" = standalone
           (cd app/replay && /bin/bash ../../dx run --workspace ../.. --target replay)
           tools/check-docs.sh
@@ -61,7 +61,7 @@ jobs:
           version: '1.264.0'
       - name: Check the candidate sources
         run: |
-          node tools/seed.mjs
+          tools/seed.sh
           # Exercise the checkout formatter with the pinned compiler.
           ./dx fmt --check README.md
           tools/check-docs.sh --source

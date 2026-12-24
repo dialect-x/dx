@@ -4,7 +4,7 @@
 
 [dialect-x/dx](https://github.com/dialect-x/dx) is the authoritative repository for compiler development and releases.
 Keep a single authoritative branch for each project and publish releases only at milestones.
-The [pinned seed](../../tools/seed.mjs) and latest toolchain downloads come from this repository.
+The [pinned seed](../../tools/seed.sh) and latest toolchain downloads come from this repository.
 The bootstrap package identifier is independent of the repository URL.
 
 Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md`.
@@ -13,7 +13,7 @@ The publish job uses the matching file from the tag and falls back to generated 
 Rehearse [packaging and clean bootstrap](../../.claude/skills/dx-compiler/references/migration/bootstrap.md) locally before tagging.
 Only pushed `vMAJOR.MINOR.PATCH` tags start the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) workflows.
 When changing download locations, verify the original tag object and all release files, including both checksums.
-Exercise [release tests](../../tests/release.mjs) and rebuild a fresh checkout from the public download before retiring the old location.
+Exercise [release tests](../../tests/release.sh) and rebuild a fresh checkout from the public download before retiring the old location.
 
 1. Extract `pkg/` and `app/` into `dialect-x/pkg` and `dialect-x/app` once core CI runs independently.
    Keep minimal compiler fixtures in the toolchain repository.

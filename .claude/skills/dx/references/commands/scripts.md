@@ -75,7 +75,7 @@ With `--module`, Wasm and WAT builds share a separate compilation that preserves
 The launcher checks the current clock and process grants at execution.
 The launcher checks the seed and imported sources before reusing a cached build.
 Restart resident sessions after compiler edits.
-If the seed is missing, run `node tools/seed.mjs` in the checkout root.
+If the seed is missing, run `tools/seed.sh` in the checkout root.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path supports Wasm, WAT and native builds.

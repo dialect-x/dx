@@ -166,7 +166,7 @@ async function verify() {
   if (direct) pending.unshift(async () => {
     const path = join(work, 'without node')
     mkdirSync(path)
-    for (const tool of ['bash', 'cmp', 'cp', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasmtime']) linkTool(tool, path)
+    for (const tool of ['bash', 'cmp', 'cp', 'link', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasmtime']) linkTool(tool, path)
     const options = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
     writeFileSync(join(path, 'curl'), '#!/bin/bash\necho damaged\n', {mode: 0o755, flag: 'wx'})
     const bad = spawnSync('bash', ['tools/bootstrap.sh', verified], options)

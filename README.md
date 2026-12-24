@@ -100,12 +100,13 @@ Native packaging and the embedded runner for restricted Wasm commands and host g
 Run these commands from the repository root.
 
 ```sh
-node tools/seed.mjs
+tools/seed.sh
 ./dx run app/hello.dx "Hello, dX!"
 ./dx test README.md
 ```
 
-The first command downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.3.0) and checks its SHA-256 digest against the value recorded in this checkout.
+The first command uses Bash, curl, link and either sha256sum or shasum without Node.
+It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.3.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 On Linux amd64, [run `tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout to build and verify both compilers without Node.

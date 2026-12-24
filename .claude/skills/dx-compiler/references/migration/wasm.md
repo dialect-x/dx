@@ -81,5 +81,5 @@ tests/run-wasm.sh
 ```
 
 Expect 1,181 passing MoonBit tests and no generated interface changes.
-For the independent comparison, install the pinned seed with `node tools/seed.mjs` in that checkout and run `node tests/self-host.mjs` with the matching Wasmtime C API as in the [reference job](https://github.com/dialect-x/dx/blob/5b85825/.github/workflows/compiler-release.yml).
+For the independent comparison, install the pinned seed with `tools/seed.sh` in that checkout and run `node tests/self-host.mjs` with the matching Wasmtime C API as in the [reference job](https://github.com/dialect-x/dx/blob/5b85825/.github/workflows/compiler-release.yml).
 Keep compiler edits in a different checkout until the suite finishes.

@@ -111,7 +111,7 @@ case $mode in
       set -- --compiler "$DX_COMPILER" "$@"
     elif [[ $prebuilt == 0 && ${1-} != --compiler ]]; then
       if [[ ! -f $repo/lib/dx.wasm ]]; then
-        echo 'Missing lib/dx.wasm. Run node tools/seed.mjs in the dX checkout or supply --compiler FILE.wasm.' >&2
+        echo 'Missing lib/dx.wasm. Run tools/seed.sh in the dX checkout or supply --compiler FILE.wasm.' >&2
         exit 2
       elif [[ $mode != select && $mode != fix && $mode != search ]]; then
         compiler_choice=default

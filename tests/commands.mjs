@@ -119,7 +119,7 @@ if (values.native && values.jobs !== undefined) {
 delete process.env.DX_COMPILER
 const compiler = values.compiler ? resolve(values.compiler) : (await import('../tools/local-compiler.mjs')).localCompiler()
 if (!compiler) {
-  console.error('Missing compiler seed. Run node tools/seed.mjs or pass --compiler FILE.wasm.')
+  console.error('Missing compiler seed. Run tools/seed.sh or pass --compiler FILE.wasm.')
   process.exit(1)
 }
 process.env.DX_COMPILER = compiler

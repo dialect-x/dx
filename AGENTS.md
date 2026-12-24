@@ -67,7 +67,7 @@ If a missing closer blocks formatting, use `./dx fix --edits FILE` to locate eac
 Inspect `./dx fix FILE` for the full proposal before writing it.
 
 When changing dX syntax, migrate the compiler, libraries, examples and documentation together.
-When renaming a namespace, search for both literal and regex-escaped slashes in generated-source checks.
+When renaming a namespace or command path, search for both literal and regex-escaped slashes in tests and generated-source checks.
 Check that a slash starts a qualified name before replacing it, since it can also close a regular expression.
 Remove superseded spellings.
 Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`.
@@ -78,7 +78,7 @@ Write new portable tooling and test logic in dX and migrate existing JavaScript 
 Reserve JavaScript for browser host integration.
 Implement each feature once and keep the compiler sources buildable by the supported seed.
 Follow the [self-hosting plan](spec.md#self-hosting) and the [compiler skill](.claude/skills/dx-compiler/SKILL.md).
-On a fresh checkout use `node tools/seed.mjs` to install the pinned release command if `lib/dx.wasm` is absent.
+On a fresh checkout use `tools/seed.sh` to install the pinned release command if `lib/dx.wasm` is absent.
 With a trusted `lib/dx.wasm`, leave `DX_COMPILER` unset to test local compiler edits.
 An explicit compiler path skips the rebuild.
 Keep the standard library in dX under `std/`.

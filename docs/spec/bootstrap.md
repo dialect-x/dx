@@ -7,7 +7,7 @@ The self-hosted compiler emits WasmGC directly and reads the dX standard library
 The compiler is self-hosted.
 The checkout, release tools and tests use the same dX sources under `compiler/`.
 Develop language features in dX and use the current self-built compiler for daily work.
-On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](../../tools/seed.mjs) at `lib/dx.wasm`.
+On a fresh checkout, run `tools/seed.sh` to install the [pinned seed](../../tools/seed.sh) at `lib/dx.wasm`.
 The installer verifies the release command against the SHA-256 digest recorded in this checkout and refuses to overwrite a file.
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.

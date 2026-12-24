@@ -9,7 +9,7 @@ if [[ $# != 1 && ( $# != 2 || ${2-} != --native ) ]]; then
 fi
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
 release=$(cd -- "$1" && pwd)
-(
+verify_release() (
   cd -- "$release"
   if [[ $(uname -s) == Darwin ]]; then
     shasum -a 256 -c dx.wasm.sha256 dx-tools.tar.gz.sha256
@@ -17,7 +17,25 @@ release=$(cd -- "$1" && pwd)
     sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
   fi
 )
-node "$(dirname -- "$0")/release.mjs" "$release"
+verify_release
+bash "$tests/seed.sh" "$release/dx.wasm"
+# Exercise the bootstrap argument checks without granting a valid seed.
+reject_output() {
+  local expected=$1 message
+  shift
+  if message=$(node "$tests/bootstrap.mjs" missing.wasm "$@" 2>&1); then exit 1; fi
+  [[ $message == *"$expected"* ]] || { echo "$message" >&2; exit 1; }
+}
+reject_output 'Output already exists' --save-command "$release/dx.wasm"
+reject_output 'distinct command and adapter' --save-command "$release/dx.wasm" --keep-adapter "$release/./dx.wasm"
+reject_output 'Usage:' --commands-only --save-command "$release/dx.wasm"
+reject_output 'Usage:' --commands-only --native-wasm
+reject_output 'Usage:' --native --native-wasm
+reject_output 'Usage:' --mutate
+reject_output 'Usage:' --native-wasm --mutate
+reject_output 'Usage:' --native --shared-adapter "$release/dx.wasm"
+reject_output 'Usage:' --commands-only --shared-adapter ''
+verify_release >/dev/null
 # Both checks read the verified archive and create independent homes and caches.
 if (( jobs == 1 )); then
   bash "$tests/install.sh" "$@"

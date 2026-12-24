@@ -7,7 +7,7 @@ The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone com
 The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
 
 On a [fresh Linux amd64 checkout](docs/guide/compiler.md#bootstrap-the-standalone-compiler), run `tools/bootstrap.sh` to build and verify both compilers without Node.
-Run `node tools/seed.mjs` to install just the seed when `lib/dx.wasm` is absent.
+Run `tools/seed.sh` to install just the seed when `lib/dx.wasm` is absent.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
@@ -42,16 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-With the native build host, Linux amd64 [checkout commands](docs/spec/launcher.md) can rebuild a changed compiler when the shared cache is unavailable.
-Run `tests/commands.sh --native checkout-commands` to exercise changes, failed rebuilds and retries with Node blocked.
+[Seed installation](docs/guide/compiler.md#bootstrap-the-standalone-compiler) and the Linux amd64 bootstrap share the same pinned download and checksum checks without Node.
+Use `tools/seed.sh --latest FILE.wasm` for a separate compiler from the latest release.
 Native Linux amd64 installations omit all JavaScript tools.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Install just the pinned compiler seed without Node and share the download and checksum checks with `tools/bootstrap.sh`.
-Cover existing outputs, corrupt downloads and concurrent installation.
-Update the fresh checkout instructions and release workflow.
+Build an individual compiler command or adapter from a trusted command seed without Node.
+Share the source snapshot and Wasmtime flags with `tools/bootstrap.sh`.
+Compare both outputs byte for byte with the current bootstrap and preserve existing outputs on failure.
 
 ## Bootstrap details
 

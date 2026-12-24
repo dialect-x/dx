@@ -2,11 +2,11 @@ import {execFileSync} from 'node:child_process'
 import {cpSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {moduleSnapshot} from './check-source.mjs'
 import {createCompiler} from './in-memory.mjs'
 import {bootstrapHeap, compilerFeatures} from './standalone.mjs'
-import {latestSeed} from './seed.mjs'
 
 const {values: {module: adapter, help}, positionals} = parseArgs({
   allowPositionals: true, options: {module: {type: 'boolean'}, help: {type: 'boolean'}},
@@ -63,9 +63,20 @@ function bootstrap(bytes) {
   return result.bytes
 }
 
+function latestSeed() {
+  const dir = mkdtempSync(join(tmpdir(), 'dx release '))
+  try {
+    const file = join(dir, 'dx.wasm')
+    execFileSync('bash', [fileURLToPath(new URL('./seed.sh', import.meta.url)), '--latest', file])
+    return readFileSync(file)
+  } finally {
+    rmSync(dir, {recursive: true, force: true})
+  }
+}
+
 // Fail before downloading a seed or rebuilding, then create exclusively in case the path changes.
 if (lstatSync(output, {throwIfNoEntry: false})) throw new Error('Output already exists: ' + output)
-const result = bootstrap(seed ? readFileSync(seed) : await latestSeed())
+const result = bootstrap(seed ? readFileSync(seed) : latestSeed())
 const compiled = new WebAssembly.Module(result)
 if (adapter ? !isAdapter(compiled) : !hasFunction(compiled, '_start')) {
   throw new Error(adapter ? 'Expected an import-free compiler module' : 'Expected a WASI compiler command')

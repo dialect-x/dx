@@ -15,11 +15,7 @@ trap 'rm -rf -- "$work"' EXIT
 if (( $# == 2 )); then
   cp -- "$2" "$work/seed.wasm"
 else
-  read -r version digest < "$repo/tools/seed.txt"
-  [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $digest =~ ^[0-9a-f]{64}$ ]]
-  curl -fsSL --max-time 30 "https://github.com/dialect-x/dx/releases/download/$version/dx.wasm" > "$work/seed.wasm"
-  actual=$(sha256sum < "$work/seed.wasm")
-  if [[ ${actual%% *} != "$digest" ]]; then echo "Compiler seed checksum mismatch for $version" >&2; exit 1; fi
+  bash "$repo/tools/seed.sh" "$work/seed.wasm" >/dev/null
 fi
 
 # Grant only a snapshot of the sources to the seed and each successive command.

@@ -455,7 +455,7 @@ function checkExplicit() {
     rmSync(local)
     renameSync(bootstrap + '.off', bootstrap)
   }
-  check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
+  check(2, /Missing lib\/dx\.wasm.*tools\/seed\.sh/)
   check(0, /^$/, {DX_COMPILER: resolve(seed), EXPECTED_HEAP: String(128 * 2 ** 20)})
   check(0, /^$/, {}, ['--compiler', resolve(seed)])
   const broken = join(app, 'broken $&.wasm')
@@ -816,7 +816,7 @@ function checkExplicit() {
     const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8', env})
     assert.equal(result.status, 2, result.stderr)
     assert.equal(result.stdout, '')
-    assert.match(result.stderr, /node tools\/seed\.mjs/)
+    assert.match(result.stderr, /tools\/seed\.sh/)
   }
   const fixHelp = execFileSync(dx, ['help', 'fix'], {cwd: app, encoding: 'utf8', env})
   assert.match(fixHelp, /--edits/)

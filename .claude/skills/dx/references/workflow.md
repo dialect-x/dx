@@ -51,7 +51,7 @@ From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. -
   Change the index to `-1` for its final expression or add indices to [descend through nested groups](commands/select.md).
   Use `./dx effects FILE --select '(form fn)'` to inspect host imports and unresolved calls across public functions in a single check.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
-- Run `node tools/seed.mjs` once in a fresh checkout to install its pinned [seed](../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
+- Run `tools/seed.sh` once in a fresh checkout to install its pinned [seed](../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
   With a trusted command at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.
   Without a seed, supply a trusted standalone compiler explicitly or install the pinned release.
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.

@@ -155,7 +155,7 @@ try {
   }
   const command = build ? join(work, 'candidate.wasm') : compiler ?? (configured || localCompiler())
   if (build) build.command(original, command)
-  if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
+  if (!command) throw new Error('Run tools/seed.sh or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const {chosen, reporting, shapeKey, specialization, rows} = await withToolModules(command, workerHeap, prepareDeliveries)
   // Only the fixed model libraries, never another model's current entry, are visible to a mutant.

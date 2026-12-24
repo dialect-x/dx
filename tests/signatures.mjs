@@ -132,7 +132,7 @@ const individual = [...focused.keys()].filter(name => name !== '--reader' && nam
 assert.deepEqual([...emissionGroups].sort(), individual.map(name => name.slice(2)).sort())
 
 const wasm = selected ?? localCompiler()
-if (!wasm) throw new Error('Run node tools/seed.mjs to install the compiler seed')
+if (!wasm) throw new Error('Run tools/seed.sh to install the compiler seed')
 const compiled = new WebAssembly.Module(readFileSync(wasm))
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')

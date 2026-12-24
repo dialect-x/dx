@@ -365,7 +365,7 @@ For example, `(+ 20 22)` is a [group](../.claude/skills/dx/references/language/s
 
 ### Seed
 
-The [seed](../tools/seed.mjs) is a trusted, already compiled dX command that starts a self-build.
+The [seed](../tools/seed.sh) is a trusted, already compiled dX command that starts a self-build.
 
 ### Selector
 

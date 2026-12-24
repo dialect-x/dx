@@ -33,7 +33,7 @@ To inspect a heading and its subsections, pass its fragment to the [section read
 - **New language behavior.**
   Implement it once in `compiler/*.dx`.
   Keep the compiler itself buildable with the supported seed before adopting new syntax in its sources.
-  To check a newer local compiler against the release pin, install the seed at a fresh temporary path with `node tools/seed.mjs FILE.wasm` and run `node tests/bootstrap.mjs FILE.wasm`.
+  To check a newer local compiler against the release pin, install the seed at a fresh temporary path with `tools/seed.sh FILE.wasm` and run `node tests/bootstrap.mjs FILE.wasm`.
   For a syntax change migrate the library, examples, tests and docs together.
   For reader changes update the [Tree-sitter grammar and corpus](../../../tree-sitter-dx/README.md) and run `npm test` in `tree-sitter-dx` after `npm ci`.
   Include a corpus case for new syntax because the repository scan only covers tracked files and does not check node kinds.

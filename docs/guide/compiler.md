@@ -31,12 +31,16 @@ For an offline build, pass a new directory and a trusted WASI compiler command.
 tools/bootstrap.sh verified /path/to/seed.wasm
 ```
 
-For a fresh checkout, `node tools/seed.mjs` installs the pinned command directly at `lib/dx.wasm`.
-Run `node tools/seed.mjs --prepare` after installing the seed to build the dX test discovery module in the checkout cache.
+For a fresh checkout, `tools/seed.sh` installs the pinned command directly at `lib/dx.wasm` without Node.
+The installer uses Bash, curl, link and either sha256sum or shasum.
+It refuses to replace an existing file.
+Use `tools/seed.sh FILE.wasm` to install the same seed at a new path.
+Use `tools/seed.sh --latest FILE.wasm` to try the latest release with its own checksum.
+
+Run `node tools/test-discovery.mjs` after installing the seed to build the dX test discovery module in the checkout cache.
 Directory tests reuse it while its source inputs match.
 Cached directory listings hash the saved source bytes and decode text only when a test or example needs it.
 Repeat preparation after editing the discovery module or its dependencies.
-It refuses to replace an existing file.
 For an offline build from a trusted local command or in-memory compiler, use the following commands instead.
 
 ```sh
@@ -105,7 +109,7 @@ To inspect the generated module as text, run `./dx build app/hello.dx --format w
 Standalone WAT output requires `wasm-tools` on your path.
 Standalone builds and runs support `--source-map` without a WAT assembler.
 Run `unset DX_COMPILER` to restore automatic selection.
-If the seed is missing, run `node tools/seed.mjs` from the checkout root or supply a trusted compiler explicitly.
+If the seed is missing, run `tools/seed.sh` from the checkout root or supply a trusted compiler explicitly.
 Use a trusted compiler because Wasmtime gives it access to the source workspace and this checkout’s `std/` directory.
 Scripts receive their own runtime grants separately.
 The standalone compiler resolves local library imports when `dx.lib` sits beside the entry file.

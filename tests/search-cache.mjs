@@ -333,7 +333,7 @@ esac
     execFileSync(process.execPath, ['--input-type=module', '-e', script], {...options, env})
   }
   prepared(false, warm.env)
-  execFileSync(process.execPath, ['tools/seed.mjs', '--prepare'], options)
+  execFileSync(process.execPath, ['tools/test-discovery.mjs'], options)
   prepared(true, warm.env)
   const helper = join(work, 'tools/repository-path.dx')
   const original = readFileSync(helper, 'utf8')

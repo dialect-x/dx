@@ -7,9 +7,10 @@ const stringBuiltins = {builtins: ['js-string']}
 const entry = fileURLToPath(new URL('./test-discovery.dx', import.meta.url))
 const seed = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
 
-/** Prepares the checkout's test discovery module with its installed seed. */
-export function prepareDiscovery() {
+// Prepares the checkout's test discovery module with its installed seed.
+if (import.meta.main) {
   toolModule(seed, entry, undefined, bootstrapHeap, stringBuiltins)
+  console.log('Prepared dX test discovery')
 }
 
 /** Uses a current checkout module if preparation already built it. */

@@ -8,7 +8,7 @@ The report includes raw wall-clock samples in milliseconds, their median, tool v
 
 ## Compare two revisions
 
-Install the pinned command with `node tools/seed.mjs` on a fresh checkout.
+Install the pinned command with `tools/seed.sh` on a fresh checkout.
 Use `DX_COMPILER` to select a fixed command or let the launcher rebuild from the checkout seed.
 Use a fresh private directory under the system temporary directory for disposable reports and set `DX_CACHE_DIR` to an absolute path inside it for temporary inputs.
 

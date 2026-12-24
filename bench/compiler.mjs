@@ -5,7 +5,7 @@ import {toolModule} from '../tools/standalone.mjs'
 /** Selects one compiler generation for the entire benchmark. */
 export function command() {
   const compiler = process.env.DX_COMPILER || localCompiler()
-  if (!compiler) throw new Error('Run node tools/seed.mjs or set DX_COMPILER')
+  if (!compiler) throw new Error('Run tools/seed.sh or set DX_COMPILER')
   return compiler
 }
 

@@ -167,7 +167,7 @@ try {
   assert.deepEqual(JSON.parse(wasm('--list').stdout), ['--list'])
   assert.equal(wasm('text').status, 1)
   assert.equal(run('--list').stdout, listing.stdout)
-  assert.match(run('environment').stderr, /node tools\/seed\.mjs/)
+  assert.match(run('environment').stderr, /tools\/seed\.sh/)
   delete env.NO_SEED
   const focused = run(...selected, 'core-emission')
   assert.deepEqual(JSON.parse(focused.stdout.split('\n')[0]), ['--compiler', compiler, '--core'])
