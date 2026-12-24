@@ -48,7 +48,9 @@ The first slots follow rule order and retain literal replacements even for unmat
 Removals, unmatched rewrites and unmatched splices use empty strings.
 A [rewrite or splice](../../.claude/skills/dx/references/commands/patch-api.md#preview-an-unsaved-buffer) places its first rendered replacement in its rule’s slot and appends each additional result in source order.
 The handler bounds rule count, selector length, expression size, total matches and edited length before returning a preview.
-[CLI comparisons](../../tests/select.mjs) apply the spans backwards and check the result against `dx select --write`.
+The [dX replacement checks](../../tests/fixtures/rpc-replace.dx) cover comments around the replacement, literal `(:use 1)` forms and oversized results.
+The [replay client](../../tests/fixtures/rpc-edit.dx) applies service spans backwards and checks the result against `dx select --write`.
+[Batch comparisons](../../tests/select.mjs) also verify the replacement index for each edit.
 
 The [JSON-RPC handler](../../app/shared/rpc.dx) now answers `dx/select` queries on supplied source over standard streams, loopback TCP and HTTP.
 The reply contains only match spans so nested matches never duplicate source text.

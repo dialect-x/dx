@@ -69,7 +69,6 @@ function compareRpc() {
   const build = spawnSync(dx, ['build', ...flags, 'app/jsonrpc.dx', '-o', rpc],
     {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
   assert.equal(build.status, 0, build.stderr)
-  compareRpcPatches(rpc)
   compareRpcBatches(rpc)
 }
 
@@ -82,52 +81,6 @@ function messages(rpc, method, requests) {
   const replies = result.stdout.trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(replies.map(r => r.id), requests.map((_, i) => i))
   return replies
-}
-
-// Replay the service's original offsets in reverse so earlier positions remain valid.
-function compareRpcPatches(rpc) {
-  const cases = [
-    ['(enclosing (form g) (atom x))', '🙂 (g x x)(g x) ; hi\r\n', ' ; before\n [🙂] ; after\n'],
-    ['(atom x)', '(g x "x" ; x\r\n x)', '(h "🙂")'],
-    ['(form g)', '(g)(g)', 'atom'],
-    ['(form g)', '(g (g))', '[1]'],
-    ['(column (rows R) a)', '(struct R [(a T)]) (new R 3)', '(+ 1 2)'],
-    ['(column (rows R) b)', '(struct R [(a T)]) (new R 3)', '0'],
-    ['(atom missing)', 'abc', 'x y'],
-    ['(atom x)', 'x', '['],
-    ['(atom missing)', 'abc', 'x'],
-    ['(atom x)', 'x', '(:use 1)'],
-  ]
-  const requests = [...cases,
-    ['(atom x)', 'x x', 'y'.repeat(32768)],
-    ['(atom x)', 'x', 'y'.repeat(65537)],
-    ['(atom x)', 'x'],
-    ['(atom x)', 'x', 'z'],
-  ]
-  const replies = messages(rpc, 'dx/replace', requests)
-  for (const [id, [selector, source, value]] of cases.entries()) {
-    writeFileSync(path, source)
-    const expr = `(replace ${selector} ${value})`
-    const reply = replies[id]
-    if (reply.error) {
-      assert.equal(reply.error.code, -32602)
-      assert.throws(() => query(expr))
-      assert.equal(read(), source)
-      continue
-    }
-    const preview = query(expr)
-    assert.equal(read(), source)
-    assert.deepEqual(reply.result.spans, preview.map(hit => [hit.start, hit.end]))
-    assert.equal(reply.result.replacement, preview[0]?.replacement ?? value)
-    let edited = source
-    for (const [start, end] of reply.result.spans.toReversed()) {
-      edited = edited.slice(0, start) + reply.result.replacement + edited.slice(end)
-    }
-    query('--write', expr)
-    assert.equal(read(), edited)
-  }
-  for (const reply of replies.slice(cases.length, -1)) assert.equal(reply.error.code, -32602)
-  assert.deepEqual(replies.at(-1).result, {spans: [[0, 1]], replacement: 'z'})
 }
 
 function compareRpcBatches(rpc) {

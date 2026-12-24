@@ -5,15 +5,46 @@ set -euCo pipefail
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -P -- "$(dirname -- "$0")/../.."
+repo=$PWD
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 ./dx build --compiler "$compiler" app/jsonrpc.dx -o "$work/service.wasm"
-./dx build --compiler "$compiler" tests/fixtures/rpc-query.dx -o "$work/query.wasm"
+for fixture in query replace edit; do
+  ./dx build --compiler "$compiler" "tests/fixtures/rpc-$fixture.dx" -o "$work/$fixture.wasm"
+done
 cd "$work"
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 "${engine[@]}" --dir . query.wasm
-for name in table queries; do
+"${engine[@]}" --dir . replace.wasm
+for name in table queries replace; do
   cat "$name.input" | "${engine[@]}" service.wasm >"$name.actual" 2>"$name.error"
   [[ ! -s $name.error ]] || { cat "$name.error" >&2; exit 1; }
   diff -u "$name.expected" "$name.actual"
 done
+
+# Use the service's original ranges to reconstruct the expected file.
+client=("${engine[@]}" --dir . edit.wasm)
+check_edits() {
+  local name=$1 id status query code
+  "${client[@]}" prepare "$name" >"$name.cases"
+  while read -r id status; do
+    cp "$id.source" code.dx
+    query=$(<"$id.query")
+    code=0
+    "$repo/dx" select --compiler "$compiler" --json "$query" "$PWD/code.dx" </dev/null >"$id.preview" 2>|err || code=$?
+    cmp "$id.source" code.dx
+    if [[ $code != "$status" ]]; then echo "Unexpected preview status $code for $id" >&2; cat err >&2; exit 1; fi
+    if [[ $code == 2 ]]; then
+      [[ -s err && ! -s $id.preview ]]
+      continue
+    fi
+    [[ ! -s err ]]
+    code=0
+    "$repo/dx" select --compiler "$compiler" --json --write "$query" "$PWD/code.dx" </dev/null >|written 2>|err || code=$?
+    if [[ $code != "$status" || -s err ]]; then echo "Unexpected write for $id" >&2; cat err >&2; exit 1; fi
+    cmp "$id.preview" written
+    cmp "$id.edited" code.dx
+  done <"$name.cases"
+  "${client[@]}" verify "$name"
+}
+check_edits replace

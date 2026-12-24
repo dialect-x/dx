@@ -1,0 +1,34 @@
+(import rpc-exchange :as rpc)
+(import std/json)
+(import std/text)
+
+(fn/private args [(selector text/T) (source text/T) (value text/T)] text/T
+  (text/format "[" (json/quote selector) "," (json/quote source) "," (json/quote value) "]"))
+
+(fn/private answer [(spans text/T) (value text/T)] text/T
+  (text/format "{\"spans\":" spans ",\"replacement\":" (json/quote value) "}"))
+
+; Checks literal replacements and normalization of a single form surrounded by comments.
+(fn main [] unit/T
+  (let/* [
+    (batch (rpc/start "dx/replace"))
+    (record "(struct R [(a T)]) (new R 3)")
+    (atom "(atom x)")
+    (missing "(atom missing)")]
+    (do
+      (rpc/accept batch (args "(enclosing (form g) (atom x))" "🙂 (g x x)(g x) ; hi\r\n" " ; before\n [🙂] ; after\n")
+        (answer "[[3,10],[10,15]]" "[🙂]"))
+      (rpc/accept batch (args atom "(g x \"x\" ; x\r\n x)" "(h \"🙂\")") (answer "[[3,4],[15,16]]" "(h \"🙂\")"))
+      (rpc/reject batch (args "(form g)" "(g)(g)" "atom") "Replacement would merge with adjacent syntax")
+      (rpc/reject batch (args "(form g)" "(g (g))" "[1]") "Overlapping matches in <source>")
+      (rpc/accept batch (args "(column (rows R) a)" record "(+ 1 2)") (answer "[[26,27]]" "(+ 1 2)"))
+      (rpc/reject batch (args "(column (rows R) b)" record "0") "Unknown column R.b")
+      (rpc/reject batch (args missing "abc" "x y") "Expected one replacement form")
+      (rpc/reject batch (args atom "x" "[") "<replacement>:1:1: unclosed delimiter, expected ]")
+      (rpc/accept batch (args missing "abc" "x") (answer "[]" "x"))
+      (rpc/accept batch (args atom "x" "(:use 1)") (answer "[[0,1]]" "(:use 1)"))
+      (rpc/reject batch (args atom "x x" (text/repeat "y" 32768)) "Replacement result too large")
+      (rpc/reject batch (args atom "x" (text/repeat "y" 65537)) "Replacement too long")
+      (rpc/reject batch (rpc/params (json/quote atom) "x") "Expected [selector, source, replacement] strings")
+      (rpc/accept batch (args atom "x" "z") (answer "[[0,1]]" "z"))
+      (rpc/save batch "replace"))))
