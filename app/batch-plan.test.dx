@@ -1,0 +1,30 @@
+(import batch-plan :as batch)
+(import std/array)
+
+(test "a short first job releases its worker and the deadline leaves the fourth job queued"
+  (match (batch/maybe-plan 2 30 (array/literal i32/T 10 100 100 1))
+    ((Some (:array (Finished 0 10) (Stopped 0) (Stopped 10) (Queued))) true)
+    (_ false)))
+
+(test "simultaneous releases admit zero-length work and a tied finish loses to the deadline"
+  (match (batch/maybe-plan 2 10 (array/literal i32/T 5 5 0 5 1))
+    ((Some (:array (Finished 0 5) (Finished 0 5) (Finished 5 5) (Stopped 5) (Finished 5 6))) true)
+    (_ false)))
+
+(test "a job that would overflow the clock stops without admitting its successor"
+  (match (batch/maybe-plan 1 2147483647 (array/literal i32/T 2147483646 2147483647 0))
+    ((Some (:array (Finished 0 2147483646) (Stopped 2147483646) (Queued))) true)
+    (_ false)))
+
+(test "a large limit allocates only the slots needed by the batch"
+  (match (batch/maybe-plan 2147483647 10 (array/literal i32/T 9 0 1))
+    ((Some (:array (Finished 0 9) (Finished 0 0) (Finished 0 1))) true)
+    (_ false)))
+
+(test "invalid plans reject empty batches, bad limits and negative costs"
+  (let jobs (array/literal i32/T 1)
+    (and
+      (match (batch/maybe-plan 1 1 (array/literal i32/T)) ((None) true) (_ false))
+      (match (batch/maybe-plan 0 1 jobs) ((None) true) (_ false))
+      (match (batch/maybe-plan 1 0 jobs) ((None) true) (_ false))
+      (match (batch/maybe-plan 1 1 (array/literal i32/T 0 -1)) ((None) true) (_ false)))))

@@ -9,6 +9,11 @@ The [loopback tests](../../tests/listener.mjs) check that reading a label keeps 
 The [Node supervisor](../../app/supervise.mjs) honors shared signals even when a prior listener stops event propagation.
 Cancellation during setup reaches [dX](../../app/supervise.dx) before the first job starts and a tied deadline wins.
 
+The [batch planner](../../app/README.md#plan-a-batch-before-launching-jobs) uses an ordered index of completion times and input positions to simulate the supervisor.
+It compares each duration with the remaining budget before adding it to the simulated time.
+The [planner tests](../../app/batch-plan.test.dx) cover simultaneous completions and jobs whose finish time would overflow a signed 32-bit millisecond count.
+Run `tests/commands.sh batch-plan` to check the [launcher and standalone command](../../tests/commands/batch-plan.sh).
+
 The [dX supervisor](../../app/supervise.dx) checks the deadline when claiming a job and before each paced launch or retry.
 The [dX caller tests](../../app/supervise.test.dx) check slot reuse, deadline ties and failure reporting after cleanup.
 The typed `outcome` uses zero-based input indices while the Wasm `status` reserves zero for success and reports failures from one.

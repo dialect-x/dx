@@ -201,6 +201,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
+| Batch scheduling and deadline diagnostics | `tests/commands.sh batch-plan` |
 | Namespace traversal, module names and graph diagnostics | `tests/commands.sh dependency-graph` |
 | JSON conversion and tagged records | `tests/commands.sh tree-query` |
 | Directory discovery, JSON projections and manifests | `tests/commands.sh tree-tools` |

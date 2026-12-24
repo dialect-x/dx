@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [batch supervisor](app/README.md#supervise-asynchronous-jobs) exposes typed admission, pacing and outcome decisions to dX callers.
-Run `./dx test app/supervise.test.dx app/supervise.dx` to check cleanup, deadlines and slot reuse without Node.
+Run `./dx run app/batch-plan.dx --limit 2 --budget 30 10 100 100 1` to [predict which jobs finish before a deadline](app/README.md#plan-a-batch-before-launching-jobs).
+The dX planner uses the supervisor with a simulated clock and reports finished, stopped and queued jobs in input order.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Add a dX batch scheduling example that uses the supervisor to predict which jobs finish before a shared deadline.
-Check concurrency limits, simultaneous completions, deadline ties and queued work without wall-clock delays.
+Add optional launch spacing to [batch-plan](app/batch-plan.dx) using the supervisor’s shared token bucket.
+Check that waiting jobs occupy worker slots and that a token due at the deadline never starts work.
 
 ## Bootstrap details
 

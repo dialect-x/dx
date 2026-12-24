@@ -1,0 +1,92 @@
+(import supervise :as batch)
+(import std/array)
+(import std/cli)
+(import std/command)
+(import std/duration)
+(import std/option)
+(import std/pair)
+(import std/rb-tree :as tree)
+(import std/text)
+
+; Records a job's start and finish in milliseconds or its state at the deadline.
+(enum Slot (Finished i32/T i32/T) (Stopped i32/T) (Queued))
+
+(struct/private Plan [(session batch/Session) (budget i32/T) (costs (array/T i32/T)) (slots (array/T Slot))])
+(struct/private Running [(job batch/Job) (start i32/T)])
+(type/alias/private Active (tree/T (pair/T i32/T i32/T) Running))
+
+(fn/private ticks [(ms i32/T)] i64/T
+  (duration/nanoseconds (duration/of-milliseconds ms)))
+
+; Every active job receives a stop at the deadline and acknowledges it immediately.
+(fn/private expire [(plan Plan) (active Active)] unit/T
+  (let/* [
+    (session (get plan session))
+    (end (ticks (get plan budget)))
+    (stops (batch/wake session end))]
+    (do
+      (if (= (batch/count stops) (tree/size active)) () (trap))
+      (array/for-each (tree/entries active)
+        (lambda [entry]
+          (let [[_ index] running] entry
+            (do
+              (array/set (get plan slots) index (variant _ Stopped (get running start)))
+              (let _ (batch/finish session (get running job) false end) ())))))
+      (match (batch/outcome session) ((TimedOut) ()) (_ (trap))))))
+
+; Orders simultaneous completions by input index and advances directly to the next event.
+(fn/private schedule [(plan Plan) (active Active) (now i32/T)] unit/T
+  (let/* [
+    (session (get plan session))
+    (budget (get plan budget))]
+    (match (batch/admit session (ticks now))
+      ((Claimed index job)
+        (let/* [
+          (cost (array/get (get plan costs) index))
+          (end (if (>= cost (- budget now)) budget (+ now cost)))
+          (next (tree/put active (pair/make end index) (new Running job now)))]
+          (schedule plan next now)))
+      ((Unavailable _)
+        (match (tree/maybe-at active 0)
+          ((None) (match (batch/outcome session) ((Succeeded) ()) (_ (trap))))
+          ((Some entry)
+            (let [[end index] running] entry
+              (if (= end budget) (expire plan active)
+                (let _ (batch/finish session (get running job) false (ticks end))
+                  (do
+                    (array/set (get plan slots) index (variant _ Finished (get running start) end))
+                    (schedule plan (tree/remove active (get entry first)) end)))))))))))
+
+; Predicts input-order results for a fixed batch with immediate cleanup.
+; Requires a positive worker limit, a positive budget and a nonempty batch of nonnegative durations.
+; All times are in milliseconds and a completion tied with the deadline times out.
+(fn maybe-plan [(limit i32/T) (budget i32/T) (costs (array/T i32/T))] (option/T (array/T Slot))
+  (let total (array/length costs)
+    (if (or (<= limit 0) (<= budget 0) (= total 0) (array/any costs (lambda [cost] (< cost 0))))
+      (variant _ None)
+      (let/* [
+        (slots (array/repeat (variant Slot Queued) total))
+        (plan (new Plan (batch/create total limit budget) budget costs slots))]
+        (do
+          (schedule plan (tree/empty) 0)
+          (variant _ Some slots))))))
+
+(fn/private display [(limit i32/T) (budget i32/T) (costs (array/T i32/T))] unit/T
+  (match (maybe-plan limit budget costs)
+    ((None) (trap))
+    ((Some slots)
+      (array/for-each slots
+        (lambda [slot]
+          (cli/println (match slot
+            ((Finished start end) (text/format "finished " start " " end))
+            ((Stopped start) (text/format "stopped " start " " budget))
+            ((Queued) "queued"))))))))
+
+; Prints each job's predicted state and active interval in input order.
+(fn main [] unit/T
+  (cli/parse-as "batch-plan" "Predict a supervised batch in milliseconds without running jobs."
+    (command/combine3
+      (command/required-integer-option "limit" "l" :min 1 :help "Maximum concurrent jobs.")
+      (command/required-integer-option "budget" "b" "MS" :min 1 :help "Shared deadline.")
+      (command/rest-integers "ms" "Job durations in input order." :min 0 :required true)
+      display)))

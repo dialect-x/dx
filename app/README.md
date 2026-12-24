@@ -39,6 +39,30 @@ The slider measures playback time and the chart header shows the selected interv
 For a native snapshot, follow the [GPU renderer instructions](../host/README.md#rendering-a-frame) with `app/chart` and target `chart`.
 Run `./dx test --workspace . app/chart/sample.dx app/chart/plot.dx app/chart/view.dx` for the dX checks.
 
+## Plan a batch before launching jobs
+
+Use [batch-plan](batch-plan.dx) to check a proposed concurrency limit against a shared time budget.
+Supply the budget and each job duration as whole milliseconds.
+The planner advances a simulated clock and never launches the jobs.
+
+```sh
+./dx run app/batch-plan.dx --limit 2 --budget 30 10 100 100 1
+```
+
+```text
+finished 0 10
+stopped 0 30
+stopped 10 30
+queued
+```
+
+Each row corresponds to one input in order.
+A started job shows its start and end times relative to the beginning of the batch.
+The first job frees its worker at 10 ms, so the third job starts then.
+At 30 ms the supervisor stops both active jobs and leaves the fourth queued.
+A job due exactly at the deadline also stops.
+The model assumes immediate cleanup and no scheduling overhead.
+
 ## Supervise asynchronous jobs
 
 Use the [dX supervisor](supervise.dx) to admit jobs, pace launches and wait for cleanup.
