@@ -68,6 +68,9 @@ It reports unpaired surrogates in original slot coordinates.
 `utf16/is-well-formed` checks text without allocating and returns false for any unpaired surrogate.
 The [byte stream decoder](../../.claude/skills/dx/references/standard-library/packed.md#utf-16-bytes-and-streams) accepts either byte order and reports absolute byte offsets across chunk boundaries.
 
+Run `tests/run-wasm.sh packed-refs` to check text and byte storage against [independently declared packed arrays](../../tests/wasm/packed-refs/host.wast).
+The [dX checks](../../tests/wasm/packed-refs/check.dx) distinguish element width and mutability even on empty arrays and compare reference identity after indirect calls and exception handling.
+
 The [16-bit array library](../../.claude/skills/dx/references/standard-library/packed.md#packed-16-bit-arrays) supports checked reads, independent clones and checked slices in slot units.
 One import alias covers the type, built-in operations and library functions.
 

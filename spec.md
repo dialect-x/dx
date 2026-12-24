@@ -118,14 +118,15 @@ The [stdin checks](docs/spec/codecs.md#command-streams) control WASI reads and v
 The [directory checks](docs/spec/codecs.md#command-streams) verify all file type codes, high-bit cookies and retries after partial entries through a shared WASI adapter without Node.
 The [Wasm inventory](tests/wasm-groups.txt) supplies both interface listings and the runtime order, and `tests/commands.sh test-report` verifies the catalog without Node.
 The [process checks](docs/spec/launcher.md) compare packed arguments and binary stdin with independent bytes and verify capture limits and exit status mapping without Node.
+The [packed reference checks](docs/spec/codecs.md) verify casts and reference identity against independently assembled Wasm types without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the packed reference checks to dX and Wasmtime on both compiler interfaces without Node.
-Keep an independently assembled host for element widths, mutability, casts and link errors.
+Move scoped file checks to dX on both compiler interfaces without Node.
+Check the order of reads, partial writes, callback exits, snapshot comparisons and staged file replacement.
 
 ## Bootstrap details
 

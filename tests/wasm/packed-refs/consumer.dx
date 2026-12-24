@@ -1,0 +1,62 @@
+(import std/pair)
+
+; Pairs a nullable label and a byte array.
+(type/alias Reply (pair/T (Nullable text/T) byte-array/T))
+
+; Holds packed text references.
+(type/alias Lines (array/T text/T))
+
+; Reads the shared greeting.
+(import/global greeting "p" "greeting" (Nullable text/T))
+
+; Accesses the mutable byte array slot.
+(import/global (mut saved) "saved" "saved" (Nullable byte-array/T))
+
+; Links the packed exception tag.
+(import/tag changed "changed" "changed" [byte-array/T (Nullable text/T)])
+
+; Requests a notification.
+(import/fn notify "p" "notify" [byte-array/T] unit/T)
+
+; Returns a packed byte array.
+(import/fn echo "echo" "echo" [byte-array/T] byte-array/T)
+
+; Selects the first line.
+(import/fn first "first" "first" [Lines] text/T)
+
+; Reads two separate result values.
+(import/values split "split" "split" [byte-array/T] Reply)
+
+; Stores the two imported callbacks.
+(table slots funcref 2)
+
+; Installs the identity and split functions.
+(elements slots 0 [echo split])
+
+; Allocates a fresh byte array.
+(fn create [] byte-array/T (byte-array/repeat 0 1))
+
+; Saves the result of a direct call.
+(fn store [(b byte-array/T)] unit/T (global/set saved (ref/nullable (echo b))))
+
+; Reads the greeting through a packed text array.
+(fn line [] text/T (first (array/literal text/T (ref/require-non-null (global/get greeting)))))
+
+; Checks the greeting contents.
+(fn valid [] bool/T (text/= (line) "é🙂水"))
+
+; Calls the identity function through a table.
+(fn via [(b byte-array/T)] byte-array/T (table/call slots 0 [byte-array/T] byte-array/T b))
+(fn/private direct [(b byte-array/T)] Reply (split b))
+(fn/private indirect [(b byte-array/T)] Reply (table/call-values slots 1 [byte-array/T] Reply b))
+(fn/private caught [(b byte-array/T)] Reply
+  (try (do (notify b) (trap)) (catch changed [payload label] (pair/make label payload))))
+
+; Returns both direct results.
+(export/values "direct" direct)
+
+; Returns both indirect results.
+(export/values "indirect" indirect)
+
+; Returns the caught label and payload.
+(export/values "caught" caught)

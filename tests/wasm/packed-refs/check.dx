@@ -1,0 +1,144 @@
+(import std/pair)
+
+; Provides the original WAT functions without signature adapters.
+(import/table entries "host" "entries" funcref 7)
+; Allocates an immutable packed byte array.
+(import/fn immutable "host" "immutable" [] (Nullable eq/T))
+; Allocates an immutable packed word array.
+(import/fn words "host" "words" [] (Nullable eq/T))
+; Wraps text in a mutable reference array.
+(import/fn texts "host" "texts" [text/T] (Nullable eq/T))
+; Wraps nullable bytes in a mutable reference array.
+(import/fn buffers "host" "buffers" [(Nullable byte-array/T)] (Nullable eq/T))
+; Reads an unsigned byte with the host type.
+(import/fn first "host" "first" [byte-array/T] i32/T)
+; Reads an unsigned code unit with the host type.
+(import/fn unit-at "host" "unit" [text/T i32/T] i32/T)
+
+; Identifies the native signature of an erased function.
+(import/fn classify "client" "classify" [funcref] i32/T)
+; Inspects the packed array type and length.
+(import/fn size "client" "size" [(Nullable eq/T)] i32/T)
+; Tests a nullable text reference.
+(import/fn is-text "client" "is-text" [(Nullable eq/T)] bool/T)
+; Casts to nullable text.
+(import/fn as-text "client" "as-text" [(Nullable eq/T)] (Nullable text/T))
+; Casts to mutable bytes.
+(import/fn as-bytes "client" "as-bytes" [eq/T] byte-array/T)
+; Retrieves an element from the erased outer array.
+(import/fn unpack "client" "unpack" [eq/T] (Nullable eq/T))
+; Produces a text fixture.
+(import/fn message "client" "message" [bool/T] text/T)
+; Produces a mutable buffer.
+(import/fn buffer "client" "buffer" [i32/T] byte-array/T)
+; Sends text through an erased callback.
+(import/fn echo "client" "echo" [funcref text/T] text/T)
+; Sends bytes through an erased callback.
+(import/fn pass "client" "pass" [funcref byte-array/T] byte-array/T)
+; Updates a nonempty byte array.
+(import/fn update "client" "update" [byte-array/T] unit/T :wasm/type (FnRef byte-array/T unit/T))
+
+; Tests distinct signatures and nullable paths before any non-null casts.
+(fn classify-all [] bool/T
+  (and (= (classify (table/get entries 0)) 1)
+    (= (classify (table/get entries 1)) 2)
+    (= (classify (table/get entries 2)) 3)
+    (= (classify (table/get entries 3)) 4)
+    (= (classify (table/get entries 4)) 0)
+    (= (classify (table/get entries 5)) 0)
+    (= (classify (table/get entries 6)) 0)
+    (= (size (ref/null eq/T)) -1)
+    (! (is-text (ref/null eq/T)))
+    (ref/is-null (as-text (ref/null eq/T)))
+    (ref/is-null (unpack (ref/require-non-null (buffers (ref/null byte-array/T)))))))
+
+(fn/private frozen [(wide bool/T)] (Nullable eq/T)
+  (if wide (words) (immutable)))
+
+; Confirms that the immutable WAT arrays match only the abstract array case.
+(fn frozen-size [(wide bool/T)] i32/T (size (frozen wide)))
+
+; Attempts an incompatible text cast.
+(fn frozen-text [(wide bool/T)] (Nullable text/T) (as-text (frozen wide)))
+
+; Attempts an incompatible byte cast.
+(fn frozen-bytes [(wide bool/T)] byte-array/T (as-bytes (ref/require-non-null (frozen wide))))
+
+; Checks identity and all four UTF-16 units through the independent host.
+(fn text-case [(blank bool/T)] bool/T
+  (let/* [
+    (s (message blank))
+    (v (ref/nullable (eq/of-ref s)))]
+    (and (= (size v) (if blank 0 4))
+      (is-text v)
+      (ref/same (as-text v) (ref/nullable s))
+      (ref/same (unpack (ref/require-non-null (texts s))) v)
+      (ref/same (echo (table/get entries 0) s) s)
+      (or blank (and (= (unit-at s 0) 233)
+        (= (unit-at s 1) 55357)
+        (= (unit-at s 2) 56898)
+        (= (unit-at s 3) 27700))))))
+
+; Attempts to use text as a byte array.
+(fn text-bytes [(blank bool/T)] byte-array/T (as-bytes (eq/of-ref (message blank))))
+
+; Attempts to call the byte identity function as a text function.
+(fn text-call [(blank bool/T)] text/T (echo (table/get entries 1) (message blank)))
+
+; Checks identity, nested nullable elements and alias-visible mutation.
+(fn byte-case [(n i32/T)] bool/T
+  (let/* [
+    (b (buffer n))
+    (v (ref/nullable (eq/of-ref b)))
+    (returned (pass (table/get entries 1) b))]
+    (and (= (size v) (+ n 100))
+      (! (is-text v))
+      (ref/same (as-bytes (eq/of-ref b)) b)
+      (ref/same (unpack (ref/require-non-null (buffers (ref/nullable b)))) v)
+      (ref/same returned b)
+      (or (= n 0) (do (update returned) (= (first b) 255))))))
+
+; Attempts to use mutable bytes as text.
+(fn byte-text [(n i32/T)] (Nullable text/T) (as-text (ref/nullable (eq/of-ref (buffer n)))))
+
+; Attempts to call an immutable byte function as a mutable one.
+(fn byte-call [(n i32/T)] byte-array/T (pass (table/get entries 4) (buffer n)))
+
+; Pairs the original greeting and array.
+(type/alias Reply (pair/T (Nullable text/T) byte-array/T))
+; Exposes the original nullable greeting.
+(import/global greeting "p" "greeting" (Nullable text/T))
+; Exposes the original mutable slot.
+(import/global (mut saved) "p" "saved" (Nullable byte-array/T))
+; Creates the payload.
+(import/fn create "consumer" "create" [] byte-array/T)
+; Stores the payload through an import.
+(import/fn store "consumer" "store" [byte-array/T] unit/T :wasm/type (FnRef byte-array/T unit/T))
+; Checks the content of the greeting.
+(import/fn valid "consumer" "valid" [] bool/T)
+; Reads the greeting through the consumer.
+(import/fn line "consumer" "line" [] text/T)
+; Calls the imported identity through a table.
+(import/fn via "consumer" "via" [byte-array/T] byte-array/T)
+; Receives the direct results.
+(import/values direct "consumer" "direct" [byte-array/T] Reply)
+; Receives the indirect results.
+(import/values indirect "consumer" "indirect" [byte-array/T] Reply)
+; Receives the caught payload and label.
+(import/values caught "consumer" "caught" [byte-array/T] Reply)
+
+(fn/private same [(reply Reply) (bytes byte-array/T)] bool/T
+  (and (ref/same (get reply first) (global/get greeting))
+    (ref/same (get reply second) bytes)))
+
+; Observes the same references through globals, multi-value results and a catch.
+(fn exchange [] bool/T
+  (let bytes (create)
+    (and (ref/is-null (global/get saved))
+      (do (store bytes) (ref/same (global/get saved) (ref/nullable bytes)))
+      (valid)
+      (ref/same (ref/nullable (line)) (global/get greeting))
+      (ref/same (via bytes) bytes)
+      (same (direct bytes) bytes)
+      (same (indirect bytes) bytes)
+      (same (caught bytes) bytes))))

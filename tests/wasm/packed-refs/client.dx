@@ -1,0 +1,57 @@
+; Describes a text identity function.
+(type/alias Text (FnRef text/T text/T))
+
+; Describes a byte identity function.
+(type/alias Bytes (FnRef byte-array/T byte-array/T))
+
+; Distinguishes packed parameter and result types.
+(fn classify [(f funcref)] i32/T
+  (match f
+    ((:is Text _) 1)
+    ((:is Bytes _) 2)
+    ((:is (FnRef text/T (Nullable byte-array/T)) _) 3)
+    ((:is (FnRef byte-array/T (Nullable text/T)) _) 4)
+    (_ 0)))
+
+; Holds an erased array reference.
+(enum Field (Value eq/T))
+
+; Matches nullable packed arrays by width and mutability.
+(fn size [(v (Nullable eq/T))] i32/T
+  (match v
+    (null -1)
+    ((:is text/T s) (text/code-unit-length s))
+    ((:is byte-array/T b) (+ 100 (byte-array/length b)))
+    ((array _) -2)
+    (_ -3)))
+
+; Tests whether an erased value is text.
+(fn is-text [(v (Nullable eq/T))] bool/T (ref/test text/T v))
+
+; Casts nullable text while preserving null.
+(fn as-text [(v (Nullable eq/T))] (Nullable text/T) (ref/cast (Nullable text/T) v))
+
+; Casts a byte array.
+(fn as-bytes [(v eq/T)] byte-array/T (ref/cast byte-array/T v))
+
+; Matches nested array element types inside a variant.
+(fn unpack [(v eq/T)] (Nullable eq/T)
+  (match (variant Field Value v)
+    ((Value (:is (array/T text/T) xs)) (ref/nullable (eq/of-ref (array/get xs 0))))
+    ((Value (:is (array/T (Nullable byte-array/T)) xs)) (eq/of-ref (array/get xs 0)))
+    (_ (trap))))
+
+; Returns empty or multibyte text.
+(fn message [(blank bool/T)] text/T (if blank "" "é🙂水"))
+
+; Creates packed storage.
+(fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+
+; Casts and invokes a text function.
+(fn echo [(f funcref) (s text/T)] text/T (apply (ref/cast Text f) s))
+
+; Casts and invokes a byte function.
+(fn pass [(f funcref) (b byte-array/T)] byte-array/T (apply (ref/cast Bytes f) b))
+
+; Updates the first byte through an alias.
+(fn update [(b byte-array/T)] unit/T (byte-array/set b 0 255))

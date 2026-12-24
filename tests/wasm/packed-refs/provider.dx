@@ -1,0 +1,34 @@
+(import std/pair)
+
+; Stores a nullable greeting.
+(global greeting (Nullable text/T) (ref/nullable "é🙂水"))
+
+; Shares the greeting.
+(export "greeting" (global greeting))
+
+; Stores an optional mutable byte array reference.
+(global (mut saved) (Nullable byte-array/T) (ref/null byte-array/T))
+
+; Shares the saved reference.
+(export "saved" (global saved))
+
+; Carries a byte array and a nullable label.
+(tag changed [byte-array/T (Nullable text/T)])
+
+; Shares the exception tag.
+(export "changed" (tag changed))
+(fn/private notify [(b byte-array/T)] unit/T (throw changed b (global/get greeting)))
+
+; Throws the changed exception without returning values.
+(export/values "notify" notify)
+
+; Returns its argument unchanged.
+(fn echo [(b byte-array/T)] byte-array/T b)
+
+; Reads the first line.
+(fn first [(lines (array/T text/T))] text/T (array/get lines 0))
+(fn/private split [(b byte-array/T)] (pair/T (Nullable text/T) byte-array/T)
+  (pair/make (global/get greeting) b))
+
+; Returns the greeting and input as separate values.
+(export/values "split" split)

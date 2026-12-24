@@ -1,0 +1,23 @@
+(import std/pair)
+
+; Changes the mutable slot to nullable text.
+(global (mut saved) (Nullable text/T) (ref/null text/T))
+
+; Exports the incompatible global.
+(export "saved" (global saved))
+
+; Requires a non-null label.
+(tag changed [byte-array/T text/T])
+
+; Exports the incompatible tag.
+(export "changed" (tag changed))
+
+; Changes both parameter and result to text.
+(fn echo [(s text/T)] text/T s)
+
+; Changes the nested element type to bytes.
+(fn first [(xs (array/T byte-array/T))] text/T "")
+(fn/private split [(b byte-array/T)] (pair/T text/T byte-array/T) (pair/make "" b))
+
+; Makes the first result non-null.
+(export/values "split" split)

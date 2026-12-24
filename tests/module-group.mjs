@@ -5,7 +5,6 @@ import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
-import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkWebSocket} from './websocket.mjs'
 import {checkRandom} from './random.mjs'
@@ -23,7 +22,6 @@ const remaining = {
     checkNativeWide(compile, work)
   },
   exceptions: (work, compile) => checkExceptions(compile),
-  'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   'scoped-file': (work, compile) => checkScopedFile(compile),
   websocket: (work, compile) => checkWebSocket(compile),
