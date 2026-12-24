@@ -10,7 +10,6 @@ import {checkCommandResults} from './command-result.mjs'
 import {checkAggregates} from './aggregate.mjs'
 import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
-import {checkExternReferences} from './extern-references.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkDataRuns} from './data-runs.mjs'
 import {checkIntegerData} from './integer-data.mjs'
@@ -1400,7 +1399,7 @@ const checks = new Map([
   ['native-bindings', checkNativeBindings],
   ['table-bindings', () => checkHostBindings(true)],
   ['import-bindings', () => checkHostBindings(false)],
-  ['extern', () => checkSegments(checkExternReferences)],
+  ['extern', () => execFileSync('bash', ['tests/wasm/group.sh', 'extern', ...selected], {stdio: 'inherit'})],
   ['active-elements', checkActiveElements],
   ['table-limits', checkTableLimits],
   ['passive-elements', () => checkSegments(checkPassiveElements)],

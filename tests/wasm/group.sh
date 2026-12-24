@@ -68,9 +68,12 @@ build_generated() {
   build_trace
 }
 
-# The command-only binding check shares the depth generator.
+# Command checks reuse the same module fixtures with explicit exports.
 suite=$group
-if [[ $group == binding-depth ]]; then suite=depth; fi
+case $group in
+  binding-depth) suite=depth ;;
+  extern) suite=extern-refs ;;
+esac
 if [[ ! $suite =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$suite/run.sh ]]; then
   echo "Unknown Wasm group $group" >&2
   exit 2

@@ -93,6 +93,8 @@ It distinguishes a table bound outside the declared index range from a maximum b
 The compiler supports `table/call` and `table/call-values` on typed and erased function tables.
 An erased table can hold different signatures in different slots, as in the [native result tests](../../tests/native-results.test.dx).
 Tables of `extern/T` and `(Nullable extern/T)` preserve host object identity across element segments and arrays.
+The [external reference checks](../../tests/wasm/extern-refs/check.dx) observe the same slots through the imported table and its re-export before and after growth.
+The [link checks](../../tests/wasm/extern-refs/check.wast) reject nullable arguments or results where a non-null handle is required and reject a function table in place of an external table.
 The compiler supports `exception`, `structref` and `arrayref` globals.
 A table default can read an immutable imported global while a segment can also read an immutable local global.
 Run `tests/run-wasm.sh constants` for [reference identity and signed 31-bit wrapping](../../tests/wasm/constants/check.dx).

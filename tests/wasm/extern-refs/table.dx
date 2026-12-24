@@ -1,0 +1,44 @@
+; Describes a nullable external handle.
+(type/alias Slot (Nullable extern/T))
+; Provides a non-null host value.
+(import/global seed "host" "seed" extern/T)
+; Shares nullable entries with the host.
+(import/table shared "host" "shared" Slot 2 4)
+; Stores copied and initialized entries.
+(table local Slot 3 4)
+; Initializes every non-null slot from the host.
+(table fixed extern/T 2 :init (global/get seed))
+; Places the seed in the imported table.
+(elements shared 1 [(ref/nullable (global/get seed))])
+; Provides non-null entries for array initialization.
+(passive-elements seeds extern/T [(global/get seed)])
+; Provides nullable entries for both arrays and tables.
+(passive-elements entries Slot [(ref/null extern/T) (ref/nullable (global/get seed))])
+; Re-exports the host table.
+(export "shared" (table shared))
+; Exposes the local table to the checker.
+(export "local" (table local))
+; Reports the current host table size.
+(fn size [] i32/T (table/size shared))
+; Reads a host slot.
+(fn read [(i i32/T)] Slot (table/get shared i))
+; Writes a host slot.
+(fn write [(i i32/T) (v Slot)] unit/T (table/set shared i v))
+; Reads the final non-null slot.
+(fn fixed-entry [] extern/T (table/get fixed 1))
+; Copies the first two host entries into the local table.
+(fn copy [] unit/T (table/copy local shared 1 0 2))
+; Widens non-null entries while copying them.
+(fn widen [] unit/T (table/copy local fixed 0 0 2))
+; Fills two local slots.
+(fn fill [(start i32/T) (v Slot)] unit/T (table/fill local start v 2))
+; Attempts to grow the shared table by one slot.
+(fn grow [(v Slot)] i32/T (table/grow shared v 1))
+; Initializes two local entries from a passive segment.
+(fn init [] unit/T (table/init local entries 0 0 2))
+; Drops the nullable segment.
+(fn drop [] unit/T (elements/drop entries))
+; Reads a widened element from a fresh array.
+(fn seed-array [] Slot (array/get (array/from-elements Slot seeds 0 1) 0))
+; Reads the non-null element from a nullable array.
+(fn from-array [] Slot (array/get (array/from-elements entries 0 2) 1))

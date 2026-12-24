@@ -1,7 +1,6 @@
 import {checkLink} from './link.mjs'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
-import {checkExternReferences} from './extern-references.mjs'
 import {checkRandom} from './random.mjs'
 
 function dxGroup(name) {
@@ -11,7 +10,6 @@ function dxGroup(name) {
 
 const remaining = {
   link: (work, compile) => checkLink(compile),
-  'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   random: (work, compile) => checkRandom(compile),
 }
 

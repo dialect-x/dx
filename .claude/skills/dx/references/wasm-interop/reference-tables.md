@@ -194,4 +194,4 @@ Give passive segments an explicit type, as in `(passive-elements reset (Nullable
 Use `(table/init slots reset 0 0 1)` to reset the first slot.
 Bulk transfers can copy non-null handles into nullable slots.
 Copying nullable entries into a non-null destination fails type checking.
-See the [host table tests](../../../../../tests/extern-references.mjs).
+See the [host table tests](../../../../../tests/wasm/extern-refs/check.dx).

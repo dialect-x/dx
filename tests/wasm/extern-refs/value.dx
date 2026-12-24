@@ -1,0 +1,19 @@
+; Passes a non-null handle through the host.
+(import/fn echo "host" "echo" [extern/T] extern/T)
+; Passes a nullable handle through the host.
+(import/fn maybe "host" "maybe" [(Nullable extern/T)] (Nullable extern/T))
+; Keeps a nullable handle between calls.
+(global (mut saved) (Nullable extern/T) (ref/null extern/T))
+; Returns the input handle.
+(fn identity [(v extern/T)] extern/T v)
+; Returns the host response.
+(fn relay [(v extern/T)] extern/T (echo v))
+; Saves the possibly null host response.
+(fn store [(v (Nullable extern/T))] unit/T (global/set saved (maybe v)))
+; Reports whether the saved handle is null.
+(fn empty [] bool/T (ref/is-null (global/get saved)))
+; Requires a saved handle.
+(fn read [] extern/T (ref/require-non-null (global/get saved)))
+; Reads the first handle from a fresh array.
+(fn first [(v extern/T)] (Nullable extern/T)
+  (array/get (array/literal (Nullable extern/T) (ref/nullable v)) 0))

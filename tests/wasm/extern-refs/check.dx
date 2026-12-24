@@ -1,0 +1,95 @@
+(type/alias Slot (Nullable extern/T)) ; Describes an optional handle.
+(import/global seed "host" "seed" extern/T) ; Supplies the table initializer.
+(import/global token "host" "token" extern/T) ; Supplies a distinct opaque handle.
+(import/table shared "host" "shared" Slot 2 4) ; Views the original host table.
+(import/table exposed "table" "shared" Slot 2 4) ; Views the re-exported table.
+(import/table local "table" "local" Slot 3 4) ; Views the local table.
+(import/fn last "host" "last" [] Slot) ; Reads the most recent host argument.
+(import/fn calls "host" "calls" [] i32/T) ; Counts host calls.
+(import/fn identity "value" "identity" [extern/T] extern/T) ; Returns an opaque value.
+(import/fn first "value" "first" [extern/T] Slot) ; Reads an array slot.
+(import/fn relay "value" "relay" [extern/T] extern/T) ; Calls the non-null host function.
+(import/fn store "value" "store" [Slot] unit/T :wasm/type (FnRef Slot unit/T)) ; Updates the global.
+(import/fn empty "value" "empty" [] bool/T) ; Inspects the nullable global.
+(import/fn saved "value" "read" [] extern/T) ; Requires a saved handle.
+(import/fn size "table" "size" [] i32/T) ; Reports the shared size.
+(import/fn fixed "table" "fixed-entry" [] extern/T) ; Reads a non-null table element.
+(import/fn read "table" "read" [i32/T] Slot) ; Reads a shared slot.
+(import/fn write "table" "write" [i32/T Slot] unit/T :wasm/type (FnRef i32/T Slot unit/T)) ; Writes a shared slot.
+(import/fn copy "table" "copy" [] unit/T :wasm/type (FnRef unit/T)) ; Copies the imported slots.
+(import/fn fill "table" "fill" [i32/T Slot] unit/T :wasm/type (FnRef i32/T Slot unit/T)) ; Fills adjacent slots.
+(import/fn grow "table" "grow" [Slot] i32/T) ; Attempts to append one slot.
+(import/fn widen "table" "widen" [] unit/T :wasm/type (FnRef unit/T)) ; Copies the non-null table.
+(import/fn init "table" "init" [] unit/T :wasm/type (FnRef unit/T)) ; Initializes the local table.
+(import/fn discard "table" "drop" [] unit/T :wasm/type (FnRef unit/T)) ; Drops the segment.
+(import/fn seed-array "table" "seed-array" [] Slot) ; Reads a widened array element.
+(import/fn from-array "table" "from-array" [] Slot) ; Reads a nullable array element.
+
+(fn/private same [(value Slot) (expected extern/T)] bool/T
+  (ref/same (ref/cast eq/T (any/of-extern value)) (ref/cast eq/T (any/of-extern expected))))
+
+; Checks a fresh instance before the null assertion traps.
+(fn initial [] bool/T
+  (let v (global/get token)
+    (and (! (same (ref/nullable v) (global/get seed))) (same (ref/nullable (identity v)) v)
+      (same (first v) v) (same (ref/nullable (relay v)) v)
+      (= (calls) 1) (same (last) v) (empty))))
+
+; Traps on a missing handle.
+(fn missing [] extern/T (saved))
+
+; Checks updates to the saved handle and observes the arguments sent to the host.
+(fn values [] bool/T
+  (let v (global/get token)
+    (do
+      (store (ref/nullable v))
+      (and (! (empty)) (same (ref/nullable (saved)) v) (= (calls) 2) (same (last) v)
+        (do (store (ref/null extern/T))
+          (and (= (calls) 3) (ref/is-null (last)) (empty)))))))
+
+; Passes a host-supplied reference through both callbacks and the global.
+(fn round-trip [(v extern/T)] extern/T
+  (do (store (ref/nullable (relay v))) (saved)))
+
+; Observes writes through the host table, its re-export and the provider.
+(fn copies [] bool/T
+  (let/* [
+    (a (global/get seed))
+    (b (global/get token))]
+    (and (= (size) 2) (ref/is-null (table/get local 0))
+      (same (read 1) a) (same (ref/nullable (fixed)) a)
+      (do
+        (table/set shared 0 (ref/nullable b))
+        (and (same (read 0) b) (same (table/get exposed 0) b)))
+      (do (copy) (and (same (table/get local 1) b) (same (table/get local 2) a)))
+      (do (write 0 (ref/null extern/T)) (ref/is-null (table/get shared 0)))
+      (do (write 1 (ref/nullable b)) (same (table/get shared 1) b)))))
+
+; Reads beyond the current table.
+(fn past [] Slot (read 2))
+; Writes an unsigned index beyond the table.
+(fn negative [] unit/T (write -1 (ref/nullable (global/get token))))
+; Attempts a fill whose last element is out of bounds.
+(fn overrun [] unit/T (fill 2 (ref/nullable (global/get token))))
+
+; Checks that a failed fill is atomic and that growth preserves table identity.
+(fn growth [] bool/T
+  (let b (global/get token)
+    (and (same (table/get local 2) (global/get seed))
+      (do (fill 0 (ref/nullable b)) (and (same (table/get local 0) b) (same (table/get local 1) b)))
+      (= (grow (ref/nullable b)) 2) (same (table/get shared 2) b)
+      (= (grow (ref/null extern/T)) 3) (ref/is-null (table/get exposed 3))
+      (= (grow (ref/nullable b)) -1) (= (size) 4) (= (table/size shared) 4))))
+
+; Checks widening and both kinds of passive segment before dropping the nullable one.
+(fn segments [] bool/T
+  (let a (global/get seed)
+    (do
+      (widen)
+      (and (same (table/get local 0) a) (same (table/get local 1) a)
+        (do (init) (and (ref/is-null (table/get local 0)) (same (table/get local 1) a)))
+        (same (from-array) a) (same (seed-array) a)
+        (do (discard) true)))))
+
+; Traps on reuse after drop.
+(fn dropped [] unit/T (init))
