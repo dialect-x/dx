@@ -21,7 +21,8 @@ Groups include the opening code unit and child count.
 Numbers include the lexeme and the signed decimal representation of the 64 bits as a string.
 Diagnostics count Unicode scalar columns from one and treat CRLF as one line break.
 
-Run `tests/commands.sh source-ranges` to compare written ranges with the reader host and test expanded forms, numeric bits and diagnostics.
+Run `tests/commands.sh range-values` to [check written ranges, expanded forms, numeric bits and diagnostics](../../tests/commands/range-values.sh) without Node.
+Run `tests/commands.sh source-ranges` to compare the command with the reader host across repository sources.
 Reader acceptance alone does not establish that a program type checks.
 
 ## Source modules and lookup

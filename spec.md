@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `./dx test pkg/documentation-reader.test.dx` to [check UTF-16 documentation transfers](docs/spec/documentation.md).
-The checks cover a surrogate pair split across pages in both inputs, missing terms and invalid source and search offsets.
+Run `tests/commands.sh range-values` to [check written ranges and expanded values](docs/spec/representation.md) without Node.
+The standalone command and the reader host use the same malformed inputs to check Unicode diagnostic positions.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the standalone [source range](compiler/range.dx) checks for written forms and `--values` from [reader integration](tests/source-ranges.mjs) to a focused command group.
-Keep the independent reader comparisons and verify Unicode positions with Node blocked.
+Move JSON conversion and S-expression query checks from [tree tooling](tests/tree-tools.mjs) into a focused launcher group.
+Verify record spelling, partial output and diagnostics with Node blocked.
 
 ## Bootstrap details
 

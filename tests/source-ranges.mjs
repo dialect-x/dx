@@ -158,18 +158,6 @@ try {
   const nested = '; ]\r\n(😀 ["a\\"b" -0])'
   const written = [[6, 8], [10, 16], [17, 19], [9, 20], [5, 21]]
   assert.deepEqual(rangesOf(compiler, 'nested', nested), written)
-  assert.deepEqual(inspect(nested), written)
-  assert.deepEqual(inspect(nested, '--values'), [
-    [5, 21, 'group', 40, 2], [6, 8, 'symbol', '😀'],
-    [9, 20, 'group', 91, 3], [9, 10, 'symbol', 'list'],
-    [10, 16, 'text', 'a"b'], [17, 19, 'number', '-0', '-9223372036854775808'],
-  ])
-  assert.deepEqual(inspect('[😀 😀]', '--values'), [
-    [0, 7, 'group', 91, 3], [0, 1, 'symbol', 'list'], [1, 3, 'symbol', '😀'], [4, 6, 'symbol', '😀'],
-  ])
-  assert.deepEqual(inspect('(new {:x})', '--values').slice(-3), [
-    [5, 6, 'keyword', 'fields'], [6, 8, 'symbol', 'x'], [6, 8, 'symbol', 'x'],
-  ])
   compare('sugar', '[] {} (new {:x}) (with p {a :key :b}) (with {:map 2}) (new T x {:k 1})')
   compare('atoms', 'same same :same ::other :true true false null null? (new Foo {:x :y})')
   compare('numbers', '0 -0 -0.0 1.20e+2 1e400 -1e400 -1e-400 5e-324 9007199254740993 ' +
@@ -181,24 +169,9 @@ try {
   compare('mixed', 'a, (😀 [a,a] {:key 1}) ;} ""\r\n[]\u2003true\u0085null\r;end\rx')
   compare('strings', String.raw`"a\";]" "\\" "\uD83D\uDE00" "😀"`)
   compare('deep', '('.repeat(4096) + 'x' + ')'.repeat(4096))
-  for (const [source, diagnostic] of [
-    [')', '1:1: unexpected closing delimiter )'],
-    ['(😀]', '1:3: unexpected closing delimiter ]'],
-    ['[\r\n {x', '2:2: unclosed delimiter, expected }'],
-    ['(new Foo {:true})', "1:11: expected a name after ':'"],
-    ['😀 :', "1:3: expected a name after ':'"],
-    ['"\\uD800"', '1:2: invalid string literal'],
-    ['"\\uDC00"', '1:2: invalid string literal'],
-    ['"a😀\\q"', '1:5: invalid string literal'],
-    ['a\rb\r\n😀\n𐐷}', '4:2: unexpected closing delimiter }'],
-    ['"abc', '1:1: invalid string literal'],
-    ['"\\q"', '1:3: invalid string literal'],
-  ]) {
+  const errors = JSON.parse(readFileSync('tests/fixtures/range-errors.json', 'utf8'))
+  for (const [source, diagnostic] of errors) {
     assert.throws(() => compiler.form_ranges('<stdin>', source), {message: '<stdin>:' + diagnostic})
-    const result = run(source)
-    assert.equal(result.status, 1)
-    assert.equal(result.stdout, '')
-    assert.equal(result.stderr, '<stdin>:' + diagnostic + '\n')
   }
 
   const folders = ['compiler', 'std', 'tools', 'app', 'tests', 'tests/fixtures']

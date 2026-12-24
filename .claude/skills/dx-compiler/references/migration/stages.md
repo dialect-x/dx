@@ -19,7 +19,7 @@ Compare the test runners’ group lists before and after the change to catch mis
 | Checked call snapshots | `call-site.dx`, `body.dx`, `pipeline.dx` | `./dx calls tools/find-files.dx` and `tests/commands.sh type-query` |
 | Checked binding snapshots | `binding.dx`, `demand.dx`, `pipeline.dx` | `./dx bindings tools/find-files.dx` and `tests/commands.sh type-query` |
 | Position queries | `position.dx`, `symbol.dx`, `lookup.dx` | `./dx test compiler/position.test.dx` |
-| Forms and spans | `std/reader.dx`, `range.dx`, `tools/span.dx` | `tests/commands.sh forms-emission source-ranges` |
+| Forms and spans | `std/reader.dx`, `range.dx`, `tools/span.dx` | `tests/commands.sh forms-emission range-values source-ranges` |
 | Pinned libraries and snapshot verification | `lock.dx`, `manifest.dx`, `library.dx` | `./dx test compiler/lock.test.dx tests/sha256.test.dx` |
 | Local library manifests and dependency reports | `manifest.dx`, `library.dx`, `lookup.dx` | `./dx test compiler/manifest.test.dx compiler/library.test.dx` |
 | Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source.test.dx` |
