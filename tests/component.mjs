@@ -12,113 +12,6 @@ const component = join(dir, 'simulation.wasm')
 const embed = ['component', 'embed', '--world', world, wit, core]
 const encode = ['component', 'new', '-']
 
-// The same import name can occur in distinct declarations, even inside a dependency of a dependency.
-function requirements() {
-  const root = join(dir, 'local providers')
-  const app = join(root, 'app')
-  const layout = join(root, 'layout')
-  const metrics = join(root, 'metrics')
-  for (const path of [app, layout, metrics]) mkdirSync(path, {recursive: true})
-  const put = (base, file, value) => writeFileSync(join(base, file), value, {flag: 'wx'})
-  put(app, 'dx.lib', `(library "app"
-    (depend layout (path "../layout"))
-    (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (path ".")))
-    (target tool (command "main.dx")))`)
-  put(app, 'widget.dx', '(import layout/place) (fn center [(size i32/T)] i32/T (place/center size))')
-  put(app, 'main.dx', '(fn main [] unit/T ())')
-  put(app, 'widget.wit', readFileSync('wit/viewport/0.1.0/widget.wit'))
-  put(layout, 'dx.lib', '(library "layout" (expose place) (depend metrics (path "../metrics")))')
-  put(layout, 'place.dx', '(import metrics/screen) (fn center [(size i32/T)] i32/T (- (screen/width) size))')
-  put(metrics, 'dx.lib', '(library "metrics" (expose screen))')
-  const module = 'dx:viewport/metrics@0.1.0'
-  const source = `(import/fn left "${module}" "width" [] i32/T)
-(import/fn right "${module}" "width" [] i32/T)
-(fn width [] i32/T (right))`
-  put(metrics, 'screen.dx', source)
-  const dx = resolve('dx')
-  const args = ['deps', '--workspace', root]
-  const flags = ['--target', 'widget', app]
-  const report = () => JSON.parse(execFileSync(dx, [...args, '--json', ...flags]))
-  const row = {module, name: 'width', path: 'metrics/screen.dx', column: 12}
-  assert.deepEqual(report(), {
-    target: 'widget', world: 'dx:viewport/widget@0.1.0', entry: 'app/widget.dx',
-    imports: [{...row, line: 1, retained: false}, {...row, line: 2, retained: true}],
-  })
-  assert.equal(execFileSync(dx, [...args, ...flags], {encoding: 'utf8'}),
-    `(component "widget" (world "dx:viewport/widget@0.1.0") (entry "app/widget.dx")
-  (import "${module}" "width" (source "metrics/screen.dx" 1 12) (retained false))
-  (import "${module}" "width" (source "metrics/screen.dx" 2 12) (retained true)))
-`)
-  writeFileSync(join(metrics, 'screen.dx'), source.replace('(right)', '(left)'))
-  const provider = JSON.parse(execFileSync(dx, [...args, '--json', '--target', 'widget', '--resolve', 'browser', 'core',
-    '--feature', 'function-references', '--provider', 'host/viewport-browser.json', '--grant', 'width', app]))
-  assert.equal(provider.resolution.ready, true)
-  assert.deepEqual(provider.resolution.bindings.map(item => item.selected), ['viewport-browser'])
-  const retained = report().imports.filter(x => x.retained)
-  assert.deepEqual(retained, [{...row, line: 1, retained: true}])
-  execFileSync(dx, ['build', '--workspace', root, '--module', '--target', 'widget'], {cwd: app})
-  const core = new WebAssembly.Module(readFileSync(join(app, 'widget.core.wasm')))
-  assert.deepEqual(WebAssembly.Module.imports(core), retained.map(({module, name}) => ({module, name, kind: 'function'})))
-  const invalid = spawnSync(dx, [...args, '--target', 'tool', app], {encoding: 'utf8'})
-  assert.equal(invalid.status, 2)
-  assert.match(invalid.stderr, /expects a component target/)
-  assert.equal(invalid.stdout, '')
-}
-
-// A compatible patch release cannot replace an exact version chosen by the core module.
-function exactVersions() {
-  const cwd = join(dir, 'versions')
-  const dx = resolve('dx')
-  mkdirSync(cwd)
-  const owner = version => 'dx:viewport/metrics@' + version
-  const older = '0.1.0'
-  const newer = '0.1.1'
-  for (const version of [older, newer]) {
-    mkdirSync(join(cwd, version))
-    writeFileSync(join(cwd, version, 'viewport.wit'),
-      'package dx:viewport@' + version + '; interface metrics { width: func() -> s32; }', {flag: 'wx'})
-  }
-  writeFileSync(join(cwd, 'dx.lib'), `(library "screen"
-    (target sum (component "screen.dx")
-      (world "dx:screen/reader@1.0.0" (path ".")
-        (depend (path "${older}"))
-        (depend (path "${newer}")))))`, {flag: 'wx'})
-  writeFileSync(join(cwd, 'screen.wit'), `package dx:screen@1.0.0;
-    world reader { import ${owner(older)}; import ${owner(newer)}; export sum: func() -> s32; }`, {flag: 'wx'})
-  const source = `(import/fn left "${owner(older)}" "width" [] i32/T)
-(import/fn right "${owner(newer)}" "width" [] i32/T)`
-  for (const [body, expected] of [['(left)', [older]], ['(+ (left) (right))', [older, newer]], ['(right)', [newer]]]) {
-    writeFileSync(join(cwd, 'screen.dx'), source + '\n(fn sum [] i32/T ' + body + ')')
-    execFileSync(dx, ['build', '--target', 'sum'], {cwd})
-    const graph = JSON.parse(execFileSync('wasm-tools', ['component', 'wit', '--json', 'screen.component.wasm'], {cwd}))
-    const imports = Object.values(graph.worlds[0].imports).map(item => {
-      const iface = graph.interfaces[item.interface.id]
-      assert.equal(iface.name, 'metrics')
-      return graph.packages[iface.package].name
-    })
-    assert.deepEqual(imports.sort(), expected.map(v => 'dx:viewport@' + v))
-  }
-  // With only the older interface in the world, encoding used to rewrite the newer core import.
-  const component = join(cwd, 'screen.component.wasm')
-  const before = readFileSync(component)
-  const path = join(cwd, 'screen.wit')
-  writeFileSync(path, readFileSync(path, 'utf8').replace('import ' + owner(newer) + ';', ''))
-  const flags = ['--target', 'sum']
-  for (const command of [['check'], ['build'], ['build', '--module'], ['deps'], ['deps', '--json']]) {
-    const result = spawnSync(dx, [...command, ...flags], {cwd, encoding: 'utf8'})
-    assert.equal(result.status, 1, result.stderr)
-    assert.equal(result.stdout, '')
-    assert.ok(result.stderr.includes('screen.dx:2:12: no exact WIT interface'), result.stderr)
-    assert.ok(result.stderr.includes(owner(newer) + '#width'), result.stderr)
-    assert.ok(result.stderr.includes(owner(older)), result.stderr)
-    assert.deepEqual(readFileSync(component), before)
-    assert.equal(existsSync(join(cwd, 'screen.core.wasm')), false)
-  }
-  execFileSync(dx, ['build', '--module', 'screen.dx'], {cwd})
-  const module = new WebAssembly.Module(readFileSync(join(cwd, 'screen.wasm')))
-  assert.deepEqual(WebAssembly.Module.imports(module).map(i => i.module), [owner(older), owner(newer)])
-}
-
 function targets() {
   const root = join(dir, 'workspace')
   const app = join(root, 'app')
@@ -285,8 +178,6 @@ try {
   execFileSync('wasm-tools', [...encode, '-o', component], {input})
   execFileSync('wasm-tools', ['validate', component])
   targets()
-  requirements()
-  exactVersions()
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

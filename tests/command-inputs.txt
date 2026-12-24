@@ -58,6 +58,7 @@ tests/fixtures/compile-workspace/units.wast compile-workspace
 tests/fixtures/default.dx derived-traits
 tests/fixtures/environment/empty.wast environment
 tests/fixtures/environment/wasi.wast environment
+tests/fixtures/function-imports.dx component-imports component-boolean
 tests/fixtures/label/check.dx component-string
 tests/fixtures/label/page.wast component-string
 tests/fixtures/markers/bridge.dx command-markers

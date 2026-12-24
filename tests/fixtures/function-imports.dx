@@ -1,0 +1,17 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+(import std/wasm)
+
+; Lists core function imports in module order and rejects other import kinds.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-stdin-bytes 1048576) ((Ok data) data) (_ (trap))))
+    (imports (match (wasm/imports bytes) ((Ok items) (array/of-list items)) (_ (trap))))]
+    (array/for-each imports
+      (lambda [item]
+        (match (get item descriptor)
+          ((Function _)
+            (cli/println (text/format "[" (json/quote (get item module)) "," (json/quote (get item name)) "]")))
+          (_ (trap)))))))

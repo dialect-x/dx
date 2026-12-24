@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh component-boolean` to check [Boolean component calls](docs/spec/components.md) without Node.
-The fixture verifies typed callbacks, import pruning and preservation of both artifacts after a failed rebuild.
+Run `tests/commands.sh component-imports component-boolean` for [component import checks](docs/spec/components.md) without Node.
+The [dX import reader](tests/fixtures/function-imports.dx) checks emitted function names and order against the retained declarations, including exact patch versions.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move transitive import and exact WIT version checks from [component integration](tests/component.mjs) into focused Node-free tests.
-Compare reported requirements with the emitted core imports and the final component interface.
+Move the remaining [component target checks](tests/component.mjs) to a Node-free script.
+Keep the reference component comparison and verify WIT revalidation on warm core cache hits.
 
 ## Bootstrap details
 

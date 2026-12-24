@@ -65,11 +65,10 @@ cp "$core" ../trimmed
 } >../trimmed.wast
 wasmtime wast -W "$features" ../trimmed.wast
 
+"$dx" build "$repo/tests/fixtures/function-imports.dx" -o ../imports.wasm
 only_import() {
-  wasm-tools print "$1" >../module.wat
-  grep '^[[:space:]]*(import ' ../module.wat >../imports
-  [[ $(wc -l <../imports) == 1 ]]
-  grep -Fq "(import \"$2\" \"$3\" (func " ../imports
+  wasm-tools validate "$1"
+  wasmtime run ../imports.wasm <"$1" | cmp - <(printf '["%s","%s"]\n' "$2" "$3")
 }
 "$dx" build --module flag.dx
 only_import flag.wasm dx:viewport/metrics@0.1.0 width

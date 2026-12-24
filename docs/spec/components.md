@@ -55,7 +55,8 @@ Direct commands and plain modules remain independent of component tooling.
 A [target dependency report](../../.claude/skills/dx/references/commands/dependencies.md#component-host-functions) checks the same core module and WIT packages.
 While ordering the imports, the [emitter](../../compiler/emit.dx) marks each host function by declaration identity.
 Two declarations with the same module and field can have different retention flags.
-The [component checks](../../tests/component.mjs) exercise this distinction across two library edges and an edit.
+The [component import checks](../../tests/commands/component-imports.sh) exercise this distinction across two library edges and an edit.
+They compare the dependency report and [core function imports](../../tests/fixtures/function-imports.dx) with the encoded component's WIT for each choice of patch versions.
 Only retained declarations require runtime bindings.
 Component encoding preserves each version exactly, even when the world declares a newer compatible patch release.
 Before publishing, the launcher compares retained versioned imports with the interfaces in the final component.
