@@ -1,0 +1,9 @@
+(import edit-command)
+(import std/array)
+(import std/text)
+
+(test "command edit median averages both central samples and preserves measurement order"
+  (let times (array/map (array/literal _ 9 2 8 4 6 5 1 3 7 0)
+    (lambda [i] (i64/from-i32 (* i 1000000))))
+    (text/= (edit-command/summary times)
+      "{\"median_ms\":4.5,\"samples_ms\":[9,2,8,4,6,5,1,3,7,0]}")))

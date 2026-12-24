@@ -4,11 +4,17 @@
 
 ## Editing one imported function
 
-Run `node bench/edit-command.mjs` to compare the current launcher with and without a saved command record.
+Run `bench/edit-command.sh` on Linux amd64 to compare the launcher with and without a saved command record.
+Set `DX_COMPILER` to use a particular command or let the driver build one from the checkout.
 The command imports a chain of 64 source files and prints its result through `std/cli`.
 The leaf returns an i32 literal.
 Each edit changes only that literal.
-Every measured pair must produce identical Wasm.
+The driver primes [the launcher cache](../docs/spec/commands.md) before each edit and verifies the saved Wasm against the command output.
+For `fresh` it removes the command and its input record before starting the timer.
+For `incremental` it leaves the prior revision in place so the launcher has to detect the change.
+This measures a one-shot build with a stale record and makes no assumption about reuse of individual functions.
+The edited Wasm must differ from the priming build and match the other mode byte for byte.
+The driver alternates order and reports ten samples per mode after two warmup pairs.
 
 ## Structured text and dependency edits
 

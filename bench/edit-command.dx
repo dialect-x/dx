@@ -1,0 +1,97 @@
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/iter)
+(import std/process)
+(import std/text)
+(import std/utf8)
+
+(struct/private Job [(dx text/T) (remove text/T) (work text/T) (record text/T)])
+(struct/private Timing [(bytes byte-array/T) (ns i64/T)])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file name bytes)
+      ((Ok _) ())
+      (_ (fail (text/format "Cannot write " name)))))
+    (_ (trap))))
+
+(fn/private fixture [] unit/T
+  (do
+    (save "main.dx" "(import step63) (import std/cli) (import std/text) (fn main [] unit/T (cli/println (text/of-i32 (step63/value))))")
+    (iter/for-each (iter/range 1 64) (lambda [i]
+      (let dep (text/format "step" (- i 1))
+        (save (text/format "step" i ".dx")
+          (text/format "(import " dep ") (fn value [] i32/T (+ 1 (" dep "/value)))")))))))
+
+(fn/private invoke [(program text/T) (args (array/T text/T))] unit/T
+  (match (process/run program args)
+    ((Ok (Exited 0)) ())
+    (_ (fail (text/format "Failed to run " program)))))
+
+(fn/private read [(path text/T)] byte-array/T
+  (match (cli/read-file-bytes path 16777216)
+    ((Ok bytes) bytes)
+    (_ (do (fail (text/format "Missing build artifact " path)) (trap)))))
+
+(fn/private build [(job Job)] Timing
+  (let/* [
+    (work (get job work))
+    (args (array/literal _ "build" (text/format work "/main.dx") "-o" (text/format work "/command.wasm")))
+    (start (clock/now))
+    (_ (invoke (get job dx) args))
+    (ns (duration/nanoseconds (clock/since start)))
+    (bytes (read "command.wasm"))
+    (base (get job record))]
+    (if (and (> (byte-array/length (read (text/format base ".inputs"))) 0)
+      (equal/same bytes (read (text/format base ".wasm"))))
+      (new Timing bytes ns)
+      (do (fail "Launcher cache disagrees with command output") (trap)))))
+
+(fn/private measure [(job Job) (i i32/T) (fresh bool/T) (times (array/T i64/T))] byte-array/T
+  (let/* [
+    (_ (save "step0.dx" (text/format "(fn value [] i32/T " (+ i 100) ")")))
+    (before (build job))
+    (_ (save "step0.dx" (text/format "(fn value [] i32/T " i ")")))
+    (base (text/format (get job work) "/" (get job record)))
+    (_ (if fresh (invoke (get job remove) (array/literal _ "--" (text/format base ".inputs") (text/format base ".wasm"))) ()))
+    (after (build job))]
+    (do
+      (if (equal/same (get before bytes) (get after bytes)) (fail "Leaf edit did not change the command") ())
+      (if (>= i 2) (array/set times (- i 2) (get after ns)) ())
+      (get after bytes))))
+
+; Reports ten timings in measurement order with the midpoint of the two central samples.
+(fn summary [(times (array/T i64/T))] text/T
+  (let/* [
+    (sorted (array/sorted times))
+    (sum (i64/+ (array/get sorted 4) (array/get sorted 5)))
+    (median (f64// (f64/from-i64 sum) (f64/from-i32 2000000)))]
+    (text/format "{\"median_ms\":" (text/of-f64 median) ",\"samples_ms\":["
+      (text/join (array/map times sample/milliseconds) ",") "]}")))
+
+; Compares a cold record with a saved record after changing one imported literal.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx remove work record)
+      (let/* [
+        (job (new Job dx remove work record))
+        (fresh (array/repeat (i64/from-i32 0) 10))
+        (edited (array/repeat (i64/from-i32 0) 10))]
+        (do
+          (fixture)
+          (iter/for-each (iter/range 0 12) (lambda [i]
+            (let/* [
+              (cold (= (i32/& i 1) 0))
+              (a (measure job i cold (if cold fresh edited)))
+              (b (measure job i (! cold) (if cold edited fresh)))]
+              (if (equal/same a b) () (fail (text/format "Builds differ at revision " i))))))
+          (cli/println (text/format "{\"fresh\":" (summary fresh) ",\"incremental\":" (summary edited) "}")))))
+    (_ (cli/exit 2))))
