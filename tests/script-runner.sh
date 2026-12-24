@@ -87,6 +87,7 @@ candidate="$work/candidate compiler.wasm"
 for group in bytes calls new-group; do
   mkdir -p "sample suite/tests/wasm/$group"
   : > "sample suite/tests/wasm/$group/check.dx"
+  : > "sample suite/tests/wasm/$group/run.sh"
 done
 cat > 'sample suite/tests/wasm/group.sh' <<'SH'
 set -eu
@@ -119,8 +120,9 @@ printf 'unexpected call\ncalls failed (8)\n' | cmp - wasm-err
 bash "$wasm" --adapter "$candidate" --jobs 1 bytes new-group > adapter-out
 printf 'bytes passed\nnew-group passed\n' | cmp - adapter-out
 
-# A directory without a checker leaves the entire request with the shared runner.
+# A checker without its build script leaves the entire request with the shared runner.
 mkdir 'sample suite/tests/wasm/other'
+: > 'sample suite/tests/wasm/other/check.dx'
 status=0
 calls="$work/wasm-calls" bash "$wasm" --adapter "$candidate" --jobs 2 bytes other > wasm-mixed || status=$?
 [[ $status == 39 && ! -s wasm-mixed ]]

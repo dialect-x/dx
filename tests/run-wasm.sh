@@ -46,7 +46,7 @@ esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 has_checker() {
-  [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx ]]
+  [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx && -f tests/wasm/$1/run.sh ]]
 }
 
 if [[ ${1-} == --changed ]]; then

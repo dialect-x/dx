@@ -1,0 +1,11 @@
+build_checker header.dx order.dx variable.dx
+cp tests/wasm/bytes/{pattern,field,leb}.dx "$work/"
+compile_fixture pattern.dx header.dx >"$work/pattern.wasm"
+compile_fixture field.dx std/*.dx >"$work/field.wasm"
+compile_fixture leb.dx std/*.dx >"$work/leb.wasm"
+{
+  binary_module field
+  "${engine[@]}" --preload "pattern=$work/pattern.wasm" --preload "field=$work/field.wasm" \
+    --preload "leb=$work/leb.wasm" "$work/check.wasm"
+} >"$work/field.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/field.wast"
