@@ -1,0 +1,48 @@
+(import documentation-input)
+(import documentation-reader)
+(import std/pair)
+(import std/text)
+(import std/transfer)
+
+(fn/private copy-pages [(input transfer/TextInput) (source text/T) (offset i32/T)] unit/T
+  (let remaining (- (text/code-unit-length source) offset)
+    (if (= remaining 0) ()
+      (let count (if (< remaining 32768) remaining 32768)
+        (do
+          (transfer/write-text source offset count)
+          (transfer/read-text input offset count)
+          (copy-pages input source (+ offset count)))))))
+
+(fn/private read [(source text/T) (term bool/T)] (pair/T i32/T text/T)
+  (let input (transfer/text-buffer (text/code-unit-length source))
+    (do
+      (copy-pages input source 0)
+      (documentation-input/checked input term))))
+
+(test "a split surrogate pair in the page and search term preserves UTF-16 fence offsets"
+  (let/* [
+    (padding (ref/cast text/T (u16-array/repeat 120 32767)))
+    (needle (text/format padding "🙂"))
+    (opening (text/format needle "\r\n~~~dx\r\n"))
+    (body (text/format "(test \"" needle "\"\r\ntrue)\r\n"))
+    (page (read (text/format opening body "~~~\r\n") false))
+    (term (read needle true))
+    (start (text/code-unit-length opening))
+    (end (+ start (text/code-unit-length body)))]
+    (and
+      (= (get page first) 0)
+      (= (get term first) 0)
+      (text/= (get term second) needle)
+      (text/= (documentation-reader/examples (get page second) (get term second))
+        (text/format "[[1,2," start "," end "]]"))
+      (text/= (documentation-reader/examples (get page second) "missing") "[]"))))
+
+(test "unpaired surrogates identify the input and the first invalid code unit"
+  (let/* [
+    (source (read (ref/cast text/T (u16-array/literal 55357 56898 57343)) false))
+    (term (read (ref/cast text/T (u16-array/literal 120 55296)) true))]
+    (and
+      (= (get source first) 1)
+      (text/= (get source second) "unpaired UTF-16 surrogate in source at offset 2")
+      (= (get term first) 1)
+      (text/= (get term second) "unpaired UTF-16 surrogate in term at offset 1"))))

@@ -20,6 +20,7 @@ They check the expected count for each module so a missing final example fails j
 The formatter and test runner share the [dX documentation reader](../../pkg/documentation/README.md) for closed Markdown fences and marked source examples.
 The portable distribution includes a [host adapter](../../pkg/documentation-reader.dx) in `lib/documentation-reader.wasm` for the Node test runner.
 Native installation removes it with the fallback runner.
+Run `./dx test pkg/documentation-reader.test.dx` to [check UTF-16 ranges, split surrogate pairs and invalid input offsets](../../pkg/documentation-reader.test.dx).
 It formats closed `dx` and `lisp` fragments in place and numbers closed `dx` examples before filtering by content.
 The [compiler inventory](../../tests/fixtures/function-name.dx) uses `std/comment` to collect top-level function names independently of the checked graph.
 The [signature checks](../../tests/signatures.mjs) compare those names in source order with the compiler’s own declarations.

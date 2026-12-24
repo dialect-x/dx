@@ -31,6 +31,7 @@ For a new bundled compiler command, update the package inventory in `tests/launc
 Run `tests/commands.sh --compiler FILE.wasm launcher source-emission` to check both.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
 The distributor builds `lib/documentation-reader.wasm` from [the example reader](../../../../../pkg/documentation-reader.dx) using the supplied compiler.
+Run `./dx test pkg/documentation-reader.test.dx` for page transfers and `tests/commands.sh doc-test` for the host interface.
 Build the checkout reader and packaged reader as modules so the exports in `pkg/documentation-reader.dx` include the shared transfer page and its helpers.
 After changing fence or example handling, run `tests/commands.sh doc-test launcher` to cover both the source checkout and the package without its build sources.
 After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.

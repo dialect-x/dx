@@ -1,0 +1,12 @@
+(import std/pair)
+(import std/text)
+(import std/transfer)
+(import std/utf16)
+
+; Seals the complete transfer and reports the first unpaired UTF-16 surrogate.
+(fn checked [(input transfer/TextInput) (term bool/T)] (pair/T i32/T text/T)
+  (let source (transfer/seal-text input)
+    (match (utf16/scalar-count (ref/cast u16-array/T source))
+      ((Ok _) (pair/make 0 source))
+      ((Err at) (pair/make 1 (text/format "unpaired UTF-16 surrogate in "
+        (if term "term" "source") " at offset " at))))))

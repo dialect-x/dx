@@ -1,13 +1,12 @@
 ; @module
 ; Exchanges UTF-16 text with the example reader one page at a time.
 
+(import documentation-input)
 (import std/array)
 (import std/comment)
 (import std/markdown)
-(import std/pair)
 (import std/text)
 (import std/transfer)
-(import std/utf16)
 (import std/vector)
 
 (export "memory" (memory transfer/page)) ; Shares one fixed transfer page with the host.
@@ -16,15 +15,8 @@
 (export "units" transfer/unit-count) ; Counts UTF-16 units in a reply.
 (export "copy-text" transfer/write-text) ; Copies a page of a reply.
 
-(fn/private checked [(input transfer/TextInput) (term bool/T)] (pair/T i32/T text/T)
-  (let source (transfer/seal-text input)
-    (match (utf16/scalar-count (ref/cast u16-array/T source))
-      ((Ok _) (pair/make 0 source))
-      ((Err at) (pair/make 1 (text/format "unpaired UTF-16 surrogate in "
-        (if term "term" "source") " at offset " at))))))
-
 ; Seals one complete input and returns a status with its text or diagnostic.
-(export/values "checked" checked)
+(export/values "checked" documentation-input/checked)
 
 ; Reports the fence number, opening line and UTF-16 body range for each matching dX example.
 (fn examples [(source text/T) (term text/T)] text/T
