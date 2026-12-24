@@ -1,0 +1,2 @@
+; Selects a value without supplying prediction metadata.
+(fn choose [(b bool/T)] i32/T (if (if b false true) 1 2))

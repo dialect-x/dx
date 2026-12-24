@@ -1,0 +1,5 @@
+; Returns before reaching the likely branch.
+(fn early [] i32/T (if/likely (return 7) 1 2))
+
+; Returns before reaching the unlikely branch.
+(fn late [] i32/T (if/unlikely (return 8) 3 4))

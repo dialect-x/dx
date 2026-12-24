@@ -43,7 +43,9 @@ The [program tests](../../compiler/program.test.dx) verify that a reported missi
 
 The [diagnostic suite](../../compiler/diagnostic.test.dx) checks source positions after sequential binding expansion, nested trait requirements, conditional joins and match coverage in imported files.
 The [checker session](../../tests/check-session.mjs) exercises aliases, generic inference and iterator errors across revisions.
-The [branch hint tests](../../tests/branch-hint.mjs) verify that a return in the condition leaves no prediction metadata.
+Run `tests/run-wasm.sh branch-hints` to check the [branch hint payload](../../tests/wasm/branch-hints/check.dx) and compare hinted and plain execution.
+A return in the condition must leave no prediction metadata.
+The [placement check](../../tests/wasm/branch-hints/placement.dx) reads the independent `wasm-tools print` output to verify that each prediction immediately precedes its conditional instruction.
 
 The [pipeline tests](../../compiler/pipeline.test.dx) check command entry validation, shared native unit exports and tail calls that forward two results.
 The [program tests](../../compiler/program.test.dx) preserve private implementation bounds when either the trait or receiver is private.

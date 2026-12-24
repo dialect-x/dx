@@ -1,0 +1,13 @@
+(import placement)
+(import std/text)
+
+(test "branch hints must precede the two if instructions in order"
+  (let/* [
+    (wat "(func local.tee 0\n (@metadata.code.branch_hint \"\\00\")\n if (result i32) end\n (@metadata.code.branch_hint \"\\01\")\tif (result i32) end)")
+    (extra (text/format wat " (@metadata.code.branch_hint \"\\00\") if end"))]
+    (and
+      (placement/valid wat)
+      (! (placement/valid (text/replace wat "local.tee" "local.get")))
+      (! (placement/valid (text/replace wat "\\01" "\\00")))
+      (! (placement/valid (text/replace wat "\tif" "\tnop if")))
+      (! (placement/valid extra)))))

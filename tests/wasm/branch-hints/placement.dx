@@ -1,0 +1,16 @@
+(import std/array)
+(import std/text)
+
+; Checks both prediction values against the instructions printed by wasm-tools.
+; The first hint follows the local.tee that normalizes the exported boolean.
+(fn valid [(wat text/T)] bool/T
+  (let/* [
+    (tokens (array/map (array/of-iter (text/words wat)) (lambda [word] (get word value))))
+    (parts (text/split (text/join tokens " ") "(@metadata.code.branch_hint "))]
+    (match parts
+      ((:array before inner outer)
+        (and
+          (text/ends-with before " local.tee 0 ")
+          (text/starts-with inner "\"\\00\") if ")
+          (text/starts-with outer "\"\\01\") if ")))
+      (_ false))))

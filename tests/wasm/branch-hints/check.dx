@@ -1,0 +1,39 @@
+(import placement)
+(import std/cli)
+(import std/equal)
+(import std/text)
+(import std/wasm)
+
+; Runs the nested conditions without hints.
+(import/fn plain "plain" "choose" [bool/T] i32/T)
+; Runs the same conditions with opposite inner and outer predictions.
+(import/fn hinted "hinted" "choose" [bool/T] i32/T)
+; Returns before the likely branch.
+(import/fn early "exits" "early" [] i32/T)
+; Returns before the unlikely branch.
+(import/fn late "exits" "late" [] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected " label)) (cli/exit 1))))
+
+(fn/private hints [(file text/T)] (array/T byte-array/T)
+  (let bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap)))
+    (match (wasm/custom-sections bytes "metadata.code.branch_hint")
+      ((Ok sections) sections)
+      (_ (trap)))))
+
+; Verifies the exact custom section, independent disassembly and runtime results.
+(fn main [] unit/T
+  (do
+    (expect "plain branch metadata" (= (array/length (hints "plain.wasm")) 0))
+    (expect "unreachable branch metadata" (= (array/length (hints "exits.wasm")) 0))
+    ; Function zero has two predictions at offsets 7 and 15.
+    (expect "branch hint payload"
+      (match (hints "hinted.wasm")
+        ((:array data) (equal/same data (byte-array/literal 1 0 2 7 1 0 15 1 1)))
+        (_ false)))
+    (expect "branch hint placement"
+      (match (cli/read-file-text "hinted.wat") ((Ok wat) (placement/valid wat)) (_ false)))
+    (expect "early returns" (and (= (early) 7) (= (late) 8)))
+    (expect "plain choices" (and (= (plain false) 1) (= (plain true) 2)))
+    (expect "hinted choices" (and (= (hinted false) 1) (= (hinted true) 2)))))

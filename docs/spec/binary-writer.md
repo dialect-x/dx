@@ -37,7 +37,7 @@ It measures the type section before expanding the markers directly into the fina
 The [boundary tests](../../compiler/binary.test.dx) check changes in the encoded section length, later sections and a hint that registers another type.
 
 The [binary writer](../../compiler/binary.dx) combines a local store and its immediate read into `local.tee` after comparing the complete encoded index.
-A [source marker](../../compiler/binary.test.dx) or [branch hint](../../tests/branch-hint.mjs) between them keeps the read separate.
+A [source marker](../../compiler/binary.test.dx) or [branch hint](../../tests/wasm/branch-hints/placement.dx) between them keeps the read separate.
 
 ## Prediction hints
 
