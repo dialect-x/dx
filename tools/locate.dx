@@ -4,6 +4,7 @@
 (import std/iter)
 (import std/json)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/source-map :as sm)
 (import std/text)
@@ -46,16 +47,22 @@
         :map-error (lambda [arg] (text/format "invalid offset " arg)))
         (variant _ Ok (variant _ Points offsets))))))
 
-(fn/private display [(sources (array/T text/T)) (location (option/T sm/Location))] (result/T text/T text/T)
-  (match location
-    ((None) (variant _ Ok "unmapped"))
+(fn/private display [(sources (array/T text/T)) (offset i32/T) (location (option/T sm/Location))
+  (machine bool/T) (listing bool/T)] (result/T text/T text/T)
+  (let position (match location
+    ((None) (if machine "\"source\":null,\"line\":null,\"column\":null" "unmapped"))
     ((Some {:source :line :column})
-      (match (array/maybe-get sources source)
-        ((None) (variant _ Err (text/format "unknown source index " source)))
-        ((Some path) (variant _ Ok (text/format path ":" (one-based line) ":" (one-based column))))))))
+      (let path (try/option (array/maybe-get sources source)
+        :error (text/format "unknown source index " source))
+        (if machine
+          (text/format "\"source\":" (json/quote path) ",\"line\":" (one-based line) ",\"column\":" (one-based column))
+          (text/format path ":" (one-based line) ":" (one-based column))))))
+    (variant _ Ok
+      (if machine (text/format "{\"offset\":" offset "," position "}")
+        (if listing (text/format offset "\t" position) position)))))
 
 ; Resolves a complete source map request before returning any output lines.
-(fn resolve [(input text/T) (request Query)] (result/T (array/T text/T) text/T)
+(fn resolve [(input text/T) (request Query) (machine bool/T :default false)] (result/T (array/T text/T) text/T)
   (let map (try/result ((json/read-as Sidecar) input) :map-error (lambda [e] (text/of e)))
     (if (!= (get map version) 3) (variant _ Err "expected source map version 3")
       (match (sm/try-decode (get map mappings))
@@ -66,11 +73,11 @@
           (let sources (get map sources)
             (match request
               ((Points offsets)
-                (array/try-map offsets (lambda [offset] (display sources (sm/maybe-lookup index offset)))))
+                (array/try-map offsets (lambda [offset]
+                  (display sources offset (sm/maybe-lookup index offset) machine false))))
               ((Segments)
                 (array/try-of-iter (iter/map (sm/segments index) (lambda [segment]
-                  (result/map (display sources (get segment location)) (lambda [position]
-                    (text/format (get segment offset) "\t" position))))))))))))))
+                  (display sources (get segment offset) (get segment location) machine true))))))))))))
 
 (fn/private fail [(message text/T) (code i32/T)] unit/T
   (do (cli/eprintln (text/format "locate: " message)) (cli/exit code)))
@@ -78,15 +85,16 @@
 ; Resolves byte offsets or lists the segments of a dX source map read from stdin.
 (fn main [] unit/T
   (match (cli/parse-as "locate" "Resolve Wasm byte offsets using a dX source map on stdin."
-    (command/combine
+    (command/combine3
+      (command/flag "json" :help "Print one JSON object per result.")
       (command/flag "segments" :help "List every byte offset and source position, including gaps.")
       (command/rest "offset" "Decimal or 0x-prefixed byte offset.")
-      query))
-    ((Err why) (fail why 2))
-    ((Ok request)
+      (lambda [machine segments args] (pair/make (query segments args) machine))))
+    ([(Err why) _] (fail why 2))
+    ([(Ok request) machine]
       (match (cli/read-stdin-text)
         ((Err _) (fail "could not read UTF-8 from stdin" 1))
         ((Ok input)
-          (match (resolve input request)
+          (match (resolve input request machine)
             ((Err message) (fail message 1))
             ((Ok lines) (array/for-each lines (lambda [line] (cli/println line))))))))))

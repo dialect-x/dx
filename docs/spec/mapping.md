@@ -73,6 +73,8 @@ Check the outcome with `result/is-ok` or `result/is-err` and match the error for
 [`./dx locate OFFSET... < FILE.wasm.map`](../../.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index.
 [`std/source-map`](../../std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
 Use [`dx locate --segments`](../../tools/locate.dx) or `source-map/segments` to inspect the original segment order, including explicit gaps and entries superseded at the same byte offset.
+With `--json`, point lookups and segment listings emit JSON Lines with numeric byte offsets.
+Unmapped rows preserve the offset and set `source`, `line` and `column` to `null`.
 The [locator checks](../../tests/commands/locate.sh) compare the last row per byte with point queries on a mapped build.
 A malformed segment or unknown source index fails the listing before any output.
 The [call position benchmark](../../bench/emission.md#repeated-call-positions) checks the last mapping at each offset against the generated program.

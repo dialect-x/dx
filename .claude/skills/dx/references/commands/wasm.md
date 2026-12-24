@@ -151,3 +151,18 @@ echo '{"version":3,"sources":["math.dx"],"mappings":"gBACA,I"}' | ./dx locate --
 16	math.dx:2:1
 20	unmapped
 ```
+
+Add `--json` to either form for one JSON object per row.
+The numeric `offset` is the requested byte in a point query or the segment start in a listing.
+Mapped rows keep the original `source` spelling and use one-based `line` and UTF-16 `column` values.
+An unmapped row has `null` for all three location fields.
+Use this form when a path may contain tabs or newlines.
+
+```sh
+echo '{"version":3,"sources":["math.dx"],"mappings":"gBACA,I"}' | ./dx locate --json 18 20
+```
+
+```jsonl
+{"offset":18,"source":"math.dx","line":2,"column":1}
+{"offset":20,"source":null,"line":null,"column":null}
+```

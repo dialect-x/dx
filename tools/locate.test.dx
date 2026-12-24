@@ -10,6 +10,20 @@
         ((Ok (:array "unmapped" "lib%20one.dx:2:1" "unmapped")) true)
         (_ false)))))
 
+(test "JSON point queries retain the requested offsets and one-based coordinates beyond i32"
+  (let input "{\"version\":3,\"sources\":[\"x\"],\"mappings\":\"AA+/////D+/////D\"}"
+    (match (locate/resolve input (variant _ Points (array/literal _ 9)) :machine true)
+      ((Ok (:array "{\"offset\":9,\"source\":\"x\",\"line\":2147483648,\"column\":2147483648}")) true)
+      (_ false))))
+
+(test "JSON segments quote source names and make gaps explicit"
+  (let input "{\"version\":3,\"sources\":[\"a\\n\\\"🙂.dx\"],\"mappings\":\"AAAA,A\"}"
+    (match (locate/resolve input (variant _ Segments) :machine true)
+      ((Ok (:array
+        "{\"offset\":0,\"source\":\"a\\n\\\"🙂.dx\",\"line\":1,\"column\":1}"
+        "{\"offset\":0,\"source\":null,\"line\":null,\"column\":null}")) true)
+      (_ false))))
+
 (test "empty maps have no segments"
   (match (locate/resolve "{\"version\":3,\"sources\":[],\"mappings\":\"\"}" (variant _ Segments))
     ((Ok (:array)) true)

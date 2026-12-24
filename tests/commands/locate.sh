@@ -10,6 +10,15 @@ echo '{"version":3,"sources":["x.dx"],"mappings":"AAAA,A,AACA,C"}' > input
 printf '0\tx.dx:1:1\n0\tunmapped\n0\tx.dx:2:1\n1\tunmapped\n' | cmp - out
 "$dx" locate 0x1 0 < input > out
 printf 'unmapped\nx.dx:2:1\n' | cmp - out
+"$dx" locate --json --segments < input | "$dx" run "$repo/app/json-csv.dx" --no-header offset source line column > out
+printf '0,x.dx,1,1\n0,,,\n0,x.dx,2,1\n1,,,\n' | cmp - out
+"$dx" locate --json 0x2 0 2 < input > out
+cat > expected-json <<'JSON'
+{"offset":2,"source":null,"line":null,"column":null}
+{"offset":0,"source":"x.dx","line":2,"column":1}
+{"offset":2,"source":null,"line":null,"column":null}
+JSON
+cmp expected-json out
 "$dx" locate --help > help
 grep -Fq -- '--segments' help
 
@@ -23,6 +32,7 @@ reject() {
 reject 2 'cannot combine --segments with offsets' --segments 0 < /dev/null
 reject 2 'expected an offset or --segments' < /dev/null
 reject 1 'unknown source index 1' --segments <<< '{"version":3,"sources":["x"],"mappings":"AAAA,CCAA"}'
+reject 1 'unknown source index 1' --segments --json <<< '{"version":3,"sources":["x"],"mappings":"AAAA,CCAA"}'
 reject 1 'invalid mappings at UTF-16 offset 5' --segments <<< '{"version":3,"sources":["x"],"mappings":"AAAA,?"}'
 
 cat > sample.dx <<'DX'
