@@ -78,4 +78,4 @@ For malformed text supplied by a Wasm host, pass [unchecked UTF-16](../../../../
 dX text constructors validate the input before a consumer can see it.
 For [LEB128](../../../dx/references/standard-library/encoding.md#leb128), run `tests/run-wasm.sh bytes wasm-bodies wasm-interface` and `tests/commands.sh source-map`.
 For trapping reads, emit Wasmtime assertions from the [same offsets](../../../../../tests/wasm/bytes/order.dx) used for checked reads so the two sets of cases stay aligned.
-See [packed fields](../../../../../tests/wasm/bytes/pattern.dx) and [WebSocket frames](../../../../../tests/websocket.mjs).
+See [packed fields](../../../../../tests/wasm/bytes/pattern.dx) and [WebSocket frames](../../../../../tests/wasm/websocket/frame.dx).

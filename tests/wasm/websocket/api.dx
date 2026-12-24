@@ -1,0 +1,182 @@
+(import std/websocket :as ws)
+(import std/result)
+
+; Creates closing state for one endpoint.
+(import/fn connection "provider" "connection" [bool/T] ws/Closing)
+
+; Applies a numbered closing event.
+(import/fn change "provider" "change" [ws/Closing i32/T i32/T] (result/T ws/CloseStep ws/CloseError))
+
+; Requires a successful transition.
+(import/fn transition "provider" "transition" [(result/T ws/CloseStep ws/CloseError)] ws/CloseStep)
+
+; Extracts a rejected status code.
+(import/fn rejected-code "provider" "rejected-code" [(result/T ws/CloseStep ws/CloseError)] i32/T)
+
+; Returns the next closing state.
+(import/fn closing-next "provider" "closing-next" [ws/CloseStep] ws/Closing)
+
+; Reports whether writes must stop.
+(import/fn stop "provider" "stop" [ws/CloseStep] bool/T)
+
+; Extracts the outgoing close body.
+(import/fn send-body "provider" "send-body" [ws/CloseStep] byte-array/T)
+
+; Classifies the resulting close action.
+(import/fn action "provider" "action" [ws/CloseStep] i32/T)
+
+; Returns the peer status or its absence.
+(import/fn peer "provider" "peer" [ws/CloseStep] i32/T)
+
+; Decodes a close body.
+(import/fn close-read "provider" "close-read" [byte-array/T] (result/T ws/ClosePayload ws/CloseError))
+
+; Encodes a close code and reason.
+(import/fn close-write "provider" "close-write" [i32/T text/T] (result/T byte-array/T ws/CloseError))
+
+; Encodes a close without status.
+(import/fn empty-close "provider" "empty-close" [] byte-array/T)
+
+; Classifies a close encoding result.
+(import/fn close-result "provider" "close-result" [(result/T byte-array/T ws/CloseError)] i32/T)
+
+; Extracts an encoded close body.
+(import/fn encoded-close "provider" "encoded-close" [(result/T byte-array/T ws/CloseError)] byte-array/T)
+
+; Returns the decoded status or error.
+(import/fn close-code "provider" "close-code" [(result/T ws/ClosePayload ws/CloseError)] i32/T)
+
+; Extracts a decoded reason.
+(import/fn close-reason "provider" "close-reason" [(result/T ws/ClosePayload ws/CloseError)] text/T)
+
+; Counts code units in a reason.
+(import/fn reason-size "provider" "reason-size" [text/T] i32/T)
+
+; Returns one code unit of a reason.
+(import/fn reason-unit "provider" "reason-unit" [text/T i32/T] i32/T)
+
+; Extracts a received close payload.
+(import/fn close-data "provider" "close-data" [ws/Chunk] (result/T ws/ClosePayload ws/CloseError))
+
+; Creates a bounded receiver.
+(import/fn receiver "provider" "receiver" [i64/T] ws/Receiver)
+
+; Begins a frame.
+(import/fn begin "provider" "begin" [ws/Receiver ws/Header] (result/T ws/Receiver ws/ReceiveError))
+
+; Requires successful frame initialization.
+(import/fn ready "provider" "ready" [(result/T ws/Receiver ws/ReceiveError)] ws/Receiver)
+
+; Reports the frame initialization status.
+(import/fn started "provider" "started" [(result/T ws/Receiver ws/ReceiveError)] i64/T)
+
+; Checks the stream at end of input.
+(import/fn finish "provider" "finish" [ws/Receiver] i64/T)
+
+; Supplies a payload fragment.
+(import/fn feed "provider" "feed" [ws/Receiver byte-array/T] (result/T ws/Chunk ws/ReceiveError))
+
+; Classifies the result of receiving a fragment.
+(import/fn received "provider" "received" [(result/T ws/Chunk ws/ReceiveError)] i64/T)
+
+; Requires a successful payload fragment.
+(import/fn chunk "provider" "chunk" [(result/T ws/Chunk ws/ReceiveError)] ws/Chunk)
+
+; Returns the receiver after a fragment.
+(import/fn resume "provider" "resume" [ws/Chunk] ws/Receiver)
+
+; Returns the remaining payload length.
+(import/fn remaining "provider" "remaining" [ws/Chunk] i64/T)
+
+; Classifies a received fragment.
+(import/fn kind "provider" "kind" [ws/Chunk] i32/T)
+
+; Reads the binary contents of a fragment.
+(import/fn contents "provider" "contents" [ws/Chunk] byte-array/T)
+
+; Reports the decoded text length.
+(import/fn units "provider" "units" [ws/Chunk] i32/T)
+
+; Returns one decoded text unit.
+(import/fn unit-at "provider" "unit-at" [ws/Chunk i32/T] i32/T)
+
+; Initializes the message state.
+(import/fn init "provider" "init" [i64/T] (result/T ws/Messages ws/MessageError))
+
+; Recognizes a rejected message limit.
+(import/fn invalid "provider" "invalid" [(result/T ws/Messages ws/MessageError)] bool/T)
+
+; Requires a valid message state.
+(import/fn initial "provider" "initial" [(result/T ws/Messages ws/MessageError)] ws/Messages)
+
+; Advances message state with a header.
+(import/fn advance "provider" "advance" [ws/Messages ws/Header] (result/T ws/Step ws/MessageError))
+
+; Constructs a control header beyond the payload limit.
+(import/fn oversized-control "provider" "oversized-control" [i64/T] ws/Header)
+
+; Constructs a header with a negative length.
+(import/fn negative "provider" "negative" [] ws/Header)
+
+; Returns the state after a message event.
+(import/fn next "provider" "next" [(result/T ws/Step ws/MessageError)] ws/Messages)
+
+; Classifies a message event or ordering error.
+(import/fn event "provider" "event" [(result/T ws/Step ws/MessageError)] i32/T)
+
+; Returns the accepted message length.
+(import/fn total "provider" "total" [(result/T ws/Step ws/MessageError)] i64/T)
+
+; Returns the rejected additional length.
+(import/fn rejected "provider" "rejected" [(result/T ws/Step ws/MessageError)] i64/T)
+
+; Allocates input bytes.
+(import/fn make "provider" "make" [i32/T] byte-array/T)
+
+; Stores an input byte.
+(import/fn put "provider" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+
+; Returns an output byte.
+(import/fn byte-at "provider" "byte-at" [byte-array/T i32/T] i32/T)
+
+; Counts output bytes.
+(import/fn count "provider" "count" [byte-array/T] i32/T)
+
+; Encodes a header for the selected sender.
+(import/fn write "provider" "write" [bool/T i32/T i32/T i64/T] (result/T byte-array/T ws/HeaderError))
+
+; Requires a successfully encoded header.
+(import/fn written "provider" "written" [(result/T byte-array/T ws/HeaderError)] byte-array/T)
+
+; Classifies a header encoding error.
+(import/fn error "provider" "error" [(result/T byte-array/T ws/HeaderError)] i32/T)
+
+; Masks a fragment starting at the given key position.
+(import/fn mask "provider" "mask" [i32/T i32/T byte-array/T] ws/Masked)
+
+; Extracts masked bytes.
+(import/fn output "provider" "output" [ws/Masked] byte-array/T)
+
+; Returns the next key position.
+(import/fn position "provider" "position" [ws/Masked] i32/T)
+
+; Reads a header for the selected endpoint.
+(import/fn read "provider" "read" [bool/T byte-array/T i64/T] (result/T ws/Header ws/HeaderError))
+
+; Classifies a parsed header or error.
+(import/fn status "provider" "status" [(result/T ws/Header ws/HeaderError)] i32/T)
+
+; Returns the declared frame length.
+(import/fn length "provider" "length" [(result/T ws/Header ws/HeaderError)] i64/T)
+
+; Requires a complete header.
+(import/fn header "provider" "header" [(result/T ws/Header ws/HeaderError)] ws/Header)
+
+; Reports the header size.
+(import/fn size "provider" "size" [ws/Header] i32/T)
+
+; Returns the signed mask key or an out-of-range sentinel.
+(import/fn key "provider" "key" [ws/Header] i64/T)
+
+; Reconstructs the first wire byte.
+(import/fn first "provider" "first" [ws/Header] i32/T)

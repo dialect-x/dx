@@ -1,0 +1,130 @@
+(import api :as p)
+(import helper :as h)
+(import std/array)
+(import std/byte-array)
+(import std/iter)
+
+(fn/private parsed [(server bool/T) (first i32/T) (n i64/T) (size i32/T) (bytes byte-array/T)] unit/T
+  (let result (p/read server bytes n)
+    (do
+      (h/expect (= (p/status result) 0))
+      (h/expect (i64/= (p/length result) n))
+      (let header (p/header result)
+        (do
+          (h/expect (= (p/size header) size))
+          (h/expect (= (p/first header) first))
+          (h/expect (i64/= (p/key header)
+            (if server (i64/from-i32 -1985229329) (i64/literal "4294967296")))))))))
+
+(fn/private sample [(server bool/T) (first i32/T) (n i64/T) (length (array/T i32/T))] unit/T
+  (let/* [
+    (prefix (h/join (h/bytes (array/literal _ first (+ (if server 128 0) (array/get length 0))))
+      (h/slice (h/bytes length) 1 (array/length length))))
+    (end (byte-array/length prefix))
+    (frame (if server (h/join prefix (h/bytes (array/literal _ 137 171 205 239))) prefix))
+    (size (byte-array/length frame))
+    (written (p/written (p/write server -1985229329 first n)))]
+    (do
+      (h/same written frame)
+      (h/expect (= (p/status (p/read server written n)) 0))
+      (iter/for-each (iter/range 0 size) (lambda [i]
+        (let needed (if (< i 2) (+ i 1) (if (< i end) end size))
+          (h/expect (= (p/status (p/read server (h/slice frame 0 i) n)) needed)))))
+      (parsed server first n size frame)
+      (parsed server first n size (h/join frame (h/bytes (array/literal _ 255 255))))
+      (h/expect (= (p/status (p/read (! server) frame (h/max))) -4))
+      (if (i64/> n (i64/from-i32 0))
+        (let rejected (p/read server prefix (i64/- n (i64/from-i32 1)))
+          (do
+            (h/expect (= (p/status rejected) -9))
+            (h/expect (i64/= (p/length rejected) n))))
+        ()))))
+
+; These network byte sequences are independent of the provider's integer codecs.
+(fn/private lengths [(server bool/T) (first i32/T)] unit/T
+  (do
+    (sample server first (i64/from-i32 0) (array/literal _ 0))
+    (if (= first 136) () (sample server first (i64/from-i32 1) (array/literal _ 1)))
+    (sample server first (i64/from-i32 2) (array/literal _ 2))
+    (sample server first (i64/from-i32 125) (array/literal _ 125))
+    (if (< first 136)
+      (do
+        (sample server first (i64/from-i32 126) (array/literal _ 126 0 126))
+        (sample server first (i64/from-i32 65535) (array/literal _ 126 255 255))
+        (sample server first (i64/from-i32 65536) (array/literal _ 127 0 0 0 0 0 1 0 0))
+        (sample server first (i64/literal "81985529216486895") (array/literal _ 127 1 35 69 103 137 171 205 239))
+        (sample server first (h/max) (array/literal _ 127 127 255 255 255 255 255 255 255)))
+      ())))
+
+(fn/private invalid [(bytes (array/T i32/T)) (code i32/T)] unit/T
+  (h/expect (= (p/status (p/read false (h/bytes bytes) (h/max))) code)))
+
+(fn/private rejected [(client bool/T) (first i32/T) (n i64/T) (code i32/T)] unit/T
+  (h/expect (= (p/error (p/write client 0 first n)) code)))
+
+; Verifies all header widths, partial reads, role restrictions and invalid fields.
+(fn headers [] unit/T
+  (do
+    (array/for-each (array/literal bool/T false true) (lambda [server]
+      (do
+        (array/for-each (array/literal i32/T 0 1 2 128 129 130 136 137 138)
+          (lambda [first] (lengths server first)))
+        (rejected server 129 (i64/from-i32 -1) -7)
+        (rejected server 136 (i64/from-i32 1) -6)
+        (iter/for-each (iter/range 8 11) (lambda [code]
+          (do
+            (rejected server code (i64/from-i32 0) -3)
+            (rejected server (+ 128 code) (i64/from-i32 126) -5)
+            (rejected server (+ 128 code) (h/max) -5)))))))
+    (h/expect (= (p/status (p/read false (byte-array/create 0) (i64/from-i32 -1))) -1))
+    (array/for-each (array/literal i32/T 16 32 64) (lambda [bit]
+      (invalid (array/literal _ (+ 128 bit)) -2)))
+    (array/for-each (array/literal i32/T 3 4 5 6 7 11 12 13 14 15) (lambda [code]
+      (invalid (array/literal _ (+ 128 code)) (- -100 code))))
+    (iter/for-each (iter/range 8 11) (lambda [code]
+      (do
+        (invalid (array/literal _ code) -3)
+        (invalid (array/literal _ (+ 128 code) 126) -5)
+        (invalid (array/literal _ (+ 128 code) 127) -5))))
+    (invalid (array/literal _ 136 1) -6)
+    (invalid (array/literal _ 129 127 128) -7)
+    (invalid (array/literal _ 129 126 0 125) -8)
+    (invalid (array/literal _ 129 127 0 0 0 0 0 0 255 255) -8)
+    (let empty (h/bytes (array/literal _ 129 128 0 0 0 0))
+      (do
+        (h/expect (i64/= (p/key (p/header (p/read true empty (h/max)))) (i64/from-i32 0)))
+        (h/same (p/written (p/write true 0 129 (i64/from-i32 0))) empty)))))
+
+(fn/private masked [(bytes byte-array/T) (key i32/T) (offset i32/T)] byte-array/T
+  (let/* [
+    (copy (byte-array/clone bytes))
+    (result (p/mask key offset copy))]
+    (do
+      (h/same copy bytes)
+      (h/expect (= (p/position result) (i32/& (+ offset (byte-array/length bytes)) 3)))
+      (p/output result))))
+
+(fn/private split [(bytes byte-array/T) (key i32/T) (i i32/T)] byte-array/T
+  (let offset (i32/& i 3)
+    (h/join (masked (h/slice bytes 0 i) key 0)
+      (h/join (masked (byte-array/create 0) key offset)
+        (masked (h/slice bytes i (byte-array/length bytes)) key offset)))))
+
+; Checks the masked Hello example in both directions and across a page boundary.
+(fn masks [] unit/T
+  (let/* [
+    (key 939139389)
+    (hello (h/bytes (array/literal _ 72 101 108 108 111)))
+    (wire (h/bytes (array/literal _ 129 133 55 250 33 61 127 159 77 81 88)))
+    (prefix (p/written (p/write true key 129 (i64/from-i32 5))))
+    (large (byte-array/repeat 165 65537))
+    (expected (byte-array/create 65537))
+    (pattern (array/literal i32/T 137 171 205 239))]
+    (do
+      (iter/for-each (iter/range 0 6) (lambda [i]
+        (do
+          (h/same (h/join prefix (split hello key i)) wire)
+          (h/same (split (h/slice wire 6 11) key i) hello))))
+      (iter/for-each (iter/range 0 65537) (lambda [i]
+        (byte-array/set expected i (i32/^ 165 (array/get pattern (i32/& i 3))))))
+      (h/same (masked large -1985229329 0) expected))))

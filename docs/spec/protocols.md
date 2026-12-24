@@ -38,7 +38,10 @@ The proposed sequence starts with messages that work over existing streams.
 2. **WebSocket.**
    The pure codec reads and writes frame headers, masks chunks, tracks fragmented messages, streams data and validates Close payloads.
    The closing handshake accepts transport events and returns actions without host access.
-   Test fragmented frames, interleaved control frames, incremental UTF-8 validation, masking rules for each role, close handling and size limits before allocation.
+   The [frame checks](../../tests/wasm/websocket/frame.dx) compare independent wire bytes, partial headers, role-specific masking and size limits before allocation.
+   The [message checks](../../tests/wasm/websocket/message.dx) split UTF-8 scalars across frames with interleaved controls.
+   The [closing checks](../../tests/wasm/websocket/close.dx) verify status and reason bytes, simultaneous requests and terminal actions for both endpoints.
+   Run `tests/run-wasm.sh websocket` for all three without Node.
    Have the client adapter supply a fresh unpredictable masking key per frame.
    Keep the HTTP upgrade and TLS transport separate.
 3. **Network host.**

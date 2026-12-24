@@ -46,6 +46,8 @@ Keeping both files in the group lets `tests/run-wasm.sh --changed` select edits 
 For shared fixtures, add the repository path followed by its space-separated consumer groups to `tests/wasm/inputs.txt`.
 The runner copies each listed fixture into the group's private `$work` directory and selects the same groups when the fixture changes.
 Mixed requests still go to the shared runner as a whole.
+When importing a dX function returning `unit/T`, specify the [one-result Wasm signature](../../../../../docs/spec/external.md) as in [the WebSocket byte setter](../../../../../tests/wasm/websocket/api.dx).
+The default host signature has no result, so verify the link by running the group.
 When checking erased callbacks, [round-trip a stateful function](../../../../../tests/wasm/function-refs/check.dx) and verify its effect in the originating module.
 Substituting another function with the same signature should fail the check.
 Register shared runtime checks as `module` in [the ordered inventory](../../../../../tests/wasm-groups.txt).

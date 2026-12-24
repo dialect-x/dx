@@ -1,0 +1,327 @@
+(import std/websocket :as ws)
+(import std/byte-array)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Creates closing state for one endpoint.
+(fn connection [(server bool/T)] ws/Closing
+  (ws/closing (if server (variant ws/Role Server) (variant ws/Role Client))))
+
+; Applies a numbered closing event.
+(fn change [(s ws/Closing) (op i32/T) (code i32/T)] (result/T ws/CloseStep ws/CloseError)
+  (let payload (if (= code 0) (variant ws/ClosePayload NoStatus) (variant ws/ClosePayload Status code "x"))
+    (ws/close-step s
+      (match op
+        (0 (variant ws/CloseEvent RequestClose payload))
+        (1 (variant ws/CloseEvent PeerClose payload))
+        (2 (variant ws/CloseEvent CloseSent))
+        (3 (variant ws/CloseEvent SendFailed))
+        (4 (variant ws/CloseEvent Eof))
+        (_ (variant ws/CloseEvent Timeout))))))
+
+; Requires a successful transition.
+(fn transition [(r (result/T ws/CloseStep ws/CloseError))] ws/CloseStep
+  (match r ((Ok step) step) (_ (trap))))
+
+; Extracts a rejected status code.
+(fn rejected-code [(r (result/T ws/CloseStep ws/CloseError))] i32/T
+  (match r ((Err (BadCode n)) n) (_ (trap))))
+
+; Returns the next closing state.
+(fn closing-next [(s ws/CloseStep)] ws/Closing (get s next))
+
+; Reports whether writes must stop.
+(fn stop [(s ws/CloseStep)] bool/T (get s stop-writes))
+
+; Extracts the outgoing close body.
+(fn send-body [(s ws/CloseStep)] byte-array/T
+  (match (get s action) ((SendClose b) b) (_ (trap))))
+
+; Classifies the resulting close action.
+(fn action [(s ws/CloseStep)] i32/T
+  (match (get s action)
+    ((NoAction) 0)
+    ((SendClose _) 1)
+    ((Release (Complete _)) 2)
+    ((Release (Aborted (WriteFailed) _)) 3)
+    ((Release (Aborted (UnexpectedEof) _)) 4)
+    ((Release (Aborted (TimedOut) _)) 5)))
+
+; Returns the peer status or its absence.
+(fn peer [(s ws/CloseStep)] i32/T
+  (match (get s action)
+    ((Release (Complete (Status n _))) n)
+    ((Release (Complete (NoStatus))) 0)
+    ((Release (Aborted _ (Some (Status n _)))) n)
+    ((Release (Aborted _ (Some (NoStatus)))) 0)
+    (_ -1)))
+
+; Decodes a close body.
+(fn close-read [(b byte-array/T)] (result/T ws/ClosePayload ws/CloseError)
+  (ws/read-close b))
+
+; Encodes a close code and reason.
+(fn close-write [(code i32/T) (reason text/T)] (result/T byte-array/T ws/CloseError)
+  (ws/write-close (variant ws/ClosePayload Status code reason)))
+
+; Encodes a close without status.
+(fn empty-close [] byte-array/T
+  (match (ws/write-close (variant ws/ClosePayload NoStatus))
+    ((Ok b) b)
+    (_ (trap))))
+(fn/private issue [(e ws/CloseError)] i32/T
+  (match e
+    ((BadCode _) -1)
+    ((BadSize _) -2)
+    ((ReasonTooLong) -3)
+    ((BadUtf8 at) (- -100 at))
+    ((BadText at) (- -200 at))))
+
+; Classifies a close encoding result.
+(fn close-result [(r (result/T byte-array/T ws/CloseError))] i32/T
+  (match r ((Ok _) 0) ((Err e) (issue e))))
+
+; Extracts an encoded close body.
+(fn encoded-close [(r (result/T byte-array/T ws/CloseError))] byte-array/T
+  (match r ((Ok b) b) (_ (trap))))
+
+; Returns the decoded status or error.
+(fn close-code [(r (result/T ws/ClosePayload ws/CloseError))] i32/T
+  (match r
+    ((Ok (NoStatus)) 0)
+    ((Ok (Status code _)) code)
+    ((Err e) (issue e))))
+
+; Extracts a decoded reason.
+(fn close-reason [(r (result/T ws/ClosePayload ws/CloseError))] text/T
+  (match r ((Ok (Status _ s)) s) (_ (trap))))
+
+; Counts code units in a reason.
+(fn reason-size [(s text/T)] i32/T (text/code-unit-length s))
+
+; Returns one code unit of a reason.
+(fn reason-unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+
+; Extracts a received close payload.
+(fn close-data [(c ws/Chunk)] (result/T ws/ClosePayload ws/CloseError)
+  (match (get c payload)
+    ((CloseData value) (variant result/T Ok value))
+    (_ (trap))))
+
+; Creates a bounded receiver.
+(fn receiver [(limit i64/T)] ws/Receiver
+  (match (ws/receiver limit) ((Ok s) s) (_ (trap))))
+
+; Begins a frame.
+(fn begin [(s ws/Receiver) (h ws/Header)] (result/T ws/Receiver ws/ReceiveError)
+  (ws/begin-frame s h))
+
+; Requires successful frame initialization.
+(fn ready [(r (result/T ws/Receiver ws/ReceiveError))] ws/Receiver
+  (match r ((Ok s) s) (_ (trap))))
+(fn/private problem [(e ws/ReceiveError)] i64/T
+  (match e
+    ((InvalidText n) n)
+    ((OversizedControlPayload) (i64/from-i32 -8))
+    ((InvalidClose e) (i64/from-i32 (+ -1000 (issue e))))
+    ((ExcessPayload _ _) (i64/from-i32 -2))
+    ((ExpectedHeader) (i64/from-i32 -3))
+    ((IncompleteFrame n) (i64/- (i64/from-i32 -10) n))
+    ((IncompleteMessage) (i64/from-i32 -4))
+    ((Order (MessageTooLarge _ _)) (i64/from-i32 -5))
+    ((Order (AfterClose)) (i64/from-i32 -6))
+    ((Order _) (i64/from-i32 -7))))
+
+; Reports the frame initialization status.
+(fn started [(r (result/T ws/Receiver ws/ReceiveError))] i64/T
+  (match r ((Err e) (problem e)) (_ (i64/from-i32 -1))))
+
+; Checks the stream at end of input.
+(fn finish [(s ws/Receiver)] i64/T
+  (match (ws/finish s) ((Err e) (problem e)) (_ (i64/from-i32 -1))))
+
+; Supplies a payload fragment.
+(fn feed [(s ws/Receiver) (b byte-array/T)] (result/T ws/Chunk ws/ReceiveError) (ws/receive s b))
+
+; Classifies the result of receiving a fragment.
+(fn received [(r (result/T ws/Chunk ws/ReceiveError))] i64/T
+  (match r ((Err e) (problem e)) (_ (i64/from-i32 -1))))
+
+; Requires a successful payload fragment.
+(fn chunk [(r (result/T ws/Chunk ws/ReceiveError))] ws/Chunk
+  (match r ((Ok c) c) (_ (trap))))
+
+; Returns the receiver after a fragment.
+(fn resume [(c ws/Chunk)] ws/Receiver (get c next))
+
+; Returns the remaining payload length.
+(fn remaining [(c ws/Chunk)] i64/T (get c remaining))
+
+; Classifies a received fragment.
+(fn kind [(c ws/Chunk)] i32/T
+  (match (get c payload)
+    ((TextChunk _ end) (if end 129 1))
+    ((BinaryChunk _ end) (if end 130 2))
+    ((PingData _) 137)
+    ((PongData _) 138)
+    ((CloseData _) 136)
+    ((PendingControl) 0)))
+
+; Reads the binary contents of a fragment.
+(fn contents [(c ws/Chunk)] byte-array/T
+  (match (get c payload)
+    ((BinaryChunk b _) b)
+    ((PingData b) b)
+    ((PongData b) b)
+    (_ (trap))))
+(fn/private value [(c ws/Chunk)] text/T
+  (match (get c payload) ((TextChunk s _) s) (_ (trap))))
+
+; Reports the decoded text length.
+(fn units [(c ws/Chunk)] i32/T (text/code-unit-length (value c)))
+
+; Returns one decoded text unit.
+(fn unit-at [(c ws/Chunk) (i i32/T)] i32/T (text/code-unit-at (value c) i))
+
+; Initializes the message state.
+(fn init [(limit i64/T)] (result/T ws/Messages ws/MessageError) (ws/messages limit))
+
+; Recognizes a rejected message limit.
+(fn invalid [(r (result/T ws/Messages ws/MessageError))] bool/T
+  (match r ((Err (InvalidMessageLimit)) true) (_ false)))
+
+; Requires a valid message state.
+(fn initial [(r (result/T ws/Messages ws/MessageError))] ws/Messages
+  (match r ((Ok s) s) (_ (trap))))
+
+; Advances message state with a header.
+(fn advance [(s ws/Messages) (h ws/Header)] (result/T ws/Step ws/MessageError)
+  (ws/advance s h))
+
+; Constructs a control header beyond the payload limit.
+(fn oversized-control [(n i64/T)] ws/Header
+  (new ws/Header true (variant ws/Opcode Ping) n (variant option/T None) 2))
+
+; Constructs a header with a negative length.
+(fn negative [] ws/Header
+  (new ws/Header true (variant ws/Opcode Text) (i64/from-i32 -1) (variant option/T None) 2))
+
+; Returns the state after a message event.
+(fn next [(r (result/T ws/Step ws/MessageError))] ws/Messages
+  (match r ((Ok step) (get step next)) (_ (trap))))
+
+; Classifies a message event or ordering error.
+(fn event [(r (result/T ws/Step ws/MessageError))] i32/T
+  (match r
+    ((Ok step)
+      (match (get step part)
+        ((Data kind _ final)
+          (+ (if final 128 0) (match kind ((TextMessage) 1) ((BinaryMessage) 2))))
+        ((Control (Ping)) 137)
+        ((Control (Pong)) 138)
+        ((Control (Close)) 136)
+        (_ (trap))))
+    ((Err (UnexpectedContinuation)) -1)
+    ((Err (ExpectedContinuation)) -2)
+    ((Err (MessageTooLarge _ _)) -3)
+    ((Err (AfterClose)) -4)
+    ((Err (NegativeLength)) -5)
+    (_ (trap))))
+
+; Returns the accepted message length.
+(fn total [(r (result/T ws/Step ws/MessageError))] i64/T
+  (match r
+    ((Ok step) (match (get step part) ((Data _ n _) n) (_ (trap))))
+    ((Err (MessageTooLarge used _)) used)
+    (_ (trap))))
+
+; Returns the rejected additional length.
+(fn rejected [(r (result/T ws/Step ws/MessageError))] i64/T
+  (match r ((Err (MessageTooLarge _ length)) length) (_ (trap))))
+
+; Allocates input bytes.
+(fn make [(n i32/T)] byte-array/T (byte-array/create n))
+
+; Stores an input byte.
+(fn put [(b byte-array/T) (i i32/T) (n i32/T)] unit/T (byte-array/set b i n))
+
+; Returns an output byte.
+(fn byte-at [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+
+; Counts output bytes.
+(fn count [(b byte-array/T)] i32/T (byte-array/length b))
+
+; Encodes a header for the selected sender.
+(fn write [(client bool/T) (key i32/T) (first i32/T) (length i64/T)] (result/T byte-array/T ws/HeaderError)
+  (ws/write-header
+    (if client (variant ws/Sender FromClient key) (variant ws/Sender FromServer))
+    (>= first 128)
+    (match (i32/& first 15)
+      (0 (variant ws/Opcode Continuation))
+      (1 (variant ws/Opcode Text))
+      (2 (variant ws/Opcode Binary))
+      (8 (variant ws/Opcode Close))
+      (9 (variant ws/Opcode Ping))
+      (10 (variant ws/Opcode Pong))
+      (_ (trap)))
+    length))
+
+; Requires a successfully encoded header.
+(fn written [(r (result/T byte-array/T ws/HeaderError))] byte-array/T
+  (match r ((Ok data) data) (_ (trap))))
+
+; Classifies a header encoding error.
+(fn error [(r (result/T byte-array/T ws/HeaderError))] i32/T
+  (match r ((Err e) (status (variant (result/T ws/Header ws/HeaderError) Err e))) (_ 0)))
+
+; Masks a fragment starting at the given key position.
+(fn mask [(key i32/T) (pos i32/T) (chunk byte-array/T)] ws/Masked (ws/mask-chunk key pos chunk))
+
+; Extracts masked bytes.
+(fn output [(m ws/Masked)] byte-array/T (get m data))
+
+; Returns the next key position.
+(fn position [(m ws/Masked)] i32/T (get m next))
+
+; Reads a header for the selected endpoint.
+(fn read [(server bool/T) (b byte-array/T) (limit i64/T)] (result/T ws/Header ws/HeaderError)
+  (ws/read-header (if server (variant ws/Role Server) (variant ws/Role Client)) b limit))
+
+; Classifies a parsed header or error.
+(fn status [(r (result/T ws/Header ws/HeaderError))] i32/T
+  (match r
+    ((Ok _) 0)
+    ((Err (Incomplete n)) n)
+    ((Err (InvalidLimit)) -1)
+    ((Err (ReservedBits)) -2)
+    ((Err (UnknownOpcode n)) (- -100 n))
+    ((Err (FragmentedControl)) -3)
+    ((Err (WrongMask)) -4)
+    ((Err (OversizedControl)) -5)
+    ((Err (InvalidCloseLength)) -6)
+    ((Err (InvalidLength)) -7)
+    ((Err (NonMinimalLength)) -8)
+    ((Err (TooLarge _)) -9)))
+
+; Returns the declared frame length.
+(fn length [(r (result/T ws/Header ws/HeaderError))] i64/T
+  (match r ((Ok h) (get h length)) ((Err (TooLarge n)) n) (_ (trap))))
+
+; Requires a complete header.
+(fn header [(r (result/T ws/Header ws/HeaderError))] ws/Header
+  (match r ((Ok h) h) (_ (trap))))
+
+; Reports the header size.
+(fn size [(h ws/Header)] i32/T (get h size))
+
+; Returns the signed mask key or an out-of-range sentinel.
+(fn key [(h ws/Header)] i64/T
+  (match (get h mask) ((Some k) (i64/from-i32 k)) ((None) (i64/literal "4294967296"))))
+
+; Reconstructs the first wire byte.
+(fn first [(h ws/Header)] i32/T
+  (+ (if (get h final) 128 0)
+    (match (get h opcode)
+      ((Continuation) 0) ((Text) 1) ((Binary) 2)
+      ((Close) 8) ((Ping) 9) ((Pong) 10))))

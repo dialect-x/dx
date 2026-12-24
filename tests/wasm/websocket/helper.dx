@@ -1,0 +1,64 @@
+(import api :as p)
+(import std/array)
+(import std/byte-array :as b)
+(import std/iter)
+(import std/websocket :as ws)
+
+; Rejects an unexpected observation.
+(fn expect [(ok bool/T)] unit/T (if ok () (trap)))
+
+; Returns the largest representable WebSocket payload length.
+(fn max [] i64/T (i64/literal "9223372036854775807"))
+
+; Sends one independent wire example through the provider's byte accessors.
+(fn bytes [(values (array/T i32/T))] byte-array/T
+  (let/* [
+    (n (array/length values))
+    (out (p/make n))]
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i] (p/put out i (array/get values i))))
+      out)))
+
+; Compares output with independent bytes across the module boundary.
+(fn same [(actual byte-array/T) (expected byte-array/T)] unit/T
+  (let n (p/count actual)
+    (do
+      (expect (= n (byte-array/length expected)))
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (expect (= (p/byte-at actual i) (byte-array/get expected i))))))))
+
+; Copies a range excluding its end.
+(fn slice [(data byte-array/T) (start i32/T) (end i32/T)] byte-array/T
+  (match (b/slice data start end) ((Some part) part) (_ (trap))))
+
+; Joins two wire fragments.
+(fn join [(a byte-array/T) (b byte-array/T)] byte-array/T
+  (match (b/concat (array/literal byte-array/T a b)) ((Some data) data) (_ (trap))))
+
+(fn/private parse [(data byte-array/T)] ws/Header
+  (p/header (p/read (>= (byte-array/get data 1) 128) data (max))))
+
+; Requires the receiver to accept the next header.
+(fn begin [(s ws/Receiver) (data byte-array/T)] ws/Receiver
+  (let result (p/begin s (parse data))
+    (do (expect (i64/= (p/started result) (i64/from-i32 -1))) (p/ready result))))
+
+; Requires the receiver to reject a header with the given status.
+(fn reject [(s ws/Receiver) (data byte-array/T) (code i32/T)] unit/T
+  (expect (i64/= (p/started (p/begin s (parse data))) (i64/from-i32 code))))
+
+; Checks the observed fragment kind and remaining byte count.
+(fn feed [(s ws/Receiver) (data byte-array/T) (kind i32/T) (left i64/T)] ws/Chunk
+  (let result (p/feed s data)
+    (do
+      (expect (i64/= (p/received result) (i64/from-i32 -1)))
+      (let c (p/chunk result)
+        (do
+          (expect (= (p/kind c) kind))
+          (expect (i64/= (p/remaining c) left))
+          (if (= kind 0) (expect (i64/> left (i64/from-i32 0))) ())
+          c)))))
+
+; Reads the error status for a rejected fragment.
+(fn error [(s ws/Receiver) (data byte-array/T)] i64/T
+  (p/received (p/feed s data)))

@@ -102,15 +102,15 @@ The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exer
 The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tests/run-wasm.sh --changed`, including consumers of shared fixtures.
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
-The [function reference checks](docs/spec/call-inference.md) exercise typed and erased callbacks across modules on both compiler interfaces without Node.
+The [WebSocket checks](docs/spec/protocols.md) verify wire bytes, fragmented messages and close actions across Wasm modules on both compiler interfaces without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move WebSocket frame and closing state checks to dX on both compiler interfaces without Node.
-Preserve independent wire examples, fragmented reads and the order of close actions.
+Move portable and native two-word arithmetic checks to dX without Node.
+Compare both words with independent expected values and retain multi-value exports and pipeline coverage.
 
 ## Bootstrap details
 

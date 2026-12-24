@@ -1,0 +1,21 @@
+(import frame)
+(import message)
+(import close)
+
+; Checks header lengths, incomplete reads and invalid fields.
+(fn headers [] bool/T (do (frame/headers) true))
+
+; Checks independent wire bytes and key offsets across fragments.
+(fn masks [] bool/T (do (frame/masks) true))
+
+; Checks message ordering, continuation lengths and control frames.
+(fn messages [] bool/T (do (message/messages) true))
+
+; Checks fragmented text and binary frames, including partial scalars.
+(fn chunks [] bool/T (do (message/chunks) true))
+
+; Checks encoded close statuses and decoded reasons.
+(fn payloads [] bool/T (do (close/payloads) true))
+
+; Checks endpoint actions during local, remote and simultaneous closure.
+(fn transitions [] bool/T (do (close/transitions) true))

@@ -1,0 +1,163 @@
+(import api :as p)
+(import helper :as h)
+(import std/array)
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/websocket :as ws)
+
+(fn/private wide [(n i32/T)] i64/T (i64/from-i32 n))
+
+(fn/private header [(code i32/T) (size i32/T)] byte-array/T
+  (h/bytes (array/literal _ code size)))
+
+(fn/private huge [(code i32/T)] byte-array/T
+  (h/bytes (array/literal _ code 127 127 255 255 255 255 255 255 255)))
+
+(fn/private step [(state ws/Messages) (bytes byte-array/T) (event i32/T)] (result/T ws/Step ws/MessageError)
+  (let result (p/advance state (p/header (p/read false bytes (h/max))))
+    (do (h/expect (= (p/event result) event)) result)))
+
+(fn/private payload [(state ws/Messages) (bytes byte-array/T) (event i32/T) (total i64/T)] ws/Messages
+  (let result (step state bytes event)
+    (do (h/expect (i64/= (p/total result) total)) (p/next result))))
+
+(fn/private excess [(state ws/Messages) (bytes byte-array/T) (total i64/T) (rejected i64/T)] unit/T
+  (let result (step state bytes -3)
+    (do
+      (h/expect (i64/= (p/total result) total))
+      (h/expect (i64/= (p/rejected result) rejected)))))
+
+(fn/private fragments [(idle ws/Messages) (kind i32/T)] unit/T
+  (let/* [
+    (open (payload idle (header kind 3) kind (wide 3)))
+    (ping (p/next (step open (header 137 125) 137)))
+    (more (payload ping (header 0 1) kind (wide 4)))
+    (pong (p/next (step more (header 138 0) 138)))]
+    (do
+      (array/for-each (array/literal i32/T 1 2 129 130) (lambda [code]
+        (do (step open (header code 0) -2) ())))
+      (excess pong (header 128 2) (wide 4) (wide 2))
+      (let done (payload pong (header 128 1) (+ kind 128) (wide 5))
+        (do
+          (step done (header 128 0) -1)
+          (payload done (header 129 5) 129 (wide 5))))
+      ; Resume the original state with two independent endings.
+      (payload open (header 128 2) (+ kind 128) (wide 5))
+      (let closed (p/next (step open (header 136 2) 136))
+        (array/for-each (array/literal i32/T 128 129 130 136 137 138) (lambda [code]
+          (do (step closed (header code 0) -4) ())))))))
+
+; Checks fragment order, interleaved control frames and totals up to the largest frame length.
+(fn messages [] unit/T
+  (do
+    (h/expect (p/invalid (p/init (wide -1))))
+    (h/expect (= (p/event (p/advance (p/initial (p/init (wide 1))) (p/negative))) -5))
+    (let idle (p/initial (p/init (wide 5)))
+      (do
+        (step idle (header 0 0) -1)
+        (step idle (header 128 0) -1)
+        (excess idle (header 129 6) (wide 0) (wide 6))
+        (fragments idle 1)
+        (fragments idle 2)))
+    (let empty (payload (p/initial (p/init (wide 0))) (header 1 0) 1 (wide 0))
+      (do
+        (excess empty (header 128 1) (wide 0) (wide 1))
+        (payload (p/next (step empty (header 137 1) 137)) (header 128 0) 129 (wide 0))))
+    (let full (payload (p/initial (p/init (h/max))) (huge 2) 2 (h/max))
+      (do
+        (excess full (header 0 1) (h/max) (wide 1))
+        (excess full (huge 128) (h/max) (h/max))
+        (payload full (header 128 0) 130 (h/max))))
+    ()))
+
+(fn/private decoded [(s ws/Receiver) (bytes byte-array/T) (kind i32/T) (expected text/T) (left i32/T)] ws/Receiver
+  (let chunk (h/feed s bytes kind (wide left))
+    (do
+      (h/expect (= (p/units chunk) (text/code-unit-length expected)))
+      (iter/for-each (iter/range 0 (p/units chunk)) (lambda [i]
+        (h/expect (= (p/unit-at chunk i) (text/code-unit-at expected i)))))
+      (p/resume chunk))))
+
+(fn/private raw [(s ws/Receiver) (bytes byte-array/T) (kind i32/T) (expected byte-array/T) (left i64/T)] ws/Receiver
+  (let chunk (h/feed s bytes kind left)
+    (do (h/same (p/contents chunk) expected) (p/resume chunk))))
+
+(fn/private single [(n i32/T)] byte-array/T (h/bytes (array/literal _ n)))
+
+(fn/private hello [(initial ws/Receiver)] unit/T
+  (let/* [
+    (wire (h/bytes (array/literal _ 129 133 55 250 33 61 127 159 77 81 88)))
+    (frame (h/begin initial (h/slice wire 0 6)))]
+    (do
+      (h/expect (i64/= (p/finish frame) (wide -15)))
+      (iter/for-each (iter/range 0 5) (lambda [split]
+        (let partial (decoded frame (h/slice wire 6 (+ 6 split)) 1
+          (text/slice-code-units "Hello" 0 split) (- 5 split))
+          (do
+            (h/reject partial (header 137 0) (+ -15 split))
+            (h/expect (i64/= (h/error partial wire) (wide -2)))
+            (let end (decoded partial (h/slice wire (+ 6 split) 11) 129
+              (text/slice-code-units "Hello" split 5) 0)
+              (h/expect (i64/= (p/finish end) (wide -1)))))))))))
+
+; Applies a fresh four-byte key to each short fixture without calling the implementation.
+(fn/private masked [(bytes byte-array/T) (key byte-array/T)] byte-array/T
+  (h/bytes (array/init (byte-array/length bytes) (lambda [i]
+    (i32/^ (byte-array/get bytes i) (byte-array/get key i))))))
+
+(fn/private scalar [(initial ws/Receiver) (split i32/T)] unit/T
+  (let/* [
+    (a (h/bytes (array/literal _ 17 18 19 20)))
+    (b (h/bytes (array/literal _ 129 130 131 132)))
+    (smile (h/bytes (array/literal _ 240 159 153 130)))
+    (first (h/join (single 65) (h/slice smile 0 split)))
+    (last (h/join (h/slice smile split 4) (single 66)))
+    (start (h/begin initial (h/join (header 1 (+ 128 (byte-array/length first))) a)))
+    (partial (decoded start (masked first a) 1 "A" 0))
+    (ping (raw (h/begin partial (h/bytes (array/literal _ 137 129 1 2 3 4)))
+      (single 254) 137 (single 255) (wide 0)))
+    (empty (byte-array/repeat 0 0))
+    (pong (raw (h/begin ping (h/join (header 138 128) a)) empty 138 empty (wide 0)))
+    (pending (h/begin pong (h/join (header 128 (+ 128 (byte-array/length last))) b)))]
+    (do
+      (h/expect (i64/= (p/finish partial) (wide -4)))
+      (h/expect (i64/= (h/error pending (single 129)) (wide 1)))
+      (h/expect (i64/= (h/error (h/begin pong (h/join (header 128 128) b)) empty) (wide 1)))
+      (let done (decoded pending (masked last b) 129 "🙂B" 0)
+        (do
+          (h/expect (i64/= (h/error (h/begin done (header 129 1)) (single 255)) (wide 0)))
+          (h/expect (i64/= (p/finish done) (wide -1))))))))
+
+(fn/private binary [(initial ws/Receiver)] unit/T
+  (let/* [
+    (part (raw (h/begin initial (header 2 1)) (single 255) 2 (single 255) (wide 0)))
+    (more (raw (h/begin part (header 128 2)) (single 0) 2 (single 0) (wide 1)))
+    (done (raw more (single 128) 130 (single 128) (wide 0)))
+    (empty (byte-array/repeat 0 0))
+    (text-state (decoded (h/begin done (header 129 0)) empty 129 "" 0))
+    (binary-state (raw (h/begin text-state (header 130 0)) empty 130 empty (wide 0)))
+    (close (h/feed (h/begin binary-state (header 136 0)) empty 136 (wide 0)))
+    (closed (p/resume close))]
+    (do
+      (h/reject part (header 128 12) -5)
+      (h/expect (= (p/close-code (p/close-data close)) 0))
+      (h/reject closed (header 129 0) -6)
+      (h/expect (i64/= (p/finish closed) (wide -1))))))
+
+; Checks partial frame input, UTF-8 scalar boundaries, message completion and invalid transitions.
+(fn chunks [] unit/T
+  (let initial (p/receiver (wide 12))
+    (do
+      (h/expect (i64/= (p/started (p/begin initial (p/oversized-control (h/max)))) (wide -8)))
+      (h/expect (i64/= (h/error initial (byte-array/repeat 0 0)) (wide -3)))
+      (h/reject initial (header 128 0) -7)
+      (h/reject initial (header 129 13) -5)
+      (hello initial)
+      (iter/for-each (iter/range 1 4) (lambda [split] (scalar initial split)))
+      (binary initial)
+      (h/expect (i64/= (h/error (h/begin initial (header 129 4))
+        (h/bytes (array/literal _ 65 66 240 159))) (wide 2)))
+      (raw (h/begin (p/receiver (h/max)) (huge 130)) (single 7) 2 (single 7)
+        (i64/- (h/max) (wide 1)))
+      ())))

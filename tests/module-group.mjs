@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkExternReferences} from './extern-references.mjs'
-import {checkWebSocket} from './websocket.mjs'
 import {checkRandom} from './random.mjs'
 
 function dxGroup(name) {
@@ -20,7 +19,6 @@ const remaining = {
   },
   exceptions: (work, compile) => checkExceptions(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
-  websocket: (work, compile) => checkWebSocket(compile),
   random: (work, compile) => checkRandom(compile),
 }
 
