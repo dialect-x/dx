@@ -2,7 +2,6 @@ import {execFileSync} from 'node:child_process'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkArrayData} from './array-data.mjs'
 import assert from 'node:assert/strict'
-import {checkDataRuns} from './data-runs.mjs'
 import {readdirSync, readFileSync} from 'node:fs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {memoryFixtures, moduleCompiler} from './fixture.mjs'
@@ -26,8 +25,6 @@ if (!core) {
   const selection = adapter ? ['--adapter', adapter] : ['--compiler', command, '--jobs', '1']
   execFileSync('bash', ['tests/run-wasm.sh', '--shared', ...selection], {stdio: 'inherit'})
 }
-
-checkDataRuns(compile)
 
 const std = new URL('../std/', import.meta.url)
 for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {

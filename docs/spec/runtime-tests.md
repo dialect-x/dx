@@ -58,7 +58,10 @@ The [compiler checks](../../tests/signatures.mjs) verify the source location and
 
 The [data segment checks](../../tests/command-exports.mjs) compare builds with and without unused passive data and drop a segment through its declaring namespace.
 The [integer checks](../../tests/integer-data.mjs) compare packed bytes with independently encoded words.
-The [floating-point and vector checks](../../tests/data-runs.mjs) compare memory contents with Wasm stores for both float widths and all six lane shapes.
+The [floating-point and vector checks](../../tests/wasm/data-runs/check.dx) compare memory contents with [independent Wasm stores](../../tests/wasm/data-runs/reference.wat) for both float widths and all six lane shapes.
+Run `tests/run-wasm.sh data-runs` for module builds or `bash tests/wasm/group.sh data-command --compiler FILE.wasm` for exported command memories.
+A mismatch reports the first differing byte offset instead of the expected length.
+The WAST runner registers each command directly because Wasmtime command preloads reject memory exports.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) reject invalid typed runs even in unused segments.
 
 The [linear memory tests](../../tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.

@@ -1,0 +1,26 @@
+; Reads the active and passive scalar runs.
+(import/memory heap "scalar" "heap" 1)
+; Reads the mixed vector run.
+(import/memory mixed "vector" "m" 1)
+; Reads the independent scalar stores.
+(import/memory scalar "reference" "scalar" 1)
+; Reads the independent vector stores.
+(import/memory lanes "reference" "vector" 1)
+; Installs the passive double values.
+(import/fn copy "scalar" "copy" [] unit/T :wasm/type (FnRef unit/T))
+; Installs the UTF-8 and vector values.
+(import/fn init "vector" "init" [] unit/T :wasm/type (FnRef unit/T))
+
+(fn/private first-scalar [(i i32/T)] i32/T
+  (if (or (= i 93) (!= (memory/load-byte heap i) (memory/load-byte scalar i)))
+    i (first-scalar (+ i 1))))
+
+(fn/private first-vector [(i i32/T)] i32/T
+  (if (or (= i 102) (!= (memory/load-byte mixed i) (memory/load-byte lanes i)))
+    i (first-vector (+ i 1))))
+
+; Returns the first differing scalar byte or the length of the data.
+(fn scalars [] i32/T (do (copy) (first-scalar 0)))
+
+; Returns the first differing vector byte or the length of the data.
+(fn vectors [] i32/T (do (init) (first-vector 0)))

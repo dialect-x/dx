@@ -1,0 +1,16 @@
+; Holds vector lanes next to UTF-8 text.
+(memory m 1)
+; Exposes the initialized memory to the checker.
+(export "m" (memory m))
+; Mixes all six lane shapes with two different UTF-8 widths.
+(passive-data seed ["é"
+  (:i8x16 0 1 2 3 4 5 6 7 8 9 10 11 12 13 -128 255)
+  (:i16x8 -32768 1 2 3 4 5 6 65535)
+  (:i32x4 -2147483648 2 3 4294967295)
+  (:i64x2 "9007199254740993" "18446744073709551615")
+  (:f32x4 "0.2" "-0" inf -nan:0x1)
+  (:f64x2 -inf 0.2)
+  "🦀"])
+; Initializes the full mixed segment.
+(export "init" init)
+(fn/private init [] unit/T (memory/init m seed 0 0 102))

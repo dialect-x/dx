@@ -75,6 +75,7 @@ case $group in
   binding-depth) suite=depth ;;
   extern) suite=extern-refs ;;
   order) suite=link ;;
+  data-command) suite=data-runs ;;
 esac
 if [[ ! $suite =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$suite/run.sh ]]; then
   echo "Unknown Wasm group $group" >&2

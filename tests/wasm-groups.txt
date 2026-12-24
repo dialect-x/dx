@@ -19,6 +19,7 @@ inference module
 record-fields module
 i31-keys module
 bytes module
+data-runs module
 arrays module
 base64 module
 utf8 module

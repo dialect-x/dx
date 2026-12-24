@@ -1,0 +1,12 @@
+; Holds the active and passive floating-point data.
+(memory heap 1)
+; Exposes the combined memory to the checker.
+(export "heap" (memory heap))
+; Includes the exact f32 midpoint and a value immediately above it.
+(data heap 1 [(:f32 "0.2" "-0" "1.000000059604644775390625" "1.000000059604644775390625000001"
+  "1e-45" -inf nan -nan:0x1 nan:0x7FFFFF)])
+; Exercises signed zero, subnormal values and NaN payloads.
+(passive-data seed [(:f64 0.2 -0 5e-324 inf -nan nan:0x123456789abcd -nan:0xFFFFFFFFFFFFF)])
+; Appends the f64 payload after the unaligned f32 values.
+(export "copy" copy)
+(fn/private copy [] unit/T (memory/init heap seed 37 0 56))
