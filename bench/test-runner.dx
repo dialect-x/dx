@@ -1,0 +1,125 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/iter)
+(import std/map)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Row [(jobs i32/T) (compiler (array/T i64/T)) (warm (array/T i64/T)) (edit (array/T i64/T))])
+(struct/private Run [(output byte-array/T) (ns i64/T)])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private number [(s text/T)] (result/T i32/T text/T)
+  (match (text/parse-i32 s)
+    ((Some n) :when (> n 0) (variant _ Ok n))
+    (_ (raise (text/format "Expected a positive count, got " s)))))
+
+; Validates the worker counts in order and rejects equivalent decimal spellings.
+(fn workers [(args (array/T text/T))] (result/T (array/T i32/T) text/T)
+  (if (= (array/length args) 0) (variant _ Ok (array/literal _ 1 12))
+    (let seen ((map/create i32/T bool/T))
+      (array/try-map args (lambda [(arg text/T)] (result/T i32/T text/T)
+        (let n (try/result (number arg))
+          (if (map/contains seen n) (raise "Expected distinct worker counts")
+            (do (map/put seen n true) (variant _ Ok n)))))))))
+
+; Checks that the summary accounts for every named success in the captured output.
+(fn summary [(output text/T)] (result/T text/T text/T)
+  (let/* [
+    (lines (text/lines (text/trim-end output)))
+    (n (- (array/length lines) 1))
+    (expected (text/format n " passed, 0 failed, 0 file errors"))]
+    (if (and (> n 0) (text/= (array/get lines n) expected)
+      (iter/all (iter/range 0 n) (lambda [i] (text/starts-with (array/get lines i) "ok "))))
+      (variant _ Ok expected)
+      (raise "Test output does not match its summary"))))
+
+(fn/private read [(path text/T)] text/T
+  (match (cli/read-file-text path)
+    ((Ok source) source)
+    (_ (do (fail (text/format "Cannot read " path)) (trap)))))
+
+(fn/private write [(path text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/overwrite-file-at 3 path bytes)
+        ((Ok _) ())
+        (_ (fail (text/format "Cannot edit " path)))))
+    (_ (trap))))
+
+(fn/private run [(dx text/T) (jobs i32/T)] Run
+  (let/* [
+    (args (array/literal _ "test" "--jobs" (text/of-i32 jobs)))
+    (start (clock/now))
+    (result (process/capture dx args 16777216))
+    (ns (duration/nanoseconds (clock/since start)))]
+    (match result
+      ((Ok {status (Exited 0) :stdout}) (new Run stdout ns))
+      (_ (do (fail (text/format "Test command failed with " jobs " workers")) (trap))))))
+
+(fn/private measure [(dx text/T) (jobs i32/T) (baseline byte-array/T)] i64/T
+  (let sample (run dx jobs)
+    (if (equal/same baseline (get sample output)) (get sample ns)
+      (do (fail (text/format "Test output changed with " jobs " workers")) (trap)))))
+
+(fn/private median [(samples (array/T i64/T))] text/T
+  (let middle (array/get (array/sorted samples) (i32/>>> (array/length samples) 1))
+    (text/of-i64 (i64// (i64/+ middle (i64/from-i32 500000)) (i64/from-i32 1000000)))))
+
+(fn/private benchmark [(dx text/T) (files text/T) (count i32/T) (jobs (array/T i32/T))] unit/T
+  (let/* [
+    (checker "compiler/lookup.dx")
+    (test-file "tests/argument.test.dx")
+    (source (read checker))
+    (marker "expected at least one name")
+    (_ (if (= (array/length (text/split source marker)) 2) () (fail "Expected one checker diagnostic")))
+    (samples (lambda [] (array/repeat (i64/from-i32 0) count)))
+    (rows (array/map jobs (lambda [n] (new Row n (samples) (samples) (samples)))))
+    (width (array/length rows))
+    (baseline (get (run dx (array/get jobs 0)) output))
+    (status (match (utf8/decode baseline)
+      ((Ok text) (match (summary text) ((Ok s) s) ((Err why) (do (fail why) (trap)))))
+      (_ (do (fail "Invalid test output") (trap)))))]
+    (do
+      (iter/for-each (iter/range 0 count) (lambda [round]
+        (iter/for-each (iter/range 0 width) (lambda [i]
+          (let/* [
+            (row (array/get rows (if (= (i32/& round 1) 0) i (- (- width 1) i))))
+            (n (get row jobs))]
+            (do
+              (write checker (text/replace source marker (text/format marker " " n "-" round)))
+              (array/set (get row compiler) round (measure dx n baseline))
+              (array/set (get row warm) round (measure dx n baseline))
+              (write test-file (text/format (read test-file) "\n; benchmark edit\n"))
+              (array/set (get row edit) round (measure dx n baseline))))))))
+      (cli/println (text/format status " across " files " files"))
+      (cli/println (text/format "Median milliseconds over " count (if (= count 1) " run" " runs")))
+      (cli/println "jobs  compiler-edit  unchanged  test-edit")
+      (array/for-each rows (lambda [row]
+        (cli/println (text/format (get row jobs) " " (median (get row compiler)) " "
+          (median (get row warm)) " " (median (get row edit)))))))))
+
+; Compares compiler edits, unchanged suites and test edits in alternating worker order.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx files :rest options)
+      (let/* [
+        (args (if (= (array/length options) 0) (array/literal _ "3") options))]
+        (match args
+          ((:array n :rest counts)
+            (match (number n)
+              ((Ok count) :when (= (i32/& count 1) 1)
+                (match (workers counts)
+                  ((Ok jobs) (benchmark dx files count jobs))
+                  ((Err why) (fail why))))
+              (_ (fail "Expected a positive odd sample count"))))
+          (_ (trap)))))
+    (_ (cli/exit 2))))

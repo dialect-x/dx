@@ -4,14 +4,16 @@
 
 ## Test runner feedback
 
-Run `node bench/test-runner.mjs 3` with a trusted seed at `lib/dx.wasm`.
+Run `bench/test-runner.sh 3` on Linux amd64 with a trusted seed at `lib/dx.wasm` and a native build host.
+The script builds a test host in the copy with the [Wasmtime C API SDK](../docs/guide/installation.md).
 The benchmark copies the sources into a temporary directory and checks that the copy includes the same test files as the checkout.
-It builds once and alternates the order of one and four workers by default.
-Append distinct worker counts to compare other configurations, for example `node bench/test-runner.mjs 3 4 8 12 16`.
+It builds once and alternates the order of one and twelve workers by default.
+Append distinct worker counts to compare other configurations, for example `bench/test-runner.sh 3 4 8 12 16`.
 Use an odd sample count and keep other compiler jobs idle during the run.
 The benchmark changes a diagnostic in the checker to force a compiler rebuild and invalidate the test cache.
 It then runs the same suite unchanged and after appending a comment to `tests/argument.test.dx`.
-Each invocation must produce exactly the same test output.
+The [driver](test-runner.dx) checks the success count against the named tests and compares each complete output byte for byte with the first run.
+Before reporting times, the script checks that the compiler cache contains a distinct binary for the baseline and each diagnostic edit.
 
 The child processes use a private home directory and private dX and Wasmtime caches.
 This keeps an earlier run of the same edit from precompiling the measured compiler.

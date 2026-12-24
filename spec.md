@@ -79,14 +79,15 @@ Use [prepare-editor](docs/guide/compiler.md) to edit in-memory files and inspect
 The [snapshot](bench/edits.md#in-memory-document-edits), [command edit](bench/builds.md#editing-one-imported-function), [expression](bench/workloads.md#expression-evaluation) and [resident query](bench/queries.md) benchmarks run without Node.
 Use [open-positions](docs/guide/compiler.md) for point, offset and batch lookups with a shared [bounded cache](.claude/skills/dx/references/standard-library/maps.md#bounded-caches).
 The [type query benchmark](bench/locations.md#local-and-batched-positions) measures resident and in-memory lookups without Node.
+The [test runner benchmark](bench/tests.md#test-runner-feedback) verifies the test inventory, output and rebuilt compiler binaries without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [test runner benchmark](bench/tests.md) to dX.
-Check test names and output across worker counts, compiler rebuilds, unchanged runs and single-file edits.
+Move the [build session benchmark](bench/builds.md#build-sessions) to dX.
+Compare resident and one-shot builds byte for byte across dependency edits, command and module output and an optional baseline compiler.
 
 ## Bootstrap details
 

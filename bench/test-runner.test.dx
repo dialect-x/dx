@@ -1,0 +1,19 @@
+(import test-runner)
+(import std/array)
+
+(test "runner counts are positive, distinct and preserve order"
+  (and
+    (match (test-runner/workers (array/literal _ "12" "1" "8"))
+      ((Ok (:array 12 1 8)) true) (_ false))
+    (match (test-runner/workers (array/literal _ "1" "01")) ((Err _) true) (_ false))
+    (match (test-runner/workers (array/literal _ "0")) ((Err _) true) (_ false))
+    (match (test-runner/workers (array/literal _ "2147483648")) ((Err _) true) (_ false))))
+
+(test "runner summaries must count all named successes and reject missing or failed tests"
+  (and
+    (match (test-runner/summary "ok file · one\nok file · two\n2 passed, 0 failed, 0 file errors\n")
+      ((Ok "2 passed, 0 failed, 0 file errors") true) (_ false))
+    (match (test-runner/summary "ok one\n2 passed, 0 failed, 0 file errors\n") ((Err _) true) (_ false))
+    (match (test-runner/summary "failed one\n1 passed, 0 failed, 0 file errors\n") ((Err _) true) (_ false))
+    (match (test-runner/summary "0 passed, 0 failed, 0 file errors\n") ((Err _) true) (_ false))
+    (match (test-runner/summary "") ((Err _) true) (_ false))))
