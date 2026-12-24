@@ -34,3 +34,6 @@ export const moduleGroups = Object.fromEntries(
     .map(line => line.split(' '))
     .filter(([, kind]) => kind === 'module')
     .map(([name]) => [name, remaining[name] ?? dxGroup(name)]))
+
+/** Lists independent dX drivers that can share the suite's worker pool. */
+export const driverGroups = Object.keys(moduleGroups).filter(name => !Object.hasOwn(remaining, name))

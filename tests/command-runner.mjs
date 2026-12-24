@@ -174,10 +174,14 @@ try {
   // The parallel runtime checks split the interface suite once and share the private compiler copy.
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler() {}', {flag: 'wx'})
+  writeFileSync(join(cwd, 'tests/module-group.mjs'), "export const driverGroups = ['bytes']", {flag: 'wx'})
+  mkdirSync(join(cwd, 'tests/wasm'))
+  writeFileSync(join(cwd, 'tests/wasm/group.sh'), `test "$1" = bytes && test "$2" = --compiler && test -f "$3" || exit 9
+    exec node tests/runtime.mjs ignored "$2" "$3" "$1"`, {flag: 'wx'})
   for (const [jobs, parts] of [
     ['1', [[]]],
-    ['2', [['--core'], ['--jobs', '1', 'wasm-interface']]],
-    ['4', [['--core'], ['--jobs', '3', 'wasm-interface']]],
+    ['2', [['--core'], ['--jobs', '1', 'wasm-interface'], ['bytes']]],
+    ['4', [['--core'], ['--jobs', '3', 'wasm-interface'], ['bytes']]],
   ]) {
     const work = join(cwd, 'runtime ' + jobs)
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `

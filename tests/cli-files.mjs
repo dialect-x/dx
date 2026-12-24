@@ -17,20 +17,21 @@ export async function runFixtures(work, groups, compiler, requested) {
   const driver = join(work, 'cli-driver.wasm')
   copyFileSync(compiler, driver, constants.COPYFILE_EXCL)
 
+  const drivers = jobs > 1 && groups.includes('runtime') ? (await import('./module-group.mjs')).driverGroups : []
   const fixtures = groups.flatMap(group => {
     if (group === 'cli-diagnostics') return [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls', 'cli-diagnostics-patterns']
     // Function interface recovery takes about as long as all other runtime checks together.
     if (group === 'runtime' && jobs > 1) return ['runtime-core', 'runtime-interface']
     return [group]
   })
+  // Reserve at most two extra workers for the interface's recovery checks.
+  const extra = fixtures.includes('runtime-interface') ? Math.min(2, Math.max(0, jobs - fixtures.length)) : 0
   const checks = fixtures.map(group => {
     const entry = join(work, group)
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
     if (group === 'runtime-interface') {
-      // The interface may use extra slots only when every other fixture has a worker.
-      const available = Math.max(1, jobs - fixtures.length + 1)
       return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs',
-        '--compiler', driver, '--jobs', String(available), 'wasm-interface']
+        '--compiler', driver, '--jobs', String(1 + extra), 'wasm-interface']
     }
     if (group === 'runtime' || group === 'runtime-core') {
       const part = group === 'runtime-core' ? ['--core'] : []
@@ -39,8 +40,9 @@ export async function runFixtures(work, groups, compiler, requested) {
     const flags = group === 'cli-recovery' ? ['--disable-warning=ExperimentalWarning'] : []
     return [group, process.execPath, ...flags, `tests/${group}.mjs`, entry, driver]
   })
+  for (const name of drivers) checks.push([name, 'bash', 'tests/wasm/group.sh', name, '--compiler', driver])
   const cwd = fileURLToPath(new URL('../', import.meta.url))
-  await runChecks(checks, jobs, {work, cwd, env: process.env, timings: true})
+  await runChecks(checks, jobs - extra, {work, cwd, env: process.env, timings: true})
 }
 
 if (import.meta.main) {
