@@ -33,15 +33,15 @@ They check the bits of a signaling NaN and negative zero before comparing annota
 The [diagnostic tests](../../compiler/diagnostic.test.dx) check that type annotations preserve constant restrictions and unreachable operands still receive their declared types.
 
 The [namespace tests](../../tests/namespace.test.dx) exercise same-named declarations through aliases, recursive payloads, trait bounds and sequential shadowing.
-The [export checks](../../tests/command-exports.mjs) combine local and imported globals with the same name in a Wasm initializer.
+Run `tests/run-wasm.sh linked-globals linked-global-command` to [check imports from a Unicode namespace](../../tests/wasm/linked-globals/check.dx) and writes through both names of a shared counter.
 The [resident checker](../../tests/check-session.mjs) drops an alias suggestion when the dependency makes a function private or changes it to a global.
 
 Run `tests/run-wasm.sh wide` to compare [two-word arithmetic](../../tests/wasm/wide/native.dx) against digit-by-digit addition, subtraction and multiplication in base 256.
 The [portable checker](../../tests/wasm/wide/check.dx) receives both words through multi-value exports with native wide instructions disabled.
 The native run checks direct and piped calls on the same 98 edge cases and 1,000 generated inputs.
 
-The [global initializer checks](../../tests/command-exports.mjs) compare wide arithmetic against an independent integer calculation and verify that data and element offsets use the initialized global.
-A private function stored in a global and a table has the same identity through both paths.
+Run `tests/run-wasm.sh global-initializers initializer-command` to [check signed 64-bit wraparound](../../tests/wasm/global-initializers/run.sh) and verify that data and element offsets use the initialized global.
+The [binary check](../../tests/wasm/global-initializers/check.dx) verifies that the global and the active element refer to the same private function.
 The [operand checks](../../tests/signatures.mjs) reject a narrow import in a wide constant expression.
 
 The [indirect call tests](../../tests/standalone/table.test.dx) pass nullable functions and caught exceptions through erased tables and exercise 100,000 tail calls with an exact i64 result.

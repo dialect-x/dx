@@ -1,0 +1,5 @@
+; Imports the mutable cell exported by the program under test.
+(import/global (mut cell) "cells" "cell" i32/T)
+
+; Updates the exported cell from a separate module.
+(fn write-cell [(value i32/T)] unit/T (global/set cell value))

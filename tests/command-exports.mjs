@@ -170,24 +170,6 @@ async function checkAtomics() {
   for (const width of ['i32', 'i64']) await checkAtomicMemory(compile, width)
 }
 
-function linked(bytes) {
-  const module = new WebAssembly.Module(bytes)
-  const count = new WebAssembly.Global({value: 'i32', mutable: true}, 3)
-  const host = {count, initial: 40, unused: 12n}
-  assert.deepEqual(WebAssembly.Module.imports(module).map(i => [i.module, i.name, i.kind]).sort(),
-    [['外', 'count', 'global'], ['外', 'initial', 'global'], ['外', 'unused', 'global']])
-  const api = new WebAssembly.Instance(module, {外: host}).exports
-  assert.equal(api.sum.value, 42)
-  assert.equal(count.value, 6)
-  api._start()
-  assert.equal(count.value, 48)
-  count.value = 10
-  assert.equal(api.total.value, 10)
-  api.total.value = 0
-  assert.equal(count.value, 0)
-  assert.throws(() => new WebAssembly.Instance(module, {外: {...host, count: 3}}), WebAssembly.LinkError)
-}
-
 function startup(bytes, expected) {
   const module = new WebAssembly.Module(bytes)
   for (let i = 0; i < 2; i++) {
@@ -217,107 +199,6 @@ function checkExports() {
   }
   assert.deepEqual(exports, Object.entries(expected).flatMap(([kind, names]) => names.map(name => [name, kind])).sort())
   assert.deepEqual(build(selected, 'session.wasm', true), actual)
-}
-
-function checkGlobals() {
-  const initializers = `(memory heap 1)
-(table slots funcref 4)
-(data heap (+ (* (global/get base) 4) (- 0 1)) [17])
-(elements slots (global/get base) [hidden])
-(global base i32/T (+ (- (* (global/get offset) 2) 2) 1))
-(import/global offset "host" "offset" i32/T)
-(export "heap" (memory heap))
-(export "slots" (table slots))
-(global copy i64/T (i64/- (i64/literal "3") (global/get seed)))
-(global (mut work) i64/T (i64/+ (global/get copy) (i64/* (global/get seed) (global/get copy))))
-(global exact i64/T (i64/* (i64/literal "9007199254740993") (i64/literal "-2")))
-(global single f32/T (global/get small))
-(global (mut single-copy) f32/T (global/get single))
-(global double f64/T (global/get big))
-(global (mut double-copy) f64/T (global/get double))
-(global (mut callback) funcref (ref/func hidden))
-(global empty funcref (ref/null-func))
-(import/global seed "host" "seed" i64/T)
-(import/global small "host" "small" f32/T)
-(import/global big "host" "big" f64/T)
-(export "work" (global work))
-(export "exact" (global exact))
-(export "single" (global single-copy))
-(export "double" (global double-copy))
-(export "callback" (global callback))
-(export "empty" (global empty))
-(fn/private hidden [] i32/T 42)
-(fn main [] unit/T ())`
-  {
-    writeFileSync(entry, initializers)
-    const bytes = emit()
-    const module = new WebAssembly.Module(bytes)
-    for (const seed of [0n, -2n, 9007199254740993n, 2n ** 63n - 1n, -(2n ** 63n)]) {
-      const host = {seed, offset: 2, small: -0, big: 1 + 2 ** -52}
-      const api = new WebAssembly.Instance(module, {host}).exports
-      assert.equal(api.work.value, BigInt.asIntN(64, (3n - seed) * (seed + 1n)))
-      assert.equal(api.exact.value, -18014398509481986n)
-      assert.equal(api.single.value, -0)
-      assert.equal(api.double.value, host.big)
-      assert.equal(api.hidden, undefined)
-      assert.equal(api.empty.value, null)
-      assert.equal(api.callback.value(), 42)
-      assert.equal(api.slots.get(3), api.callback.value)
-      assert.equal(new Uint8Array(api.heap.buffer)[11], 17)
-    }
-    writeFileSync(entry, initializers.replaceAll('i64/*', 'i64/mul'))
-    assert.deepEqual(emit(), bytes)
-    const annotated = initializers
-      .replace('(memory heap 1)', '(type/alias/private Index i32/T)\n(memory heap 1)')
-      .replace('(* (global/get base) 4)', '(as Index (* (global/get base) (as Index 4)))')
-      .replace('(elements slots (global/get base)', '(elements slots (as Index (global/get base))')
-    writeFileSync(entry, annotated)
-    assert.deepEqual(emit(), bytes)
-  }
-
-  writeFileSync(entry, `(global title text/T "abc")
-(import/global (mut count) "外" "count" i32/T)
-(import/global unused "外" "unused" i64/T)
-(global sum i32/T (+ (global/get initial) 2))
-(import/global initial "外" "initial" i32/T)
-(export "total" (global count))
-(export "sum" (global sum))
-(fn init [] unit/T (global/set count (+ (global/get count) (text/code-unit-length (global/get title)))))
-(start init)
-(fn main [] unit/T (global/set count (+ (global/get sum) (global/get count))))`)
-  const client = build(selected, 'linked.wasm')
-  linked(client)
-  assert.deepEqual(build(selected, 'linked-session.wasm', true), client)
-
-  writeFileSync(entry, `(module/exports explicit)
-(export "cell" (global total))
-(export "read" total)
-(fn total [] i32/T (global/get total))
-(global (mut total) i32/T -42)
-(import/global single "host" "single" f32/T)
-(import/global double "host" "double" f64/T)
-(import/global (mut narrow) "host" "narrow" f32/T)
-(import/global (mut wide) "host" "wide" f64/T)
-(fn copy [] unit/T
-  (do
-    (global/set narrow (global/get single))
-    (global/set wide (global/get double))))
-(export "copy" copy)
-(fn main [] unit/T ())`)
-  for (const library of [true, false]) {
-    const args = library ? [...selected, '--module'] : selected
-    const module = new WebAssembly.Module(build(args, library ? 'cells-library.wasm' : 'cells-command.wasm'))
-    const narrow = new WebAssembly.Global({value: 'f32', mutable: true})
-    const wide = new WebAssembly.Global({value: 'f64', mutable: true})
-    const double = 1 + 2 ** -40
-    const api = new WebAssembly.Instance(module, {host: {single: -0, double, narrow, wide}}).exports
-    assert.equal(api.read(), -42)
-    api.cell.value = 42
-    assert.equal(api.read(), 42)
-    api.copy()
-    assert.equal(narrow.value, -0)
-    assert.equal(wide.value, double)
-  }
 }
 
 function checkDeclarations() {
@@ -772,7 +653,7 @@ const checks = new Map([
   ['conditional-depth', 'conditional-command'],
   ['order', 'order'],
   ['exports', checkExports],
-  ['globals', checkGlobals],
+  ['globals', ['initializer-command', 'linked-global-command', 'cell-command']],
   ['boolean-globals', 'boolean-command'],
   ['text', 'text-global-command'],
   ['declarations', checkDeclarations],

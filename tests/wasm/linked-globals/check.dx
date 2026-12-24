@@ -1,0 +1,15 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Checks the full import set, including the unused global in the Unicode namespace.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "main.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/imports bytes) ((Ok imports) imports) (_ (trap))))
+    (has (lambda [(name text/T)]
+      (list/any items (lambda [item]
+        (and (text/= (get item module) "外") (text/= (get item name) name)
+          (match (get item descriptor) ((Global _ _) true) (_ false)))))))]
+    (if (and (= (list/length items) 3) (has "count") (has "initial") (has "unused"))
+      () (do (cli/eprintln "Unexpected global imports") (trap)))))

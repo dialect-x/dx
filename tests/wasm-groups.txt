@@ -34,6 +34,9 @@ passive-elements module elements-command
 active-elements module active-command
 bindings module binding-command
 boolean-globals module boolean-command
+global-cells module cell-command
+global-initializers module initializer-command
+linked-globals module linked-global-command
 table-limits module limits-command
 indirect-calls module indirect-command
 result-inference module results-command

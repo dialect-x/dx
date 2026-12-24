@@ -1,0 +1,29 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Checks function identity by index because Wasm cannot compare function references.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "main.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (imports (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
+    (globals (match (wasm/defined-globals bytes) ((Ok items) items) (_ (trap))))
+    (segments (match (wasm/element-segments bytes) ((Ok items) items) (_ (trap))))
+    (imported (list/length (list/filter imports (lambda [item]
+      (match (get item descriptor) ((Global _ _) true) (_ false))))))
+    (index (match (list/find exports (lambda [item] (text/= (get item name) "callback")))
+      ((Some {kind (Global) index i}) (- i imported))
+      (_ (trap))))
+    (target (match (list/drop globals index)
+      ((Link {initializer (Link (RefFunc i) (Link (End) (Empty)))} _) i)
+      (_ (trap))))]
+    (if (and
+      (bool/! (list/any exports (lambda [item] (text/= (get item name) "hidden"))))
+      (list/any segments (lambda [segment]
+        (match segment
+          ({mode (Active _ _) items (Expressions (Link (Link (RefFunc i) (Link (End) (Empty))) (Empty)))}
+            (= i target))
+          ({mode (Active _ _) items (Functions (Link i (Empty)))} (= i target))
+          (_ false)))))
+      () (do (cli/eprintln "Unexpected private callback export or element target") (trap)))))

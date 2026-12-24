@@ -1,0 +1,6 @@
+(assert_return (invoke $cells "read") (i32.const -42))
+(invoke $check "write-cell" (i32.const 42))
+(assert_return (invoke $cells "read") (i32.const 42))
+(invoke $cells "copy")
+(assert_return (get $host "narrow") (f32.const -0))
+(assert_return (get $host "wide") (f64.const 0x1.0000000001p0))

@@ -36,7 +36,7 @@ The [pattern tests](../../tests/standalone/pattern.test.dx) check wildcard evalu
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover 27 errors in pattern coverage, binding scope, nullable aliases and constructor visibility.
 
 The [global tests](../../tests/standalone/global.test.dx) exercise immutable boolean copies, exact integers, signed zero and NaN payloads in Wasm.
-The [host checks](../../tests/command-exports.mjs) distinguish a global from a function with the same name and copy both float widths between imported cells.
+Run `tests/run-wasm.sh global-cells cell-command` to [distinguish a global from a function with the same name](../../tests/wasm/global-cells/main.dx) and copy both float widths between imported cells.
 The [specialization tests](../../tests/standalone/specialization.test.dx) read private generic storage through an opaque record at two widths.
 
 The [pipeline tests](../../compiler/pipeline.test.dx) check invalid dependency exports after cursor queries and compare output bytes when a dependency exports an unused helper.

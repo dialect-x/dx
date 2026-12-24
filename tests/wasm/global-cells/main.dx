@@ -1,0 +1,27 @@
+; Limits module exports to the declared names.
+(module/exports explicit)
+; Exposes the mutable integer cell to the host.
+(export "cell" (global total))
+; Exposes the function that reads the cell.
+(export "read" total)
+; Reads the cell that shares the function's name.
+(fn total [] i32/T (global/get total))
+; Holds the integer value shared with the host.
+(global (mut total) i32/T -42)
+; Supplies the single-precision value to copy.
+(import/global single "host" "single" f32/T)
+; Supplies the double-precision value to copy.
+(import/global double "host" "double" f64/T)
+; Receives the copy of the single-precision value.
+(import/global (mut narrow) "host" "narrow" f32/T)
+; Receives the copy of the double-precision value.
+(import/global (mut wide) "host" "wide" f64/T)
+; Copies both values into the corresponding mutable host globals.
+(fn copy [] unit/T
+  (do
+    (global/set narrow (global/get single))
+    (global/set wide (global/get double))))
+; Exposes the copy operation to the host.
+(export "copy" copy)
+; Provides the command entry point.
+(fn main [] unit/T ())

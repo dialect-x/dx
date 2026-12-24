@@ -1,0 +1,20 @@
+; Supplies the initial increment.
+(global title text/T "abc")
+; Imports the shared counter.
+(import/global (mut count) "外" "count" i32/T)
+; Retains an unused import.
+(import/global unused "外" "unused" i64/T)
+; Adds two to the host value.
+(global sum i32/T (+ (global/get initial) 2))
+; Imports the initial value.
+(import/global initial "外" "initial" i32/T)
+; Shares the counter with the caller.
+(export "total" (global count))
+; Exposes the computed sum.
+(export "sum" (global sum))
+; Increments the counter by the title length.
+(fn init [] unit/T (global/set count (+ (global/get count) (text/code-unit-length (global/get title)))))
+; Applies the increment at instantiation.
+(start init)
+; Adds the sum when invoked.
+(fn main [] unit/T (global/set count (+ (global/get sum) (global/get count))))

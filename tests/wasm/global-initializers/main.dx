@@ -1,0 +1,56 @@
+; Allocates storage for the active data segment.
+(memory heap 1)
+; Reserves four callback slots.
+(table slots funcref 4)
+; Stores a byte at an arithmetic offset.
+(data heap (+ (* (global/get base) 4) (- 0 1)) [17])
+; Installs the private callback at the computed index.
+(elements slots (global/get base) [hidden])
+; Computes the base from an imported offset.
+(global base i32/T (+ (- (* (global/get offset) 2) 2) 1))
+; Supplies the offset for both segments.
+(import/global offset "host" "offset" i32/T)
+; Exposes the initialized memory.
+(export "heap" (memory heap))
+; Exposes the initialized table.
+(export "slots" (table slots))
+; Subtracts the imported seed from three.
+(global copy i64/T (i64/- (i64/literal "3") (global/get seed)))
+; Combines the copied difference and its scaled value.
+(global (mut work) i64/T (i64/+ (global/get copy) (i64/* (global/get seed) (global/get copy))))
+; Multiplies integers beyond the exact range of a double.
+(global exact i64/T (i64/* (i64/literal "9007199254740993") (i64/literal "-2")))
+; Reads a negative zero.
+(global single f32/T (global/get small))
+; Copies the single without changing its sign.
+(global (mut single-copy) f32/T (global/get single))
+; Reads the successor of one.
+(global double f64/T (global/get big))
+; Preserves all double precision bits.
+(global (mut double-copy) f64/T (global/get double))
+; Refers to the same function as the active segment.
+(global (mut callback) funcref (ref/func hidden))
+; Holds a null function reference.
+(global empty funcref (ref/null-func))
+; Supplies the signed multiplier.
+(import/global seed "host" "seed" i64/T)
+; Supplies the single.
+(import/global small "host" "small" f32/T)
+; Supplies the double.
+(import/global big "host" "big" f64/T)
+; Exposes the computed product.
+(export "work" (global work))
+; Exposes the exact product.
+(export "exact" (global exact))
+; Exposes the single precision copy.
+(export "single" (global single-copy))
+; Exposes the double precision copy.
+(export "double" (global double-copy))
+; Exposes the private callback.
+(export "callback" (global callback))
+; Exposes the null reference.
+(export "empty" (global empty))
+; Returns the callback sentinel.
+(fn/private hidden [] i32/T 42)
+; Provides the command entry point.
+(fn main [] unit/T ())
