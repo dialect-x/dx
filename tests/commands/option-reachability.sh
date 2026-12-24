@@ -108,4 +108,4 @@ cat > effect.dx <<'DX'
       (_ -1))))
 DX
 if "$dx" check effect.dx > out 2> err; then exit 1; fi
-grep -Fq 'cannot verify :effects []: answer -> command/parse -> argument/parse-with -> touch -> sample.touch' err
+grep -Fq 'cannot verify :effects []: answer -> command/parse -> touch -> sample.touch' err

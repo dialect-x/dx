@@ -137,6 +137,8 @@ Provide the Wasmtime C API SDK for native release checks.
 In a clean environment use `WASMTIME_C_API` rather than relying on an SDK in the developer’s home directory.
 Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands on Linux x86-64.
 To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
+When a test reads a new fixture or helper, check the copy filter in [tests/bootstrap.mjs](../../../../../tests/bootstrap.mjs).
+Include files outside the copied extensions in `hostChecks` and verify the affected group in a clean bootstrap.
 When changing distribution inputs, check the exact compiler and library file lists in `tests/launcher.mjs` and run these groups before full integration.
 When splitting a tool module, also check the input list in `tests/compiler-tools.mjs` and run the adapter comparison if the split affects that fixture.
 For tests that replace a compiler, copy its bytes into a new private file and check that the copy is a regular file before writing to it.

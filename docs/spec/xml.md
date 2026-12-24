@@ -24,6 +24,7 @@ The [column filter](../../app/csv-columns.dx) and [tape reader](../../pkg/techni
 The [complete CSV reader](../../.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) returns decoded fields with half-open UTF-16 ranges for each field and record.
 It uses the streaming parser for syntax and keeps blank records distinct from empty fields.
 The filter accepts repeated zero-based indices or repeated exact header names.
+The [typed parser](../../.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) rejects mixed or absent selections with exit status 2 before reading stdin.
 Name selection consumes one header record and resolves it with `csv/try-columns` before emitting data.
 A missing or ambiguous requested name fails even if no data follows the header.
 A short data row supplies JSON `null` for each absent field.

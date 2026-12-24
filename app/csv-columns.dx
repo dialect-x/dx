@@ -15,10 +15,10 @@
         ((Some value) (json/quote value)))))
     (text/format "[" (text/join items ",") "]")))
 
-(fn/private fail [(message text/T) (status i32/T :default 1)] unit/T
+(fn/private fail [(message text/T)] unit/T
   (do
     (cli/eprintln (text/format "csv-columns: " message))
-    (cli/exit status)))
+    (cli/exit 1)))
 
 (fn/private read [(row (result/T csv/Row (csv/ReadError cli/TextReadError)))] csv/Row
   (match row
@@ -34,14 +34,22 @@
 (fn/private project [(rows (iter/T csv/Row)) (columns (array/T i32/T))] unit/T
   (iter/for-each rows (lambda [fields] (cli/println (select-columns fields columns)))))
 
-(fn/private run [(columns (array/T i32/T)) (names (array/T text/T))] unit/T
-  (let rows (iter/map (csv/try-rows (cli/stdin-chunks)) read)
+(enum/private Selection (Indices (array/T i32/T)) (Names (array/T text/T)))
+
+(fn/private selection [(columns (array/T i32/T)) (names (array/T text/T))] (result/T Selection text/T)
+  (if (= (array/length columns) 0)
     (if (= (array/length names) 0)
-      (if (= (array/length columns) 0)
-        (fail "expected --column or --name" 2)
-        (project rows columns))
-      (if (> (array/length columns) 0)
-        (fail "cannot combine --column and --name" 2)
+      (raise "expected --column or --name")
+      (variant _ Ok (variant _ Names names)))
+    (if (= (array/length names) 0)
+      (variant _ Ok (variant _ Indices columns))
+      (raise "cannot combine --column and --name"))))
+
+(fn/private run [(selection Selection)] unit/T
+  (let rows (iter/map (csv/try-rows (cli/stdin-chunks)) read)
+    (match selection
+      ((Indices columns) (project rows columns))
+      ((Names names)
         (match (iter/next rows)
           ((None) (fail "expected a CSV header"))
           ((Some header)
@@ -54,9 +62,9 @@
 ; Preserves request order and substitutes null for missing fields.
 ; Diagnostics count records and fields from one, including any header.
 (fn main [] unit/T
-  (cli/parse-as "csv-columns"
+  (run (cli/parse-as "csv-columns"
     "Print selected CSV columns as a JSON array per row.\nChoose either --column or --name. Missing fields become null.\nDiagnostic record and field numbers start at one."
-    (command/combine
+    (command/validate (command/combine
       (command/integers "column" "c" "INDEX" :min 0 :help "Zero-based index. Include the first record.")
       (command/options "name" "n" "NAME" :help "Exact column name. Use the first record as a header.")
-      run)))
+      selection)))))

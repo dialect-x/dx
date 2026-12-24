@@ -24,11 +24,11 @@ check_csv_columns() {
   grep -Fq 'range: 0..2147483647' out
   "$@" > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
-  grep -Fxq 'csv-columns: expected --column or --name' err
+  printf "%s\n" 'csv-columns: expected --column or --name' "Try 'csv-columns --help' for usage." | cmp - err
   status=0
   "$@" -c0 -nitem </dev/null > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
-  printf 'csv-columns: cannot combine --column and --name\n' | cmp - err
+  printf "%s\n" 'csv-columns: cannot combine --column and --name' "Try 'csv-columns --help' for usage." | cmp - err
   status=0
   "$@" -nitem </dev/null > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]

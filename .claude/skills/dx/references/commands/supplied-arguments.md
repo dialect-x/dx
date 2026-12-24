@@ -31,7 +31,7 @@ Use the same declarations with [cli/parse-as](cli.md) at a command’s entry poi
 ```
 
 For a `(command/Parser A)` the result has type `(result/T (argument/Action A) argument/Error)`.
-The parser validates the complete invocation before running the decoder.
+The parser checks declarations, conversions and required arguments before running the decoder.
 It decodes the groups of a combination in declaration order.
 A decoder can perform host calls and these count toward the [effects](../language/fields.md) of `command/parse`.
 
@@ -46,6 +46,38 @@ Pass `:version "1.0" :version-short "V"` to accept `--version` and `-V`.
 Use `(command/complete parser words)` with the same version options to complete the last word.
 The [shell protocol](completion.md) reserves `--dx-complete` at the process boundary.
 In a supplied array the same word follows ordinary option parsing.
+
+## Validate combinations
+
+Use `command/validate` around a parser whose constructor returns `(result/T A text/T)`.
+The resulting parser produces an `A` on success and reports `(InvalidCombination message)` on failure.
+Use the constructor to turn related options into a single value that the rest of the program can use directly.
+
+```dx
+(import std/command)
+(import std/result)
+
+(fn/private workers [(jobs i32/T) (serial bool/T)] (result/T i32/T text/T)
+  (if (and serial (> jobs 1))
+    (raise "serial mode requires one worker")
+    (variant _ Ok jobs)))
+
+(test "serial mode rejects multiple workers"
+  (let parser (command/validate (command/combine
+    (command/integer-or "jobs" 1 "j" :min 1)
+    (command/flag "serial")
+    workers))
+    (and
+      (match (command/parse "build" "" parser (array/literal _ "--serial"))
+        ((Ok (Run 1)) true) (_ false))
+      (match (command/parse "build" "" parser (array/literal _ "-j4" "--serial"))
+        ((Err (InvalidCombination "serial mode requires one worker")) true) (_ false)))))
+```
+
+Validation runs during decoding.
+A failure skips later groups and the enclosing constructor.
+Earlier groups have already run, so keep actions such as opening files or reading stdin after a successful parse.
+The [CSV filter](../../../../../app/csv-columns.dx) uses this pattern to choose between numeric indices and header names.
 
 ## Detect explicit inputs
 
@@ -93,7 +125,10 @@ Each `(command/Route S A)` receives shared inputs of type `S` and returns the sa
 Local arguments can differ across routes.
 Dispatch validates all declarations and the selected invocation before decoding the shared inputs followed by the selected local inputs.
 The result of the handler becomes the `Run` value.
-Help, version requests, errors and `(command/complete-commands shared routes words)` skip all decoders and handlers.
+Help, version requests, argument scanning errors and `(command/complete-commands shared routes words)` skip all decoders and handlers.
+A failed shared validation skips local decoding.
+A failed local validation wraps the error in `InCommand` so the diagnostic points to the selected subcommand’s help.
+Both failures skip the handler.
 See the [executable tests](../../../../../tests/command.test.dx) for dispatch order and failure cases.
 
 ## Upgrading from v0.2.0

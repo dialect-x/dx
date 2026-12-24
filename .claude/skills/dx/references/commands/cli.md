@@ -87,7 +87,9 @@ See [duration validation](options.md) for the order of errors.
 
 The compiler checks handler argument types.
 The `argument` parser validates the entire command before running any handler.
-Help, completion and usage errors exit before decoding.
+Help, completion and argument scanning errors exit before decoding.
+Use [command/validate](supplied-arguments.md#validate-combinations) for checks involving more than one decoded value.
+A failure prints the command diagnostic and exits with status 2.
 Try `./dx run compiler/dependency.dx --help`.
 For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`.
 See [greet](../../../../../app/greet.dx).

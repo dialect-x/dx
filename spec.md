@@ -44,8 +44,8 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
-The [CSV column filter](app/csv-columns.dx) accepts repeated `--name` options to select fields by header.
-Use [csv/try-columns](std/csv.dx) to resolve exact names once before streaming data rows.
+Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to report invalid combinations before running a command.
+The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
 Run `tests/commands.sh calendar formats` for [focused command checks](docs/spec/test-discovery.md) without Node.
 The [script inventory](tests/command-scripts.txt) also includes Markdown tests, argument parsers and the [runner checks](tests/script-runner.sh).
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
@@ -54,9 +54,9 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Support validation across options in [typed command parsers](std/command.dx).
-Use the [CSV filter](app/csv-columns.dx) to require exactly one of `--column` and `--name` before reading input.
-Check that help and completion skip validation and invalid combinations use the usual command error status.
+Use validated options in [in-range](app/in-range.dx) and [format-json](app/format-json.dx).
+Reject inverted decimal bounds and conflicting formatter modes before accessing stdin or scanning files.
+Check diagnostics and help through the normal command entry points.
 
 ## Bootstrap details
 

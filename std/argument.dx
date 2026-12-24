@@ -60,11 +60,12 @@
 (enum (Dispatch A) (Selected A T) (Usage text/T) (Version text/T))
 
 ; Diagnoses a command line or its declarations.
-; Identifies invalid specifications, unknown inputs, missing arguments and conversion failures.
+; Identifies invalid declarations, unknown inputs, missing arguments, conversion failures and invalid combinations.
 (enum Error
   (UnknownCommand text/T (option/T text/T))
   (InCommand text/T Error)
   (BadSpec text/T)
+  (InvalidCombination text/T)
   (UnknownOption text/T (option/T text/T))
   (MissingOption text/T)
   (MissingValue text/T)
@@ -637,6 +638,7 @@
   (match error
     ((UnknownCommand key hint) (unknown "command" key hint))
     ((InCommand _ cause) (error-message cause))
+    ((InvalidCombination message) message)
     ((BadSpec key) (text/format "invalid argument declaration '" key "'"))
     ((UnknownOption key hint) (unknown "option" key hint))
     ((MissingOption key) (text/format "missing required option " key))

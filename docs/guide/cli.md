@@ -59,7 +59,8 @@ Try `./dx run app/measure.dx -ubytes '🍐'` for 4 or `./dx run app/measure.dx -
 
 A single declaration can collect several values.
 The [CSV column filter](../../app/csv-columns.dx) combines `command/integers` for repeated indices with `command/options` for repeated names.
-The handler receives both arrays in command-line order and requires exactly one of them to be nonempty.
+Both arrays preserve command-line order.
+The filter uses [command/validate](../../.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to require exactly one nonempty array before reading stdin.
 
 The [multilingual greeting](../../app/greet.dx) accepts typed language choices.
 Try `./dx run app/greet.dx -l -Lfr`.

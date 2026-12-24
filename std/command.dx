@@ -7,10 +7,10 @@
 
 ; Builds a command line that produces a typed value.
 ; Bundles argument declarations with the function that decodes them.
-(struct/opaque (Parser A) [(specs (array/T argument/Spec)) (decode (-> argument/T A))])
+(struct/opaque (Parser A) [(specs (array/T argument/Spec)) (decode (-> argument/T (result/T A argument/Error)))])
 
 (fn/private (field A) [(spec argument/Spec) (decode (-> argument/T A))] (Parser A)
-  (new Parser (array/literal _ spec) decode))
+  (new Parser (array/literal _ spec) (lambda [opts] (variant _ Ok (decode opts)))))
 
 ; Detects a single boolean switch.
 ; Decodes its presence as true and its absence as false.
@@ -255,8 +255,16 @@
   (new Parser (get parser specs)
     (lambda [opts]
       (if (argument/has-any opts (get parser specs))
-        (variant _ Some (apply (get parser decode) opts))
-        (variant _ None)))))
+        (result/map (apply (get parser decode) opts) (variant/fn (option/T A) Some))
+        (variant _ Ok (variant _ None))))))
+
+; Requires a decoded group to produce a successful result.
+; Reports its error message as an invalid argument combination and skips later decoders.
+(fn (validate A) [(parser (Parser (result/T A text/T)))] (Parser A)
+  (new Parser (get parser specs)
+    (lambda [opts]
+      (let checked (try/result (apply (get parser decode) opts))
+        (result/map-error checked (variant/fn argument/Error InvalidCombination))))))
 
 ; Builds a value from two argument parsers.
 ; Merges their declarations and passes both decoded results to the constructor in order.
@@ -265,7 +273,8 @@
     (first (get left decode))
     (second (get right decode))
     (specs (merge-specs (array/literal _ (get left specs) (get right specs))))]
-    (new Parser specs (lambda [opts] (make (first opts) (second opts))))))
+    (new Parser specs (lambda [opts]
+      (variant _ Ok (make (try/result (first opts)) (try/result (second opts))))))))
 
 ; Constructs a value from three argument groups.
 ; Decodes all three groups in declaration order and applies the supplied function.
@@ -276,7 +285,8 @@
     (second (get middle decode))
     (third (get right decode))
     (specs (merge-specs (array/literal _ (get left specs) (get middle specs) (get right specs))))]
-    (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts))))))
+    (new Parser specs (lambda [opts]
+      (variant _ Ok (make (try/result (first opts)) (try/result (second opts)) (try/result (third opts))))))))
 
 ; Groups four command-line inputs into one result.
 ; Merges the declarations and passes all four decoded values to the constructor.
@@ -288,12 +298,13 @@
     (third (get c decode))
     (fourth (get d decode))
     (specs (merge-specs (array/literal _ (get a specs) (get b specs) (get c specs) (get d specs))))]
-    (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts) (fourth opts))))))
+    (new Parser specs (lambda [opts]
+      (variant _ Ok (make (try/result (first opts)) (try/result (second opts)) (try/result (third opts)) (try/result (fourth opts))))))))
 
 ; Defines a command without local arguments.
 ; @returns a parser with no declarations that produces unit.
 (fn empty [] (Parser unit/T)
-  (new Parser (array/literal argument/Spec) (lambda [_] ())))
+  (new Parser (array/literal argument/Spec) (lambda [_] (variant _ Ok ()))))
 
 ; Offers a named option with a fixed set of spellings.
 ; Decodes the selected value or returns None when omitted.
@@ -351,12 +362,15 @@
       ((Some value) (array/prepend (argument/version value short) fields)))))
 
 ; Parses supplied words and decodes a valid invocation in declaration order.
-; Help, version requests and errors skip the decoder.
+; Help, version requests and argument scanning errors skip the decoder.
 ; @param argv Argument words without the program name.
 (fn (parse A) [(name text/T) (summary text/T) (parser (Parser A)) (argv (array/T text/T))
   (version (option/T text/T) :optional) (version-short text/T :default "")]
   (result/T (argument/Action A) argument/Error)
-  (argument/parse-with name summary (declarations parser version version-short) argv (get parser decode)))
+  (match (try/result (argument/parse name summary (declarations parser version version-short) argv))
+    ((Run opts) (result/map (apply (get parser decode) opts) (variant/fn (argument/Action A) Run)))
+    ((Help message) (variant _ Ok (variant _ Help message)))
+    ((Version value) (variant _ Ok (variant _ Version value)))))
 
 ; Completes the last word against a typed command without decoding its arguments.
 (fn (complete A) [(parser (Parser A)) (words (array/T text/T))
@@ -364,16 +378,20 @@
   (argument/complete (declarations parser version version-short) words))
 
 ; Associates a subcommand with shared inputs of type S and a result of type A.
-(type/alias (Route S A) (argument/Command (-> S argument/T A)))
+(type/alias (Route S A) (argument/Command (-> S argument/T (result/T A argument/Error))))
 
 ; Declares a subcommand with its own local inputs.
 ; Passes shared and local values to the handler on a successful dispatch.
 (fn (subcommand S A B) [(name text/T) (summary text/T) (local (Parser A)) (handle (-> S A B))] (Route S B)
   (let decode (get local decode)
-    (argument/command (lambda [shared opts] (handle shared (decode opts))) name summary (get local specs))))
+    (argument/command (lambda [shared opts]
+      (let value (try/result (decode opts) :map-error (lambda [error] (variant argument/Error InCommand name error)))
+        (variant _ Ok (handle shared value))))
+      name summary (get local specs))))
 
 ; Parses supplied words and runs only the selected handler after validation.
-; Decodes shared values before local values and skips both on help, version requests and errors.
+; Decodes shared values before local values and stops on the first validation failure.
+; Help, version requests and argument scanning errors skip both.
 ; @param argv Argument words without the program name.
 (fn (dispatch S A) [(name text/T) (summary text/T) (shared (Parser S)) (commands (array/T (Route S A)))
   (argv (array/T text/T)) (version (option/T text/T) :optional) (version-short text/T :default "")]
@@ -382,7 +400,9 @@
     (specs (declarations shared version version-short))
     (action (try/result (argument/dispatch name summary specs commands argv)))]
     (variant _ Ok (match action
-      ((Selected handle opts) (variant _ Run (handle (apply (get shared decode) opts) opts)))
+      ((Selected handle opts)
+        (let value (try/result (apply (get shared decode) opts))
+          (variant _ Run (try/result (handle value opts)))))
       ((Usage message) (variant _ Help message))
       ((Version value) (variant _ Version value))))))
 

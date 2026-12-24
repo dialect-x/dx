@@ -15,6 +15,66 @@
 (fn/private (watch A) [(trace (array/T i32/T)) (digit i32/T) (parser (command/Parser A))] (command/Parser A)
   (command/combine (command/empty) parser (lambda [ignored item] (step trace digit item))))
 
+(fn/private checked [(trace (array/T i32/T)) (digit i32/T) (name text/T)] (command/Parser i32/T)
+  (command/validate (command/combine (command/flag name) (command/empty)
+    (lambda [bad ignored] (result/T i32/T text/T)
+      (if (step trace digit bad) (raise name) (variant _ Ok digit))))))
+
+(test "validation stops before later groups and skips help, version and completion"
+  (let/* [
+    (trace (array/literal _ 0))
+    (parser (command/combine (checked trace 1 "first") (checked trace 2 "second")
+      (lambda [a b] (step trace 3 (+ a b)))))]
+    (and
+      (match (command/parse "demo" "" parser (array/literal _ "--first" "--help"))
+        ((Ok (Help _)) true) (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "--version") :version "1")
+        ((Ok (Version "1")) true) (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "--bad"))
+        ((Err (UnknownOption _ _)) true) (_ false))
+      (equal/same (command/complete parser (array/literal _ "--fi")) (array/literal _ "--first"))
+      (= (array/get trace 0) 0)
+      (match (command/parse "demo" "" parser (array/literal _ "--second" "--first"))
+        ((Err (InvalidCombination "first")) true) (_ false))
+      (= (array/get trace 0) 1)
+      (match (command/parse "demo" "" parser (array/literal text/T))
+        ((Ok (Run 3)) true) (_ false))
+      (= (array/get trace 0) 1123))))
+
+(test "validation of an optional group runs only for supplied arguments"
+  (let/* [
+    (trace (array/literal _ 0))
+    (parser (command/when-supplied (checked trace 1 "bad")))]
+    (and
+      (match (command/parse "demo" "" parser (array/literal text/T))
+        ((Ok (Run (None))) true) (_ false))
+      (= (array/get trace 0) 0)
+      (match (command/parse "demo" "" parser (array/literal _ "--bad"))
+        ((Err (InvalidCombination "bad")) true) (_ false))
+      (= (array/get trace 0) 1))))
+
+(test "shared validation precedes local validation and only local errors name the subcommand"
+  (let/* [
+    (trace (array/literal _ 0))
+    (shared (checked trace 1 "global"))
+    (commands (array/literal (command/Route i32/T i32/T)
+      (command/subcommand "go" "" (checked trace 2 "local") (lambda [a b] (step trace 3 (+ a b))))))]
+    (and
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "go" "--help"))
+        ((Ok (Help _)) true) (_ false))
+      (equal/same (command/complete-commands shared commands (array/literal _ "go" "--lo"))
+        (array/literal _ "--local"))
+      (= (array/get trace 0) 0)
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "--global" "go" "--local"))
+        ((Err (InvalidCombination "global")) true) (_ false))
+      (= (array/get trace 0) 1)
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "go" "--local"))
+        ((Err (InCommand "go" (InvalidCombination "local"))) true) (_ false))
+      (= (array/get trace 0) 112)
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "go"))
+        ((Ok (Run 3)) true) (_ false))
+      (= (array/get trace 0) 112123))))
+
 (fn/private inputs [(trace (array/T i32/T))] (command/Parser text/T)
   (command/combine4
     (watch trace 1 (command/integer-or "jobs" 4 "j" :min 1 :max 8))

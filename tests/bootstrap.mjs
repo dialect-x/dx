@@ -96,6 +96,10 @@ async function verify() {
     hostChecks.add(join(repo, 'tools/offline', name))
   }
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
+  if (includeNative) {
+    hostChecks.add(join(repo, 'tests/csv-reference.py'))
+    hostChecks.add(join(repo, 'tests/command-scripts.txt'))
+  }
   // Quoted data imports are source inputs to the self-hosted test suites.
   const fixtures = join(repo, 'tests/fixtures')
   for (const name of readdirSync(fixtures, {recursive: true})) {
