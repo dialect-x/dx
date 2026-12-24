@@ -166,7 +166,8 @@ function checkInput() {
   assert.equal(runInput(0, source, '--list', '-').stdout, '<stdin>:1:14 skip\n<stdin>:2:22 probe\n')
   assert.match(runInput(1, source, '--filter', 'probe', '-').stderr, /<stdin>:2:22: FAIL probe .*replay with --seed 0 --cases 1/s)
   assert.match(runInput(1, Buffer.from([255]), '-').stderr, /<stdin>: invalid UTF-8/)
-  for (const args of [['-', '-'], ['-', '.'], ['--stdin-file'], ['--stdin-file', 'a.md'],
+  for (const args of [['-', '-'], ['-', '.'], ['--stdin-file'], ['--stdin-file', 'a.txt'],
+    ['--stdin-file', 'a.md', 'b.md'], ['--stdin-file', 'a.md', '--stdin-file', 'b.dx'],
     ['--stdin-file', 'a.dx', '-'], ['a.dx', '--stdin-file', 'b.dx']]) {
     assert.match(runInput(2, source, ...args).stderr, /Usage: dx test/)
   }
@@ -867,7 +868,8 @@ ${many.join('\n')}`)
   ]
   for (const [file, body] of neighbors) writeFileSync(join(cwd, file), body, {flag: 'wx'})
   const cases = ['--cases', '3', '--seed', '2147483647', 'a.test.dx', ...neighbors.map(([file]) => file)]
-  const sequential = run(1, '--jobs', '1', ...cases)
+  // Populate the cache whose table and bytes the following assertions inspect.
+  const sequential = general(1, '--jobs', '1', ...cases)
   const compact = readArtifact(record)
   assert.deepEqual(compact.metadata.tests.map(([, label]) => label), many.map((_, i) => i))
   const table = WebAssembly.Module.exports(new WebAssembly.Module(compact.bytes)).filter(e => e.kind === 'table')
@@ -877,9 +879,15 @@ ${many.join('\n')}`)
   assert.match(sequential.stderr, /expected: "a🚀"\n    actual: "a🙂"/)
   assert.match(sequential.stderr, /FAIL comparison.*next\.dx.*FAIL same.*Missing test host.*left\.dx.*FAIL same.*right\.dx.*FAIL same/s)
   utimesSync(record, 100, 100)
-  const grouped = run(1, '--jobs', '3', ...cases)
+  const grouped = general(1, '--jobs', '3', ...cases)
   assert.equal(grouped.stdout, sequential.stdout)
   assert.equal(grouped.stderr, sequential.stderr)
+  // Stack limits differ between engines, so compare worker counts within the same host.
+  const direct = run(1, '--jobs', '1', ...cases)
+  const pooled = run(1, '--jobs', '3', ...cases)
+  assert.equal(pooled.stdout, direct.stdout)
+  assert.equal(pooled.stderr, direct.stderr)
+  assert.equal(direct.stdout, sequential.stdout)
   // Keep the recursion failure at its original table slot in an uneven filtered split.
   const filtered = ['--filter', 're', '--cases', '3', '--seed', '2147483647', 'a.test.dx']
   const serial = run(1, '--jobs', '1', ...filtered)

@@ -69,7 +69,7 @@ Even with `--jobs 1`, a listing can validate up to 32 suites together and report
 It still compiles each miss separately with one job.
 Every record still checks the canonical path and its own expected digest.
 Entries, documentation blocks, manifests and lockfiles are checked independently.
-Each Markdown block has its own record keyed by document path and block number.
+Each saved Markdown block has its own record keyed by document path and block number.
 Library suites also track the granted workspace, each manifest, the presence and contents of `dx.lock` and every verified Git snapshot file.
 For `--list` it returns test names and source ranges without generating Wasm.
 The runner filters after checking all test bodies and reports locations in Unicode scalar columns.

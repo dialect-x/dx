@@ -62,6 +62,7 @@ for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'lo
 for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http', 'libraries', 'search-cache', 'source-ranges', 'supervise', 'test-report', 'tree-tools']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
+groups.set('markdown-input', ['bash', 'tests/markdown-input.sh'])
 groups.set('markdown-discovery', ['bash', 'tests/markdown-discovery.sh'])
 groups.set('format-errors', ['bash', 'tests/format-errors.sh'])
 groups.set('median', ['bash', 'tests/median.sh'])

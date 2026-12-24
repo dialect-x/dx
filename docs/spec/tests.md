@@ -102,7 +102,7 @@ Once execution starts, the [reporter](../../compiler/test-output.dx) combines re
 
 ## Unsaved native tests
 
-The Linux amd64 test host runs unsaved suites from `dx test -` and `dx test --stdin-file FILE.dx`.
+The Linux amd64 test host runs unsaved suites from `dx test -`, `dx test --stdin-file FILE.dx` and `dx test --stdin-file FILE.md`.
 An anonymous suite sees an empty import directory unless the caller supplies `--workspace`.
 A named suite can replace the source of an existing test in memory.
 A loose entry resolves imports beside the entry.
@@ -110,6 +110,12 @@ A library reads the manifest beside the entry and can import siblings under an e
 The compiler reads a private snapshot through a separate directory grant so standard input stays available for compile-time replies.
 The reporter uses that same snapshot for failure excerpts.
 The launcher never reads or updates saved test records for these requests.
+
+For an [unsaved Markdown page](../../tests/markdown-input.sh), the runner reads stdin once and extracts the same closed dX fences as a saved page.
+Each fence gets a separate namespace and preserves its line numbers in the original document.
+The supplied path identifies the page in listings and diagnostics and selects the import directory.
+The page may be absent and a saved copy may contain different text.
+A malformed UTF-8 buffer reports the supplied path and exits with status 1.
 
 ## Portable test execution
 
@@ -339,7 +345,7 @@ The [worker checks](../../tests/bootstrap-worker.test.mjs) exercise configuratio
 The [launcher](../../tests/launcher.mjs) and [local compiler](../../tests/local-compiler.mjs) checks run independent operations in separate directories.
 The [worker tests](../../tests/bootstrap-worker.test.mjs) check that a failed check reports its diagnostic after both copies are idle.
 
-Both `dx test --list -` and `dx test --list --stdin-file FILE.dx` can send stdin to the [dX compiler](../../compiler/lookup.dx) and print matching names and positions without starting Node.
+`dx test --list -`, `dx test --list --stdin-file FILE.dx` and `dx test --list --stdin-file FILE.md` can send stdin to the [dX compiler](../../compiler/lookup.dx) and print matching names and positions without starting Node.
 A named listing keeps the caller’s file spelling and resolves import paths and diagnostics from the entry’s directory.
 The [suite checker](../../compiler/suite.dx) checks every test before applying the same substring filter it uses for emission.
 Listing from stdin skips build-time execution and leaves the saved test cache untouched.

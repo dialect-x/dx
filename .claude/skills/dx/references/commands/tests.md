@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]`.
+Use `./dx test [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]`.
 With no paths the runner searches the working directory.
 By default it walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
 Installed distributions use a bundled dX module for traversal.
@@ -22,7 +22,7 @@ Pass `-` to run one suite of named tests from standard input.
 Use `./dx test --list --filter sum -` to check the entire suite and list only names containing `sum`.
 Listing shows the position of each test body and skips execution.
 An anonymous suite can import standard modules and uses `--workspace DIR` as the root for loose imports.
-For a library, use `--stdin-file FILE.dx` instead to give the suite a path under an existing directory.
+Use `--stdin-file FILE.dx` or `--stdin-file FILE.md` to give the buffer a path under an existing directory.
 The runner uses that directory's `dx.lib` and the usual workspace grants.
 The file may be absent or contain a saved version.
 For example, `./dx test --workspace . --list --stdin-file app/check.test.dx` lists the tests you pipe in under their original file name.
@@ -53,7 +53,7 @@ Use `dx test --workspace . app/value.test.dx` when the suite imports sibling lib
 Use `dx test --workspace . --list --filter value app/value.test.dx` to inspect matching names and positions without running the tests.
 With the native walker installed, `dx test --workspace . --list app/ provider/value.test.dx` combines a directory and a saved suite.
 Focused tests can use compile-time expressions, including calls to imported dX functions.
-The same host runs [unsaved suites](../../../../../docs/spec/tests.md#unsaved-native-tests) with `-` or `--stdin-file FILE.dx`.
+The same host runs [unsaved suites](../../../../../docs/spec/tests.md#unsaved-native-tests) with `-`, `--stdin-file FILE.dx` or `--stdin-file FILE.md`.
 Use `dx test --workspace . --stdin-file app/value.test.dx` to check a draft that imports sibling libraries.
 Use `--filter`, `--seed` and `--cases` as usual.
 For loose files without an explicit workspace or expanded examples, the [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and up to two filtered selections per entry.
@@ -265,6 +265,16 @@ Pass a module explicitly to run its marked source examples.
 ## Testing Markdown
 
 Run `./dx test README.md` to check the introductory example.
+To check an editor buffer, pipe the entire Markdown document to `./dx test --stdin-file guide.md`.
+The parent directory supplies sibling imports even if the page does not yet exist.
+Use `--list` to see the positions in the original buffer or `--filter TEXT` to run matching tests across fences.
+For example, this lists a test on the third line without creating `guide.md`.
+
+```sh
+printf '%s\n' '# Draft' '~~~dx' '(test "sum" (= (+ 2 3) 5))' '~~~' |
+  ./dx test --list --stdin-file guide.md
+```
+
 Use `./dx test --markdown README.md .claude/skills/dx/references` for the introduction and all nested dX guides.
 With `--markdown`, directories contribute Markdown pages with a case-insensitive `.md` extension.
 Explicit files still run in the same request, including dX sources.

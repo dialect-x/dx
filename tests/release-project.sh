@@ -26,6 +26,7 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]]; then
   bash "$tests/portable-check.sh" "$bundle"
   bash "$tests/portable-test.sh" "$bundle"
   bash "$tests/markdown-discovery.sh" "$bundle"
+  bash "$tests/markdown-input.sh" "$bundle"
   bash "$tests/guest-output.sh" "$bundle" "$work/guest-output"
 fi
 [[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]]
@@ -80,6 +81,7 @@ if [[ ${2-} == --native ]]; then
     bash "$bundle/tools/build-host.sh"
     bash "$bundle/tools/test-host.sh" --install
     bash "$tests/markdown-discovery.sh" "$bundle"
+    bash "$tests/markdown-input.sh" "$bundle"
     node "$tests/build-session.mjs" --compiler "$bundle/lib/dx.wasm" --launcher "$bundle/dx"
     (
       # Keep the earlier general runner from warming any dX command or tool cache.

@@ -321,7 +321,7 @@
       (contains "topic-type" type)
       (contains "usage-type" type)
       (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
-      (require (ordered test (array/literal _ "Use - to read one test suite from stdin" "--stdin-file FILE.dx") 0) "test")
+      (require (ordered test (array/literal _ "Use - to read one test suite from stdin" "--stdin-file FILE.dx" "--stdin-file FILE.md") 0) "test")
       (contains "topic-eval" (array/literal _ "i31/from-i32"))
       (contains "topic-eval" (array/literal _ "--timeout MS before --stdio"))
       (contains "topic-eval" (array/literal _ "--type " "without running"))

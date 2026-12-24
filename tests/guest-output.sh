@@ -186,6 +186,10 @@ MD
 ```
 MD
 fi
+input=$PWD/multi.md
+exercise draft 1 --stdin-file draft.md
+grep -Fxq 'ok draft.md · output' "$mode-draft.out"
+grep -Fxq 'draft.md:9:14: FAIL fail (returned false)' "$mode-draft.err"
 exercise single 0 single.md
 [[ ! -s $mode-single.err ]]
 grep -Fxq 'trace' "$mode-single.out"

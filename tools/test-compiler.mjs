@@ -113,7 +113,7 @@ function standaloneSuite({digest, lastSuite}, {entry, list, path, layout, source
     verified = true
   }
   const tests = testRanges(rows, source)
-  if (verified) {
+  if (verified && path) {
     const workspace = layout.library ? layout.root : undefined
     // A library needs an explicit record of both the manifest and the presence or absence of the lock.
     const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
@@ -275,10 +275,10 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
       try {
         const layout = sourceLayout(file, standalone.workspace)
         const entry = entryPath(layout)
-        const path = testCachePath(entry, block?.index) + (narrow ? '.selected' : '')
+        const path = standalone.unsaved ? undefined : testCachePath(entry, block?.index) + (narrow ? '.selected' : '')
         const heap = testHeap(entry, block, standalone)
         const source = block?.source ?? item.bytes ?? item.source ?? readFile(file)
-        const record = readArtifact(path, standalone.lastSuite)
+        const record = path && readArtifact(path, standalone.lastSuite)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
         if (record && record.metadata?.selection === selection) {

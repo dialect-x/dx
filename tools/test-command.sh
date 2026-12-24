@@ -29,7 +29,7 @@ test_request() {
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   test_workspace=$workspace discovery_workspace=$workspace
-  test_roots=() test_grants=() test_selection=()
+  test_roots=() test_grants=() test_selection=() stdin_page=0
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
@@ -46,8 +46,13 @@ test_request() {
         shift ;;
       -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
       --stdin-file)
-        [[ -z $unsaved && ${2-} == *.dx ]] || test_usage
-        label=$2; unsaved=block; shift ;;
+        [[ -z $unsaved ]] || test_usage
+        case ${2-} in
+          *.dx) unsaved=block ;;
+          *.[mM][dD]) unsaved=page; stdin_page=1 ;;
+          *) test_usage ;;
+        esac
+        label=$2; shift ;;
       --help|-h) source "$repo/tools/command-help.sh" synopsis test; exit 0 ;;
       --) shift; test_roots+=("$@"); break ;;
       -*) test_usage ;;
@@ -64,6 +69,10 @@ test_request() {
   if [[ -n $unsaved ]]; then
     if (( list )); then listing=$unsaved; fi
     stream_arguments "$label" || return 1
+    if (( stdin_page )); then
+      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
+      test_roots=("$label")
+    fi
   elif [[ ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && ! -d ${test_roots[0]} ]]; then
     label=${test_roots[0]}
     stream_arguments "$label" || return 1
@@ -630,7 +639,7 @@ list_test_file() (
   fi
   local -a source=()
   inspection_file "$discovery_workspace" --test-block 2>/dev/null || exit 2
-  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/$2.blocks" 2>/dev/null || exit 2
+  read_page --examples >"$work/$2.blocks" || exit $?
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
     "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
 )
@@ -648,8 +657,19 @@ discover_pages() {
     return 1
   fi
 }
+read_page() {
+  local mode=$1
+  shift
+  "${wasm_runner[@]}" "$@" "$repo/lib/test-files.wasm" "$mode" <"${page_input:-$label}" 2>/dev/null || {
+    if [[ $? == 3 && -n $page_input ]]; then
+      printf '%s: invalid UTF-8\n' "$label" >&2
+      return 3
+    fi
+    return 2
+  }
+}
 extract_page() {
-  count=$("${wasm_runner[@]}" --dir "$1::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || return 2
+  count=$(read_page --extract --dir "$1::.") || return $?
   [[ $count =~ ^[0-9]{1,10}$ ]]
 }
 # Stage all replies so an unsupported page can redirect the entire request.
@@ -702,23 +722,36 @@ page_test() (
   page_request
 )
 page_request() (
-  local work= page_root=.
+  local work= page_root=. page_input= status=0
   stream_work || exit 2
-  if [[ $listing == page ]]; then
-    list_test_files
-  else
-    local count
-    [[ $work == /* && $work != *::* ]] || exit 2
-    if (( ${#test_roots[@]} > 1 || ${#test_grants[@]} )); then run_pages; exit $?; fi
-    extract_page "$work" || exit 2
-    if (( count != 1 )); then run_pages "$count"; exit $?; fi
-    if run_focused_test "" "$work/input"; then exit 0
-    elif [[ $? != 2 ]]; then exit 1
-    fi
-    unsaved=block
-    run_input_test <"$work/input"
+  if (( stdin_page )); then
+    page_input=$work/document
+    cat >"$page_input" || exit 1
   fi
+  process_page || status=$?
+  # Retry with the complete page if the host cannot prepare a fence.
+  if [[ $status == 2 && -n $page_input && -f $repo/tools/test.mjs ]]; then
+    node "$repo/tools/test.mjs" "${test_args[@]}" <"$page_input" || exit 1
+    exit 0
+  fi
+  exit "$status"
 )
+process_page() {
+  local count
+  if [[ $listing == page ]]; then list_test_files; return $?; fi
+  [[ $work == /* && $work != *::* ]] || return 2
+  if (( ${#test_roots[@]} > 1 || ${#test_grants[@]} )); then run_pages; return $?; fi
+  if extract_page "$work"; then :
+  elif [[ $? == 3 ]]; then return 1
+  else return 2
+  fi
+  if (( stdin_page || count != 1 )); then run_pages "$count"; return $?; fi
+  if run_focused_test "" "$work/input"; then return 0
+  elif [[ $? != 2 ]]; then return 1
+  fi
+  unsaved=block
+  run_input_test <"$work/input"
+}
 # Each root argument corresponds to a distinct directory descriptor in the reader.
 suite_grant() {
   local dir=$1
@@ -847,6 +880,19 @@ restore_page() {
   "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
     "$repo/lib/test-record.wasm" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
 }
+# Compile the padded buffer under its logical label without opening a saved suite.
+prepare_input_fence() {
+  local work=$1 compiler=$test_compiler dir entry heap status=0
+  local -a source=()
+  inspection_file "$discovery_workspace" --test-block 2>/dev/null || return 2
+  source+=(--test-block)
+  mkdir -- "$work/stream" && cp -- "$2" "$work/stream/input" || return 2
+  prepare_stream_suite "$dir" || status=$?
+  if [[ $status == 1 && -s $work/log ]]; then
+    test_diagnostic "$work/log" 2>"$work/error" || return 2
+  elif [[ $status != 0 ]] || ! core_binary <"$work/suite.wasm"; then return 2
+  fi
+}
 # A single fence uses the same cache key as a focused page invocation.
 prepare_page() {
   local k retry=0 failed=0 proof=$snapshot
@@ -855,16 +901,21 @@ prepare_page() {
     local -a directories=()
     for (( k=0; k<count; k++ )); do directories+=("$stage/$k"); done
     mkdir -- "${directories[@]}" || return 2
-    restore_page 2>/dev/null || :
+    if (( ! stdin_page )); then restore_page 2>/dev/null || :; fi
   fi
   if (( count == 1 )); then proof=; fi
   for (( k=0; k<count; k++ )); do
     [[ -f $stage/$k/suite.wasm ]] && continue
     (
       local block=$stage/input
+      if (( count != 1 )); then block=$stage/$k.block; fi
+      if (( stdin_page )); then
+        prepare_input_fence "$stage/$k" "$block"
+        exit $?
+      fi
       if (( count != 1 )); then
+        cp -- "$block" "$stage/$k/input" || exit 2
         block=$stage/$k/input
-        cp -- "$stage/$k.block" "$block" || exit 2
       fi
       if run_focused_test "$stage/$k" "$block" "$proof" 2>"$stage/$k.log"; then exit 0
       elif [[ $? == 1 && -s $stage/$k.log ]]; then mv -- "$stage/$k.log" "$stage/$k/error" || exit 2
@@ -947,7 +998,8 @@ run_pages() {
   local pages=$work
   test_limit
   local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}
-  if [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/dx-test-v1" 2>/dev/null; then
+  if (( stdin_page )); then DX_CACHE_DIR=$stage/cache
+  elif [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/dx-test-v1" 2>/dev/null; then
     DX_CACHE_DIR=$stage/cache
   fi
   if [[ -n $page_stamp ]]; then

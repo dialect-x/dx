@@ -108,6 +108,7 @@
       ((:array mode) :when (or (text/= mode "--extract") (text/= mode "--examples"))
         (match (cli/read-stdin-text)
           ((Ok source) (example "" source (text/= mode "--examples")))
+          ((Err (InvalidUtf8 _)) (cli/exit 3))
           (_ (cli/exit 2))))
       ((:array "--pages" cwd :rest names)
         (let files (new Files cwd (vector/create) (map/create))

@@ -12,7 +12,7 @@ import {compileTests, compileTestSource} from './test-compiler.mjs'
 import {testRunner} from './test-runtime.mjs'
 import {largeTest, testHeap} from './standalone.mjs'
 
-const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]'
+const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
 function invalidUsage() {
   console.error(usage)
   process.exit(2)
@@ -38,7 +38,7 @@ for (let i = 0; i < args.length; i++) {
     if (session) invalidUsage()
     session = args.filter((_, index) => index !== i)
   } else if (arg === '-' || arg === '--stdin-file') {
-    if (stdin || (arg === '--stdin-file' && !args[i + 1]?.endsWith('.dx'))) invalidUsage()
+    if (stdin || (arg === '--stdin-file' && !/\.(?:dx|[mM][dD])$/.test(args[i + 1]))) invalidUsage()
     stdin = arg === '-' ? '-' : args[++i]
   } else if (arg === '--filter' && i + 1 < args.length) filter = args[++i]
   else if (arg === '--seed' || arg === '--cases' || arg === '--jobs') {
@@ -183,7 +183,7 @@ async function test(list, reply) {
     for (const file of files.values()) {
       try {
         if (/\.md$/i.test(file)) {
-          const source = readFile(file)
+          const source = stdin ? decodeSource(file, readSourceBytes(0)) : readFile(file)
           for (const [index, line, start, end] of documentation(file).examples(source, 'test')) {
             // Preserve diagnostic and test body locations without temporary files.
             yield {file, block: {index, source: '\n'.repeat(line) + source.slice(start, end)}}
@@ -211,7 +211,10 @@ async function test(list, reply) {
     if (!standalone.compiler) Object.assign(standalone, localCommand(standalone.lastCompiler))
     if (!standalone.compiler) throw new Error('Missing lib/dx.wasm.')
     standalone.lowMemory = jobs > memoryJobs
-    if (stdin) {
+    if (stdin && /\.md$/i.test(stdin)) {
+      standalone.unsaved = true
+      files.set(resolve(stdin), stdin)
+    } else if (stdin) {
       const suite = compileTestSource(stdin, readFile(0), list, standalone, filter)
       const message = await run(stdin === '-' ? '<stdin>' : stdin, suite, standalone.lowMemory ? 1 : jobs)
       if (message !== undefined) throw new Error(message)

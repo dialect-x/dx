@@ -51,6 +51,9 @@ The [launcher tests](../../../../../tests/local-compiler.mjs) check cold and war
 Run `node tests/local-compiler.mjs --compiler FILE.wasm --explicit` to check the selected compiler without rebuilding the checkout compiler.
 Isolate the cache when an earlier probe could populate a record whose first compiler call the test measures.
 Check failing output order with `tests/commands.sh dx-test doc-test`.
+Use `tests/commands.sh markdown-input` for unsaved pages and `markdown-discovery` for guide trees.
+When inspecting a runner’s cache, invoke that runner directly to populate its records.
+Compare recursion diagnostics between worker counts on the same engine because stack limits vary.
 For execution workers, measure wall time, CPU time and peak memory on a warm full run and a single filtered test.
 Include [the list suite](../../../../../tests/list.test.dx) because its small module contains several allocation-heavy tests.
 Compare the complete output with a single-worker batch and check a same-size edit with restored timestamps.
@@ -60,7 +63,7 @@ The [batch tests](../../../../../tests/dx-test.mjs) change a shared import betwe
 Compare each Wasmtime batch with a fresh WASI instance per expected frame, including failing diagnostics and repeated documentation paths.
 Pass a raw documentation block as `{block}` to [fixtureCommand](../../../../../tests/fixture.mjs) and keep the changing-import comparison on independent Wasmtime runs.
 When a dX test needs private definitions in a module, include that file explicitly in the relevant command or bootstrap suite and verify its test name.
-[Directory discovery](../../../dx/references/commands/tests.md) only visits `*.test.dx` files.
+[Directory discovery](../../../dx/references/commands/tests.md) visits `*.test.dx` files by default and Markdown pages with `--markdown`.
 When extracting pure logic from a command, keep host calls such as `cli/exit` in the caller.
 When the checkout has a native test host, also check stderr with `node tools/test.mjs --compiler FILE.wasm SUITE.test.dx` while the bootstrap uses that fallback.
 A reachable WASI import can trigger a warning there even when the native run passes silently.
