@@ -39,10 +39,14 @@ The command runner includes staged, unstaged and untracked paths and skips the p
 Adding a script group selects `script-runner` and the new group.
 Use a unique name and a regular file directly under `tests/commands/`, as in `all motion script tests/commands/motion.sh`.
 The optional flag can be `--compiler`, `--native` or `--check`.
-New mappings for previously unmapped files under `tests/fixtures/` also select `script-runner` and every newly listed consumer.
-Both additions can land together and the runner schedules each affected group once.
-Keep all earlier rows in order in both inventories.
-Replacing, removing or reordering rows, adding duplicate names or mapping shared inputs outside the fixture tree selects the full command suite.
+Adding a fixture under `tests/fixtures/` or a shell helper directly under `tests/commands/` to the input inventory selects `script-runner` and every newly listed consumer.
+You can insert consumers into an existing mapping for either kind of input.
+If the file itself changes, the runner selects all its consumers.
+For example, adding a group to the `binary.sh` mapping selects that group and `script-runner`.
+Editing `binary.sh` also selects every existing group that embeds Wasm in a WAST script.
+You can add groups and mappings together and the runner schedules each affected group once.
+Keep all earlier rows and consumer names in their original order.
+Removing, replacing, reordering or duplicating a mapping or adding a mapping for another kind of input selects the full command suite.
 A deleted script or any other unrecognized input also selects the full command suite.
 Executing the full suite still requires Node.
 Keep full integration checks for shared changes.

@@ -55,10 +55,29 @@ select_script() {
   return 1
 }
 
-# Keep all previous rows in order and admit only new script names or fixture paths.
+# Accept inserted consumers only when all previous names remain in order.
+select_new_consumers() {
+  local group next=0 seen=' '
+  local -a previous groups
+  read -r -a previous <<< "$1"
+  read -r -a groups <<< "$2"
+  (( ${#groups[@]} > ${#previous[@]} )) || return 1
+  for group in "${groups[@]}"; do
+    [[ $seen != *" $group "* ]] || return 1
+    seen+="$group "
+    if (( next < ${#previous[@]} )) && [[ $group == "${previous[next]}" ]]; then
+      next=$((next + 1))
+    else
+      select_script "$group" || return 1
+    fi
+  done
+  (( next == ${#previous[@]} ))
+}
+
+# Keep all previous mappings in order and admit new script names and test inputs.
 select_additions() {
-  local file=$1 row input consumers group index=0 added=0 keys=' ' key flag
-  local old=() groups=()
+  local file=$1 row input consumers index=0 added=0 keys=' ' key flag previous
+  local old=()
   [[ -f $repo/$file && ! -L $repo/$file ]] || return 1
   git -C "$repo" cat-file blob "$changed:$file" >"$work/previous" || return 1
   while IFS= read -r row || [[ -n $row ]]; do
@@ -77,24 +96,29 @@ select_additions() {
       index=$((index + 1))
       continue
     fi
+    previous=
     if [[ $file == tests/command-groups.txt ]]; then
       read -r _ key _ input flag <<< "$row"
       [[ $row == "all $key script $input${flag:+ $flag}" && $key =~ ^[a-z0-9][a-z0-9-]*$ &&
          $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ &&
          ( -z $flag || $flag == --compiler || $flag == --native || $flag == --check ) ]] || return 1
+      [[ $keys != *" $key "* ]] || return 1
       consumers=$key
     else
       read -r input consumers <<< "$row"
-      [[ $input == tests/fixtures/* && $input != *..* && -n $consumers ]] || return 1
+      [[ $input == tests/fixtures/* || $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ ]] || return 1
+      [[ $input != *..* && -n $consumers ]] || return 1
       key=$input
+      if [[ $keys == *" $key "* ]]; then
+        (( index < ${#old[@]} )) && [[ ${old[index]} == "$key "* ]] || return 1
+        previous=${old[index]#* }
+        index=$((index + 1))
+      fi
     fi
-    [[ -f $repo/$input && ! -L $repo/$input && $keys != *" $key "* ]] || return 1
+    [[ -f $repo/$input && ! -L $repo/$input ]] || return 1
+    select_new_consumers "$previous" "$consumers" || return 1
     added=$((added + 1))
     keys+="$key "
-    read -r -a groups <<< "$consumers"
-    for group in "${groups[@]}"; do
-      select_script "$group" || return 1
-    done
   done < "$repo/$file"
   (( added && index == ${#old[@]} ))
 }

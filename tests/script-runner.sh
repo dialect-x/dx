@@ -213,6 +213,9 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   : >tests/fixtures/existing.dx
   : >tests/fixtures/known.dx
   printf '%s\n' 'tests/fixtures/known.dx first' >>tests/command-inputs.txt
+  mkdir -p tests/commands
+  : >tests/commands/common.sh
+  printf '%s\n' 'tests/commands/common.sh first second' >>tests/command-inputs.txt
   : >one.dx
   printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
@@ -240,6 +243,9 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   printf 'script-runner\nadded\n' | cmp - ../new-script
   printf 'all another script tests/commands/added.sh --native\n' >>"$file"
   printf 'tests/fixtures/existing.dx added second\n' >>tests/command-inputs.txt
+  # Insert a group between the old consumers without touching the shared helper.
+  sed 's/common.sh first second/common.sh first added second/' tests/command-inputs.txt >../expanded
+  cp ../expanded tests/command-inputs.txt
   bash "$runner" --list --changed >../new-both
   printf 'script-runner\nadded\nanother\nsecond\n' | cmp - ../new-both
   bash "$runner" --native --jobs 1 --compiler "$candidate" --changed >../new-run
@@ -284,9 +290,32 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   git restore cache
   rm tests/fixtures/new.dx
   git restore --staged --worktree tests/command-inputs.txt
-  # Changed or removed mappings and newly mapped shared inputs still require integration.
-  for change in replaced deleted shared duplicate missing unknown; do
+  # A new helper and additions to existing mappings only select the added consumers.
+  : >tests/commands/helper.sh
+  {
+    sed 's/known.dx first/known.dx second first/;s/common.sh first second/common.sh first second proof/' tests/command-inputs.txt
+    echo 'tests/commands/helper.sh second proof'
+  } >../more-inputs
+  cp ../more-inputs tests/command-inputs.txt
+  bash "$runner" --list --changed >../extra-consumers
+  printf 'script-runner\nsecond\nproof\n' | cmp - ../extra-consumers
+  # Editing the shared file itself must still run every consumer.
+  printf '\n' >>tests/commands/common.sh
+  bash "$runner" --list --changed >../changed-helper
+  printf 'script-runner\nsecond\nproof\nfirst\n' | cmp - ../changed-helper
+  git restore tests/commands/common.sh tests/command-inputs.txt
+  rm tests/commands/helper.sh
+  # Removed or reordered consumers and mappings outside the test directories still require integration.
+  for change in replaced deleted shared duplicate missing unknown reordered dropped repeated unregistered; do
     case $change in
+      reordered|dropped|repeated|unregistered)
+        case $change in
+          reordered) groups='second first proof' ;;
+          dropped) groups='first proof' ;;
+          repeated) groups='first second first' ;;
+          unregistered) groups='first absent second' ;;
+        esac
+        sed "s/common.sh first second/common.sh $groups/" tests/command-inputs.txt > "../$change.inventory" ;;
       replaced) sed 's/^one.dx first$/one.dx second/' tests/command-inputs.txt > "../$change.inventory" ;;
       deleted) sed '1d' tests/command-inputs.txt > "../$change.inventory" ;;
       shared|duplicate|missing|unknown)
