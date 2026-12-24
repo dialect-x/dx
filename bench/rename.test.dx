@@ -1,0 +1,13 @@
+(import rename)
+(import std/array)
+(import std/text)
+
+(test "rename fixture anchors require exactly one occurrence even for overlapping matches"
+  (and
+    (match (rename/anchor "🙂(let x 1)" "(let x " "x") ((Ok 7) true) (_ false))
+    (match (rename/anchor "aaa" "aa" "a") ((Err _) true) (_ false))
+    (match (rename/anchor "test" "absent" "a") ((Err _) true) (_ false))
+    (match (rename/anchor "test" "test" "x") ((Err _) true) (_ false))))
+
+(test "rename expectations leave unrelated spellings untouched across a length change"
+  (text/= (rename/expected "x x 🙂x" (array/literal _ 0 6) "x" "new-name") "new-name x 🙂new-name"))

@@ -72,14 +72,15 @@ The [command size benchmark](bench/size.md) compares default and explicit export
 Use [dx size](.claude/skills/dx/references/commands/wasm.md#measuring-wasm-sections) to measure core and component sections as a table or JSON Lines.
 Use `dx size --functions` to [list core function sizes](docs/spec/sections.md) with type indices and debug names.
 Use the adapter’s [prepare-queries callback](docs/guide/compiler.md) to [measure definition batches](bench/locations.md#batched-definition-locations) in dX.
+Use `prepare-renames` to [preview local replacements](docs/guide/compiler.md) on one immutable snapshot and [measure repeated requests](bench/locations.md#renaming-and-type-queries) in dX.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [rename benchmark](bench/locations.md#renaming-and-type-queries) to dX.
-Keep independent edit checks and measure fresh replacement names against the same snapshot.
+Reuse parsed dependencies during local rename previews and measure the effect on repeated requests.
+Keep the binding and capture checks on both revisions and compare the resulting sources and diagnostics.
 
 ## Bootstrap details
 

@@ -1,0 +1,92 @@
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Previews a replacement at an original UTF-16 offset.
+(type/alias Preview (-> i32/T text/T (result/T text/T text/T)))
+; Opens a snapshot from a parallel array of paths and sources.
+(type/alias Prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Preview text/T)))
+
+(fn/private (require A) [(value (result/T A text/T))] A
+  (match value ((Ok x) x) ((Err why) (do (cli/eprintln why) (trap)))))
+
+; Finds an unambiguous fixture fragment independently of the compiler's binding lookup.
+(fn anchor [(source text/T) (fragment text/T) (name text/T)] (result/T i32/T text/T)
+  (let/* [
+    (start (try/option (text/index-of source fragment) :error (text/format "missing " fragment)))
+    (inside (try/option (text/index-of fragment name) :error (text/format "missing " name)))]
+    (if (text/contains (text/slice-code-units source (+ start 1) (text/code-unit-length source)) fragment)
+      (raise (text/format "ambiguous " fragment))
+      (variant _ Ok (+ start inside)))))
+
+; Applies the expected edits from right to left to preserve original offsets.
+(fn expected [(source text/T) (offsets (array/T i32/T)) (name text/T) (replacement text/T)] text/T
+  (array/fold-right offsets source (lambda [at code]
+    (text/format (text/slice-code-units code 0 at) replacement
+      (text/slice-code-units code (+ at (text/code-unit-length name)) (text/code-unit-length code))))))
+
+(fn/private ms [(ns i64/T)] f64/T
+  (f64// (f64/from-i64 ns) (f64/from-i32 1000000)))
+
+(fn/private report [(entry text/T) (path text/T) (times (array/T i64/T))] unit/T
+  (let/* [
+    (warm (array/sorted (array/init 6 (lambda [i] (array/get times (+ i 1))))))
+    (middle (i64/+ (array/get warm 2) (array/get warm 3)))
+    (values (array/map times (lambda [ns] (text/of-f64 (ms ns)))))]
+    (cli/println (text/format "{\"entry\":" (json/quote entry) ",\"path\":" (json/quote path)
+      ",\"first\":" (array/get values 0) ",\"median\":" (text/of-f64 (f64// (ms middle) (f64/from-i32 2)))
+      ",\"ms\":[" (text/join values ",") "]}"))))
+
+(fn/private read-source [(path text/T)] text/T
+  (let [dir file] (match (text/split-once path "/") ((Some pair) pair) (_ (trap)))
+    (match (cli/read-file-text-at (match dir ("std" 3) ("tools" 4) (_ 5)) file)
+      ((Ok s) s) (_ (do (cli/eprintln path) (trap))))))
+
+(fn/private measure [(entry text/T) (name text/T) (fragments (array/T text/T))
+  (adapters (array/T Prepare)) (args (array/T text/T)) (files (array/T text/T))] unit/T
+  (let/* [
+    (count (array/length adapters))
+    (tool (text/starts-with entry "tools/"))
+    (paths (array/filter files (lambda [path]
+      (or (text/starts-with path "std/") (text/starts-with path (if tool "tools/" "compiler/"))))))
+    (sources (array/map paths read-source))
+    (source (array/get sources (match (array/find-index paths (lambda [p] (text/= p entry)))
+      ((Some i) i) (_ (trap)))))
+    (offsets (array/map fragments (lambda [s] (require (anchor source s name)))))
+    (previews (array/map adapters (lambda [prepare] (require (prepare entry paths sources)))))
+    (times (array/init count (lambda [_] (array/repeat (i64/from-i32 0) 7))))]
+    (do
+      (iter/for-each (iter/range 0 7) (lambda [round]
+        (let/* [
+          (replacement (text/format "renamed-" round))
+          (wanted (expected source offsets name replacement))]
+          (iter/for-each (iter/range 0 count) (lambda [j]
+            (let/* [
+              (i (if (= (i32/& round 1) 0) j (- (- count 1) j)))
+              (preview (array/get previews i))
+              (start (sample/now))
+              (reply (preview (array/get offsets 0) replacement))
+              (elapsed (i64/- (sample/now) start))]
+              (if (text/= (require reply) wanted)
+                (array/set (array/get times i) round elapsed)
+                (do (cli/eprintln (text/format (array/get args i) ": incorrect rename in " entry)) (cli/exit 1)))))))))
+      (iter/for-each (iter/range 0 count) (lambda [j]
+        (let i (- (- count 1) j)
+          (report entry (array/get args i) (array/get times i))))))))
+
+; Measures a small tool and a compiler entry on separate snapshots of the checkout.
+(fn run [(adapters (array/T Prepare))] unit/T
+  (let/* [
+    (args (cli/args))
+    (files (match (array/slice args (array/length adapters) (array/length args))
+      ((Some values) values) (_ (trap))))]
+    (do
+      (measure "tools/find-files.dx" "files"
+        (array/literal _ "(let files " "first files))" "iter/filter files ") adapters args files)
+      (measure "compiler/position.dx" "written"
+        (array/literal _ "(written (get (get input document)" "array/filter written ") adapters args files))))

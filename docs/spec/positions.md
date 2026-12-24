@@ -48,7 +48,7 @@ Use [the large position benchmark](../../bench/README.md) to separate initial ch
 The [in-memory compiler](../../tools/in-memory.mjs) previews local renames on unsaved snapshots by position, offset or selector.
 The same dX implementation serves the command and editor with dependencies from the original graph.
 Each revision shares one checking pass for exports, tests and local binder resolution.
-The [rename benchmark](../../bench/rename.mjs) exercises different replacements on the same snapshot.
+The [rename benchmark](../../bench/rename.dx) exercises different replacements on the same snapshot.
 The [editor checks](../../tests/editor.mjs) compare output and diagnostics through dependency changes, invalid edits and recovery.
 
 The [local rename command](../../compiler/rename.dx) previews changes to explicit local bindings and required parameters without writing files.

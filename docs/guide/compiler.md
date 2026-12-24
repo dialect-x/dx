@@ -64,6 +64,12 @@ Each successful batch returns JSON text with one string or `null` per offset in 
 The callback holds its own snapshot and can answer more batches after the caller edits the source array.
 The [definition benchmark](../../bench/definition-batch.dx) shows the callback type and a first batch.
 
+For local rename previews, `prepare-renames` accepts the same entry, paths and sources and returns a callback in `Ok`.
+It copies the file table immediately and opens the entry on the first preview.
+Call the callback with an original UTF-16 offset and a replacement name to receive the complete revised source in `Ok` or a diagnostic in `Err`.
+Each preview starts from the original source, including after a rejected rename.
+The [rename driver](../../bench/rename.dx) checks every preview against independently applied edits.
+
 ```sh
 tools/bootstrap.sh --command edited.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm
 tools/bootstrap.sh --module edited-adapter.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm

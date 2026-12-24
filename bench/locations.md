@@ -4,7 +4,12 @@
 
 ## Renaming and type queries
 
-Run `node bench/rename.mjs ADAPTER.wasm [OTHER.wasm]` from the repository root to measure local rename previews.
+Run `bench/rename.sh ADAPTER.wasm [OTHER.wasm]` to measure local rename previews.
+Each adapter must export [prepare-renames](../docs/guide/compiler.md).
+The driver reads the checkout sources and creates the file tables before starting the clock.
+The first preview includes opening the entry.
+Each timing ends when the dX callback returns, before comparing the complete source text.
+The previous JavaScript runner also timed copying the result into the host.
 The benchmark checks the full output against explicit edits in a small tool and a compiler module.
 It reports the first request and the median of six further requests in milliseconds.
 Each request uses a fresh replacement name on the same snapshot to avoid answer cache hits.

@@ -342,6 +342,23 @@
   (result/T text/T text/T)
   (check (open entry (try/result (workspace-of paths sources)) true)))
 
+(struct/private RenameSession [(mut input (option/T (result/T pipeline/Prepared text/T)))])
+
+; Takes an immutable file snapshot and returns a reusable local rename preview.
+; The first call opens the entry and later calls use the original UTF-16 offsets.
+(fn prepare-renames [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+  (result/T (-> i32/T text/T (result/T text/T text/T)) text/T)
+  (let/* [
+    (workspace (try/result (workspace-of paths sources)))
+    (session (new RenameSession (variant _ None)))]
+    (variant _ Ok (lambda [at replacement]
+      (let input (match (get session input)
+        ((Some value) value)
+        ((None)
+          (let value (open entry workspace true)
+            (do (set session input (variant _ Some value)) value))))
+        (rename-offset input true at replacement))))))
+
 ; Checks a fresh snapshot and returns a reusable batch query over its UTF-16 offsets.
 ; The callback selects definitions when true and types otherwise, returning JSON with nulls for misses.
 (fn prepare-queries [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]

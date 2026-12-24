@@ -26,3 +26,19 @@
   (match (adapter/prepare-queries "a.dx" (array/literal _ "a.dx") (array/literal text/T))
     ((Err "expected one source per path") true)
     (_ false)))
+
+(test "rename previews reuse original offsets across length changes and rejected requests"
+  (let/* [
+    (entry "sample.dx")
+    (sources (array/literal _ "(fn foo [(x i32/T)] i32/T (do x x ))"))]
+    (match (adapter/prepare-renames entry (array/literal _ entry) sources)
+      ((Ok rename)
+        (do
+          (array/set sources 0 "broken")
+          (and
+            (match (rename 30 "longer")
+              ((Ok "(fn foo [(longer i32/T)] i32/T (do longer longer ))") true) (_ false))
+            (match (rename 0 "unused") ((Err _) true) (_ false))
+            (match (rename 32 "next")
+              ((Ok "(fn foo [(next i32/T)] i32/T (do next next ))") true) (_ false)))))
+      (_ false))))
