@@ -85,4 +85,4 @@ Keep the shortest diagnostic when only one match calls the host.
 Run `verify/effect.sh --model caseRetries --mutate` to check the retry against actual calls.
 Run `verify/effect.sh --model duplicateTargets --mutate` to check membership in both directions.
 For a collision test, pass the host import directly so an eager check of a lambda body cannot mask an incorrect cache hit.
-Run `verify/effect.sh --model captureCollisions --mutate` and `node bench/effect.mjs --ignored` after changing this lookup.
+Run `verify/effect.sh --model captureCollisions --mutate` and `bench/effect.sh --ignored` after changing this lookup.

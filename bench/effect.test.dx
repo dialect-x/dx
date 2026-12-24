@@ -1,0 +1,29 @@
+(import effect)
+(import effect-case :as cases)
+(import std/json)
+(import std/text)
+
+(fn/private rejected [(path text/T)] text/T
+  (text/format "{\"ok\":false,\"diagnostic\":"
+    (json/quote (text/format "cycle.dx:2:17: cannot verify :effects []: " path " -> read -> host.read")) "}"))
+
+(test "timed checks require a clean success reply"
+  (and
+    (effect/valid "none" true "{\"ok\":true}")
+    (effect/valid "all" false "{\"ok\":true}")
+    (! (effect/valid "all" false "{\"ok\":true,\"extra\":0}"))
+    (! (effect/valid "one" true "{\"ok\":true}"))
+    (! (effect/valid "ignored" false (rejected "root")))
+    (! (effect/valid "ignored" false "{"))))
+
+(test "the cycle diagnostic follows every edge"
+  (and
+    (effect/valid "all" true (rejected (cases/cycle-path)))
+    (! (effect/valid "one" true (rejected "f0 -> f1 -> f499")))))
+
+(test "the callback diagnostic distinguishes direct and indirect reads"
+  (and
+    (effect/valid "nested" true (rejected "root -> invoke"))
+    (! (effect/valid "fields" true (rejected "root")))
+    (effect/valid "shared" true (rejected "root"))
+    (! (effect/valid "indexed" true (rejected "root -> invoke")))))

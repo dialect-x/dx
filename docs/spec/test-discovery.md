@@ -77,7 +77,7 @@ The runner filters after checking all test bodies and reports locations in Unico
 [File-based CLI checks](../../bench/tests.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
 Diagnostics share one compiler build across four isolated projects.
 
-The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `node bench/effect.mjs --ignored`.
+The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `bench/effect.sh --ignored`.
 The `captureCollisions` model checks all pairs of three-argument permutations and detects reuse across different slot assignments.
 The `indexed` benchmark checks 500 calls through 500 conditional aliases and now reuses one helper proof per local binding.
 Only the proof is shared across calls and each invocation still carries its own index.

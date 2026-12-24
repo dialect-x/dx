@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [standalone effect verifier](verify/effects.md) checks 67,744 programs across 308 models with dX and Wasmtime.
-Run `verify/effect.sh --mutate` for the full suite or add `--model genericResults` for a focused check.
-Repeat runs [reuse modified compiler binaries](verify/effects.md#compare-compiler-revisions) and check every witness again.
+The [effect checker benchmark](bench/effects.md) runs the public resident checker without Node.
+Run `bench/effect.sh` for all graph shapes or `bench/effect.sh --ignored` for repeated callback calls.
+The [standalone verifier](verify/effects.md#compare-compiler-revisions) reuses modified commands and replays every witness.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [effect checker benchmark](bench/effects.md) to dX and Wasmtime.
-Preserve the workload rotation, diagnostic checks and command byte comparison for both the default and ignored callback runs.
+Run the [callback inference benchmark](bench/callbacks.md#callback-inputs-in-the-resident-checker) from dX with a Wasmtime compiler adapter.
+Preserve the inferred and annotated controls, paired comparisons and checks outside the timer.
 
 ## Bootstrap details
 

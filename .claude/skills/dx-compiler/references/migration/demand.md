@@ -37,7 +37,7 @@ When an alias appears unused, check the original parameter and every earlier ali
 Use `apply` to exercise a callback returned directly from a helper and check the rejection message for the expected host path.
 Run `verify/effect.sh --model forwardedInputs --mutate` for saved and inline closures with and without eager setup.
 Run `verify/effect.sh --model ignoredInputs --mutate` to check swapped slots, setup effects and an executable counterexample.
-Use the `ignored` case in `node bench/effect.mjs` to catch repeated walks of a shared alias chain across calls.
+Use the `ignored` case in `bench/effect.sh` to catch repeated walks of a shared alias chain across calls.
 
 Use `demand/forward-use` to mark lambda leaves in checked arguments, direct helper targets and proven unused inputs.
 Keep the ordinary walk for the expressions that choose or construct a forwarder.

@@ -44,7 +44,7 @@ Track immutable callback fields through local aliases.
 Match a `Get` against the declaring record and field index because `New` retains source evaluation order.
 Keep the full initializer walk even when the selected callback is independent of the host.
 Cache resolved targets on each binding so reading both fields of an earlier record shares work.
-Use the `fields` case in `node bench/effect.mjs` to exercise 500 successive swaps.
+Use the `fields` case in `bench/effect.sh` to exercise 500 successive swaps.
 Run `verify/effect.sh --model fields --mutate` to compare reports with executed Wasm and replay an incorrect field selection.
 
 Use `effect/known-value` for both local bindings and call arguments.

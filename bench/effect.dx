@@ -1,0 +1,99 @@
+(import effect-case :as cases)
+(import std/array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/iter)
+(import std/json)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Carries one response per resident check.
+(type/alias Replies (iter/T (result/T text/T cli/TextReadError)))
+(struct/private Job [(name text/T) (samples (array/T i64/T))])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private save [(path text/T) (value text/T)] unit/T
+  (match (utf8/encode value)
+    ((Ok bytes) (match (cli/overwrite-file-at 3 path bytes)
+      ((Ok _) ())
+      (_ (fail (text/format "Cannot write " path)))))
+    (_ (trap))))
+
+; Checks the complete success reply or the expected host call path.
+(fn valid [(mode text/T) (host bool/T) (line text/T)] bool/T
+  (match (json/read line)
+    ((Ok reply)
+      (if (or (! host) (text/= mode "none"))
+        (match reply ((Object (:array {key "ok" value (Bool true)})) true) (_ false))
+        (match (pair/make (json/field reply "ok") (json/field reply "diagnostic"))
+          ([(Some (Bool false)) (Some (String why))]
+            (match mode
+              ((:or "one" "all")
+                (text/ends-with why (text/format "cannot verify :effects []: " (cases/cycle-path) " -> read -> host.read")))
+              ((:or "choices" "fields" "nested")
+                (text/ends-with why "cannot verify :effects []: root -> invoke -> read -> host.read"))
+              (_ (text/ends-with why "cannot verify :effects []: root -> read -> host.read"))))
+          (_ false))))
+    (_ false)))
+
+(fn/private check [(lines Replies) (mode text/T) (value i32/T) (host bool/T)] i64/T
+  (let/* [
+    (_ (save "cycle.dx" (cases/program mode value host)))
+    (start (clock/now))
+    (_ (cli/println "check"))
+    (reply (iter/next lines))
+    (elapsed (duration/nanoseconds (clock/since start)))]
+    (match reply
+      ((Some (Ok line))
+        (if (valid mode host line) elapsed
+          (do (fail (text/format mode " unexpected checker reply " line)) (trap))))
+      (_ (do (fail (text/format mode " missing checker reply")) (trap))))))
+
+(fn/private sample [(lines Replies) (jobs (array/T Job)) (round i32/T) (index i32/T)] unit/T
+  (let size (array/length jobs)
+    (if (= round 9) ()
+      (if (= index size) (sample lines jobs (+ round 1) 0)
+        (let job (array/get jobs (i32/% (+ index round) size))
+          (do
+            (array/set (get job samples) round (check lines (get job name) (+ round 3) false))
+            (sample lines jobs round (+ index 1))))))))
+
+(fn/private milliseconds [(ns i64/T)] text/T
+  (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
+
+(fn/private metrics [(jobs (array/T Job)) (median bool/T)] text/T
+  (let field (lambda [(job Job)]
+    (let samples (get job samples)
+      (text/format (json/quote (get job name)) ":"
+        (if median (milliseconds (array/get (array/sorted samples) 4))
+          (text/format "[" (text/join (array/map samples milliseconds) ",") "]")))))
+    (text/format "{" (text/join (array/map jobs field) ",") "}")))
+
+; Times changed files through one resident checker and records the validated samples.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "initial") (cli/print (cases/program "one" 0 false)))
+    ((:array selection bytes host)
+      (let/* [
+        (ignored (text/= selection "--ignored"))
+        (lines (cli/stdin-lines))
+        (jobs (array/map (cases/modes ignored) (lambda [name]
+          (new Job name (array/repeat (i64/from-i32 0) 9)))))
+        (workload (cases/workload ignored))]
+        (do
+          (array/for-each jobs (lambda [job]
+            (let/* [
+              (_ (check lines (get job name) 1 true))
+              (_ (check lines (get job name) 2 false))]
+              ())))
+          (sample lines jobs 0 0)
+          (save "report" (text/format
+            "{" workload
+            ",\"host\":" (json/quote host) ",\"command_bytes\":" bytes
+            ",\"median_ms\":" (metrics jobs true) ",\"samples_ms\":" (metrics jobs false) "}\n")))))
+    (_ (cli/exit 2))))

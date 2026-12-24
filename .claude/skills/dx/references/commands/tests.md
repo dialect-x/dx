@@ -47,7 +47,8 @@ Pass Markdown files explicitly to exercise their named tests.
 The test runner reports the operands of failed primitive numeric and text equalities and supports the `equal/same` diagnostics below.
 
 On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in `WASMTIME_C_API` to build the optional native test host.
-Rebuild the host after updating the compiler tools.
+If focused tests run without Node but discovery falls back to Node, check `tools/test-host.sh --check` and rebuild the host if its inputs changed.
+Repeat `./dx test` with a fresh absolute `DX_CACHE_DIR` and Node blocked to exercise discovery without cached suites.
 It runs loose files and library suites without Node, including tests that use WASI Preview 1.
 Use `dx test --workspace . app/value.test.dx` when the suite imports sibling libraries.
 Use `dx test --workspace . --list --filter value app/value.test.dx` to inspect matching names and positions without running the tests.

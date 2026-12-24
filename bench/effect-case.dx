@@ -1,0 +1,107 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private size [] i32/T 500)
+
+; Lists the workloads in their initial sampling order.
+(fn modes [(ignored bool/T)] (array/T text/T)
+  (if ignored
+    (array/literal _ "shallow" "short" "shared" "half" "ignored")
+    (array/literal _ "none" "one" "all" "choices" "ignored" "indexed" "fields" "nested")))
+
+(struct/private Calls [(aliases i32/T) (count i32/T) (distinct bool/T)])
+
+(fn/private calls [(mode text/T)] Calls
+  (match mode
+    ("shallow" (new Calls 1 (size) true))
+    ("short" (new Calls (size) 1 true))
+    ("shared" (new Calls (size) (size) false))
+    ("half" (new Calls (size) (i32/>>> (size) 1) true))
+    ("ignored" (new Calls (size) (size) true))
+    (_ (trap))))
+
+(fn/private describe [(mode text/T)] text/T
+  (let plan (calls mode)
+    (text/format (json/quote mode) ":{\"aliases\":" (get plan aliases) ",\"calls\":" (get plan count)
+      ",\"callbacks\":" (if (get plan distinct) (get plan count) 1) "}")))
+
+; Describes the measured graph sizes as fields of the JSON report.
+(fn workload [(ignored bool/T)] text/T
+  (if ignored
+    (text/format "\"cases\":{" (text/join (array/map (modes true) describe) ",") "}")
+    (text/format "\"functions\":" (size) ",\"aliases\":" (size))))
+
+; Lists every function on the path to the imported read.
+(fn cycle-path [] text/T
+  (text/join (array/init (size) (lambda [i] (text/format "f" i))) " -> "))
+
+; Every binding doubles the number of paths without introducing new targets.
+(fn/private aliases [(prefix text/T) (depth i32/T)] text/T
+  (text/join (array/init depth (lambda [i]
+    (text/format "    (" prefix (+ i 1) " (if flag " prefix i " " prefix i "))"))) "\n"))
+
+(fn/private choices [(value i32/T) (host bool/T)] text/T
+  (let last (- (size) 1)
+    (text/format "(fn one [] i32/T " value ")\n"
+      "(fn two [] i32/T 2)\n"
+      "(fn invoke [(f (-> i32/T))] i32/T (f))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n  (let/* [\n"
+      "    (c0 (if flag one " (if host "read" "two") "))\n"
+      (aliases "c" last) "\n    ]\n    (invoke c" last ")))")))
+
+; Each projection reads the preceding record after swapping its fields.
+(fn/private fields [(value i32/T) (host bool/T) (nested bool/T)] text/T
+  (let/* [
+    (field (if nested "Box" "(-> i32/T)"))
+    (selected (if (= (i32/& (size) 1) 0) "second" "first"))
+    (projection (text/format "(get h " selected ")"))
+    (callback (if nested (text/format "(get " projection " run)") projection))
+    (input (lambda [(name text/T)] (if nested (text/format "(new Box " name ")") name)))
+    (steps (array/init (size) (lambda [i]
+      (text/format "    (h" (+ i 1) " (new Hooks {second (get h" i " first) first (get h" i " second)}))"))))]
+    (text/format (if nested "(struct Box [(run (-> i32/T))])\n" "")
+      "(struct Hooks [(first " field ") (second " field ")])\n"
+      "(fn local [] i32/T " value ")\n"
+      "(fn invoke [(h Hooks)] i32/T (apply " callback "))\n"
+      "(fn root [] i32/T :effects []\n  (let/* [\n"
+      "    (h0 (new Hooks " (input (if host "local" "read")) " " (input (if host "read" "local")) "))\n"
+      (text/join steps "\n") "\n    ]\n    (invoke h" (size) ")))")))
+
+(fn/private repeated [(depth i32/T) (count i32/T) (arg text/T)] text/T
+  (let call (text/format "      (g" depth " " arg ")")
+    (text/format "]\n    (do\n" (text/join (array/repeat call count) "\n") ")))")))
+
+; Every call shares the same proof about the final helper's callback slot.
+(fn/private ignored [(value i32/T) (host bool/T) (plan Calls)] text/T
+  (text/format "(fn root [(flag bool/T)] i32/T :effects []\n  (let/* [\n"
+    "    (g0 (lambda [(f (-> i32/T))] " (if host "(f)" (text/of-i32 value)) "))\n"
+    (aliases "g" (get plan aliases))
+    (if (get plan distinct) "" "\n    (callback (lambda [] (read)))")
+    (repeated (get plan aliases) (get plan count) (if (get plan distinct) "(lambda [] (read))" "callback"))))
+
+(fn/private indexed [(value i32/T) (host bool/T)] text/T
+  (text/format "(fn local [] i32/T " value ")\n"
+    "(fn root [(flag bool/T)] i32/T :effects []\n  (let/* [\n"
+    "    (items (immutable-array/literal (-> i32/T) read local))\n"
+    "    (slot " (if host 0 1) ")\n"
+    "    (g0 (lambda [(key i32/T)] (let copy key (apply (immutable-array/get items copy)))))\n"
+    (aliases "g" (size)) (repeated (size) (size) "slot")))
+
+(fn/private cycle [(mode text/T) (value i32/T) (host bool/T)] text/T
+  (text/join (array/init (size) (lambda [i]
+    (let/* [
+      (bound (or (text/= mode "all") (and (text/= mode "one") (= i 0))))
+      (next (if (= (+ i 1) (size)) (if host "(read)" "(f0)") (text/format "(f" (+ i 1) ")")))
+      (body (if (= i 0) (text/format "(+ " value " " next ")") next))]
+      (text/format "(fn f" i " [] i32/T" (if bound " :effects []" "") " " body ")")))) "\n"))
+
+; Generates a program with a fresh literal and an optional reachable host call.
+(fn program [(mode text/T) (value i32/T) (host bool/T)] text/T
+  (text/format "(import/fn read \"host\" \"read\" [] i32/T)\n"
+    (match mode
+      ((:or "none" "one" "all") (cycle mode value host))
+      ("indexed" (indexed value host))
+      ("choices" (choices value host))
+      ((:or "fields" "nested") (fields value host (text/= mode "nested")))
+      (_ (ignored value host (calls mode))))))

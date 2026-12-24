@@ -9,7 +9,7 @@ Defer only the lambda body and keep setup calls and escaping reads in the ordina
 Use `demand/every-target` for proofs that must hold for every possible callee.
 It visits each shared alias once per proof and rejects unknown targets.
 When many calls share a target, cache both proof outcomes by binder within one body and keep invocation arguments separate.
-Use the `indexed` workload in `node bench/effect.mjs` to catch repeated walks across calls.
+Use the `indexed` workload in `bench/effect.sh` to catch repeated walks across calls.
 Run `verify/effect.sh --model indexChoices --model ignoredInputs --mutate` to check both uses.
 Use argument slots before entering the callee and binder identity inside it so reordered arguments and shadowing stay distinct.
 Run `verify/effect.sh --model helperIndices --model lambdaIndices --mutate` to exercise both call caches.

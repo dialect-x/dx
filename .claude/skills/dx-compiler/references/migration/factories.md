@@ -61,6 +61,6 @@ Keep new dispatch kinds unresolved until their implicit calls are checked.
 Run `tests/commands.sh --compiler FILE.wasm derived-traits` for direct execution, negative cases and byte comparisons.
 Give negative command fixtures a valid `main` and check the diagnostic path so a missing entry cannot mask the intended failure.
 Run `node tests/check-session.mjs --compiler FILE.wasm --derivations` to exercise edits behind an opaque imported type.
-Run `node bench/effect.mjs` to compare a cycle with one or all functions annotated and verify invalidation after edits.
+Run `bench/effect.sh` to compare a cycle with one or all functions annotated and verify invalidation after edits.
 When adding an operation that can call a function implicitly, inspect the target in `effect/observe` as well as visiting its operands.
 Test an unresolved target and an imported target reached through a helper.

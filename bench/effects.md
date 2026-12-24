@@ -4,7 +4,10 @@
 
 ## Host-access bounds
 
-Run `node bench/effect.mjs` with a self-hosted compiler that supports `:effects []`.
+Run [`bench/effect.sh`](effect.sh) on Linux amd64 with the [clock host](../docs/guide/installation.md) installed.
+The [dX driver](effect.dx) uses a private directory and the monotonic clock to measure one resident checker without Node.
+The JSON report records the host name.
+Set `DX_BENCH_HOST` to identify the machine when saving results.
 Set `DX_COMPILER` to compare compiler builds.
 The benchmark checks one cycle of 500 functions with zero, one or all functions annotated.
 The `choices` case passes a conditional callback through 500 immutable bindings.
@@ -14,7 +17,7 @@ Each call passes a fresh lambda that would read from the host.
 The checker must reject a helper that invokes it and accept the edited helper that ignores it.
 Reusing the proof for the same binding and parameter slot avoids walking the chain again at each call.
 
-Run `node bench/effect.mjs --ignored` to isolate the cost of repeated calls.
+Run `bench/effect.sh --ignored` to isolate the cost of repeated calls.
 The `shallow` case shortens the alias chain to one link and `short` keeps the full chain with just one call.
 The `shared` case passes one closure to every call and `half` creates 250 distinct callbacks instead of 500.
 If doubling the number of distinct callbacks nearly quadruples the check time, inspect the invocation lookup in `compiler/effect.dx`.
@@ -32,6 +35,8 @@ Even the safe version stores a host import in the unselected field.
 
 Before timing, the benchmark makes the import reachable through the cycle, a conditional branch or the selected field.
 It checks the expected diagnostic for each bounded case and restores the safe program.
+For the cycle it requires the path through all 500 functions.
+Use `./dx test bench/effect.test.dx` to check the accepted and rejected replies.
 Each timed request changes an integer literal to avoid measuring an unchanged-file cache hit.
 The report gives nine warm `check --stdio` samples per case and their medians in milliseconds.
 The order rotates between rounds.
