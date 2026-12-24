@@ -45,51 +45,16 @@ if (process.argv[2]) {
   assert.equal(delayed.stderr, 'No standard library documentation matches missing-dx-help-term.\n')
 }
 
-const array = run(['help', 'std/array'])
-assert.match(array, /\(fn \(map A B\)/)
-assert.doesNotMatch(array.split('Built-in operations')[0], /copy-range|fn\/private|\(array\/get /)
-const fixed = run(['help', 'std/immutable-array'])
-assert.match(fixed, /\(immutable-array\/get items index\)  \(-> \(immutable-array\/T A\) i32\/T A\)/)
-assert.doesNotMatch(fixed, /\(immutable-array\/(set|fill|copy|init-)/)
-assert.match(run(['help', 'std/immutable-array/get']), /immutable-array\/maybe-get/)
-assert.match(run(['help', '--search', 'from-elements']), /std\/immutable-array\/from-elements/)
-assert.match(run(['help', 'std/argument/parse']), /\(result\/T \(Action T\) Error\) :effects \[\]\)\n\n/)
-assert.match(run(['help', 'std/argument/parse-with']), /:effects \[\(call decode\)\]\)/)
-assert.match(run(['help', 'std/command/parse']), /\(result\/T \(argument\/Action A\) argument\/Error\)/)
-assert.match(run(['help', 'std/argument']), /\(fn help .* text\/T :effects \[\]\)\n/)
+// Cross-check plain output against the structured member below, including before seed installation.
 const detail = run(['help', 'std/array/maybe-get'])
-assert.match(detail, /@param index/)
-assert.equal(detail, run(['help', 'std', 'array', 'maybe-get']))
-assert.equal(detail, run(['help', 'std/array', 'maybe-get']))
-assert.match(run(['help', '--search', 'MAYBE-GET']), /std\/array\/maybe-get/)
-assert.match(run(['help', 'std/result/T']), /\(Ok Item\)/)
-assert.match(run(['help', 'std/argument/Spec']), /^\(struct\/opaque Spec\)\n/)
-for (const topic of ['constructor', 'std/../dx', 'std/array/copy-range']) run(['help', topic], 2)
-assert.match(array, /Built-in operations .*no import required/)
-assert.match(run(['help', 'std/array/get']), /array\/maybe-get/)
-assert.match(run(['help', 'std/i64/*']), /\(i64\/\* left right\)  \(-> i64\/T i64\/T i64\/T\)/)
-assert.match(run(['help', 'std/f64//']), /Divides left by right/)
-assert.match(run(['help', '--search', 'bitwise XOR']), /std\/i32\/\^/)
-
 const formatCall = '(text/format "score " 1)  text/T'
-const formatting = run(['help', 'std/text/format'])
-assert.ok(formatting.includes(formatCall))
-assert.match(formatting, /text\/Display/)
-const textModule = run(['help', 'std/text'])
-assert.ok(textModule.includes(formatCall))
-for (const page of [textModule, formatting, run(['help', '--search', 'text/format'])]) {
-  assert.match(page, /zero or more arguments.*\(import std\/text\)/)
-  assert.doesNotMatch(page, /no import required/)
+if (!existsSync(join(root, 'lib/dx.wasm'))) {
+  assert.match(detail, /@param index/)
+  assert.equal(detail, run(['help', 'std', 'array', 'maybe-get']))
+  assert.match(run(['help', '--search', 'MAYBE-GET']), /std\/array\/maybe-get/)
+  assert.ok(run(['help', 'std/text/format']).includes(formatCall))
+  run(['help', 'std/array/copy-range'], 2)
 }
-const unsigned = run(['help', '--search', 'unsigned'])
-for (const width of ['i32', 'i64']) {
-  const page = run(['help', 'std/' + width])
-  for (const op of ['less-unsigned', 'less-equal-unsigned', 'greater-unsigned', 'greater-equal-unsigned']) {
-    assert.ok(page.includes(`(${width}/${op} left right)  (-> ${width}/T ${width}/T bool/T)`))
-    assert.ok(unsigned.includes('std/' + width + '/' + op + '  '))
-  }
-}
-assert.match(run(['help', 'std/i32/less-equal-unsigned']), /no import required[\s\S]*less than or equal/)
 
 // Catalog generation must work before installation of a compiler.
 const catalog = run(['help', '--sexp', 'std'])

@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [plain module index](docs/spec/launcher.md) now runs with Bash alone.
-`dx help std` lists current modules in name order, skips test suites and works before installing a seed.
-Structured catalogs and symbol queries still use the documentation reader.
+The [offline dX verifier](verify/help.dx) checks plain module pages, symbol lookup and documentation searches with Node blocked.
+The [help runner](tests/offline-help.sh) exercises the same cases in a seeded Linux amd64 checkout and a packaged installation.
+A fresh checkout still lists modules with Bash alone.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Move standard module and symbol help checks from JavaScript into the [offline dX verifier](verify/help.dx).
-Exercise both the seeded checkout and the packaged reader with Node blocked.
-Keep the JavaScript checks for unseeded declaration queries until their reader is replaced.
+Verify structured standard library help in dX alongside the plain pages.
+Compare the module index, symbol signatures, documentation and search order with the corresponding S-expressions.
+Keep seedless catalog coverage and the release checks that compile documentation examples.
 
 ## Bootstrap details
 

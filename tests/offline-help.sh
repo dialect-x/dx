@@ -33,7 +33,7 @@ capture() {
   local file=$work/pages/$1 status=0
   shift
   PATH="$work/bin:$PATH" NODE_OPTIONS=--dx-help-needs-no-node \
-    DX_COMPILER="$work/missing.wasm" DX_CACHE_DIR=relative "$root/dx" "$@" \
+    DX_COMPILER="$work/missing.wasm" DX_CACHE_DIR=${reader_cache:-relative} "$root/dx" "$@" \
     </dev/null > "$file.out" 2> "$file.err" || status=$?
   printf '%s' "$status" > "$file.status"
 }
@@ -79,6 +79,44 @@ for command in type definition references rename effects calls bindings lint; do
 done
 wait "$topics"
 shopt -u nocasematch
+
+# Warm the reader once before overlapping independent module and search requests.
+pages=()
+if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/lib/dx.wasm ) ]]; then
+  pages=(modules)
+  reader_cache=$work/'module pages'
+  capture array help std/array
+  (
+    for name in immutable-array argument text i32 i64; do capture "$name" help "std/$name"; done
+    capture fixed-get help std/immutable-array/get
+    capture array-get help std/array/get
+    capture multiply help 'std/i64/*'
+    capture divide help std/f64//
+    capture compare help std/i32/less-equal-unsigned
+  ) &
+  modules=$!
+  (
+    capture parse help std/argument/parse
+    capture parse-with help std/argument/parse-with
+    capture command-parse help std/command/parse
+    capture result help std/result/T
+    capture spec help std/argument/Spec
+    capture maybe help std/array/maybe-get
+    capture maybe-module help std/array maybe-get
+    capture maybe-parts help std array maybe-get
+    capture format help std/text/format
+    capture private help std/array/copy-range
+    capture constructor help constructor
+  ) &
+  symbols=$!
+  capture from-elements help --search from-elements
+  capture search-maybe help --search MAYBE-GET
+  capture xor help --search 'bitwise XOR'
+  capture search-format help --search text/format
+  capture unsigned help --search unsigned
+  wait "$modules"
+  wait "$symbols"
+fi
 # A seeded checkout uses the same reader as a package without rebuilding the compiler.
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh && -f $root/lib/dx.wasm ]]; then
   (
@@ -148,9 +186,9 @@ fi
 if [[ $# != 0 ]]; then export DX_COMPILER="$root/lib/dx.wasm"; fi
 export DX_CACHE_DIR="$work/verify"
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-  "$root/dx" run --read-dir "$work/pages" "$repo/verify/help.dx"
+  "$root/dx" run --read-dir "$work/pages" "$repo/verify/help.dx" ${pages[@]+"${pages[@]}"}
 else
   # Only the Linux amd64 launcher embeds the directory host.
   "$root/dx" build "$repo/verify/help.dx" -o "$work/help.wasm"
-  wasmtime run --dir "$work/pages::." "$work/help.wasm"
+  wasmtime run --dir "$work/pages::." "$work/help.wasm" ${pages[@]+"${pages[@]}"}
 fi

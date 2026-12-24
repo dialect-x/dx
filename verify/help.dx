@@ -60,6 +60,69 @@
 (fn/private contains [(name text/T) (terms (array/T text/T))] unit/T
   (require (array/any (text/split (page name) "\n") (lambda [line] (ordered line terms 0))) name))
 
+(fn/private includes [(name text/T) (part text/T)] unit/T
+  (require (text/contains (page name) part) (text/format name " missing " part)))
+
+(fn/private excludes [(source text/T) (part text/T)] unit/T
+  (require (! (text/contains source part)) (text/format "unexpected " part)))
+
+(fn/private arrays [] unit/T
+  (let/* [
+    (mutable (page "array"))
+    (public (array/get (text/split mutable "Built-in operations") 0))
+    (fixed (page "immutable-array"))
+    (detail (page "maybe"))]
+    (do
+      (require (text/contains mutable "(fn (map A B)") "array/map")
+      (excludes public "copy-range")
+      (excludes public "fn/private")
+      (excludes public "(array/get ")
+      (contains "array" (array/literal _ "Built-in operations " "no import required"))
+      (includes "array-get" "array/maybe-get")
+      (require (text/contains fixed "(immutable-array/get items index)  (-> (immutable-array/T A) i32/T A)") "immutable-array/get")
+      (array/for-each (array/literal text/T "set" "fill" "copy" "init-") (lambda [op]
+        (excludes fixed (text/format "(immutable-array/" op))))
+      (includes "fixed-get" "immutable-array/maybe-get")
+      (includes "from-elements" "std/immutable-array/from-elements")
+      (require (text/contains detail "@param index") "maybe-get documentation")
+      (require (text/= detail (page "maybe-module")) "module and symbol")
+      (require (text/= detail (page "maybe-parts")) "separate path components")
+      (includes "search-maybe" "std/array/maybe-get")
+      (require (text/= (page "private" :error true) "Unknown symbol copy-range. Try dx help std/array.\n") "private symbol"))))
+
+(fn/private unsigned [(width text/T)] unit/T
+  (let/* [
+    (module (page width))
+    (search (page "unsigned"))]
+    (array/for-each (array/literal text/T "less" "less-equal" "greater" "greater-equal") (lambda [op]
+      (let name (text/format width "/" op "-unsigned")
+        (do
+          (require (text/contains module (text/format "(" name " left right)  (-> " width "/T " width "/T bool/T)")) name)
+          (require (text/contains search (text/format "std/" name "  ")) name)))))))
+
+(fn/private modules [] unit/T
+  (do
+    (arrays)
+    (includes "parse" "(result/T (Action T) Error) :effects [])\n\n")
+    (includes "parse-with" ":effects [(call decode)])")
+    (includes "command-parse" "(result/T (argument/Action A) argument/Error)")
+    (contains "argument" (array/literal _ "(fn help " " text/T :effects [])"))
+    (includes "result" "(Ok Item)")
+    (require (text/starts-with (page "spec") "(struct/opaque Spec)\n") "opaque type")
+    (require (text/= (page "constructor" :error true) "Unknown help topic. Try dx help.\n") "constructor")
+    (includes "multiply" "(i64/* left right)  (-> i64/T i64/T i64/T)")
+    (includes "divide" "Divides left by right")
+    (includes "xor" "std/i32/^")
+    (includes "format" "text/Display")
+    (array/for-each (array/literal text/T "text" "format" "search-format") (lambda [name]
+      (do
+        (if (text/= name "search-format") () (includes name "(text/format \"score \" 1)  text/T"))
+        (contains name (array/literal _ "zero or more arguments" "(import std/text)"))
+        (excludes (page name) "no import required"))))
+    (unsigned "i32")
+    (unsigned "i64")
+    (require (ordered (page "compare") (array/literal _ "no import required" "less than or equal") 0) "unsigned comparison")))
+
 ; Verifies offline command pages captured from a checkout or installed launcher.
 (fn main [] unit/T
   (let/* [
@@ -69,6 +132,10 @@
     (test (page "topic-test"))
     (type (array/literal text/T "--with-definition " "--offsets " "--select"))]
     (do
+      (match (cli/args)
+        ((:array "modules") (modules))
+        ((:array) ())
+        (_ (require false "verifier arguments")))
       (require (text/contains (page "upgrade" :error true) "managed installation") "upgrade")
       (array/for-each (array/literal text/T "-h" "--help") (lambda [flag]
         (do

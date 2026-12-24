@@ -41,6 +41,8 @@ When changing example packaging, check that the release test consumes every file
 The [checkout helper](../../../../../tools/checkout-help.sh) prepares the same examples with the seed on Linux amd64.
 When changing the documentation reader’s imports, check the combined `build-inputs` reports with [the dX unpacker](../../../../../tools/help-build.dx).
 Run `tests/commands.sh --native offline-help` to exercise concurrent starts, reuse after unrelated source edits and invalidation after a reader edit.
+Capture new plain help cases in [offline-help.sh](../../../../../tests/offline-help.sh) and check the pages in [the dX verifier](../../../../../verify/help.dx).
+Run `bash tests/offline-help.sh BUNDLE` for the same checks against an installed reader with Node blocked.
 Keep the plain `std` index usable with only Bash on the search path.
 The [offline test](../../../../../tests/offline-help.sh) checks prefix order and test exclusion before preparing any reader.
 Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to check installed listings, module and file help before Node joins the path.
