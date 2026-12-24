@@ -1,0 +1,15 @@
+; Recovers a callback returning i64 and observes its result.
+(fn call-i64 [(v funcref)] i64/T
+  (let x (apply (ref/cast (FnRef i64/T) v)) x))
+
+; Recovers a callback returning f32 and observes its result.
+(fn call-f32 [(v funcref)] f32/T
+  (let x (apply (ref/cast (FnRef f32/T) v)) x))
+
+; Recovers a callback returning f64 and observes its result.
+(fn call-f64 [(v funcref)] f64/T
+  (let x (apply (ref/cast (FnRef f64/T) v)) x))
+
+; Recovers a callback returning v128 and observes its result.
+(fn call-v128 [(v funcref)] i32/T
+  (let x (apply (ref/cast (FnRef v128/T) v)) (i32x4/extract-lane x 0)))

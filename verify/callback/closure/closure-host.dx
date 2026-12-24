@@ -1,0 +1,74 @@
+; Fetches a captured closure without revealing its type.
+(import/fn value "p" "value" [] eq/T)
+
+; Fetches the candidate factory.
+(import/fn maker "p" "maker" [] non-null-funcref)
+
+; Fetches the candidate consumer.
+(import/fn consumer "p" "consumer" [] non-null-funcref)
+
+; Fetches the reference factory for the expected signature.
+(import/fn own-maker "own" "maker" [] non-null-funcref)
+
+; Fetches the reference consumer for the expected signature.
+(import/fn own-consumer "own" "consumer" [] non-null-funcref)
+
+; Tests a captured closure against the expected signature.
+(import/fn is-step "probe" "is-step" [(Nullable eq/T)] bool/T)
+
+; Casts a captured closure and checks reference identity.
+(import/fn same-step "probe" "same-step" [eq/T] bool/T)
+
+; Calls a captured closure after casting.
+(import/fn call-step "probe" "call-step" [(Nullable eq/T)] i32/T)
+
+; Matches a captured closure by type.
+(import/fn match-step "probe" "match-step" [(Nullable eq/T)] i32/T)
+
+; Tests the factory signature.
+(import/fn accepts "probe" "accepts" [funcref] bool/T)
+
+; Tests the consumer signature.
+(import/fn takes "probe" "takes" [funcref] bool/T)
+
+; Calls a factory and consumer through casts.
+(import/fn invoke "probe" "invoke" [funcref funcref] i32/T)
+
+; Calls a factory and consumer through pattern matching.
+(import/fn checked "probe" "checked" [funcref funcref] i32/T)
+
+; Tests the candidate closure.
+(fn matches [] bool/T (is-step (ref/nullable (value))))
+
+; Checks that the nullable cast preserves identity.
+(fn identity [] bool/T (same-step (value)))
+
+; Calls the candidate closure.
+(fn call [] i32/T (call-step (ref/nullable (value))))
+
+; Checks the closure pattern and its fallback.
+(fn pattern [] i32/T (match-step (ref/nullable (value))))
+
+; Tests the candidate factory.
+(fn makes [] bool/T (accepts (maker)))
+
+; Tests the candidate consumer.
+(fn consumes [] bool/T (takes (consumer)))
+
+; Checks the candidate factory against a known consumer.
+(fn invoke-maker [] i32/T (invoke (maker) (own-consumer)))
+
+; Checks the candidate consumer against a known factory.
+(fn invoke-consumer [] i32/T (invoke (own-maker) (consumer)))
+
+; Matches the candidate factory against a known consumer.
+(fn check-maker [] i32/T (checked (maker) (own-consumer)))
+
+; Matches the candidate consumer against a known factory.
+(fn check-consumer [] i32/T (checked (own-maker) (consumer)))
+
+; Matches a supplied factory against a known consumer.
+(fn null-maker [(f funcref)] i32/T (checked f (own-consumer)))
+
+; Matches a supplied consumer against a known factory.
+(fn null-consumer [(g funcref)] i32/T (checked (own-maker) g))

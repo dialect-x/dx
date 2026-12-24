@@ -53,17 +53,8 @@ if (( ! ${#selection[@]} )); then
   selection=(--compiler "$compiler")
 fi
 export DX_CACHE_DIR="$work/cache"
-verify_abi() {
-  local pid status=0
-  verify/abi.sh all "$@" > "$work/abi.out" &
-  pid=$!
-  node --disable-warning=ExperimentalWarning verify/native-callbacks.mjs "$@" || status=$?
-  wait "$pid" || status=$?
-  cat "$work/abi.out"
-  return "$status"
-}
 case $mode in
-  abi) verify_abi "${selection[@]}" "$@"; exit 0 ;;
+  abi) verify/abi.sh all "${selection[@]}" "$@"; exit 0 ;;
   runtime) node --disable-warning=ExperimentalWarning tests/runtime.mjs "$work" "${selection[@]}" "$@"; exit 0 ;;
   modules) (( $# == 0 )) || usage ;;
   full)

@@ -13,19 +13,32 @@
   (bodies (array/T wasm/CodeBody)) (tables (list/T wasm/DefinedTable))
   (globals (list/T wasm/DefinedGlobal)) (segments (list/T wasm/ElementSegment))])
 
-; These fixtures import only functions and have no start code that could replace an initial slot.
-(fn/private inspect [(bytes byte-array/T) (check (-> Image bool/T))] bool/T
+(fn/private function-count [(imports (list/T wasm/Import)) (allow-tables bool/T) (count i32/T)] i32/T
+  (match imports
+    ((Empty) count)
+    ((Link entry rest)
+      (match (get entry descriptor)
+        ((Function _) (function-count rest allow-tables (+ count 1)))
+        ((Table _ _) :when allow-tables (function-count rest allow-tables count))
+        (_ -1)))))
+
+; Only cast checks allow imported tables since they never resolve a slot by table index.
+(fn/private inspect-module [(bytes byte-array/T) (allow-tables bool/T) (check (-> Image bool/T))] bool/T
   (let/* [
     (exports (match (wasm/exports bytes) ((Ok items) items) (_ (return false))))
     (imports (match (wasm/imports bytes) ((Ok items) items) (_ (return false))))
+    (imported (function-count imports allow-tables 0))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (return false))))
     (tables (match (wasm/defined-tables bytes) ((Ok items) items) (_ (return false))))
     (globals (match (wasm/defined-globals bytes) ((Ok items) items) (_ (return false))))
     (segments (match (wasm/element-segments bytes) ((Ok items) items) (_ (return false))))]
     (and
-      (list/all imports (lambda [entry] (match (get entry descriptor) ((Function _) true) (_ false))))
+      (>= imported 0)
       (list/all (match (wasm/sections bytes) ((Ok items) items) (_ (return false))) (lambda [s] (!= (get s id) 8)))
-      (check (new Image bytes exports (list/length imports) bodies tables globals segments)))))
+      (check (new Image bytes exports imported bodies tables globals segments)))))
+
+(fn/private inspect [(bytes byte-array/T) (check (-> Image bool/T))] bool/T
+  (inspect-module bytes false check))
 
 (fn/private instructions [(image Image) (i i32/T)] (list/T wasm/Instruction)
   (match (array/maybe-get (get image bodies) (- i (get image imported)))
@@ -164,3 +177,20 @@
             (= (index exports "again") (returned image "factory"))))
         ("sensor" (and (= (list/length exports) 2) (>= (index exports "read") 0) (>= (index exports "ready") 0)))
         (_ false))))))
+
+; Checks the factory target and the unmodified nullable argument before indirect dispatch.
+(fn dispatch [(bytes byte-array/T)] bool/T
+  (inspect bytes (lambda [image]
+    (let target (index (get image exports) "increment")
+      (and (>= target 0) (= target (returned image "factory"))
+        (match (instructions image (index (get image exports) "echo"))
+          ((Link (LocalGet 0) (Link (End) (Empty))) true)
+          (_ false)))))))
+
+; Checks that each successful cast returns the original reference since ref.eq cannot compare functions.
+(fn casts [(bytes byte-array/T) (names (array/T text/T)) (nullable bool/T)] bool/T
+  (inspect-module bytes true (lambda [image]
+    (array/all names (lambda [name]
+      (match (instructions image (index (get image exports) name))
+        ((Link (LocalGet 0) (Link (RefCast {nullable flag}) (Link (End) (Empty)))) (if flag nullable (! nullable)))
+        (_ false)))))))

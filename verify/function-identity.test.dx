@@ -1,3 +1,4 @@
+(import std/array)
 (import function-identity)
 
 ; Both empty functions have the same signature and behavior, so only the index distinguishes them.
@@ -46,3 +47,20 @@
     (! (function-identity/adapter (copies 0 1 0 1) "duplicate"))
     (! (function-identity/adapter (copies 0 0 1 1) "duplicate"))
     (! (function-identity/adapter (copies 0 0 0 0) "duplicate"))))
+
+; The table precedes the imported function and does not shift the exported function index.
+(fn/private cast-client [(argument i32/T)] byte-array/T
+  (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 11 2 96 0 0 96 2 112 112 1 99 0
+    2 15 2 1 97 1 116 1 112 0 1 1 97 1 102 0 0
+    3 2 1 1
+    7 8 1 4 99 97 115 116 0 1
+    10 9 1 7 0 32 argument 251 23 0 11))
+
+(test "a callback cast preserves its first argument and declared nullability across table imports"
+  (let names (array/literal text/T "cast")
+    (and
+      (function-identity/casts (cast-client 0) names true)
+      (! (function-identity/casts (cast-client 1) names true))
+      (! (function-identity/casts (cast-client 0) names false)))))

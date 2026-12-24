@@ -1,0 +1,4 @@
+; Imports a boolean continuation target.
+(import/fn factory "p" "factory" [] (FnRef bool/T bool/T))
+; Resumes the supplied callback with true.
+(fn run [] i32/T (if (cont/resume (cont/new (factory)) true) 42 0))

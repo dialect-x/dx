@@ -1,0 +1,11 @@
+; Counts evaluations of the callee and argument.
+(global (mut count) i32/T 0)
+; Reports the current evaluation count.
+(fn visits [] i32/T (global/get count))
+(fn/private stamp [(f funcref)] funcref (do (global/set count (+ (visits) 1)) f))
+; Tests the stamped function once.
+(fn test [(f funcref)] bool/T (ref/test (FnRef bool/T bool/T) (stamp f)))
+; Casts the callee before evaluating the argument.
+(fn call [(f funcref)] bool/T
+  (apply (ref/cast (FnRef bool/T bool/T) (stamp f))
+    (do (global/set count (+ (visits) 100)) true)))

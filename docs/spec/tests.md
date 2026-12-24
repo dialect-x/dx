@@ -440,7 +440,8 @@ Large test modules materialize text literals on first use and reuse each referen
 Literals used by global initializers keep direct reads at every site.
 Ordinary modules and commands keep their original literal layout.
 
-The [test host](../../tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, ABI, signature and emission query.
+The [test host](../../tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, signature and emission query.
+The [ABI checks](../../verify/abi.md) run dX drivers and Wasmtime scripts without Node.js.
 Parallel Wasm runs schedule the function interface checks separately from the other runtime checks.
 Depth checks still exercise Wasmtime's default stack.
 [Checker edit tests](../../tests/check-session.mjs) compare the resident CLI with fresh compiler instances and keep separate launcher checks for filesystem errors, library roots and overlays.

@@ -19,7 +19,7 @@ if ! bash tests/run-wasm.sh --modules --compiler "$command" 2> "$work/modules.er
   cat "$work/modules.err" >&2
   exit 1
 fi
-bash verify/abi.sh all --compiler "$command"
+bash tests/run-wasm.sh --abi --compiler "$command"
 
 reject() {
   local expected=$1

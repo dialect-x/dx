@@ -1,3 +1,4 @@
+(import std/array)
 (import std/byte-array)
 (import std/cli)
 (import std/hex)
@@ -66,3 +67,14 @@
     (match (list/find sections (lambda [s] (= (get s id) 1)))
       ((Some section) (new Size (get section length) (byte-array/length bytes)))
       (_ (trap)))))
+
+; Instantiates a fresh fixture and registers its exports for the following links.
+(fn bind [(key text/T) (name text/T)] unit/T
+  (do
+    (cli/println (binary name false))
+    (cli/println (text/format "(register \"" key "\")"))))
+
+; Checks the identity and nullability of callback casts in one module.
+(fn check-casts [(name text/T) (fields (array/T text/T)) (nullable bool/T)] unit/T
+  (if (function-identity/casts (read name) fields nullable) ()
+    (do (cli/eprintln (text/format "Expected identity casts in " name)) (cli/exit 1))))

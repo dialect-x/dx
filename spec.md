@@ -42,19 +42,18 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [callback adapter checks](verify/abi.md#native-callbacks-and-closures) now verify generic specialization, canonical booleans and native result order in dX and Wasmtime.
-The [Wasm reader](docs/spec/sections.md) exposes global types, mutability and initializer instructions through `wasm/defined-globals`.
-Run `verify/abi.sh all --compiler FILE.wasm --optimized` for the six Node-free suites.
-The complete [ABI checks](verify/abi.md) still use Node for dispatch, callback and closure tests.
+The [ABI checks](verify/abi.md) now run all seven suites with dX, Wasmtime and wasm-tools without Node.js.
+Run `tests/run-wasm.sh --abi --compiler FILE.wasm --optimized` to include Binaryen and exercise mixed builds.
+Use `verify/abi.sh callbacks` for dispatch, typed callbacks, closure exchange and pattern matching.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move indirect dispatch and typed callback table checks from the [native callback verifier](verify/native-callbacks.mjs) to dX and Wasmtime.
-Preserve argument order, nullability, function identity and million-step tail calls.
-Exercise incompatible indirect signatures and distinguish empty native results from unit values.
+Move the [integer proof driver](verify/integer.mjs) to dX and retire its JavaScript fixture helper.
+Preserve independent one-instruction mutations and replay solver counterexamples against the original and altered Wasm.
+Check raw and optimized modules through the same command.
 
 ## Bootstrap details
 

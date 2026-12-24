@@ -3,11 +3,12 @@
 [Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
 
 Run `tests/run-wasm.sh --abi` to check the local dX compiler.
-Run `tests/run-wasm.sh --abi --compiler dx.wasm` for the standalone checks with Node.js, Wasmtime and wasm-tools.
+Run `tests/run-wasm.sh --abi --compiler dx.wasm` for the standalone checks with Wasmtime and wasm-tools.
+All seven ABI suites run without Node.js.
 Run `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132's `wasm-opt` on the search path.
 This checks raw and optimized modules together in both directions and repeats the checks with both sides optimized.
 The ordinary standalone run does not need Binaryen.
-Each verifier accepts the same options for a focused run.
+Use `verify/abi.sh SUITE` with the same options for a focused run.
 
 The mixed pairs cover record factories, recursive enum values, generic type arguments, multi-value calls, native callbacks and scalar arrays.
 Tests use Wasm imports to reject incompatible providers at link time and erased references to exercise casts at runtime.
@@ -99,7 +100,7 @@ Run `verify/abi.sh nominal-enums` for a recursive enum and record emitted in opp
 It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests.
 The [enum verifier](nominal-enum.dx) uses [independent source roots](nominal-enum) so identical package names can resolve to different declarations.
 Pass `--optimized` to check each producer and consumer in both forms.
-Use `verify/abi.sh all` to share the driver and batch decoder across all six dX suites.
+Use `verify/abi.sh all` to share the driver and batch decoder across the ABI suites.
 
 
 The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean.
@@ -149,10 +150,12 @@ The [entry checks](callback-entry.dx) also replace a table slot with an incompat
 For one exported identity function, the i32 module uses 6 type-section bytes and the boolean module uses 13.
 The verifier reports total sizes separately because names and other sections vary by compiler.
 
-Run `node verify/native-callbacks.mjs` for dispatch, callback and closure checks.
+Run `verify/abi.sh callbacks` for [indirect dispatch](callback-dispatch.dx), [callback signatures](callback-signature.dx) and [closure exchange](callback-closure.dx).
 Pass `--compiler FILE.wasm --optimized` to exercise both original and optimized providers with a standalone compiler.
+The [reference matrix](callback-shape.dx) checks all pairs of 53 callback shapes.
 The casts exercise erased references, null, recovery of the original exported function and a trap on a different signature.
 Separate invocations cover i64, f32, f64 and v128 results.
-The pattern cases cover nullable and non-null subjects, guarded and shared arms and direct invocation of a narrowed enum field.
+The [pattern cases](callback-pattern.dx) cover nullable and non-null subjects, guarded and shared arms and direct invocation of a narrowed enum field.
 A 129-parameter case crosses a marker chunk boundary.
-A Wasmtime preload test resumes a matching callback as a continuation and rejects the mismatched factory at instantiation.
+A Wasmtime script resumes a matching callback as a continuation and rejects the mismatched factory at instantiation.
+The continuation consumer stays unoptimized because it uses stack switching.

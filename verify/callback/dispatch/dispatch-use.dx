@@ -1,0 +1,27 @@
+; Maps integers to integers.
+(type/alias Step (FnRef i32/T i32/T))
+; Allows a missing step.
+(type/alias Maybe (Nullable Step))
+; Maps integers to booleans.
+(type/alias Predicate (FnRef i32/T bool/T))
+; Holds the target selected by the host.
+(table slots funcref 1)
+; Allows the host to choose the target.
+(export "slots" (table slots))
+; Returns the required callback.
+(fn factory [] Step (table/call slots 0 [] Step))
+; Invokes the returned callback.
+(fn run [] i32/T (apply (table/call slots 0 [] Step) 41))
+; Accepts a nullable result.
+(fn optional [] Maybe (table/call slots 0 [] Maybe))
+; Forwards an optional callback.
+(fn echo [(cb Maybe)] Maybe (table/call slots 0 [Maybe] Maybe cb))
+; Forwards a required callback.
+(fn use [(cb Step)] i32/T (table/call slots 0 [Step] i32/T cb))
+; Wraps an indirect call with no results.
+(fn relay [(cb Step)] unit/T (table/call slots 0 [Step] unit/T cb))
+; Exposes the zero-result forwarding path.
+(export/values "send" relay)
+; Forwards the callback through indirect tail calls.
+(fn loop [(n i32/T) (cb Step)] Step
+  (if (= n 0) cb (table/call slots 0 [i32/T Step] Step (- n 1) cb)))

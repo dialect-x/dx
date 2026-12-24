@@ -1,0 +1,8 @@
+; Carries a coordinate for the recovered callback.
+(struct Point [(x i32/T)])
+
+; Distinguishes phantom arguments in callback signatures.
+(enum (Token A) (Only))
+
+; Links a recursive type through a native callback.
+(struct Node [(visit (FnRef Node Node))])

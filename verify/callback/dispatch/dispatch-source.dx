@@ -1,0 +1,26 @@
+; Maps integers to integers.
+(type/alias Step (FnRef i32/T i32/T))
+; Allows a missing step.
+(type/alias Maybe (Nullable Step))
+; Maps integers to booleans.
+(type/alias Predicate (FnRef i32/T bool/T))
+; Maps an integer to its successor.
+(fn increment [(x i32/T)] i32/T (+ x 1))
+; Tests whether the input is positive.
+(fn positive [(x i32/T)] bool/T (> x 0))
+; Returns the exported increment function.
+(fn factory [] Step (ref/func increment))
+; Returns a boolean callback with the same core signature.
+(fn predicate [] Predicate (ref/func positive))
+; Returns a missing callback.
+(fn absent [] Maybe (ref/null Step))
+; Preserves an optional callback.
+(fn echo [(cb Maybe)] Maybe cb)
+; Applies the callback to forty-one.
+(fn use [(cb Step)] i32/T (apply cb 41))
+; Requires a predicate instead of an integer callback.
+(fn wrong [(cb Predicate)] i32/T (if (apply cb 41) 1 0))
+; Discards the callback result.
+(fn consume [(cb Step)] unit/T (do (apply cb 0) ()))
+; Exposes a zero-result adapter.
+(export/values "send" consume)

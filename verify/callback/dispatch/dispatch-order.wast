@@ -1,0 +1,23 @@
+(module $trace
+  (global $next (mut i32) (i32.const 0))
+  (func (export "step") (param i32) (result i32)
+    (if (i32.ne (local.get 0) (global.get $next)) (then unreachable))
+    (global.set $next (i32.add (global.get $next) (i32.const 1)))
+    local.get 0)
+  (func (export "count") (result i32) global.get $next))
+(register "h")
+@client@
+(register "order")
+(assert_return (invoke "run") (i32.const 0))
+(assert_return (invoke $trace "count") (i32.const 3))
+(assert_return (invoke "loop" (i32.const 1000001) (i32.const -7)) (i32.const 0))
+(assert_trap (invoke "integer") "indirect call type mismatch")
+(module
+  (rec (type $s (func (param i32 i32) (result i32))) (type (func (param i32 i64 i64))))
+  (rec (type $flag (func (result i32))) (type (func (param i64))))
+  (import "order" "slots" (table 1 funcref))
+  (import "order" "consume" (func $consume (type $flag)))
+  (func $raw (type $s) i32.const -7)
+  (elem (i32.const 0) func $raw)
+  (export "consume" (func $consume)))
+(assert_return (invoke "consume") (i32.const 1))

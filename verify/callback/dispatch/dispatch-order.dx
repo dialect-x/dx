@@ -1,0 +1,17 @@
+; Records the order of argument evaluation.
+(import/fn step "h" "step" [i32/T] i32/T)
+; Starts with the recursive target in slot zero.
+(table slots funcref 1 :init (ref/func loop))
+; Exposes the table for replacement by the host.
+(export "slots" (table slots))
+; Negates the flag on each indirect tail call.
+(fn loop [(n i32/T) (flag bool/T)] bool/T
+  (if (= n 0) flag
+    (table/call slots 0 [i32/T bool/T] bool/T (- n 1) (! flag))))
+; Evaluates the index before both arguments.
+(fn run [] bool/T
+  (table/call slots (step 0) [i32/T bool/T] bool/T (step 1) (= (step 2) 2)))
+; Normalizes the foreign boolean result.
+(fn consume [] bool/T (let flag (table/call slots 0 [i32/T bool/T] bool/T 0 true) flag))
+; Requests an incompatible integer signature.
+(fn integer [] i32/T (table/call slots 0 [i32/T i32/T] i32/T 0 1))

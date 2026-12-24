@@ -3,12 +3,12 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
-  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records|phantom|multi-value|callback-adapters} [--compiler FILE.wasm] [--optimized]' >&2
+  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records|phantom|multi-value|callback-adapters|callbacks} [--compiler FILE.wasm] [--optimized]' >&2
   exit 2
 }
 case ${1-} in
-  all) suites=(callback-adapters multi-value phantom nominal-records nominal-enums scalar-arrays) ;;
-  nominal-enums|nominal-records|phantom|multi-value|callback-adapters|scalar-arrays) suites=("$1") ;;
+  all) suites=(callbacks callback-adapters multi-value phantom nominal-records nominal-enums scalar-arrays) ;;
+  nominal-enums|nominal-records|phantom|multi-value|callback-adapters|callbacks|scalar-arrays) suites=("$1") ;;
   *) usage ;;
 esac
 shift
@@ -44,7 +44,7 @@ optimize() {
   local name
   if [[ $optimized == --optimized ]]; then
     for name in "$@"; do
-      case $name in classify|marked|local|specialized|point-local|case-continuation|case-size-*|ring-nested|size-bool|size-i32) continue ;; esac
+      case $name in pattern-resume|classify|marked|local|specialized|point-local|case-continuation|case-size-*|ring-nested|size-bool|size-i32) continue ;; esac
       BINARYEN_CORES=1 wasm-opt "$work/$name.wasm" -O3 --enable-gc --enable-reference-types \
         --enable-multivalue --enable-tail-call --enable-bulk-memory --enable-simd \
         --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int \
@@ -53,8 +53,15 @@ optimize() {
   fi
 }
 compile_group() {
-  local dir=$1 first=$2
+  local dir=$1 first=$2 name
   shift 2
+  # Batch unpacking writes into a shared directory, so claim each stem under noclobber first.
+  for name in "$first" "$@"; do
+    if ! : > "$work/$name.claim"; then
+      echo "Duplicate ABI fixture $name in $dir" >&2
+      return 1
+    fi
+  done
   local -a command=("${run[@]}" --dir "$dir::." --dir std::std "$compiler" --std-preopen --entry "$first.dx" module)
   if (( $# )); then
     "${command[@]}" -- --batch "${@/%/.dx}" |
@@ -95,6 +102,10 @@ wait "$unpack"
 jobs=()
 for suite in "${suites[@]}"; do
   case $suite in
+    callbacks)
+      cp verify/callback/*/*.wast "$work/"
+      start_group verify/callback/dispatch
+      ;;
     callback-adapters)
       cp verify/callback-adapter/*.wast "$work/"
       start_group verify/callback-adapter
@@ -116,6 +127,13 @@ done
 wait "$app"
 for suite in "${suites[@]}"; do
   case $suite in
+    callbacks)
+      for group in signature shape closure pattern; do
+        cp -R "verify/callback/$group" "$work/"
+        generated "$group" "$work/$group" &
+        jobs+=("$!")
+      done
+      ;;
     phantom)
       for group in maker reader tags; do
         cp -R "verify/phantom/$group" "$work/$group"
@@ -150,7 +168,12 @@ jobs=()
 for suite in "${suites[@]}"; do
   verify_suite "$suite" "$@" &
   jobs+=("$!")
-  if [[ $suite == phantom ]]; then
+  if [[ $suite == callbacks ]]; then
+    for group in signature-i32 signature-bool signature-unit shape closure; do
+      verify_suite "$group" "$@" &
+      jobs+=("$!")
+    done
+  elif [[ $suite == phantom ]]; then
     verify_suite compact "$@" &
     jobs+=("$!")
   fi

@@ -56,7 +56,9 @@ Run `wasm-interface` for all four recovery groups plus deep tail calls across mo
 Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links.
-Enable only the Wasm features the test host accepts in `verify/fixture.mjs`.
+Keep fixture stems unique across [ABI suites](../../../../../verify/abi.sh) because parallel batches unpack into one directory.
+Run `verify/abi.sh all` after adding fixtures to catch collisions across suites.
+Enable only the Wasm features the host accepts when optimizing modules in `verify/fixture.mjs`.
 With Binaryen 132, `--all-features` can produce compact imports that Node.js 26 rejects.
 For `command-exports`, `deps` and `type-query`, run `tests/commands.sh --compiler dx.wasm GROUP`.
 

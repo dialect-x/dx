@@ -1,0 +1,24 @@
+; Represents a boolean callback.
+(type/alias Flag (FnRef bool/T bool/T))
+; Represents an integer callback.
+(type/alias Number (FnRef i32/T i32/T))
+; Wraps a function in either variant.
+(enum Event (First funcref) (Second funcref))
+; Combines signature narrowing with guards and null patterns.
+(fn top [(v funcref) (allow bool/T)] i32/T
+  (match v
+    ((:is Flag cb) :when allow (if (apply cb true) 11 12))
+    ((:is Flag _) 13)
+    ((:is Number cb) (apply cb 0))
+    (null -1)
+    ((non-null _) -2)))
+; Narrows a non-null function.
+(fn required [(v non-null-funcref)] i32/T
+  (match v ((:is Number cb) (apply cb 3)) (_ -2)))
+; Narrows callback payloads in alternative patterns.
+(fn nested [(v funcref) (left bool/T)] i32/T
+  (match (if left (variant Event First v) (variant Event Second v))
+    ((:or (First (:is Flag cb)) (Second (:is Flag cb))) :when (apply cb true) 11)
+    ((First (:is Number cb)) (apply cb 0))
+    ((:or (First null) (Second null)) -1)
+    (_ -2)))

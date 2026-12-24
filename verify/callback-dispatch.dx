@@ -1,0 +1,22 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+(import function-identity)
+
+; Exercises indirect tail calls, evaluation order and typed callback exchange.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (order (fixture/require (cli/read-file-text "dispatch-order.wast") "dispatch-order"))
+    (calls (fixture/require (cli/read-file-text "dispatch-use.wast") "dispatch-use"))]
+    (array/for-each variants (lambda [source]
+      (let provider (text/format source "dispatch-source")
+        (do
+          (if (function-identity/dispatch (fixture/read provider)) ()
+            (do (cli/eprintln (text/format "Unexpected callback identity in " provider)) (cli/exit 1)))
+          (cli/println (text/replace order "@client@" (fixture/binary (text/format source "dispatch-order") false)))
+          (fixture/bind "source" provider)
+          (array/for-each variants (lambda [target]
+            (do
+              (fixture/bind "client" (text/format target "dispatch-use"))
+              (cli/println calls))))))))))
