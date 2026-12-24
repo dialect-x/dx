@@ -2379,22 +2379,32 @@ function checkScriptEdits() {
       const installed = join(checkout, 'lib/dx.wasm')
       const checksum = join(bin, 'sha256sum')
       const hidden = join(cache, 'hidden-checksum')
-      renameSync(checksum, hidden)
-      try {
-        assert.equal(invoke([...recorded, '--format', 'wat'], {selected: installed}), '')
-      } finally {
-        renameSync(hidden, checksum)
-      }
-      // A default WAT request can verify an existing host build for later requests.
       const command = join(cache, 'command.dx')
       writeFileSync(command, '(fn main [] unit/T ())', {flag: 'wx'})
       const wat = ['build', command, '--format', 'wat', '-o', '-']
-      const expected = invoke(wat, {selected: installed})
+      let expected
+      renameSync(checksum, hidden)
+      try {
+        assert.equal(invoke([...recorded, '--format', 'wat'], {selected: installed}), '')
+        expected = invoke(wat, {selected: installed})
+      } finally {
+        renameSync(hidden, checksum)
+      }
       assert.match(expected, /\(export "_start"/)
-      assert.equal(invoke(wat, {selected: ''}), expected)
       blockNode()
       assert.equal(invoke(wat, {selected: ''}), expected)
-      assert.equal(invoke(recorded, {selected: '', status: 91}), 'node fallback\n')
+      assert.equal(invoke(['run', command], {selected: ''}), '')
+      assert.equal(invoke(wat, {selected: ''}), expected)
+      // An older module record must not send a new direct build through Node.
+      writeFileSync(previous, '(fn value [] i32/T 43)')
+      utimesSync(previous, 1, 1)
+      const verifyRecorded = selected => {
+        assert.equal(invoke(recorded, {selected}), '')
+        assert.equal(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.value(), 43)
+      }
+      if (process.arch === 'x64') verifyRecorded(installed)
+      verifyRecorded('')
+      verifyRecorded('')
       if (process.arch === 'x64') {
         assert.equal(invoke(['build', '--module', library, '-o', output]), '')
         assert.equal(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.read(), 42)

@@ -42,16 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [callback inference benchmark](bench/callbacks.md#callback-inputs-in-the-resident-checker) checks all eight workloads in dX with Wasmtime.
-Run `bench/callback-input.sh 15 - generic` for a focused check or replace `-` with a [saved adapter](docs/guide/compiler.md#bootstrap-the-standalone-compiler) that exports `check-files` and `query-files`.
+On Linux amd64, direct checks, builds and runs of [loose files](docs/spec/launcher.md) can create their own input records even after a JavaScript runner populated its cache.
+With `DX_COMPILER` set to a current command, `./dx build --module compiler/adapter.dx -o adapter.wasm` works without Node in either cache state.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Build `compiler/adapter.dx` through `./dx build --module` with an explicit `DX_COMPILER` and Node blocked.
-Compare the bytes with `tools/bootstrap.sh --module` and cover both cold and repeated builds.
+Retire the JavaScript module help reader in favor of the dX implementation.
+Preserve module lookup, symbol search, diagnostics and structured output in the checkout and installed toolchain.
 
 ## Bootstrap details
 

@@ -1567,7 +1567,9 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const checks = join(work, 'compiler checks')
     writeFileSync(checks, '', {flag: 'wx'})
     check(0, /^$/, {SESSION_LOG: checks}, [], configured)
-    assert.equal(readFileSync(checks, 'utf8'), '')
+    // The first loose check records the inputs independently of the workspace runner.
+    assert.match(readFileSync(checks, 'utf8'), /--entry configured\.dx check-inputs -- --proof /)
+    check(0, /^$/, {STOP_COMPILER: '1'}, [], configured)
     const queries = ['-', sample].flatMap(file => [
       ['type', file, '1', '5'], ['definition', file, '2', '25'], ['references', file, '1', '10'],
       ['rename', file, '1', '10', 'item'], ['effects', file, 'main'], ['calls', file], ['bindings', file],

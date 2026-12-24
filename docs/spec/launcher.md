@@ -195,7 +195,7 @@ The host still handles engine failures and ambiguous source labels.
 
 A [loose file check](../../.claude/skills/dx/references/commands/check.md) can return directly to the dX compiler after an edit on Linux.
 The bundled command or a verified checkout compiler can also check a new entry directly, creating the check cache when needed.
-If a workspace check or nested import has already populated the host cache, the host verifies that record first.
+The first direct check records its inputs even if an earlier workspace check populated the general runner’s cache.
 On Linux amd64 a current explicit compiler can also perform the first loose file check directly.
 If it cannot report the checked inputs, the launcher falls back to the general runner even when an older record exists at the same path.
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
@@ -365,11 +365,12 @@ Each input digest starts with the record tag and a newline so moving the files i
 Other retained custom host imports yield a `dx-build-v1` digest for this build alone.
 After checking the binary and its digest the launcher can publish it without granting host access or saving a run record.
 For WAT the launcher runs `wasm-tools print --name-unnamed` on the verified binary and publishes the result only after the printer succeeds.
-When the default compiler verifies an existing host build for a loose file, it can save the same proof for subsequent WAT or Wasm requests.
+A newer command in the general runner’s cache does not prevent a direct build or run from checking the current sources.
 The [launcher tests](../../tests/launcher.mjs) check first builds, separate binaries, backdated edits and damaged outputs.
 [Compiler selection tests](../../tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
 
 The [dX compiler](../../compiler/lookup.dx) can refresh a loose module after an edit without starting Node.
+A prior module in `dx-modules-v2` does not prevent the first direct build from creating its own `dx-module-v1` record.
 The [launcher](../../dx) checks the module header and the validated binary against the digests returned for this compilation.
 [Integration tests](../../tests/local-compiler.mjs) edit an import during a build and compare the resulting record with a fresh compilation.
 

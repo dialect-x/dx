@@ -17,7 +17,8 @@ The [launcher tests](../../../../../tests/local-compiler.mjs) restore modificati
 
 On Linux a loose file can use `check-inputs`, `build-inputs` or `module-inputs` with `-- --proof ROOT REPO CHECKSUMS`.
 To measure a first build, unset `DX_COMPILER` and use the installed command or a verified checkout with a new entry path.
-Check for a host record in `dx-standalone-v2` or `dx-modules-v2` before attributing a hit to the launcher.
+Test direct checks, builds and runs with an empty cache and with prior host records in `dx-modules-v2` and `dx-standalone-v2`.
+Block Node for the first invocation and block compiler startup for the repeat.
 For explicit compiler runs, replace the selected file at the same path and restore its timestamp to check that only matching compiler bytes can reuse the record.
 The launcher verifies a private copy of the compiler and passes the seed checksum and any checkout inputs in `sha256sum` order.
 The compiler combines these with digests of the sources it read and returns the same record as `saveProof`.

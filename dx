@@ -579,14 +579,7 @@ refresh_file() (
   if [[ -n $local_seed ]]; then base+=.local; fi
   # Loose checks and builds can request a proof before starting the general runner.
   if [[ ( $compiler_choice == default || -n $selected_proof ) && ! -e $base.inputs ]]; then
-    # Keep the host lookup when a previous build may already have a record.
-    # Commands use the entry key below, while checks and modules use a JSON key.
-    if [[ $mode != run ]]; then
-      [[ $entry != *[\"[:cntrl:]]* ]] || exit 2
-      key=$(printf '["%s","%s",[]]' "$entry" "$mode" | sha256sum) || exit 2
-      [[ ! -e ${cache%/*}/dx-modules-v2/${key%% *}.bin &&
-         ! -e ${cache%/*}/dx-modules-v2/${key%% *}.seed.bin ]] || exit 2
-    fi
+    # A separate host cache cannot establish or invalidate the direct input record.
     first_proof=1
   fi
   [[ ( -n $first_proof || -f $base.inputs ) && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
@@ -606,9 +599,6 @@ refresh_file() (
       file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
     fi
     if [[ $mode == run ]]; then
-      # A newer build may already contain a command that needs a custom host.
-      # Let the ordinary runner verify that artifact instead of compiling again.
-      [[ -z $selected_proof && ${cache%/*}/dx-standalone-v2/${key%% *}.bin -nt $base.inputs ]] && exit 2
       query=build-inputs
     else
       query=module-inputs
