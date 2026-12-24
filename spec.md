@@ -49,16 +49,17 @@ The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column`
 The [decimal filter](app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](app/format-json.dx) selects one mode before scanning files.
 The [JSON Lines filter](app/json-field.dx) accepts `--default JSON` to replace missing fields or paths without changing explicit nulls.
 Use `--pointer` with [json-csv](app/json-csv.dx) to select [nested values](docs/guide/filters.md#stream-json-lines-and-csv) and `--missing TEXT` to fill absent cells.
-Run `tests/commands.sh --timings clock formats` or `tests/commands.sh --native paths display files lines` for [focused command checks](docs/spec/test-discovery.md) without Node.
+Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) with `./dx run app/csv-json.dx` to preserve column order and the text of every cell.
+Run `tests/commands.sh --native csv-json formats` to check the filters without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Add a streaming CSV to JSON Lines filter that uses the first record as object keys.
-Preserve column order and string values including empty cells and leading zeros.
-Reject ambiguous headers and mismatched row widths with record and field diagnostics.
+Support headerless CSV in both [streaming filters](docs/guide/filters.md#convert-csv-to-json-lines).
+Use explicit column names with `csv-json` to treat the first record as data and allow `json-csv` to omit the header.
+Check round trips with quoted fields, empty strings and leading zeros.
 
 ## Bootstrap details
 

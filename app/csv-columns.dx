@@ -1,3 +1,4 @@
+(import shared/csv-input)
 (import std/array)
 (import std/cli)
 (import std/command)
@@ -20,17 +21,6 @@
     (cli/eprintln (text/format "csv-columns: " message))
     (cli/exit 1)))
 
-(fn/private read [(row (result/T csv/Row (csv/ReadError cli/TextReadError)))] csv/Row
-  (match row
-    ((Ok fields) fields)
-    ((Err cause)
-      (do
-        (cli/eprintln (match cause
-          ((Input at error) (text/format at ": " (cli/format-stdin-error error)))
-          ((Syntax at offset) (text/format at ": invalid CSV at UTF-16 offset " offset))))
-        (cli/exit 1)
-        (trap)))))
-
 (fn/private project [(rows (iter/T csv/Row)) (columns (array/T i32/T))] unit/T
   (iter/for-each rows (lambda [fields] (cli/println (select-columns fields columns)))))
 
@@ -46,7 +36,7 @@
       (raise "cannot combine --column and --name"))))
 
 (fn/private run [(selection Selection)] unit/T
-  (let rows (iter/map (csv/try-rows (cli/stdin-chunks)) read)
+  (let rows (csv-input/rows)
     (match selection
       ((Indices columns) (project rows columns))
       ((Names names)

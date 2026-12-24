@@ -19,3 +19,4 @@ choice-options tests/commands/choice-options.sh --native
 subcommands tests/commands/subcommands.sh --native
 repeated tests/commands/repeated.sh --native
 formats tests/commands/formats.sh --native
+csv-json tests/commands/csv-json.sh --native

@@ -75,6 +75,24 @@ printf 'id,item,price\n42,apple,3\n8,pear\n' | ./dx run app/csv-columns.dx -n it
 # ["pear",null]
 ```
 
+## Convert CSV to JSON Lines
+
+Use the [CSV to JSON Lines filter](../../app/csv-json.dx) when a CSV file has a header and you want one object per data record.
+
+```sh
+printf 'id,name,notes\n0012,"Ada, Jr.",\n' | ./dx run app/csv-json.dx
+# {"id":"0012","name":"Ada, Jr.","notes":""}
+```
+
+Each cell becomes a JSON string.
+Leading zeros, empty strings and the text `null` survive unchanged.
+The filter keeps header order and escapes newlines inside quoted names or values.
+
+Supply a nonempty header with distinct, nonempty names.
+Each data record must have the same number of fields as the header.
+A short or long record stops the filter at the first missing or extra field.
+The diagnostic counts the header as record one and previously emitted objects remain on stdout.
+
 ## Encode and validate JSON
 
 For [typed JSON output](../../.claude/skills/dx/references/standard-library/json.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.

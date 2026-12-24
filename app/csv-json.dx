@@ -1,0 +1,62 @@
+(import shared/csv-input)
+(import std/array)
+(import std/cli)
+(import std/command)
+(import std/csv)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/set)
+(import std/text)
+
+(struct/private Problem [(at csv/Position) (message text/T)])
+
+(fn/private header-error [(field i32/T) (message text/T)] Problem
+  (new Problem (new csv/Position (i64/from-i32 1) field) message))
+
+; Checks decoded column names and prepares the JSON keys once for the entire stream.
+; @example
+; ```dx
+; (test "the repeated column identifies the second occurrence"
+;   (match (keys (array/literal _ "name" "id" "name"))
+;     ((Err {at {field 3}}) true)
+;     (_ false)))
+; ```
+(fn/private keys [(header csv/Row)] (result/T csv/Row Problem)
+  (let seen ((set/create text/T))
+    (if (= (array/length header) 0) (raise (header-error 1 "empty CSV header"))
+      (array/try-map-indexed header (lambda [i name]
+        (if (text/= name "") (raise (header-error (+ i 1) "empty column name"))
+          (if (set/insert seen name) (variant _ Ok (text/format (json/quote name) ":"))
+            (raise (header-error (+ i 1) (text/format "duplicate column " (json/quote name)))))))))))
+
+(fn/private emit [(names csv/Row) (record i64/T) (fields csv/Row)] (result/T i64/T Problem)
+  (let/* [
+    (expected (array/length names))
+    (actual (array/length fields))]
+    (if (! (= expected actual))
+      (raise (new Problem (new csv/Position record (+ 1 (if (< actual expected) actual expected)))
+        (text/format "expected " expected (if (= expected 1) " field" " fields") ", got " actual)))
+      (let entries (array/map-indexed fields (lambda [i value]
+        (text/format (array/get names i) (json/quote value))))
+        (do
+          (cli/println (text/format "{" (text/join entries ",") "}"))
+          (variant _ Ok (i64/+ record (i64/from-i32 1))))))))
+
+(fn/private run [(rows (iter/T csv/Row))] (result/T i64/T Problem)
+  (match (iter/next rows)
+    ((None) (raise (header-error 1 "expected a CSV header")))
+    ((Some header)
+      (let names (try/result (keys header))
+        (iter/try-fold rows (i64/from-i32 2) (lambda [n fields] (emit names n fields)))))))
+
+; Streams CSV to JSON Lines with distinct nonempty header names and string values.
+(fn main [] unit/T
+  (do
+    (cli/parse-as "csv-json" "Write one JSON object per CSV row using the first record as keys." (command/empty))
+    (match (run (csv-input/rows))
+      ((Ok _) ())
+      ((Err {at position message reason})
+        (do
+          (cli/eprintln (text/format position ": " reason))
+          (cli/exit 1))))))

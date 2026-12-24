@@ -1,0 +1,21 @@
+(import std/cli)
+(import std/csv)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+(fn/private read [(row (result/T csv/Row (csv/ReadError cli/TextReadError)))] csv/Row
+  (match row
+    ((Ok fields) fields)
+    ((Err cause)
+      (do
+        (cli/eprintln (match cause
+          ((Input at error) (text/format at ": " (cli/format-stdin-error error)))
+          ((Syntax at offset) (text/format at ": invalid CSV at UTF-16 offset " offset))))
+        (cli/exit 1)
+        (trap)))))
+
+; Streams CSV records from stdin and exits at the first input or syntax error.
+; Diagnostics preserve one-based record and field numbers and the original byte or UTF-16 offset.
+(fn rows [] (iter/T csv/Row)
+  (iter/map (csv/try-rows (cli/stdin-chunks)) read))
