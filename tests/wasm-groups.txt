@@ -33,6 +33,7 @@ array-data module array-data-command
 passive-elements module elements-command
 active-elements module active-command
 bindings module binding-command
+boolean-globals module boolean-command
 table-limits module limits-command
 indirect-calls module indirect-command
 result-inference module results-command

@@ -16,7 +16,7 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy-defaults.test.dx`
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
-Use `node tests/signatures.mjs --globals` for the global declarations and `node tests/command-exports.mjs --compiler FILE.wasm boolean-globals` for standalone boolean cells.
+Use `node tests/signatures.mjs --globals` for the global declarations and `tests/run-wasm.sh boolean-globals boolean-command` for standalone boolean cells.
 Keep raw constant reads in `emit/read-global` separate from function reads that normalize booleans.
 A constant copy can carry arbitrary bits from an imported cell into a local one, so exercise the local read with a host value such as -17.
 When folding a global read, validate each link before replacing it with a literal.

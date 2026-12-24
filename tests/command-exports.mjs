@@ -219,60 +219,6 @@ function checkExports() {
   assert.deepEqual(build(selected, 'session.wasm', true), actual)
 }
 
-function checkBooleanGlobals() {
-  const source = `(module/exports explicit)
-(type/alias Flag bool/T)
-(import/global (mut shared) "host" "shared" Flag)
-(global initial Flag (global/get seed))
-(global (mut copy) bool/T (global/get initial))
-(import/global seed "host" "seed" bool/T)
-(global (mut local) Flag true)
-(global disabled bool/T false)
-(fn read-copy [] Flag (global/get copy))
-(fn read-shared [] bool/T (global/get shared))
-(fn read-local [] Flag (global/get local))
-(fn save [] unit/T (global/set local (global/get shared)))
-(fn reset [] unit/T (global/set local (global/get disabled)))
-(fn main [] unit/T (global/set shared (global/get copy)))
-(export "shared" (global shared))
-(export "copy" (global copy))
-(export "local" (global local))
-(export "readCopy" read-copy)
-(export "readShared" read-shared)
-(export "readLocal" read-local)
-(export "save" save)
-(export "reset" reset)
-(export "run" main)`
-  writeFileSync(entry, source)
-  const command = build(selected, 'flags.wasm')
-  assert.deepEqual(build(selected, 'flags-session.wasm', true), command)
-  const library = build([...selected, '--module'], 'flags-library.wasm')
-  for (const bytes of [command, library]) {
-    const module = new WebAssembly.Module(bytes)
-    for (const seed of [0, 1, -1, 42, -2147483648]) {
-      const shared = new WebAssembly.Global({value: 'i32', mutable: true}, -17)
-      const api = new WebAssembly.Instance(module, {host: {seed, shared}}).exports
-      assert.equal(api.shared, shared)
-      assert.equal(api.readShared(), 1)
-      assert.equal(api.copy.value, seed)
-      assert.equal(api.readCopy(), Number(seed !== 0))
-      api.run()
-      assert.equal(shared.value, Number(seed !== 0))
-      assert.equal(api.readLocal(), 1)
-      api.reset()
-      assert.equal(api.local.value, 0)
-      api.local.value = -5
-      assert.equal(api.readLocal(), 1)
-      shared.value = seed
-      api.save()
-      assert.equal(api.local.value, Number(seed !== 0))
-      assert.equal(shared.value, seed)
-    }
-  }
-  writeFileSync(entry, source + '\n(global (mut unused) Flag (global/get seed))')
-  assert.deepEqual(build(selected, 'flags-unused.wasm'), command)
-}
-
 function checkGlobals() {
   const initializers = `(memory heap 1)
 (table slots funcref 4)
@@ -827,7 +773,7 @@ const checks = new Map([
   ['order', 'order'],
   ['exports', checkExports],
   ['globals', checkGlobals],
-  ['boolean-globals', checkBooleanGlobals],
+  ['boolean-globals', 'boolean-command'],
   ['text', 'text-global-command'],
   ['declarations', checkDeclarations],
   ['errors', checkErrors],

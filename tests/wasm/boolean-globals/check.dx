@@ -1,0 +1,20 @@
+; Reads the original storage as an integer.
+(import/global (mut original) "host" "shared" i32/T)
+; Writes through the re-export without boolean conversion.
+(import/global (mut alias) "flags" "shared" i32/T)
+; Supplies the raw initial value.
+(import/global seed "host" "seed" i32/T)
+; Allows a noncanonical write to a local flag.
+(import/global (mut local) "flags" "local" i32/T)
+
+; Confirms that changes are visible through both names.
+(fn aliases [] bool/T
+  (do
+    (global/set alias 73)
+    (let forwarded (= (global/get original) 73)
+      (do
+        (global/set original (global/get seed))
+        (and forwarded (= (global/get alias) (global/get seed)))))))
+
+; Stores a negative value without normalizing it.
+(fn enable [] unit/T (global/set local -5))

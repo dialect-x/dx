@@ -57,6 +57,9 @@ The [Wasm reader tests](../../tests/standalone/wasm.test.dx) check reference-cal
 The [text tests](../../tests/text.test.dx) compose field operations and the [decimal tests](../../tests/decimal.test.dx) cover both signed integer widths.
 Run `tests/run-wasm.sh text-globals text-global-command` to [check linked text](../../tests/wasm/text-globals/check.wast) before and after each entry point runs.
 The client exports an immutable title and a mutable non-null string, so a writer requiring a mutable title or nullable storage fails to link.
+
+Run `tests/run-wasm.sh boolean-globals boolean-command` to [check raw global initializers and normalized boolean reads](../../tests/wasm/boolean-globals/run.sh).
+The host writes through both names of a shared global and checks that saving its value normalizes only the local copy.
 The [compiler checks](../../tests/signatures.mjs) verify the source location and argument type reported for invalid calls.
 
 The [data segment checks](../../tests/wasm/data-lifetimes/run.sh) compare builds with and without unused passive data and drop a segment through its declaring namespace.

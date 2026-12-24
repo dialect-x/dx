@@ -1,0 +1,46 @@
+; Selects the same exports for both builds.
+(module/exports explicit)
+; Names the boolean representation.
+(type/alias Flag bool/T)
+; Imports a writable flag.
+(import/global (mut shared) "host" "shared" Flag)
+; Preserves the raw seed during initialization.
+(global initial Flag (global/get seed))
+; Copies the raw initial value.
+(global (mut copy) bool/T (global/get initial))
+; Supplies an arbitrary signed bit pattern.
+(import/global seed "host" "seed" bool/T)
+; Starts enabled.
+(global (mut local) Flag true)
+; Provides the reset value.
+(global disabled bool/T false)
+; Normalizes the copy on read.
+(fn read-copy [] Flag (global/get copy))
+; Normalizes the imported value.
+(fn read-shared [] bool/T (global/get shared))
+; Reads the local flag.
+(fn read-local [] Flag (global/get local))
+; Copies the normalized shared value.
+(fn save [] unit/T (global/set local (global/get shared)))
+; Clears the local flag.
+(fn reset [] unit/T (global/set local (global/get disabled)))
+; Publishes the normalized copy.
+(fn main [] unit/T (global/set shared (global/get copy)))
+; Exposes `shared` to the host.
+(export "shared" (global shared))
+; Exposes `copy` to the host.
+(export "copy" (global copy))
+; Exposes `local` to the host.
+(export "local" (global local))
+; Exposes `readCopy` to the host.
+(export "readCopy" read-copy)
+; Exposes `readShared` to the host.
+(export "readShared" read-shared)
+; Exposes `readLocal` to the host.
+(export "readLocal" read-local)
+; Exposes `save` to the host.
+(export "save" save)
+; Exposes `reset` to the host.
+(export "reset" reset)
+; Exposes `run` to the host.
+(export "run" main)
