@@ -252,6 +252,7 @@ exit 8
   // Only the batch session should fail after any selected dX generators have loaded.
   const command = process.env.DX_COMPILER || localCompiler()
   assert.ok(command)
+  execFileSync('bash', ['tests/effect-witness.sh', command], {cwd: new URL('../', import.meta.url), stdio: 'inherit'})
   const starts = join(cwd, 'starts')
   writeFileSync(starts, '', {flag: 'wx'})
   writeFileSync(join(cwd, 'wasmtime'), `#!/bin/bash

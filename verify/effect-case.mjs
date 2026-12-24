@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
-import {dirname} from 'node:path'
+import {dirname, join} from 'node:path'
 import {promisify} from 'node:util'
 import {compilerSession} from '../tools/standalone-session.mjs'
 import {compilerArgs, sourceDiagnostic, sourceLayout} from '../tools/standalone.mjs'
@@ -29,20 +29,30 @@ async function withSession(command, file, worker, run) {
   })
 }
 
-// A producer can call the same import while constructing and invoking its result.
-// The callback's permission list applies after construction.
-function deniedCall({setup, denied = ['read'], text}) {
-  return name => {
-    if (setup !== undefined) {
-      assert.equal(name, setup, text)
-      setup = undefined
-      return false
+const replay = promisify(execFile)
+
+async function checkReplay(mode, input, rows, describe, ...args) {
+  writeFileSync(input, rows.join('\n') + '\n', {flag: 'wx'})
+  try {
+    await replay('verify/effect-replay.sh', [mode, dirname(input), input, String(rows.length), ...args])
+  } catch (error) {
+    // Recover the failing source before removing the private script.
+    const line = error.stderr?.match(/failed directive on .*\.wast:(\d+)/)?.[1]
+    if (line) {
+      const lines = readFileSync(input + '.wast', 'utf8').split('\n', Number(line))
+      const index = lines.findLast(s => s.startsWith(';; case '))?.slice(8)
+      if (index !== undefined) throw new Error(describe(index) + '\n' + lines.at(-1), {cause: error})
     }
-    return denied.includes(name)
+    throw error
   }
 }
 
-const replay = promisify(execFile)
+/** Checks all mutation witnesses together before reporting any successful execution. */
+export async function verifyWitnesses(work, witnesses) {
+  const rows = witnesses.map(w => JSON.stringify(w.prediction))
+  await checkReplay('witness', join(work, 'witnesses.jsonl'), rows, i => witnesses[i].name + '\n' + witnesses[i].text)
+  for (const {text} of witnesses) console.log('Mutation accepted and executed a reachable import:\n' + text)
+}
 
 // Replay the unbounded program even when the bounded check rejects it.
 function record(reply, sample, runtime) {
@@ -123,7 +133,7 @@ export async function verify(command, source, {mutation, evidence, worker, execu
 
   async function run(send) {
     for (const {sample, root, module, check, predictions, ready} of inspections(send)) {
-      const {text, expected, report, input = 0, denied: forbidden = ['read']} = sample
+      const {text, expected, report} = sample
       const failed = ready && await ready
       if (failed) throw failed.error
       if (root) {
@@ -145,19 +155,8 @@ export async function verify(command, source, {mutation, evidence, worker, execu
           // Emit the witness in an independent instance of the same mutated compiler.
           const {bytes, error} = command().compile(files, layout.file)
           assert.equal(error, undefined, text + '\n' + error)
-          // Stop at the first disallowed host call, even if the program would recurse forever.
-          const reached = new Error('Reached a disallowed import')
-          const violates = deniedCall(sample)
-          const module = new WebAssembly.Module(bytes)
-          const env = Object.fromEntries(WebAssembly.Module.imports(module).map(({name}) =>
-            [name, () => {
-              if (violates(name)) throw reached
-              return 0
-            }]))
-          const instance = new WebAssembly.Instance(module, {env})
-          assert.throws(() => instance.exports.root(input), error => error === reached,
-            `${source.name} expected root(${input}) to reach one of ${forbidden.join(', ')}\n${text}`)
-          return text
+          const {input, denied, setup} = sample
+          return {name: source.name, text, prediction: {wasm: Buffer.from(bytes).toString('base64'), input, denied, setup}}
         }
         accepted++
       } else {
@@ -172,22 +171,8 @@ export async function verify(command, source, {mutation, evidence, worker, execu
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
     if (runtime) {
       assert.equal(runtime.rows.length, count)
-      const input = file + '.jsonl'
-      writeFileSync(input, runtime.rows.join('\n') + '\n', {flag: 'wx'})
-      try {
-        await replay('verify/effect-replay.sh', ['run', dirname(file), input, String(count), String(runtime.executions)])
-      } catch (error) {
-        // Recover the failing source before the worker removes its private script.
-        const line = error.stderr?.match(/failed directive on .*\.wast:(\d+)/)?.[1]
-        if (line) {
-          const lines = readFileSync(input + '.wast', 'utf8').split('\n', Number(line))
-          const index = lines.findLast(s => s.startsWith(';; case '))?.slice(8)
-          if (index !== undefined) {
-            throw new Error(source.name + ' case ' + index + '\n' + source.cases[index].text + '\n' + lines.at(-1), {cause: error})
-          }
-        }
-        throw error
-      }
+      await checkReplay('run', file + '.jsonl', runtime.rows,
+        i => source.name + ' case ' + i + '\n' + source.cases[i].text, String(runtime.executions))
       console.log(`Matched results and host calls in ${count} Wasm modules over ${runtime.executions} executions (${source.name})`)
       return runtime.executions
     }

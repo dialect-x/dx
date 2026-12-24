@@ -61,7 +61,7 @@ Even focused runs check that every registered mutation still matches one site in
 
 Independent models run concurrently with up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
-Parallel workers can print mutation witnesses in a different order.
+Parallel workers can finish revisions in a different order, which changes the order of printed witnesses.
 Compare complete witnesses by model or use `--jobs 1` to compare the combined logs byte for byte.
 
 The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
@@ -113,9 +113,15 @@ Each worker can reuse checked functions outside the edited file and its importer
 Each worker builds a fresh adapter for its revision and [checks its assigned models](effect-case.mjs) locally.
 The seed transfers and validates the standard library once, then each trusted adapter gets a fresh source table containing those sealed texts.
 Each model has an independent compiler instance and supplies only the current entry, the fixed support modules and the standard library.
-A second instance emits the first incorrectly accepted program and the worker executes the resulting Wasm to confirm the forbidden call.
-The worker sends back the source of each executed witness or the failure.
-The parent checks the witness count for the revision before printing the programs.
+A second instance emits the first incorrectly accepted program for each model.
+Workers return the source, Wasm bytes, input, setup prediction and denied imports.
+The parent checks that the selected model names match the witnesses exactly and replays the batch before printing the programs.
+
+The [witness host](effect-witness.dx) returns zero for permitted imports and exempts only the predicted initial setup call.
+It sets a marker and traps at the first forbidden call so that a later loop cannot hide the violation.
+The [driver](effect-replay.dx) resets the marker before each invocation and requires both an unreachable trap and the marker.
+An unrelated trap, incorrect setup order, normal return or exhausted Wasmtime fuel fails the check.
+Run `bash tests/effect-witness.sh FILE.wasm` for the [positive and negative controls](../tests/effect-witness.sh).
 
 ## Load generators and fixtures
 

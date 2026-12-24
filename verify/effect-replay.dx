@@ -36,6 +36,7 @@
   (match value
     ((String "read") 1)
     ((String "tick") 2)
+    ((String "write") 4)
     ((String "") 0)
     (_ (trap))))
 
@@ -139,35 +140,60 @@
         ((Some program) program)
         (_ (let program (define encoded (text/format "code" index))
           (do (map/put programs encoded program) program)))))))
-(fn/private sample [(state State) (row json/T)] State
+
+(fn/private witness [(instance text/T) (program Program) (setup i32/T) (mask i32/T) (row json/T)] unit/T
+  (let argument (if (get program input) (constant (optional row "input")) "")
+    (do
+      (expect (text/format "$effect-witness \"watch\"" (constant setup) (constant mask)) 0)
+      (cli/println (text/format "(assert_trap (invoke $" instance " \"root\"" argument ") \"unreachable\")"))
+      (expect "$effect-witness \"reached\"" 1))))
+
+(fn/private sample [(state State) (row json/T) (mutant bool/T)] State
   (let/* [
-    (_ (cli/println (text/format ";; case " (get state cases))))
+    (index (get state cases))
+    (_ (cli/println (text/format ";; case " index)))
     (encoded (fixture/require (json/decode-text (field row "wasm")) "module"))
     (setup (match (json/field row "setup") ((None) 0) ((Some name) (event name))))
     (mask (denied row))
-    (runs (match (field row "runs")
-      ((Array values) :when (> (array/length values) 0) values)
-      (_ (do (stop "Expected at least one execution") (trap)))))
-    (index (get state cases))
     (id (text/format "case" index))
-    (program (resolve state encoded (flag row "sameAsPrevious")))]
-    (do
-      (fixture/register "env" (text/format "env" (get program arity)))
-      (cli/println (text/format "(module instance $" id " $" (get program name) ")"))
-      (array/for-each runs (lambda [values] (run id program setup mask values)))
-      (new State (get state programs) encoded (+ index 1) (+ (get state runs) (array/length runs))))))
+    (program (resolve state encoded (flag row "sameAsPrevious")))
+    (_ (fixture/register "env" (text/format "env" (get program arity))))
+    (_ (cli/println (text/format "(module instance $" id " $" (get program name) ")")))
+    (count (if mutant
+      (do (witness id program setup mask row) 1)
+      (match (field row "runs")
+        ((Array runs) :when (> (array/length runs) 0)
+          (do
+            (array/for-each runs (lambda [values] (run id program setup mask values)))
+            (array/length runs)))
+        (_ (do (stop "Expected at least one execution") (trap))))))]
+    (new State (get state programs) encoded (+ index 1) (+ (get state runs) count))))
 
-; Converts one model of newline-delimited predictions and emitted modules into a Wasmtime script.
+(fn/private environment [(mutant bool/T)] unit/T
+  (let/* [
+    (host (if mutant "effect-witness" "effect-host"))
+    (template (fixture/require (cli/read-file-text "effect-environment.wast") "environment"))
+    (parameters (array/literal text/T "" "(param i32)" "(param i32 i32)"))
+    (write (if mutant "(import \"host\" \"write\" (func $write (result i32))) (export \"write\" (func $write))" ""))]
+    (do
+      (cli/println (fixture/binary host true))
+      (fixture/register "host" host)
+      (array/for-each (array/literal i32/T 0 1 2) (lambda [arity]
+        (cli/println (text/replace (text/replace (text/replace template "@arity@" (text/of-i32 arity))
+          "@params@" (array/get parameters arity)) "@write@" write)))))))
+
+(fn/private script [(mutant bool/T) (cases text/T) (runs text/T)] unit/T
+  (let/* [
+    (_ (environment mutant))
+    (start (new State ((map/create text/T Program)) "" 0 0))
+    (end (fixture/require (cli/fold-stdin-lines start (lambda [state line]
+      (variant (result/T State unit/T) Ok (sample state (fixture/require (json/read line) "prediction") mutant)))) "model input"))]
+    (if (and (> (get end cases) 0) (text/= cases (text/of-i32 (get end cases))) (text/= runs (text/of-i32 (get end runs)))) ()
+      (stop "Wrong number of effect programs or executions"))))
+
+; Converts newline-delimited predictions or mutation witnesses into a Wasmtime script.
 (fn main [] unit/T
-  (do
-    (cli/println (fixture/binary "effect-host" true))
-    (cli/println (fixture/require (cli/read-file-text "effect-environment.wast") "environment"))
-    (let/* [
-      (start (new State ((map/create text/T Program)) "" 0 0))
-      (end (fixture/require (cli/fold-stdin-lines start (lambda [state line]
-        (variant (result/T State unit/T) Ok (sample state (fixture/require (json/read line) "prediction"))))) "model input"))]
-      (match (cli/args)
-        ((:array cases runs)
-          (if (and (text/= cases (text/of-i32 (get end cases))) (text/= runs (text/of-i32 (get end runs)))) ()
-            (stop "Wrong number of effect programs or executions")))
-        (_ (cli/exit 2))))))
+  (match (cli/args)
+    ((:array "run" cases runs) (script false cases runs))
+    ((:array "witness" cases) (script true cases cases))
+    (_ (cli/exit 2))))

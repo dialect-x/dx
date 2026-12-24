@@ -34,19 +34,12 @@ if (import.meta.main && parentPort) {
   })
 }
 
-function report(edit, results) {
-  assert.equal(results.length, edit.members.length)
-  for (const text of results) {
-    assert.equal(typeof text, 'string')
-    console.log('Mutation accepted and executed a reachable import:\n' + text)
-  }
-}
-
-/** Builds and exercises each revision on one worker and prints its witnesses in the parent. */
+/** Collects the first accepted witness for each model from independent compiler revisions. */
 export async function runMutants(host, baseline, input, edits, jobs) {
+  const results = []
   if (jobs === 1 || edits.length === 1) {
-    for (const edit of edits) report(edit, await witnesses(host, baseline, edit, input.fixtures))
-    return
+    for (const edit of edits) results.push(...await witnesses(host, baseline, edit, input.fixtures))
+    return results
   }
   const idle = []
   try {
@@ -56,7 +49,7 @@ export async function runMutants(host, baseline, input, edits, jobs) {
         worker.postMessage(edit)
         const [reply] = await once(worker, 'message')
         if ('error' in reply) throw reply.error
-        report(edit, reply.results)
+        results.push(...reply.results)
       } finally {
         idle.push(worker)
       }
@@ -64,4 +57,5 @@ export async function runMutants(host, baseline, input, edits, jobs) {
   } finally {
     await Promise.all(idle.map(worker => worker.terminate()))
   }
+  return results
 }

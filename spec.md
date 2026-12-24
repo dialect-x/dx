@@ -42,18 +42,18 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [effect verifier](verify/effects.md) now replays generated programs with a dX host and Wasmtime.
-Run `node verify/effect.mjs --compiler FILE.wasm --model listFolds --model returns` for fold arguments and callback exchange.
-Node still coordinates compiler sessions and executes witnesses from deliberately altered compilers.
+The [effect verifier](verify/effects.md) now runs both baseline programs and mutation witnesses in Wasmtime with dX hosts.
+The [witness controls](tests/effect-witness.sh) distinguish the first forbidden call from unrelated traps, wrong setup order, normal returns and fuel exhaustion.
+Node still coordinates case generation, compiler sessions and mutation builds.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move [bound mutation witnesses](verify/effects.md#compare-compiler-revisions) to dX and Wasmtime.
-Stop at the first forbidden import even if subsequent calls would loop.
-Verify setup order and reject unrelated traps or normal returns as evidence of the expected violation.
+Run a focused [effect model](verify/effects.md) end to end without Node.
+Start with the recursive callback model and compare generated sources, effect reports and bound diagnostics with the existing runner.
+Keep the ordinary and mutation paths available while expanding standalone coverage.
 
 ## Bootstrap details
 

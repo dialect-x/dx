@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {basename, isAbsolute, join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {bootstrapJobs} from '../tests/bootstrap-worker.mjs'
-import {verify} from './effect-case.mjs'
+import {verify, verifyWitnesses} from './effect-case.mjs'
 import {buildMutant, runMutants} from './effect-mutant.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
@@ -158,7 +158,7 @@ try {
   if (!command) throw new Error('Run tools/seed.sh or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const {chosen, reporting, shapeKey, specialization, rows} = await withToolModules(command, workerHeap, prepareDeliveries)
-  if (chosen.some(source => source.mode !== 'Check')) {
+  if (mutate || chosen.some(source => source.mode !== 'Check')) {
     execFileSync('verify/effect-replay.sh', ['prepare', work, command], {stdio: 'inherit'})
   }
   // Only the fixed model libraries, never another model's current entry, are visible to a mutant.
@@ -230,7 +230,9 @@ try {
         edits.push({file, text: mutant, members})
       }
     }
-    await compile.mutants(edits)
+    const witnesses = await compile.mutants(edits)
+    assert.deepEqual(witnesses.map(w => w.name).sort(), chosen.map(source => source.name).sort())
+    await verifyWitnesses(work, witnesses)
   }
 } finally {
   rmSync(work, {recursive: true, force: true})

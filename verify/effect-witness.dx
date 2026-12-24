@@ -1,0 +1,42 @@
+; @module
+; Stops a deliberately altered program at the first forbidden import.
+
+(global/private (mut pending) i32/T 0)
+(global/private (mut mask) i32/T 0)
+(global/private (mut violation) i32/T 0)
+
+; Arms the host for one invocation after the program has been instantiated.
+(fn watch [(setup i32/T) (denied i32/T)] i32/T
+  (do
+    (global/set pending setup)
+    (global/set mask denied)
+    (global/set violation 0)
+    0))
+
+; Distinguishes the host trap from an unrelated unreachable instruction.
+(fn reached [] i32/T (global/get violation))
+
+; A setup call must match the prediction even when that import is otherwise forbidden.
+; Record the violation before trapping so no later instruction can run.
+(fn/private event [(kind i32/T)] i32/T
+  (do
+    (if (!= (global/get pending) 0)
+      (if (= kind (global/get pending)) (global/set pending 0) (trap))
+      (if (= 0 (i32/& kind (global/get mask))) ()
+        (do (global/set violation 1) (trap))))
+    0))
+
+; Checks a read with no arguments.
+(fn read0 [] i32/T (event 1))
+
+; Checks a read of a single input.
+(fn read1 [(input i32/T)] i32/T (event 1))
+
+; Checks a read from a fold step.
+(fn read2 [(input i32/T) (item i32/T)] i32/T (event 1))
+
+; Checks access to the tick import.
+(fn tick [] i32/T (event 2))
+
+; Checks access to the write import.
+(fn write [] i32/T (event 4))
