@@ -1,0 +1,70 @@
+(import std/array)
+(import std/byte-array)
+(import std/leb128)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/vector)
+(import std/wasm)
+
+(fn/private supported [(item wasm/Import)] bool/T
+  (match (get item descriptor)
+    ((Function _) (and (text/= (get item module) "wasi_snapshot_preview1")
+      (match (get item name) ((:or "fd_write" "proc_exit") true) (_ false))))
+    (_ false)))
+
+(fn/private name [(s text/T)] byte-array/T
+  (match (wasm/encode-name s) ((Ok bytes) bytes) (_ (trap))))
+
+; Keep the function indices and signatures in their original order.
+(fn/private imports [(items (list/T wasm/Import)) (memory bool/T)] (option/T byte-array/T)
+  (let/* [
+    (parts ((vector/create byte-array/T)))
+    (owner (name "capture"))]
+    (do
+      (vector/push parts (leb128/encode-u32 (+ (list/length items) (if memory 1 0))))
+      (list/for-each items (lambda [item]
+        (match (get item descriptor)
+          ((Function index)
+            (do
+              (vector/push parts owner)
+              (vector/push parts (name (get item name)))
+              (vector/push parts (byte-array/literal 0))
+              (vector/push parts (leb128/encode-u32 index))))
+          (_ (trap)))))
+      (if memory
+        (do
+          (vector/push parts owner)
+          (vector/push parts (name "guest"))
+          (vector/push parts (byte-array/literal 2 0 1))) ())
+      (byte-array/concat (array/of-vector parts)))))
+
+(fn/private end [(section wasm/Section)] i32/T
+  (+ (get section payload-offset) (get section length)))
+
+; std/cli declares one unshared 32-bit page with no upper bound.
+(fn/private scratch [(bytes byte-array/T) (section wasm/Section)] bool/T
+  (let at (get section payload-offset)
+    (and (= (get section length) 3) (= (byte-array/get bytes at) 1)
+      (= (byte-array/get bytes (+ at 1)) 0) (= (byte-array/get bytes (+ at 2)) 1))))
+
+; Routes output through the capture module without touching test code or custom sections.
+; The adapter supplies the original memory at index zero so it can read the guest's iovecs.
+(fn adapt [(bytes byte-array/T) (items (list/T wasm/Import))] (option/T byte-array/T)
+  (match (wasm/sections bytes)
+    ((Ok sections) :when (list/all items supported)
+      (let/* [
+        (original (try/option (list/find sections (lambda [s] (= (get s id) 2)))))
+        (writes (list/any items (lambda [item] (text/= (get item name) "fd_write"))))
+        (memory (if writes (try/option (list/find sections (lambda [s] (= (get s id) 5)))) original))]
+        (if (or (! writes) (scratch bytes memory))
+          (let/* [
+            (payload (try/option (imports items writes)))
+            (before (try/option (byte-array/slice bytes 0 (get original header-offset))))
+            (between (try/option (byte-array/slice bytes (end original)
+              (if writes (get memory header-offset) (end original)))))
+            (after (try/option (byte-array/slice bytes (end memory) (byte-array/length bytes))))]
+            (byte-array/concat (array/literal byte-array/T before (byte-array/literal 2)
+              (leb128/encode-u32 (byte-array/length payload)) payload between after)))
+          (variant _ None))))
+    (_ (variant _ None))))

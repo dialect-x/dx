@@ -33,7 +33,7 @@ tools=(
   host-import.dx locate.dx provider.dx provider-report.dx wit.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx source-map.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt
-  test-files.dx test-case.wat test-portable.sh test-host.c test-host.sh compiler-worker.h compile-host.sh
+  test-files.dx test-capture.wat test-case.wat test-portable.sh test-host.c test-host.sh compiler-worker.h compile-host.sh
   build-host.c build-host.sh capability-host.c clock-host.h command-engine.h native-command.c process-host.h tcp-host.h
   command-help.sh portable-session.sh publish-module.sh component-command.sh eval-command.sh stream.sh test-command.sh dx-completion.bash dx-completion.fish dx-completion.zsh
 )

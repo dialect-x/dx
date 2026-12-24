@@ -1,24 +1,48 @@
-# Runs pure test tables with an isolated Wasmtime instance per case.
+# Runs test tables with an isolated Wasmtime instance per case.
 portable_case() {
   local index=$1 seed=$first_seed step=0 property=false reason= kind= actual= expected= code
+  local out= err= frame at status exit_code
   local -a row=() kinds=('' '' i32 i64 f32 f64 bool text validation)
   while :; do
-    if "${wasm_runner[@]}" --preload suite=suite.wasm --invoke run case.wat "$index" "$seed" \
-        </dev/null >| result 2>| error; then
-      mapfile -t row < result || return 2
+    status=0
+    "${wasm_runner[@]}" "${preload[@]}" --invoke run case.wat "$index" "$seed" \
+      </dev/null >| result 2>| error || status=$?
+    mapfile -t row < result || return 2
+    # Guest streams span property cases and precede the result, even on a trap.
+    if (( capture )); then
+      at=1
+      while (( at < ${#row[@]} )); do
+        frame=${row[at]}
+        case $frame in
+          [OE]*)
+            [[ ${frame:1} =~ ^[0-9a-f]+$ ]] && (( ${#frame} % 2 == 1 )) || return 2
+            if [[ $frame == O* ]]; then out+=${frame:1}; else err+=${frame:1}; fi ;;
+          X*)
+            [[ ${frame:1} =~ ^[0-9a-f]{8}$ ]] && (( status && at + 1 == ${#row[@]} )) || return 2
+            # Wasmtime Preview 1 only exposes statuses 0 through 125 as normal exits.
+            exit_code=$((16#${frame:1}))
+            if (( exit_code <= 125 )); then reason="exit $exit_code"; else reason='WebAssembly error'; fi ;;
+          *) break ;;
+        esac
+        at=$((at + 1))
+      done
+      row=("${row[0]-}" "${row[@]:at}")
+    fi
+    if (( ! status )); then
       [[ ${#row[@]} == 4 || ${#row[@]} == 6 ]] || return 2
       code=${row[-3]}
       [[ $code =~ ^[0-8]$ ]] || return 2
     else
-      mapfile -t row < result || return 2
       [[ ${#row[@]} == 1 ]] || return 2
-      case $(<error) in
-        *unreachable*) reason=unreachable ;;
-        *'integer divide by zero'*) reason='divide by zero' ;;
-        *'integer overflow'*) reason='divide result unrepresentable' ;;
-        *'call stack exhausted'*) reason='Maximum call stack size exceeded' ;;
-        *) return 2 ;;
-      esac
+      if [[ -z $reason ]]; then
+        case $(<error) in
+          *unreachable*) reason=unreachable ;;
+          *'integer divide by zero'*) reason='divide by zero' ;;
+          *'integer overflow'*) reason='divide result unrepresentable' ;;
+          *'call stack exhausted'*) reason='Maximum call stack size exceeded' ;;
+          *) return 2 ;;
+        esac
+      fi
       code=1
     fi
     [[ ${row[0]} == 0 || ${row[0]} == 1 ]] || return 2
@@ -43,13 +67,20 @@ portable_case() {
     step=$((step + 1))
     seed=$(((first_seed + step + 2147483648) % 4294967296 - 2147483648))
   done
-  printf '[%s,%d,"%s","%s","%s","%s"]' "$property" "$step" "$reason" "$kind" "$actual" "$expected"
+  printf '[%s,%d,"%s","%s","%s","%s"' "$property" "$step" "$reason" "$kind" "$actual" "$expected"
+  if [[ -n $out || -n $err ]]; then printf ',"%s","%s"' "$out" "$err"; fi
+  printf ']'
 }
 
 portable_suite() (
-  local count i
+  local count i capture=0
+  local -a preload=(--preload suite=suite.wasm)
   cd -- "$1" || exit 2
   count=$("${wasm_runner[@]}" --dir .::. "$repo/lib/test-wrapper.wasm" < "$repo/tools/test-case.wat" 2>/dev/null) || exit 2
+  if [[ $count == *" capture" ]]; then
+    capture=1 count=${count% capture}
+    preload=(--preload "capture=$repo/tools/test-capture.wat" --preload suite=adapted.wasm)
+  fi
   [[ $count =~ ^[0-9]+$ ]] || exit 2
   cat listing || exit 2
   printf '\n['

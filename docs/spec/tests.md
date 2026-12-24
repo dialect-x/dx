@@ -114,12 +114,18 @@ An anonymous input has no sibling imports without a workspace.
 With `--stdin-file`, the compiler resolves imports relative to the supplied path and leaves the saved file unchanged.
 A single saved library file uses the discovery path so it gets the same import roots as a directory request.
 
-The [adapter generator](../../tools/test-wrapper.dx) reads the compiler's `dx.test-list` section and the exported table name from each import-free module.
+The [adapter generator](../../tools/test-wrapper.dx) reads the compiler's `dx.test-list` section and the exported table name from each suite.
 It escapes the name byte by byte and adds only the comparison readers present in that module to the [Wasmtime wrapper](../../tools/test-case.wat).
 Each property case gets a fresh Wasmtime process and the reporter receives the original source positions, operand bits and UTF-16 code units.
 A failure stops the current property at its first failing seed.
 The launcher stages all results before printing so it can redirect an unsupported suite to the general runner without duplicating output.
-Requests for guest I/O, resident tests and Markdown pages still use the general runner when the native host is absent.
+Resident tests, Markdown pages and unsupported imports still use the general runner when the native host is absent.
+
+For suites using only WASI Preview 1 `fd_write` and `proc_exit`, the [dX adapter](../../tools/test-capture.dx) redirects function imports to a [capture module](../../tools/test-capture.wat).
+The capture module supplies the standard one-page scratch memory for writes and keeps its output buffer in a separate memory.
+It returns the length of the first nonempty vector and sends bounded hexadecimal records so arbitrary guest bytes cannot become test results.
+The runner accumulates both streams across seeds, including partial lines before a trap or exit.
+The [guest output checks](../../tests/guest-output.sh) compare portable and native stdout, stderr and status for discovery, saved tests and both forms of stdin.
 
 The [package regression](../../tests/portable-test.sh) exercises discovery, typed comparisons, mixed file errors and seed wraparound with Node blocked by the [external project check](../../tests/release-project.sh).
 

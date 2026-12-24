@@ -1,0 +1,44 @@
+(import std/byte-array)
+(import std/option)
+(import std/wasm)
+(import test-capture)
+
+(fn/private name [(value text/T)] byte-array/T
+  (match (wasm/encode-name value) ((Ok bytes) bytes) (_ (trap))))
+
+; Place custom sections on both sides of the guest memory declaration.
+(fn/private adapt [(field text/T) (pages i32/T)] (option/T byte-array/T)
+  (let/* [
+    (data (byte-array/concat (array/literal byte-array/T
+      (byte-array/literal 0 97 115 109 1 0 0 0
+        1 9 1 96 4 127 127 127 127 1 127
+        2 35 1)
+      (name "wasi_snapshot_preview1")
+      (name field)
+      (byte-array/literal 0 0
+        0 3 1 97 42
+        5 3 1 0 pages
+        0 3 1 98 43))))
+    (bytes (try/option data))]
+    (match (wasm/imports bytes)
+      ((Ok items) (test-capture/adapt bytes items))
+      (_ (trap)))))
+
+(fn/private marker [(bytes byte-array/T) (label text/T)] i32/T
+  (match (wasm/custom-sections bytes label)
+    ((Ok (:array value)) (byte-array/get value 0))
+    (_ (trap))))
+
+(test "capture preserves the function type index and surrounding custom sections"
+  (match (adapt "fd_write" 1)
+    ((Some bytes)
+      (and (= (marker bytes "a") 42) (= (marker bytes "b") 43)
+        (match (wasm/imports bytes)
+          ((Ok (Link {module "capture" name "fd_write" descriptor (Function 0)}
+            (Link {module "capture" name "guest" descriptor (Memory _)} (Empty)))) true)
+          (_ false))))
+    (_ false)))
+
+(test "other WASI requests and incompatible memories require the general runner"
+  (and (match (adapt "fd_other" 1) ((None) true) (_ false))
+    (match (adapt "fd_write" 2) ((None) true) (_ false))))

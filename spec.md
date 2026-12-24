@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [portable test runner](docs/spec/tests.md#portable-test-execution) runs saved and unsaved suites that compile to import-free Wasm on Linux amd64 with Bash 5.
-The [external project check](tests/release-project.sh) blocks Node throughout the portable workflow before native host installation.
-The [package regression](tests/portable-test.sh) checks discovery, filtering, property replay, failure details and workspace boundaries.
+The [portable test runner](docs/spec/tests.md#portable-test-execution) now captures guest output from saved tests, stdin and seeded properties on Linux amd64 with Bash 5.
+The [guest output checks](tests/guest-output.sh) compare both streams and status before and after installing the native host.
+The [capture module](tools/test-capture.wat) preserves arbitrary bytes and partial lines before a trap.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run tests with guest output in portable Linux amd64 packages without Node or the native test host.
-Keep guest stdout and stderr separate from the adapter's result channel and preserve partial output before a trap.
-Compare both streams and status with the native host for saved tests, stdin and seeded properties.
+Run Markdown tests through the portable table adapter without Node or a native test host.
+Check single and multiple fences, mixed file and directory selections, filtering and source locations.
+Keep Wasmtime diagnostics separate from the reporter's per-fence error files.
 
 ## Bootstrap details
 

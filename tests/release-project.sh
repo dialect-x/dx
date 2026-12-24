@@ -25,6 +25,7 @@ bash "$tests/offline-help.sh" --package "$bundle"
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]]; then
   bash "$tests/portable-check.sh" "$bundle"
   bash "$tests/portable-test.sh" "$bundle"
+  bash "$tests/guest-output.sh" "$bundle" "$work/guest-output"
 fi
 [[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]]
 # Exercise the installed bundle’s own cache even when the caller redirects builds.
@@ -81,6 +82,9 @@ if [[ ${2-} == --native ]]; then
     (
       # Keep the earlier general runner from warming any dX command or tool cache.
       export PATH="$work/no-node:$PATH" DX_CACHE_DIR="$work/native cache"
+      if (( BASH_VERSINFO >= 5 )); then
+        bash "$tests/guest-output.sh" "$bundle" "$work/guest-output" --compare
+      fi
       check_release_loop "$bundle/lib/dx.wasm"
       check_native_package "$bundle/lib/dx.wasm"
       if [[ -s $work/no-node/calls ]]; then
