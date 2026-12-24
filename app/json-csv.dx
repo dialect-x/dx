@@ -1,38 +1,69 @@
+(import std/array)
 (import std/cli)
 (import std/command)
 (import std/csv)
 (import std/iter)
-(import std/option)
 (import std/json)
+(import std/json-pointer :as pointer)
+(import std/option)
 (import std/result)
+(import std/text)
 
-(fn/private cell [(value json/T)] (result/T text/T json/DecodeError)
+(struct/private Projection [(header csv/Row) (decode (json/Decoder csv/Row))])
+
+(fn/private scalar [(value json/T)] (result/T text/T text/T)
   (match value
     ((Null) (variant _ Ok ""))
     ((Bool b) (variant _ Ok (if b "true" "false")))
     ((:or (Number s) (String s)) (variant _ Ok s))
-    (_ (raise (variant _ Validation "expected a scalar or null")))))
+    (_ (raise "expected a scalar or null"))))
 
-(fn/private run [(keys csv/Row) (missing (option/T text/T))] unit/T
-  (let decode (match missing
-    ((None) (json/decode-fields keys cell))
-    ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
-    (do
-      (cli/println (csv/write-row keys))
-      (iter/for-each (json/try-lines (cli/stdin-chunks) decode)
-        (lambda [row]
-          (match row
-            ((Ok fields) (cli/println (csv/write-row fields)))
-            ((Err error)
-              (do
-                (cli/eprintln (json/format-line-error error cli/format-stdin-error))
-                (cli/exit 1)))))))))
+(fn/private cell [(value json/T)] (result/T text/T json/DecodeError)
+  (result/map-error (scalar value) (variant/fn json/DecodeError Validation)))
+
+(fn/private problem [(i i32/T) (path pointer/T) (message text/T)] json/DecodeError
+  (variant _ Validation (text/format "column " (+ i 1) " (" path "): " message)))
+
+(fn/private lookup [(i i32/T) (path pointer/T) (value json/T) (missing (option/T text/T))] (result/T text/T json/DecodeError)
+  (match (pointer/resolve path value)
+    ((Ok item) (result/map-error (scalar item) (lambda [message] (problem i path message))))
+    ((Err error)
+      (match missing
+        ((Some fallback) :when (pointer/is-missing error) (variant _ Ok fallback))
+        (_ (raise (problem i path (text/of error))))))))
+
+(fn/private parse-path [(i i32/T) (key text/T)] (result/T pointer/T text/T)
+  (result/map-error (pointer/try-parse key) (lambda [at]
+    (text/format "invalid JSON Pointer in column " (+ i 1) " at UTF-16 offset " at))))
+
+(fn/private choose [(keys csv/Row) (missing (option/T text/T)) (paths bool/T)] (result/T Projection text/T)
+  (if paths
+    (let parsed (try/result (array/try-map-indexed keys parse-path))
+      (variant _ Ok (new Projection keys (lambda [value]
+        (array/try-map-indexed parsed (lambda [i path] (lookup i path value missing)))))))
+    (let decode (match missing
+      ((None) (json/decode-fields keys cell))
+      ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
+      (variant _ Ok (new Projection keys decode)))))
+
+(fn/private run [(projection Projection)] unit/T
+  (do
+    (cli/println (csv/write-row (get projection header)))
+    (iter/for-each (json/try-lines (cli/stdin-chunks) (get projection decode))
+      (lambda [row]
+        (match row
+          ((Ok fields) (cli/println (csv/write-row fields)))
+          ((Err error)
+            (do
+              (cli/eprintln (json/format-line-error error cli/format-stdin-error))
+              (cli/exit 1))))))))
 
 ; Writes selected fields from JSON Lines as CSV with a header.
 ; Requires each key by default and writes null as an empty cell.
 (fn main [] unit/T
-  (cli/parse-as "json-csv" "Convert JSON objects on stdin to CSV. Null becomes an empty cell."
-    (command/combine
+  (run (cli/parse-as "json-csv" "Convert JSON values on stdin to CSV. Null becomes an empty cell."
+    (command/validate (command/combine3
       (command/rest "key" "Scalar field, in output order." :required true)
       (command/option "missing" :help "Use this text for absent fields. By default every field is required.")
-      run)))
+      (command/flag "pointer" :help "Interpret each column as a JSON Pointer and keep its spelling in the header.")
+      choose)))))

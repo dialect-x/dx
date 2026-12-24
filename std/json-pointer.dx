@@ -13,6 +13,13 @@
 (enum Error (MissingField i32/T) (DuplicateField i32/T) (InvalidIndex i32/T)
   (MissingIndex i32/T) (NotContainer i32/T))
 
+; Reports whether a path has no value, including traversal through a scalar.
+; Duplicate fields and invalid array index syntax remain errors.
+(fn is-missing [(error Error)] bool/T
+  (match error
+    ((:or (MissingField _) (MissingIndex _) (NotContainer _)) true)
+    ((:or (DuplicateField _) (InvalidIndex _)) false)))
+
 (fn/private display-error [(error Error)] text/T
   (match error
     ((MissingField at) (text/format "missing field at token " (+ 1 at)))

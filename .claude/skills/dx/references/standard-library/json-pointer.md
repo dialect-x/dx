@@ -109,5 +109,10 @@ The message from `text/of` numbers tokens from one for display.
 | `MissingIndex` | The index is beyond the array or the token is `-`. |
 | `NotContainer` | A token remains after reaching a scalar or null. |
 
-Use [json-field --pointer](../../../../../docs/guide/filters.md#stream-json-lines-and-csv) to filter a stream of JSON values.
+Use `pointer/is-missing` on a lookup error to decide whether a fallback applies.
+It accepts `MissingField`, `MissingIndex` and `NotContainer`.
+An invalid index or duplicate match still needs an error report.
+A selected null is a successful lookup.
+
+Use [json-field --pointer or json-csv --pointer](../../../../../docs/guide/filters.md#stream-json-lines-and-csv) to filter a stream of JSON values.
 See the [implementation](../../../../../std/json-pointer.dx) and [tests](../../../../../tests/json-pointer.test.dx) for boundary cases.

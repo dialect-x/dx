@@ -90,6 +90,12 @@ It requires all keys by default.
 With `--missing TEXT` it uses the [missing field callback](../../.claude/skills/dx/references/standard-library/decoding.md) for each absent selection.
 It writes null as an empty cell and reports non-scalar fields by line and path in both modes.
 
+With [`--pointer`](../guide/filters.md#stream-json-lines-and-csv), the filter parses every column as a JSON Pointer before emitting the header.
+It retains the spelling and order of the requested columns.
+Only [missing locations](../../.claude/skills/dx/references/standard-library/json-pointer.md#lookups) can use the fallback.
+Lookup failures identify the input line, output column and failing token, all counted from one.
+A failed row emits no partial record.
+
 The self-hosted compiler supports [derived record defaults](../../.claude/skills/dx/references/standard-library/defaults.md#derived-record-defaults).
 Written defaults and optional omissions take precedence over trait calls.
 The checker rejects eager construction cycles, including cycles through generic parameters.

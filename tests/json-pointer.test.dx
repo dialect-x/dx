@@ -194,6 +194,18 @@
       (match (pointer/resolve (parse "/-") object) ((Ok (Bool false)) true) (_ false))
       (match (pointer/resolve (parse "/") object) ((Ok (Null)) true) (_ false)))))
 
+(test "only absent locations permit a JSON Pointer fallback"
+  (let value (document "{\"a\":[null],\"b\":1,\"b\":2}")
+    (and
+      (array/all (array/literal text/T "/missing" "/a/1" "/a/-" "/a/0/tail") (lambda [path]
+        (match (pointer/resolve (parse path) value)
+          ((Err problem) (pointer/is-missing problem))
+          (_ false))))
+      (array/all (array/literal text/T "/b" "/a/01") (lambda [path]
+        (match (pointer/resolve (parse path) value)
+          ((Err problem) (! (pointer/is-missing problem)))
+          (_ false)))))))
+
 (test "a JSON Pointer traverses thousands of arrays without using the call stack"
   (let/* [
     (n 4096)

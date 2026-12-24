@@ -220,6 +220,25 @@ An array or object in a selected field always stops it.
 The diagnostic on stderr includes the line number and field path.
 Rows already written remain in the output.
 
+Use `--pointer` to select nested fields or array elements.
+Each column heading preserves the pointer you supplied, including escapes and repeated paths.
+
+```sh
+printf '%s\n' '{"order":{"id":7},"items":[{"name":"Ada, Jr."}]}' '{"order":{"id":8},"items":[]}' |
+  ./dx run app/json-csv.dx --pointer --missing NA /order/id /items/0/name
+```
+
+```csv
+/order/id,/items/0/name
+7,"Ada, Jr."
+8,NA
+```
+
+The command parses all pointers before writing the header.
+The empty pointer selects a scalar root.
+A missing member, absent element or traversal through a scalar uses `--missing` if supplied.
+An ambiguous key, invalid array index or selected container stops the conversion even when a fallback is available.
+
 ## Process numbers
 
 The [rolling median](../../app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](../../.claude/skills/dx/references/standard-library/ordered.md) for rank queries.

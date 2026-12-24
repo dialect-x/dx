@@ -20,7 +20,7 @@
       ((Pointer path)
         (match (pointer/resolve path value)
           ((Ok item) (variant option/T Some item))
-          ((Err (:or (MissingField _) (MissingIndex _) (NotContainer _))) (variant _ None))
+          ((Err error) :when (pointer/is-missing error) (variant _ None))
           ((Err error) (raise (variant _ Lookup number error)))))))]
     (match field
       ((None)

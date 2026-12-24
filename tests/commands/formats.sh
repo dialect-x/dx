@@ -196,10 +196,48 @@ check_json_field "$repo/dx" run "$json_script"
 "$repo/dx" build "$json_script" -o json-field.wasm
 check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-field.wasm
 
+check_csv_pointers() {
+  local status=0
+  "$@" --help > out
+  "$@" --pointer 'bad' --help | cmp - out
+  printf '%s\n' '{"k":[{"a/b":"x,y"}],"~,":null}' '{"k":[]}' '{"k":false}' |
+    "$@" --pointer --missing NA /k/0/a~1b '/~0,' /k/0/a~1b > out
+  printf '%s\n' '/k/0/a~1b,"/~0,",/k/0/a~1b' '"x,y",,"x,y"' NA,NA,NA NA,NA,NA | cmp - out
+  printf '%s\n' 'false' 'null' '9007199254740993' | "$@" --pointer --missing NA '' > out
+  printf '%s\n' '""' false '""' 9007199254740993 | cmp - out
+  printf '%s\n' '{"/a":1,"a":2}' | "$@" /a > out
+  printf '/a\n1\n' | cmp - out
+  printf 'bad input\n' | "$@" --pointer /ok '/🍋/~2' > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  printf "%s\n" 'json-csv: invalid JSON Pointer in column 2 at UTF-16 offset 4' "Try 'json-csv --help' for usage." | cmp - err
+  status=0
+  printf '%s\n' '{"a":[2]}' '{"a":[]}' | "$@" --pointer /a/0 > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '/a/0\n2\n' | cmp - out
+  printf '%s\n' 'line 2, $: validation failed: "column 1 (/a/0): missing array element at token 2"' | cmp - err
+  status=0
+  printf '%s\n' '{"a":[2]}' '{"a":1,"\u0061":2}' | "$@" --pointer --missing NA /z /a/0 > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '/z,/a/0\nNA,2\n' | cmp - out
+  printf '%s\n' 'line 2, $: validation failed: "column 2 (/a/0): duplicate field at token 1"' | cmp - err
+  status=0
+  printf '%s\n' '{"01":true}' '[]' | "$@" --pointer --missing NA /01 > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '/01\ntrue\n' | cmp - out
+  printf '%s\n' 'line 2, $: validation failed: "column 1 (/01): invalid array index at token 1"' | cmp - err
+  status=0
+  printf '%s\n' '{"x":{}}' | "$@" --pointer --missing NA /x > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '/x\n' | cmp - out
+  printf '%s\n' 'line 1, $: validation failed: "column 1 (/x): expected a scalar or null"' | cmp - err
+}
+
 check_json_csv() {
+  check_csv_pointers "$@"
   local status=0
   "$@" --help > out
   grep -Fq 'Scalar field, in output order.' out
+  grep -Fq -- '--pointer' out
   grep -Fq -- '--missing <TEXT>' out
   "$@" </dev/null > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
