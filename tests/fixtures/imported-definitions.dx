@@ -77,6 +77,42 @@
         ((Some at) (emit root 5 (+ at 1) "annotations.dx:4:12"))
         ((None) (trap))))))
 
+(fn/private traits [] (array/T text/T)
+  (array/literal text/T
+    "(import left :as a)"
+    "(import right :as b)"
+    "(trait/private Read (read [Self] i32/T) (make [i32/T] Self :static))"
+    "(fn/private identity [(x i32/T)] i32/T x)"
+    "(impl Read i32/T (read identity) (make identity))"
+    "(fn run [] i32/T (method/static Read make i32/T 42))"
+    "(fn (combine (T a/Read b/Read)) [(x T)] i32/T"
+    "  (+ (method a/Read read x) (method b/Read read x)))"
+    "(fn (constant A) [(x A)] i32/T 1)"
+    "(trait Fallback (value [Self] i32/T :default constant))"))
+
+(fn/private methods [(root text/T)] unit/T
+  (let/* [
+    (lines (traits))
+    (at (lambda [(line i32/T) (name text/T)] i32/T
+      (column (array/get lines (- line 1)) name 0)))
+    (local (lambda [(line i32/T) (name text/T) (target text/T)] unit/T
+      (emit root line (at line name) (text/format "traits.dx:" target))))
+    (imported (lambda [(name text/T) (target text/T)] unit/T
+      (let method (+ (at 8 name) (+ (text/code-unit-length name) 1))
+        (do
+          (emit root 7 (at 7 name) (text/format target ":8"))
+          (emit root 8 (at 8 name) (text/format target ":8"))
+          (emit root 8 method (text/format target ":14"))))))]
+    (do
+      (local 3 "Self" "3:16")
+      (local 5 "read" "3:22")
+      (local 5 "identity" "4:13")
+      (local 6 "Read" "3:16")
+      (local 6 "make" "3:42")
+      (local 10 "constant" "9:6")
+      (imported "a/Read" "left.dx:1")
+      (imported "b/Read" "right.dx:2"))))
+
 ; Emits cross-module sources, checker requests and their expected declaration locations.
 (fn generate [(args (array/T text/T))] unit/T
   (match args
@@ -89,4 +125,9 @@
     ((:array "annotations" "requests") (qualified ""))
     ((:array "annotations" "expected" path) (qualified path))
     ((:array "uses" "column") (cli/println (text/format (column (array/get (uses) 4) "value" 1))))
+    ((:array "traits" "left") (cli/print "(trait Read (read [Self] i32/T))"))
+    ((:array "traits" "right") (cli/print "\n(trait Read (read [Self] i32/T))"))
+    ((:array "traits" "source") (cli/print (text/join (traits) "\n")))
+    ((:array "traits" "requests") (methods ""))
+    ((:array "traits" "expected" path) (methods path))
     (_ (cli/exit 2))))

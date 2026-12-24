@@ -11,12 +11,12 @@ work=$(cd "$work" && pwd -P)
 ./dx build --compiler "$compiler" tests/fixtures/local-definitions.dx -o "$work/query.wasm"
 query=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/query.wasm")
 check_session() {
-  local name=$1 count=$2
-  "${query[@]}" "$name" source >"$work/$name.dx"
-  "${query[@]}" "$name" expected "${3:-$work/$name.dx}" >"$work/$name.expected"
-  [[ $(wc -l <"$work/$name.expected") == "$count" ]]
-  "${query[@]}" "$name" requests | ./dx check --compiler "$compiler" --stdio "$work/$name.dx" >"$work/$name.actual"
-  diff -u "$work/$name.expected" "$work/$name.actual"
+  local name=$1 count=$2 dir=${4:-$work}
+  "${query[@]}" "$name" source >"$dir/$name.dx"
+  "${query[@]}" "$name" expected "${3:-$dir/$name.dx}" >"$dir/$name.expected"
+  [[ $(wc -l <"$dir/$name.expected") == "$count" ]]
+  "${query[@]}" "$name" requests | ./dx check --compiler "$compiler" --stdio "$dir/$name.dx" >"$dir/$name.actual"
+  diff -u "$dir/$name.expected" "$dir/$name.actual"
 }
 check_session local 11
 check_session defaults 6 "$(pwd -P)/std/option.dx" <std/option.dx
@@ -37,3 +37,12 @@ printf '%s:3:13\n' "$work/uses.dx" | cmp - "$work/alias"
 column=$("${query[@]}" uses column)
 ./dx definition --compiler "$compiler" "$work/uses.dx" 5 "$column" >"$work/field"
 printf '%s:1:13\n' "$work/right.dx" | cmp - "$work/field"
+
+# The same signature appears on a different line in each imported module.
+mkdir "$work/traits"
+for module in left right; do
+  "${query[@]}" traits "$module" >"$work/traits/$module.dx"
+done
+check_session traits 12 "$work/traits" "$work/traits"
+./dx definition --compiler "$compiler" "$work/traits/traits.dx" 5 7 >"$work/impl"
+printf '%s:3:16\n' "$work/traits/traits.dx" | cmp - "$work/impl"
