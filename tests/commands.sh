@@ -33,6 +33,37 @@ select_script() {
   return 1
 }
 
+# Limit inventory edits to new fixture paths and keep every previous row in order.
+select_added_fixtures() {
+  local file=tests/command-inputs.txt row input consumers group index=0 added=0 paths=' '
+  local old=() groups=()
+  [[ -f $repo/$file && ! -L $repo/$file ]] || return 1
+  git -C "$repo" cat-file blob "$changed:$file" >"$work/previous" || return 1
+  while IFS= read -r row || [[ -n $row ]]; do
+    old+=("$row")
+    read -r input consumers <<< "$row"
+    paths+="$input "
+  done < "$work/previous"
+  [[ -z $(tail -c 1 "$repo/$file") ]] || return 1
+  select_script script-runner || return 1
+  while IFS= read -r row; do
+    if (( index < ${#old[@]} )) && [[ $row == "${old[index]}" ]]; then
+      index=$((index + 1))
+      continue
+    fi
+    read -r input consumers <<< "$row"
+    [[ $input == tests/fixtures/* && $input != *..* && -f $repo/$input && ! -L $repo/$input &&
+       $paths != *" $input "* && -n $consumers ]] || return 1
+    added=$((added + 1))
+    paths+="$input "
+    read -r -a groups <<< "$consumers"
+    for group in "${groups[@]}"; do
+      select_script "$group" || return 1
+    done
+  done < "$repo/$file"
+  (( added && index == ${#old[@]} ))
+}
+
 while (( $# )); do
   case $1 in
     --native) native=true ;;
@@ -78,6 +109,11 @@ if [[ -n $changed ]]; then
   git -C "$repo" ls-files --others --exclude-standard -z >> "$work/changes"
   while IFS= read -r -d '' path; do
     case $path in
+      tests/command-inputs.txt)
+        if select_added_fixtures; then continue; fi
+        echo 'Changed command mapping requires the full command suite' >&2
+        rm -rf -- "$work"
+        full_suite ;;
       spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) continue ;;
     esac
     matched=false

@@ -46,6 +46,8 @@ export PATH="$work/bin:$PATH" calls="$work/calls" DX_COMPILER=stale.wasm
 : > 'candidate compiler.wasm'
 cd 'sample suite/tests'
 printf '%s\n' 'first tests/first.sh --native' 'second tests/second.sh' 'bad tests/bad.sh' > command-scripts.txt
+printf '%s\n' 'script-runner tests/inventory.sh' >> command-scripts.txt
+printf '%s\n' 'echo inventory' > inventory.sh
 printf '%s\n' 'slow tests/slow.sh' 'silent tests/silent.sh' 'command-exports tests/run-wasm.sh --exports' >> command-scripts.txt
 cat > slow.sh <<'SH'
 for ((n=0; n<500; n++)); do
@@ -184,6 +186,10 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   cd 'sample suite'
   git init -q
   printf '%s\n' 'one.dx first' 'both.dx second first' 'missing.dx absent' > tests/command-inputs.txt
+  mkdir tests/fixtures
+  : >tests/fixtures/existing.dx
+  : >tests/fixtures/known.dx
+  printf '%s\n' 'tests/fixtures/known.dx first' >>tests/command-inputs.txt
   : >one.dx
   printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
@@ -192,6 +198,40 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   : > spec.md
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]]
+  # Adding a new fixture mapping runs the inventory check and each consumer once.
+  printf '%s\n' 'tests/fixtures/existing.dx second first' >>tests/command-inputs.txt
+  git add tests/command-inputs.txt
+  bash "$runner" --list --changed > ../added
+  printf 'script-runner\nsecond\nfirst\n' | cmp - ../added
+  : >tests/fixtures/new.dx
+  printf '%s\n' 'tests/fixtures/new.dx first' >>tests/command-inputs.txt
+  bash "$runner" --list --changed | cmp - ../added
+  bash "$runner" --jobs 1 --compiler "$candidate" --changed > ../added-run
+  printf 'inventory\nsecond\n%s\ndX command checks passed\n' "$candidate" | cmp - ../added-run
+  git restore cache
+  rm tests/fixtures/new.dx
+  git restore --staged --worktree tests/command-inputs.txt
+  # Changed or removed mappings and newly mapped shared inputs still require integration.
+  for change in replaced deleted shared duplicate missing unknown; do
+    case $change in
+      replaced) sed 's/^one.dx first$/one.dx second/' tests/command-inputs.txt > "../$change.inventory" ;;
+      deleted) sed '1d' tests/command-inputs.txt > "../$change.inventory" ;;
+      shared|duplicate|missing|unknown)
+        case $change in
+          shared) row='tests/first.sh first' ;;
+          duplicate) row='tests/fixtures/known.dx second' ;;
+          missing) row='tests/fixtures/absent.dx first' ;;
+          unknown) row='tests/fixtures/existing.dx absent' ;;
+        esac
+        { cat tests/command-inputs.txt; echo "$row"; } > "../$change.inventory" ;;
+    esac
+    cp "../$change.inventory" tests/command-inputs.txt
+    status=0
+    calls="$work/$change-fallback" bash "$runner" --list --changed > "../$change.out" 2> "../$change.why" || status=$?
+    [[ $status == 39 && ! -s "../$change.out" ]]
+    grep -q 'full command suite' "../$change.why"
+    git restore tests/command-inputs.txt
+  done
   printf '\n' >> one.dx
   git add one.dx
   : >both.dx

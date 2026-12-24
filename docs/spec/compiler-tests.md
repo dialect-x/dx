@@ -15,7 +15,10 @@ Run `tests/commands.sh script-runner` to check that each listed application incl
 Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.
 The command runner includes staged, unstaged and untracked paths and skips the project overview, specification, agent instructions and Markdown under docs and skills.
-A deleted script or any other unrecognized input selects the full command suite, which still requires Node.
+When the input list only adds rows for previously unmapped files under `tests/fixtures/`, the runner selects `script-runner` and every newly listed consumer.
+The earlier rows must remain in order and each added fixture must exist with a unique mapping to registered groups.
+Removing or changing a mapping, adding a shared input outside the fixture tree or changing the script inventory selects the full command suite.
+A deleted script or any other unrecognized input also selects the full command suite, which still requires Node.
 Keep full integration checks for shared changes.
 
 Run `tests/run-wasm.sh --shared` for every `module` group in the [Wasm inventory](../../tests/wasm-groups.txt) without Node.
