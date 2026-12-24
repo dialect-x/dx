@@ -57,7 +57,7 @@ The [session checks](../../tests/check-session.mjs) track inferred types across 
 The [array checks](../../tests/wasm/arrays/link-check.dx) exercise captured closures across module boundaries.
 The [reference array matrix](../../tests/wasm/arrays/matrix.dx) checks casts, type tests and patterns for every pair of 20 element types in independently compiled modules.
 
-The [reachability checks](../../tests/command-reachability.mjs) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
+The [reachability checks](../../tests/commands/command-references.sh) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
 The [pipeline tests](../../compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.
 The [argument tests](../../tests/discards.test.dx) check evaluation order across skipped defaults.
@@ -109,7 +109,7 @@ The [placement check](../../tests/wasm/branch-hints/placement.dx) reads the inde
 The [pipeline tests](../../compiler/pipeline.test.dx) check command entry validation, shared native unit exports and tail calls that forward two results.
 The [program tests](../../compiler/program.test.dx) preserve private implementation bounds when either the trait or receiver is private.
 The [lookahead tests](../../tests/lookahead.test.dx) exercise unsigned byte reads, optional elements, signed ranges and typed folds.
-The [command checks](../../tests/command-reachability.mjs) verify that a file reader omits rename and unlink imports.
+The [command checks](../../tests/commands/command-references.sh) verify that a file reader omits rename and unlink imports.
 
 The [diagnostic suite](../../compiler/diagnostic.test.dx) checks opaque enum access, deep call chains, nested constructors and projections.
 The [queue tests](../../tests/queue.test.dx) combine persistent updates with iterator selection, scanning and collection.

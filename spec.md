@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh command-markers` to [check private and exposed type markers](docs/spec/emission-tests.md) without Node.
-Independent modules exchange packed references and reject recursive callback types from a different owner.
+Run `tests/commands.sh command-references command-markers remapped-references command-exports` without Node to [check standalone reachability](docs/spec/emission-tests.md).
+The import checks discover standard modules and compare a command importing all of them with an empty command.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [remaining command reachability checks](tests/command-reachability.mjs) to dX and Wasmtime.
-Keep the standard library import inventory, discarded JSON values and procedure adapters covered.
+Move the [compile-time expression checks](tests/compile-transport.mjs) to focused groups that run without Node.
+Start with scalar results and compare generated modules with their literal equivalents.
 
 ## Bootstrap details
 

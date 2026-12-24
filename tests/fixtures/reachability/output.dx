@@ -1,0 +1,7 @@
+(import std/cli)
+
+; Writes a single byte.
+(fn main [] unit/T
+  (match (cli/write-chunk (cli/stdout) (byte-array/literal 65))
+    ((Ok _) ())
+    ((Err _) (trap))))

@@ -38,7 +38,7 @@ When adding library functions to an intrinsic namespace, remove its path from `s
 If a new module shares a prefix with instructions, check `symbol/scalar` in the compiler.
 Test a type, a helper and an instruction through the same alias.
 Run `tests/commands.sh --compiler FILE.wasm command-references` to check all standard imports together.
-The [reachability checks](../../../../tests/command-reachability.mjs) discover modules from `std/` and compare a command importing all of them with an empty command.
+The [reachability checks](../../../../tests/commands/command-references.sh) discover modules from `std/` and compare a command importing all of them with an empty command.
 They also check host interfaces on plain modules, where declared imports survive even without a call site.
 Keep pure helpers separate from host adapters and update the expected interfaces when adding a new adapter.
 

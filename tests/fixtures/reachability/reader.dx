@@ -1,0 +1,7 @@
+(import std/cli)
+
+; Reads a file without following links.
+(fn main [] unit/T
+  (match (cli/read-file-text "input" :follow false)
+    ((Ok value) (cli/print value))
+    (_ (cli/exit 1))))

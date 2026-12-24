@@ -1,0 +1,4 @@
+(import "numbers.json" :as cfg)
+
+; References only the integer field.
+(fn main [] unit/T (do (cfg/value) ()))

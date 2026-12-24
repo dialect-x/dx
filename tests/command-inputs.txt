@@ -33,6 +33,16 @@ tests/fixtures/markers/input.dx command-markers
 tests/fixtures/markers/model.dx command-markers
 tests/fixtures/markers/packed.wast command-markers
 tests/fixtures/markers/report.wast command-markers
+tests/fixtures/reachability/check.dx command-references
+tests/fixtures/reachability/host.wast command-references
+tests/fixtures/reachability/metadata.dx command-references
+tests/fixtures/reachability/numbers.dx command-references
+tests/fixtures/reachability/numbers.json command-references
+tests/fixtures/reachability/output.dx command-references
+tests/fixtures/reachability/procedure.dx command-references
+tests/fixtures/reachability/procedure.wast command-references
+tests/fixtures/reachability/reader.dx command-references
+tests/fixtures/reachability/unused.json command-references
 tests/fixtures/remapped/capture.dx remapped-references
 tests/fixtures/remapped/capture.wast remapped-references
 tests/fixtures/remapped/check.dx remapped-references

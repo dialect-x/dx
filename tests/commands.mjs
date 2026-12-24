@@ -44,7 +44,6 @@ groups.set('bit-order', ['bash', 'verify/bit-order.sh'])
 groups.set('editor-boundary', ['bash', 'verify/editor-boundary.sh', '--check'])
 groups.set('text-pool', ['bash', 'verify/text-pool.sh', '--check'])
 groups.set('text-format', ['bash', 'verify/text-format.sh', '--check'])
-groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs'])
 const wasi = [process.execPath, '--disable-warning=ExperimentalWarning']
 const signatures = [...wasi, 'tests/signatures.mjs', '--compiler', command]
 groups.set('signature-queries', signatures)

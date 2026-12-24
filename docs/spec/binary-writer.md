@@ -23,7 +23,7 @@ The [binary writer](../../compiler/binary.dx) starts a native function directly 
 [Start function tests](../../tests/wasm-sections.mjs) check repeated recovery, instantiation and calls to a shared body.
 
 [Named host calls](../../compiler/emit.dx) supply a dX unit after a zero-result import only when the caller uses that value.
-[Command tests](../../tests/command-reachability.mjs) keep a typed `ref/func` adapter and a native `ref/values` entry for the same import.
+[Command tests](../../tests/commands/command-references.sh) keep a typed `ref/func` adapter and a native `ref/values` entry for the same import.
 
 The [binary writer](../../compiler/binary.dx) omits the unit result of an effectful operation when the next instruction drops it.
 [Emitter tests](../../compiler/pipeline.test.dx) retain both writes in a sequence, the final unit value and literal zero offsets in data segments.

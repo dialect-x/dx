@@ -56,7 +56,7 @@ A command with a private type space can give each distinct chunk a local number 
 The [binary writer](../compiler/binary.dx) keeps the same group boundaries and emits an `f64` prefix followed by the positive number in base four, least significant digit first.
 The prefix separates the signature from callback and scalar array markers.
 [Binary tests](../compiler/binary.test.dx) check repeated chunks, all byte values and the conditions for using the full encoding.
-Run `tests/commands.sh --compiler FILE.wasm command-references` to exchange values with a separately compiled module and check that a discarded import leaves the command unchanged.
+Run `tests/commands.sh --compiler FILE.wasm command-markers command-references` to exchange values with a separately compiled module and check that a discarded import leaves the command unchanged.
 
 In the probe, separately compiled copies of `app/a`’s `Point` link under both import orders.
 `app/b`’s `Point` has the same fields and fails the import type check.

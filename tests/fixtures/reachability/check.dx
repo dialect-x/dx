@@ -1,0 +1,48 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+(fn/private expect [(name text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected imports for " name)) (cli/exit 1))))
+
+(fn/private imports [(path text/T)] (list/T wasm/Import)
+  (match (cli/read-file-bytes path 16777216)
+    ((Ok bytes) (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
+    (_ (trap))))
+
+(fn/private has [(items (list/T wasm/Import)) (name text/T)] bool/T
+  (list/any items (lambda [item]
+    (and (text/= (get item module) "wasi_snapshot_preview1") (text/= (get item name) name)))))
+
+(fn/private sole-function [(path text/T) (name text/T)] unit/T
+  (let items (imports path)
+    (expect path (and
+      (= (list/length items) 1)
+      (has items name)
+      (list/all items (lambda [item]
+        (match (get item descriptor) ((:or (Function _) (ExactFunction _)) true) (_ false))))))))
+
+(fn/private libraries [] unit/T
+  (let/* [
+    (items (imports "all.wasm"))
+    (hosts (array/literal text/T "dx_process_v1" "dx_tcp_v1" "wasi:clocks/monotonic-clock@0.2.0" "wasi_snapshot_preview1"))]
+    (do
+      (expect "pure libraries" (= (list/length (imports "pure.wasm")) 0))
+      (expect "all libraries"
+        (and
+          (array/all hosts (lambda [host] (list/any items (lambda [item] (text/= host (get item module))))))
+          (list/all items (lambda [item] (array/any hosts (lambda [host] (text/= host (get item module)))))))))))
+
+; Checks host dependencies for the standard library and individual commands.
+(fn main [] unit/T
+  (let reader (imports "reader.wasm")
+    (do
+      (expect "reader" (and
+        (has reader "path_open") (has reader "fd_read") (has reader "fd_close")
+        (if (or (has reader "path_create_directory") (has reader "path_rename")
+          (has reader "path_unlink_file") (has reader "path_filestat_get")) false true)))
+      (sole-function "metadata.wasm" "path_filestat_get")
+      (sole-function "output.wasm" "fd_write")
+      (libraries))))

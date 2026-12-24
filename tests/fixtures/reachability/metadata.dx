@@ -1,0 +1,5 @@
+(import std/cli)
+
+; Checks only the file kind.
+(fn main [] unit/T
+  (match (cli/path-kind-at 3 "input") ((Ok (File)) ()) (_ (trap))))

@@ -1,0 +1,10 @@
+(import/fn send "host" "send" [i32/T] unit/T)
+(import/fn next "host" "next" [i32/T] i32/T)
+(import/fn flag "host" "flag" [bool/T] unit/T)
+; Keeps the original host signature.
+(global native funcref (ref/values send))
+(export "native" (global native))
+; Returns the typed callback that supplies a unit value.
+(fn handle [] (FnRef i32/T unit/T) (ref/func send))
+; Checks the order of direct host calls and normalizes the boolean.
+(fn run [(x bool/T)] unit/T (do (send (next 1)) (flag x) (send (next 2))))
