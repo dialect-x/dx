@@ -1,0 +1,2 @@
+; Holds the caller's request index.
+(struct T [(index i32/T)])

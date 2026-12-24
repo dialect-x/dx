@@ -36,6 +36,7 @@ The [source map reader](../../tools/source-map.dx) uses `array/map-indexed` to n
 The output grows with successful calls up to the input length, so a failure near the start of a large batch needs little extra space.
 The [traversal tests](../../tests/array-traversal.test.dx) cover later writes, empty inputs and failures across growth boundaries.
 The [batch tests](../../tests/jsonrpc.test.dx) distinguish missing fields from explicit nulls and check the original response index.
+Run `tests/run-wasm.sh jsonrpc` to verify [pending request identity and exact batch replies](../../tests/wasm/jsonrpc/check.dx) across Wasm modules.
 
 [`vector/get`](../../std/vector.dx) reads a zero-based index and traps outside the current length, including spare capacity.
 [`vector/maybe-get`](../../.claude/skills/dx/references/standard-library/sequences.md) remains available for uncertain indices.

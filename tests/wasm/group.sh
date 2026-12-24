@@ -143,6 +143,7 @@ case $group in
   args) run_provider; exit 0 ;;
   trees) run_provider counter.dx; exit 0 ;;
   json) run_provider api.dx string.dx; exit 0 ;;
+  jsonrpc) run_provider context.dx; exit 0 ;;
 esac
 if [[ $group == csv ]]; then
   build_checker

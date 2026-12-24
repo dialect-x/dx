@@ -1,0 +1,183 @@
+(import context :as ctx)
+(import std/json)
+(import std/jsonrpc :as rpc)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Parses a valid JSON document.
+(fn parse [(s text/T)] json/T
+  (match (json/read s) ((Ok value) value) ((Err _) (trap))))
+
+; Reads a valid request.
+(fn read [(value json/T)] rpc/Request
+  (match (rpc/read-request value) ((Ok r) r) ((Err _) (trap))))
+
+; Describes a request rejection.
+(fn problem [(value json/T)] text/T
+  (match (rpc/read-request value)
+    ((Err (ExpectedObject)) "object")
+    ((Err (InvalidVersion)) "version")
+    ((Err (InvalidMethod)) "method")
+    ((Err (InvalidParams)) "params")
+    ((Err (InvalidId)) "id")
+    ((Err (Duplicate name)) name)
+    ((Ok _) (trap))))
+
+; Tests for a duplicate request field.
+(fn duplicate [(value json/T)] bool/T
+  (match (rpc/read-request value) ((Err (Duplicate _)) true) (_ false)))
+
+; Checks for a notification.
+(fn notify [(r rpc/Request)] bool/T (rpc/is-notification r))
+
+; Reports the parameter shape and size.
+(fn position [(r rpc/Request)] i32/T
+  (match (get r params)
+    ((None) -1)
+    ((Some (Positional xs)) (array/length xs))
+    ((Some (Named xs)) (- -2 (array/length xs)))))
+
+; Writes a valid request.
+(fn write [(r rpc/Request)] text/T
+  (match (rpc/write-request r) ((Ok s) s) ((Err _) (trap))))
+
+; Reads a valid response.
+(fn response [(value json/T)] rpc/Response
+  (match (rpc/read-response value) ((Ok r) r) ((Err _) (trap))))
+
+; Writes a valid response.
+(fn encode [(r rpc/Response)] text/T
+  (match (rpc/write-response r) ((Ok s) s) ((Err _) (trap))))
+
+; Describes a response rejection.
+(fn rejection [(value json/T)] text/T
+  (match (rpc/read-response value)
+    ((Err (ExpectedObject)) "object")
+    ((Err (InvalidVersion)) "version")
+    ((Err (MissingId)) "missing id")
+    ((Err (InvalidId)) "id")
+    ((Err (MissingOutcome)) "missing outcome")
+    ((Err (ConflictingOutcome)) "conflict")
+    ((Err (InvalidError)) "error")
+    ((Err (InvalidCode)) "code")
+    ((Err (InvalidMessage)) "message")
+    ((Err (Duplicate key)) (text/format "duplicate " key))
+    ((Ok _) (trap))))
+
+
+; Stores contexts by request identifier.
+(type/alias Pending (rpc/Pending ctx/T))
+
+; Creates an empty pending table.
+(fn fresh [] Pending (rpc/pending))
+
+; Allocates a fresh request context.
+(fn context [(i i32/T)] ctx/T (new ctx/T i))
+
+; Counts pending requests.
+(fn outstanding [(p Pending)] i32/T (rpc/pending-count p))
+
+; Registers a request or reports the reason for rejection.
+(fn track [(p Pending) (r rpc/Request) (c ctx/T)] i32/T
+  (match (rpc/track p r c)
+    ((Ok _) 0)
+    ((Err (Notification)) 1)
+    ((Err (InvalidId)) 2)
+    ((Err (DuplicateId)) 3)))
+
+; Attempts to register an invalid numeric identifier.
+(fn malformed [(p Pending) (c ctx/T)] i32/T
+  (track p (new rpc/Request {method "bad" id (variant rpc/Id Number "01")}) c))
+
+; Converts an optional context to a nullable reference.
+(fn unpack [(v (option/T ctx/T))] (Nullable ctx/T)
+  (match v ((None) (ref/null ctx/T)) ((Some c) (ref/nullable c))))
+
+; Consumes the context for a response.
+(fn complete [(p Pending) (r rpc/Response)] (Nullable ctx/T)
+  (unpack (rpc/complete p r)))
+
+; Cancels the request matching a response.
+(fn cancel [(p Pending) (r rpc/Response)] (Nullable ctx/T)
+  (unpack (rpc/cancel p (get r id))))
+
+; Reads a valid batch of responses.
+(fn batch [(value json/T)] (array/T rpc/Response)
+  (match (rpc/read-batch value) ((Ok rs) rs) ((Err _) (trap))))
+
+; Selects a response by index.
+(fn item [(rs (array/T rpc/Response)) (i i32/T)] rpc/Response (array/get rs i))
+
+; Reports a missing identifier's position or a batch error.
+(fn invalid-at [(value json/T)] i32/T
+  (match (rpc/read-batch value)
+    ((Err (ExpectedArray)) -2)
+    ((Err (EmptyBatch)) -1)
+    ((Err (InvalidItem i (MissingId))) i)
+    (_ (trap))))
+
+; Writes a reply unless the request is a notification.
+(fn reply [(r rpc/Request) (outcome (result/T json/T rpc/Error))] (Nullable text/T)
+  (match (rpc/reply r outcome)
+    ((None) (ref/null text/T))
+    ((Some response)
+      (match (rpc/write-response response)
+        ((Ok s) (ref/nullable s))
+        ((Err _) (trap))))))
+
+; Replies with a successful result.
+(fn success [(r rpc/Request) (value json/T)] (Nullable text/T)
+  (reply r (variant result/T Ok value)))
+
+; Replies with an error and optional null data.
+(fn failure [(r rpc/Request) (include bool/T)] (Nullable text/T)
+  (let data (if include (variant (option/T json/T) Some (variant json/T Null)) (variant (option/T json/T) None))
+    (reply r (variant result/T Err (new rpc/Error -32601 "Method not found" data)))))
+
+; Counts handler invocations.
+(global (mut calls) i32/T 0)
+
+; Returns the last handler invocation count.
+(fn count [] i32/T (global/get calls))
+
+; Echoes the method of each valid request.
+(fn handle [(s text/T)] (Nullable text/T)
+  (do
+    (global/set calls 0)
+    (match (rpc/handle s
+      (lambda [(r rpc/Request)] (result/T json/T rpc/Error)
+        (do (global/set calls (+ 1 (global/get calls)))
+          (variant result/T Ok (variant json/T String (get r method))))))
+      ((Ok (Some reply)) (ref/nullable reply))
+      ((Ok (None)) (ref/null text/T))
+      ((Err _) (trap)))))
+
+; Tests whether the handler tries to encode a cyclic result.
+(fn cycle [(s text/T)] i32/T
+  (let/* [
+    (xs (array/literal json/T (variant json/T Null)))
+    (value (variant json/T Array xs))]
+    (do (array/set xs 0 value)
+      (match (rpc/handle s (lambda [r] (variant (result/T json/T rpc/Error) Ok value)))
+        ((Ok (None)) 0)
+        ((Err (Cycle)) 1)
+        (_ (trap))))))
+
+; Builds a request with an unchecked numeric identifier.
+(fn bad-number [(s text/T)] json/T
+  (variant json/T Object (array/literal json/Member
+    (new json/Member "jsonrpc" (variant json/T String "2.0"))
+    (new json/Member "method" (variant json/T String "x"))
+    (new json/Member "id" (variant json/T Number s)))))
+
+; Tests whether the writer rejects a malformed identifier.
+(fn rejected [(s text/T)] bool/T
+  (let r (new rpc/Request {method "x" id (variant rpc/Id Number s)})
+    (match (rpc/write-request r) ((Err (InvalidNumber _)) true) (_ false))))
+
+; Counts UTF-16 code units.
+(fn size [(s text/T)] i32/T (text/code-unit-length s))
+
+; Reads a UTF-16 code unit.
+(fn unit [(s text/T) (index i32/T)] i32/T (text/code-unit-at s index))

@@ -11,7 +11,6 @@ import {checkReferenceArrays} from './reference-arrays.mjs'
 import {checkBase64} from './base64.mjs'
 import {checkDirectory} from './directory.mjs'
 import {checkStdinLines} from './stdin-lines.mjs'
-import {checkJsonRpc} from './jsonrpc.mjs'
 import {checkWebSocket} from './websocket.mjs'
 import {checkProcess} from './process.mjs'
 import {checkRandom} from './random.mjs'
@@ -55,7 +54,7 @@ export const moduleGroups = {
   'scoped-file': (work, compile) => checkScopedFile(compile),
   stdin: (work, compile) => checkStdinLines(compile),
   csv: dxGroup('csv'),
-  jsonrpc: (work, compile) => checkJsonRpc(compile),
+  jsonrpc: dxGroup('jsonrpc'),
   websocket: (work, compile) => checkWebSocket(compile),
   json: dxGroup('json'),
   text: dxGroup('text'),
