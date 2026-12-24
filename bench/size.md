@@ -55,9 +55,10 @@ Sharing the same conversion rule across positions reduced both sizes.
 
 ## Constant byte literals
 
-Run `node bench/byte-size.mjs`.
+Run `bench/byte-size.sh` with Wasmtime on the search path.
+The [dX driver](byte-size.dx) uses one compiler adapter to build all 40 commands and embeds the exact measured binaries in a Wasm test script.
 Each command exports a function that builds a mutable byte buffer.
-The benchmark instantiates the command and checks that two calls return distinct objects.
+Wasmtime links each export to a separate module that calls it twice and checks reference identity with `ref.eq` before the runner prints the table.
 Sizes include code and data.
 
 A byte can use a signed i32 constant between −128 and 127.

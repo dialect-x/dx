@@ -82,7 +82,7 @@ Run `node tests/command-exports.mjs --compiler FILE.wasm literal-arrays derivati
 When optimizing an immediate literal read, compare against the constant command before requesting an array layout.
 Test a later operand that mutates the selected input and another that traps.
 
-For byte literal changes, run `node bench/byte-size.mjs`.
+For byte literal changes, run `bench/byte-size.sh`.
 Compare constant reads with the expected integer command for both signed and unsigned access.
 Comparing two literal reads can hide a redundant conversion shared by both.
 

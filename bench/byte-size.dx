@@ -1,0 +1,49 @@
+(import std/array)
+(import std/cli)
+(import std/hex)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+; Builds the complete command with the selected in-memory compiler.
+(import/fn build "current" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T] (result/T byte-array/T text/T))
+
+(fn/private command [(count i32/T) (value (-> i32/T i32/T))] byte-array/T
+  (let/* [
+    (entry "byte-size.dx")
+    (items (array/init count (lambda [i] (text/format (value i)))))
+    (source (text/format "(fn buffer [] byte-array/T (byte-array/literal " (text/join items " ")
+      "))\n(export \"buffer\" buffer)\n(fn main [] unit/T ())"))]
+    (match (build entry (array/literal _ entry) (array/literal _ source) true)
+      ((Ok bytes) bytes)
+      ((Err message) (do (cli/eprintln message) (trap))))))
+
+; Embeds the exact measured binary and calls its export twice in a separate Wasm module.
+(fn/private measure [(escapes (array/T text/T)) (count i32/T) (value (-> i32/T i32/T))] i32/T
+  (let/* [
+    (bytes (command count value))
+    (size (byte-array/length bytes))
+    (binary (text/join (array/init size (lambda [i] (array/get escapes (byte-array/get bytes i)))) ""))]
+    (do
+      (cli/println (text/format "(module binary \"" binary "\")"))
+      (cli/println "(register \"sample\")")
+      (cli/println "(module (type $bytes (array (mut i8)))")
+      (cli/println "  (import \"sample\" \"buffer\" (func $buffer (result (ref $bytes))))")
+      (cli/println "  (func (export \"aliased\") (result i32) call $buffer call $buffer ref.eq))")
+      (cli/println "(assert_return (invoke \"aliased\") (i32.const 0))")
+      size)))
+
+; Emits a Wasm test script with the size table in comments.
+(fn main [] unit/T
+  (let/* [
+    (escapes (array/init 256 (lambda [i] (text/format "\\" (hex/encode (byte-array/literal i))))))
+    (counts (array/literal _ 1 2 6 7 12 13 32 128 10000 10001))]
+    (do
+      (cli/println ";; size count\tsmall\twide\tmixed\trepeated")
+      (iter/for-each (iter/of-array counts) (lambda [n]
+        (let/* [
+          (small (measure escapes n (lambda [i] (i32/& i 63))))
+          (wide (measure escapes n (lambda [i] (+ 64 (i32/& i 63)))))
+          (mixed (measure escapes n (lambda [i] (i32/& i 255))))
+          (repeated (measure escapes n (lambda [_] 255)))]
+          (cli/println (text/format ";; size " n "\t" small "\t" wide "\t" mixed "\t" repeated))))))))
