@@ -55,6 +55,7 @@ Group adjacent items by a computed key with [iter/runs-by](.claude/skills/dx/ref
 Use `iter/pairwise` for overlapping pairs of consecutive items.
 Run `bench/byte-size.sh` to [measure byte literal commands](bench/size.md#constant-byte-literals) and check fresh allocation with Wasmtime.
 Use `bench/enum-size.sh` to [measure derived enum operations](bench/enums.md) without Node.
+Use `iter/intersperse` to insert a separator between successive items without consuming the whole stream.
 Run `./dx test tests/selection.test.dx tests/queue.test.dx` for exhaustive small [selection](tests/selection-model.dx) and [queue](tests/queue-model.dx) comparisons in dX.
 Run `tests/commands.sh --native csv-json formats` to check the filters without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
@@ -63,8 +64,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Add `iter/intersperse` to insert separators lazily between items.
-Check exact pull counts, retained item identity and the absence of leading or trailing separators.
+Add `text/join-iter` for the remaining fields of a text iterator and use it in the component report.
+Check empty fields, split surrogate pairs and exact cursor consumption.
 
 ## Bootstrap details
 

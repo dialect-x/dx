@@ -90,6 +90,22 @@ A nonpositive size leaves the source untouched.
 Each result has independent array slots, so overwriting one cannot affect later windows.
 The items themselves can still refer to shared objects.
 
+Use `iter/intersperse` to put the same separator between successive items.
+A pull that yields a separator has already consumed the following item.
+Continue through the same iterator to retrieve it.
+An empty input or a single item produces no separators.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "insert separators between fields"
+  (let fields (iter/of-array (array/literal _ "a" "" "c"))
+    (match (array/of-iter (iter/intersperse fields ","))
+      ((:array "a" "," "" "," "c") true)
+      (_ false))))
+```
+
 Use `iter/zip-all` to pull one row at a time from an array of cursors of the same item type.
 `iter/interleave` emits the items of each complete row one by one.
 Both snapshot the array of cursors at construction and share the underlying stream positions.

@@ -19,6 +19,22 @@
 (fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
   (method iter/Cursor next cursor))
 
+(test "intersperse reads ahead only when yielding a separator"
+  (let/* [
+    (c (new Countdown 2 0))
+    (stream (iter/intersperse (iter/of-cursor c) 9))]
+    (and
+      (= (get c pulls) 0)
+      (match (iter/next stream) ((Some 2) true) (_ false))
+      (= (get c pulls) 1)
+      (match (iter/next stream) ((Some 9) true) (_ false))
+      (= (get c pulls) 2)
+      (match (iter/next stream) ((Some 1) true) (_ false))
+      (= (get c pulls) 2)
+      (match (iter/next stream) ((None) true) (_ false))
+      (match (iter/next stream) ((None) true) (_ false))
+      (= (get c pulls) 3))))
+
 (test "pairwise consumes short inputs once without yielding a pair"
   (iter/all (iter/range 0 2) (lambda [size]
     (let/* [

@@ -2,6 +2,22 @@
 (import std/iter)
 (import std/text)
 
+(test "intersperse leaves empty and singleton streams unchanged"
+  (and
+    (match (array/of-iter (iter/intersperse (iter/range 0 0) 9)) ((:array) true) (_ false))
+    (match (array/of-iter (iter/intersperse (iter/range 1 2) 9)) ((:array 1) true) (_ false))))
+
+(test "intersperse keeps the original items and shares the separator reference"
+  (let/* [
+    (first (array/literal _ 7))
+    (second (array/literal _ 7))
+    (sep (array/literal _ 7))
+    (items (iter/of-array (array/literal _ first second first)))]
+    (match (array/of-iter (iter/intersperse items sep))
+      ((:array a b c d e)
+        (and (ref/same a first) (ref/same b sep) (ref/same c second) (ref/same d sep) (ref/same e first)))
+      (_ false))))
+
 (test "pairwise preserves shared references and stable earlier pairs"
   (let/* [
     (a (array/literal _ 1))

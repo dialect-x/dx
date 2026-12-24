@@ -251,6 +251,23 @@
 (fn (interleave A) [(streams (array/T (T A)))] (T A)
   (flat-map (zip-all streams) of-array))
 
+(enum/private (Spacing Item) (Start) (Gap) (Pending Item))
+
+; Inserts the same separator between consecutive items without adding one at either end.
+; Reads the following item before yielding a separator and saves it for the next pull.
+(fn (intersperse Item) [(items (T Item)) (separator Item)] (T Item)
+  (unfold (variant (Spacing Item) Start)
+    (lambda [state]
+      (match state
+        ((Start)
+          (let item (try/option (next items))
+            (variant _ Some (pair/make item (variant (Spacing Item) Gap)))))
+        ((Gap)
+          (let item (try/option (next items))
+            (variant _ Some (pair/make separator (variant (Spacing Item) Pending item)))))
+        ((Pending item)
+          (variant _ Some (pair/make item (variant (Spacing Item) Gap))))))))
+
 ; Searches the remaining stream.
 ; Consumes through the first matching item and returns it or returns None at exhaustion.
 (fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
