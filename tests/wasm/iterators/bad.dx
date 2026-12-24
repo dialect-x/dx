@@ -1,0 +1,4 @@
+(import std/iter :as i)
+(import std/lookahead :as l)
+(fn wrap [] (i/T bool/T)
+  (i/of-cursor (l/of-iter (i/range 0 3)))) ; Requests a deliberately incompatible cursor item type.

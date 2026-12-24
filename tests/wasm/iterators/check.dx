@@ -1,0 +1,352 @@
+(import item)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/pair)
+(import std/queue)
+(import std/text)
+; Visits the remaining items in order.
+(import/fn visit "provider" "visit" [(iter/T i32/T)] unit/T :wasm/type (FnRef (iter/T i32/T) unit/T))
+; Visits through the first stop value and returns it on early exit.
+(import/fn visit-until "provider" "visit-until" [(iter/T i32/T) i32/T] i32/T)
+; Boxes an integer in a fresh record.
+(import/fn item "provider" "item" [i32/T] item/T)
+; Adds an item to the back of the persistent queue.
+(import/fn enqueue "provider" "enqueue" [(queue/T item/T) item/T] (queue/T item/T))
+; Returns the tail of a nonempty queue or the same empty queue.
+(import/fn dequeue "provider" "dequeue" [(queue/T item/T)] (queue/T item/T))
+; Collects the remaining items into a queue.
+(import/fn queued "provider" "queued" [(iter/T item/T)] (queue/T item/T))
+; Creates an independent queue cursor.
+(import/fn cursor "provider" "cursor" [(queue/T item/T)] (iter/T item/T))
+; Returns the next box or null at exhaustion.
+(import/fn next-item "provider" "next-item" [(iter/T item/T)] (Nullable item/T))
+; Iterates over scalars of mixed UTF-16 widths.
+(import/fn letters "provider" "letters" [] (iter/T i32/T))
+; Numbers the remaining scalars from zero.
+(import/fn numbered "provider" "numbered" [(iter/T i32/T)] (iter/T (pair/T i32/T i32/T)))
+; Collects at most the requested number of indexed scalars.
+(import/fn first-pairs "provider" "first-pairs" [(iter/T (pair/T i32/T i32/T)) i32/T] (array/T (pair/T i32/T i32/T)))
+; Returns a stored index and scalar pair.
+(import/fn pair-at "provider" "pair-at" [(array/T (pair/T i32/T i32/T)) i32/T] (pair/T i32/T i32/T))
+; Reads an enumerated index.
+(import/fn index "provider" "index" [(pair/T i32/T i32/T)] i32/T)
+; Reads an enumerated scalar.
+(import/fn scalar "provider" "scalar" [(pair/T i32/T i32/T)] i32/T)
+; Iterates from zero to the exclusive bound.
+(import/fn numbers "provider" "numbers" [i32/T] (iter/T i32/T))
+; Takes items until the recorded stop value.
+(import/fn before "provider" "before" [(iter/T i32/T) i32/T] (iter/T i32/T))
+; Skips items until the recorded stop value.
+(import/fn starting "provider" "starting" [(iter/T i32/T) i32/T] (iter/T i32/T))
+; Tracks decimal prefixes from an initial seven.
+(import/fn digits "provider" "digits" [(iter/T i32/T)] (iter/T i32/T))
+; Computes the final decimal accumulator.
+(import/fn folded "provider" "folded" [(iter/T i32/T)] i32/T)
+; Drops a prefix on the first pull.
+(import/fn skip "provider" "skip" [(iter/T i32/T) i32/T] (iter/T i32/T))
+; Traverses two shared cursors in order.
+(import/fn chain "provider" "chain" [(iter/T i32/T) (iter/T i32/T)] (iter/T i32/T))
+; Creates a half-open signed interval.
+(import/fn interval "provider" "interval" [i32/T i32/T] (iter/T i32/T))
+; Collects at most the requested number of integers.
+(import/fn prefix "provider" "prefix" [(iter/T i32/T) i32/T] (array/T i32/T))
+; Returns the next integer or the exhaustion sentinel.
+(import/fn pull "provider" "pull" [(iter/T i32/T)] i32/T)
+; Consumes a cursor into a fresh array.
+(import/fn collect "provider" "collect" [(iter/T i32/T)] (array/T i32/T))
+; Stops at the first matching key.
+(import/fn any-equal "provider" "any-equal" [(iter/T i32/T) i32/T] bool/T)
+; Checks all items until one equals the key.
+(import/fn all-different "provider" "all-different" [(iter/T i32/T) i32/T] bool/T)
+; Tests whether the text search succeeded.
+(import/fn found-two "provider" "found-two" [(iter/T i32/T)] bool/T)
+; Flattens empty cursors, a shared cursor and singleton cursors.
+(import/fn expand "provider" "expand" [(iter/T i32/T) (iter/T item/T) i32/T] (iter/T item/T))
+; Boxes each remaining integer.
+(import/fn boxes "provider" "boxes" [(iter/T i32/T)] (iter/T item/T))
+; Boxes integers at or above the minimum while counting attempts.
+(import/fn boxed-after "provider" "boxed-after" [(iter/T i32/T) i32/T] (iter/T item/T))
+; Unboxes one item or returns the exhaustion sentinel.
+(import/fn pull-box "provider" "pull-box" [(iter/T item/T)] i32/T)
+; Collects a prefix of boxed even values while counting inspected items.
+(import/fn first-items "provider" "first-items" [(iter/T i32/T) i32/T] (array/T item/T))
+; Reports cumulative callback invocations.
+(import/fn count "provider" "count" [] i32/T)
+; Unboxes an array element.
+(import/fn value "provider" "value" [(array/T item/T) i32/T] i32/T)
+; Counts the stored integers.
+(import/fn size "provider" "size" [(array/T i32/T)] i32/T)
+; Reads an integer from an array.
+(import/fn at "provider" "at" [(array/T i32/T) i32/T] i32/T)
+; Selects ordered or unordered positions.
+(import/fn selections "provider" "selections" [i32/T i32/T bool/T] (iter/T (array/T i32/T)))
+; Returns the next selection or null.
+(import/fn pull-row "provider" "pull-row" [(iter/T (array/T i32/T))] (Nullable (array/T i32/T)))
+; Creates an array cursor.
+(import/fn from "provider" "from" [(array/T i32/T)] (iter/T i32/T))
+; Overwrites the first item to test copy isolation.
+(import/fn set-first "provider" "set-first" [(array/T i32/T)] unit/T :wasm/type (FnRef (array/T i32/T) unit/T))
+; Checks and clears the callback log.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+; Runs the independent persistent queue model.
+(import/fn passed "queue-model" "passed" [] bool/T)
+; Counts rows checked by the independent selection model.
+(import/fn checked-rows "selection-model" "checked-rows" [bool/T] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Iterator check failed for " label)) (cli/exit 1))))
+
+(fn/private same [(actual (array/T i32/T)) (expected (array/T i32/T))] bool/T
+  (and (= (size actual) (array/length expected))
+    (iter/all (iter/range 0 (size actual)) (lambda [i] (= (at actual i) (array/get expected i))))))
+
+(fn/private scan [(length i32/T)] unit/T
+  (let values (digits (numbers length))
+    (do
+      (expect "lazy scan" (matches (array/literal i32/T)))
+      (let last (iter/fold (iter/range 0 length) 7 (lambda [acc i]
+        (let next (+ (* acc 10) i)
+          (do
+            (expect "scan step" (and (= (pull values) next) (matches (array/literal _ i))))
+            next))))
+        (expect "scan exhaustion" (and (= (pull values) -1) (= (pull values) -1)
+          (matches (array/literal i32/T)) (= last (folded (numbers length)))))))))
+
+(fn/private scans [] unit/T
+  (let/* [
+    (source (interval 1 7))
+    (left (digits source))
+    (right (digits source))]
+    (do
+      (expect "shared source" (= (pull source) 1))
+      (expect "shared prefix" (same (prefix left 2) (array/literal _ 72 723)))
+      (expect "shared scans" (and (= (pull right) 74) (= (pull left) 7235) (= (pull right) 746)
+        (matches (array/literal _ 2 3 4 5 6)))))))
+
+(fn/private boundary [(n i32/T) (stop i32/T) (take bool/T)] unit/T
+  (let/* [
+    (source (numbers n))
+    (xs (if take (before source stop) (starting source stop)))
+    (expected (if take (iter/range 0 stop) (iter/range stop n)))
+    (limit (if (< stop n) (+ stop 1) n))]
+    (do
+      (expect "lazy boundary" (matches (array/literal i32/T)))
+      (expect "boundary values" (iter/all expected (lambda [i] (= (pull xs) i))))
+      (expect "boundary exhaustion" (and (= (pull xs) -1) (matches (array/init limit (lambda [i] i)))
+        (= (pull source) (if (and take (< limit n)) limit -1)) (= (pull xs) -1)
+        (matches (array/literal i32/T)))))))
+
+(fn/private boundaries [(take bool/T)] unit/T
+  (do
+    (array/for-each (array/literal _ 0 1 5) (lambda [n]
+      (iter/for-each (iter/range 0 (+ n 1)) (lambda [stop] (boundary n stop take)))))
+    (let/* [
+      (source (numbers 6))
+      (xs (if take (before source 3) (starting source 3)))]
+      (expect "shared boundary" (and
+        (= (pull source) 0)
+        (= (pull xs) (if take 1 3))
+        (matches (if take (array/literal _ 1) (array/literal _ 1 2 3)))
+        (= (pull source) (if take 2 4))
+        (= (pull xs) (if take -1 5))
+        (matches (if take (array/literal _ 3) (array/literal i32/T))))))))
+
+(fn/private queues [] unit/T
+  (let/* [
+    (first (item 7))
+    (second (item 7))
+    (empty (queued (boxes (numbers 0))))
+    (q (enqueue (enqueue empty first) second))
+    (xs (cursor q))]
+    (do
+      (expect "queue model" (passed))
+      (expect "box identity" (! (ref/same first second)))
+      (expect "queue head" (ref/same (next-item xs) (ref/nullable first)))
+      (let tail (queued xs)
+        (do
+          (expect "drained queue" (ref/is-null (next-item xs)))
+          (array/for-each (array/literal _ tail (dequeue q)) (lambda [rest]
+            (let it (cursor rest)
+              (expect "queue tail" (and (ref/same (next-item it) (ref/nullable second))
+                (ref/is-null (next-item it)))))))))
+      (expect "persistent queue" (ref/same (next-item (cursor q)) (ref/nullable first))))))
+
+(fn/private rows [(ordered bool/T)] unit/T
+  (let xs (selections 2 2 ordered)
+    (do
+      (expect "selection model" (= (checked-rows ordered) (if ordered 16072 255)))
+      (expect "first row" (same (ref/require-non-null (pull-row xs)) (array/literal _ 0 1)))
+      (if ordered (expect "second row" (same (ref/require-non-null (pull-row xs)) (array/literal _ 1 0))) ())
+      (expect "selection exhaustion" (and (ref/is-null (pull-row xs)) (ref/is-null (pull-row xs)))))))
+
+(fn/private until [(length i32/T) (stop i32/T) (result i32/T) (n i32/T) (next i32/T)] unit/T
+  (let xs (numbers length)
+    (expect "early exit" (and (= (visit-until xs stop) result)
+      (matches (array/init n (lambda [i] i))) (= (pull xs) next)))))
+
+(fn/private visits [] unit/T
+  (do
+    (array/for-each (array/literal _ 0 4) (lambda [n]
+      (let xs (numbers n)
+        (do
+          (visit xs)
+          (expect "complete visit" (and (matches (array/init n (lambda [i] i))) (= (pull xs) -1)))))))
+    (until 0 0 -1 0 -1)
+    (until 4 0 0 1 1)
+    (until 4 2 2 3 3)
+    (until 4 3 3 4 -1)
+    (until 4 9 -1 4 -1)))
+
+(fn/private range [(a i32/T) (b i32/T) (expected (array/T i32/T))] unit/T
+  (let xs (interval a b)
+    (expect "interval" (and (same (collect xs) expected) (= (size (collect xs)) 0)))))
+
+(fn/private ranges [] unit/T
+  (let/* [
+    (min -2147483648)
+    (max 2147483647)
+    (wide (interval min max))]
+    (do
+      (range 0 0 (array/literal i32/T))
+      (range max max (array/literal i32/T))
+      (range max min (array/literal i32/T))
+      (range -2 2 (array/literal _ -2 -1 0 1))
+      (range min (+ min 1) (array/literal _ min))
+      (range (- max 2) max (array/literal _ (- max 2) (- max 1)))
+      (expect "wide interval" (and (same (prefix wide 3) (array/literal _ min (+ min 1) (+ min 2)))
+        (= (pull wide) (+ min 3)))))))
+
+(fn/private entry [(p (pair/T i32/T i32/T)) (i i32/T) (code i32/T)] bool/T
+  (and (= (index p) i) (= (scalar p) code)))
+
+(fn/private enumerate [] unit/T
+  (let/* [
+    (source (letters))
+    (indexed (numbered source))]
+    (do
+      (expect "initial scalar" (= (pull source) 120))
+      (let pairs (first-pairs indexed 2)
+        (expect "numbering" (and
+          (entry (pair-at pairs 0) 0 128578)
+          (entry (pair-at pairs 1) 1 65)
+          (= (pull source) 66)
+          (entry (pair-at (first-pairs indexed 1) 0) 2 67)
+          (= (pull source) -1)))))))
+
+(fn/private drop [(n i32/T) (first i32/T)] unit/T
+  (let xs (skip (numbers 3) n)
+    (expect "skip" (and (= (pull xs) first) (= (pull xs) (if (= first 0) 1 -1))))))
+
+(fn/private skips [] unit/T
+  (let/* [
+    (source (interval 10 19))
+    (xs (skip source 3))
+    (long (skip (numbers 200002) 200000))]
+    (do
+      (expect "shared skip" (and (= (pull source) 10) (= (pull xs) 14) (= (pull source) 15) (= (pull xs) 16)))
+      (drop -2147483648 0)
+      (drop -1 0)
+      (drop 0 0)
+      (drop 2 2)
+      (drop 3 -1)
+      (drop 2147483647 -1)
+      (expect "long skip" (and (= (pull long) 200000) (= (pull long) 200001) (= (pull long) -1))))))
+
+(fn/private chains [] unit/T
+  (let/* [
+    (left (interval 1 4))
+    (right (interval 4 7))
+    (xs (chain left right))]
+    (do
+      (expect "shared chain" (and (= (pull left) 1) (= (pull xs) 2) (= (pull right) 4)
+        (same (collect xs) (array/literal _ 3 5 6)) (= (pull xs) -1)))
+      (expect "both empty" (= (size (collect (chain (numbers 0) (numbers 0)))) 0))
+      (expect "empty tail" (same (collect (chain (numbers 1) (numbers 0))) (array/literal _ 0)))
+      (expect "empty head" (same (collect (chain (numbers 0) (numbers 1))) (array/literal _ 0))))))
+
+(fn/private collection [] unit/T
+  (let source (numbers 100000)
+    (do
+      (expect "empty collection" (= (size (collect (numbers 0))) 0))
+      (expect "first integer" (= (pull source) 0))
+      (let items (first-items source 3)
+        (expect "bounded filter" (and (= (value items 0) 2) (= (value items 1) 4)
+          (= (value items 2) 6) (= (count) 6))))
+      (let rest (collect source)
+        (do
+          (expect "remaining items" (and (= (size rest) 99993)
+            (iter/all (iter/range 0 99993) (lambda [i] (= (at rest i) (+ i 7))))
+            (= (pull source) -1) (= (size (collect source)) 0)))
+          (set-first (collect (from rest)))
+          (expect "fresh collection" (= (at rest 0) 7))))
+      (let small (numbers 4)
+        (expect "find-map" (and (found-two small) (= (pull small) 3) (! (found-two small))))))))
+
+(fn/private filter-map [] unit/T
+  (let/* [
+    (source (numbers 100003))
+    (xs (boxed-after source 100000))
+    (initial (count))]
+    (expect "filter-map" (and
+      (= initial 6)
+      (= (pull-box xs) 100000)
+      (= (- (count) initial) 100001)
+      (= (pull source) 100001)
+      (= (pull-box xs) 100002)
+      (= (pull-box xs) -1)
+      (= (pull-box xs) -1)
+      (= (- (count) initial) 100002)))))
+
+(fn/private flat-map [] unit/T
+  (let/* [
+    (outer (numbers 100004))
+    (inner (boxes (numbers 4)))
+    (initial (count))
+    (xs (expand outer inner 100000))]
+    (expect "flat-map" (and
+      (= (count) initial)
+      (= (pull-box inner) 0)
+      (= (pull-box xs) 1)
+      (= (- (count) initial) 100001)
+      (= (pull-box inner) 2)
+      (= (pull outer) 100001)
+      (= (pull-box xs) 3)
+      (= (- (count) initial) 100001)
+      (= (pull-box xs) 100002)
+      (= (pull-box xs) 100003)
+      (= (pull-box xs) -1)
+      (= (pull-box xs) -1)
+      (= (- (count) initial) 100003)))))
+
+(fn/private predicate [(n i32/T) (key i32/T) (visited i32/T) (next i32/T) (matched bool/T)] unit/T
+  (array/for-each (array/literal _ false true) (lambda [any]
+    (let/* [
+      (xs (numbers n))
+      (calls (count))
+      (hit (if any (any-equal xs key) (! (all-different xs key))))]
+      (expect "short circuit" (and (if matched hit (! hit)) (= (- (count) calls) visited) (= (pull xs) next)))))))
+
+; Checks ordering, identity, callback traces and consumption across the provider boundary.
+(fn main [] unit/T
+  (do
+    (iter/for-each (iter/range 0 9) scan)
+    (scans)
+    (boundaries true)
+    (boundaries false)
+    (queues)
+    (rows false)
+    (rows true)
+    (visits)
+    (ranges)
+    (enumerate)
+    (skips)
+    (chains)
+    (collection)
+    (filter-map)
+    (flat-map)
+    (predicate 0 0 0 -1 false)
+    (predicate 4 0 1 1 true)
+    (predicate 4 2 3 3 true)
+    (predicate 4 3 4 -1 true)
+    (predicate 100000 -1 100000 -1 false)))

@@ -1,0 +1,2 @@
+; Carries a boxed integer whose reference identity survives a queue round trip.
+(struct T [(value i32/T)])

@@ -1,0 +1,8 @@
+(import trace)
+
+(fn/private record [(n i32/T)] unit/T (do (trace/mark n) ()))
+; Exposes a zero-result callback to the provider.
+(export/values "record" record)
+
+; Compares and clears the current callback trace.
+(fn matches [(values (array/T i32/T))] bool/T (trace/matches values))

@@ -56,6 +56,28 @@ build_checker() {
     build_driver "$group/check"
   fi
 }
+# Preserve the exact emitted bytes for trap assertions.
+binary_module() {
+  echo '(module binary'
+  od -An -v -tx1 "$work/$1.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
+  echo ')'
+}
+
+if [[ $group == iterators ]]; then
+  build_checker item.dx
+  cp tests/{queue-model,selection-model}.dx tests/wasm/trace.dx tests/wasm/iterators/{host,provider,vector,bad}.dx "$work/"
+  reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.dx std/*.dx
+  compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
+  compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"
+  compile_fixture queue-model.dx std/*.dx >"$work/queue-model.wasm"
+  compile_fixture selection-model.dx std/*.dx >"$work/selection-model.wasm"
+  "${engine[@]}" --preload "host=$work/host.wasm" --preload "provider=$work/provider.wasm" \
+    --preload "queue-model=$work/queue-model.wasm" --preload "selection-model=$work/selection-model.wasm" "$work/check.wasm"
+  compile_fixture vector.dx std/*.dx >"$work/vector.wasm"
+  { binary_module vector; cat tests/wasm/iterators/vector.wast; } >"$work/vector.wast"
+  wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/vector.wast"
+  exit 0
+fi
 if [[ $group == bytes ]]; then
   build_checker header.dx order.dx variable.dx
   cp tests/wasm/bytes/{pattern,field,leb}.dx "$work/"
@@ -63,9 +85,7 @@ if [[ $group == bytes ]]; then
   compile_fixture field.dx std/*.dx >"$work/field.wasm"
   compile_fixture leb.dx std/*.dx >"$work/leb.wasm"
   {
-    echo '(module binary'
-    od -An -v -tx1 "$work/field.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
-    echo ')'
+    binary_module field
     "${engine[@]}" --preload "pattern=$work/pattern.wasm" --preload "field=$work/field.wasm" \
       --preload "leb=$work/leb.wasm" "$work/check.wasm"
   } >"$work/field.wast"

@@ -1,0 +1,42 @@
+(import std/iter)
+(import std/vector)
+
+; Creates an empty vector.
+(fn vector [] (vector/T i32/T) (vector/create))
+
+; Reserves space without adding items.
+(fn reserved-vector [(n i32/T)] (vector/T i32/T) (vector/with-capacity n 42))
+
+; Reads an element by logical index.
+(fn vector-get [(xs (vector/T i32/T)) (i i32/T)] i32/T (vector/get xs i))
+
+; Appends a slice and folds the resulting digits.
+(fn append-range [(xs (vector/T i32/T)) (start i32/T) (end i32/T)] i32/T
+  (do
+    (vector/append-range xs (array/literal i32/T 1 2 3) start end)
+    (vector/fold xs 0 (lambda [acc item] (+ (* 10 acc) item)))))
+
+; Appends during a fold and reports both the digits and final length.
+(fn grow-during-fold [(count i32/T)] i32/T
+  (let xs (vector/of-iter (iter/range 1 (+ count 1)))
+    (let digits (vector/fold xs 0 (lambda [acc item]
+      (do (vector/push xs 9) (+ (* 10 acc) item))))
+      (+ (* digits 10) (vector/length xs)))))
+
+; Retains the tested vector between Wasmtime assertions.
+(global (mut active) (Nullable (vector/T i32/T)) (ref/null (vector/T i32/T)))
+
+; Selects a fresh vector with an optional reservation for subsequent trapping calls.
+(fn reset [(n i32/T)] i32/T
+  (let fresh (if (= n 0) (vector) (reserved-vector n))
+    (do
+      (global/set active (ref/nullable fresh))
+      (vector/length fresh))))
+
+; Appends to the same vector across successful and trapping requests.
+(fn append [(start i32/T) (end i32/T)] i32/T
+  (append-range (ref/require-non-null (global/get active)) start end))
+
+; Reads the current vector after a successful or failed append.
+(fn read [(index i32/T)] i32/T
+  (vector-get (ref/require-non-null (global/get active)) index))

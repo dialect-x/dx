@@ -35,6 +35,8 @@ The [continuation checks](../../tests/signatures.mjs) exercise partial binding, 
 The [program tests](../../compiler/program.test.dx) distinguish exception payloads from suspension replies and check switch signatures, handler scope and wide arithmetic operands.
 
 The [import tests](../../tests/standalone/import.test.dx) exercise qualified short-circuit operators and indexed conversions through aliased iterators.
+Run `tests/run-wasm.sh iterators` to check [shared cursors](../../tests/wasm/iterators/check.dx), queue identity and callback order across Wasm modules without Node.
+The [vector trap checks](../../tests/wasm/iterators/vector.wast) reuse the same vector after each rejected append to detect partial writes.
 The [alias tests](../../tests/standalone/alias.test.dx) exercise derived operations on opaque keys and reordered generic arguments.
 The [CLI diagnostics](../../tests/cli-diagnostics.mjs) locate visitor errors in local and imported code.
 The [trait diagnostics](../../tests/cli-diagnostics-traits.mjs) trace nested requirements through fields, payloads and handwritten implementations.

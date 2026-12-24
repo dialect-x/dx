@@ -1,0 +1,182 @@
+(import item)
+(import std/pair)
+(import std/result)
+; Records a callback argument in the host trace.
+(import/fn record "host" "record" [i32/T] unit/T)
+
+; Visits the remaining items in order.
+(fn visit [(items (iter/T i32/T))] unit/T (iter/for-each items record))
+
+; Visits through the first stop value and returns it on early exit.
+(fn visit-until [(items (iter/T i32/T)) (stop i32/T)] i32/T
+  (match (iter/try-for-each items (lambda [(item i32/T)] (result/T unit/T item/T)
+    (do (record item)
+      (if (= item stop) (variant result/T Err (new item/T item)) (variant result/T Ok ())))))
+    ((Ok _) -1)
+    ((Err error) (get error value))))
+(import std/iter)
+(import std/array)
+(import std/option)
+(import std/queue)
+
+; Boxes an integer in a fresh record.
+(fn item [(n i32/T)] item/T (new item/T n))
+
+; Adds an item to the back of the persistent queue.
+(fn enqueue [(q (queue/T item/T)) (v item/T)] (queue/T item/T) (queue/push q v))
+
+; Returns the tail of a nonempty queue or the same empty queue.
+(fn dequeue [(q (queue/T item/T))] (queue/T item/T)
+  (match (queue/pop q) ((Some entry) (get entry second)) ((None) q)))
+
+; Collects the remaining items into a queue.
+(fn queued [(xs (iter/T item/T))] (queue/T item/T) (queue/of-iter xs))
+
+; Creates an independent queue cursor.
+(fn cursor [(q (queue/T item/T))] (iter/T item/T) (iter/of-queue q))
+
+; Returns the next box or null at exhaustion.
+(fn next-item [(xs (iter/T item/T))] (Nullable item/T)
+  (match (iter/next xs) ((Some v) (ref/nullable v)) ((None) (ref/null item/T))))
+; Counts inspected elements across lazy operations.
+(global (mut visits) i32/T 0)
+
+; Iterates over scalars of mixed UTF-16 widths.
+(fn letters [] (iter/T i32/T) (iter/of-text "x🙂ABC"))
+
+; Numbers the remaining scalars from zero.
+(fn numbered [(xs (iter/T i32/T))] (iter/T (pair/T i32/T i32/T)) (iter/enumerate xs))
+
+; Collects at most the requested number of indexed scalars.
+(fn first-pairs [(xs (iter/T (pair/T i32/T i32/T))) (n i32/T)] (array/T (pair/T i32/T i32/T))
+  (array/of-iter (iter/take xs n)))
+
+; Returns a stored index and scalar pair.
+(fn pair-at [(xs (array/T (pair/T i32/T i32/T))) (i i32/T)] (pair/T i32/T i32/T) (array/get xs i))
+
+; Reads an enumerated index.
+(fn index [(entry (pair/T i32/T i32/T))] i32/T (get entry first))
+
+; Reads an enumerated scalar.
+(fn scalar [(entry (pair/T i32/T i32/T))] i32/T (get entry second))
+
+; Iterates from zero to the exclusive bound.
+(fn numbers [(n i32/T)] (iter/T i32/T) (iter/range 0 n))
+
+; Takes items until the recorded stop value.
+(fn before [(xs (iter/T i32/T)) (stop i32/T)] (iter/T i32/T)
+  (iter/take-while xs (lambda [x] (do (record x) (! (= x stop))))))
+
+; Skips items until the recorded stop value.
+(fn starting [(xs (iter/T i32/T)) (stop i32/T)] (iter/T i32/T)
+  (iter/skip-while xs (lambda [x] (do (record x) (! (= x stop))))))
+
+; Tracks decimal prefixes from an initial seven.
+(fn digits [(xs (iter/T i32/T))] (iter/T i32/T)
+  (iter/scan xs 7 (lambda [acc item]
+    (do (record item) (+ (* acc 10) item)))))
+
+; Computes the final decimal accumulator.
+(fn folded [(xs (iter/T i32/T))] i32/T
+  (iter/fold xs 7 (lambda [acc item] (+ (* acc 10) item))))
+
+; Drops a prefix on the first pull.
+(fn skip [(xs (iter/T i32/T)) (count i32/T)] (iter/T i32/T) (iter/skip xs count))
+
+; Traverses two shared cursors in order.
+(fn chain [(first (iter/T i32/T)) (second (iter/T i32/T))] (iter/T i32/T) (iter/chain first second))
+
+; Creates a half-open signed interval.
+(fn interval [(start i32/T) (end i32/T)] (iter/T i32/T) (iter/range start end))
+
+; Collects at most the requested number of integers.
+(fn prefix [(xs (iter/T i32/T)) (n i32/T)] (array/T i32/T) (array/of-iter (iter/take xs n)))
+
+; Returns the next integer or the exhaustion sentinel.
+(fn pull [(xs (iter/T i32/T))] i32/T (option/value-or (iter/next xs) -1))
+
+; Consumes a cursor into a fresh array.
+(fn collect [(xs (iter/T i32/T))] (array/T i32/T) (array/of-iter xs))
+
+; Finds the first text mapped from the integer two.
+(fn first-text [(xs (iter/T i32/T))] text/T
+  (option/value-or
+    (iter/find-map xs (lambda [i]
+      (if (= i 2) (variant option/T Some "two") (variant option/T None))))
+    "absent"))
+
+; Records one predicate call and compares the item.
+(fn counted-equal [(item i32/T) (key i32/T)] bool/T
+  (do (global/set visits (+ 1 (global/get visits))) (= item key)))
+
+; Stops at the first matching key.
+(fn any-equal [(xs (iter/T i32/T)) (key i32/T)] bool/T
+  (iter/any xs (lambda [i] (counted-equal i key))))
+
+; Checks all items until one equals the key.
+(fn all-different [(xs (iter/T i32/T)) (key i32/T)] bool/T
+  (iter/all xs (lambda [i] (! (counted-equal i key)))))
+
+; Tests whether the text search succeeded.
+(fn found-two [(xs (iter/T i32/T))] bool/T (text/= (first-text xs) "two"))
+
+; Flattens empty cursors, a shared cursor and singleton cursors.
+(fn expand [(xs (iter/T i32/T)) (shared (iter/T item/T)) (threshold i32/T)] (iter/T item/T)
+  (iter/flat-map xs (lambda [i]
+    (do
+      (global/set visits (+ 1 (global/get visits)))
+      (if (< i threshold) (iter/of-array (array/literal item/T))
+        (if (= i threshold) shared (iter/of-array (array/literal item/T (new item/T i)))))))))
+
+; Boxes each remaining integer.
+(fn boxes [(xs (iter/T i32/T))] (iter/T item/T)
+  (iter/map xs (lambda [i] (new item/T i))))
+
+; Boxes integers at or above the minimum while counting attempts.
+(fn boxed-after [(xs (iter/T i32/T)) (minimum i32/T)] (iter/T item/T)
+  (iter/filter-map xs (lambda [i]
+    (do
+      (global/set visits (+ 1 (global/get visits)))
+      (if (>= i minimum) (variant option/T Some (new item/T i)) (variant option/T None))))))
+
+; Unboxes one item or returns the exhaustion sentinel.
+(fn pull-box [(xs (iter/T item/T))] i32/T
+  (match (iter/next xs) ((None) -1) ((Some box) (get box value))))
+
+; Collects a prefix of boxed even values while counting inspected items.
+(fn first-items [(xs (iter/T i32/T)) (n i32/T)] (array/T item/T)
+  (let/* [
+    (counted (iter/map xs (lambda [(i i32/T)] i32/T
+      (do (global/set visits (+ 1 (global/get visits))) i))))
+    (evens (iter/filter counted (lambda [i] (= (i32/& i 1) 0))))
+    (boxed (iter/map evens (lambda [i] (new item/T i))))]
+    (array/of-iter (iter/take boxed n))))
+
+; Reports cumulative callback invocations.
+(fn count [] i32/T (global/get visits))
+
+; Unboxes an array element.
+(fn value [(xs (array/T item/T)) (i i32/T)] i32/T (get (array/get xs i) value))
+
+; Counts the stored integers.
+(fn size [(xs (array/T i32/T))] i32/T (array/length xs))
+
+; Reads an integer from an array.
+(fn at [(xs (array/T i32/T)) (i i32/T)] i32/T (array/get xs i))
+
+; Selects ordered or unordered positions.
+(fn selections [(n i32/T) (k i32/T) (ordered bool/T)] (iter/T (array/T i32/T))
+  (let xs (array/init n (lambda [i] i))
+    (if ordered (iter/permutations xs k) (iter/combinations xs k))))
+
+; Returns the next selection or null.
+(fn pull-row [(cursor (iter/T (array/T i32/T)))] (Nullable (array/T i32/T))
+  (match (iter/next cursor)
+    ((Some row) (ref/nullable row))
+    ((None) (ref/null (array/T i32/T)))))
+
+; Creates an array cursor.
+(fn from [(xs (array/T i32/T))] (iter/T i32/T) (iter/of-array xs))
+
+; Overwrites the first item to test copy isolation.
+(fn set-first [(xs (array/T i32/T))] unit/T (array/set xs 0 -1))

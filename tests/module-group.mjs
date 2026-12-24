@@ -16,7 +16,6 @@ import {checkJsonRpc} from './jsonrpc.mjs'
 import {checkWebSocket} from './websocket.mjs'
 import {checkJson} from './json.mjs'
 import {checkTextFields} from './text-fields.mjs'
-import {checkIterators} from './iterators.mjs'
 import {checkProcess} from './process.mjs'
 import {checkRandom} from './random.mjs'
 
@@ -63,7 +62,7 @@ export const moduleGroups = {
   websocket: (work, compile) => checkWebSocket(compile, work),
   json: (work, compile) => checkJson(compile, work),
   text: (work, compile) => checkTextFields(compile, work),
-  iterators: (work, compile) => checkIterators(compile),
+  iterators: dxGroup('iterators'),
   trees: dxGroup('trees'),
   process: (work, compile) => checkProcess(compile, work),
   args: dxGroup('args'),

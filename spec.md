@@ -103,14 +103,15 @@ The [focused Wasm runner](.claude/skills/dx-compiler/references/migration/wasm.m
 The [graph checks](.claude/skills/dx/references/standard-library/graphs.md) compare 9,216 multi-root traversals against transitive closure and verify lazy tree expansion without Node.
 
 The [argument checks](docs/spec/compiler-tests.md) exercise optional calls, Unicode suggestions, command routing and completion arrays across Wasm modules without Node.
+The [iterator checks](docs/spec/compiler-tests.md) observe cursor sharing, identity and vector state after traps without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the iterator, queue and selection checks to dX on both compiler interfaces without Node.
-Preserve callback order, lazy consumption, reference identity, vector traps and cursor diagnostics.
+Move the text and decimal execution checks to dX on both compiler interfaces without Node.
+Compare edit distances with an independent model and preserve malformed UTF-16, bounds traps and decimal edge cases.
 
 ## Bootstrap details
 
