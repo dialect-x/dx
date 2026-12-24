@@ -44,16 +44,16 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
-Listing, filtering and execution use the [buffer](docs/spec/tests.md#unsaved-native-tests) for source positions and the supplied path for imports.
+[Markdown diagnostics](docs/spec/tests.md#unsaved-native-tests) now report a single page location for a fence error and retain the module path for import errors.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Report one directly usable `path:line:column` for errors in Markdown test fences.
-Keep imported module diagnostics distinct from errors in the page.
-Check saved and unsaved pages in nested directories with spaces for both listing and execution.
+Run the [test report checks](tests/test-report.mjs) through dX and Wasmtime.
+Keep the [focused runner](tests/focused.mjs) as an independent inventory for command and adapter groups.
+Verify names, CSV, completion bytes and diagnostics through the ordinary command.
 
 ## Bootstrap details
 

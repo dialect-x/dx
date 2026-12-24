@@ -1,5 +1,6 @@
 (import repository-path)
 (import std/array)
+(import std/ascii)
 (import std/byte-array)
 (import std/cli)
 (import std/comment)
@@ -94,10 +95,36 @@
           ((Some name) (field name))
           (_ (trap))))))))
 
+(fn/private digits [(s text/T) (i i32/T)] i32/T
+  (if (and (< i (text/code-unit-length s)) (ascii/is-digit (text/code-unit-at s i)))
+    (digits s (+ i 1)) i))
+
+; Restores the page label only for a leading position in the compiler entry.
+; Imported files and references inside the message keep their own paths.
+(fn page-diagnostic [(label text/T) (entry text/T) (message text/T)] text/T
+  (let/* [
+    (prefix (text/format label ": " entry ":"))
+    (start (if (text/starts-with message prefix) (text/code-unit-length prefix)
+      (if (text/starts-with message (text/format entry ":")) (+ (text/code-unit-length entry) 1)
+        (return message))))
+    (end (text/code-unit-length message))
+    (row (digits message start))
+    (column (digits message (+ row 1)))]
+    (if (and (> row start) (< row end) (= (text/code-unit-at message row) 58)
+      (> column (+ row 1)) (< (+ column 1) end)
+      (= (text/code-unit-at message column) 58) (= (text/code-unit-at message (+ column 1)) 32))
+      (text/format label ":" (text/slice-code-units message start end))
+      message)))
+
 ; Extracts test blocks from stdin or lists the selected test files.
 (fn main [] unit/T
   (let args (cli/args)
     (match args
+      ((:array "--page-errors" label entry)
+        (match (cli/read-stdin-text)
+          ((Ok errors) (cli/print (text/join (array/map (text/split errors "\n")
+            (lambda [line] (page-diagnostic label entry line))) "\n")))
+          (_ (cli/exit 2))))
       ((:array "--module")
         (match (cli/read-stdin-text)
           ((Ok source)

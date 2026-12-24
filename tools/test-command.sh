@@ -148,12 +148,19 @@ test_fallback() {
   fi
   exit 1
 }
-# Markdown errors name the source relative to the page, then identify its caller.
+# Keep the original bytes if the diagnostic stream is not text.
+page_errors() {
+  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --page-errors "$label" "${source[1]}" <"$1" 2>/dev/null || cat "$1"
+}
 page_root=
 test_diagnostic() {
   if [[ -n $page_root ]]; then
     local message
     message=$(<"$1")
+    if [[ $label == *.[mM][dD] && $message == "${source[1]}:"* ]]; then
+      page_errors "$1" >&2
+      return
+    fi
     case $message in
       "No tests found"|"No tests match "*|*"$label"*) ;;
       *) printf '%s: ' "$label" >&2 ;;
@@ -372,7 +379,9 @@ run_focused_test() (
         "$image" --std-preopen "${source[@]}" tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" >"$run_module" 2>"$work/log" || {
           [[ $? == 1 && -s $work/log ]] || exit 2
-          print_diagnostic <"$work/log" >&2
+          if [[ $label == *.[mM][dD] ]]; then page_errors "$work/log" >&2
+          else print_diagnostic <"$work/log" >&2
+          fi
           exit 1
         }
     elif [[ $status == 3 ]]; then print_diagnostic <"$work/log" >&2; exit 1
@@ -641,7 +650,11 @@ list_test_file() (
   inspection_file "$discovery_workspace" --test-block 2>/dev/null || exit 2
   read_page --examples >"$work/$2.blocks" || exit $?
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
-    "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
+    "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks" 2>"$work/$2.diagnostics" || {
+      [[ $? == 3 ]] || exit 2
+      page_errors "$work/$2.diagnostics" >&2
+      exit 3
+    }
 )
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {

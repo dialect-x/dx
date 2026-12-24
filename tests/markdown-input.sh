@@ -63,11 +63,28 @@ for mode in run list; do
   printf '%s: invalid UTF-8\n' "$page" | cmp - err
   printf '%s\r\n' '🙂' '~~~dx' '(test "bad" 42)' '~~~' | buffer 1 ${args[@]+"${args[@]}"}
   [[ ! -s out ]]
-  grep -Fq 'notes.Md:3:13: test expects bool/T, got i32/T' err
+  printf '%s:3:13: test expects bool/T, got i32/T\n' "$page" | cmp - err
 done
 records | cmp - before
 cmp draft "$page"
 "$dx" test "$page" | cmp - saved
+
+# A page location uses the caller's path once while an import keeps its own location.
+page='guide tree/check 🙂.md'
+printf '%s\n' '(fn number [] bool/T 42)' > 'guide tree/broken.dx'
+printf '%s\n' '~~~dx' '(test "bad" 42)' '~~~' '~~~dx' '(import broken)' '(test "bad" (broken/number))' '~~~' > "$page"
+printf '%s\n' "$page:2:13: test expects bool/T, got i32/T" \
+  "$page: broken.dx:1:22: function result expects bool/T, got i32/T" > expected
+for mode in run list; do
+  args=()
+  if [[ $mode == list ]]; then args+=(--list); fi
+  buffer 1 ${args[@]+"${args[@]}"} < "$page"
+  cmp expected err
+  status=0
+  "$dx" test ${args[@]+"${args[@]}"} "$page" >| out 2>| err || status=$?
+  [[ $status == 1 ]]
+  cmp expected err
+done
 
 # A dependency outside the page directory needs an explicit workspace.
 mkdir -p lib/{app,provider}

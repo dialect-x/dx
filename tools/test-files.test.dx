@@ -1,0 +1,23 @@
+(import test-files)
+(import std/text)
+
+(test "page diagnostics replace a local position while preserving the quoted source"
+  (let/* [
+    (label "./draft 🙂/test: page.md")
+    (entry "test: page.md")
+    (local "test: page.md:12:31: found 'test: page.md:1:1: old'")
+    (expected "./draft 🙂/test: page.md:12:31: found 'test: page.md:1:1: old'")]
+    (and
+      (text/= (test-files/page-diagnostic label entry local) expected)
+      (text/= (test-files/page-diagnostic label entry (text/format label ": " local)) expected)
+      (text/= (test-files/page-diagnostic label entry expected) expected))))
+
+(test "page diagnostics leave imports and malformed positions alone"
+  (let keep (lambda [(s text/T)] (text/= s (test-files/page-diagnostic "doc/page.md" "page.md" s)))
+    (and
+      (keep "doc/page.md: helper.dx:1:2: bad import")
+      (keep "page.md:2:: missing column")
+      (keep "page.md:x:2: bad line")
+      (keep "page.md:2:3")
+      (keep "page.md:2:3:4: extra field")
+      (keep "No tests found"))))

@@ -275,6 +275,7 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
       try {
         const layout = sourceLayout(file, standalone.workspace)
         const entry = entryPath(layout)
+        if (block?.index) item.page = layout.file
         const path = standalone.unsaved ? undefined : testCachePath(entry, block?.index) + (narrow ? '.selected' : '')
         const heap = testHeap(entry, block, standalone)
         const source = block?.source ?? item.bytes ?? item.source ?? readFile(file)
@@ -325,6 +326,10 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
         const workers = standalone.lowMemory ? 1 : Math.max(1, idle)
         // Never wait for another compiler or open the next validation batch to fill a test group.
         const more = idle === jobs && item !== batch.at(-1)
+        if (item.page && result?.error?.startsWith(item.page + ':')) {
+          const suffix = result.error.slice(item.page.length)
+          if (/^:\d+:\d+: /.test(suffix)) result.error = item.file + suffix
+        }
         yield {file: item.file, error: item.error, result, workers, more}
       }
     } finally {

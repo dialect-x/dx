@@ -267,6 +267,8 @@ Pass a module explicitly to run its marked source examples.
 Run `./dx test README.md` to check the introductory example.
 To check an editor buffer, pipe the entire Markdown document to `./dx test --stdin-file guide.md`.
 The parent directory supplies sibling imports even if the page does not yet exist.
+A fence error starts with the page location, such as `guide/notes.md:4:15`.
+If an imported module fails to compile, its own location follows the page name.
 Use `--list` to see the positions in the original buffer or `--filter TEXT` to run matching tests across fences.
 For example, this lists a test on the third line without creating `guide.md`.
 

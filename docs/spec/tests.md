@@ -116,6 +116,9 @@ Each fence gets a separate namespace and preserves its line numbers in the origi
 The supplied path identifies the page in listings and diagnostics and selects the import directory.
 The page may be absent and a saved copy may contain different text.
 A malformed UTF-8 buffer reports the supplied path and exits with status 1.
+For saved and unsaved pages the [diagnostic formatter](../../tools/test-files.dx) reports a fence error as `path:line:column: message`.
+It replaces only a leading location for the compiler entry and preserves paths quoted in the message.
+An error in a sibling module retains the module location after the page label, as in `guide/notes.md: helper.dx:4:7: message`.
 
 ## Portable test execution
 
