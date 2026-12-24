@@ -65,7 +65,7 @@ A failed check triggers a fresh compilation and another check of the retained ho
 Ordinary runs keep separate records.
 The installation includes both readers and the checkout builds them on demand.
 Both the CLI and embedded runner preserve the guest’s exit status.
-[Run tests](../../tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
+[Run tests](../../tests/commands/run-map.sh) exercise script input, errors, deliberate exits and source edits.
 
 [Instruction position lookup](../../bench/emission.md#repeated-call-positions) searches from the last match for the same name within a function.
 Type checking skips this data.

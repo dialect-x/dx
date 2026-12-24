@@ -117,7 +117,7 @@ all completion script tests/completion.bash
 all dx-test wasi tests/dx-test.mjs
 all doc-test node tests/doc-test.mjs
 all build-session node tests/build-session.mjs --compiler @compiler @native
-all run-map node tests/run-map.mjs @native
+all run-map script tests/commands/run-map.sh --native
 linux-amd64 checkout-commands bash tests/checkout-commands.sh @compiler
 linux-amd64 eval-terminal bash tests/eval-terminal.sh
 linux-amd64 check-session node tests/build-session.mjs --compiler @compiler --native-check
