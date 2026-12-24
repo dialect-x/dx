@@ -1,0 +1,81 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/text)
+
+; Checks one entry against a fresh snapshot of the supplied sources.
+(type/alias Check (-> text/T (array/T text/T) (array/T text/T) (result/T text/T text/T)))
+
+; Reads the WASI monotonic clock into scratch memory.
+(import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
+
+(fn/private now [] i64/T
+  (if (= (clock 1 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (trap)))
+
+(fn/private edge [(shape text/T) (count i32/T) (i i32/T)] text/T
+  (let/* [
+    (leaf (text/= shape "independent"))
+    (next (if (text/= shape "shared") count (+ i 1)))
+    (target (if leaf (text/format "Leaf" i) (text/format "G" next)))
+    (plain (or (text/= shape "plain") (and (text/= shape "single") (> i 0))))
+    (arg (if plain "A" "(Wrap A)"))]
+    (text/format "(enum (G" i " A) (Item (" target " " arg ")))"
+      (if leaf (text/format "\n(enum (" target " A) (End A))") ""))))
+
+; Generates a layout graph with one declaration per line and no trailing newline.
+(fn fixture [(shape text/T) (count i32/T)] text/T
+  (let/* [
+    (lines (array/init count (lambda [i] (edge shape count i))))
+    (end (if (text/= shape "cycle") "(G0 A)" "A"))]
+    (text/format "(enum (Wrap A) (Box A))\n" (text/join lines "\n")
+      (if (text/= shape "independent") "" (text/format "\n(enum (G" count " A) (End " end "))")))))
+
+; Accepts the exact first expanding edge diagnostic only for the cyclic graph.
+(fn valid [(shape text/T) (reply (result/T text/T text/T))] bool/T
+  (match reply
+    ((Ok message) (and (! (text/= shape "cycle")) (text/= message "")))
+    ((Err why) (and (text/= shape "cycle") (text/= why "layout.dx:2:21: expanding generic layout for 'G1'")))))
+
+; Rotates the first adapter each round while keeping samples in argument order.
+(fn slot [(round i32/T) (index i32/T) (size i32/T)] i32/T (i32/% (+ round index) size))
+
+(fn/private median [(times (array/T i64/T))] text/T
+  (text/of-f64 (f64// (f64/from-i64 (array/get (array/sorted times) 7)) (f64/from-i32 1000000))))
+
+(fn/private row [(checks (array/T Check)) (names (array/T text/T)) (shape text/T) (count i32/T)] unit/T
+  (let/* [
+    (entry "layout.dx")
+    (paths (array/literal _ entry))
+    (sources (array/literal _ (fixture shape count)))
+    (size (array/length checks))
+    (times (array/init size (lambda [_] (array/repeat (i64/from-i32 0) 15))))]
+    (do
+      (iter/for-each (iter/range 0 24) (lambda [round]
+        (iter/for-each (iter/range 0 size) (lambda [index]
+          (let/* [
+            (i (slot round index size))
+            (check (array/get checks i))
+            (start (now))
+            (reply (check entry paths sources))
+            (elapsed (i64/- (now) start))]
+            (do
+              (if (valid shape reply) ()
+                (do
+                  (cli/eprintln (text/format (array/get names i) " " shape " " count " unexpected result "
+                    (match reply ((Ok message) (text/format "Ok " message)) ((Err why) (text/format "Err " why)))))
+                  (cli/exit 1)))
+              (if (< round 9) () (array/set (array/get times i) (- round 9) elapsed))))))))
+      (cli/println (text/format "{\"shape\":" (json/quote shape) ",\"count\":" count
+        ",\"adapters\":[" (text/join (array/map names json/quote) ",")
+        "],\"median_ms\":[" (text/join (array/map times median) ",") "]}")))))
+
+; Compares all supplied adapters over the same seven generic layout fixtures.
+(fn run [(checks (array/T Check))] unit/T
+  (let names (cli/args)
+    (do
+      (if (and (> (array/length checks) 0) (= (array/length checks) (array/length names))) () (cli/exit 2))
+      (row checks names "chain" 8)
+      (array/for-each (array/literal _ "shared" "independent" "plain" "single" "chain" "cycle")
+        (lambda [shape] (row checks names shape 500))))))

@@ -1,0 +1,31 @@
+(import generic-layout :as layout)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(test "a shared leaf differs from a chain with one wrapping edge"
+  (and
+    (text/= (layout/fixture "shared" 2)
+      "(enum (Wrap A) (Box A))\n(enum (G0 A) (Item (G2 (Wrap A))))\n(enum (G1 A) (Item (G2 (Wrap A))))\n(enum (G2 A) (End A))")
+    (text/= (layout/fixture "single" 2)
+      "(enum (Wrap A) (Box A))\n(enum (G0 A) (Item (G1 (Wrap A))))\n(enum (G1 A) (Item (G2 A)))\n(enum (G2 A) (End A))")))
+
+(test "independent layout targets each own a leaf"
+  (text/= (layout/fixture "independent" 1)
+    "(enum (Wrap A) (Box A))\n(enum (G0 A) (Item (Leaf0 (Wrap A))))\n(enum (Leaf0 A) (End A))"))
+
+(test "only the first expanding edge is accepted for the cyclic layout"
+  (let why "layout.dx:2:21: expanding generic layout for 'G1'"
+    (and
+      (layout/valid "cycle" (variant result/T Err why))
+      (! (layout/valid "cycle" (variant result/T Err "layout.dx:2:20: expanding generic layout for 'G1'")))
+      (! (layout/valid "cycle" (variant result/T Ok "")))
+      (! (layout/valid "chain" (variant result/T Err why)))
+      (layout/valid "chain" (variant result/T Ok "")))))
+
+(test "three adapters rotate through the warmup boundary in argument order"
+  (let rounds (array/init 3 (lambda [r]
+    (array/init 3 (lambda [i] (layout/slot (+ r 8) i 3)))))
+    (match rounds
+      ((:array (:array 2 0 1) (:array 0 1 2) (:array 1 2 0)) true)
+      (_ false))))

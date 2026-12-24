@@ -28,11 +28,15 @@ The absolute times vary with host load and Wasm compilation.
 
 ## Generic layouts
 
-Run `node bench/generic-layout.mjs BEFORE.wasm AFTER.wasm` with compiler adapters built from `compiler/adapter.dx`.
+Run `bench/generic-layout.sh BEFORE.wasm AFTER.wasm` with one or more compiler adapters built from `compiler/adapter.dx`.
+The launcher binds the `check-files` export from each adapter to the [dX driver](generic-layout.dx) in Wasmtime.
 Each check starts with a fresh snapshot and includes parsing, resolution and layout checks.
 The fixtures cover shared and independent leaf targets, chains with zero, one or many wrapped edges and a cycle that must report its first expanding edge.
 The benchmark rotates adapter order and reports the median of 15 checks after nine warmups per fixture.
-Repeat with the adapters reversed and use `node --no-liftoff` to isolate optimized Wasm execution when compilation during warmup obscures small differences.
+Each JSON line lists the adapter paths and median milliseconds in argument order.
+Repeat with the adapters reversed to check for order effects.
+The timer covers the direct Wasm call and excludes fixture creation, reply validation and host text conversion.
+Remeasure both builds together when comparing with historical Node results.
 
 ## Edits that preserve generic specializations
 

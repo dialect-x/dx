@@ -54,14 +54,15 @@ Use `--no-header` for the reverse direction and [command/map](.claude/skills/dx/
 The [iterator guide](.claude/skills/dx/references/standard-library/iterators.md) covers grouping runs, dropping adjacent duplicates, forming pairs and inserting separators.
 Use [text/join-iter](.claude/skills/dx/references/standard-library/text.md) to join the remaining fields of a text iterator.
 Run [byte literal](bench/size.md#constant-byte-literals) and [enum size](bench/enums.md) benchmarks with `bench/byte-size.sh` and `bench/enum-size.sh` without Node.
+Compare [generic layout checks](bench/generics.md#generic-layouts) with `bench/generic-layout.sh ADAPTER.wasm ...`.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [generic layout benchmark](bench/generics.md) to dX.
-Preserve rotating adapter order, warmup rounds and the exact expanding layout diagnostic.
+Move the [prefix benchmark](bench/workloads.md) entirely into dX.
+Keep independent expected totals, alternating lookup order and separate index construction timing.
 
 ## Bootstrap details
 

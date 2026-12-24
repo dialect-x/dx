@@ -70,7 +70,7 @@ A [binding read](../../compiler/emit.dx) now specializes its type only for a loc
 [Projection tests](../../tests/projections.test.dx) cover null, non-null and function references loaded from a pattern.
 
 [Generic layout checking](../../compiler/growth.dx) skips cycle detection when every wrapping edge ends at a node without successors.
-The [layout benchmark](../../bench/generic-layout.mjs) compares shared and independent leaves with chains and cycles.
+The [layout benchmark](../../bench/generic-layout.sh) compares shared and independent leaves with chains and cycles.
 For other graphs the checker searches directly for a single wrapping edge and shares one strongly connected component index across multiple edges.
 Checking the original edges in order preserves the first diagnostic even when the index visits nodes in a different order.
 The [graph tests](../../tests/digraph.test.dx) compare mutual reachability on all 512 directed three-node graphs and exercise a 20,001-node chain and cycle.
