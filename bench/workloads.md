@@ -4,7 +4,9 @@
 
 ## Workloads
 
-Run `node bench/run.mjs` at the repository root.
+Run `bench/run.sh` on Linux amd64 with Wasmtime.
+The [dX runner](run.dx) uses `DX_COMPILER` when set and otherwise builds the current command.
+The report identifies the host, compiler, runner sources and emitted binaries.
 
 | Workload | Timed interval |
 |---|---|
@@ -18,7 +20,10 @@ Each output is instantiated and exercised after the timer stops.
 The runner checks byte reproducibility across rounds.
 In the import graph, each module after the first imports its predecessor and the root computes 256.
 
-Map timings measure execution inside Wasm.
+The [map driver](map-call.dx) calls the emitted module directly in Wasmtime.
+The fixture returns the final index from each insertion and replacement loop so the driver can check it after timing.
+Earlier Node measurements used V8 and a different result signature.
+Repeat both sides of a comparison with the same driver and fixture.
 Each round starts with a fresh map and insertion includes table growth.
 The benchmark prepares the keys once and sums the values during lookups.
 

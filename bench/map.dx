@@ -18,12 +18,12 @@
 ; @returns the current entry count.
 (fn size [(m (map/T text/T i32/T))] i32/T (map/size m))
 
-; Benchmarks insertions or updates.
+; Returns the index after the final insertion or update.
 ; Stores each key from the starting index onward with its index plus the offset as its value.
-(fn put [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (offset i32/T)] unit/T
+(fn put [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (offset i32/T)] i32/T
   (if (< i (array/length keys))
     (do (map/put m (array/get keys i) (+ i offset)) (put m keys (+ i 1) offset))
-    ()))
+    i))
 
 ; Checks lookup results during a benchmark.
 ; Adds values from the starting index onward to the running total and counts each miss as minus one.

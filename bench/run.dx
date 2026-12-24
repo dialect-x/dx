@@ -1,0 +1,122 @@
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+(struct/private Host [(runtime text/T) (work text/T) (standard text/T)])
+(struct/private Case [(name text/T) (entry byte-array/T) (parts (array/T byte-array/T)) (expected text/T)])
+(struct/private Build [(bytes byte-array/T) (ns i64/T)])
+(struct/private Report [(binary text/T) (timing text/T)])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private read [(path text/T)] byte-array/T
+  (match (cli/read-file-bytes path 16777216)
+    ((Ok data) data)
+    (_ (do (fail (text/format "Cannot read " path)) (trap)))))
+
+(fn/private write [(path text/T) (bytes byte-array/T)] unit/T
+  (match (cli/write-file path bytes)
+    ((Ok _) ())
+    (_ (fail (text/format "Cannot write " path)))))
+
+(fn/private encode [(source text/T)] byte-array/T
+  (match (utf8/encode source) ((Ok bytes) bytes) (_ (trap))))
+
+; Generates one dependency with a shared leaf and a call to its immediate predecessor.
+(fn part [(i i32/T)] text/T
+  (if (= i 0) "(fn step0 [] i32/T 1)"
+    (let previous (- i 1)
+      (text/format "(import part/" previous ") (import part/0) (fn step" i " [] i32/T (+ 1 ("
+        previous "/step" previous ")))"))))
+
+(fn/private invoke [(host Host) (args (array/T text/T))] byte-array/T
+  (match (process/capture (get host runtime) args 16777216)
+    ((Ok {status (Exited 0) :stdout}) stdout)
+    (_ (do (fail (text/format "Wasmtime failed " (text/join args " "))) (trap)))))
+
+(fn/private features [] text/T "gc=y,function-references=y,tail-call=y,exceptions=y")
+
+(fn/private build-one [(host Host) (job Case) (round i32/T)] Build
+  (let/* [
+    (start (clock/now))
+    (dir (text/format (get job name) "-" round))
+    (count (array/length (get job parts)))
+    (_ (match (cli/ensure-directory (if (= count 0) dir (text/format dir "/part")))
+      ((Ok _) ()) (_ (fail "Cannot create fixture directory"))))
+    (_ (write (text/format dir "/entry.dx") (get job entry)))
+    (_ (iter/for-each (iter/range 0 count) (lambda [i]
+      (write (text/format dir "/part/" i ".dx") (array/get (get job parts) i)))))
+    (bytes (invoke host (array/literal _ "run" "-W" (features) "-O" "gc-heap-initial-size=134217728"
+      "--env" "DX_SCALAR_HOST=once" "--dir" (text/format (get host work) "/" dir "::.")
+      "--dir" (text/format (get host standard) "::std") (text/format (get host work) "/compiler.wasm")
+      "--std-preopen" "--entry" "entry.dx" "module")))]
+    (new Build bytes (duration/nanoseconds (clock/since start)))))
+
+(fn/private exercise [(host Host) (job Case) (bytes byte-array/T) (measure bool/T)] text/T
+  (let/* [
+    (work (get host work))
+    (collection (text/= (get job name) "collection"))
+    (_ (write "output.wasm" bytes))
+    (module (text/format (if collection "collection" "workload") "=" work "/output.wasm"))
+    (driver (text/format work (if collection "/call.wasm" "/scalar.wasm")))
+    (args (if measure
+      (array/literal _ "run" "-W" (features) "--preload" module driver "measure")
+      (array/literal _ "run" "-W" (features) "--preload" module driver)))
+    (answer (match (utf8/decode (invoke host args)) ((Ok s) s) (_ (trap))))]
+    (if (or measure (text/= answer (get job expected))) answer
+      (do (fail (text/format "Unexpected result for " (get job name) " " answer)) (trap)))))
+
+(fn/private fingerprint [(bytes byte-array/T)] text/T
+  (text/format "{\"bytes\":" (byte-array/length bytes) ",\"sha256\":\"" (sha256/hex bytes) "\"}"))
+
+(fn/private benchmark [(host Host) (job Case)] Report
+  (let/* [
+    (first (get (build-one host job 0) bytes))
+    (_ (exercise host job first false))
+    (times (array/repeat (i64/from-i32 0) 9))
+    (_ (iter/for-each (iter/range 1 19) (lambda [round]
+      (let build (build-one host job round)
+        (do
+          (if (equal/same first (get build bytes)) () (fail (text/format "Changed output for " (get job name))))
+          (let _ (exercise host job (get build bytes) false) ())
+          (if (< round 10) () (array/set times (- round 10) (get build ns))))))))
+    (name (get job name))
+    (timing (sample/timing (text/format "compile_" name) times))
+    (fields (if (text/= name "collection")
+      (text/format timing "," (text/trim (exercise host job first true))) timing))]
+    (new Report (text/format (json/quote name) ":" (fingerprint first)) fields)))
+
+; Runs fresh compiler processes and verifies every output before printing measurements.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array runtime work standard arch machine release cpu version)
+      (let/* [
+        (host (new Host runtime work standard))
+        (source (read "map.dx"))
+        (none (array/literal byte-array/T))
+        (jobs (array/literal _
+          (new Case "small" (encode "(fn main [] i32/T (twice 21)) (fn/private twice [(n i32/T)] i32/T (+ n n))") none "42\n")
+          (new Case "collection" source none "")
+          (new Case "import_graph" (encode "(import part/255) (fn main [] i32/T (255/step255))")
+            (array/init 256 (lambda [i] (encode (part i)))) "256\n")))
+        (reports (array/map jobs (lambda [job] (benchmark host job))))]
+        (cli/println (text/format "{\"platform\":{\"os\":\"linux\",\"arch\":" (json/quote arch) ",\"host\":" (json/quote machine)
+          ",\"release\":" (json/quote release) ",\"cpu\":" (json/quote cpu)
+          "},\"tools\":{\"wasmtime\":" (json/quote version) "},\"compiler\":" (fingerprint (read "compiler.wasm"))
+          ",\"warmups\":10,\"iterations\":9,\"keys\":4096,\"graph_modules\":256,\"harness_sha256\":\""
+          (sha256/hex (read "harness")) "\",\"map_source_sha256\":\"" (sha256/hex source)
+          "\",\"binaries\":{" (text/join (array/map reports (lambda [r] (get r binary))) ",")
+          "},\"timings\":{" (text/join (array/map reports (lambda [r] (get r timing))) ",") "}}"))))
+    (_ (cli/exit 2))))

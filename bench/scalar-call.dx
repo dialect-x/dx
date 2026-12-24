@@ -1,0 +1,8 @@
+(import std/cli)
+(import std/text)
+
+; Calls the entry point of the small or import graph workload.
+(import/fn run "workload" "main" [] i32/T)
+
+; Prints the result for verification outside the compiler timer.
+(fn main [] unit/T (cli/println (text/of-i32 (run))))

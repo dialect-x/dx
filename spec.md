@@ -85,14 +85,15 @@ The [checker benchmark](bench/edits.md#valid-and-invalid-edits) compares whole d
 The [post-edit query benchmark](bench/editor.md#editor-check-latency) checks every resident reply against a fresh compiler after one or two files change.
 The [pipeline benchmark](bench/generics.md#pipeline-depth) compares adapter diagnostics, [structural navigation](docs/guide/compiler.md) and Wasm bytes and runs all boundary programs without Node.
 The [payment benchmark](bench/builds.md#structured-text-and-dependency-edits) compares fresh and resident modules byte for byte and checks totals and invalid inputs in Wasmtime.
+The [core workload runner](bench/workloads.md#workloads) checks every emitted module and times map operations through typed imports in Wasmtime.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Port the [compiler and map workloads](bench/README.md) to dX.
-Check repeated builds for identical output and verify each timed map operation against the expected size or total.
+Port the [cached launch benchmark](bench/launch.md) to dX.
+Retain separate startup and execution measurements and compare command outputs for the streaming workloads.
 
 ## Bootstrap details
 

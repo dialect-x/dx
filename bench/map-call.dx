@@ -1,0 +1,77 @@
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/map)
+(import std/text)
+
+; Generates distinct keys before timing begins.
+(import/fn keys "collection" "keys" [i32/T] (array/T text/T))
+; Allocates an independent map for one round.
+(import/fn empty "collection" "empty" [] (map/T text/T i32/T))
+; Returns the number of stored keys.
+(import/fn size "collection" "size" [(map/T text/T i32/T)] i32/T)
+; Stores the index plus an offset for each key.
+(import/fn put "collection" "put" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
+; Totals the values associated with the supplied keys.
+(import/fn sum "collection" "sum" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
+; Returns the number of successful removals.
+(import/fn remove "collection" "remove" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
+
+(fn/private expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
+  (if (= actual expected) ()
+    (do (cli/eprintln (text/format label " expected " expected ", got " actual)) (cli/exit 1))))
+
+(fn/private check [] unit/T
+  (let/* [
+    (xs (keys 17))
+    (m (empty))
+    (end (put m xs 0 0))]
+    (do
+      (expect "insert index" end 17)
+      (expect "insert size" (size m) 17)
+      (expect "lookup sum" (sum m xs 0 0) 136)
+      (expect "removed" (remove m xs 0 0) 17)
+      (expect "final size" (size m) 0))))
+
+(fn/private round [(xs (array/T text/T))] (array/T i64/T)
+  (let/* [
+    (m (empty))
+    (insert (sample/now))
+    (end (put m xs 0 0))
+    (inserted (i64/- (sample/now) insert))
+    (_ (expect "insert index" end 4096))
+    (_ (expect "insert size" (size m) 4096))
+    (_ (expect "insert sum" (sum m xs 0 0) 8386560))
+    (replace (sample/now))
+    (last (put m xs 0 1))
+    (replaced (i64/- (sample/now) replace))
+    (_ (expect "replace index" last 4096))
+    (_ (expect "replace size" (size m) 4096))
+    (lookup (sample/now))
+    (total (sum m xs 0 0))
+    (elapsed (i64/- (sample/now) lookup))
+    (_ (expect "replace sum" total 8390656))
+    (start (sample/now))
+    (count (remove m xs 0 0))
+    (removed (i64/- (sample/now) start))
+    (_ (expect "removed" count 4096))
+    (_ (expect "final size" (size m) 0))]
+    (array/literal _ inserted replaced elapsed removed)))
+
+(fn/private measure [] unit/T
+  (let/* [
+    (xs (keys 4096))
+    (_ (iter/for-each (iter/range 0 10) (lambda [i] (let _ (round xs) ()))))
+    (rows (array/init 9 (lambda [i] (round xs))))
+    (names (array/literal _ "map_insert" "map_replace" "map_lookup" "map_remove"))
+    (fields (array/init 4 (lambda [i]
+      (sample/timing (array/get names i) (array/map rows (lambda [row] (array/get row i)))))))]
+    (cli/println (text/join fields ","))))
+
+; Checks the compiled map module and optionally reports four timed operations.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (check))
+    ((:array "measure") (do (check) (measure)))
+    (_ (cli/exit 2))))

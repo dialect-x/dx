@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/json)
 (import std/text)
 
 ; Reads the WASI monotonic clock into the command's scratch memory.
@@ -24,6 +25,12 @@
     (right (i32/>>> (array/length times) 1))
     (sum (i64/+ (array/get sorted (- right 1)) (array/get sorted right)))]
     (text/of-f64 (f64// (f64/from-i64 sum) (f64/from-i32 2000000)))))
+
+; Formats one named JSON timing field for an odd, nonempty series in measurement order.
+(fn timing [(name text/T) (times (array/T i64/T))] text/T
+  (let median (array/get (array/sorted times) (i32/>>> (array/length times) 1))
+    (text/format (json/quote name) ":{\"median_ms\":" (milliseconds median)
+      ",\"samples_ms\":[" (text/join (array/map times milliseconds) ",") "]}")))
 
 ; Reports the median of an odd, nonempty nanosecond sample in milliseconds rounded to three places.
 (fn median-ms [(samples (array/T i64/T))] text/T
