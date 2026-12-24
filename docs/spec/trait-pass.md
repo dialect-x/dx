@@ -74,7 +74,7 @@ Equality may be handwritten or derived in either order.
 A single specialization cannot satisfy a requirement for every instantiation.
 Each derived implementation tracks distinct pairs of type parameter and required trait.
 Requirements propagate through fields and payloads until recursive declarations stop adding pairs.
-The [diagnostic tests](../../tests/derived-traits.mjs) cover recursive payloads, reordered aliases, repeated fields, independent missing bounds and bounded output for deeply nested applications.
+The [diagnostic tests](../../tests/commands/derived-traits.sh) cover recursive payloads, reordered aliases, repeated fields, independent missing bounds and bounded output for deeply nested applications.
 A container can require a different trait than the one being derived, as when equality on a set requires hashing for its elements.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" derived-traits` to check executable cases and rejection diagnostics.
 Phantom parameters need no bound.

@@ -6,7 +6,7 @@ Run `./dx test compiler` across stages.
 The self-host check runs recursive `*.test.dx` discovery and execution with the candidate.
 Keep compiler-internal suites in `compiler/` on the candidate because they import the evolving implementation.
 For host operations or diagnostic checks, run a fixture in a [command group](../../../../../tests/commands.mjs).
-For example, `tests/commands.sh --compiler FILE.wasm derived-traits` runs [the fixture and rejection cases](../../../../../tests/derived-traits.mjs) before the full runtime checks.
+For example, `tests/commands.sh --compiler FILE.wasm derived-traits` runs [the fixture and rejection cases](../../../../../tests/commands/derived-traits.sh) before the full runtime checks.
 Use `./dx test tests/fixtures/default.dx` for a focused run.
 
 [tests/signatures.mjs](../../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files.

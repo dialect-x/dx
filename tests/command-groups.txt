@@ -48,7 +48,7 @@ all pattern-edits edit patterns
 all project-edits edit project
 all script wasi tests/script.mjs --compiler @compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler
-all derived-traits node tests/derived-traits.mjs --compiler @compiler
+all derived-traits script tests/commands/derived-traits.sh --compiler
 all packed-view node tests/packed-view.mjs --compiler @compiler
 all local-compiler node tests/local-compiler.mjs --compiler @compiler
 all launcher node tests/launcher.mjs --compiler @compiler
