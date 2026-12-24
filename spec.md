@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh callback-results` to check returned closures and multi-result callbacks without Node.
-The group compares module bytes with and without effect annotations and records host calls separately for each invocation.
+Run `tests/commands.sh callback-fields` to check callback fields, enum payloads and constructor aliases without Node.
+The group checks annotation erasure, host calls after each invocation and source positions for rejected exports.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move callback field and payload checks from [script integration](tests/script.mjs) to a focused group.
-Preserve the rejection diagnostics, module bytes and invocation traces with Node blocked.
+Move bounded callback parameter checks from [script integration](tests/script.mjs) to a focused group.
+Check higher-order arguments, aliases, defaults and rejection diagnostics with Node blocked.
 
 ## Bootstrap details
 

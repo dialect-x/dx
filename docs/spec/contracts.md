@@ -26,6 +26,7 @@ Eager `select` tracks possible callback targets through helpers, factories and i
 The [eager model](../../verify/control-flow.md#eager-selection) counts host calls and the [runtime trace](../../tests/commands/callback-order.sh) checks operand order with both flag values.
 Run `tests/commands.sh callback-order` for eager selection, conditional selection and discarded callbacks without Node.
 Run `tests/commands.sh callback-results` to compare module bytes with and without effect annotations and check the host calls made by each returned callback.
+Run `tests/commands.sh callback-fields` to check callback replacement, mutation through aliases, optional fields, enum constructors and rejected exports.
 
 A checked helper can now pass through the final expression of `do`, `let` or `let/*`.
 The editor follows a 4,000-link argument alias chain and rechecks a change to the imported helper’s body.

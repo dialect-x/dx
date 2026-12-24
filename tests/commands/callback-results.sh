@@ -5,7 +5,7 @@ set -euCo pipefail
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-source "$repo/tests/commands/binary.sh"
+source "$repo/tests/commands/callback-fixture.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -40,30 +40,12 @@ printf '%s' '(import std/option)
 (fn skip [] i32/T :effects [tick] (do (make true) 0))' >optional-producer.dx
 
 for name in producer native-producer optional-producer; do
-  sed 's/ :effects \[[^]]*\]//g' "$name.dx" >"plain-$name.dx"
-  for variant in "$name" "plain-$name"; do
-    printf stream | "$repo/dx" build --compiler "$compiler" --module "$variant.dx" -o "$variant.wasm" 2>&1 | cmp - /dev/null
-  done
-  cmp "$name.wasm" "plain-$name.wasm"
+  check_erasure "$name"
 done
 
 # A producer pays for construction once and the chosen callback runs only on demand.
 {
-  cat <<'WAST'
-(module $events
-  (global $trace (mut i32) (i32.const 0))
-  (func $mark (param $digit i32)
-    ;; A third event in any one invocation is always an error.
-    (if (i32.ge_u (global.get $trace) (i32.const 10)) (then unreachable))
-    (global.set $trace (i32.add (i32.mul (global.get $trace) (i32.const 10)) (local.get $digit))))
-  (func (export "tick") (result i32) (call $mark (i32.const 1)) i32.const 11)
-  (func (export "read") (result i32) (call $mark (i32.const 2)) i32.const 7)
-  (func (export "fetch") (result i32 i32) (call $mark (i32.const 3)) i32.const 21 i32.const 4)
-  (func (export "take") (result i32)
-    global.get $trace
-    (global.set $trace (i32.const 0))))
-(register "env" $events)
-WAST
+  callback_events 7
   binary_module producer
   cat <<'WAST'
 (assert_return (invoke "skip") (i32.const 0))

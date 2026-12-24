@@ -51,6 +51,7 @@ all pattern-edits edit patterns
 all project-edits edit project
 all callback-order script tests/commands/callback-order.sh --compiler
 all callback-results script tests/commands/callback-results.sh --compiler
+all callback-fields script tests/commands/callback-fields.sh --compiler
 all script-effects script tests/commands/script-effects.sh --compiler
 all script wasi tests/script.mjs --compiler @compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler

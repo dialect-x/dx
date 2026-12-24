@@ -203,6 +203,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Command test driver | `tests/commands.sh command-runner` |
 | Callback construction and invocation order | `tests/commands.sh callback-order` |
 | Returned closures and multi-result callbacks | `tests/commands.sh callback-results` |
+| Callback fields, enum payloads and export errors | `tests/commands.sh callback-fields` |
 | External scripts, effect paths and annotation erasure | `tests/commands.sh script-effects` |
 | Batch scheduling and deadline diagnostics | `tests/commands.sh batch-plan` |
 | Namespace traversal, module names and graph diagnostics | `tests/commands.sh dependency-graph` |
