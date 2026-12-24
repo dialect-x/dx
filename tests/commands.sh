@@ -81,10 +81,9 @@ pids=()
 statuses=()
 failed=0
 run_script() {
-  local i=$1 flag=${flags[$1]} status=0 TIMEFORMAT=
+  local i=$1 flag=${flags[$1]} status=0
   "$native" || flag=
-  if "$timings"; then TIMEFORMAT="${names[i]} %2Rs"; fi
-  { time bash "${scripts[i]}" ${flag:+"$flag"} 3>&-; } > "$work/$i.out" 2> "$work/$i.err" || status=$?
+  { time bash "${scripts[i]}" ${flag:+"$flag"} 3>&- 2> "$work/$i.err"; } > "$work/$i.out" 2> "$work/$i.time" || status=$?
   printf '%s %s\n' "$i" "$status" >&3
 }
 
@@ -92,6 +91,7 @@ report_group() {
   local i=$1 status=${statuses[$1]}
   cat "$work/$i.out"
   cat "$work/$i.err" >&2
+  if "$timings"; then report_command_time "${names[i]}" "$(< "$work/$i.time")"; fi
   if (( status )); then
     echo "${names[i]} failed ($status)" >&2
     failed=1
@@ -119,9 +119,13 @@ run_groups() {
 }
 
 if "$timings"; then
-  TIMEFORMAT='total %2Rs'
-  time run_groups
+  source "$repo/tests/command-time.sh"
+  TIMEFORMAT='%2R'
+  # Preserve live diagnostics while capturing only the shell's elapsed time.
+  { time run_groups 2>&4; } 4>&2 2> "$work/total"
+  report_command_time total "$(< "$work/total")"
 else
+  TIMEFORMAT=
   run_groups
 fi
 (( ! failed )) || exit 1

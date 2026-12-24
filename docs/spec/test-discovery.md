@@ -109,6 +109,7 @@ The shell runner handles requests containing only [standalone scripts](../../tes
 It runs each group once and waits for the remaining groups after a failure.
 By default it reports results in request order.
 With `--timings` each group reports as soon as it finishes and stderr includes elapsed seconds per group and for the whole run.
+The [timing formatter](../../tests/command-time.sh) prints two decimal places and carries rounding into the next second.
 Other requests, including mixed groups and listings, go to the [full runner](../../tests/commands.mjs) as a single invocation.
 
 The [standalone launcher checks](../../tests/launcher.mjs) compare warm and cold diagnostics for missing transitive dependencies and invalid generic declarations.

@@ -7,7 +7,15 @@ work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir -p 'sample suite/tests' bin
-cp "$repo/tests/commands.sh" 'sample suite/tests/'
+cp "$repo/tests/commands.sh" "$repo/tests/command-time.sh" 'sample suite/tests/'
+source "$repo/tests/command-time.sh"
+{
+  report_command_time first 0.99
+  report_command_time second 0.:0
+  report_command_time third 12,34
+  report_command_time total 19.:0
+} 2> durations
+printf 'first 0.99s\nsecond 1.00s\nthird 12.34s\ntotal 20.00s\n' | cmp - durations
 runner="$work/sample suite/tests/commands.sh"
 cat > bin/node <<'SH'
 #!/bin/sh
