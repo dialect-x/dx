@@ -527,7 +527,7 @@ A compiled suite or documentation example belongs to its standard library root, 
 
 The [test compiler](../../tools/test-compiler.mjs) can warm distinct Wasmtime heap configurations together before starting multiple workers.
 Preparation respects the requested job count and runs serially under memory pressure.
-The [example checks](../../tests/doc-test.mjs) preserve locations across LF, CRLF and CR input.
+The [example checks](../../tests/commands/comment-examples.sh) preserve locations across LF, CRLF and CR input.
 Addresses and escaped examples in test strings no longer trigger a catalog build.
 
 The [test emitter](../../compiler/emit.dx) follows the test result through setup forms and nested `and` operands.

@@ -12,8 +12,8 @@ const repo = fileURLToPath(new URL('../', import.meta.url))
 const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx docs ')))
 const file = 'guide/notes.md'
 const entry = join(cwd, file)
-function cache(index, path = entry) {
-  return testCachePath(path, index)
+function cache(index) {
+  return testCachePath(entry, index)
 }
 function run(status, ...args) {
   const r = spawnSync(join(repo, 'dx'), ['test', ...args], {cwd, encoding: 'utf8'})
@@ -86,52 +86,7 @@ try {
   const fmt = spawnSync(join(repo, 'dx'), ['fmt', '--compiler', compiler, file], {cwd})
   assert.equal(fmt.status, 0, String(fmt.stderr))
   assert.equal(readFileSync(entry, 'utf8'), example.replace('true)', '  true)'))
-  const module = 'guide/example.dx'
-  const path = join(cwd, module)
-  const annotated = [
-    '; @example', '; ```dx', '; (test "detached" false)', '; ```', '',
-    '; Doubles a number.',
-    '; ```dx', '; (test "unmarked" false)', '; ```',
-    '; @example', '; ~~~dx', '; (test "double" (= (twice 21) 42))', '; ~~~',
-    '; @example', '; ```dx', '; (test "zero" (= (twice 0) 0))', '; ```',
-    '(fn twice [(x i32/T)] i32/T (+ x x))',
-    '(test "ordinary" true)',
-  ].join('\r\n')
-  writeFileSync(path, annotated, {flag: 'wx'})
-  assert.equal(run(0, '--list', module).stdout,
-    module + ':12:18 double\n' + module + ':16:16 zero\n' + module + ':19:18 ordinary\n')
-  assert.match(run(0, module).stdout, /3 passed/)
-  writeFileSync(path, annotated.replace('21)', '22)'))
-  assert.match(run(1, module).stderr, /example.dx:12:18: FAIL double/)
-  assert.match(run(0, '--filter', 'zero', module).stdout, /1 passed/)
-
-  const overview = ['; @module', '; Arithmetic.', '; @example', '; ```dx',
-    '; (test "header" (= (twice 1) 2))', '; ```', '', annotated].join('\r\n')
-  writeFileSync(path, overview)
-  const listing = run(0, '--list', module).stdout
-  assert.match(listing, /example.dx:5:18 header/)
-  assert.match(run(0, module).stdout, /4 passed/)
-  for (const newline of ['\n', '\r']) {
-    writeFileSync(path, overview.replaceAll('\r\n', newline))
-    assert.equal(run(0, '--list', module).stdout, listing)
-  }
-  writeFileSync(path, overview)
-
-  // Compare a separate dX consumer's example spans with the actual test locations.
-  const lines = [...listing.matchAll(/:(\d+):\d+ (?:header|double|zero)$/gm)].map(match => Number(match[1]))
-  assert.equal(lines.length, 3)
-  const consumer = join(cwd, 'consumer')
-  mkdirSync(consumer)
-  writeFileSync(join(consumer, 'dx.lib'), '(library "reader")', {flag: 'wx'})
-  writeFileSync(join(consumer, 'location.test.dx'), `(import std/comment)
-(test "example locations agree with the runner"
-  (let ranges (comment/examples ${JSON.stringify(overview)})
-    (and (= (array/length ranges) ${lines.length})
-      ${lines.map((line, i) => `(= (get (array/get ranges ${i}) start) ${line})`).join('\n      ')})))`, {flag: 'wx'})
-  assert.match(run(0, 'consumer/location.test.dx').stdout, /1 passed/)
 } finally {
-  rmSync(cache(0, join(cwd, 'consumer/location.test.dx')), {force: true})
-  rmSync(cache(0, join(cwd, 'guide/example.dx')), {force: true})
   for (const index of [1, 2, 3]) rmSync(cache(index), {force: true})
   rmSync(cwd, {recursive: true, force: true})
 }

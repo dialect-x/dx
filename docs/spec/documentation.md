@@ -94,7 +94,7 @@ Keep rendering pure and allow a future interactive host to supply events and eff
 
 `std/comment` reads declaration ranges and edits leading and tail comments.
 The [documentation package](../../pkg/documentation) identifies Markdown fences and tags and maps runnable examples back to source lines.
-Use `tests/commands.sh doc-test` to check those positions against the test runner.
+Use `tests/commands.sh comment-examples` to compare those positions with the test runner across CRLF, LF and CR input.
 
 Run `tests/commands.sh guide-examples` to [follow the plugin catalog and test the published example alongside nested guides](../../tests/commands/guide-examples.sh).
 Run `tests/commands.sh manual` for [HTML rendering, Markdown section searches and extraction](../../tests/commands/manual.sh).
