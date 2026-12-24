@@ -23,7 +23,7 @@ checks=()
   printf '(fn main [] unit/T (generic-layout/run (array/literal generic-layout/Check %s)))\n' "${checks[*]}"
 } > "$work/driver.dx"
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-cp "$repo/bench/generic-layout.dx" "$work/"
+cp "$repo/bench/generic-layout.dx" "$repo/bench/sample.dx" "$work/"
 "$repo/dx" build "$work/driver.dx" -o "$work/driver.wasm"
 wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=67108864 \
   "${imports[@]}" "$work/driver.wasm" "$@"

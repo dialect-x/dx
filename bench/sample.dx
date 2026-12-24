@@ -1,5 +1,13 @@
 (import std/array)
+(import std/cli)
 (import std/text)
+
+; Reads the WASI monotonic clock into the command's scratch memory.
+(import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
+
+; Returns a monotonic nanosecond reading for drivers running directly under Wasmtime.
+(fn now [] i64/T
+  (if (= (clock 1 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (trap)))
 
 ; Reports the median of an odd, nonempty nanosecond sample in milliseconds rounded to three places.
 (fn median-ms [(samples (array/T i64/T))] text/T

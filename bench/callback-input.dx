@@ -7,9 +7,6 @@
 (import std/result)
 (import std/text)
 
-; Reads the WASI monotonic clock into the command's scratch memory.
-(import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
-
 ; Checks one source revision with the checkout adapter.
 (import/fn check "current" "check-files" [text/T (array/T text/T) (array/T text/T)] (result/T text/T text/T))
 
@@ -40,9 +37,6 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private now [] i64/T
-  (if (= (clock 1 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (trap)))
-
 (fn/private program [(job Case) (run Run) (edit i32/T)] text/T
   (cases/program (get job shape) (get job size) (get run typed) edit))
 
@@ -65,9 +59,9 @@
         (at (if (= (i32/& round 1) 0) index (- (- (array/length runs) 1) index)))
         (run (array/get runs at))
         (sources (array/literal _ (program job run (+ 100 round))))
-        (start (now))
+        (start (sample/now))
         (answer (inspect job run sources))
-        (elapsed (i64/- (now) start))]
+        (elapsed (i64/- (sample/now) start))]
         (do
           (accept answer)
           (if (< round 5) () (array/set (get run times) (- round 5) elapsed))

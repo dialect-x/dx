@@ -1,3 +1,4 @@
+(import sample)
 (import std/array)
 (import std/cli)
 (import std/iter)
@@ -7,12 +8,6 @@
 
 ; Checks one entry against a fresh snapshot of the supplied sources.
 (type/alias Check (-> text/T (array/T text/T) (array/T text/T) (result/T text/T text/T)))
-
-; Reads the WASI monotonic clock into scratch memory.
-(import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
-
-(fn/private now [] i64/T
-  (if (= (clock 1 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (trap)))
 
 (fn/private edge [(shape text/T) (count i32/T) (i i32/T)] text/T
   (let/* [
@@ -57,9 +52,9 @@
           (let/* [
             (i (slot round index size))
             (check (array/get checks i))
-            (start (now))
+            (start (sample/now))
             (reply (check entry paths sources))
-            (elapsed (i64/- (now) start))]
+            (elapsed (i64/- (sample/now) start))]
             (do
               (if (valid shape reply) ()
                 (do

@@ -23,9 +23,13 @@ The benchmark checks the complete generated source and reports its digest and by
 
 ## Direct binary emission for fixtures
 
-Run `node bench/binary-emission.mjs 21` to measure repeated in-memory compilations.
+Run `bench/binary-emission.sh 21` with Wasmtime and wasm-tools to measure repeated in-memory compilations.
+The [driver](binary-emission.dx) times the adapter’s `build-files` call with a fresh snapshot on each round.
+The JSON Lines report gives the workload, declaration count, sample count, binary size and median milliseconds.
 The fixture set covers constants, mixed signatures, arithmetic, direct calls, tail recursion, local bindings and discarded results.
-The benchmark validates each binary and checks that all subsequent builds reproduce the same bytes.
+Every timed build must match its untimed reference byte for byte.
+The runner validates all ten reference binaries before printing results.
+The empty command must stay byte-identical after adding 129 unused functions.
 
 ## Direct command builds
 
