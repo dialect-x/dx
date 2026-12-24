@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh --scripts --list` to see the [focused script groups](docs/spec/compiler-tests.md) in registration order.
-Use `tests/commands.sh --scripts --native --timings` with the Linux amd64 build and test hosts to run them together with Node blocked on `PATH`.
+Run `tests/commands.sh search` for [literal and case-insensitive search](docs/spec/selector.md) without Node.
+The checks exercise malformed UTF-8, output boundaries, file edits and recovery within a single search session.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [search command checks](tests/search.mjs) off Node.
-Preserve exact matches and diagnostics and keep search sessions live after errors and file edits.
+Separate the cold tool checks in [search cache integration](tests/search-cache.mjs) into a Node-free command group.
+Keep the remaining JavaScript adapter checks in the mixed suite and verify that failed tool rebuilds leave stdin untouched.
 
 ## Bootstrap details
 

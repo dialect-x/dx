@@ -58,7 +58,7 @@ Standalone NFD and NFKD predicates occupy 6,327 and 7,656 bytes respectively.
 Include `NormalizationTest.txt` and `GraphemeBreakTest.txt` in the same [verification directory](../../verify/unicode.md) to check every normalization and grapheme boundary vector.
 The verifier compares unused imports byte for byte and measures each probe independently.
 With the verification bridge, folding occupies 4,243 bytes, uppercase conversion 4,231 and lowercase conversion 8,078.
-The [search tests](../../tests/search.mjs) exercise full folding across line endings and paths.
+The [search tests](../../tests/commands/search.sh) exercise full folding across line endings and paths.
 
 Use `grapheme/boundaries` for UTF-16 offsets at [default extended grapheme boundaries](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules).
 An empty input yields only zero.

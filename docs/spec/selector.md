@@ -101,7 +101,7 @@ The dX matcher reuses the same scratch offset after memory growth.
 A second linear memory starts empty, holds the current reply and reuses its pages for later queries.
 Only ASCII bytes require JSON escaping, so the command can copy all other runs directly and [repair malformed UTF-8](../../std/utf8.dx) one page at a time once every file succeeds.
 The [byte checks](../../tools/search.test.dx) compare every SIMD lane and the scalar tail with the JSON writer.
-The [search tests](../../tests/search.mjs) cover edits, read failures, repeated paths and recovery.
+The [search tests](../../tests/commands/search.sh) cover edits, read failures, repeated paths and recovery.
 
 A directory list shares one pattern and reads successive regular files into the same linear memory.
 A [bounded file list](launcher.md) shares one pattern across files and resets the line number and partial match at each boundary.
@@ -206,7 +206,7 @@ A CR at the end of a block stays with the ordinary line reader so an LF in the n
 The [line tests](../../tools/search.test.dx) compare these counts and byte ranges with a scalar scan.
 A partial match uses the prefix table, including overlapping matches.
 Case-insensitive searches return to the scalar matcher for a possible start, a line ending or a non-ASCII byte.
-The [search tests](../../tests/search.mjs) cross every vector lane and stop at the last byte of a memory page.
+The [search tests](../../tests/commands/search.sh) cross every vector lane and stop at the last byte of a memory page.
 
 [Literal text search](../../std/text.dx) scans a one-unit needle without allocating a prefix table.
 [Tests](../../tests/text.test.dx) check the first matching UTF-16 offset even when the needle is one half of a surrogate pair.
