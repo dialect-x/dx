@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Checks array and enum links and casts across separately compiled modules.
+# Checks array, record and enum links and casts across separately compiled modules.
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
-  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums} [--compiler FILE.wasm] [--optimized]' >&2
+  echo 'Usage: verify/abi.sh {all|scalar-arrays|nominal-enums|nominal-records} [--compiler FILE.wasm] [--optimized]' >&2
   exit 2
 }
 case ${1-} in
-  all) suites=(nominal-enums scalar-arrays) ;;
-  nominal-enums|scalar-arrays) suites=("$1") ;;
+  all) suites=(nominal-records nominal-enums scalar-arrays) ;;
+  nominal-enums|nominal-records|scalar-arrays) suites=("$1") ;;
   *) usage ;;
 esac
-selection=$1
 shift
 compiler=
 if [[ ${1-} == --compiler && -f ${2-} ]]; then
@@ -41,16 +40,11 @@ driver() {
   "${run[@]}" --dir "$work::." "$work/driver.wasm" "$@"
 }
 optimized=${1-}
-compile_group() {
-  local dir=$1 name
-  shift
-  local -a names=("$@")
-  shift
-  "${run[@]}" --dir "$dir::." --dir std::std "$compiler" --std-preopen --entry "${names[0]}.dx" module -- --batch "${@/%/.dx}" |
-    "${run[@]}" --dir "$work::." "$work/unpack.wasm" "${names[@]/%/.wasm}"
+optimize() {
+  local name
   if [[ $optimized == --optimized ]]; then
-    for name in "${names[@]}"; do
-      case $name in classify|marked|local|specialized) continue ;; esac
+    for name in "$@"; do
+      case $name in classify|marked|local|specialized|point-local) continue ;; esac
       BINARYEN_CORES=1 wasm-opt "$work/$name.wasm" -O3 --enable-gc --enable-reference-types \
         --enable-multivalue --enable-tail-call --enable-bulk-memory --enable-simd \
         --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int \
@@ -58,31 +52,80 @@ compile_group() {
     done
   fi
 }
-wait "$unpack"
-jobs=()
-if [[ $selection != scalar-arrays ]]; then
-  cp verify/nominal-enum/*.wast "$work/"
-  for root in verify/nominal-enum/*/; do
+compile_group() {
+  local dir=$1 first=$2
+  shift 2
+  local -a command=("${run[@]}" --dir "$dir::." --dir std::std "$compiler" --std-preopen --entry "$first.dx" module)
+  if (( $# )); then
+    "${command[@]}" -- --batch "${@/%/.dx}" |
+      "${run[@]}" --dir "$work::." "$work/unpack.wasm" "$first.wasm" "${@/%/.wasm}"
+  else
+    "${command[@]}" > "$work/$first.wasm"
+  fi
+  optimize "$first" "$@"
+}
+start_groups() {
+  local root path name
+  local -a names
+  cp "$1"/*.wast "$work/"
+  for root in "$1"/*/; do
+    [[ $root != */arrays/ ]] || continue
     names=()
     for path in "$root"*.dx; do
       name=${path##*/}
+      [[ $name != line-index.dx ]] || continue
       names+=("${name%.dx}")
     done
     compile_group "$root" "${names[@]}" &
     jobs+=("$!")
   done
-fi
-wait "$app"
-if [[ $selection != nominal-enums ]]; then
-  cp -R verify/scalar-array/. "$work/"
-  driver scalar-arrays sources > "$work/names"
-  names=(classify)
-  while read -r name; do names+=("$name"); done < "$work/names"
+}
+generated() {
+  local suite=$1 name
+  shift
+  local -a names=("$@")
+  driver "$suite" sources > "$work/$suite.names"
+  while read -r name; do names+=("$name"); done < "$work/$suite.names"
   compile_group "$work" "${names[@]}"
-fi
-for pid in "${jobs[@]}"; do wait "$pid"; done
+}
+wait "$unpack"
+jobs=()
 for suite in "${suites[@]}"; do
+  case $suite in
+    nominal-enums) start_groups verify/nominal-enum ;;
+    nominal-records)
+      start_groups verify/nominal-record
+      cp -R verify/nominal-record/arrays/. "$work/"
+      ;;
+    scalar-arrays) cp -R verify/scalar-array/. "$work/" ;;
+  esac
+done
+wait "$app"
+for suite in "${suites[@]}"; do
+  case $suite in
+    nominal-records)
+      driver "$suite" marked | wasm-tools parse - -o "$work/point-assembled.wasm"
+      optimize point-assembled
+      generated "$suite" &
+      jobs+=("$!")
+      ;;
+    scalar-arrays)
+      generated "$suite" classify &
+      jobs+=("$!")
+      ;;
+  esac
+done
+for pid in "${jobs[@]}"; do wait "$pid"; done
+verify_suite() {
+  local suite=$1
+  shift
   driver "$suite" script "$@" > "$work/$suite.wast"
   wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/$suite.wast"
-  driver "$suite" report
+}
+jobs=()
+for suite in "${suites[@]}"; do
+  verify_suite "$suite" "$@" &
+  jobs+=("$!")
 done
+for pid in "${jobs[@]}"; do wait "$pid"; done
+for suite in "${suites[@]}"; do driver "$suite" report; done

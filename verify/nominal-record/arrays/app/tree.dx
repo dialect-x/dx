@@ -1,0 +1,2 @@
+; Holds child nodes in a recursive array.
+(struct Node [(value i32/T) (children (array/T Node))])

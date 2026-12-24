@@ -88,9 +88,11 @@ Comparing two literal reads can hide a redundant conversion shared by both.
 
 For scalar array identity, run `verify/abi.sh scalar-arrays --compiler FILE.wasm` and repeat with `--optimized` to check links in both directions.
 The [independent array layouts](../../../../../verify/abi.md#scalar-array-identity) must distinguish integer, boolean and unit arrays even though each stores i32 values.
-When changing record identity, run `node verify/nominal-records.mjs --compiler FILE.wasm`.
+When changing record identity, run `verify/abi.sh nominal-records --compiler FILE.wasm`.
 The explicit path also works in an archive without a checkout seed.
 Check both direct casts and nested array or callback targets.
+For negative link tests, bind the provider of each import separately and require failure at the changed import.
+The [recursive array checks](../../../../../verify/record-array.dx) exercise the argument and result positions independently.
 A matching immutable layout permits reads while a surrounding array or function may also consume values.
 With Binaryen 132 available, use `tests/run-wasm.sh --abi --compiler FILE.wasm --optimized` to check mixed links.
 Run `tests/commands.sh --compiler FILE.wasm command-references` to check which commands can shorten nominal markers.

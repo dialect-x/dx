@@ -1,7 +1,6 @@
 (import std/array)
 (import std/cli)
 (import std/text)
-(import std/utf8)
 (import abi-fixture :as fixture)
 
 (struct/private Sample [(name text/T) (value text/T)])
@@ -16,12 +15,6 @@
     (new Sample "f64" "(f64/literal 1.5)")
     (new Sample "v128" "(i32x4/splat 42)")))
 
-(fn/private save [(name text/T) (source text/T)] unit/T
-  (let path (text/format name ".dx")
-    (do
-      (fixture/require (cli/write-file path (fixture/require (utf8/encode source) path)) path)
-      (cli/println name))))
-
 ; Separate the two imports so a link check can mismatch just one of them.
 (fn/private generate [(sample Sample)] unit/T
   (let/* [
@@ -31,12 +24,12 @@
     (maybe (text/format "(Nullable " xs ")"))
     (value (get sample value))]
     (do
-      (save (text/format "make-" name) (text/format
+      (fixture/save (text/format "make-" name) (text/format
         "(fn make [] " xs " (array/literal " type " " value "))\n"
         "(fn check [(v eq/T)] bool/T (ref/test " xs " v))\n"
         "(fn cast [(v eq/T)] " xs " (ref/cast " xs " v))\n"))
-      (save (text/format "echo-" name) (text/format "(fn echo [(xs " maybe ")] " maybe " xs)\n"))
-      (save (text/format "use-" name) (text/format
+      (fixture/save (text/format "echo-" name) (text/format "(fn echo [(xs " maybe ")] " maybe " xs)\n"))
+      (fixture/save (text/format "use-" name) (text/format
         "(import/fn make \"p\" \"make\" [] " xs ")\n"
         "(import/fn echo \"a\" \"echo\" [" maybe "] " maybe ")\n"
         "(fn optional [(v (Nullable eq/T))] bool/T (ref/test " maybe " v))\n"

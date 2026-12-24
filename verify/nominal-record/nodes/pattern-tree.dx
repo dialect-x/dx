@@ -1,0 +1,10 @@
+(import app/tree :as tree)
+
+; Constructs a node without a peer.
+(fn make [] tree/Node (new tree/Node (ref/null tree/Peer)))
+
+; Returns a nullable node unchanged.
+(fn pass [(v (Nullable tree/Node))] (Nullable tree/Node) v)
+
+; Erases a different member of the same recursive group.
+(fn peer [] eq/T (eq/of-ref (new tree/Peer (ref/null tree/Node))))

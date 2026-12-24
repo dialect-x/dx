@@ -1,0 +1,2 @@
+; Exposes a point for structural interoperation.
+(struct Point [(x i32/T)] :wasm/structural)

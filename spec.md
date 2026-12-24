@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [ABI runner](verify/abi.md#arrays-of-package-types-and-enum-identity) checks nominal enums and scalar arrays with dX and Wasmtime.
-Run `verify/abi.sh all --compiler FILE.wasm --optimized` for all four combinations of raw and optimized producers and consumers.
-The [bootstrap checks](tests/bootstrap-command.sh) run both suites with Node absent.
+The [nominal record checks](verify/abi.md#nominal-record-identity) now run with dX and Wasmtime, including independently assembled Wasm layouts.
+Run `verify/abi.sh all --compiler FILE.wasm --optimized` for all four combinations of raw and optimized record, enum and scalar array modules.
+The [bootstrap checks](tests/bootstrap-command.sh) run all three suites with Node absent.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Move nominal record ABI verification to the shared dX and Wasmtime runner.
-Keep the hand-assembled marker layouts independent of the compiler.
-Check cross-package links, nested array nullability and mutation through narrowed references in raw and optimized builds.
+Move phantom type argument checks from the [generic record verifier](verify/generic-records.mjs) to the shared dX and Wasmtime runner.
+Preserve mutation, alias and package identity, compact marker size bounds and continuation checks.
+Keep the separate multi-value calling convention checks running during the migration.
 
 ## Bootstrap details
 

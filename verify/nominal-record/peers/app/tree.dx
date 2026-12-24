@@ -1,0 +1,5 @@
+; Declares the peer before its node to reverse the producer's order.
+(struct Peer [(next (Nullable Node))])
+
+; Links a node to an optional peer.
+(struct Node [(next (Nullable Peer))])

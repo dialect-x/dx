@@ -1,0 +1,7 @@
+(import line-index :as p)
+
+; Constructs a position with a known line number.
+(fn make [] p/Position (new p/Position 42 1))
+
+; Exposes the position for an independent runtime type test.
+(fn value [] eq/T (eq/of-ref (make)))

@@ -1,0 +1,133 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+(import record-marker)
+(import record-array)
+(import record-pattern)
+
+(fn/private raw [] text/T "(type $record (struct (field i32)))")
+
+(fn/private producer [(shape text/T) (value i32/T)] text/T
+  (text/format "(module " shape
+    " (func (export \"make\") (result (ref $record)) (struct.new $record (i32.const " value "))))"))
+
+; Supplies an independently assembled producer for the optimizer.
+(fn marked [] unit/T
+  (cli/println (producer (record-marker/layout "app/a" "Point") 42)))
+
+(fn/private expect [(name text/T) (result i32/T)] unit/T
+  (cli/println (text/format "(assert_return (invoke \"" name "\") (i32.const " result "))")))
+
+; Force an exact typed import before erasing the result for the independent observer.
+(fn/private erase [(shape text/T) (field text/T)] unit/T
+  (do
+    (cli/println (text/format "(module " shape
+      " (import \"producer\" \"" field "\" (func $make (result (ref $record))))"
+      " (func (export \"value\") (result (ref eq)) (call $make)))"))
+    (cli/println "(register \"erased\")")))
+
+(fn/private reader [(shape text/T) (reverse bool/T)] text/T
+  (let/* [
+    (make "(import \"producer\" \"make\" (func $make (result (ref $record))))")
+    (idle "(import \"idle\" \"noop\" (func))")]
+    (text/format "(module (type (array i32)) " shape
+      (if reverse idle make) (if reverse make idle)
+      " (func (export \"read\") (result i32) (struct.get $record 0 (call $make))))")))
+
+(fn/private structural [(cell text/T) (shape text/T) (expected i32/T)] unit/T
+  (do
+    (erase shape "make")
+    (cli/println cell)
+    (if (= expected 0)
+      (do
+        (expect "accepts" 0)
+        (cli/println "(assert_trap (invoke \"cast\") \"cast failure\")")
+        (fixture/reject (reader (raw) false) "producer::make"))
+      (do
+        (expect "accepts" 1)
+        (expect "cast" expected)
+        (cli/println (reader (raw) false))
+        (expect "read" expected)))))
+
+(fn/private cells [(cell text/T) (source text/T) (target text/T) (first text/T)] unit/T
+  (let packed "(type $record (struct (field i8)))"
+    (do
+      (cli/println (fixture/binary (text/format target "point-cell") false))
+      (cli/println "(register \"cell\")")
+      (fixture/register "producer" (text/format source "point-raw"))
+      (structural cell (raw) 42)
+      (cli/println (producer (raw) 37))
+      (cli/println "(register \"producer\")")
+      (structural cell (raw) 37)
+      (cli/println (producer packed 37))
+      (cli/println "(register \"producer\")")
+      (structural cell packed 0)
+      (fixture/register "producer" (text/format source "point-assembled"))
+      (structural cell first 0))))
+
+(fn/private callbacks [(source text/T) (target text/T)] unit/T
+  (array/for-each (array/literal text/T "point-first" "point-last") (lambda [name]
+    (let client (fixture/binary (text/format target name) false)
+      (do
+        (fixture/register "producer" (text/format source "point-a"))
+        (cli/println client)
+        (expect "read" 42)
+        (array/for-each (array/literal text/T "point-b" "point-wide") (lambda [other]
+          (do
+            (fixture/register "producer" (text/format source other))
+            (fixture/reject client "producer::factory")))))))))
+
+(fn/private points [(source text/T) (first text/T) (second text/T)] unit/T
+  (do
+    (array/for-each (array/literal text/T "point-raw" "point-pair" "point-a" "point-b" "point-wide" "point-assembled")
+      (lambda [name] (cli/println (fixture/binary (text/format source name) true))))
+    (fixture/register "producer" (text/format source "point-pair"))
+    (erase (raw) "a")
+    (record-marker/observe (raw) true)
+    (record-marker/observe first false)
+    (erase (raw) "b")
+    (record-marker/observe (raw) true)
+    (fixture/register "producer" (text/format source "point-a"))
+    (erase first "make")
+    (record-marker/observe first true)
+    (fixture/register "producer" (text/format source "point-b"))
+    (erase second "make")
+    (record-marker/observe first false)
+    (fixture/register "producer" (text/format source "point-assembled"))
+    (erase first "make")
+    (record-marker/observe (text/format "(type (array i32)) " first) true)
+    (record-marker/observe second false)
+    (record-marker/observe (raw) false)
+    (array/for-each (array/literal bool/T false true) (lambda [reverse]
+      (do
+        (cli/println (reader first reverse))
+        (expect "read" 42)
+        (fixture/reject (reader second reverse) "producer::make"))))))
+
+; Checks independent Wasm layouts, typed imports, guarded patterns and recursive arrays.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (first (record-marker/layout "app/a" "Point"))
+    (second (record-marker/layout "app/b" "Point"))
+    (cell (fixture/require (cli/read-file-text "cell.wast") "cell.wast"))]
+    (do
+      (cli/println "(module (func (export \"noop\"))) (register \"idle\")")
+      (array/for-each variants (lambda [source]
+        (do
+          (points source first second)
+          (array/for-each variants (lambda [target]
+            (do
+              (cells cell source target first)
+              (callbacks source target)))))))
+      (record-marker/matrix variants)
+      (record-pattern/matrix variants)
+      (record-array/matrix variants))))
+
+; Compares the same point constructor with and without the package identity.
+(fn report [] unit/T
+  (let/* [
+    (plain (fixture/size "point-local"))
+    (marked (fixture/size "point-a"))]
+    (cli/println (text/format "app/a + Point: type section " (get plain types) " → " (get marked types)
+      " bytes; binary " (get plain binary) " → " (get marked binary) " bytes."))))

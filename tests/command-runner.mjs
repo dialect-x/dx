@@ -143,7 +143,7 @@ try {
   assert.equal(skipped.status, 2)
   assert.match(skipped.stderr, /--mutate requires the effect-model group/)
   // Every ABI verifier must receive the optimization flag with either compiler selection.
-  const abi = ['nominal-records', 'generic-records', 'native-callbacks']
+  const abi = ['generic-records', 'native-callbacks']
   for (const name of abi) copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'verify', name + '.mjs'), constants.COPYFILE_EXCL)
   const driverArgs = join(cwd, 'driver-args')
   writeFileSync(join(cwd, 'verify/abi.sh'), '#!/bin/bash\nprintf "%s\\n" "$@" > driver-args\n', {flag: 'wx', mode: 0o755})

@@ -1,0 +1,11 @@
+; Defines the first local record.
+(struct A [(a i32/T)])
+
+; Defines the second local record.
+(struct B [(b i32/T)])
+
+; Constructs the first record.
+(fn a [] A (new A 7))
+
+; Constructs the second record.
+(fn b [] B (new B 11))

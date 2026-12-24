@@ -1,0 +1,10 @@
+(import app/other :as tree)
+
+; Constructs a node belonging to a different package.
+(fn make [] tree/Node (new tree/Node (ref/null tree/Peer)))
+
+; Returns a nullable node from the other package unchanged.
+(fn pass [(v (Nullable tree/Node))] (Nullable tree/Node) v)
+
+; Erases a node with the same fields as the expected type.
+(fn other [] eq/T (eq/of-ref (make)))

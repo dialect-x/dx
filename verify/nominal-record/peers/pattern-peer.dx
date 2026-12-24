@@ -1,0 +1,47 @@
+(import app/tree :as tree)
+
+; Imports a node from a package with reversed declarations.
+(import/fn make "tree" "make" [] tree/Node)
+
+; Passes a nullable node to its producer.
+(import/fn pass "matching" "pass" [(Nullable tree/Node)] (Nullable tree/Node))
+
+; Receives a peer through an erased reference.
+(import/fn peer "matching" "peer" [] eq/T)
+
+; Receives a node from a different package through an erased reference.
+(import/fn other "different" "other" [] eq/T)
+
+; Recognizes only non-null nodes from the expected package.
+(fn accepts [(value (Nullable eq/T))] bool/T (ref/test tree/Node value))
+
+; Also accepts null for the nullable version of the same type.
+(fn optional [(value (Nullable eq/T))] bool/T (ref/test (Nullable tree/Node) value))
+
+; Narrows a node or traps on a peer or unrelated node.
+(fn narrow [(value eq/T)] tree/Node (ref/cast tree/Node value))
+
+; Confirms the node keeps its identity across casts and imported calls.
+(fn identity [] bool/T
+  (let/* [
+    (value (make))
+    (erased (eq/of-ref value))]
+    (and (accepts (ref/nullable erased))
+      (ref/same (narrow erased) value)
+      (ref/same (pass (ref/nullable value)) (ref/nullable value)))))
+
+; Checks the nullable import and both reference tests on null.
+(fn nullable [] bool/T
+  (and (ref/is-null (pass (ref/null tree/Node)))
+    (! (accepts (ref/null eq/T)))
+    (optional (ref/null eq/T))))
+
+; Rejects both a sibling type and a different package.
+(fn rejects [] bool/T
+  (and (! (accepts (ref/nullable (peer)))) (! (accepts (ref/nullable (other))))))
+
+; Attempts to narrow a peer as a node.
+(fn cast-peer [] tree/Node (narrow (peer)))
+
+; Attempts to narrow a node from another package.
+(fn cast-other [] tree/Node (narrow (other)))

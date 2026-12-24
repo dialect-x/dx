@@ -1,0 +1,10 @@
+(import app/a :as p)
+
+; Imports the constructor factory.
+(import/fn factory "producer" "factory" [] (FnRef p/Point))
+
+; Varies the function index of the factory.
+(import/fn noop "idle" "noop" [] unit/T)
+
+; Reads a coordinate through a returned reference.
+(fn read [] i32/T (get (apply (factory)) x))

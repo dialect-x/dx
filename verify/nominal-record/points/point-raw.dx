@@ -1,0 +1,4 @@
+(import app/raw :as p)
+
+; Constructs a library record without a nominal marker.
+(fn make [] p/Point (new p/Point 42))

@@ -1,0 +1,2 @@
+; Declares a point with a single i64 coordinate.
+(struct Point [(x i64/T)])

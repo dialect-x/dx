@@ -1,0 +1,16 @@
+(import app/a :as a)
+(import app/b :as b)
+
+(struct/private Local [(x i32/T)])
+
+; Erases the first package's point.
+(fn own [(x i32/T)] (Nullable eq/T)
+  (ref/nullable (eq/of-ref (new a/Point x))))
+
+; Erases the second package's point.
+(fn other [(x i32/T)] (Nullable eq/T)
+  (ref/nullable (eq/of-ref (new b/Point x))))
+
+; Erases an entry-local record with identical fields.
+(fn local [] (Nullable eq/T)
+  (ref/nullable (eq/of-ref (new Local 7))))

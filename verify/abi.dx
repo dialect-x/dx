@@ -1,6 +1,8 @@
 (import std/array)
 (import std/cli)
 (import nominal-enum)
+(import nominal-record)
+(import record-array)
 (import scalar-array)
 
 ; Writes fixture sources, a Wasmtime test script or the verified size report.
@@ -16,4 +18,8 @@
       ((:array "scalar-arrays" "report") (scalar-array/report))
       ((:array "nominal-enums" "script" :rest) (nominal-enum/matrix variants))
       ((:array "nominal-enums" "report") (nominal-enum/report))
+      ((:array "nominal-records" "sources") (record-array/sources))
+      ((:array "nominal-records" "marked") (nominal-record/marked))
+      ((:array "nominal-records" "script" :rest) (nominal-record/matrix variants))
+      ((:array "nominal-records" "report") (nominal-record/report))
       (_ (cli/exit 2)))))

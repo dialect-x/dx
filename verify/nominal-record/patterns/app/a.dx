@@ -1,0 +1,2 @@
+; Defines a point identified by its package.
+(struct Point [(x i32/T)])

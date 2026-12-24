@@ -4,6 +4,7 @@
 (import std/list)
 (import std/result)
 (import std/text)
+(import std/utf8)
 (import std/wasm)
 
 ; Unwraps a successful fixture operation or reports its path.
@@ -11,6 +12,13 @@
   (match input
     ((Ok value) value)
     (_ (do (cli/eprintln (text/format "Cannot process " path)) (cli/exit 1) (trap)))))
+
+; Writes a generated source and adds its stem to the batch.
+(fn save [(name text/T) (source text/T)] unit/T
+  (let path (text/format name ".dx")
+    (do
+      (require (cli/write-file path (require (utf8/encode source) path)) path)
+      (cli/println name))))
 
 ; Reads a compiled fixture by its stem.
 (fn read [(name text/T)] byte-array/T

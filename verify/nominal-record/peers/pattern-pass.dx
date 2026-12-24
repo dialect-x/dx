@@ -1,0 +1,9 @@
+(import app/tree :as tree)
+
+; Isolates the nullable import so a failed constructor link cannot mask a mismatch.
+(import/fn pass "tree" "pass" [(Nullable tree/Node)] (Nullable tree/Node))
+
+; Checks identity for a node constructed by the consumer.
+(fn identity [] bool/T
+  (let value (ref/nullable (new tree/Node (ref/null tree/Peer)))
+    (ref/same value (pass value))))

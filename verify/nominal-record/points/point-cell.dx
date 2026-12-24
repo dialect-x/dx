@@ -1,0 +1,8 @@
+; Describes the public structural layout under a different name.
+(struct Cell [(value i32/T)] :wasm/structural)
+
+; Tests a possibly absent foreign reference.
+(fn accepts [(v (Nullable any/T))] bool/T (ref/test Cell v))
+
+; Extracts the field after a checked cast.
+(fn cast [(v any/T)] i32/T (get (ref/cast Cell v) value))

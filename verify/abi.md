@@ -14,7 +14,12 @@ Tests use Wasm imports to reject incompatible providers at link time and erased 
 
 ## Nominal record identity
 
+Run `verify/abi.sh nominal-records` for the [record checks](nominal-record.dx) without Node.
 Two entry-local records with one i32 field provide the structural baseline.
+An [independent encoder](record-marker.dx) assembles expected layouts directly in Wasm text.
+Typed imports compare those layouts with dX producers before erasure.
+Reference tests then check which types recognize the same value.
+The [pattern checks](record-pattern.dx) exercise guarded bindings and nullable round trips between recursive records declared in opposite orders.
 
 The [identity encoder](../compiler/identity.dx) writes the UTF-8 owner, a separator and the UTF-8 type name.
 It replaces a leading `std/` in the resolved owner by using separator `0xfd` after the remaining path.
@@ -86,7 +91,7 @@ The extra types add no storage to array instances.
 
 ## Arrays of package types and enum identity
 
-The [record verifier](nominal-records.mjs) compares eight independently compiled array types across two packages.
+The [recursive array verifier](record-array.dx) compares eight independently compiled array types across two packages.
 It varies the nullability of the record or inner-array element, checks imports in both parameter and result positions and tests mutation through the narrowed reference.
 Each linking fixture returns an empty array, so type recognition depends only on the Wasm type.
 
@@ -94,7 +99,7 @@ Run `verify/abi.sh nominal-enums` for a recursive enum and record emitted in opp
 It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests.
 The [enum verifier](nominal-enum.dx) uses [independent source roots](nominal-enum) so identical package names can resolve to different declarations.
 Pass `--optimized` to check each producer and consumer in both forms.
-Use `verify/abi.sh all` to share the driver and batch decoder with the scalar array checks.
+Use `verify/abi.sh all` to share the driver and batch decoder across records, enums and scalar arrays.
 
 
 The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean.

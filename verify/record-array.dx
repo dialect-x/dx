@@ -1,0 +1,91 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(struct/private Sample [(name text/T) (owner text/T) (element text/T)])
+
+(fn/private samples [] (array/T Sample)
+  (array/literal Sample
+    (new Sample "tree" "tree" "t/Node")
+    (new Sample "tree-null" "tree" "(Nullable t/Node)")
+    (new Sample "tree-array" "tree" "(array/T t/Node)")
+    (new Sample "tree-array-null" "tree" "(Nullable (array/T t/Node))")
+    (new Sample "forest" "forest" "t/Node")
+    (new Sample "forest-null" "forest" "(Nullable t/Node)")
+    (new Sample "forest-array" "forest" "(array/T t/Node)")
+    (new Sample "forest-array-null" "forest" "(Nullable (array/T t/Node))")))
+
+; Use distinct import namespaces so either side of the typed exchange can fail separately.
+(fn/private generate [(sample Sample)] unit/T
+  (let/* [
+    (name (get sample name))
+    (type (get sample element))
+    (xs (text/format "(array/T " type ")"))
+    (header (text/format "(import app/" (get sample owner) " :as t)\n"))]
+    (do
+      (fixture/save (text/format "forest-make-" name) (text/format header
+        "(fn empty [] " xs " (array/literal " type "))\n"
+        "(fn count [(xs " xs ")] i32/T (array/length xs))\n"
+        "(fn value [] eq/T (eq/of-ref (empty)))\n"))
+      (fixture/save (text/format "forest-use-" name) (text/format header
+        "(import/fn empty \"source\" \"empty\" [] " xs ")\n"
+        "(import/fn count \"sink\" \"count\" [" xs "] i32/T)\n"
+        "(fn size [] i32/T (count (empty)))\n"
+        "(fn cast [(v eq/T)] eq/T (eq/of-ref (ref/cast " xs " v)))\n"
+        "(fn matches [(v eq/T)] bool/T (ref/test " xs " v))\n")))))
+
+; Emits the module names for the two mutation fixtures and generates eight pairs of array modules.
+(fn sources [] unit/T
+  (do
+    (cli/println "forest-mutation")
+    (cli/println "forest-observer")
+    (array/for-each (samples) generate)))
+
+(fn/private pair [(own text/T) (actual text/T) (consumer text/T) (probe text/T)] unit/T
+  (do
+    (fixture/register "values" actual)
+    (cli/println probe)
+    (if (text/= own actual)
+      (do
+        (cli/println "(assert_return (invoke \"matches\") (i32.const 1))")
+        (cli/println "(assert_return (invoke \"identity\") (i32.const 1))"))
+      (do
+        (cli/println "(assert_return (invoke \"matches\") (i32.const 0))")
+        (cli/println "(assert_trap (invoke \"identity\") \"cast failure\")")
+        (fixture/register "source" actual)
+        (fixture/register "sink" own)
+        (fixture/reject consumer "source::empty")
+        (fixture/register "source" own)
+        (fixture/register "sink" actual)
+        (fixture/reject consumer "sink::count")))))
+
+(fn/private check [(source text/T) (target text/T) (expected Sample) (all (array/T Sample)) (probe text/T)] unit/T
+  (let/* [
+    (own (text/format source "forest-make-" (get expected name)))
+    (consumer (fixture/binary (text/format target "forest-use-" (get expected name)) false))]
+    (do
+      (fixture/register "source" own)
+      (fixture/register "sink" own)
+      (cli/println consumer)
+      (cli/println "(register \"client\")")
+      (cli/println "(assert_return (invoke \"size\") (i32.const 0))")
+      (array/for-each all (lambda [actual]
+        (pair own (text/format source "forest-make-" (get actual name)) consumer probe))))))
+
+; Checks recursive array identity, link rejection and mutation for each pair of builds.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (all (samples))
+    (probe (fixture/require (cli/read-file-text "forest-pair.wast") "forest-pair.wast"))]
+    (array/for-each variants (lambda [source]
+      (do
+        (array/for-each all (lambda [sample]
+          (cli/println (fixture/binary (text/format source "forest-make-" (get sample name)) true))))
+        (cli/println (fixture/binary (text/format source "forest-mutation") false))
+        (cli/println "(register \"mutation\")")
+        (array/for-each variants (lambda [target]
+          (do
+            (cli/println (fixture/binary (text/format target "forest-observer") false))
+            (cli/println "(assert_return (invoke \"run\") (i32.const 1))")
+            (array/for-each all (lambda [expected] (check source target expected all probe)))))))))))

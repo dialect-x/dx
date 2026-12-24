@@ -1,0 +1,42 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import abi-fixture :as fixture)
+
+(fn/private expect [(call text/T)] unit/T
+  (cli/println (text/format "(assert_return (invoke " call ") (i32.const 1))")))
+
+(fn/private check [(source text/T) (target text/T)] unit/T
+  (let/* [
+    (tree (text/format source "pattern-tree"))
+    (other (text/format source "pattern-other"))
+    (client (fixture/binary (text/format target "pattern-peer") false))
+    (pass (fixture/binary (text/format target "pattern-pass") false))]
+    (do
+      (fixture/register "points" (text/format source "pattern-values"))
+      (cli/println (fixture/binary (text/format target "pattern-match") false))
+      (expect "\"points\"")
+      (expect "\"nested\" (i32.const 0)")
+      (expect "\"nested\" (i32.const 1)")
+      (fixture/register "matching" tree)
+      (fixture/register "different" other)
+      (fixture/register "tree" tree)
+      (cli/println client)
+      (expect "\"identity\"")
+      (expect "\"nullable\"")
+      (expect "\"rejects\"")
+      (cli/println "(assert_trap (invoke \"cast-peer\") \"cast failure\")")
+      (cli/println "(assert_trap (invoke \"cast-other\") \"cast failure\")")
+      (cli/println pass)
+      (expect "\"identity\"")
+      (fixture/register "tree" other)
+      (fixture/reject client "tree::make")
+      (fixture/reject pass "tree::pass"))))
+
+; Tests guarded patterns and recursive records across independent optimization levels.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (array/for-each variants (lambda [source]
+    (do
+      (array/for-each (array/literal text/T "pattern-values" "pattern-tree" "pattern-other") (lambda [name]
+        (cli/println (fixture/binary (text/format source name) true))))
+      (array/for-each variants (lambda [target] (check source target)))))))

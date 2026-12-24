@@ -1,0 +1,87 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+(import abi-fixture :as fixture)
+
+; Writes four base-4 digits per byte with at most 128 parameters in each function type.
+(fn/private markers [(out text/Builder) (bytes byte-array/T) (at i32/T)] unit/T
+  (if (= at (byte-array/length bytes)) ()
+    (do
+      (if (= (i32/& at 31) 0) (text/append out " (type (func (param") ())
+      (array/for-each (array/literal i32/T 6 4 2 0) (lambda [shift]
+        (text/append out (match (i32/& (i32/>>> (byte-array/get bytes at) shift) 3)
+          (0 " i32") (1 " i64") (2 " f32") (_ " f64")))))
+      (if (or (= (i32/& at 31) 31) (= (+ at 1) (byte-array/length bytes)))
+        (text/append out ")))") ())
+      (markers out bytes (+ at 1)))))
+
+; Neither 253 nor 255 can occur inside a UTF-8 name.
+(fn/private shape [(owner text/T) (name text/T) (fields text/T) (legacy bool/T)] text/T
+  (let/* [
+    (standard (and (! legacy) (text/starts-with owner "std/")))
+    (path (if standard (text/slice owner 4 (text/code-unit-length owner)) owner))
+    (identity (byte-array/concat (array/literal byte-array/T
+      (fixture/require (utf8/encode path) path)
+      (byte-array/repeat (if standard 253 255) 1)
+      (fixture/require (utf8/encode name) name))))
+    (out (text/builder))]
+    (do
+      (text/append out (text/format "(rec (type $record (struct (field " fields ")))"))
+      (match identity ((Some bytes) (markers out bytes 0)) (_ (trap)))
+      (text/append out ")")
+      (text/of-builder out))))
+
+; Assembles the recursive group for a one-field nominal record independently of the compiler.
+(fn layout [(owner text/T) (name text/T)] text/T
+  (shape owner name "i32" false))
+
+; Tests the currently registered erased value against an independent layout.
+(fn observe [(group text/T) (matches bool/T)] unit/T
+  (do
+    (cli/println (text/format "(module " group
+      " (import \"erased\" \"value\" (func $value (result (ref eq))))"
+      " (func (export \"matches\") (result i32) (ref.test (ref $record) (call $value))))"))
+    (cli/println (text/format "(assert_return (invoke \"matches\") (i32.const " (if matches 1 0) "))"))))
+
+(fn/private distinguish [(left text/T) (right text/T)] unit/T
+  (do
+    (cli/println (text/format "(module " left
+      " (func (export \"value\") (result (ref eq)) (struct.new $record (i32.const 42))))"))
+    (cli/println "(register \"erased\")")
+    (observe left true)
+    (observe right false)))
+
+(fn/private check [(group text/T) (matches bool/T)] unit/T
+  (let reader (text/format "(module (type (array i32)) " group
+    " (import \"erased\" \"make\" (func $make (result (ref $record))))"
+    " (func (export \"read\") (result i32) (struct.get $record 0 (call $make))))")
+    (do
+      (observe group matches)
+      (if matches
+        (do
+          (cli/println reader)
+          (cli/println "(assert_return (invoke \"read\") (i32.const 42))"))
+        (fixture/reject reader "erased::make")))))
+
+; Verifies owner boundaries, exact UTF-8 spellings and the standard library's compact owner marker.
+(fn matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (long (fixture/require (utf8/decode (byte-array/repeat 97 255)) "long owner"))
+    (standard (shape "std/line-index" "Position" "i32 i32" false))
+    (local (shape "line-index" "Position" "i32 i32" false))
+    (legacy (shape "std/line-index" "Position" "i32 i32" true))]
+    (do
+      (distinguish (layout "ab" "c") (layout "a" "bc"))
+      (distinguish (layout "mé" "T") (layout "me\u0301" "T"))
+      (distinguish (layout long "TypeA") (layout long "TypeB"))
+      (array/for-each variants (lambda [prefix]
+        (array/for-each (array/literal text/T "position-standard" "position-local") (lambda [name]
+          (let is-standard (text/= name "position-standard")
+            (do
+              (cli/println (fixture/binary (text/format prefix name) false))
+              (cli/println "(register \"erased\")")
+              (check standard is-standard)
+              (check local (! is-standard))
+              (check legacy false))))))))))

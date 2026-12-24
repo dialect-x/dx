@@ -1,0 +1,2 @@
+; Mirrors the standard position under a local package name.
+(struct Position [(line i32/T) (column i32/T)])

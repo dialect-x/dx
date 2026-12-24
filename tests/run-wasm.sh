@@ -55,7 +55,7 @@ fi
 export DX_CACHE_DIR="$work/cache"
 verify_abi() {
   local suite
-  for suite in nominal-records generic-records native-callbacks; do
+  for suite in generic-records native-callbacks; do
     node --disable-warning=ExperimentalWarning "verify/$suite.mjs" "$@"
   done
   verify/abi.sh all "$@"

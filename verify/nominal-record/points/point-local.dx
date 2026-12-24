@@ -1,0 +1,8 @@
+; Provides the unmarked entry-local layout.
+(struct Point [(x i32/T)])
+
+; Makes a point with the expected coordinate.
+(fn make [] Point (new Point 42))
+
+; Returns the point constructor for typed cross-module calls.
+(fn factory [] (FnRef Point) (ref/func make))

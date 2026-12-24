@@ -1,0 +1,5 @@
+; Links a node to an optional peer.
+(struct Node [(next (Nullable Peer))])
+
+; Links a peer back to an optional node.
+(struct Peer [(next (Nullable Node))])

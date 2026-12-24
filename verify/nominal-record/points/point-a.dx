@@ -1,0 +1,7 @@
+(import app/a :as p)
+
+; Makes a point with the expected coordinate.
+(fn make [] p/Point (new p/Point 42))
+
+; Returns the point constructor for typed cross-module calls.
+(fn factory [] (FnRef p/Point) (ref/func make))

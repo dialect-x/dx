@@ -1,0 +1,50 @@
+(import app/a :as a)
+(import app/b :as b)
+
+; Receives an erased point from the first package.
+(import/fn own "points" "own" [i32/T] (Nullable eq/T))
+
+; Receives an erased point from the second package.
+(import/fn other "points" "other" [i32/T] (Nullable eq/T))
+
+; Receives an erased entry-local record.
+(import/fn local "points" "local" [] (Nullable eq/T))
+
+(enum/private E (Left (Nullable eq/T)) (Right (Nullable eq/T)))
+
+; Combines guarded type patterns with field literals and bindings.
+(fn classify [(value (Nullable eq/T))] i32/T
+  (match value
+    ((:is a/Point p) :when (< (get p x) 0) -2)
+    ((:is a/Point {x 0}) -3)
+    ((:is a/Point {x n}) n)
+    ((:is b/Point {x n}) (+ n 1))
+    (null -1)
+    (_ 0)))
+
+; Narrows either payload before testing the guard.
+(fn read [(v (Nullable eq/T)) (left bool/T) (allow bool/T)] i32/T
+  (match (if left (variant E Left v) (variant E Right v))
+    ((:or (Left (:is a/Point p)) (Right (:is a/Point p))) :when allow (get p x))
+    ((Left (:is a/Point _)) -2)
+    ((Right (:is b/Point p)) (+ 1 (get p x)))
+    ((:or (Right null) (Left null)) -1)
+    (_ 0)))
+
+; Checks guards, literals, package identity and fallbacks.
+(fn points [] bool/T
+  (and (= (classify (own 42)) 42)
+    (= (classify (other 42)) 43)
+    (= (classify (own -1)) -2)
+    (= (classify (own 0)) -3)
+    (= (classify (other 0)) 1)
+    (= (classify (ref/null eq/T)) -1)
+    (= (classify (local)) 0)))
+
+; Checks guard failure and subsequent arm selection for one variant.
+(fn nested [(left bool/T)] bool/T
+  (and (= (read (own 42) left true) 42)
+    (= (read (own 42) left false) (if left -2 0))
+    (= (read (other 42) left true) (if left 0 43))
+    (= (read (ref/null eq/T) left true) -1)
+    (= (read (local) left true) 0)))

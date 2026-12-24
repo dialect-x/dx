@@ -1,0 +1,19 @@
+(import app/tree)
+
+; Creates a distinct child for each call.
+(fn child [] tree/Node (new tree/Node 42 (array/literal tree/Node)))
+
+; Starts with a non-null child.
+(fn required [] (array/T tree/Node) (array/literal tree/Node (child)))
+
+; Starts with a null slot.
+(fn optional [] (array/T (Nullable tree/Node))
+  (array/literal (Nullable tree/Node) (ref/null tree/Node)))
+
+; Replaces the first child through the narrowed array reference.
+(fn replace [(v eq/T) (n tree/Node)] tree/Node
+  (match v
+    ((:is (array/T (Nullable tree/Node)) xs)
+      (do (array/set xs 0 (ref/nullable n)) (ref/require-non-null (array/get xs 0))))
+    ((:is (array/T tree/Node) xs) (do (array/set xs 0 n) (array/get xs 0)))
+    (_ n)))
