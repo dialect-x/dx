@@ -1,0 +1,5 @@
+(import model/reading :as r)
+; Packs a record reader.
+(trait/object Read :type T :pack pack (reading [Self] r/T))
+; Extracts a reading from the parent trait.
+(fn (read (A Read)) [(x A)] i32/T (get (method Read reading x) n))

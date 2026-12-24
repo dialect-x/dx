@@ -96,14 +96,14 @@ The [boolean ABI tests](docs/spec/optimizer.md) preserve raw host bits and compa
 The [loop checks](docs/spec/patterns.md) verify cursor reads, label resolution, short-circuit exits and compiler diagnostics without Node.
 The [initializer checks](docs/spec/external.md) exercise global identity, signed 31-bit wrapping and segment order without Node.
 A [typed import](docs/spec/external.md) can call a dX export returning `unit/T` directly with `:wasm/type (FnRef unit/T)`.
+The [trait object checks](docs/spec/compiler-tests.md) exercise inherited methods and shared receivers on both compiler interfaces without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the trait object execution checks to dX and run them through both compiler interfaces without Node.
-Preserve dispatch, evaluation order and shared state across imported trait views.
+Move the CSV host checks to dX while keeping malformed foreign text and the independent CSV reader.
 
 ## Bootstrap details
 

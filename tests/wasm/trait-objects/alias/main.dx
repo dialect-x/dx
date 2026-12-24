@@ -1,0 +1,8 @@
+(import api/source :as s)
+(import model/value :as v)
+(import store/view :as view)
+; Builds the associated value.
+(fn make [(n i32/T)] v/T (new v/T n))
+(impl s/Source i32/T (type Item v/T) (read make))
+; Reads a value through a view with a different import alias.
+(fn run [] i32/T (get (method s/Source read (view/of 42)) n))

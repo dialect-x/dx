@@ -1,0 +1,11 @@
+; Packs a scoring method.
+(trait/object Score :type T :pack pack (score [Self] i32/T))
+; Packs a scaling method.
+(trait/object Scale :type Scaled :pack of-scale (scale [Self i32/T i32/T] i32/T))
+; Packs a mutable counter with a default method.
+(trait/object Count :type Counted :pack pack-count
+  (current [Self] i32/T)
+  (add [Self i32/T] unit/T)
+  (above [Self i32/T] bool/T :default above-default))
+(fn/private (above-default (A Count)) [(c A) (n i32/T)] bool/T
+  (> (method Count current c) n))

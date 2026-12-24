@@ -1,0 +1,5 @@
+(trait/object&private Read :type T :pack pack (value [Self] i32/T))
+(fn/private read-int [(n i32/T)] i32/T (+ n 2))
+(impl Read i32/T (value read-int))
+; Reads through a private object with reversed modifiers.
+(fn run [] i32/T (value (pack 10)))

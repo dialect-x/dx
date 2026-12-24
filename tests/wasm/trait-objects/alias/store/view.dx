@@ -1,0 +1,4 @@
+(import api/source :as src)
+(import model/value :as m)
+; Packs a source with a concrete item type.
+(trait/view T :of (src/Source (Item m/T)) :pack of)

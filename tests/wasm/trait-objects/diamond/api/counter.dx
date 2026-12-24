@@ -1,0 +1,8 @@
+(import api/base :as base)
+; Packs both paths to the shared parent.
+(trait/object Count :type T :pack pack :extends Left Right
+  (add [Self i32/T] unit/T))
+; Adds an integer reading.
+(trait Left :extends base/Read (reading [Self] i32/T))
+; Inherits the original record reading.
+(trait Right :extends base/Read)

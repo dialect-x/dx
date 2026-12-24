@@ -1,0 +1,11 @@
+(import api/source :as s)
+(import store/view :as v)
+; Returns the first item.
+(fn (head A) [(xs (array/T A))] A (array/get xs 0))
+(impl s/Source array/T :params [A] (type Item A) (read head))
+; Reads integer and boolean specializations of the same view.
+(fn run [(n i32/T)] i32/T
+  (let/* [
+    (x (v/of (array/literal _ n)))
+    (ok (v/of (array/literal _ (> n 0))))]
+    (if (v/get ok) (v/get x) 0)))

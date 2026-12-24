@@ -11,6 +11,9 @@
     (global/set count (+ 1 (global/get count)))
     n))
 
+; Records a trait receiver or argument under the fixture's host name.
+(fn observe [(n i32/T)] i32/T (mark n))
+
 ; Checks the exact number and order of calls before clearing the trace.
 (fn matches [(values (array/T i32/T))] bool/T
   (let n (global/get count)

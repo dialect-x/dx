@@ -1,0 +1,4 @@
+(import left)
+(import right)
+; Combines both private implementations.
+(fn total [] i32/T (+ (left/run) (right/run)))

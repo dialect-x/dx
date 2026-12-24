@@ -1,0 +1,5 @@
+(import api/source :as src)
+; Packs a source for any item type.
+(trait/view (T E) :of (src/Source (Item E)) :pack of)
+; Reads the stored item.
+(fn (get E) [(x (T E))] E (method src/Source read x))

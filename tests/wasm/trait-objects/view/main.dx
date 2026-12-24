@@ -1,0 +1,14 @@
+(import api/reading :as r)
+(import api/count :as c)
+(import store/count :as v)
+; Stores the mutable receiver.
+(struct Counter [(mut n i32/T)])
+(fn/private current [(x Counter)] i32/T (get x n))
+(fn/private add [(x Counter) (n i32/T)] unit/T (set x n (+ n (get x n))))
+(impl r/Read Counter (current current))
+(impl c/Count Counter (add add))
+; Updates a counter through an imported view.
+(fn run [] i32/T
+  (let x (v/of (new Counter 40))
+    (do (method c/Count add x 2)
+      (if (method c/Count positive x) (v/read-again x) 0))))

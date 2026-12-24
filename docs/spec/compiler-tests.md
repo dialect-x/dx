@@ -26,6 +26,8 @@ The [link tests](../../tests/link.mjs) exercise recursive callback signatures, n
 
 The [specialization tests](../../tests/standalone/specialization.test.dx) exercise packed methods returning `Self` and default methods returning a fixed record type.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) check trait object visibility, inherited requirements and distinct packed types with identical methods.
+Run `tests/run-wasm.sh trait-objects` to check [packed dispatch](../../tests/wasm/trait-objects/check.dx), receiver evaluation order and private exports without Node.
+The [diamond fixture](../../tests/wasm/trait-objects/diamond/main.dx) mutates a shared receiver and reads it through both inherited methods.
 
 The [continuation checks](../../tests/signatures.mjs) exercise partial binding, imported tags, aliased reply types and native reply destructuring.
 The [program tests](../../compiler/program.test.dx) distinguish exception payloads from suspension replies and check switch signatures, handler scope and wide arithmetic operands.

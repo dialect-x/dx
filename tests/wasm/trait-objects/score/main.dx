@@ -1,0 +1,40 @@
+(import app/scoring :as s)
+; Records an operand.
+(import/fn observe "host" "observe" [i32/T] i32/T)
+; Stores the mutable receiver.
+(struct Counter [(mut n i32/T)])
+(fn/private current [(c Counter)] i32/T (get c n))
+(impl s/Score Counter (score current))
+(fn/private increment [(c Counter) (n i32/T)] unit/T (set c n (+ (get c n) n)))
+(impl s/Count Counter (add increment) (current current))
+; Checks that the original and packed counters share updates.
+(fn shared [] i32/T
+  (let/* [
+    (c (new Counter (observe 12)))
+    (obj (s/pack-count (do (observe 7) c)))]
+    (do
+      (s/add obj (observe 30))
+      (if (method s/Count above obj 41) (+ (s/current obj) (get c n)) 0))))
+(fn/private twice [(n i32/T)] i32/T (* 2 n))
+(impl s/Score i32/T (score twice))
+(fn/private (read-score (A s/Score)) [(value A)] i32/T (method s/Score score value))
+; Wraps a generic value.
+(struct (Box A) [(item A)])
+(fn/private (score-box (A s/Score)) [(box (Box A))] i32/T
+  (method s/Score score (get box item)))
+(impl s/Score Box (score score-box))
+; Packs a box through a constrained implementation.
+(fn conditional [] i32/T
+  (s/score (s/pack (new (Box i32/T) 21))))
+(fn/private scaled [(n i32/T) (a i32/T) (b i32/T)] i32/T (+ (* n a) b))
+(impl s/Scale i32/T (scale scaled))
+; Calls a method with multiple arguments.
+(fn with-args [] i32/T
+  (method s/Scale scale (s/of-scale (observe 10)) (observe 4) (observe 2)))
+; Dispatches across receiver types.
+(fn run [] i32/T
+  (let/* [
+    (c (new Counter 1))
+    (xs (array/literal s/T (s/pack (observe 11)) (s/pack c)))]
+    (do (set c n 20)
+      (+ (s/score (array/get xs 0)) (read-score (array/get xs 1))))))

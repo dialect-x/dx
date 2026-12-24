@@ -1,0 +1,6 @@
+(import api/count :as c)
+; Packs an imported counter.
+(trait/view T :of c/Count :pack of)
+(trait/private&view Local :of c/Count :pack wrap)
+; Reads through the private view.
+(fn read-again [(x T)] i32/T (method c/Count current (wrap x)))

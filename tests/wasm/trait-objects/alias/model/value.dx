@@ -1,0 +1,2 @@
+; Stores the associated integer.
+(struct T [(n i32/T)])

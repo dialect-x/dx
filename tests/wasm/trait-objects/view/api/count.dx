@@ -1,0 +1,5 @@
+(import api/reading :as r)
+; Extends the reader with mutation and a default predicate.
+(trait Count :extends r/Read (add [Self i32/T] unit/T)
+  (positive [Self] bool/T :default positive-default))
+(fn/private (positive-default (A Count)) [(x A)] bool/T (> (method r/Read current x) 0))

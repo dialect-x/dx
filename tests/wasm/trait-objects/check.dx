@@ -1,0 +1,55 @@
+(import std/cli)
+(import std/text)
+(import std/wasm)
+
+; Checks and resets the sequence of observed operands.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+; Dispatches over heterogeneous receivers.
+(import/fn score "score" "run" [] i32/T)
+; Packs a generic receiver.
+(import/fn boxed "score" "conditional" [] i32/T)
+; Evaluates the receiver and arguments in order.
+(import/fn scaled "score" "with-args" [] i32/T)
+; Mutates the original receiver through its packed object.
+(import/fn shared "score" "shared" [] i32/T)
+; Combines independent private objects.
+(import/fn total "private" "total" [] i32/T)
+; Resolves methods with the same name.
+(import/fn joint "joint" "get-value" [] i32/T)
+; Reads the updated count through a private view.
+(import/fn view "view" "run" [] i32/T)
+; Resolves an associated type through two aliases.
+(import/fn alias "alias" "run" [] i32/T)
+; Reads two specializations of one view.
+(import/fn generic "generic" "run" [i32/T] i32/T)
+; Reuses a receiver across two paths to its parent.
+(import/fn diamond "diamond" "run" [] i32/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Trait object check failed for " label)) (cli/exit 1))))
+
+(fn/private only-export [(file text/T) (expected text/T)] unit/T
+  (let bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap)))
+    (expect file (match (wasm/exports bytes)
+      ((Ok (Link {name name kind (Function)} (Empty))) (text/= name expected))
+      (_ false)))))
+
+; Checks dispatch, evaluation order and visibility on compiled modules.
+(fn main [] unit/T
+  (do
+    (expect "score" (= (score) 42))
+    (expect "boxed" (= (boxed) 42))
+    (expect "arguments" (= (scaled) 42))
+    (expect "mutation" (= (shared) 84))
+    (expect "evaluation order" (matches (array/literal _ 11 10 4 2 12 7 30)))
+    (expect "private" (= (total) 23))
+    (only-export "private.wasm" "total")
+    (expect "joint" (= (joint) 42))
+    (only-export "joint.wasm" "get-value")
+    (expect "view" (= (view) 42))
+    (only-export "view.wasm" "run")
+    (expect "alias" (= (alias) 42))
+    (expect "positive" (= (generic 42) 42))
+    (expect "negative" (= (generic -1) 0))
+    (expect "diamond" (= (diamond) 504))
+    (expect "single receiver" (matches (array/literal _ 40)))))
