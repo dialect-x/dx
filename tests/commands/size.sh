@@ -51,5 +51,6 @@ printf 'index\ttype\toffset\tbytes\tname\n1\t0\t49\t4\t"first"\n2\t1\t54\t8\tnul
 "$dx" size --json --functions functions.wasm | cmp - json
 "$dx" run "$repo/app/json-csv.dx" --no-header index type offset bytes name < json > rows
 printf '1,0,49,4,first\n2,1,54,8,\n' | cmp - rows
-"$dx" size --help | grep -Fq -- '--functions'
-"$dx" size --help | grep -Fq -- '--json'
+"$dx" size --help > help
+grep -Fq -- '--functions' help
+grep -Fq -- '--json' help

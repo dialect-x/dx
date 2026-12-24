@@ -57,6 +57,7 @@ Keep a regression test in the compiler suite or a standalone runtime group.
 When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.
 For module stdin checks, use a compiler rebuilt from the current sources.
 Test a real pipeline under `set -o pipefail` and check both exit status and final byte count on failure.
+When checking help under `pipefail`, capture the complete output before using `grep -q` so an early match cannot give the launcher SIGPIPE.
 A stream has no persistent entry path, so bypass the file cache and keep stdin separate from the resident session protocol.
 
 For recovery launcher changes, run `node tests/cli-recovery.mjs "$work" FILE.wasm` with an absolute compiler path and a private temporary directory.

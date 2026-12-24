@@ -19,6 +19,7 @@ inspection_forms() {
                 "$head --sexp [--with-definition] (FILE | -) --select QUERY")
       fi ;;
     references|rename)
+      if [[ $1 == rename ]]; then head+=" [--edits]"; fi
       forms=("$head (FILE | -) {LINE COLUMN | --offset N | --select QUERY}")
       if [[ $1 == rename ]]; then forms[0]+=' NAME'; fi ;;
   esac
@@ -1266,7 +1267,10 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     [[ -n $workspace ]] || invalid=1
     shift 2
   fi
-  if [[ $mode == calls && ${1-} == --bindings ]]; then
+  if [[ $mode == rename && ${1-} == --edits ]]; then
+    query=(rename-edits)
+    shift
+  elif [[ $mode == calls && ${1-} == --bindings ]]; then
     query=(calls-with-bindings)
     shift
   elif [[ $mode == type ]]; then

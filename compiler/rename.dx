@@ -2,6 +2,7 @@
 (import position)
 (import source)
 (import std/array)
+(import std/json)
 (import std/map)
 (import std/option)
 (import std/reader)
@@ -16,17 +17,23 @@
       (text/slice-code-units code start end))))
     (text/join pieces name)))
 
+; Uses the same half-open source spans as a structural replacement.
+(fn/private describe [(forms (array/T reader/Form)) (name text/T)] text/T
+  (let spans (array/map forms (lambda [form]
+    (text/format "[" (get form start) "," (get form end) "]")))
+    (text/format "{\"spans\":[" (text/join spans ",") "],\"replacement\":" (json/quote name) "}")))
+
 ; Replays the entry against the original dependencies and checks both directions of capture.
 (fn preview [(entry text/T) (read source/Loader) (standard bool/T) (resolver (option/T source/Resolver))
-  (anchor pipeline/Anchor) (name text/T)] (result/T text/T text/T)
+  (anchor pipeline/Anchor) (name text/T) (edits bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (input (try/result (source/load-entry entry read standard (variant _ None) resolver) :map-error source/format-error))
     (before (try/result (pipeline/prepare input "function" "")))]
-    (preview-prepared before entry standard anchor name)))
+    (preview-prepared before entry standard anchor name :edits edits)))
 
 ; Previews a rename against the same prepared graph used by editor queries.
 (fn preview-prepared [(before pipeline/Prepared) (entry text/T) (standard bool/T)
-  (anchor pipeline/Anchor) (name text/T) (stream bool/T :default false)] (result/T text/T text/T)
+  (anchor pipeline/Anchor) (name text/T) (stream bool/T :default false) (edits bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (_ (match (reader/read-one name)
       ((Ok (Some {value (Symbol token)})) :when (and (text/= token name) (! (text/= name "_")) (! (text/contains name "/"))) ())
@@ -50,9 +57,9 @@
     (_ (if (array/any forms (lambda [form]
       (match (get form value) ((Symbol token) (! (text/= token old))) (_ true))))
       (raise "cannot rename an implicit or shared local reference") ()))
-    (edits (array/map forms (lambda [form] (get form start))))
+    (starts-of-edits (array/map forms (lambda [form] (get form start))))
     (delta (- (text/code-unit-length name) (text/code-unit-length old)))
-    (shift (lambda [(offset i32/T)] (if (< offset 0) offset (+ offset (* delta (array/lower-bound edits offset))))))
+    (shift (lambda [(offset i32/T)] (if (< offset 0) offset (+ offset (* delta (array/lower-bound starts-of-edits offset))))))
     (code (replace (get file text) forms name))
     (files ((map/create text/T text/T)))
     (_ (array/for-each (get input units) (lambda [unit]
@@ -75,4 +82,4 @@
     (changed (array/filter-indexed starts (lambda [i _] (!= (shift (array/get original i)) (array/get actual i)))))]
     (match (array/maybe-get changed 0)
       ((Some at) (raise (text/format (source/location file at) ": rename would change the binding")))
-      (_ (variant _ Ok code)))))
+      (_ (variant _ Ok (if edits (describe forms name) code))))))

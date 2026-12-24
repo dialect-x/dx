@@ -1,5 +1,6 @@
 (import pipeline)
 (import std/array)
+(import std/json)
 (import rename)
 (import source)
 (import std/result)
@@ -47,6 +48,28 @@
       (same 9 "longer" false)
       (= (source/parse-count saved) 0)
       (= (source/parse-count cache) 1))))
+
+(struct/private Edits [(spans (array/T (array/T i32/T))) (replacement text/T)] :derive [json/Decode])
+
+(test "applying checked edits backwards reproduces the preview across shadowing and Unicode"
+  (let/* [
+    (code "; 🙂\r\n(fn f [(x i32/T)] i32/T (let x (+ x 1) (do \"x\" x))) ; x")
+    (run (lambda [(edits bool/T)]
+      (rename/preview "sample.dx" (lambda [_] (variant _ Ok code)) false (variant _ None)
+        (variant _ Offset 14) "amount" :edits edits)))]
+    (match (run true)
+      ((Ok reply)
+        (match ((json/read-as Edits) reply)
+          ((Ok {:spans :replacement})
+            (let revised (array/fold-right spans code (lambda [span input]
+              (text/format (text/slice-code-units input 0 (array/get span 0)) replacement
+                (text/slice-code-units input (array/get span 1) (text/code-unit-length input)))))
+              (and
+                (= (array/length spans) 2)
+                (text/= revised "; 🙂\r\n(fn f [(amount i32/T)] i32/T (let x (+ amount 1) (do \"x\" x))) ; x")
+                (match (run false) ((Ok preview) (text/= preview revised)) (_ false)))))
+          (_ false)))
+      (_ false))))
 
 (test "stream rename rechecks against the original import snapshot"
   (let/* [

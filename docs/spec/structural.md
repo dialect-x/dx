@@ -20,7 +20,9 @@ The response contains the complete revised source on success or a diagnostic on 
 The original snapshot stays available after either outcome.
 
 Resident checker sessions accept `rename POSITION NAME` on saved and unsaved entries.
-A successful reply contains the full revised text in `source` and does not change the file or the current revision.
+By default a successful reply contains the full revised text in `source`.
+With `rename --edits POSITION NAME`, the reply contains the [replacement and original spans](../../.claude/skills/dx/references/commands/types.md) in `edits`.
+Both forms leave the file and current revision unchanged.
 The compiler replays the edit with the prepared graph’s namespace resolver and dependency texts.
 Both saved and unsaved previews reject binding capture even if the types agree.
 

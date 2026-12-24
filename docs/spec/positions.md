@@ -56,6 +56,8 @@ It rechecks the proposed source with the original dependencies and compares loca
 For a cached graph, the preview forks the parsed documents from the original revision even if the workspace has since loaded another entry.
 The preview and structural patches share the incremental checker with a private history so a successful or rejected preview leaves the original snapshot available.
 Both revisions still resolve the local bindings of every affected spelling.
+[dx rename --edits](../../.claude/skills/dx/references/commands/types.md) returns the checked binding and reference spans in the original buffer.
+The [command checks](../../tests/commands/rename-edits.sh) compare saved and unsaved requests, ambiguous selectors and capture diagnostics.
 The [regressions](../../compiler/rename.test.dx) include type-correct capture in both directions, nested closures and shared field shorthand.
 
 The self-hosted `dx references` command finds same-spelling symbols in the entry file that resolve to one definition.

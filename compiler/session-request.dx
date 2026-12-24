@@ -171,7 +171,7 @@
 (fn valid-inspection [(parts (array/T text/T))] bool/T
   (match parts
     ((:array (:or "bindings" "calls" "calls-with-bindings")) true)
-    ((:array "rename" row col name)
+    ((:array (:or "rename" "rename-edits") row col name)
       (and (! (text/= name "")) (valid (array/literal _ "references" row col))))
     ((:array "effects" "--select" expression) (! (text/= expression "")))
     ((:array "effects" "--select" :rest) false)
@@ -215,18 +215,24 @@
     (match (text/code-unit-at line at) ((:or 9 32) true) (_ false)))
     (skip-space line (+ at 1)) at))
 
-; Holds the position arguments and replacement name for a rename preview.
-(struct Rename [(row text/T) (column text/T) (name text/T)])
+; Holds the position, replacement and output choice for a checked rename.
+(struct Rename [(row text/T) (column text/T) (name text/T) (edits bool/T)])
+
+(fn/private rename-parts [(args (array/T text/T)) (edits bool/T)] (result/T Rename text/T)
+  (match args
+    ((:array "--select" _ _ :rest)
+      (let/* [
+        (last (- (array/length args) 1))
+        (selector (array/init (- last 1) (lambda [i] (array/get args (+ i 1)))))]
+        (variant _ Ok (new Rename "--select" (text/join selector " ") (array/get args last) edits))))
+    ((:array row column name) (variant _ Ok (new Rename row column name edits)))
+    (_ (raise "expected rename POSITION NAME"))))
 
 ; Reassembles the selector before the final bare name, preserving empty fields between spaces.
 (fn try-rename [(parts (array/T text/T))] (result/T Rename text/T)
   (match parts
-    ((:array "rename" "--select" _ _ :rest)
-      (let/* [
-        (last (- (array/length parts) 1))
-        (selector (array/init (- last 2) (lambda [i] (array/get parts (+ i 2)))))]
-        (variant _ Ok (new Rename "--select" (text/join selector " ") (array/get parts last)))))
-    ((:array "rename" row column name) (variant _ Ok (new Rename row column name)))
+    ((:array "rename" "--edits" :rest args) (rename-parts args true))
+    ((:array "rename" :rest args) (rename-parts args false))
     (_ (raise "expected rename POSITION NAME"))))
 
 ; Decodes the JSON string after `check-source` and preserves the query's selector text.

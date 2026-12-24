@@ -34,14 +34,28 @@ Use a required parameter or an explicit local binding and supply one unqualified
 For example, `./dx rename tools/find-files.dx --select '(inside (form iter/filter) (atom files))' paths` preserves the unrelated parameter named `files`.
 In `(let keep (lambda [x] x) (let alias keep (alias 42)))`, renaming `keep` changes the declaration and the initializer of `alias`.
 Renaming `alias` changes its binding and call while leaving `keep` intact.
-The command writes the entire revised source to stdout and preserves line endings and trailing whitespace.
+By default the command writes the entire revised source to stdout and preserves line endings and trailing whitespace.
 It never writes the file.
 A failure produces a diagnostic on stderr and no source.
 The compiler checks the revised program and compares local bindings for both names to catch capture even when the types agree.
 Expand record shorthand first and handle optional parameters, defaulted parameters and top-level names separately.
 
+Use `--edits` before the filename to get a checked [structural replacement](patch-api.md) as JSON.
+Each pair in `spans` is a half-open range of UTF-16 code units in the original buffer, ordered by increasing start.
+Apply the same `replacement` to the spans from last to first before making any other edits to that buffer.
+
+```sh
+printf '%s' '(fn f [(x i32/T)] i32/T (+ x 1))' | ./dx rename --edits - --offset 8 amount
+```
+
+```json
+{"spans":[[8,9],[27,28]],"replacement":"amount"}
+```
+
 In a resident `dx check --stdio FILE` session, omit the file argument and send `rename LINE COLUMN NAME`, `rename --offset N NAME` or `rename --select QUERY NAME`.
 Write the selector directly without shell quotes.
+Add `--edits` immediately after `rename` for the same object in the reply’s `edits` field.
+For an unsaved revision, the spans refer to the source supplied with `check-source`.
 For a structural edit, send `patch` followed by one or more `(replace QUERY FORM)` or `(remove QUERY)` clauses on the same line.
 Every clause matches the original entry and the compiler checks the combined result under that entry’s path.
 Use `:expect N` inside a clause to [require a match count](patch.md).

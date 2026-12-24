@@ -234,7 +234,9 @@ if [[ $1 == inspection ]]; then
       fi
       printf 'Print checked %s as a versioned S-expression with UTF-16 spans.\n' "$facts" ;;
     references|rename)
-      if [[ $2 == rename ]]; then printf '%s\n' 'Preview a local rename on stdout without modifying the file.'
+      if [[ $2 == rename ]]; then
+        printf '%s\n' 'Preview a local rename on stdout without modifying the file.' \
+          'Use --edits to print JSON with original UTF-16 spans and the replacement.'
       else printf '%s\n' 'Find same-spelling symbols in this file that resolve to the selected definition.'; fi
       printf '%s\n' 'Use a one-based line and column, a UTF-16 offset or a selector matching exactly one symbol.' ;;
     effects)
@@ -305,6 +307,7 @@ describe check 'Check types and diagnostics.' "$source_note" \
 'With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
 Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).
 Use rename POSITION NAME for a checked preview in the source field without writing a file.
+Use rename --edits POSITION NAME for UTF-16 spans and a replacement in the edits field.
 Use patch followed by replace, rewrite, splice or remove clauses to check simultaneous edits.
 Add :expect N inside an edit clause to require exactly N matches.
 Each line receives one JSON reply.'

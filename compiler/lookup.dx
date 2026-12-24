@@ -347,6 +347,8 @@
       (text/format "dx-" (if clock "clock-" "") (if process "process-" "") (if tcp "tcp-" "") (if mapped "trace-" "") "v1")
       "")))
 
+(enum/private RenameFormat (QuotedSource) (RawSource) (EditList))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
@@ -356,7 +358,7 @@
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
-  (raw-rename bool/T :default false)
+  (rename-format RenameFormat :default (variant _ QuotedSource))
   (test-filter text/T :default "")
   (group (option/T suite/Group) :optional)
   (saved (option/T Listing) :default (variant _ None))]
@@ -419,20 +421,22 @@
         (match names
           ((:array row col name) :when (match owner ((None) true) (_ false))
             (let/* [
+              (rename-edits (match rename-format ((EditList) true) (_ false)))
               (code (try/result (match (get request entry)
                 ((Some entry)
                   (let resolver (if (get request library)
                     (variant option/T Some (library/resolver (try/result (libraries (path/parent entry) (variant _ None)))))
                     (variant _ None))
                     (rename/preview entry (lambda [file] (read (get request separate) file))
-                      (get request standard) resolver (anchor row col) name)))
+                      (get request standard) resolver (anchor row col) name :edits rename-edits)))
                 ((None)
                   (let/* [
                     (input (try/result (program request (variant _ None))))
                     (before (try/result (pipeline/prepare input "function" "")))]
                     (rename/preview-prepared before "<stdin>" (get request separate)
-                      (anchor row col) name :stream true))))))]
-              (return (variant _ Ok (variant _ Lines (array/literal text/T (if raw-rename code (json/quote code))))))))
+                      (anchor row col) name :stream true :edits rename-edits))))))]
+              (return (variant _ Ok (variant _ Lines (array/literal text/T (match rename-format
+                ((QuotedSource) (json/quote code)) (_ code))))))))
           (_ (raise "rename expects a position and replacement name without --from"))))
       ((:or (Deps) (DepsJson))
         (let/* [
@@ -960,8 +964,10 @@
             (lambda [prepared _]
               (let code (try/result (rename/preview-prepared prepared
                 (option/value-or (get (get cache input) entry) "") (get (get cache input) standard)
-                (anchor (get request row) (get request column)) (get request name)))
-                (variant _ Ok (text/format "{\"ok\":true,\"source\":" (json/quote code) "}")))))))
+                (anchor (get request row) (get request column)) (get request name) :edits (get request edits)))
+                (variant _ Ok (if (get request edits)
+                  (text/format "{\"ok\":true,\"edits\":" code "}")
+                  (text/format "{\"ok\":true,\"source\":" (json/quote code) "}"))))))))
       ((:as (:array "references" row col :rest) parts) :when (or (text/= row "--select")
         (= (array/length parts) 3))
         (let value (if (text/= row "--select")
@@ -1474,14 +1480,15 @@
               ("type" (variant Query TypeAt))
               ("definition" (variant _ DefinitionAt))
               ("references" (variant _ References))
-              ("rename" (variant _ Rename))
+              ((:or "rename" "rename-edits") (variant _ Rename))
               ("effects" (variant _ Effects))
               ("calls" (variant _ Calls))
               ("calls-with-bindings" (variant _ CallsWithBindings))
               ("bindings" (variant _ Bindings))
               (_ (trap))))
             (locate (locations root standard (match (get entry entry) ((None) true) (_ false))))]
-            (match (show-diagnostic entry locate (batch entry (variant _ None) query names :locate locate :raw-rename true))
+            (match (show-diagnostic entry locate (batch entry (variant _ None) query names
+              :locate locate :rename-format (if (text/= mode "rename-edits") (variant _ EditList) (variant _ RawSource))))
               ((Ok (Lines (:array answer))) :when (text/= mode "rename") (cli/print answer))
               ((Ok (Lines (:array ""))) (empty-inspection file mode names))
               ((Ok (Lines (:array answer))) (cli/println answer))

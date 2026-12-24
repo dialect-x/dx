@@ -74,14 +74,15 @@ Use `dx size --functions` to [list core function sizes](docs/spec/sections.md) w
 Use the adapter’s [prepare-queries callback](docs/guide/compiler.md) to [measure definition batches](bench/locations.md#batched-definition-locations) in dX.
 Use `prepare-renames` to [preview local replacements](docs/guide/compiler.md) on one immutable snapshot and [measure repeated requests](bench/locations.md#renaming-and-type-queries) in dX.
 Cached [rename previews](docs/spec/positions.md) reuse the original parsed dependencies and check each replacement in a private revision.
+Use [dx rename --edits](.claude/skills/dx/references/commands/types.md) for checked UTF-16 replacements in files, stdin and resident editor sessions.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Add `dx rename --edits` for editor integrations that need individual UTF-16 replacements instead of the full revised source.
-Verify that applying those edits produces the normal preview and rejects the same capture errors.
+Port the [snapshot edit benchmark](bench/edits.md) to dX with a reusable adapter interface for applying changes to in-memory files.
+Check each revision and retain the previous snapshot after a failed edit.
 
 ## Bootstrap details
 
