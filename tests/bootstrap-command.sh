@@ -5,6 +5,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 seed=$1
 adapter=$2
+driver=$3
 mkdir "$work/one pass"
 command="$work/one pass/command.wasm"
 module="$work/one pass/module.wasm"
@@ -26,6 +27,31 @@ reject 'Output already exists' --module "$module" missing.wasm
 cmp "$command" "$seed"
 cmp "$module" "$adapter"
 
+# Reuse the same driver in a checkout without a command seed or driver source.
+pair=(--from-adapter "$module" "$driver")
+reject 'Usage:' --module "$work/bad.wasm" --from-adapter "$module"
+reject 'Usage:' "$work/bad" "${pair[@]}"
+reject 'Expected an import-free adapter' --command "$work/bad.wasm" --from-adapter "$command" "$driver"
+[[ ! -e $work/bad.wasm ]]
+mkdir "$work"/{compiler,std,tools}
+cp -- compiler/*.dx "$work/compiler/"
+cp -- std/*.dx "$work/std/"
+cp -- tools/bootstrap.sh "$work/tools/"
+(
+  cd "$work"
+  tools/bootstrap.sh --command lookup.wasm "${pair[@]}"
+  cmp "$command" lookup.wasm
+  mv compiler/adapter.dx original
+  echo '(fn broken [] i32/T missing-bootstrap-name)' > compiler/adapter.dx
+  reject "compiler/adapter.dx:1:21: unbound name 'missing-bootstrap-name'" --module next.wasm "${pair[@]}"
+  [[ ! -e next.wasm && ! -s out ]]
+  mv -f original compiler/adapter.dx
+  tools/bootstrap.sh --module next.wasm "${pair[@]}"
+  cmp "$module" next.wasm
+  reject 'Output already exists' --module next.wasm "${pair[@]}"
+  cmp "$module" next.wasm
+)
+
 # A successful process exit cannot certify a valid compiler or the requested interface.
 mkdir "$work/bin"
 cat > "$work/bin/wasmtime" <<'SH'
@@ -43,10 +69,17 @@ reply=$command reject 'Expected an import-free compiler module' --module "$bad" 
 wasm-tools parse -o "$work/imports.wasm" <<'WAT'
 (module
   (import "host" "call" (func))
+  (func (export "build-files"))
   (func (export "build-command"))
   (func (export "compile-module")))
 WAT
 reply=$work/imports.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
+wasm-tools parse -o "$work/no-driver.wasm" <<'WAT'
+(module
+  (func (export "build-command"))
+  (func (export "compile-module")))
+WAT
+reply=$work/no-driver.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
 if reply=$command status=1 tools/bootstrap.sh --command "$bad" "$seed"; then exit 1; fi
 [[ ! -e $bad ]]
 printf 'damaged' > "$work/invalid"

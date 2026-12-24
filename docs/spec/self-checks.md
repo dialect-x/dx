@@ -61,6 +61,9 @@ It then builds every example in the clean checkout, runs a mapped greeting and e
 The published `dx.wasm` is the tested standalone compiler command.
 The [single-output checks](../../tests/bootstrap-command.sh) build the WASI command and import-free adapter with `tools/bootstrap.sh --command` and `tools/bootstrap.sh --module` in an environment without Node.
 Both results must match the independently built compilers byte for byte.
+The directory bootstrap retains the [dX driver](../../tools/bootstrap.dx) as `bootstrap.wasm` after using it to verify both artifacts.
+With `--from-adapter ADAPTER.wasm DRIVER.wasm`, the same checks run in a checkout without a command seed.
+The driver must report a broken source at its original location and reproduce the module after repair.
 Only a validated result with the expected interface can be linked into a new destination.
 The [JavaScript bootstrap tool](../../tools/bootstrap.mjs) also accepts a trusted in-memory compiler with the current adapter interface and no host imports.
 It builds the WASI command by default or the import-free adapter with `--module`.

@@ -5,10 +5,17 @@ mode=
 case ${1-} in
   --command|--module) mode=$1; shift ;;
 esac
-if (( $# > 2 )) || [[ ${1-lib} == '' || ${1-} == --* || ${2-seed} == '' || ( -n $mode && $# == 0 ) ]]; then
+usage() {
   echo 'Usage: tools/bootstrap.sh [NEW_DIRECTORY [TRUSTED_COMMAND.wasm]]' >&2
-  echo '       tools/bootstrap.sh (--command | --module) OUTPUT.wasm [TRUSTED_COMMAND.wasm]' >&2
+  echo '       tools/bootstrap.sh (--command | --module) OUTPUT.wasm [TRUSTED_COMMAND.wasm | --from-adapter ADAPTER.wasm DRIVER.wasm]' >&2
   exit 2
+}
+if [[ ${1-lib} == '' || ${1-} == --* || ( -n $mode && $# == 0 ) ]]; then usage; fi
+from_adapter=
+if [[ ${2-} == --from-adapter ]]; then
+  from_adapter=1
+  [[ -n $mode && $# == 4 && -n ${3-} && -n ${4-} ]] || usage
+elif (( $# > 2 )) || [[ ${2-seed} == '' || ${2-} == --* ]]; then usage
 fi
 repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 out=${1-"$repo/lib"}
@@ -17,7 +24,10 @@ if [[ -e $out || -L $out ]]; then echo "Output already exists: $out" >&2; exit 1
 umask 077
 work=$(mktemp -d "${out%/*}/.bootstrap-XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-if (( $# == 2 )); then
+if [[ -n $from_adapter ]]; then
+  cp -- "$3" "$work/adapter.wasm"
+  cp -- "$4" "$work/driver.wasm"
+elif (( $# == 2 )); then
   cp -- "$2" "$work/seed.wasm"
 else
   bash "$repo/tools/seed.sh" "$work/seed.wasm" >/dev/null
@@ -32,11 +42,27 @@ run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-h
 command_build() {
   "${run[@]}" "$1" --std --entry "$2" "$3" </dev/null > "$4"
 }
+# Pass the same source list to the dX driver for single builds and self-hosting checks.
+adapter_build() {
+  "${run[@]}" --preload "adapter=$1" "$2" "$3" compiler/*.dx std/*.dx </dev/null > "$4"
+}
+# The driver needs build-files even when the adapter also serves JavaScript hosts.
+driver_interface() {
+  ! grep -q '^  (import ' "$1" && grep -q '^  (export "build-files" (func ' "$1"
+}
 if [[ -n $mode ]]; then
-  if [[ $mode == --command ]]; then
-    command_build ../seed.wasm compiler/lookup.dx build ../artifact.wasm
+  if [[ $mode == --command ]]; then entry=compiler/lookup.dx; query=build
+  else entry=compiler/adapter.dx; query=module
+  fi
+  if [[ -n $from_adapter ]]; then
+    wasm-tools print --skeleton ../adapter.wasm > ../seed-interface
+    if ! driver_interface ../seed-interface; then
+      echo 'Expected an import-free adapter with a build-files export' >&2
+      exit 1
+    fi
+    adapter_build ../adapter.wasm ../driver.wasm "$entry" ../artifact.wasm
   else
-    command_build ../seed.wasm compiler/adapter.dx module ../artifact.wasm
+    command_build ../seed.wasm "$entry" "$query" ../artifact.wasm
   fi
   # Validate and inspect the interface without executing the new compiler.
   wasm-tools validate ../artifact.wasm
@@ -44,7 +70,7 @@ if [[ -n $mode ]]; then
   if [[ $mode == --command ]]; then
     grep -q '^  (export "_start" (func ' ../interface ||
       { echo 'Expected a WASI compiler command' >&2; exit 1; }
-  elif grep -q '^  (import ' ../interface ||
+  elif ! driver_interface ../interface ||
        ! grep -q '^  (export "build-command" (func ' ../interface ||
        ! grep -q '^  (export "compile-module" (func ' ../interface; then
     echo 'Expected an import-free compiler module' >&2
@@ -75,12 +101,10 @@ command_build ../output/dx.wasm compiler/adapter.dx module ../output/adapter.was
 command_build ../output/dx.wasm tools/unpack-builds.dx build ../unpack.wasm
 # The driver supplies the first entry even when the manifest has just one helper.
 "${run[@]}" ../output/dx.wasm --std --entry tools/bootstrap.dx build -- --batch "${entries[@]}" </dev/null |
-  (cd ../output && "${run[@]}" ../unpack.wasm driver.wasm "${outputs[@]}")
-mv ../output/driver.wasm ../driver.wasm
+  (cd ../output && "${run[@]}" ../unpack.wasm bootstrap.wasm "${outputs[@]}")
 # The import-free adapter receives all sources from the dX driver through WasmGC arrays.
 for entry in adapter lookup; do
-  "${run[@]}" --preload adapter=../output/adapter.wasm ../driver.wasm \
-    "compiler/$entry.dx" compiler/*.dx std/*.dx </dev/null > "../$entry.wasm"
+  adapter_build ../output/adapter.wasm ../output/bootstrap.wasm "compiler/$entry.dx" "../$entry.wasm"
 done
 cmp ../output/adapter.wasm ../adapter.wasm
 cmp ../output/dx.wasm ../lookup.wasm

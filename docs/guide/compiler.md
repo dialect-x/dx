@@ -20,7 +20,7 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests.
 Run these commands from the repository root with Bash, Node.js and Wasmtime available.
 On Linux amd64, run `tools/bootstrap.sh` from a fresh checkout with Bash, GNU coreutils, curl and Wasmtime 48.
-It downloads the [pinned seed](../../tools/seed.txt), verifies its SHA-256 digest and creates a new `lib` directory containing `dx.wasm`, `adapter.wasm` and the [evaluation helpers](../spec/evaluator.md) listed in [the helper manifest](../../tools/eval-helpers.txt).
+It downloads the [pinned seed](../../tools/seed.txt), verifies its SHA-256 digest and creates a new `lib` directory containing `dx.wasm`, `adapter.wasm`, `bootstrap.wasm` and the [evaluation helpers](../spec/evaluator.md) listed in [the helper manifest](../../tools/eval-helpers.txt).
 The command rebuilds itself and the [dX driver](../../tools/bootstrap.dx) passes the same source snapshot to the in-memory compiler.
 The compiler builds the evaluation helpers in one batch and the [dX decoder](../../tools/unpack-builds.dx) checks each frame and its Wasm section boundaries.
 The directory appears only after every helper succeeds and both compiler outputs match byte for byte.
@@ -40,6 +40,16 @@ Use the directory build above when you need to verify that successive generation
 ```sh
 tools/bootstrap.sh --command next-command.wasm /path/to/seed.wasm
 tools/bootstrap.sh --module next-adapter.wasm /path/to/seed.wasm
+```
+
+To rebuild after a compiler edit without Node or a command seed, reuse the adapter and driver from a trusted directory build.
+The driver reads a fresh snapshot of `compiler/` and `std/` on each invocation.
+Wasmtime preloads the adapter and links its `build-files` export to the driver.
+Use a matching pair if the interface changes.
+
+```sh
+tools/bootstrap.sh --command edited.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm
+tools/bootstrap.sh --module edited-adapter.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm
 ```
 
 For a fresh checkout, `tools/seed.sh` installs the pinned command directly at `lib/dx.wasm` without Node.

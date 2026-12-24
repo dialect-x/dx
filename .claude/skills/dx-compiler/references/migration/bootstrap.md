@@ -8,7 +8,10 @@ The native clean bootstrap compares both files against independent builds with N
 
 With a trusted command seed and wasm-tools, run `tools/bootstrap.sh --command OUTPUT.wasm SEED.wasm` or `tools/bootstrap.sh --module OUTPUT.wasm SEED.wasm` for a single generation without Node.
 The [single-output checks](../../../../../tests/bootstrap-command.sh) compare both outputs and cover competing writers.
-Use [the JavaScript helper](../../../../../tools/bootstrap.mjs) for an in-memory seed.
+To reuse the driver from a trusted directory build, run `tools/bootstrap.sh --command OUTPUT.wasm --from-adapter DIR/adapter.wasm DIR/bootstrap.wasm`.
+Use `--module` for an adapter output.
+Both modes use a private source snapshot and require wasm-tools.
+Use [the JavaScript helper](../../../../../tools/bootstrap.mjs) for an in-memory seed without a matching driver.
 For repeated edits prefer a trusted import-free adapter seed when available.
 After using a newer language feature in the compiler or its dependencies, build once with the [pinned release](../../../../../spec.md#current-bootstrap) before starting the full suite.
 For v0.2.0, pass null references explicitly at the call site with their concrete type, such as `(ref/null signature/Contract)`.
