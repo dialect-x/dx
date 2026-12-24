@@ -1,7 +1,9 @@
 (import std/array)
 (import std/cli)
 (import std/command)
+(import std/iter)
 (import std/json)
+(import std/option)
 (import std/result)
 (import std/source-map :as sm)
 (import std/text)
@@ -32,15 +34,28 @@
 (fn/private one-based [(n i32/T)] i64/T
   (i64/+ (i64/from-i32 n) (i64/literal "1")))
 
-(fn/private locate [(index sm/Index) (sources (array/T text/T)) (offset i32/T)] (result/T text/T text/T)
-  (match (sm/maybe-lookup index offset)
+; Selects point lookups in argument order or all mapping segments in encoded order.
+(enum Query (Points (array/T i32/T)) (Segments))
+
+(fn/private query [(segments bool/T) (args (array/T text/T))] (result/T Query text/T)
+  (if segments
+    (if (= (array/length args) 0) (variant _ Ok (variant _ Segments))
+      (raise "cannot combine --segments with offsets"))
+    (if (= (array/length args) 0) (raise "expected an offset or --segments")
+      (let offsets (try/result (array/try-map args parse-offset)
+        :map-error (lambda [arg] (text/format "invalid offset " arg)))
+        (variant _ Ok (variant _ Points offsets))))))
+
+(fn/private display [(sources (array/T text/T)) (location (option/T sm/Location))] (result/T text/T text/T)
+  (match location
     ((None) (variant _ Ok "unmapped"))
     ((Some {:source :line :column})
       (match (array/maybe-get sources source)
         ((None) (variant _ Err (text/format "unknown source index " source)))
         ((Some path) (variant _ Ok (text/format path ":" (one-based line) ":" (one-based column))))))))
 
-(fn/private resolve [(input text/T) (offsets (array/T i32/T))] (result/T (array/T text/T) text/T)
+; Resolves a complete source map request before returning any output lines.
+(fn resolve [(input text/T) (request Query)] (result/T (array/T text/T) text/T)
   (let map (try/result ((json/read-as Sidecar) input) :map-error (lambda [e] (text/of e)))
     (if (!= (get map version) 3) (variant _ Err "expected source map version 3")
       (match (sm/try-decode (get map mappings))
@@ -48,22 +63,30 @@
           (Overflow at) (DecreasingOffset at) (ExtraField at)))
           (variant _ Err (text/format "invalid mappings at UTF-16 offset " at)))
         ((Ok index)
-          (array/try-map offsets (lambda [offset] (locate index (get map sources) offset))))))))
+          (let sources (get map sources)
+            (match request
+              ((Points offsets)
+                (array/try-map offsets (lambda [offset] (display sources (sm/maybe-lookup index offset)))))
+              ((Segments)
+                (array/try-of-iter (iter/map (sm/segments index) (lambda [segment]
+                  (result/map (display sources (get segment location)) (lambda [position]
+                    (text/format (get segment offset) "\t" position))))))))))))))
 
 (fn/private fail [(message text/T) (code i32/T)] unit/T
   (do (cli/eprintln (text/format "locate: " message)) (cli/exit code)))
 
-; Traces Wasm byte offsets back to source.
-; Resolves decimal or hexadecimal offsets against a source map read from stdin.
+; Resolves byte offsets or lists the segments of a dX source map read from stdin.
 (fn main [] unit/T
-  (let args (cli/parse-as "locate" "Resolve Wasm byte offsets using a dX source map on stdin."
-    (command/rest "offset" "Decimal or 0x-prefixed byte offset." :required true))
-    (match (array/try-map args parse-offset)
-      ((Err arg) (fail (text/format "invalid offset " arg) 2))
-      ((Ok offsets)
-        (match (cli/read-stdin-text)
-          ((Err _) (fail "could not read UTF-8 from stdin" 1))
-          ((Ok input)
-            (match (resolve input offsets)
-              ((Err message) (fail message 1))
-              ((Ok lines) (array/for-each lines (lambda [line] (cli/println line)))))))))))
+  (match (cli/parse-as "locate" "Resolve Wasm byte offsets using a dX source map on stdin."
+    (command/combine
+      (command/flag "segments" :help "List every byte offset and source position, including gaps.")
+      (command/rest "offset" "Decimal or 0x-prefixed byte offset.")
+      query))
+    ((Err why) (fail why 2))
+    ((Ok request)
+      (match (cli/read-stdin-text)
+        ((Err _) (fail "could not read UTF-8 from stdin" 1))
+        ((Ok input)
+          (match (resolve input request)
+            ((Err message) (fail message 1))
+            ((Ok lines) (array/for-each lines (lambda [line] (cli/println line))))))))))

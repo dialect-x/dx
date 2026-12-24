@@ -62,14 +62,15 @@ Use [option/transpose and result/transpose](.claude/skills/dx/references/standar
 Use `source-map/segments` to [inspect mapped call positions](bench/emission.md#repeated-call-positions) with `bench/call-positions.sh`.
 Run `bench/binary-emission.sh` to [measure ten binary emission fixtures](bench/emission.md#direct-binary-emission-for-fixtures) without Node.
 Use `bench/recover.sh` to [measure Wasm recovery](bench/emission.md#wasm-source-recovery) with and without transfer costs.
+List every segment of a Wasm source map with [dx locate --segments](.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace).
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Add `dx locate --segments` to list decoded byte offsets and source positions from a sidecar on stdin.
-Show explicit gaps and repeated offsets and reject a mixture of listing and point queries.
+Add machine-readable output to `dx locate` for point lookups and complete segment listings.
+Preserve query order and repeated offsets, represent gaps explicitly and quote unusual source paths.
 
 ## Bootstrap details
 

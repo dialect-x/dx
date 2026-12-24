@@ -1,0 +1,21 @@
+(import locate)
+
+(test "listing preserves repeated offsets while lookup uses the final mapping"
+  (let input "{\"version\":3,\"sources\":[\"lib%20one.dx\"],\"mappings\":\"AAAA,A,AACA,C\"}"
+    (and
+      (match (locate/resolve input (variant _ Segments))
+        ((Ok (:array "0\tlib%20one.dx:1:1" "0\tunmapped" "0\tlib%20one.dx:2:1" "1\tunmapped")) true)
+        (_ false))
+      (match (locate/resolve input (variant _ Points (array/literal _ 1 0 1)))
+        ((Ok (:array "unmapped" "lib%20one.dx:2:1" "unmapped")) true)
+        (_ false)))))
+
+(test "empty maps have no segments"
+  (match (locate/resolve "{\"version\":3,\"sources\":[],\"mappings\":\"\"}" (variant _ Segments))
+    ((Ok (:array)) true)
+    (_ false)))
+
+(test "listing checks even an unknown source superseded at the same byte"
+  (match (locate/resolve "{\"version\":3,\"sources\":[\"x\"],\"mappings\":\"AAAA,ACAA,A\"}" (variant _ Segments))
+    ((Err "unknown source index 1") true)
+    (_ false)))

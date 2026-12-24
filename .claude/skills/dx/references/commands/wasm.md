@@ -135,3 +135,19 @@ Lines and UTF-16 columns in this command start at one.
 The [library API](../standard-library/encoding.md#wasm-source-map-segments) uses zero-based coordinates.
 Use the sidecar from the same build as the backtrace.
 The tool does not open the source files or check which binary produced the offsets.
+
+Use `./dx locate --segments < FILE.wasm.map` to list the complete map in encoded order.
+Each row starts with a decimal byte offset and a tab, followed by a source position or `unmapped`.
+A gap starts at the byte on its row.
+When several rows have the same offset, a point lookup uses the last one.
+An empty mapping produces no rows.
+Supply either offsets or `--segments` in one request.
+
+```sh
+echo '{"version":3,"sources":["math.dx"],"mappings":"gBACA,I"}' | ./dx locate --segments
+```
+
+```text
+16	math.dx:2:1
+20	unmapped
+```

@@ -86,7 +86,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   source "$repo/tools/command-help.sh" help "$@"
   exit
 fi
-[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
   echo 'DX_CACHE_DIR must be an absolute path' >&2
   exit 2
@@ -129,8 +129,8 @@ case $mode in
 esac
 if [[ $mode == locate ]]; then
   mode=run
-  if [[ $1 == --compiler ]]; then
-    [[ $# -ge 3 ]] || { usage; exit 2; }
+  if [[ ${1-} == --compiler ]]; then
+    [[ $# -ge 2 ]] || { usage; exit 2; }
     set -- "$1" "$2" "$repo/tools/locate.dx" "${@:3}"
   else
     set -- "$repo/tools/locate.dx" "$@"

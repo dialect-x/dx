@@ -21,3 +21,4 @@ repeated tests/commands/repeated.sh --native
 formats tests/commands/formats.sh --native
 csv-json tests/commands/csv-json.sh --native
 paste tests/commands/paste.sh --native
+locate tests/commands/locate.sh

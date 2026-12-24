@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+dx="$repo/dx"
+echo '{"version":3,"sources":["x.dx"],"mappings":"AAAA,A,AACA,C"}' > input
+"$dx" locate --segments < input > out
+printf '0\tx.dx:1:1\n0\tunmapped\n0\tx.dx:2:1\n1\tunmapped\n' | cmp - out
+"$dx" locate 0x1 0 < input > out
+printf 'unmapped\nx.dx:2:1\n' | cmp - out
+"$dx" locate --help > help
+grep -Fq -- '--segments' help
+
+reject() {
+  local expected=$1 message=$2 status=0
+  shift 2
+  "$dx" locate "$@" > out 2> err || status=$?
+  [[ $status == "$expected" && ! -s out ]]
+  printf 'locate: %s\n' "$message" | cmp - err
+}
+reject 2 'cannot combine --segments with offsets' --segments 0 < /dev/null
+reject 2 'expected an offset or --segments' < /dev/null
+reject 1 'unknown source index 1' --segments <<< '{"version":3,"sources":["x"],"mappings":"AAAA,CCAA"}'
+reject 1 'invalid mappings at UTF-16 offset 5' --segments <<< '{"version":3,"sources":["x"],"mappings":"AAAA,?"}'
+
+cat > sample.dx <<'DX'
+(fn divide [(x i32/T)] i32/T (i32// 42 x))
+(fn main [] unit/T
+  (do
+    (divide 1)
+    (divide 2)
+    ()))
+DX
+"$dx" build sample.dx --source-map -o sample.wasm
+"$dx" locate --segments < sample.wasm.map > segments
+# A lookup sees only the final segment at each byte.
+awk -F '\t' 'NR > 1 && $1 != last {print previous} {last=$1; previous=$0} END {print previous}' segments > final
+cut -f2- final > expected
+grep -Fxq 'sample.dx:4:5' expected
+grep -Fxq 'sample.dx:5:5' expected
+mapfile -t offsets < <(cut -f1 final)
+"$dx" locate "${offsets[@]}" < sample.wasm.map > out
+cmp expected out
