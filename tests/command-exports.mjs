@@ -1,6 +1,5 @@
 import {fixtureCommand, fixtureResult} from './fixture.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
-import {checkDerivations} from './derivation.mjs'
 import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
@@ -1232,7 +1231,7 @@ const checks = new Map([
   ['closures', 'closure-command'],
   ['literal', 'literal-command'],
   ['literal-arrays', 'literal-array-command'],
-  ['derivations', () => residentBuilds(checkDerivations)],
+  ['derivations', 'derivation-command'],
   ['binding-depth', 'binding-depth'],
   ['trait-reachability', () => residentBuilds(checkTraitReachability)],
   ['discarded-calls', () => residentBuilds(checkDiscardedCalls)],

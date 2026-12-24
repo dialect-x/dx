@@ -1,0 +1,49 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+(fn/private small [(name text/T) (imports text/T) (traits text/T) (extra text/T)] unit/T
+  (save name (text/format imports "(enum Mode " extra "(Quick) (Full)" traits ")\n"
+    "(fn choose [(full bool/T)] Mode (if full (variant _ Full) (variant _ Quick)))\n")))
+
+(fn/private tags [(count i32/T)] text/T
+  (text/join (array/init count (lambda [i] (text/format "(Case" i ")"))) " "))
+
+; Generates live enumerations with unused implementations and two fully exercised providers.
+(fn main [] unit/T
+  (let/* [
+    (extra "(A) (B) (C) (D) (E) (F) (G) ")
+    (values "(import std/enum)\n")
+    (equal "(import std/equal)\n")
+    (hash "(import std/hash)\n")
+    (order "(import std/order)\n")]
+    (do
+      (small "plain" "" "" "")
+      (small "values" values " :derive [enum/Values]" "")
+      (small "equality" equal " :derive [equal/Eq]" "")
+      (small "hashing" (text/format hash equal) " :derive [equal/Eq hash/Hash]" "")
+      (small "ordering" (text/format order equal) " :derive [equal/Eq order/Ord]" "")
+      (small "expanded" "" "" extra)
+      (small "expanded-values" values " :derive [enum/Values]" extra)
+      (save "large" (text/format values equal hash
+        "(enum Mode " (tags 10001) " :derive [enum/Values equal/Eq hash/Hash])\n"
+        "(fn values [] (array/T Mode) (enum/values))\n"
+        "(fn size [(xs (array/T Mode))] i32/T (array/length xs))\n"
+        "(fn at [(xs (array/T Mode)) (i i32/T)] Mode (array/get xs i))\n"
+        "(fn code [(x Mode)] i32/T (hash/of x))\n"))
+      (save "ordered" (text/format equal values hash order
+        "(enum Mode " (tags 128) " :derive [equal/Eq hash/Hash order/Ord enum/Values])\n"
+        "(fn compare [(a Mode) (b Mode)] i32/T\n"
+        "  (match (order/compare a b) ((Less) -1) ((Equal) 0) ((Greater) 1)))\n"
+        "(fn code [(value Mode)] i32/T (hash/of value))\n"
+        "(fn make [(i i32/T)] Mode (array/get ((enum/values Mode)) i))\n"
+        "(fn same [(a Mode) (b Mode)] bool/T (equal/same a b))\n")))))

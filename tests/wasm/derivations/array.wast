@@ -1,0 +1,15 @@
+;; The client keeps the mutable array opaque between calls to the original provider.
+(module
+  (type $tag (sub (struct (field i32))))
+  (type $tags (array (mut (ref $tag))))
+  (import "provider" "values" (func $values (result (ref $tags))))
+  (import "provider" "size" (func $size (param (ref $tags)) (result i32)))
+  (import "provider" "at" (func $at (param (ref $tags) i32) (result (ref $tag))))
+  (import "provider" "code" (func $code (param (ref $tag)) (result i32)))
+  (export "code" (func $code))
+  (func (export "values") (result (ref array)) call $values)
+  (func (export "size") (param (ref array)) (result i32)
+    local.get 0 ref.cast (ref $tags) call $size)
+  (func (export "at") (param (ref array) i32) (result (ref $tag))
+    local.get 0 ref.cast (ref $tags) local.get 1 call $at))
+(register "large")

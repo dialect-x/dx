@@ -1,0 +1,50 @@
+(import std/array)
+(import std/iter)
+
+; Matches the uniform tag representation without deriving any operations in the client.
+(struct Tag [(index i32/T)] :wasm/open :wasm/structural)
+; Carries the mutable array between calls without exposing its elements.
+(type/alias Tags arrayref)
+
+; Obtains a freshly allocated array of all tags.
+(import/fn values "large" "values" [] Tags)
+; Reads the generated array length.
+(import/fn size "large" "size" [Tags] i32/T)
+; Loads a tag from the generated array.
+(import/fn at "large" "at" [Tags i32/T] Tag)
+; Hashes a tag from the large enumeration.
+(import/fn code "large" "code" [Tag] i32/T)
+
+; Obtains a tag from an independent allocation.
+(import/fn make "ordered" "make" [i32/T] Tag)
+; Hashes a tag from the ordered enumeration.
+(import/fn hash "ordered" "code" [Tag] i32/T)
+; Checks derived structural equality.
+(import/fn same "ordered" "same" [Tag Tag] bool/T)
+; Compares two tags in declaration order.
+(import/fn compare "ordered" "compare" [Tag Tag] i32/T)
+
+; Checks both arrays across the fixed-array construction limit.
+(fn fresh [] bool/T
+  (let/* [
+    (left (values))
+    (right (values))]
+    (and (bool/! (ref/same left right)) (= (size left) 10001) (= (size right) 10001)
+      (iter/all (iter/range 0 10001) (lambda [i]
+        (let/* [
+          (a (at left i))
+          (b (at right i))]
+          (and (bool/! (ref/same a b)) (= (code a) i) (= (code b) i))))))))
+
+; Compares every pair against its indices across the signed single-byte boundary.
+(fn pairs [] bool/T
+  (let/* [
+    (left (array/init 128 make))
+    (right (array/init 128 make))]
+    (iter/all (iter/range 0 128) (lambda [i]
+      (let a (array/get left i)
+        (and (= (hash a) i) (= (hash (array/get right i)) i)
+          (iter/all (iter/range 0 128) (lambda [j]
+            (let b (array/get right j)
+              (and (if (= i j) (same a b) (bool/! (same a b)))
+                (= (compare a b) (if (< i j) -1 (if (= i j) 0 1)))))))))))))

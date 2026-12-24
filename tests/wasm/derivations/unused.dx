@@ -1,0 +1,25 @@
+(import std/text :as fmt)
+
+; Stores the coordinates of a point.
+(struct Point [(x i32/T) (y i32/T)] :derive [fmt/Display])
+
+; Represents stopping or changing a point.
+(enum Event (Stop) (Changed Point) :derive [fmt/Display])
+
+(import std/list)
+(import std/vector)
+
+; Formats a vector of event lists.
+(fn render [(items (vector/T (list/T Event)))] text/T (fmt/of items))
+
+(import std/equal)
+(import std/order)
+
+; Compares an integer vector with itself for equality.
+(fn matches [(xs (vector/T i32/T))] bool/T (equal/same xs xs))
+
+; Compares an integer vector with itself for ordering.
+(fn ordering [(xs (vector/T i32/T))] order/T (order/compare xs xs))
+
+; Runs an empty command so the declarations can be eliminated.
+(fn main [] unit/T ())

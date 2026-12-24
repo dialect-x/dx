@@ -61,4 +61,4 @@ At nine cases a loop becomes smaller.
 It seeds every slot with case zero and replaces the remaining slots with fresh values in reverse index order.
 Only the array length and starting index constants grow with the case count.
 The old emitter expanded large literals into individual stores above the 10,000-element limit for `array.new_fixed`.
-Run `node tests/command-exports.mjs --compiler FILE.wasm derivations` to inspect every tag and compare identities across two calls at 10,001 cases.
+Run `tests/run-wasm.sh --compiler FILE.wasm derivations derivation-command` to inspect every tag and compare identities across two calls at 10,001 cases.
