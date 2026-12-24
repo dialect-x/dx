@@ -20,7 +20,7 @@ The [body checker](../../compiler/body.dx) remembers when a call with arguments 
 It still looks up each binding in the current scope, including [locally shadowed operators](../../tests/standalone/control.test.dx).
 
 The [body checker](../../compiler/body.dx) and [effect checker](../../compiler/effect.dx) link pending work directly through nullable predecessors.
-[Pipeline tests](../../compiler/pipeline.test.dx) check callback factories inside nested initializers and [generated programs](../../verify/effect.mjs) compare inferred effects with executed host calls.
+[Pipeline tests](../../compiler/pipeline.test.dx) check callback factories inside nested initializers and [generated programs](../../verify/effect.sh) compare inferred effects with executed host calls.
 
 The [checked declaration types](../../compiler/declaration.dx) describe enum cases, record fields, function headers and parameter patterns.
 The [symbol index](../../compiler/symbol.dx) and [type resolver](../../compiler/signature.dx) share them without importing the checkers that build them.

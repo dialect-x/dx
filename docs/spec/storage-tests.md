@@ -14,7 +14,7 @@ Its [tests](../../verify/task-pattern.test.dx) check both task orders and distin
 The [dX pattern generator](../../verify/pattern.dx) predicts setup calls and early returns in 1,024 programs with match guards.
 Its [tests](../../verify/pattern.test.dx) check host calls during setup, rejection and invocation separately.
 
-The [record generator](../../verify/record-call.dx) reads the selected collision and alternative fixtures through a shared [text buffer](../../verify/writer.dx).
+The [record generator](../../verify/record-call.dx) reads the selected collision and alternative fixtures through the [driver](../../verify/effect-check.dx).
 Its [tests](../../verify/record-call.test.dx) distinguish a partial callback from a known local callback even when neither concrete input reads from the host.
 
 The [record models](../../verify/record-call.dx) check when an assignment changes a callback seen through a field.

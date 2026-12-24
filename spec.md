@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [standalone effect verifier](verify/effects.md) checks all 67,744 programs across 308 models without Node.
-For the 112 models marked `check` or `run`, use [standalone mutations](verify/mutations.md#run-mutation-checks) such as `verify/effect.sh --model callbacks --mutate`.
-The full mutation suite still uses Node for row substitution, specialization and shape collisions.
+The [standalone effect verifier](verify/effects.md) checks all 67,744 programs across 308 models with dX and Wasmtime.
+Run `verify/effect.sh --mutate` for the full [mutation suite](verify/mutations.md#run-mutation-checks) or add `--model genericResults` for a focused check.
+Pass a command with `--compiler FILE.wasm` when reusing a build.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run the remaining [effect mutation comparisons](verify/effects.md#compare-compiler-revisions) with dX and Wasmtime.
-Preserve byte equality for row substitution, check specialization and collision cases and compare all 308 witnesses with the existing suite.
+Reduce the time spent building and starting [modified compilers](verify/effects.md#compare-compiler-revisions) in the standalone suite.
+Compare focused and full runs on the same host and preserve all 308 witnesses and byte comparisons.
 
 ## Bootstrap details
 

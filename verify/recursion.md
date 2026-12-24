@@ -38,7 +38,7 @@ The comparison covers nonterminating programs and assumes ordinary execution wit
 
 ## Two named callbacks
 
-Run `node verify/effect.mjs --model forwarding --mutate` to isolate recursive calls with two named callbacks.
+Run `verify/effect.sh --model forwarding --mutate` to isolate recursive calls with two named callbacks.
 Two helpers alternate forever, each invoking any subset of its two parameters before forwarding both.
 Each edge can preserve or swap their destinations.
 The root and both recursive calls can independently write the labels in either order.

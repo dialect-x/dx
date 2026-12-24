@@ -24,7 +24,7 @@ For callback results inside `result/T`, recognize the standard declaration throu
 Keep the success projection for the value unwrapped by `try/result`.
 Merge early failures from `try/result` and `try/option :error` into the returned error before reporting a row.
 Test a plain data error with a host call in the caller’s error arm or guard, even when only success carries a callback.
-Run `node verify/effect.mjs --model dataFailures --mutate` to check both the allowed path and the missed call when the error is dropped.
+Run `verify/effect.sh --model dataFailures --mutate` to check both the allowed path and the missed call when the error is dropped.
 For nested propagation, test an all-success chain and a failure at each layer separately.
 When deferring a fallback, use the same checked expression for the construction walk and the returned target.
 Match the original expression by identity so a nested lambda keeps its own return destination.
@@ -42,7 +42,7 @@ Use binder identity to map a delegated target to its parameter slot.
 For a result with two callbacks, query inference uses a separate `CaseInput` per payload unless both bind the same explicit name.
 Test unannotated inputs separately from a shared name and a whole-slot permission with `pairedRows`.
 Keep the case tags in display rows and leave reusable schemes conservative at the whole-parameter level.
-Check that removing row substitution preserves type replies as well as host-access decisions with `node verify/effect.mjs --model distinctRows --mutate`.
+Check that removing row substitution preserves type replies as well as host-access decisions with `verify/effect.sh --model distinctRows --mutate`.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.
 When changing the display traversal, count lazy body resolutions after the first unknown call and check that an effects report still follows later imports.
 Compare construction and result rows independently.
@@ -51,7 +51,7 @@ Ordinary aliases survive in the typed body while declaration aliases can disappe
 Keep the latter’s selected arrow on `symbol/Cursor` and preserve stricter bounds on the alias itself.
 Run the [position tests](../../../../../compiler/position.test.dx) and the annotation session after edits.
 Use `verify/effect.sh --compiler FILE.wasm --model forwarding` for recursive row dependencies.
-Use `node verify/effect.mjs --adapter ADAPTER.wasm --model substitutions --mutate` to compare the row proof with the concrete traversal.
+Use `verify/effect.sh --compiler COMMAND.wasm --model substitutions --mutate` to compare the row proof with the concrete traversal.
 Cache only abstract rows and substitute arguments separately at every call.
 Carry the type arguments from `body/Op.Function` through local references and seed the root instance with them when inferring a call-site row.
 Use `signature/same-types` on ordered arguments when looking up a cached row, including an unresolved result.

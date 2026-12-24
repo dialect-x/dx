@@ -26,13 +26,13 @@ An empty selection or stale edit exits with status 1 and an unreadable source ex
 ## Run mutation checks
 
 Run `verify/effect.sh --model callbacks --mutate` to check the report and replay the first wrong acceptance without Node.
-Repeat `--model` to combine any of the 112 selectors marked `check` or `run` by `verify/effect.sh --list`.
+Repeat `--model` to combine selectors from `verify/effect.sh --list`.
 The [standalone runner](effect-mutation.sh) takes one snapshot of the checkout compiler sources and builds private copies with each distinct edit.
 The [mutation driver](effect-mutation.dx) uses the predictions saved by the original verifier and sends one program at a time.
 After a changed decision it compiles the witness in a fresh process and preserves the original input, setup and host restrictions.
 The runner prints accepted programs only after the witness host confirms every execution.
 
-Use `node verify/effect.mjs --mutate` for the full suite, including the additional comparisons for `rows` and `collision`.
+Use `verify/effect.sh --mutate` for the full suite, including the additional comparisons for `rows` and `collision`.
 When running command checks too, pass `--mutate` to `tests/commands.sh` so the `effect-model` group uses the selected compiler and runs its ordinary cases once.
 The [bootstrap](../tests/bootstrap.mjs) accepts the same option with `--native` or `--commands-only`.
 Even without `--mutate`, the verifier checks that each mutation identifies exactly one location in the checker.

@@ -52,7 +52,7 @@ Run `listReverse` and `listSearch` with `optional`, `nestedOptions` and `optiona
 For a count guard before a structural match, retain the matched input even on the final call.
 Keep derived countdown values inside return summaries and include them in the summary cache key.
 The general effect work queue must stay finite, so only forward existing literal indices there.
-Run `node verify/effect.mjs --model listSlices --mutate` and check that the changed guard admits an executed host call.
+Run `verify/effect.sh --model listSlices --mutate` and check that the changed guard admits an executed host call.
 
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.
@@ -66,7 +66,7 @@ Use `nestedPulls` to compare binary step arguments across interleaved streams.
 Query construction independently when a pull and setup can reach the same import along equally short paths.
 Change an imported factory in a live checker session to verify that a setup call invalidates the original pure bound.
 Check recursion through direct field calls as well as named helpers because a closure can create a fresh environment without adding a named call to the path.
-Run `node verify/effect.mjs --model lazyPulls --mutate` to compare checker paths with Wasm calls.
+Run `verify/effect.sh --model lazyPulls --mutate` to compare checker paths with Wasm calls.
 
 Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
 When specializing a final match by enum case, first check that the tag alone determines the arm.
@@ -75,8 +75,8 @@ Test a guard that can reject a known tag and isolate a setup effect by making ev
 In the effect view, use the original arm order to select both returns and continuing values.
 Keep sequential calls distinct from ordinary alternatives so a wildcard cannot hide a later call.
 When testing narrowed bindings, start with three possible constructors and handle one before an overlapping alternative.
-Run `node verify/effect.mjs --model remainingCases --mutate` to catch a dropped callback even when the remaining set is smaller than the original.
-When trimming unreachable arms, run `node verify/effect.mjs --model armPrefixes --model splitArms --model catchAllGuards --model resultSequences --mutate` to check both cases.
+Run `verify/effect.sh --model remainingCases --mutate` to catch a dropped callback even when the remaining set is smaller than the original.
+When trimming unreachable arms, run `verify/effect.sh --model armPrefixes --model splitArms --model catchAllGuards --model resultSequences --mutate` to check both cases.
 
 When a lambda forwards part of an argument, identify the parameter by its binder and slot and replay the selected fields at the call site.
 Check the same saved lambda with reversed inputs in both call orders.

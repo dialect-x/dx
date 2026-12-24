@@ -123,7 +123,12 @@
       ((Array values) :when (= (array/length values) (get item count)) values)
       (_ (do (fail (text/format "Invalid predictions for " (get item name))) (trap))))))
 
-(fn/private check [(item model/T)] unit/T
+; Count bound checks and explicit type queries for comparison with the original verifier.
+(fn/private evidence [(cases (array/T json/T))] i32/T
+  (array/fold cases (array/length cases) (lambda [n row]
+    (match (json/field row "queries") ((Some (Array queries)) (+ n (array/length queries))) (_ n)))))
+
+(fn/private check [(item model/T) (rows bool/T)] unit/T
   (let/* [
     (name (get item name))
     (file (text/format name ".dx"))
@@ -133,7 +138,8 @@
     (read (lambda [(_ program/Group)] (next lines file)))
     (denied (array/fold cases 0 (lambda [n row] (+ n (compare file read row (executable item) modules)))))]
     (match (iter/next lines)
-      ((None) (cli/println (text/format denied " " (if (executable item) (replay file modules) 0))))
+      ((None) (cli/println (text/format denied " " (if (executable item) (replay file modules) 0)
+        (if rows (text/format " " (evidence cases)) ""))))
       (_ (fail (text/format "Unexpected extra compiler reply for " file))))))
 
 ; Emits inspections from the selected generator and checks compiler replies before replay.
@@ -141,5 +147,6 @@
   (match (cli/args)
     ((:array "setup") (setup))
     ((:array "prepare" name) (prepare (lookup name) (generate name)))
-    ((:array "check" name) (check (lookup name)))
+    ((:array "check" name) (check (lookup name) false))
+    ((:array "rows" name) (check (lookup name) true))
     (_ (cli/exit 2))))

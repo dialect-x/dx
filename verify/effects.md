@@ -19,21 +19,10 @@ For each pipeline case it compiles the declared program on acceptance or the unb
 The [replay host](effect-replay.dx) checks the result, call count and arguments at each stage, including early exits.
 
 Use `verify/effect.sh --model callbacks --mutate` for a [standalone mutation check](mutations.md#run-mutation-checks).
-Use `node verify/effect.mjs --mutate` for the [full mutation suite](effect.mjs), including row substitution and shape collisions.
-Both runners build the checkout compiler by default and accept `--compiler FILE.wasm` to use a particular command.
-The selected command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
-The Node runner also needs streaming support for `module-inputs` to load a missing writer or generator.
-For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
-The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
-With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
-The verifier builds every mutation from the same source snapshot.
-It checks and replays the original programs through a standalone command.
-Choose one of `--adapter` and `--compiler` per run.
-
-The [command runner](../tests/commands.mjs) shares one adapter across all emission groups and effect mutations when the complete emission suite is selected.
-The full native bootstrap supplies the adapter it already compared with the launcher and in-memory compiler.
-For split runs with `--commands-only`, pass `--shared-adapter FILE.wasm` if the adapter was built with the same command and sources.
-The verifier still runs the selected command on the original programs before using the shared adapter for mutations.
+Use `verify/effect.sh --mutate` for the full suite, including row substitution and shape collisions.
+The runner builds the checkout compiler by default.
+Pass `--compiler FILE.wasm` to use a command built from the same sources.
+The command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
 
 ## Select models
 
@@ -62,7 +51,7 @@ The [diagnostic helpers](diagnostic.dx) cover calls from `root` and checks at a 
 For example, use `(diagnostic/call expected "tick" "read" "relay")` when a read through `relay` violates a root that permits only ticks.
 
 Repeat `--model` to run several checks together, for example `verify/effect.sh --model capturedEnums --model enumParameters`.
-Both runners reject duplicate registrations and unknown names before loading any generator.
+The selector rejects duplicate registrations and unknown names before loading any generator.
 Repeated selectors run once in table order.
 The verifier reports unknown names once in the order they appeared on the command line.
 Even focused runs check that every registered mutation still matches one site in the compiler.
@@ -71,24 +60,8 @@ Even focused runs check that every registered mutation still matches one site in
 
 The standalone runner assigns independent models to workers in round-robin order and prints results in registration order.
 It uses the processor count from `nproc` or `getconf` and defaults to eight workers when neither is available.
-Both runners accept `--jobs N` to change the limit or `--jobs 1` for serial execution.
-
-The Node runner uses up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
-Parallel workers can finish revisions in a different order, which changes the order of printed witnesses.
-Compare complete witnesses by model or use `--jobs 1` to compare the combined logs byte for byte.
-
-In the Node runner the first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
-Each model uses a private entry path and runs its cases in order.
-Each request supplies one complete entry source in memory.
-A worker submits the revisions of up to four consecutive cases so compilation can overlap reply checks.
-It checks replies in case order and collects emitted modules for one replay per model.
-If verification fails, the worker closes the session without replacing the original failure with a shutdown error.
-In-memory mutations still inspect one case at a time and stop at the first witness.
-Adjacent inspections of that source within a case use the same validated imports.
-The compiler rechecks imported files before reusing an answer in a later request.
-Each worker keeps one Wasmtime process and starts a fresh compiler session for each model.
-The compiler accepts entry switches only to the declared model paths and resets its caches at each switch.
-Only this internal batch session accepts a module request with an unsaved entry.
+Use `--jobs N` to change the limit or `--jobs 1` for serial execution.
+Each model gets a fresh batch session with a fixed entry and a file of grouped requests.
 
 For each program the verifier inspects effects and types, requests any unbounded module and checks the declared bound.
 When an inspection and a module request use the same source, the compiler can reuse checked functions.
@@ -99,7 +72,6 @@ The [dX host](effect-host.dx) resets the call log for each input and checks the 
 The replay compares return values, read and tick counts, read arguments and fold steps with the predictions.
 A [closure exchange](effect-exchange.wast) passes the callback returned by `offer` back into `invoke`.
 The [runner](effect-replay.sh) compiles these short scripts without nested parallel compilation because the model workers already run concurrently.
-Progress lines from different models can interleave.
 
 ## Read the summary
 
@@ -113,26 +85,15 @@ Each replay model must run every generated program on at least one input.
 ## Compare compiler revisions
 
 Mutation checks start after the selected models pass.
-For `check` and `run` models the standalone runner groups identical edits and uses a named pipe for one request and reply at a time.
-It stops at the first changed decision and checks the same witness as the Node runner.
+The [runner](effect-mutation.sh) snapshots the compiler sources once and builds a private command for each distinct edit.
+Models that share an edit reuse its binary with separate sessions.
+The [mutation driver](effect-mutation.dx) sends one case at a time through a named pipe and checks every decision up to the first counterexample.
+A fresh process emits the incorrectly accepted program for replay.
 
-The following additional comparisons use the Node runner.
-The row substitution comparison uses a second standalone command.
-The comparison runs the selected row models through fresh sessions and compares the original type and check replies and Wasm modules byte for byte.
-
-The reporting mutation, stale type argument check and collision checks each use a fresh import-free adapter.
-The verifier queries effects directly on the snapshot containing the unbounded program before checking its bounded counterpart.
-For bound mutations, the verifier groups identical edits of the same file and builds one import-free compiler adapter per revision.
-
-The [revision workers](effect-mutant.mjs) use the same job limit and recheck available memory before starting when no limit was supplied.
-A single job or a single revision needs no worker threads.
-Each worker can reuse checked functions outside the edited file and its importers after validating the revision plan.
-Each worker builds a fresh adapter for its revision and [checks its assigned models](effect-case.mjs) locally.
-The seed transfers and validates the standard library once, then each trusted adapter gets a fresh source table containing those sealed texts.
-Each model has an independent compiler instance and supplies only the current entry, the fixed support modules and the standard library.
-A second instance emits the first incorrectly accepted program for each model.
-Workers return the source, Wasm bytes, input, setup prediction and denied imports.
-The parent checks that the selected model names match the witnesses exactly and replays the batch before printing the programs.
+For `rows`, the runner disables row substitution and compares the entire reply stream byte for byte, including type inspections and emitted modules.
+It also replays the modules against the original predictions.
+For `collision`, forcing equal shape keys must preserve every reply before the bound is changed.
+The specialization probe requires a specific rejection after changing the error type of a safe discarded callback.
 
 The [witness host](effect-witness.dx) returns zero for permitted imports and exempts only the predicted initial setup call.
 It sets a marker and traps at the first forbidden call so that a later loop cannot hide the violation.
@@ -147,15 +108,8 @@ Before any worker starts, it writes each shared library once and rejects conflic
 A generator can also read a fixture directly through the separate test directory grant.
 The [inspection plan](effect-program.dx) groups adjacent queries by source and preserves setup calls, forbidden imports and module equality checks for replay.
 
-The Node runner shares the same cases across the original and mutated compilers.
-The [tool loader](../tools/standalone-session.mjs) checks the writer and each selected generator against the current compiler and source files.
-The first miss starts one Wasmtime process for the remaining misses, so the writer can select generators without starting another compiler.
-Each output has an independent cache entry.
-An unselected generator can contain a syntax error without affecting the run.
-
-Each dX generator passes a `json/T` value to a single [writer](writer.dx) through a typed WasmGC reference.
-The writer serializes the cases once before the verifier starts any compiler session.
-For a selected model that uses a fixture, the verifier reads the file once and passes its sealed text through the same writer to the generator.
+The [writer](writer.dx) completes predictions in the driver before the first inspection.
+Mutation checks reuse the saved cases and requests.
 
 ## Change a shared generator
 

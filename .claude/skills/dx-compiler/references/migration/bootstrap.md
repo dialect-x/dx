@@ -8,6 +8,8 @@ The native clean bootstrap compares both files against independent builds with N
 
 With a trusted command seed, run `tools/bootstrap.sh --command OUTPUT.wasm SEED.wasm` or `tools/bootstrap.sh --module OUTPUT.wasm SEED.wasm` for a single generation without Node.
 The [single-output checks](../../../../../tests/bootstrap-command.sh) compare both outputs and cover competing writers.
+When changing a shell command used by these checks, verify it under the limited `PATH` in [the native bootstrap](../../../../../tests/bootstrap.mjs).
+Include a focused model for each new mutation mode so the check exercises its shell dependencies without Node.
 To reuse the driver from a trusted directory build, run `tools/bootstrap.sh --command OUTPUT.wasm --from-adapter DIR/adapter.wasm DIR/bootstrap.wasm`.
 Use `--module` for an adapter output.
 Only the adapter and driver path requires wasm-tools.
@@ -17,7 +19,7 @@ For repeated edits prefer a trusted import-free adapter seed when available.
 After using a newer language feature in the compiler or its dependencies, build once with the [pinned release](../../../../../spec.md#current-bootstrap) before starting the full suite.
 For v0.2.0, pass null references explicitly at the call site with their concrete type, such as `(ref/null signature/Contract)`.
 Inferred `(ref/null _)` expressions and null defaults arrived after that release.
-Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --mutate` to run both checkers from the same inputs.
+Use `verify/effect.sh --compiler COMMAND.wasm --model constructorAliases --mutate` to run both checkers from the same inputs.
 Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
 This copies the working sources into an isolated checkout, compares the second and third builds and runs the dX and documentation tests.
@@ -105,7 +107,7 @@ Use `compiler.snapshot(files)` for repeated builds from fixed sources.
 The snapshot exposes `compile(entry, names)` for selected exports, `compile(entry)` for plain modules and `buildCommand(entry)` for WASI commands.
 Use [check and position queries](../lookup/positions.md) for editor requests against the same sources.
 For effect query changes, compare named roots and structural selections with `node tests/editor.mjs FILE.wasm COMMAND.wasm`.
-Run `node verify/effect.mjs --adapter FILE.wasm --mutate --model callbacks --model genericResults --model partial --model payloads` to exercise reporting, specialization and collision checks together.
+Run `verify/effect.sh --compiler COMMAND.wasm --mutate --model callbacks --model genericResults --model partial --model payloads` to exercise reporting, specialization and collision checks together.
 Use `tools/bootstrap.sh --module NEXT.wasm --from-adapter FILE.wasm DRIVER.wasm` to rebuild the adapter or select `--command` for the command.
 The clean rebuild independently exercises both in-memory builds with an empty `PATH`.
 Compare bytes with an independent build and execute the command with real arguments.

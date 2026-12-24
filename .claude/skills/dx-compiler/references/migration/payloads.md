@@ -10,12 +10,12 @@ Merge slots only for repeated cases and compare case sets independently of branc
 When narrowing `effect/enqueue` comparisons, keep the index invariant under case and argument reordering.
 Exercise colliding keys in both call orders so a mutation of the exact comparison still exposes a missed host call.
 Only the absence of the requested case from a known set rules out a target for a nested callback binder.
-Run `node verify/effect.mjs --model tags --mutate` to catch a lost case from the second branch.
+Run `verify/effect.sh --model tags --mutate` to catch a lost case from the second branch.
 Pass `Excluded` through children and field reads and project matching slots by their original indices.
 Match record projections by declaration and field index even when initializers or pattern fields change order.
 Leave a missing slot in a matching case unknown.
 Bind before visiting guards and preserve the separate `option/T` callback handling.
-Run `node verify/effect.mjs --model payloads --mutate` to catch a missing second visit when only the case changes.
+Run `verify/effect.sh --model payloads --mutate` to catch a missing second visit when only the case changes.
 When testing merged `:or` bindings, pass a runtime choice into the match.
 A statically known constructor can select one alternative before the merge runs.
 Use `--model alternatives --mutate` to check the shared binding on both paths.
@@ -23,7 +23,7 @@ Use `--model patterns --mutate` to check nested record selection and `--model mu
 Before editing a shared fixture, use `./dx run verify/site.dx --models FILENAME` to [find its consumers](../../../../../verify/effects.md#select-models) and their case counts.
 Use `./dx run --read-dir compiler verify/site.dx --check` to [find stale mutation sites](../../../../../verify/mutations.md#find-mutation-sites) after a refactor.
 Update the verifier and replay the affected mutations to confirm they still produce executable counterexamples.
-After changing effect lookup keys, run `node verify/effect.mjs --model partial --model payloads --mutate`.
+After changing effect lookup keys, run `verify/effect.sh --model partial --model payloads --mutate`.
 Force a collision and check the original answers before removing an exact comparison that a new key can mask.
 
 For `:or`, isolate bindings in a separate scope per alternative.
@@ -36,16 +36,16 @@ Start with `Excluded` so an impossible alternative leaves a possible one unchang
 A missing binding is unknown and must never act like an excluded case.
 Keep known targets alongside the unresolved call and propagate `Shape.partial` as fields or payloads are selected.
 A case missing from a partial set is possible.
-Include the partial flag in cache comparisons and run `node verify/effect.mjs --model partial --mutate` to check that a prior complete visit cannot hide a call.
-Run `node verify/effect.mjs --model whole --mutate` to compare direct and whole record binders and catch a lost second record.
-Run `node verify/effect.mjs --model alternatives --mutate` to catch a dropped alternative.
+Include the partial flag in cache comparisons and run `verify/effect.sh --model partial --mutate` to check that a prior complete visit cannot hide a call.
+Run `verify/effect.sh --model whole --mutate` to compare direct and whole record binders and catch a lost second record.
+Run `verify/effect.sh --model alternatives --mutate` to catch a dropped alternative.
 
 Track immutable callback fields through local aliases.
 Match a `Get` against the declaring record and field index because `New` retains source evaluation order.
 Keep the full initializer walk even when the selected callback is independent of the host.
 Cache resolved targets on each binding so reading both fields of an earlier record shares work.
 Use the `fields` case in `node bench/effect.mjs` to exercise 500 successive swaps.
-Run `node verify/effect.mjs --model fields --mutate` to compare reports with executed Wasm and replay an incorrect field selection.
+Run `verify/effect.sh --model fields --mutate` to compare reports with executed Wasm and replay an incorrect field selection.
 
 Use `effect/known-value` for both local bindings and call arguments.
 Preserve the field map on a forwarded local even when its declared type is generic.
@@ -57,5 +57,5 @@ Reuse successful pairs within one comparison to avoid expanding every path throu
 Check the `fields` benchmark before moving this work into record construction because many intermediate records never reach a call.
 When a child already contains the parent’s concrete type, drop that edge and retain unrelated fields.
 A depth cutoff also loses information on acyclic data, so test distinct generic instantiations and shared subtrees with the standalone annotation checks.
-Run `node verify/effect.mjs --model records --mutate` to catch a skipped recursive visit after two fields exchange targets.
+Run `verify/effect.sh --model records --mutate` to catch a skipped recursive visit after two fields exchange targets.
 Use the `nested` model for records inside records and `mutable` for updates through aliases.

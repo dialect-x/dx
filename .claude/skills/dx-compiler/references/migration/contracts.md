@@ -35,7 +35,7 @@ Use `signature/row-value` for the built-in types permitted in callback rows.
 Use `function/row-data` with the declaring context to check concrete records, enums and declared arrays in written and inferred rows.
 Use `record/layout-fields` to check every record field and the element slot of a declared array by type.
 Keep the immutability check when projecting callback targets from field values.
-Run `node verify/effect.mjs --model declaredArrayRows --mutate` for imported mutable, immutable and packed arrays.
+Run `verify/effect.sh --model declaredArrayRows --mutate` for imported mutable, immutable and packed arrays.
 Keep the visited set local to one data proof.
 An exact back edge discharges only that child and the enclosing proof still has to check every sibling.
 Exercise both case orders, including a callback after the recursive edge and a different specialization of the same declaration.

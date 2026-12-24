@@ -14,7 +14,7 @@ A query inside another generic helper should show the caller’s binder even whe
 Never reuse a proof keyed only by fixed imports across different projected permissions.
 Use the same reference type at the grant and at the expression, including all arguments of a static method.
 Give the caller permission for a host argument to isolate an omitted permission in the helper itself.
-Run `node verify/effect.mjs --model genericRows --model methodRows --model methodInputs --mutate` to compare open and specialized calls.
+Run `verify/effect.sh --model genericRows --model methodRows --model methodInputs --mutate` to compare open and specialized calls.
 When adding a callback producer, check `factory-tail`, `descend` and `collect-targets` together.
 Test a direct use, a local binding and a helper that returns the same callback.
 The [static method models](../../../../../verify/helper-rows.md#callbacks-from-static-methods) check setup and invocation against distinct imports.
@@ -33,7 +33,7 @@ An early return bypasses the choice, so keep the separate early-exit check in `e
 For a known `select`, let `demand/unselected` defer discarded closures while checking every initializer and the condition.
 Keep that rule separate from a checked write, which can expose unchecked fields through a retained value.
 Keep the independent contract walk over both bodies even when construction has no effects.
-Exercise both inputs with `node verify/effect.mjs --model conditionalTargets --mutate` to check selected calls and eager evaluation separately.
+Exercise both inputs with `verify/effect.sh --model conditionalTargets --mutate` to check selected calls and eager evaluation separately.
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
 Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
 Both `effect/check` and `effect/reports` use `effect/walk`.
@@ -53,36 +53,36 @@ Identify a projected callback by binder and the complete sequence of field ident
 Keep report inputs symbolic until `effect/select-field` sees a read or pattern.
 When a branch contributes a concrete record, keep it beside the symbolic input and combine only the selected children.
 Expanding both sides eagerly enumerates exponentially many paths through a shared tree.
-Run the standalone annotation checks on the 40-level tree and `node verify/effect.mjs --model paths --mutate` on swapped child records.
+Run the standalone annotation checks on the 40-level tree and `verify/effect.sh --model paths --mutate` on swapped child records.
 For recursive paths, distinguish a repeated selection site at the same type from two written selections of the same field.
 For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
-Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
+Check both the helper’s abstract report and a concrete caller with `verify/effect.sh --model projections --mutate`.
 Use `demand/callback-array` to keep demand analysis and effect tracking aligned on immutable callback arrays.
 Only defer direct lambda bodies in immutable literals and repeats whose targets the checker can track.
 Keep unknown gaps on both sides of explicit array permissions.
 A missing concrete element traps, but an ungranted input slot can hold any callback.
-Use `node verify/effect.mjs --model indexedGrants --mutate` to check that permission for one slot leaves its neighbors unresolved.
+Use `verify/effect.sh --model indexedGrants --mutate` to check that permission for one slot leaves its neighbors unresolved.
 Store each repeat as a single inclusive range and merge branches by walking their sorted endpoints.
 Check both endpoints and callback identities when comparing cached arguments.
-Run `node verify/effect.mjs --model repeatedCallbacks --mutate` to check invocation separately from setup.
+Run `verify/effect.sh --model repeatedCallbacks --mutate` to check invocation separately from setup.
 For an array read from a captured record, check the report on the factory, the type of its result and the report on the invoking caller.
 A correct set of imports can still be charged to the wrong phase.
-Run `node verify/effect.mjs --model indexedInputs --mutate` to compare immediate and deferred calls on direct and nested arrays.
+Run `verify/effect.sh --model indexedInputs --mutate` to compare immediate and deferred calls on direct and nested arrays.
 Keep positions distinct in `Elements` when comparing cached inputs and merging branches.
 A missing position on one branch traps on that branch.
 Represent a callback read from mutable storage as an explicit `Unknown` target so a result merge retains both known imports and unresolved calls.
 Check the mixed success and error cases in `compiler/program.test.dx` whenever you extend callback projections.
-Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
+Run `verify/effect.sh --model immutableCallbacks --mutate` to catch missed targets at computed indices.
 
 Keep `effect/callback-key` independent of argument order and repeated targets and use the full equality checks for collisions.
 Substitution can turn two distinct inputs into copies of the same callback.
 Deduplicate again after wrapping calls as dependencies because a new call and a prior dependency can then coincide.
 Check that a recursive getter combining a projection and a relay reaches a fixed point.
-Run `node verify/effect.mjs --model enumParameters --mutate` to exercise exact comparison within a shared bucket.
+Run `verify/effect.sh --model enumParameters --mutate` to exercise exact comparison within a shared bucket.
 For a [bound retry](../../../../../verify/bounds.md#recursive-case-retries), discard tentative visits before refining the failing path.
 Check repeated and distinct arguments at several functions beside a recursive traversal.
 Keep the shortest diagnostic when only one match calls the host.
-Run `node verify/effect.mjs --model caseRetries --mutate` to check the retry against actual calls.
-Run `node verify/effect.mjs --model duplicateTargets --mutate` to check membership in both directions.
+Run `verify/effect.sh --model caseRetries --mutate` to check the retry against actual calls.
+Run `verify/effect.sh --model duplicateTargets --mutate` to check membership in both directions.
 For a collision test, pass the host import directly so an eager check of a lambda body cannot mask an incorrect cache hit.
-Run `node verify/effect.mjs --model captureCollisions --mutate` and `node bench/effect.mjs --ignored` after changing this lookup.
+Run `verify/effect.sh --model captureCollisions --mutate` and `node bench/effect.mjs --ignored` after changing this lookup.

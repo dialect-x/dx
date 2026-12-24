@@ -104,7 +104,7 @@ if (values.mutate) {
     console.error('--mutate requires the effect-model group')
     process.exit(2)
   }
-  groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command, '--mutate'])
+  groups.get('effect-model').push('--mutate')
 }
 const jobs = Number(values.jobs ?? bootstrapJobs())
 if (!Number.isSafeInteger(jobs) || jobs < 1) {
@@ -181,7 +181,6 @@ try {
     }
     for (const name of emissions) groups.get(name).push('--adapter', adapter)
   }
-  if (values.mutate && adapter) groups.get('effect-model').push('--shared-adapter', adapter)
   await Promise.all(Array.from({length: Math.min(jobs, names.length)}, worker))
   if (!values.timings) {
     for (const [index, result] of results.entries()) report(index, result)

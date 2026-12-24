@@ -39,7 +39,8 @@
     (keys ((vector/create text/T)))]
     (do
       (array/for-each items (lambda [item]
-        (let key (match (json/write (get item edit)) ((Ok value) value) (_ (trap)))
+        (let key (text/format (match (get item mode) ((Collision) "collision") (_ ""))
+          (match (json/write (get item edit)) ((Ok value) value) (_ (trap))))
           (do
             (if (map/contains names key) () (vector/push keys key))
             (map/push names key (get item name))))))
@@ -55,13 +56,16 @@
     (items (array/map indices (lambda [i] (array/get (get table models) i))))]
     (do
       (array/for-each items (lambda [item]
-        (match (get item mode)
-          ((:or (Check) (Run)) ())
-          (_ (fail (text/format (get item name) " requires the additional comparisons in node verify/effect.mjs --mutate"))))))
-      (array/for-each items (lambda [item]
-        (match (get item probe)
-          ((Report) (cli/println (text/format "report " (get item name))))
-          (_ ()))))
+        (let name (get item name)
+          (do
+            (match (get item probe)
+              ((Report) (cli/println (text/format "report " name)))
+              ((Cache) (cli/println (text/format "cache " name)))
+              (_ ()))
+            (match (get item mode)
+              ((Rows) (cli/println (text/format "rows " name " " (get item count))))
+              ((Collision) (cli/println (text/format "collision " name " " (get item count))))
+              (_ ()))))))
       (array/for-each (groups items) (lambda [group] (cli/println (text/format "bound " (text/join group " "))))))))
 
 (fn/private lookup [(name text/T)] model/T
@@ -70,18 +74,56 @@
     (_ (do (fail (text/format "Unknown model " name)) (trap)))))
 
 ; The only directory grant here is a disposable copy of the compiler.
-(fn/private patch [(kind text/T) (item model/T)] unit/T
+(fn/private apply-edit [(edit model/Edit)] unit/T
   (let/* [
-    (edit (match kind
-      ("report" (get (get (model/table) reporting) edit))
-      ("bound" (get item edit))
-      (_ (trap))))
     (file (get edit file))
     (local (match (text/split-once file "/") ((Some ["compiler" path]) path) (_ (trap))))
     (modified (match (change (site/load-at 3 file) edit)
       ((Ok source) source)
       ((Err reason) (return (fail (text/format file ": " reason))))))]
     (require (cli/overwrite-file-at 3 local (require (utf8/encode modified) file)) file)))
+
+(fn/private patch [(kind text/T) (item model/T)] unit/T
+  (let table (model/table)
+    (match kind
+      ("report" (apply-edit (get (get table reporting) edit)))
+      ("cache" (apply-edit (get (get table specialization) edit)))
+      ("rows" (apply-edit (get (get table rows) edit)))
+      ("collision" (apply-edit (get (get table shapeKey) edit)))
+      ("bound"
+        (do
+          (match (get item mode)
+            ((Collision) (apply-edit (get (get table shapeKey) edit)))
+            (_ ()))
+          (apply-edit (get item edit))))
+      (_ (trap)))))
+
+; Requires a safe baseline that discarded every callback before probing specialization.
+(fn discarded [(row json/T)] bool/T
+  (and
+    (match (json/field row "expected") ((Some (Bool false)) true) (_ false))
+    (match (json/field row "runs")
+      ((Some (Array runs))
+        (and (> (array/length runs) 0) (array/all runs (lambda [run]
+          (match (json/decode-field run "calls" json/decode-i32) ((Ok 0) true) (_ false))))))
+      (_ false))))
+
+(fn/private specialization [(item model/T)] unit/T
+  (let/* [
+    (name (get item name))
+    (file (text/format name ".dx"))
+    (probes (array/filter (check/predictions item) (lambda [row]
+      (match (json/field row "cacheProbe") ((Some (Bool true)) true) (_ false)))))
+    (row (match probes
+      ((:array chosen) :when (discarded chosen) chosen)
+      (_ (return (fail (text/format name " requires one safe specialization probe"))))))
+    (_ (cli/println (text/format "inspect-source " (json/quote (check/source row)) "\tcheck")))
+    (answer (check/next (cli/stdin-lines) file))
+    (expected (array/literal text/T "cannot verify :effects []: root -> make -> read -> env.read"))]
+    (if (reply/checked answer file true expected)
+      (check/supply (text/format name ".cache")
+        "Mutation rejected a safe discarded callback after changing the error type\n")
+      (fail (text/format name " unexpected specialization reply: " answer)))))
 
 (fn/private report [(file text/T) (lines check/Replies) (row json/T)] bool/T
   (let read (lambda [(group program/Group)]
@@ -159,6 +201,7 @@
   (match (cli/args)
     ((:array "plan" :rest names) (plan names))
     ((:array "patch" kind name) (patch kind (lookup name)))
+    ((:array "probe" "cache" name) (specialization (lookup name)))
     ((:array "probe" kind name) (probe kind (lookup name)))
     ((:array "emitted" name) (emitted name))
     (_ (cli/exit 2))))

@@ -9,17 +9,16 @@ Run `returnedCases` alongside `distinctRows` and generate valid replay permissio
 Use the `resultRows` model to compare named and individual result dependencies through construction and invocation.
 Keep a row parameter unrestricted so an unknown callback never gains a proof of host independence.
 Resolve the name to all matching callback slots within the declaration and substitute the actual arguments separately at each call.
-Run `node verify/effect.mjs --adapter ADAPTER.wasm --model namedRows --mutate` to check permissions, inferred types and byte identity with and without row substitution.
-For a focused mutation check with a command you already built, pass `--compiler COMMAND.wasm` and let the verifier build the adapter once.
+Run `verify/effect.sh --compiler COMMAND.wasm --model namedRows --mutate` to check permissions, inferred types and byte identity with and without row substitution.
 Keep bootstrap builds on the checkout’s compiler entry points so temporary paths do not bypass the compiler heap settings.
-Run the full mutation suite in one process so that models making identical edits can share the compiler build.
-When changing this build path, compare the adapter bytes against fresh builds and check the emitted counterexample for every model.
+Run the full mutation suite in one invocation so that models making identical edits can share the compiler build.
+When changing this build path, compare the command bytes against fresh builds and check the emitted counterexample for every model.
 
 Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
 For a returned forwarding lambda, compare the checked argument slots and parameter tokens before treating the target as the result.
 For ordinary calls, use the same complete case summary for payload projection and arm selection.
 Keep the subject in the invocation walk and check written callback contracts on all arms.
-A cached row can overstate the requirements of a known case, so compare specialized queries with substitution disabled using `node verify/effect.mjs --model caseMappers --mutate`.
+A cached row can overstate the requirements of a known case, so compare specialized queries with substitution disabled using `verify/effect.sh --model caseMappers --mutate`.
 
 For a deferred match, preserve each pattern around its target and check the subject against the lambda parameters by token identity.
 Preserve captured copies around the match in the effect view and leave copies of invocation arguments inside the lambda.
@@ -44,7 +43,7 @@ Only an ordered chain may replace the returned lambda with its captured callback
 For a permutation, check that each remaining binder occurs exactly once and that all callback arguments and results qualify as data.
 Keep the helper body for invocation and pass known indices through its checked slots.
 An immutable callback table with one host entry distinguishes the two argument orders even if both callers infer the same row.
-Run `node verify/effect.mjs --model deferredHelpers --model forwardingSlots --model permutedHelpers --mutate` for execution and `node tests/check-session.mjs --compiler FILE.wasm --annotations` for edits that change only the helper body.
+Run `verify/effect.sh --model deferredHelpers --model forwardingSlots --model permutedHelpers --mutate` for execution and `node tests/check-session.mjs --compiler FILE.wasm --annotations` for edits that change only the helper body.
 Use `capturedEnums` to check that the selected tag and payload slot determine the deferred callback.
 Use `enumParameters` to check repeated invocations of one returned lambda.
 Use `delayedEnumArms` and `dispatchedEnumArms` for nested constructors on captures and invocation parameters respectively.
@@ -66,7 +65,7 @@ Mutate the join separately from the construction walk so charging a stored callb
 Use the same expression identities in the construction walk and the target summary.
 Check both orders of selecting a record and copying its callback.
 Include a wide record when changing how the checker identifies stored sites so a linear scan for every field is visible.
-Run `node verify/effect.mjs --model factories --model wrappers --model recordExits --model recordOperands --model projectedFields --mutate` and the stored lambda cases in `compiler/program.test.dx` after changing this analysis.
+Run `verify/effect.sh --model factories --model wrappers --model recordExits --model recordOperands --model projectedFields --mutate` and the stored lambda cases in `compiler/program.test.dx` after changing this analysis.
 For a match with early exits, join the continuing values before analyzing the suffix.
 Test successive multi-arm choices to catch accidental expansion of every possible path.
 Compare host call counts for both inputs to distinguish strict `select` from conditional setup in `if` and `match`.

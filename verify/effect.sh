@@ -77,8 +77,14 @@ fi
 check() {
   local name=$1 count=$2 mode=$3 denied runs
   "${run[@]}" --dir "$work::." --dir tests/fixtures::fixtures "$work/driver.wasm" prepare "$name" > "$work/$name.requests"
-  "${run[@]}" --dir "$work::." --dir std::std "$compiler" --std-preopen --entry "$name.dx" session -- --batch "$name.dx" \
-    < "$work/$name.requests" | "${run[@]}" --dir "$work::." "$work/driver.wasm" check "$name" > "$work/$name.counts"
+  local session=("${run[@]}" --dir "$work::." --dir std::std "$compiler" --std-preopen --entry "$name.dx" session -- --batch "$name.dx")
+  local verify=("${run[@]}" --dir "$work::." "$work/driver.wasm" check "$name")
+  if [[ $mutate == yes && ( $mode == rows || $mode == collision ) ]]; then
+    "${session[@]}" < "$work/$name.requests" > "$work/$name.replies"
+    "${verify[@]}" < "$work/$name.replies" > "$work/$name.counts"
+  else
+    "${session[@]}" < "$work/$name.requests" | "${verify[@]}" > "$work/$name.counts"
+  fi
   read -r denied runs < "$work/$name.counts"
   echo "Host effect model ($name) agreed on $((count - denied)) accepted and $denied rejected programs"
   if [[ $mode != check ]]; then

@@ -1,17 +1,8 @@
 (import diagnostic)
-(import model)
 (import std/array)
 (import std/json)
 (import std/text)
-(import std/transfer)
 (import std/vector)
-
-(export "memory" (memory transfer/page)) ; Shares the transfer page.
-(export "text-buffer" transfer/text-buffer) ; Allocates a fixture buffer.
-(export "copy-units" transfer/read-text) ; Loads one page of fixture text.
-(export "seal-text" transfer/seal-text) ; Shares the completed fixture with the selected generator.
-(export "units" transfer/unit-count) ; Counts output code units.
-(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 (fn/private encode [(value json/T)] text/T
   (match (json/write value)
@@ -64,18 +55,3 @@
   (match cases
     ((Array items) (encode (variant _ Array (array/map items complete))))
     (_ (trap))))
-
-(struct/private Selection [(table model/Table) (indices (array/T i32/T))] :derive [json/Encode])
-
-; Selects generator indices while keeping every mutation available for validation.
-; A null request means all models and a zero-length argument names an unknown model.
-(fn models [(request (Nullable transfer/TextInput))] text/T
-  (let/* [
-    (table (model/table))
-    ; A process argument cannot contain the NUL separator.
-    (names (match request
-      ((non-null input) (text/split (transfer/seal-text input) "\u0000"))
-      (_ (array/literal text/T))))]
-    (match (model/select table names)
-      ((Ok indices) (encode (json/of (new Selection table indices))))
-      ((Err message) (encode (json/of message))))))

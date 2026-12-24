@@ -25,6 +25,25 @@
       ((:array (:array "first" "again") (:array "other") (:array "last")) true)
       (_ false))))
 
+(test "shape collisions use a separate compiler even with the same model edit"
+  (let/* [
+    (sample (array/get (get (model/table) models) 0))
+    (direct (with sample {name "direct" mode (variant _ Run)}))
+    (collision (with sample {name "collision" mode (variant _ Collision)}))]
+    (match (mutation/groups (array/literal _ direct collision))
+      ((:array (:array "direct") (:array "collision")) true)
+      (_ false))))
+
+(test "specialization requires acceptance and at least one run with no callback calls"
+  (let safe (lambda [(text text/T)]
+    (match (json/read text) ((Ok row) (mutation/discarded row)) (_ (trap))))
+    (and
+      (safe "{\"expected\":false,\"runs\":[{\"calls\":0},{\"calls\":0}]}")
+      (! (safe "{\"expected\":true,\"runs\":[{\"calls\":0}]}"))
+      (! (safe "{\"expected\":false,\"runs\":[]}"))
+      (! (safe "{\"expected\":false,\"runs\":[{}]}"))
+      (! (safe "{\"expected\":false,\"runs\":[{\"calls\":0},{\"calls\":1}]}")))))
+
 (test "witness replay preserves the original input and restrictions and omits missing fields"
   (let row (match (json/read "{\"text\":\"x\",\"input\":0,\"denied\":[\"tick\"],\"setup\":\"read\"}")
     ((Ok value) value) (_ (trap)))

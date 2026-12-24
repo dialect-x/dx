@@ -4,7 +4,7 @@
 
 ## Conditional choices and guarded matches
 
-Run `node verify/effect.mjs --model choices --model matches --mutate` for 432 [callback bound checks](bound.dx).
+Run `verify/effect.sh --model choices --model matches --mutate` for 432 [callback bound checks](bound.dx).
 The `choices` model passes two conditional callbacks in reverse label order and varies which parameters are invoked.
 Of the 155 rejected programs, 56 can read only when the flag is true.
 Each witness uses zero if the false branch reads and one otherwise.
@@ -28,7 +28,7 @@ It records an input that reaches the host for replay with a faulty checker.
 
 ## Recursive case retries
 
-Run `node verify/effect.mjs --model caseRetries --mutate` for 144 [pairs of recursive calls](case-retry.dx).
+Run `verify/effect.sh --model caseRetries --mutate` for 144 [pairs of recursive calls](case-retry.dx).
 Each call unwraps zero, one or two constructors before returning a local value, reading from the host or invoking one of two callbacks.
 The verifier compares each unbounded module's result and host reads with the independent prediction.
 It then checks the explicit empty bound and accepts either shortest diagnostic when the paths tie.
@@ -39,7 +39,7 @@ The retry then skips the root even though the emitted module calls the host.
 
 ## Derived methods and defaults
 
-Run `node verify/effect.mjs --model derived --model defaults --mutate` for the 148 [derived implementation checks](bound.dx).
+Run `verify/effect.sh --model derived --model defaults --mutate` for the 148 [derived implementation checks](bound.dx).
 The `derived` model varies whether equality, hashing and ordering reach the host through a field of a record or enum.
 Each operation contributes a path only if the program uses it and its field implementation reads.
 The `defaults` model checks a generic box with two nested fields.
@@ -60,7 +60,7 @@ A host call is reachable only through a required field without a written case.
 
 ## Allowed imports and delegation
 
-Run `node verify/effect.mjs --model allowances --model delegation --mutate` for 208 [dX grant checks](grant.dx).
+Run `verify/effect.sh --model allowances --model delegation --mutate` for 208 [dX grant checks](grant.dx).
 The `allowances` model checks 64 programs with three host functions.
 The same helper first runs through the checker with exactly the imports it uses and then with all three allowed.
 The final caller independently chooses one of the eight possible bounds.
@@ -77,7 +77,7 @@ Four others call the same denied import twice and retain both calls in slot orde
 
 ## Contracts, aliases and higher-order calls
 
-Run `node verify/effect.mjs --model contracts --mutate` for 48 programs that pass callbacks to a helper with a host-independent parameter.
+Run `verify/effect.sh --model contracts --mutate` for 48 programs that pass callbacks to a helper with a host-independent parameter.
 Use a local function or host import directly, through an identity or alias, in a lambda or factory or as an alternative in a conditional.
 Call the helper with a label or with `apply` and vary whether the helper uses the parameter.
 Of the 20 rejected programs, ten pass the host callback to a helper that ignores it.
@@ -85,14 +85,14 @@ All four choices between the host and the local function under a literal false c
 Remove the parameter guarantee for runtime comparisons so rejected cases can execute.
 Check both the returned value and the number of host calls.
 
-Run `node verify/effect.mjs --model aliases --mutate` for 64 programs with two aliases of one declaration.
+Run `verify/effect.sh --model aliases --mutate` for 64 programs with two aliases of one declaration.
 One alias restricts the first callback and the other restricts the second.
 Vary the order of the aliases, call syntax and all four callback arguments.
 Require the first failing argument in source order to name the correct parameter even in the 16 programs where both calls violate a contract.
 Run accepted modules with both requirements intact and remove them for the rejected cases.
 Check the weighted result and exact number of host invocations.
 
-Run `node verify/effect.mjs --model higher --mutate` for 48 programs that pass a helper to another function.
+Run `verify/effect.sh --model higher --mutate` for 48 programs that pass a helper to another function.
 Vary the helper’s own requirement, direct or captured invocation, call syntax and callback expression.
 All 24 rejections identify the parameter of `pass` even when `invoke` accepts an unrestricted callback.
 Check accepted modules unchanged and remove the requirements from denied modules before replay.
@@ -100,14 +100,14 @@ Skipping the indirect check lets a constrained helper call a host import.
 
 ## Callback permissions and native references
 
-Run `node verify/effect.mjs --model permissions --mutate` for 108 programs with a named callback allowance.
+Run `verify/effect.sh --model permissions --mutate` for 108 programs with a named callback allowance.
 The caller may use both imports while the callback may use one or both.
 Vary the two possible targets, closure capture and whether the helper calls its argument.
 Remove only the callback bound for rejected programs and count reads and ticks separately for both flag values.
 Of the 40 rejections, 20 apply to a helper that returns zero without calling its argument.
 Allowing any import under a nonempty bound must execute a denied host call.
 
-Run `node verify/effect.mjs --model native --mutate` for 144 native callback programs.
+Run `verify/effect.sh --model native --mutate` for 144 native callback programs.
 Choose between typed references with `if` or an aliased `select` and vary the bound from empty to both imports.
 Check each flag value even when the helper discards its argument.
 The helper makes no call in 36 of the 72 rejected programs.

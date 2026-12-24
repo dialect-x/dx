@@ -10,7 +10,7 @@ Run `resultRows` and `resultIdentity` with `--mutate` to check both errors again
 
 For a bounded closure or native callback result, inspect explicit returns with `demand/inspect` and `:nested false` to respect lambda return destinations.
 Keep the delayed capture cache separate from eager inference and test recursive producers that wrap their previous callback in a fresh lambda.
-Run `node verify/effect.mjs --model producers --mutate` to check the producer without relying on a consumer.
+Run `verify/effect.sh --model producers --mutate` to check the producer without relying on a consumer.
 Use `--model nativeProducers --mutate` for typed reference results and keep the multi-result execution check in the self-host suite.
 
 Use `--model optionalProducers --mutate` for results inside one standard option.
@@ -24,17 +24,17 @@ Keep every lambda body visible to the independent storage proof even if nobody r
 Run `--model storageSetup --mutate` to check the inferred imports and expose a skipped guard.
 When a pattern lacks a summary for its container, descend far enough to recover declared bounds on nested fields.
 Check the corresponding Wasm boundaries through `reference/guarded` including imported opaque records and enum payloads.
-Run `node verify/effect.mjs --model fieldBounds --mutate` and compare captured construction with invocation in the self-host suite.
+Run `verify/effect.sh --model fieldBounds --mutate` and compare captured construction with invocation in the self-host suite.
 Use `symbol/storage-bound` to detect possible clauses before imports resolve and `function/checked-alias` to verify the standard result identity later.
 Pass every checked field read and payload projection through `effect/stored-permission` so the result tag survives early propagation.
 Run the `resultFields`, `resultWrites` and `resultPayloads` models for imported storage.
 When comparing Wasm bytes across aliases, hold the nominal type declaration fixed because its identity contributes to the emitted type group.
 Resolve presence with the same checks as parameters and read the field bound through `signature/permissions`.
 Exercise both implicit `Present` and explicit `Some` when deferring stored lambdas.
-Run `node verify/effect.mjs --model optionalFields --mutate` for named, positional and copy forms.
+Run `verify/effect.sh --model optionalFields --mutate` for named, positional and copy forms.
 
 For mutable fields, check the annotation after both `mut` and the field name in the symbol index.
 Mark the enclosing function for contract checking even if its only obligation is a `Set` on a parameter.
 Use the same field proof for construction, copies and assignment.
 Keep the receiver eager and use the declared bound on reads because the initializer can be stale.
-Run `node verify/effect.mjs --model fieldWrites --mutate` for bounded writes and keep the `mutable` model for unbounded links.
+Run `verify/effect.sh --model fieldWrites --mutate` for bounded writes and keep the `mutable` model for unbounded links.

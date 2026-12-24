@@ -17,7 +17,7 @@ The [tests](../../verify/factory.test.dx) check both invocation paths when an op
 The [dX producer models](../../verify/producer.dx) compare 1,008 closure, native and optional callback programs.
 The [tests](../../verify/producer.test.dx) separate the constructor call from a later invocation and check both inputs of an optional result.
 
-The [effect verifier](../../verify/effect.mjs) checks a producer’s setup call separately from the callback it returns.
+The [effect verifier](../../verify/effect.sh) checks a producer’s setup call separately from the callback it returns.
 The [replays](../../verify/producers.md#closures-and-native-references) check the distinction even when both calls use the same import.
 
 The [dX delivery models](../../verify/delivery.dx) generate callback programs, predicted effect paths and runtime witnesses for the effect verifier.
@@ -47,4 +47,4 @@ Their [deferred call tests](../../verify/enum-callback.test.dx) vary the active 
 The [callback helper tests](../../verify/callback-helper.test.dx) distinguish denied, granted and absent reads even when a native callback returns no values.
 The [pattern tests](../../verify/pattern.test.dx) distinguish setup, guard evaluation and the first input that can execute a forbidden callback.
 A call inside `pick` includes the helper in its diagnostic path, while a saved callback can read the host after `pick` returns.
-The [verifier](../../verify/effect.mjs) rejects duplicate sources within each model generated in dX.
+The [verifier](../../verify/effect.sh) rejects duplicate sources within each model generated in dX.

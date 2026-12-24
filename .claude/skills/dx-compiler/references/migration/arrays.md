@@ -10,13 +10,13 @@ Use `demand/every-target` for proofs that must hold for every possible callee.
 It visits each shared alias once per proof and rejects unknown targets.
 When many calls share a target, cache both proof outcomes by binder within one body and keep invocation arguments separate.
 Use the `indexed` workload in `node bench/effect.mjs` to catch repeated walks across calls.
-Run `node verify/effect.mjs --model indexChoices --model ignoredInputs --mutate` to check both uses.
+Run `verify/effect.sh --model indexChoices --model ignoredInputs --mutate` to check both uses.
 Use argument slots before entering the callee and binder identity inside it so reordered arguments and shadowing stay distinct.
-Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate` to exercise both call caches.
+Run `verify/effect.sh --model helperIndices --model lambdaIndices --mutate` to exercise both call caches.
 For immutable index copies, check both the backward walk in `demand/record-index` and the forward binding in `effect/learn`.
 Returned lambdas use `effect/row-index` to resolve local literals without moving computed expressions into the factory.
-Run `node verify/effect.mjs --model indexAliases --model arrayClosures --mutate` for both paths.
-Run `node verify/effect.mjs --model safeLookup --mutate` to check two different reads of the same table in one caller.
+Run `verify/effect.sh --model indexAliases --model arrayClosures --mutate` for both paths.
+Run `verify/effect.sh --model safeLookup --mutate` to check two different reads of the same table in one caller.
 
 For returned lambdas, `effect/row-elements` resolves array bindings inside the lambda and leaves captured arrays for the factory scope.
 Deduplicate by binder and projected index so a first read cannot hide a different slot.
@@ -43,9 +43,9 @@ Use `default/row-leaf` to find a closure or native callback under consecutive st
 Use `default/row-payload` for row inference and keep `default/payload` specific to standard options.
 Keep the tag in `effect/wrapped-callback` when a present null and an absent option have identical callback targets.
 Test both a known `Some null` and the `None` fallback before changing this representation.
-Run `node verify/effect.mjs --model nullableRows --model nullableCalls --mutate` for shared and concrete targets.
+Run `verify/effect.sh --model nullableRows --model nullableCalls --mutate` for shared and concrete targets.
 For a nullable data input, check its non-null payload with `signature/row-value` or `function/row-data` before using the data proof.
-Run `node verify/effect.mjs --model nullableDataRows --mutate` for null and present data through generic helpers.
+Run `verify/effect.sh --model nullableDataRows --mutate` for null and present data through generic helpers.
 For a result beneath those options, `function/option-result` recognizes one or both callback cases.
 Use `function/row-callback` on the result leaf to check both signatures and `effect/result-input` to restore the abstract option cases.
 Keep the selected tag through `effect/optional-result-targets` for immediate and delayed substitution.

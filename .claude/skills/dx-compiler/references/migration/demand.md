@@ -20,7 +20,7 @@ Bind parameters in a fresh scope and key closure visits by expression, captured 
 Check the first call to a helper inside a recursive branch as well as the first call before recursion.
 A recursive caller can inspect its own lambda eagerly while a factory reached from that caller can still store a lambda for later.
 Pair a run that discards the result with one that invokes it and compare both declared bounds to actual host calls.
-Run `node verify/effect.mjs --model recursiveComparators --mutate` for a first call on the second recursive step.
+Run `verify/effect.sh --model recursiveComparators --mutate` for a first call on the second recursive step.
 
 When proving a callback input unused, follow every target and check the exact parameter token in the complete body.
 Use `function/helper-candidate` only to schedule analysis.
@@ -35,8 +35,8 @@ An unread input can end at a helper returning a constant even when that result c
 Keep local proofs within one body and key them by target identity and parameter slot.
 When an alias appears unused, check the original parameter and every earlier alias for calls, returns and captures.
 Use `apply` to exercise a callback returned directly from a helper and check the rejection message for the expected host path.
-Run `node verify/effect.mjs --model forwardedInputs --mutate` for saved and inline closures with and without eager setup.
-Run `node verify/effect.mjs --model ignoredInputs --mutate` to check swapped slots, setup effects and an executable counterexample.
+Run `verify/effect.sh --model forwardedInputs --mutate` for saved and inline closures with and without eager setup.
+Run `verify/effect.sh --model ignoredInputs --mutate` to check swapped slots, setup effects and an executable counterexample.
 Use the `ignored` case in `node bench/effect.mjs` to catch repeated walks of a shared alias chain across calls.
 
 Use `demand/forward-use` to mark lambda leaves in checked arguments, direct helper targets and proven unused inputs.

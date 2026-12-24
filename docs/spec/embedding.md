@@ -3,7 +3,6 @@
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
 An [in-memory compiler](../guide/embedding.md) snapshot reports host access by function name or structural selector.
-The [effect verifier](../../verify/effect.mjs) uses independent adapters for the reporting, specialization and collision checks while comparing row substitution in standalone commands.
 
 The in-memory adapter exposes `detailsAtOffsets` and `selectDetails` on both the compiler and its snapshots.
 Both use the same dX queries as the CLI and preserve workspace-relative definition paths.
