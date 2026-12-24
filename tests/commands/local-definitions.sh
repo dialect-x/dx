@@ -21,6 +21,11 @@ check_session() {
 check_session local 11
 check_session defaults 6 "$(pwd -P)/std/option.dx" <std/option.dx
 check_session fields 21
+check_session functions 16
+./dx type --compiler "$compiler" "$work/functions.dx" 12 5 >"$work/effects"
+printf '%s\n' '(-> (-> bool/T bool/T :effects [(row 0)]) bool/T :effects [(row 0)])' | cmp - "$work/effects"
+./dx type --compiler "$compiler" "$work/functions.dx" 7 18 >"$work/generic"
+printf '%s\n' '(-> i32/T bool/T (p/T i32/T bool/T))' | cmp - "$work/generic"
 check_session enum 7
 column=$("${query[@]}" enum column)
 ./dx type --compiler "$compiler" "$work/enum.dx" 2 "$column" >"$work/type"

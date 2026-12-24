@@ -39,7 +39,7 @@
 (fn/private position [(path text/T) (kind text/T) (line i32/T) (col i32/T) (answer text/T)] unit/T
   (if (text/= path "")
     (cli/println (text/format kind " " line " " col))
-    (cli/println (text/format "{\"ok\":true,\"" kind "\":" (json/quote answer) "}"))))
+    (cli/println (text/format "{\"ok\":true,\"" kind "\":" (if (text/= answer "") "null" (json/quote answer)) "}"))))
 
 (fn/private emit [(lines (array/T text/T)) (path text/T) (kind text/T)
   (line i32/T) (name text/T) (answer text/T)] unit/T
@@ -150,6 +150,47 @@
       (binding 11 20 ":2:25")
       (binding 11 61 ":11:20"))))
 
+(fn/private functions [] (array/T text/T)
+  (array/literal text/T
+    "(import std/pair :as p)"
+    "(import/fn env \"host\" \"env\" [i32/T] i32/T)"
+    "(fn/private inc [(v i32/T)] i32/T (+ 1 v))"
+    "(fn (id A) [(x A)] A x)"
+    "(fn (via A) [(x A)] A (id x))"
+    "(fn answer [] i32/T"
+    "  (let/* [(pair (p/make (inc 40) true))"
+    "    (f inc)"
+    "    (g inc)"
+    "    (h (ref/func inc))]"
+    "    (id (env (f (get pair first))))))"
+    "(fn shadow [(inc (-> bool/T bool/T))] bool/T (inc true))"
+    "(fn explicit [(inc i32/T)] i32/T (apply (ref/func inc) inc))"))
+
+(fn/private signatures [(path text/T)] unit/T
+  (let/* [
+    (lines (functions))
+    (increment "(-> i32/T i32/T)")
+    (typed (lambda [(line i32/T) (col i32/T) (answer text/T)] unit/T
+      (position path "type" line col answer)))]
+    (do
+      (typed 2 12 increment)
+      (typed 2 24 "")
+      (typed 3 13 increment)
+      (typed 3 2 "")
+      (typed 4 6 "(-> A A)")
+      (typed 5 24 "(-> A A)")
+      (typed 6 5 "(-> i32/T)")
+      (typed 7 26 increment)
+      (typed 8 8 increment)
+      (typed 9 8 increment)
+      (typed 10 18 "(FnRef i32/T i32/T)")
+      (typed 11 6 increment)
+      (typed 11 10 increment)
+      (typed 12 47 "(-> bool/T bool/T)")
+      ; The explicit reference resolves the function while its argument resolves the parameter.
+      (position path "definition" 13 51 (text/format path ":3:13"))
+      (emit lines path "definition" 13 "inc" (text/format path ":13:16")))))
+
 ; Emits each source, its checker requests or the expected replies.
 (fn main [] unit/T
   (match (cli/args)
@@ -166,4 +207,7 @@
     ((:array "fields" "source") (cli/print (text/join (fields) "\n")))
     ((:array "fields" "requests") (labels ""))
     ((:array "fields" "expected" path) (labels path))
+    ((:array "functions" "source") (cli/print (text/join (functions) "\n")))
+    ((:array "functions" "requests") (signatures ""))
+    ((:array "functions" "expected" path) (signatures path))
     (_ (imported/generate (cli/args)))))

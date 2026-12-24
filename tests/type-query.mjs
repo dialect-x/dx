@@ -465,39 +465,6 @@ try {
     assert.equal(await typeAt(line, column), '')
   }
   assert.match(query(1, 3, 17).stderr, /no type/)
-  const functions = [
-    '(import std/pair :as p)',
-    '(import/fn env "host" "env" [i32/T] i32/T)',
-    '(fn/private inc [(v i32/T)] i32/T (+ 1 v))',
-    '(fn (id A) [(x A)] A x)',
-    '(fn (via A) [(x A)] A (id x))',
-    '(fn answer [] i32/T',
-    '  (let/* [(pair (p/make (inc 40) true))',
-    '    (f inc)',
-    '    (g inc)',
-    '    (h (ref/func inc))]',
-    '    (id (env (f (get pair first))))))',
-    '(fn shadow [(inc (-> bool/T bool/T))] bool/T (inc true))',
-    '(fn explicit [(inc i32/T)] i32/T (apply (ref/func inc) inc))',
-  ].join('\n')
-  writeFileSync(join(cwd, file), functions)
-  const increment = '(-> i32/T i32/T)'
-  for (const [line, column, type] of [
-    [2, 12, increment], [2, 24, ''], [3, 13, increment], [3, 2, ''],
-    [4, 6, '(-> A A)'], [5, 24, '(-> A A)'], [6, 5, '(-> i32/T)'],
-    [7, 26, increment], [8, 8, increment], [9, 8, increment],
-    [10, 18, '(FnRef i32/T i32/T)'], [11, 6, increment], [11, 10, increment],
-    [12, 47, '(-> bool/T bool/T)'],
-  ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
-  // The self-hosted checker infers a row for the invoked parameter shadowing inc.
-  {
-    assert.equal(run(0, 'type', '--compiler', standalone, file, '12', '5').stdout,
-      '(-> (-> bool/T bool/T :effects [(row 0)]) bool/T :effects [(row 0)])\n')
-  }
-  assert.equal(query(0, 7, 18).stdout, '(-> i32/T bool/T (p/T i32/T bool/T))\n')
-  const explicit = functions.split('\n')[12]
-  assert.equal(await definitionAt(13, explicit.indexOf('inc)') + 1), join(cwd, file) + ':3:13')
-  assert.equal(await definitionAt(13, explicit.lastIndexOf('inc') + 1), join(cwd, file) + ':13:16')
   // Compare declaration tokens, including a generic head and a sibling alias used before its target.
   // Reuse compiled code while giving each dX lookup a fresh instance and its own grants.
   const command = new WebAssembly.Module(readFileSync(standalone))

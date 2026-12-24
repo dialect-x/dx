@@ -505,6 +505,8 @@ For documentation the instance reads one block on its own input stream.
 
 Run `tests/commands.sh local-definitions` to check shadowing, closure captures, function aliases and enum constructor resolution without Node.
 The [dX fixture](../../tests/fixtures/local-definitions.dx) checks declarations at fixed positions or locates the final use on a line.
+Function queries check generic calls, references, missing type information and the inferred effect row of a shadowing callback.
+An explicit function reference and a same-named parameter resolve to separate declarations in the same expression.
 Generic defaults resolve `None` to the declaration in the checkout’s `std/option.dx`.
 A shorthand record pattern refers to the field at the label and to the new local at its next use.
 Two enums declare the same constructor name.
