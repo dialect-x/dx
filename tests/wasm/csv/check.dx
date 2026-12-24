@@ -1,0 +1,19 @@
+(import std/cli)
+
+; Checks error offsets and terminal reads on malformed foreign strings.
+(import/fn malformed "csv" "malformed" [text/T text/T text/T] bool/T)
+; Reads every written field and checks exhaustion.
+(import/fn round-trip "csv" "round-trip" [] bool/T)
+; Supplies the same records to the independent reader.
+(import/fn encoded "csv" "encoded" [] text/T)
+
+; Sends unchecked UTF-16 across the module boundary and streams the valid corpus.
+(fn main [] unit/T
+  (do
+    (if (malformed
+      (ref/cast text/T (u16-array/literal 120 55296))
+      (ref/cast text/T (u16-array/literal 56320))
+      (ref/cast text/T (u16-array/literal 34 97 56320 34)))
+      () (do (cli/eprintln "Unexpected CSV surrogate handling") (cli/exit 1)))
+    (if (round-trip) () (do (cli/eprintln "CSV round trip failed") (cli/exit 1)))
+    (cli/print (encoded))))

@@ -13,7 +13,6 @@ import {checkBase64} from './base64.mjs'
 import {checkStreamingUtf8} from './utf8.mjs'
 import {checkDirectory} from './directory.mjs'
 import {checkStdinLines} from './stdin-lines.mjs'
-import {checkCsv} from './csv.mjs'
 import {checkJsonRpc} from './jsonrpc.mjs'
 import {checkWebSocket} from './websocket.mjs'
 import {checkJson} from './json.mjs'
@@ -62,7 +61,7 @@ export const moduleGroups = {
   directory: (work, compile) => checkDirectory(compile),
   'scoped-file': (work, compile) => checkScopedFile(compile),
   stdin: (work, compile) => checkStdinLines(compile),
-  csv: (work, compile) => checkCsv(compile, work),
+  csv: dxGroup('csv'),
   jsonrpc: (work, compile) => checkJsonRpc(compile, work),
   websocket: (work, compile) => checkWebSocket(compile, work),
   json: (work, compile) => checkJson(compile, work),

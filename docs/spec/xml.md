@@ -39,6 +39,7 @@ Run `tests/commands.sh --native csv-json` to check the [examples and diagnostics
 
 The [CSV tests](../../tests/csv.test.dx) compare field values and error offsets with the stream and recover the original field spellings.
 Run `./dx test tests/csv.test.dx` to check scalar boundaries, lazy reads, terminal errors and writer round trips.
+Run `tests/run-wasm.sh csv` to pass [malformed UTF-16](../../tests/wasm/csv/check.dx) across a Wasm module boundary and compare the encoded records with Python.
 Run `./dx run tests/csv-output.dx | python3 tests/csv-reference.py` to check the [same corpus](../../tests/csv-fixture.dx) against Python’s CSV writer and strict reader without Node.
 
 The [streaming benchmark](../../bench/launch.md#streaming-selectors) checks the [CSV column selector](../../app/csv-columns.dx) and [JSON Lines field selector](../../app/json-field.dx) on 1,024 records each.

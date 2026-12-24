@@ -54,6 +54,13 @@ build_checker() {
     build_driver "$group/check"
   fi
 }
+if [[ $group == csv ]]; then
+  build_checker
+  cp tests/csv-fixture.dx "$work/"
+  compile_fixture csv-fixture.dx std/*.dx >"$work/csv.wasm"
+  "${engine[@]}" --preload "csv=$work/csv.wasm" "$work/check.wasm" | python3 tests/csv-reference.py
+  exit 0
+fi
 if [[ $group == trait-objects ]]; then
   build_checker
   build_driver trace module
