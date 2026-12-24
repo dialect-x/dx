@@ -2,8 +2,7 @@
 import assert from 'node:assert/strict'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {compilerSession} from '../tools/standalone-session.mjs'
-import {emissionGroups} from './emission-group.mjs'
-import {standaloneEditGroups} from './session-edits.mjs'
+import {emissionGroups, standaloneEditGroups} from './command-group.mjs'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -11,6 +10,12 @@ import {join} from 'node:path'
 
 execFileSync(process.execPath, ['--test', 'tests/bootstrap-worker.test.mjs', 'tests/editable-copy.test.mjs'],
   {cwd: new URL('../', import.meta.url), stdio: 'inherit'})
+
+// Compare the shell previews with the complete command tables before running any compiler.
+for (const mode of [[], ['--native'], ['--compiler', 'lib/dx.wasm'], ['--native', '--compiler', 'lib/dx.wasm']]) {
+  assert.deepEqual(execFileSync('bash', ['tests/commands.sh', ...mode, '--list']),
+    execFileSync(process.execPath, ['tests/commands.mjs', ...mode, '--list']))
+}
 
 // Compare both ordered inventories with the groups the mixed runner can execute.
 for (const args of [['--list'], ['--adapter', 'lib/dx.wasm', '--list']]) {
@@ -22,7 +27,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx suite driver-'))
 try {
   const dir = join(cwd, 'tests/commands')
   mkdirSync(dir, {recursive: true})
-  for (const name of ['bootstrap-worker.mjs', 'commands.mjs', 'commands.sh', 'command-scripts.txt', 'emission-group.mjs', 'session-edits.mjs']) {
+  for (const name of ['bootstrap-worker.mjs', 'commands.mjs', 'commands.sh', 'command-scripts.txt', 'command-group.mjs', 'command-groups.txt']) {
     copyFileSync(new URL(name, import.meta.url), join(cwd, 'tests', name))
   }
   writeFileSync(join(dir, 'paths.sh'), 'sleep 0.1\necho first\necho diagnostic >&2\n')

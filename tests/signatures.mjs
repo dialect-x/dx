@@ -1,6 +1,6 @@
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {checkDocument, checkReaderCorpora, malformedSources} from './reader-emission.mjs'
-import {emissionGroups} from './emission-group.mjs'
+import {emissionGroups} from './command-group.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'

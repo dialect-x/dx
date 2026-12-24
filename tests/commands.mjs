@@ -1,6 +1,5 @@
 import {bootstrapJobs} from './bootstrap-worker.mjs'
-import {emissionGroups} from './emission-group.mjs'
-import {standaloneEditGroups} from './session-edits.mjs'
+import {commandGroups, emissionGroups} from './command-group.mjs'
 import {execFile, execFileSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -26,69 +25,36 @@ if (shared !== undefined && (!values.compiler || !statSync(shared, {throwIfNoEnt
 }
 // Resolve the checkout compiler only after listing and argument validation.
 const command = Symbol('selected compiler')
-groups.set('component', [process.execPath, 'tests/component.mjs'])
-groups.set('provider', [process.execPath, 'tests/provider.mjs'])
-groups.set('frame-page', [process.execPath, '--test', 'host/gpu/web/frame.test.mjs'])
-groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
-groups.set('effect-model', ['bash', 'verify/effect.sh', '--compiler', command])
-groups.set('compile-evaluator', [process.execPath, 'tests/compile-evaluator.mjs'])
-groups.set('compile-transport', [process.execPath, 'tests/compile-transport.mjs', command])
-groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
-groups.set('array-law', ['bash', 'tests/commands/array-law.sh'])
-groups.set('ascii-law', ['bash', 'verify/ascii-law.sh', '--check'])
-groups.set('utf16-law', ['bash', 'verify/utf16-law.sh', '--check'])
-groups.set('search-window', ['bash', 'verify/search-window.sh', '--check'])
-groups.set('pointer-law', ['bash', 'verify/pointer-law.sh', '--check'])
-groups.set('hex-law', ['bash', 'verify/hex-law.sh', '--check'])
-groups.set('bit-order', ['bash', 'verify/bit-order.sh'])
-groups.set('editor-boundary', ['bash', 'verify/editor-boundary.sh', '--check'])
-groups.set('text-pool', ['bash', 'verify/text-pool.sh', '--check'])
-groups.set('text-format', ['bash', 'verify/text-format.sh', '--check'])
 const wasi = [process.execPath, '--disable-warning=ExperimentalWarning']
-const signatures = [...wasi, 'tests/signatures.mjs', '--compiler', command]
-groups.set('signature-queries', signatures)
-for (const name of emissionGroups) {
-  groups.set(name + '-emission', [...signatures, '--' + name])
+function register(name, args) {
+  if (groups.has(name)) throw new Error('Duplicate command group ' + name)
+  groups.set(name, args)
 }
-for (const [name, checks] of Object.entries(standaloneEditGroups)) {
-  groups.set(name, [...wasi, 'tests/check-session.mjs', '--compiler', command,
-    ...checks.map(check => '--' + check)])
-}
-for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'source-map', 'arithmetic-map', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
-  const node = ['script', 'type-query'].includes(name) ? wasi : [process.execPath]
-  groups.set(name, [...node, `tests/${name}.mjs`, '--compiler', command])
-}
-for (const name of ['codec', 'command-runner', 'compression', 'http', 'libraries', 'search-cache', 'source-ranges', 'supervise', 'tree-tools']) {
-  groups.set(name, [process.execPath, `tests/${name}.mjs`])
-}
-for (const line of readFileSync(join(repo, 'tests/command-scripts.txt'), 'utf8').trim().split('\n')) {
-  const [name, script, flag] = line.split(' ')
-  const args = flag === '--exports' ? [flag, '--compiler', command] : flag && values.native ? [flag] : []
-  groups.set(name, ['bash', script, ...args])
-}
-groups.set('offline-help', ['bash', 'tests/offline-help.sh'])
-groups.set('completion', ['bash', 'tests/completion.bash'])
-groups.set('dx-test', [...wasi, 'tests/dx-test.mjs'])
-groups.set('doc-test', [process.execPath, 'tests/doc-test.mjs'])
-groups.set('build-session', [process.execPath, 'tests/build-session.mjs', '--compiler', command,
-  ...(values.native ? ['--native'] : [])])
-groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
-if (values.native) {
-  if (process.platform === 'linux' && process.arch === 'x64') {
-    groups.set('checkout-commands', ['bash', 'tests/checkout-commands.sh', command])
-    groups.set('eval-terminal', ['bash', 'tests/eval-terminal.sh'])
-    groups.set('check-session', [process.execPath, 'tests/build-session.mjs', '--compiler', command, '--native-check'])
+for (const [scope, name, kind, ...fields] of commandGroups) {
+  if (!['all', 'native', 'linux-amd64'].includes(scope)) throw new Error('Invalid command scope ' + scope)
+  if (scope !== 'all' && !values.native) continue
+  if (scope === 'linux-amd64' && (process.platform !== 'linux' || process.arch !== 'x64')) continue
+  if (name === '@scripts') {
+    for (const line of readFileSync(join(repo, 'tests/command-scripts.txt'), 'utf8').trimEnd().split('\n')) {
+      const [group, script, flag] = line.split(/\s+/)
+      const args = flag === '--exports' ? [flag, '--compiler', command] : flag && values.native ? [flag] : []
+      register(group, ['bash', script, ...args])
+    }
+  } else if (kind === 'emit') {
+    register(name, [...wasi, 'tests/signatures.mjs', '--compiler', command, '--' + name.slice(0, -'-emission'.length)])
+  } else if (kind === 'edit') {
+    register(name, [...wasi, 'tests/check-session.mjs', '--compiler', command, ...fields.map(check => '--' + check)])
+  } else {
+    const prefix = {bash: ['bash'], node: [process.execPath], wasi}[kind]
+    if (!prefix) throw new Error('Invalid command runner ' + kind)
+    const args = fields.flatMap(field => {
+      if (field === '@compiler') return [command]
+      if (field === '@native') return values.native ? ['--native'] : []
+      if (field === '@timings') return values.timings ? ['--timings'] : []
+      return [field]
+    })
+    register(name, [...prefix, ...args])
   }
-  groups.set('test-host', [process.execPath, 'tests/test-host.mjs', ...(values.timings ? ['--timings'] : [])])
-  groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
-  groups.set('extension', [process.execPath, 'tests/extension.mjs'])
-  groups.set('tcp', [process.execPath, 'tests/tcp.mjs'])
-  groups.set('listener', [process.execPath, 'tests/listener.mjs'])
-  groups.set('process-host', ['bash', 'tests/process-host.sh'])
-  groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
-}
-for (const name of ['packaging', 'proposals', 'directory', 'environment']) {
-  groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
 }
 
 if (values.list) {

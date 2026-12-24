@@ -87,7 +87,7 @@ For declaration errors, pass the exact location and message after the source nam
 Use `nominal-emission` for records, enums and generic type identity across modules.
 In `compareEmission`, put invalid host arguments under `rejected` for a JavaScript `TypeError` and valid arguments that trap inside Wasm under `traps`.
 
-Add each standalone group to [the emission group list](../../../../../tests/emission-group.mjs) and its matching `--NAME` entry to `focused` in [the comparison suite](../../../../../tests/signatures.mjs).
+Add each standalone emission group as `all NAME-emission emit` to [the command group list](../../../../../tests/command-groups.txt) and its matching `--NAME` entry to `focused` in [the comparison suite](../../../../../tests/signatures.mjs).
 Run the new group with `command-runner` to check registration and the isolated driver fixture.
 When the driver imports a new local file, include that dependency in the fixture.
 

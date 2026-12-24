@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict'
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs'
 
-/** Partitions standalone checker revisions into independent command tests. */
-export const standaloneEditGroups = {
-  'check-edits': ['overlay', 'reuse', 'names', 'suggestions', 'propagation', 'growth', 'items', 'derivations', 'annotations'],
-  // The callback suite also runs bindings, constructors, private results, indirect calls and exits.
-  'callback-edits': ['callbacks'],
-  'pattern-edits': ['patterns'],
-  'project-edits': ['project'],
-}
-
 /** Exercises import changes and recovery against a fresh checker process. */
 export async function checkImportEdits(file, dep, compare) {
   // Dropping an import makes its deleted file irrelevant in the same revision.

@@ -9,6 +9,24 @@ full_suite() {
   exec node "$repo/tests/commands.mjs" "${original[@]}"
 }
 
+# Expand the same ordered groups as the mixed runner without loading a compiler.
+list_groups() {
+  local scope name rest
+  while read -r scope name rest || [[ -n $scope ]]; do
+    case $scope in
+      all) ;;
+      native) "$native" || continue ;;
+      linux-amd64) "$native" && [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || continue ;;
+      *) echo "Invalid command scope $scope" >&2; return 1 ;;
+    esac
+    if [[ $name == @scripts ]]; then
+      while read -r name rest; do printf '%s\n' "$name"; done < "$repo/tests/command-scripts.txt"
+    else
+      printf '%s\n' "$name"
+    fi
+  done < "$repo/tests/command-groups.txt"
+}
+
 unset DX_COMPILER
 native=false
 timings=false
@@ -98,7 +116,8 @@ while (( $# )); do
   shift
 done
 if [[ -z $changed ]]; then
-  if "$preview" || (( ! ${#names[@]} )); then full_suite; fi
+  if "$preview"; then list_groups; exit 0; fi
+  if (( ! ${#names[@]} )); then full_suite; fi
 fi
 
 work=$(mktemp -d)
@@ -112,6 +131,7 @@ if [[ -n $changed ]]; then
       tests/command-inputs.txt)
         if select_added_fixtures; then continue; fi
         echo 'Changed command mapping requires the full command suite' >&2
+        if "$preview"; then list_groups; exit 0; fi
         rm -rf -- "$work"
         full_suite ;;
       spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) continue ;;
@@ -136,6 +156,7 @@ if [[ -n $changed ]]; then
     done < "$repo/tests/command-inputs.txt"
     if ! "$matched"; then
       printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
+      if "$preview"; then list_groups; exit 0; fi
       rm -rf -- "$work"
       full_suite
     fi

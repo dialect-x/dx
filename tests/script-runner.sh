@@ -45,6 +45,7 @@ chmod +x bin/node
 export PATH="$work/bin:$PATH" calls="$work/calls" DX_COMPILER=stale.wasm
 : > 'candidate compiler.wasm'
 cd 'sample suite/tests'
+printf '%s\n' 'all before node before.mjs' 'all @scripts' 'native extra bash extra.sh' 'all after node after.mjs' > command-groups.txt
 printf '%s\n' 'first tests/first.sh --native' 'second tests/second.sh' 'bad tests/bad.sh' > command-scripts.txt
 printf '%s\n' 'script-runner tests/inventory.sh' >> command-scripts.txt
 printf '%s\n' 'echo inventory' > inventory.sh
@@ -196,6 +197,10 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   git add -f .
   git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
   : > spec.md
+  bash "$runner" --list > ../portable
+  printf '%s\n' before first second bad script-runner slow silent command-exports after | cmp - ../portable
+  bash "$runner" --native --list > ../native
+  printf '%s\n' before first second bad script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]]
   # Adding a new fixture mapping runs the inventory check and each consumer once.
@@ -226,9 +231,8 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
         { cat tests/command-inputs.txt; echo "$row"; } > "../$change.inventory" ;;
     esac
     cp "../$change.inventory" tests/command-inputs.txt
-    status=0
-    calls="$work/$change-fallback" bash "$runner" --list --changed > "../$change.out" 2> "../$change.why" || status=$?
-    [[ $status == 39 && ! -s "../$change.out" ]]
+    bash "$runner" --list --changed > "../$change.out" 2> "../$change.why"
+    cmp ../portable "../$change.out"
     grep -q 'full command suite' "../$change.why"
     git restore tests/command-inputs.txt
   done
@@ -254,6 +258,7 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   git restore cache
   : > tests/$'other\nscript.sh'
   status=0
+  bash "$runner" --native --list --changed HEAD 2> ../preview-why | cmp - ../native
   calls="$work/broad" bash "$runner" --native --compiler "$candidate" --changed HEAD > ../out 2> ../why || status=$?
   [[ $status == 39 && ! -s ../out ]]
   printf '%s\n' "$PWD/tests/commands.mjs" --native --compiler "$candidate" | cmp - ../broad

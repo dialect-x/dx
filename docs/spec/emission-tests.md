@@ -4,7 +4,7 @@
 
 Run `node tests/signatures.mjs --compiler FILE.wasm --emit` to exercise all emission cases in a single process.
 Use `--items` for the subset covering declarations, inference, patterns and derived implementations.
-The [focused groups](../../tests/emission-group.mjs) also cover the full set in parallel.
+The [focused groups](../../tests/command-groups.txt) also cover the full set in parallel.
 Both full runs compare emitted bytes and diagnostics with a rebuilt in-memory dX compiler.
 The parallel runner shares one adapter file across workers and verifies the two subsequent generations in the core group.
 Derived JSON checks verify the exact path of malformed nested values and record field order.
@@ -32,7 +32,7 @@ The `callbacks-emission` group checks captures, mutation and short-circuiting.
 An independent Wasm module builds and invokes closures with a boolean result.
 The boundary rejects integer-returning functions even though both results use Wasm `i32`.
 
-The [standalone emission groups](../../tests/emission-group.mjs) include `arrays-emission`, `text-emission` and `propagation-emission`.
+The [standalone emission groups](../../tests/command-groups.txt) include `arrays-emission`, `text-emission` and `propagation-emission`.
 The array checks read back independently allocated WasmGC arrays after successful and trapping operations.
 The text checks distinguish equal contents from shared references and exercise formatting, UTF-16 ranges and invalid surrogate pairs.
 Propagation checks cover both success and early return for options and results.

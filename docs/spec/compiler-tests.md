@@ -3,6 +3,8 @@
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
 Use [`tests/changed.sh`](tests.md#native-test-discovery) for regular dX tests, including transitive library changes.
+Run `tests/commands.sh --list` for the [ordered command inventory](../../tests/command-groups.txt) or add `--native` to include host checks.
+Both listings and full change previews run without Node or a compiler seed.
 For edits to [command scripts](../../tests/command-scripts.txt), preview the selected groups with `tests/commands.sh --list --changed` or run them with `tests/commands.sh --changed`.
 Put options such as `--native` or `--compiler FILE.wasm` before `--changed` and an optional base commit after it.
 The [command input list](../../tests/command-inputs.txt) maps an exact repository path to one or more shell groups.
@@ -18,7 +20,8 @@ The command runner includes staged, unstaged and untracked paths and skips the p
 When the input list only adds rows for previously unmapped files under `tests/fixtures/`, the runner selects `script-runner` and every newly listed consumer.
 The earlier rows must remain in order and each added fixture must exist with a unique mapping to registered groups.
 Removing or changing a mapping, adding a shared input outside the fixture tree or changing the script inventory selects the full command suite.
-A deleted script or any other unrecognized input also selects the full command suite, which still requires Node.
+A deleted script or any other unrecognized input also selects the full command suite.
+Executing the full suite still requires Node.
 Keep full integration checks for shared changes.
 
 Run `tests/run-wasm.sh --shared` for every `module` group in the [Wasm inventory](../../tests/wasm-groups.txt) without Node.
