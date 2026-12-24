@@ -4,8 +4,10 @@
 (import analysis/batch)
 (import analysis/binding)
 (import analysis/call)
+(import analysis/combined)
 (import analysis/diagnostic)
 (import analysis/flow)
+(import analysis/lint)
 (import flow-source)
 (import flow-tag)
 (import std/array)
@@ -97,7 +99,7 @@
     (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))]
     (if project (call/try-load input project-source) (call/try-parse sources input))))
 
-(fn/private run [(paths (array/T text/T)) (budget i32/T) (output Output) (rule (option/T diagnostic/Rule))]
+(fn/private run [(paths (array/T text/T)) (budget i32/T) (output Output) (selection (option/T text/T))]
   (result/T unit/T text/T)
   (let/* [
     (facts (try/result (read paths (get output project))))
@@ -106,16 +108,29 @@
       (if (text/= (array/get paths 0) entry) (array/get paths 1) (raise "unexpected project entry"))
       entry))
     (state (try/result (flow/try-prepare facts flow-tag/try-read)))
+    (rule (match selection
+      ((Some "unit") (variant (option/T diagnostic/Rule) Some (variant _ Unit)))
+      ((Some "encoding") (variant _ Some (variant _ Encoding)))
+      (_ (variant _ None))))
     (report (diagnostic/collect state budget rule))
+    (all (match selection ((Some "all") true) (_ false)))
+    (unused (if all (match (get facts bindings)
+      ((Some snapshot) (lint/unused snapshot))
+      (_ (raise "expected binding facts for all rules")))
+      (array/literal lint/Finding)))
     (_ (if (get output sexp)
-      (let line (diagnostic/write report)
+      (let line (if all (combined/write label unused report) (diagnostic/write report))
         (cli/println (if (get output multiple) (batch/write label line) line)))
-      (array/for-each (get report groups) (lambda [item]
-        (display label item (get output explain) (get output multiple))))))]
-    (do
-      (if (and (get output deny) (array/any (get report groups) (lambda [group]
+      (do
+        (array/for-each unused (lambda [item] (cli/println (lint/format label item))))
+        (array/for-each (get report groups) (lambda [item]
+          (display label item (get output explain) (get output multiple)))))))
+    (warned (or (> (array/length unused) 0)
+      (array/any (get report groups) (lambda [group]
         (array/any (get group findings) (lambda [item]
-          (text/= (diagnostic/severity (get item kind)) "warning"))))))
+          (text/= (diagnostic/severity (get item kind)) "warning")))))))]
+    (do
+      (if (and (get output deny) warned)
         (cli/exit 3) ())
       (variant _ Ok ()))))
 
@@ -134,8 +149,8 @@
           (lambda [explain sexp project deny] (new Output explain sexp project deny false)))
         (command/flag "batch" :help "Label each report with the supplied path.")
         (lambda [out multiple] (with out {:multiple})))
-      (command/choice "rule" (array/literal diagnostic/Rule (variant _ Unit) (variant _ Encoding)) diagnostic/name
-        :help "Run one rule after validating all annotations.")
+      (command/choice "rule" (array/literal text/T "unit" "encoding" "all") (lambda [name] name)
+        :help "Select one flow rule or include unread names with both rules.")
       run))
     ((Ok _) ())
     ((Err why) (do (cli/eprintln why) (cli/exit 1)))))

@@ -19,9 +19,7 @@
     (_ (if sexp (let line (lint/write (get facts revision) label findings)
       (cli/println (if multiple (batch/write label line) line)))
       (array/for-each findings (lambda [item]
-        (let span (get item span)
-          (cli/println (text/format label ":" (get span start) ".." (get span end) " "
-            (get item severity) " [" (get item rule) "] " (get item message))))))))]
+        (cli/println (lint/format label item))))))]
     (variant _ Ok (> (array/length findings) 0))))
 
 ; Reports unread names without executing the checked program.

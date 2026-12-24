@@ -184,6 +184,7 @@ A parameter may have both `@param-unit` and `@encode`.
 
 Use `./dx lint --rule unit FILE` to check units or `./dx lint --rule encoding FILE` to check repeated encoding.
 Use `./dx lint --rule flow FILE` to run both rules on one checked snapshot.
+Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 Add `--explain` for a note showing where each incomplete trace stopped.
 For a workspace library, put `--workspace DIR` before `--rule`.
 The launcher obtains one call and binding snapshot and supplies the project and standard library roots to the checker.

@@ -9,7 +9,7 @@ inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
   case $1 in
     calls) forms=("$head [--bindings] (FILE | -)") ;;
-    lint) forms=("$head [--rule {unused-local|unit|encoding|flow}] [--explain] [--sexp] [--deny-warnings] PATH...") ;;
+    lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] PATH...") ;;
     bindings) forms=("$head (FILE | -)") ;;
     effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1149,7 +1149,7 @@ if [[ $mode == lint ]]; then
     case $1 in
       --rule)
         [[ -z $lint_rule ]] || inspection_usage 0
-        case $2 in unused-local|unit|encoding|flow) lint_rule=$2 ;; *) inspection_usage 0 ;; esac
+        case $2 in unused-local|unit|encoding|flow|all) lint_rule=$2 ;; *) inspection_usage 0 ;; esac
         shift 2 ;;
       --explain)
         [[ -z $lint_explain ]] || inspection_usage 0

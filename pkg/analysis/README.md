@@ -299,6 +299,15 @@ Changing the expected unit to milliseconds should clear only the warning.
 Also try two calls to the same forwarding helper with different units to catch paths that cross between invocations.
 See the [flow tests](../flow-lint.test.dx) for snapshot fixtures and assertions.
 
+## Reading combined lint reports
+
+Run `./dx lint --rule all --sexp FILE` to receive `(all 1 LINT DIAGNOSTICS)`.
+The two nested reports match the separate default and `--rule flow` commands.
+In a batch, unwrap each source record with `batch/try-parse` first.
+Use `(combined/try-parse sources wire)` to check both reports against the same entry text and verify the imported revisions.
+The returned `locals` retains the command-line label and `flow` uses compiler-relative paths.
+A warning in any rule triggers status 3 with `--deny-warnings`.
+
 ## Reading flow diagnostics
 
 Import `diagnostic` to collect findings with `(diagnostic/collect state budget)` and serialize them with `diagnostic/write`.

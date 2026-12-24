@@ -32,6 +32,8 @@ For a library with `--workspace DIR`, the workspace supplies the source root.
 The reader rejects parent components and verifies each referenced revision before tracing values.
 The machine-readable output uses the [flow diagnostic format](../../pkg/analysis/README.md#reading-flow-diagnostics).
 Use `--rule flow` to run both checks in order with one shared call index.
+Use [`--rule all`](../../pkg/analysis/README.md#reading-combined-lint-reports) to check unread names against the same snapshot before printing the two flow groups.
+The launcher emits one combined report per successful entry and suppresses partial results if annotation validation fails.
 Add `--explain` to the text report for details about incomplete inputs.
 Only warnings trigger status 3 with `--deny-warnings`.
 

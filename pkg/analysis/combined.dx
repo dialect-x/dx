@@ -1,0 +1,33 @@
+; @module
+; Exchanges unread names and both flow rules for the same entry revision.
+
+(import diagnostic)
+(import lint)
+(import std/array)
+(import std/map)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Pairs a labeled local report with compiler-relative flow diagnostics.
+(struct T [(locals lint/Report) (flow diagnostic/T)])
+
+; Writes the three rule results in one record using the flow entry revision.
+(fn write [(label text/T) (unused (array/T lint/Finding)) (report diagnostic/T)] text/T
+  (let entry (array/get (get report files) 0)
+    (text/format "(all 1 " (lint/write (get entry revision) label unused) " " (diagnostic/write report) ")")))
+
+; Verifies both nested reports against the flow sources and requires both flow rules.
+(fn try-parse [(sources (map/T text/T text/T)) (line text/T)] (result/T T text/T)
+  (match (try/result (reader/read-one line) :map-error (lambda [_] "invalid combined report syntax"))
+    ((Some {value (Group 40 (:array {value (Symbol "all")} {value (Number "1" _)}
+      {start a end b} {start c end d}))})
+      (let/* [
+        (report (try/result (diagnostic/try-parse sources (text/slice-code-units line c d))))
+        (entry (array/get (get report files) 0))
+        (source (match (map/get sources (get entry path)) ((Some value) value) (_ (raise "missing entry"))))
+        (locals (try/result (lint/try-parse source (text/slice-code-units line a b))))]
+        (match (get report groups)
+          ((:array {rule (Unit)} {rule (Encoding)}) (variant _ Ok (new T locals report)))
+          (_ (raise "expected unit and encoding diagnostics")))))
+    (_ (raise "expected an all version 1 report"))))

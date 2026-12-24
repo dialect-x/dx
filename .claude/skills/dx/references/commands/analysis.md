@@ -81,6 +81,7 @@ An unread name can still have an initializer with effects.
 
 Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../pkg/README.md#running-the-flow-rules).
 Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete inputs.
+Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
 Check the unknown and exhausted counts before treating an empty warning list as complete analysis.
 

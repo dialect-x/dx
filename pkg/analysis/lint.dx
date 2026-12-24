@@ -26,6 +26,12 @@
       (lambda [local] (new Finding "unused-local" "warning" (get local span)
         (text/format "No read of '" (get local name) "' in this snapshot."))))))
 
+; Formats one unread name with its command-line path and source range.
+(fn format [(label text/T) (item Finding)] text/T
+  (let span (get item span)
+    (text/format label ":" (get span start) ".." (get span end) " "
+      (get item severity) " [" (get item rule) "] " (get item message))))
+
 ; Writes the entry revision and all unread names in one versioned S-expression.
 (fn write [(revision text/T) (label text/T) (findings (array/T Finding))] text/T
   (text/format "(lint 1 (file " (json/quote label) " " (json/quote revision) ")"

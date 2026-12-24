@@ -15,6 +15,8 @@ Use `bash tests/release-project.sh RELEASE_DIRECTORY` to block Node across the p
 Add `--native` to compare both guest output streams and status with the installed native test host.
 For a focused comparison run `bash tests/guest-output.sh BUNDLE NEW_DIRECTORY` before native installation and repeat with the same directory and `--compare` afterward.
 Keep shared release fixtures in `tests/release-loop.sh` so installation and extracted packages exercise the same inputs.
+Run `tests/commands.sh lint` to check the release example and annotation cases against a checkout.
+When a command group reads a fixture outside the copied source directories, add it to the [bootstrap inputs](../../../../../tests/bootstrap.mjs) and verify the group in a clean native run.
 
 For changes to the [test reporter](../../../../../compiler/test-output.dx), run `./dx test compiler/test-output.test.dx` and check that stderr stays empty in portable discovery.
 Keep decoding in the session formatter independent of CLI error reporting so a pure suite does not acquire WASI imports.

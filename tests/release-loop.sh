@@ -64,7 +64,8 @@ check_lint_example() (
   dx lint timeout.dx > actual
   dx lint --rule flow --explain timeout.dx >> actual
   cmp expected actual
-  for rule in unused-local flow; do
+  dx lint --rule all --explain timeout.dx | cmp expected -
+  for rule in unused-local flow all; do
     if dx lint --rule "$rule" --deny-warnings timeout.dx > /dev/null; then exit 1
     else [[ $? == 3 ]]; fi
   done
@@ -160,6 +161,9 @@ DX
   if dx lint --rule flow --deny-warnings encoding.dx > combined; then exit 1
   else [[ $? == 3 ]]; fi
   cat unit encoding | cmp - combined
+  if dx lint --rule all --deny-warnings encoding.dx > all-flow; then exit 1
+  else [[ $? == 3 ]]; fi
+  cmp combined all-flow
   local units codecs
   units=$(dx lint --rule unit --sexp encoding.dx)
   codecs=$(dx lint --rule encoding --sexp encoding.dx)
@@ -171,6 +175,18 @@ DX
   local warned clean
   warned=$(dx lint --sexp left/item.dx)
   clean=$(dx lint --sexp right/item.dx)
+  printf '%s\n' '; @returns-unit s' '; @returns-unit ms' '(fn now [] i32/T 1)' \
+    '(fn bad [(unused i32/T)] i32/T (now))' > bad-tag.dx
+  if dx lint --rule all --sexp bad-tag.dx > partial-report 2> tag-error; then exit 1
+  else [[ $? == 1 && ! -s partial-report ]]; fi
+  grep -Fq 'duplicate @returns-unit' tag-error
+  local left_flow right_flow
+  left_flow=$(dx lint --rule flow --sexp left/item.dx)
+  right_flow=$(dx lint --rule flow --sexp right/item.dx)
+  if dx lint --rule all --deny-warnings --sexp left/item.dx right/item.dx > all-reports; then exit 1
+  else [[ $? == 3 ]]; fi
+  printf '(source "left/item.dx" (all 1 %s %s))\n(source "right/item.dx" (all 1 %s %s))\n' \
+    "$warned" "$left_flow" "$clean" "$right_flow" | cmp - all-reports
   if dx lint --sexp --deny-warnings left/item.dx invalid.dx right/item.dx left/item.dx > reports 2> errors; then exit 1
   else [[ $? == 1 ]]; fi
   grep -Fq 'invalid.dx:' errors

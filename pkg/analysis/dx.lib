@@ -2,6 +2,7 @@
   (expose batch)
   (expose binding)
   (expose call)
+  (expose combined)
   (expose diagnostic)
   (expose flow)
   (expose lint))

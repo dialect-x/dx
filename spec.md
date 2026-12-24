@@ -103,14 +103,16 @@ The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tes
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
 Use `tests/run-wasm.sh --exports` to run registered [command export checks](docs/spec/compiler-tests.md) without Node or `--list --changed` to preview affected fixtures and their command builds.
+Use `dx lint --rule all` to [check unread names, units and encodings](pkg/analysis/README.md#reading-combined-lint-reports) on one snapshot per entry.
+Run `tests/commands.sh lint` to check the release examples directly against a checkout.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run unread binding, unit and encoding lint rules together on one checked snapshot with `dx lint --rule all`.
-Keep the individual reports, path labels and warning status consistent across single files and batches.
+Reduce the cost of `tests/changed.sh` when the checkout compiler is unchanged.
+Keep conservative selection for shared inputs and verify against a fresh build.
 
 ## Bootstrap details
 

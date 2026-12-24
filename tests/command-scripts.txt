@@ -3,6 +3,7 @@ clock tests/commands/clock.sh --native
 markdown-input tests/markdown-input.sh
 markdown-discovery tests/markdown-discovery.sh
 format-errors tests/format-errors.sh
+lint tests/commands/lint.sh
 median tests/median.sh
 script-runner tests/script-runner.sh
 test-report tests/test-report.sh

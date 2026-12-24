@@ -1,4 +1,7 @@
+(import batch)
 (import call)
+(import combined)
+(import lint)
 (import diagnostic)
 (import flow)
 (import std/array)
@@ -175,6 +178,23 @@
         ((Ok state) (diagnostic/write (diagnostic/collect state 100)))
         (_ (trap))))
     (_ (trap))))
+
+(test "combined lint records preserve the label and verify both reports against the entry"
+  (match (diagnostic/try-parse (sources) (diagnostics))
+    ((Ok report)
+      (let/* [
+        (label "path 🙂/example.dx")
+        (wire (combined/write label (array/literal lint/Finding) report))
+        (stale (text/replace wire "(file \"path 🙂/example.dx\" \"sha256:" "(file \"path 🙂/example.dx\" \"sha256:0"))]
+        (and
+          (match (batch/try-parse (batch/write label wire))
+            ((Ok item) (match (combined/try-parse (sources) (get item report))
+              ((Ok {locals {path name findings (:array)}}) (text/= name label))
+              (_ false)))
+            (_ false))
+          (match (combined/try-parse (sources) stale) ((Err _) true) (_ false))
+          (match (combined/try-parse (sources) (text/replace wire "(all 1" "(all 2")) ((Err _) true) (_ false)))))
+    (_ false)))
 
 (test "diagnostics preserve imported revisions, parameter slots and partial coverage"
   (let wire (diagnostics)
