@@ -2,7 +2,7 @@ import {bootstrapJobs} from './bootstrap-worker.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {execFile, execFileSync} from 'node:child_process'
-import {mkdtempSync, rmSync, statSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -62,12 +62,11 @@ for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'lo
 for (const name of ['codec', 'command-runner', 'compression', 'http', 'libraries', 'search-cache', 'source-ranges', 'supervise', 'tree-tools']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
-groups.set('calendar', ['bash', 'tests/calendar.sh'])
+for (const line of readFileSync(join(repo, 'tests/command-scripts.txt'), 'utf8').trim().split('\n')) {
+  const [name, script, native] = line.split(' ')
+  groups.set(name, ['bash', script, ...(native && values.native ? [native] : [])])
+}
 groups.set('test-report', ['bash', 'tests/test-report.sh', '--inventory'])
-groups.set('markdown-input', ['bash', 'tests/markdown-input.sh'])
-groups.set('markdown-discovery', ['bash', 'tests/markdown-discovery.sh'])
-groups.set('format-errors', ['bash', 'tests/format-errors.sh'])
-groups.set('median', ['bash', 'tests/median.sh'])
 groups.set('offline-help', ['bash', 'tests/offline-help.sh'])
 groups.set('completion', ['bash', 'tests/completion.bash'])
 groups.set('dx-test', [...wasi, 'tests/dx-test.mjs'])
@@ -89,7 +88,7 @@ if (values.native) {
   groups.set('process-host', ['bash', 'tests/process-host.sh'])
   groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
 }
-for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'arguments', 'option-reachability', 'integer-options', 'decimal-options', 'duration-options', 'text-options', 'choice-options', 'subcommands', 'repeated', 'formats', 'lines', 'environment']) {
+for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'lines', 'environment']) {
   groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
 }
 

@@ -98,10 +98,15 @@ The [release checks](../../tests/release.sh) recover a module with the installed
 Run `command-references` and `command-exports` to check reachability and exported adapters.
 The latter runs the shared optimization cases through the resident dX compiler.
 
-The [command runner](../../tests/commands.mjs) and [Wasm runner](../../tests/run-wasm.sh) build the self-hosted compiler from the checkout seed by default.
+The [command runner](../../tests/commands.sh) and [Wasm runner](../../tests/run-wasm.sh) build the self-hosted compiler from the checkout seed by default.
 Both reuse the compiled command across runs and isolate each suite’s test artifacts in a private temporary directory.
 Use `--list` without a seed to see the default groups.
 Pass `--compiler FILE.wasm` to select a particular build.
+
+Run `tests/commands.sh calendar formats` to check the two groups together without Node.
+The shell runner handles requests containing only [standalone scripts](../../tests/command-scripts.txt) with optional `--compiler`, `--native` and `--jobs` arguments.
+It reports each group once in request order and waits for the remaining groups after a failure.
+Other requests, including mixed groups, listings and timings, go to the [full runner](../../tests/commands.mjs) as a single invocation.
 
 The [standalone launcher checks](../../tests/launcher.mjs) compare warm and cold diagnostics for missing transitive dependencies and invalid generic declarations.
 Failed builds preserve the last successful output and restoring its inputs reuses the cached bytes.

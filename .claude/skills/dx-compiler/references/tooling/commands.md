@@ -6,6 +6,8 @@ Keep command-specific shell functions in the corresponding [test](../../../../..
 When splitting the launcher, update [distribution](../../../../../tools/distribute.sh) and check an unrelated command with the deferred files absent.
 Keep helpers used by focused tests above the early return in the test script.
 When changing how a test runner selects its compiler or forwards arguments, run `tests/commands.sh command-runner` to check the [isolated driver tests](../../../../../tests/command-runner.mjs) before full integration.
+Register Node-free shell groups once in [command-scripts.txt](../../../../../tests/command-scripts.txt) with the group name, repository-relative path and optional `--native` flag.
+Run `tests/commands.sh script-runner GROUP` with Node blocked and `tests/commands.sh command-runner GROUP` for mixed dispatch.
 After moving a handler, check both a single file and discovery with the installed launcher and Node blocked.
 After changing [package contents](../../../../../tools/distribute.sh), run `node tests/launcher.mjs --compiler FILE.wasm --listings` to check the exact Wasm inventory and the listing paths with and without the test helpers.
 Run `bash tests/portable-test.sh BUNDLE` before installing the native test host to check the [portable test runner](../../../../../docs/spec/tests.md#portable-test-execution).

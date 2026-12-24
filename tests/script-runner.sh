@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Exercises focused shell groups independently of the checkout compiler.
+set -euCo pipefail
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+work=$(mktemp -d)
+work=$(cd "$work" && pwd)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+mkdir -p 'sample suite/tests' bin
+cp "$repo/tests/commands.sh" 'sample suite/tests/'
+runner="$work/sample suite/tests/commands.sh"
+cat > bin/node <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" > "$calls"
+exit 39
+SH
+chmod +x bin/node
+export PATH="$work/bin:$PATH" calls="$work/calls" DX_COMPILER=stale.wasm
+: > 'candidate compiler.wasm'
+cd 'sample suite/tests'
+printf '%s\n' 'first tests/first.sh --native' 'second tests/second.sh' 'bad tests/bad.sh' > command-scripts.txt
+cat > first.sh <<'SH'
+set -eu
+test -f "$DX_COMPILER"
+test "$DX_CACHE_DIR" != "$PWD"
+printf '%s\n' "$DX_COMPILER" "$@"
+printf '%s\n' "$DX_CACHE_DIR" > "$PWD/cache"
+SH
+printf '%s\n' 'test "$#" = 0 || exit 8' 'echo second' > second.sh
+printf '%s\n' 'echo diagnostic >&2' 'exit 7' > bad.sh
+cd "$work"
+
+selected=(--compiler 'candidate compiler.wasm')
+bash "$runner" first --native "${selected[@]}" second first > actual
+printf '%s\n' "$work/candidate compiler.wasm" --native second 'dX command checks passed' | cmp - actual
+[[ ! -e $(< 'sample suite/cache') ]]
+status=0
+bash "$runner" "${selected[@]}" --jobs 1 bad second > continued 2> errors || status=$?
+[[ $status == 1 ]]
+printf 'second\n' | cmp - continued
+printf 'diagnostic\nbad failed (7)\n' | cmp - errors
+status=0
+bash "$runner" --compiler absent.wasm first 2> missing || status=$?
+[[ $status == 2 && ! -e calls ]]
+printf '%s\n' '--compiler requires a standalone compiler file' | cmp - missing
+
+status=0
+bash "$runner" --jobs 0 second 2> invalid || status=$?
+[[ $status == 2 && ! -e calls ]]
+printf '%s\n' '--jobs requires a positive integer' | cmp - invalid
+
+# A mixed request must reach the full runner exactly once before any group starts.
+status=0
+bash "$runner" "${selected[@]}" first other > mixed || status=$?
+[[ $status == 39 && ! -s mixed ]]
+printf '%s\n' "$work/sample suite/tests/commands.mjs" "${selected[@]}" first other | cmp - calls

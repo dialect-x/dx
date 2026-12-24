@@ -46,15 +46,17 @@ Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide exa
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
 The [CSV column filter](app/csv-columns.dx) accepts repeated `--name` options to select fields by header.
 Use [csv/try-columns](std/csv.dx) to resolve exact names once before streaming data rows.
-Run `bash tests/commands/formats.sh` for the [format checks](tests/commands/formats.sh) without Node.
+Run `tests/commands.sh calendar formats` for [focused command checks](docs/spec/test-discovery.md) without Node.
+The [script inventory](tests/command-scripts.txt) also includes Markdown tests, argument parsers and the [runner checks](tests/script-runner.sh).
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run the `formats` and `calendar` groups through [tests/commands.sh](tests/commands.sh) with Node blocked.
-Share group declarations with the existing runner and preserve compiler selection, error statuses and mixed group runs.
+Support validation across options in [typed command parsers](std/command.dx).
+Use the [CSV filter](app/csv-columns.dx) to require exactly one of `--column` and `--name` before reading input.
+Check that help and completion skip validation and invalid combinations use the usual command error status.
 
 ## Bootstrap details
 

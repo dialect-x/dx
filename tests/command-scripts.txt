@@ -1,0 +1,16 @@
+calendar tests/calendar.sh
+markdown-input tests/markdown-input.sh
+markdown-discovery tests/markdown-discovery.sh
+format-errors tests/format-errors.sh
+median tests/median.sh
+script-runner tests/script-runner.sh
+arguments tests/commands/arguments.sh --native
+option-reachability tests/commands/option-reachability.sh --native
+integer-options tests/commands/integer-options.sh --native
+decimal-options tests/commands/decimal-options.sh --native
+duration-options tests/commands/duration-options.sh --native
+text-options tests/commands/text-options.sh --native
+choice-options tests/commands/choice-options.sh --native
+subcommands tests/commands/subcommands.sh --native
+repeated tests/commands/repeated.sh --native
+formats tests/commands/formats.sh --native
