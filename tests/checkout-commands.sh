@@ -6,8 +6,6 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir "$work"/{bin,app,scratch,lib}
 cp -- "$1" "$work/lib/dx.wasm"
 cp -R -- dx compiler std tools "$work/"
-# Compiler selection must survive removal of the JavaScript bootstrap helper.
-rm -f -- "$work/tools/bootstrap.mjs"
 bash "$work/tools/build-host.sh"
 printf '%s\n' '#!/bin/sh' 'echo unexpected-node >&2' 'exit 91' > "$work/bin/node"
 chmod +x "$work/bin/node"

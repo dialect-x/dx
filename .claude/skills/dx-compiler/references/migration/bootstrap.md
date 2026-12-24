@@ -12,12 +12,11 @@ To reuse the driver from a trusted directory build, run `tools/bootstrap.sh --co
 Use `--module` for an adapter output.
 Only the adapter and driver path requires wasm-tools.
 For the command path, run the portable bootstrap without wasm-tools to exercise [interface checks](../../../../../tools/bootstrap-interface.dx) and Wasmtime validation.
-Use [the JavaScript helper](../../../../../tools/bootstrap.mjs) for an in-memory seed without a matching driver.
+With only an adapter seed, use `node tests/bootstrap.mjs ADAPTER.wasm --save-command OUTPUT.wasm` to recover a verified command.
 For repeated edits prefer a trusted import-free adapter seed when available.
 After using a newer language feature in the compiler or its dependencies, build once with the [pinned release](../../../../../spec.md#current-bootstrap) before starting the full suite.
 For v0.2.0, pass null references explicitly at the call site with their concrete type, such as `(ref/null signature/Contract)`.
 Inferred `(ref/null _)` expressions and null defaults arrived after that release.
-Run `node tools/bootstrap.mjs OUTPUT.wasm ADAPTER.wasm` to build the current command from a fresh snapshot.
 Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --mutate` to run both checkers from the same inputs.
 Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
@@ -107,8 +106,8 @@ The snapshot exposes `compile(entry, names)` for selected exports, `compile(entr
 Use [check and position queries](../lookup/positions.md) for editor requests against the same sources.
 For effect query changes, compare named roots and structural selections with `node tests/editor.mjs FILE.wasm COMMAND.wasm`.
 Run `node verify/effect.mjs --adapter FILE.wasm --mutate --model callbacks --model genericResults --model partial --model payloads` to exercise reporting, specialization and collision checks together.
-Use `node tools/bootstrap.mjs --module NEXT.wasm FILE.wasm` to rebuild the adapter or omit `--module` for the command.
-With an in-memory seed, run Node by absolute path with an empty `PATH` to verify neither build invokes external tools.
+Use `tools/bootstrap.sh --module NEXT.wasm --from-adapter FILE.wasm DRIVER.wasm` to rebuild the adapter or select `--command` for the command.
+The clean rebuild independently exercises both in-memory builds with an empty `PATH`.
 Compare bytes with an independent build and execute the command with real arguments.
 Keep source preparation, export checks and editor state in [pipeline.dx](../../../../../compiler/pipeline.dx) so inspection tools can use them without importing the Wasm emitter.
 Share command and module builds through [build.dx](../../../../../compiler/build.dx) and keep CLI dependencies in `lookup.dx`.

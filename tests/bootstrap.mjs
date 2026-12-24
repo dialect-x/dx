@@ -9,6 +9,8 @@ import {parseArgs} from 'node:util'
 import {bootstrapCache, bootstrapJobs, concurrentWasmJobs, runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
 import {guidePages} from './guide.mjs'
+import {moduleSnapshot} from '../tools/check-source.mjs'
+import {createCompiler} from '../tools/in-memory.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
 const {values: {candidate, native, mutate, 'check-jobs': checkJobs, 'engine-cache': cache, 'native-wasm': nativeWasm, 'commands-only': commandsOnly,
@@ -40,6 +42,41 @@ function timed(label, build) {
   const start = performance.now()
   build()
   console.log(label + ' ' + ((performance.now() - start) / 1000).toFixed(3) + 's')
+}
+
+// Compare against the in-memory API with no external commands on PATH.
+// Keep the checkout switch synchronous and restore both settings even on source errors.
+function buildInMemory(cwd, output, seed, adapter = false) {
+  const directory = process.cwd()
+  const path = process.env.PATH
+  try {
+    process.chdir(cwd)
+    process.env.PATH = ''
+    if (lstatSync(output, {throwIfNoEntry: false})) throw new Error('Output already exists: ' + output)
+    const module = new WebAssembly.Module(readFileSync(seed))
+    if (!isAdapter(module)) throw new Error('Expected an import-free in-memory compiler seed')
+    const host = createCompiler(module, moduleSnapshot('std'))
+    const sources = host.snapshot(moduleSnapshot('compiler'))
+    const result = adapter ? sources.compile('compiler/adapter.dx') : sources.buildCommand('compiler/lookup.dx')
+    if (result.error) throw new Error(result.error)
+    const compiled = new WebAssembly.Module(result.bytes)
+    if (adapter) assert.ok(isAdapter(compiled), 'Expected an import-free compiler module')
+    else assert.ok(hasFunction(compiled, '_start'), 'Expected a WASI compiler command')
+    writeFileSync(output, result.bytes, {flag: 'wx'})
+  } finally {
+    process.chdir(directory)
+    if (path === undefined) delete process.env.PATH
+    else process.env.PATH = path
+  }
+}
+
+function hasFunction(module, name) {
+  return WebAssembly.Module.exports(module).some(item => item.kind === 'function' && item.name === name)
+}
+
+function isAdapter(module) {
+  return WebAssembly.Module.imports(module).length === 0 &&
+    hasFunction(module, 'build-command') && hasFunction(module, 'compile-module')
 }
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -105,7 +142,7 @@ async function verify() {
   function rebuild(seedFile, name, fromAdapter = false) {
     const output = join(work, name + '.wasm')
     timed(name + ' command', () => {
-      if (fromAdapter) run('node', 'tools/bootstrap.mjs', output, seedFile)
+      if (fromAdapter) buildInMemory(cwd, output, seedFile)
       else bootstrap('--command', output, seedFile)
     })
     return output
@@ -260,31 +297,25 @@ async function verify() {
   assert.ok(readFileSync(standaloneSeed).equals(readFileSync(adapter)), 'Bootstrap and launcher modules differ')
   const fromMemory = join(work, 'from-memory.wasm')
   const isolated = {cwd, env: {PATH: ''}, stdio: 'inherit'}
-  function reject(args, diagnostic) {
-    const result = spawnSync(process.execPath, ['tools/bootstrap.mjs', ...args], {cwd, env: isolated.env, encoding: 'utf8'})
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, diagnostic)
-  }
-  reject([adapter, 'missing.wasm'], /Output already exists/)
+  assert.throws(() => buildInMemory(cwd, adapter, 'missing.wasm'), /Output already exists/)
+  assert.throws(() => buildInMemory(cwd, fromMemory, 'missing.wasm'), /ENOENT/)
   const empty = join(work, 'empty.wasm')
   writeFileSync(empty, Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0), {flag: 'wx'})
-  reject([fromMemory, empty], /Expected an import-free in-memory compiler seed/)
+  assert.throws(() => buildInMemory(cwd, fromMemory, empty), /Expected an import-free in-memory compiler seed/)
   assert.equal(existsSync(fromMemory), false)
   const next = join(work, 'next-adapter.wasm')
   const entry = join(cwd, 'compiler/adapter.dx')
   const original = readFileSync(entry)
   try {
     appendFileSync(entry, '\n(fn broken [] i32/T missing-bootstrap-name)\n')
-    reject(['--module', next, adapter], /compiler\/adapter\.dx:\d+:\d+: unbound name 'missing-bootstrap-name'/)
+    assert.throws(() => buildInMemory(cwd, next, adapter, true), /compiler\/adapter\.dx:\d+:\d+: unbound name 'missing-bootstrap-name'/)
     assert.equal(existsSync(next), false)
   } finally {
     writeFileSync(entry, original)
   }
-  timed('Adapter to adapter', () =>
-    execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', next, adapter], isolated))
+  timed('Adapter to adapter', () => buildInMemory(cwd, next, adapter, true))
   assert.ok(readFileSync(next).equals(readFileSync(adapter)), 'In-memory compiler did not reproduce its own module')
-  timed('Adapter to command', () =>
-    execFileSync(process.execPath, ['tools/bootstrap.mjs', fromMemory, next], isolated))
+  timed('Adapter to command', () => buildInMemory(cwd, fromMemory, next))
   assert.ok(readFileSync(fromMemory).equals(readFileSync(compiler)), 'In-memory seed changed the compiler command')
   const memoryCommand = join(work, 'memory.wasm')
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)

@@ -76,13 +76,14 @@ tools/bootstrap.sh --command lib/dx.wasm /path/to/seed.wasm
 ```
 
 The bootstrap command creates a new file and refuses to overwrite an existing compiler.
-The JavaScript helper accepts only a compatible [in-memory compiler](embedding.md) as its seed.
 
-To rebuild both artifacts using only Node.js, start with a trusted in-memory seed and choose fresh output paths.
+To reuse a trusted [in-memory compiler](embedding.md) with its matching dX driver, build a verified pair once and keep both files together.
+This workflow also requires wasm-tools.
 
 ```sh
-node tools/bootstrap.mjs --module next-adapter.wasm /path/to/adapter.wasm
-node tools/bootstrap.mjs next-command.wasm next-adapter.wasm
+tools/bootstrap.sh verified /path/to/seed.wasm
+tools/bootstrap.sh --module next-adapter.wasm --from-adapter verified/adapter.wasm verified/bootstrap.wasm
+tools/bootstrap.sh --command next-command.wasm --from-adapter next-adapter.wasm verified/bootstrap.wasm
 ```
 
 Install only a command with `build-inputs` support at `lib/dx.wasm` and keep the adapter for JavaScript hosts.
@@ -116,7 +117,7 @@ It compares successive compiler builds, runs the dX tests and documentation exam
 Add `--save-command FILE.wasm` to save the verified standalone compiler or `--keep-adapter FILE.wasm` to save the in-memory compiler.
 Both options can be used together with distinct new paths outside the checkout.
 The test saves the outputs only after all requested checks pass.
-For the next compiler edit, run `node tools/bootstrap.mjs OUTPUT.wasm FILE.wasm` to rebuild the command from current sources without invoking Wasmtime.
+For the next compiler edit, pass the saved command to `tools/bootstrap.sh --command OUTPUT.wasm SAVED_COMMAND.wasm`.
 The launcher continues to use its ordinary command seed.
 
 On Linux x86-64, add `--native` to verify packaging, runtime grants and mapped traps with the rebuilt compiler.

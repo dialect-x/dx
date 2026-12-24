@@ -36,7 +36,7 @@ If the launcher reports an incompatible response, omit `--compiler` and unset `D
 
 Without either override, the [launcher](../../dx) identifies a source checkout by the presence of [tools/bootstrap.sh](../../tools/bootstrap.sh).
 A checkout uses `lib/dx.wasm` as a trusted seed to rebuild the current compiler.
-The [checkout checks](../../tests/checkout-commands.sh) remove the JavaScript bootstrap helper and verify that a broken compiler edit stops both builds and tests.
+The [checkout checks](../../tests/checkout-commands.sh) put a failing Node executable first on the search path and verify that a broken compiler edit stops both builds and tests.
 The [release checks](../../tests/release-project.sh) verify that the distribution omits the shell bootstrap and uses the bundled command directly.
 
 The build cache checks the seed and compiler input graph including standard library imports.

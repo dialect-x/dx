@@ -65,9 +65,8 @@ The directory bootstrap retains the [dX driver](../../tools/bootstrap.dx) as `bo
 With `--from-adapter ADAPTER.wasm DRIVER.wasm`, the same checks run in a checkout without a command seed.
 The driver must report a broken source at its original location and reproduce the module after repair.
 Only a validated result with the expected interface can be linked into a new destination.
-The [JavaScript bootstrap tool](../../tools/bootstrap.mjs) requires a trusted in-memory compiler with the current adapter interface and no host imports.
-It builds the WASI command by default or the import-free adapter with `--module`.
-An in-memory seed needs only Node.js for either output.
+The [clean rebuild](../../tests/bootstrap.mjs) also accepts a trusted in-memory compiler with the current adapter interface and no host imports.
+Its independent comparison uses the in-memory API directly and checks that failed edits leave no output.
 Command seeds run through the shell bootstrap in both portable and native checks.
 Without wasm-tools, a trusted command builds the [interface reader](../../tools/bootstrap-interface.dx).
 The reader gets the candidate bytes on standard input without directory grants.
