@@ -1,5 +1,4 @@
 import {checkLink} from './link.mjs'
-import {checkFunctionReferences} from './function-reference.mjs'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {checkNativeWide, checkWide} from './wide.mjs'
@@ -15,7 +14,6 @@ function dxGroup(name) {
 
 const remaining = {
   link: (work, compile) => checkLink(compile),
-  'function-refs': (work, compile) => checkFunctionReferences(compile),
   wide(work, compile) {
     checkWide(compile)
     checkNativeWide(compile, work)

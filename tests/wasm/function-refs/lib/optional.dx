@@ -1,0 +1,8 @@
+; Describes a nullable native callback.
+(type/alias (Callback A B) (Nullable (FnRef A B)))
+
+; Invokes the callback or returns the fallback.
+(fn (invoke A B) [(f (Callback A B)) (x A) (fallback B)] B
+  (match f
+    (null fallback)
+    ((non-null step) (step x))))

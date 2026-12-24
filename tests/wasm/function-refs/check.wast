@@ -1,0 +1,8 @@
+(assert_return (invoke "branches") (i32.const 1))
+(assert_return (invoke "merges" (i32.const 0) (i32.const 0)) (i32.const 1))
+(assert_return (invoke "merges" (i32.const 0) (i32.const 1)) (i32.const 1))
+(assert_return (invoke "merges" (i32.const 1) (i32.const 0)) (i32.const 1))
+(assert_return (invoke "merges" (i32.const 1) (i32.const 1)) (i32.const 1))
+(assert_return (invoke "patterns") (i32.const 1))
+(assert_return (invoke "round-trip") (i32.const 1))
+(assert_trap (invoke "missing") "null reference")

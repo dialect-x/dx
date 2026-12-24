@@ -2,7 +2,8 @@
 
 [Specification](../../spec.md) · [Type checking](index.md#type-checking) · [Glossary](../glossary.md)
 
-The compiler infers a [common native function reference type](../../tests/function-reference.mjs) across `if`, `select`, `match` and `try`.
+The compiler infers a [common native function reference type](../../tests/wasm/function-refs/provider.dx) across `if`, `select`, `match` and `try`.
+The [cross-module checks](../../tests/wasm/function-refs/check.dx) call the returned functions and verify their signatures, results and effects on the original module state.
 A nullable reference and a non-null reference with the same signature keep the signature and allow null.
 Distinct signatures widen to `non-null-funcref` when neither branch can return null and to `funcref` otherwise.
 An arm that exits contributes no value to the result.
