@@ -4,7 +4,7 @@ import {localCommand} from './local-compiler.mjs'
 import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {decodeSource, isTestFile, readFile, readSourceBytes} from './check-source.mjs'
-import {catalogReader} from './documentation.mjs'
+import {documentationReader} from './documentation.mjs'
 import {bundledDiscovery, preparedDiscovery} from './test-discovery.mjs'
 import {isUtf8} from 'node:buffer'
 import {availableParallelism} from 'node:os'
@@ -177,7 +177,7 @@ async function test(list, reply) {
 
   function* suites() {
     let reader
-    const documentation = file => reader ??= catalogReader(standalone.compiler, testHeap(file, true, standalone))
+    const documentation = file => reader ??= documentationReader(standalone.compiler, testHeap(file, true, standalone))
     for (const file of files.values()) {
       try {
         if (/\.md$/i.test(file)) {

@@ -3,10 +3,11 @@
 [Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
 
 Keep source layout in [std/formatter.dx](../../../../../std/formatter.dx).
-The [source reader](../../../../../tools/span.dx), [preview command](../../../../../tools/preview.dx) and [documentation reader](../../../../../pkg/catalog.dx) share `formatter/try-format-file` for named files.
+The [source reader](../../../../../tools/span.dx) and [preview command](../../../../../tools/preview.dx) share `formatter/try-format-file` for named files.
 Keep complete dX files strict and allow fragments inside examples.
 Use the reader’s lexical boundaries and report every diagnostic against the original input.
 Check both output and a second pass with `./dx test tests/formatter.test.dx`.
+Run `bash tests/format-errors.sh` to check the launcher with Node blocked.
 Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
 Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
 Use `tools/check-docs.sh --source` to check formatting and public documentation across the checkout.

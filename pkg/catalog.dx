@@ -1,59 +1,14 @@
 ; @module
-; Adapts the documentation reader for help, formatting and tests.
-;
-; The host exchanges UTF-16 text one page at a time.
+; Renders module documentation and built-in operations for help.
 
 (import doc/declaration)
 (import doc/location)
 (import std/array)
 (import std/comment)
-(import std/formatter)
 (import std/json)
-(import std/markdown)
-(import std/pair)
-(import std/reader)
 (import std/text)
-(import std/transfer)
 (import std/unicode)
-(import std/utf16)
 (import std/vector)
-
-(export "memory" (memory transfer/page)) ; Shares one fixed transfer page with the host.
-(export "text-buffer" transfer/text-buffer) ; Allocates a complete text input.
-(export "copy-units" transfer/read-text) ; Loads one page of input.
-(export "units" transfer/unit-count) ; Counts UTF-16 units in a reply.
-(export "copy-text" transfer/write-text) ; Copies a page of a reply.
-
-(fn/private checked [(input transfer/TextInput) (term bool/T)] (pair/T i32/T text/T)
-  (let source (transfer/seal-text input)
-    (match (utf16/scalar-count (ref/cast u16-array/T source))
-      ((Ok _) (pair/make 0 source))
-      ((Err at) (pair/make 1 (text/format "unpaired UTF-16 surrogate in "
-        (if term "term" "source") " at offset " at))))))
-
-; Seals one complete input and returns a status with its text or diagnostic.
-(export/values "checked" checked)
-
-(fn/private format-file [(label text/T) (source text/T)] (pair/T bool/T (Nullable text/T))
-  (match (formatter/try-format-file label source)
-    ((Ok edited) (pair/make false (if (ref/same edited source) (ref/null text/T) (ref/nullable edited))))
-    ((Err error)
-      (pair/make true (ref/nullable (reader/diagnostic label source (get error offset) (get error message)))))))
-
-; Returns a failure flag with a diagnostic, a replacement or null for unchanged text.
-(export/values "format-file" format-file)
-
-; Reports the fence number, opening line and UTF-16 body range for each matching dX example.
-(fn examples [(source text/T) (term text/T)] text/T
-  (let out ((vector/create text/T))
-    (do
-      (markdown/for-each-code-block source "dx" (lambda [index block]
-        (vector/push out (text/format "[" index "," (get block line) "," (get block start) "," (get block end) "]"))) :containing term)
-      (text/format "[" (text/join (array/of-vector out) ",") "]"))))
-
-; Returns the test module with its examples exposed or empty text if there are none.
-(fn example-source [(source text/T)] text/T
-  (match (comment/maybe-example-source source) ((Some source) source) (_ "")))
 
 ; Keeps the original spelling of each token while removing comments and line breaks.
 (fn/private append [(out text/Builder) (s text/T) (fields (array/T comment/Field)) (i i32/T)] unit/T

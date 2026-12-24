@@ -27,6 +27,10 @@ if $package; then
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then export PATH="$work/bin:$PATH"; fi
 fi
 
+if ! $package; then
+  PATH="$work/bin:$PATH" bash "$repo/tests/help-catalog.sh"
+fi
+
 # Plain names need only Bash and the installed filenames.
 (
   index=$work/'fresh checkout'

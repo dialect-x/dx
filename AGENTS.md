@@ -67,7 +67,7 @@ If a missing closer blocks formatting, use `./dx fix --edits FILE` to locate eac
 Inspect `./dx fix FILE` for the full proposal before writing it.
 
 When changing dX syntax, migrate the compiler, libraries, examples and documentation together.
-When renaming a namespace or command path, search for both literal and regex-escaped slashes in tests and generated-source checks.
+When renaming a namespace or command path, search tests and generated-source checks for literal spellings and regex-escaped slashes and dots.
 Check that a slash starts a qualified name before replacing it, since it can also close a regular expression.
 Remove superseded spellings.
 Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`.

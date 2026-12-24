@@ -30,18 +30,19 @@ When adding a launcher dependency, include it in `tools/distribute.sh` and exerc
 For a new bundled compiler command, update the package inventory in `tests/launcher.mjs` and [register its compiler graph](../migration/comparisons.md).
 Run `tests/commands.sh --compiler FILE.wasm launcher source-emission` to check both.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
-The distributor builds `lib/catalog.wasm` from [the dX documentation reader](../../../../../pkg/catalog.dx) using the supplied compiler.
-Build the checkout reader and packaged reader as modules so the exports in `pkg/catalog.dx` include the shared transfer page and its helpers.
+The distributor builds `lib/documentation-reader.wasm` from [the example reader](../../../../../pkg/documentation-reader.dx) using the supplied compiler.
+Build the checkout reader and packaged reader as modules so the exports in `pkg/documentation-reader.dx` include the shared transfer page and its helpers.
 After changing fence or example handling, run `tests/commands.sh doc-test launcher` to cover both the source checkout and the package without its build sources.
 After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
 The launcher test compares the full output, including source signatures, documentation and built-ins.
-The installed [help command](../../../../../pkg/help.dx) uses the same catalog reader for a single module on stdin.
+The installed [help command](../../../../../pkg/help.dx) uses [the catalog](../../../../../pkg/catalog.dx) for a single module on stdin.
+Run `bash tests/help-catalog.sh` to compare a fresh build with the pinned snapshot on small inputs in both output formats.
 The distributor expands the examples once and the installed reader consumes numbered files in declaration order.
 Run `bash tests/help-examples.sh BUNDLE` to check the installed examples and execute the array checks in Wasmtime.
 Run `bash tests/help-examples.sh BUNDLE --sources` for the independent [template comparison](../../../../../verify/help-operation.dx) alone.
 When adding a numbered example to [the generator](../../../../../tools/operation-example.dx), update the verifier and the expected counts in the shell test.
 The [checkout helper](../../../../../tools/checkout-help.sh) prepares the same examples with the seed on Linux amd64.
-When changing the documentation reader’s imports, check the combined `build-inputs` reports with [the dX unpacker](../../../../../tools/help-build.dx).
+When changing the help command’s imports, check the combined `build-inputs` reports with [the dX unpacker](../../../../../tools/help-build.dx).
 Run `tests/commands.sh --native offline-help` to exercise concurrent starts, reuse after unrelated source edits and invalidation after a reader edit.
 Capture new help cases in [offline-help.sh](../../../../../tests/offline-help.sh) and check the pages in [the dX verifier](../../../../../verify/help.dx).
 Use [the shared inputs](../../../../../tests/help-inputs.sh) for edits that compare help locations with selector spans and type queries.

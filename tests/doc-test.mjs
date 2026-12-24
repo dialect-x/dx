@@ -1,12 +1,12 @@
-import {catalogReader} from '../tools/documentation.mjs'
+import {documentationReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {testCachePath} from '../tools/test-compiler.mjs'
 import {guidePages} from './guide.mjs'
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
+import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {basename, join} from 'node:path'
+import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -33,73 +33,21 @@ const source = [
 ].join('\r\n')
 try {
   const compiler = process.env.DX_COMPILER || localCompiler()
-  const reader = catalogReader(compiler)
+  const reader = documentationReader(compiler)
   const padded = 'x'.repeat(32767) + '🙂'
   const opening = padded + '\r\n~~~dx\r\n'
   const body = '(test "' + padded + '"\r\ntrue)\r\n'
   const markdown = opening + body + '~~~\r\n'
   assert.deepEqual(reader.examples(markdown, padded), [[1, 2, opening.length, opening.length + body.length]])
-  assert.equal(reader.format('notes.MD', markdown), markdown.replace('true)', '  true)'))
-  assert.equal(reader.format('clean.dx', '(a)'), '(a)')
-  assert.equal(reader.format('blank.dx', ' \t'), '')
-  assert.throws(() => reader.format('input.dx', '🙂]'), {message: "input.dx:1:2: unexpected ']'"})
-  assert.throws(() => reader.format('notes.md', '🙂\udfff'),
-    {name: 'Error', message: 'unpaired UTF-16 surrogate in source at offset 2'})
-  for (const operation of ['catalog', 'examples', 'exampleSource']) {
+  for (const operation of ['examples', 'exampleSource']) {
     assert.throws(() => reader[operation]('🙂\udfff'),
       {name: 'Error', message: 'unpaired UTF-16 surrogate in source at offset 2'})
   }
   assert.throws(() => reader.examples(markdown, 'x\ud800'),
     {name: 'Error', message: 'unpaired UTF-16 surrogate in term at offset 1'})
-  assert.throws(() => reader.catalog({length: -1}, 'std/example'), TypeError)
-  assert.throws(() => reader.catalog('', 'std/example', {term: 'x\ud800'}),
-    {name: 'Error', message: 'unpaired UTF-16 surrogate in term at offset 1'})
+  assert.throws(() => reader.examples({length: -1}), TypeError)
   assert.throws(() => reader.examples(markdown, 42), TypeError)
   assert.deepEqual(reader.examples(markdown, 'missing'), [])
-
-  const examples = join(cwd, 'builtins')
-  mkdirSync(examples)
-  execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
-    '--dir', examples, '--dir', join(repo, 'tools/builtin'), join(repo, 'tools/offline/operation-example.wasm')])
-  const builtins = name => readdirSync(examples).filter(file => file.startsWith(name + '-')).sort()
-    .map(file => readFileSync(join(examples, file), 'utf8'))
-  // Keep the pre-seed renderer in sync even when a query includes both source and built-in operations.
-  const doc = '; @module\r\n; Index.\r\n\r\n; Keeps "x".\r\n; Uses ΟΣ.\r\n(fn get [] i32/T 1)\r\n'
-  function checkoutCatalog(source, name, {symbol = '', term, sexp, local, extra = []}) {
-    const args = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
-    const help = join(repo, 'tools/offline/help.wasm')
-    const format = sexp ? 'sexp' : 'plain'
-    if (term) {
-      const dir = mkdtempSync(join(cwd, 'catalog '))
-      const operations = join(dir, 'operations')
-      mkdirSync(operations)
-      const leaf = basename(name)
-      writeFileSync(join(dir, leaf + '.dx'), source, {flag: 'wx'})
-      extra.forEach((body, i) => writeFileSync(join(operations, leaf + '-' + i + '.dx'), body, {flag: 'wx'}))
-      args.push('--dir', dir, '--dir', operations, help, 'library', format, term)
-    } else {
-      args.push(help, format, local ? 'file' : 'module', name, symbol, ...extra)
-    }
-    const result = spawnSync('wasmtime', args, {encoding: 'utf8', input: source})
-    if (term && result.status === 2) {
-      assert.equal(result.stderr, 'No standard library documentation matches ' + term + '.\n')
-      return ''
-    }
-    assert.equal(result.status, 0, result.stderr)
-    return result.stdout.slice(0, -1)
-  }
-  function compareCatalog(name, query) {
-    for (const sexp of [false, true]) {
-      const options = {...query, sexp}
-      assert.equal(reader.catalog(doc, name, options), checkoutCatalog(doc, name, options))
-    }
-  }
-  for (const query of [{local: true}, {extra: builtins('array'), term: 'STD/array/G'},
-    {term: 'ος'}, {term: 'οσ'}, {term: 'missing'}]) compareCatalog('std/array', query)
-  for (const [name, symbol] of [['array', 'get'], ['text', 'format'], ['i32', 'less-equal-unsigned'], ['i64', 'greater-unsigned']]) {
-    const extra = builtins(name)
-    for (const query of [{extra}, {extra, symbol}, {extra, term: name + '/' + symbol}]) compareCatalog('std/' + name, query)
-  }
 
   const check = (...paths) => spawnSync(join(repo, 'tools/check-docs.sh'), paths, {cwd, encoding: 'utf8'})
   const combined = (...args) => {

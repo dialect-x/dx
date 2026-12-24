@@ -59,9 +59,10 @@ for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'lo
   const node = ['script', 'type-query', 'command-exports'].includes(name) ? wasi : [process.execPath]
   groups.set(name, [...node, `tests/${name}.mjs`, '--compiler', command])
 }
-for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http', 'libraries', 'search-cache', 'source-ranges', 'supervise', 'format-errors', 'test-report', 'tree-tools']) {
+for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http', 'libraries', 'search-cache', 'source-ranges', 'supervise', 'test-report', 'tree-tools']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
+groups.set('format-errors', ['bash', 'tests/format-errors.sh'])
 groups.set('median', ['bash', 'tests/median.sh'])
 groups.set('offline-help', ['bash', 'tests/offline-help.sh'])
 groups.set('completion', ['bash', 'tests/completion.bash'])

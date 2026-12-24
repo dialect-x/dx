@@ -43,15 +43,17 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 [Module help](docs/spec/documentation.md) uses dX and Wasmtime before and after compiler installation.
-Run `bash tests/help-examples.sh BUNDLE --sources` to [compare installed examples](verify/help-operation.dx) with their templates or omit `--sources` to compile and exercise them too.
+Run `bash tests/help-catalog.sh` to compare a fresh build with the pinned snapshot on Unicode searches, built-in signatures and UTF-16 positions.
+The [example reader](pkg/documentation-reader.dx) omits the catalog renderer and formatter.
+Run `bash tests/format-errors.sh` for launcher diagnostics and Markdown edits with Node blocked.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the remaining [catalog comparisons](tests/doc-test.mjs) to dX and Wasmtime.
-Compare the live and offline renderers in plain and structured modes, including Unicode search, built-in signatures and UTF-16 positions.
+Let `dx test` discover Markdown examples in a directory on request.
+Keep default discovery limited to test suites and use the new option to run the [nested guides](.claude/skills/dx/references) without enumerating every page in JavaScript.
 
 ## Bootstrap details
 

@@ -16,14 +16,16 @@ The [release checks](../../tests/help-examples.sh) also compile the examples and
 They check the expected count for each module so a missing final example fails just like a gap in the sequence.
 
 The formatter and test runner share the [dX documentation reader](../../pkg/documentation/README.md) for closed Markdown fences and marked source examples.
-The checkout caches this reader and the distribution includes it in `lib/catalog.wasm`.
+The distribution includes a [host adapter](../../pkg/documentation-reader.dx) in `lib/documentation-reader.wasm` for the test runner.
 It formats closed `dx` and `lisp` fragments in place and numbers closed `dx` examples before filtering by content.
 The [compiler inventory](../../tests/fixtures/function-name.dx) uses `std/comment` to collect top-level function names independently of the checked graph.
 The [signature checks](../../tests/signatures.mjs) compare those names in source order with the compiler’s own declarations.
 
 [Standard library help](../../.claude/skills/dx/references/commands/scripts.md) covers `text/format` and unsigned comparisons on both integer widths.
 The variadic example includes its result type and required import in module help, direct lookup and search.
-The [catalog checks](../../tests/doc-test.mjs) compare the checkout and installed renderers.
+Run `bash tests/help-catalog.sh` to [compare the pinned snapshot](../../tests/help-catalog.sh) with a fresh build of the help command.
+Both readers see the same CRLF source and built-in examples in plain and structured modes.
+The checks distinguish final sigma from ordinary sigma in Greek searches and count the two UTF-16 units of an emoji before a declaration.
 
 The launcher loads [command help](../../tools/command-help.sh) on demand for `dx help`, `dx help COMMAND` and its own usage errors.
 The overview and command pages share summaries and use the same syntax as the launcher diagnostics.

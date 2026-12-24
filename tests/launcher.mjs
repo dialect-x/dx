@@ -4081,8 +4081,8 @@ async function checkLauncher() {
   const helpers = list.trimEnd().split('\n').map(name => 'eval-' + name)
   assert.deepEqual(readdirSync(join(repo, 'tools')).filter(name => /^eval-[a-z0-9-]+\.dx$/.test(name)).sort(),
     helpers.map(name => name + '.dx').sort())
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'check-flow.wasm', 'component-input.wasm', 'component-report.wasm',
-    'dependency-report.wasm', 'dx.wasm',
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['check-flow.wasm', 'component-input.wasm', 'component-report.wasm',
+    'dependency-report.wasm', 'documentation-reader.wasm', 'dx.wasm',
     ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'lint-files.wasm', 'lint.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
     'session-line.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'test-files.wasm', 'test-output.wasm', 'test-wrapper.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
@@ -4103,10 +4103,10 @@ async function checkLauncher() {
   }}).exports
   discovery.discover()
   assert.deepEqual(visited, names.toSorted())
-  const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
-  assert.deepEqual(WebAssembly.Module.imports(catalog), [])
+  const documentation = new WebAssembly.Module(readFileSync(join(checkout, 'lib/documentation-reader.wasm')))
+  assert.deepEqual(WebAssembly.Module.imports(documentation), [])
   // A sealed input can no longer mutate the text returned by the bundled reader.
-  const api = new WebAssembly.Instance(catalog).exports
+  const api = new WebAssembly.Instance(documentation).exports
   assert.equal(api.memory.buffer.byteLength, 65536)
   assert.throws(() => api.memory.grow(1), RangeError)
   const input = api['text-buffer'](2)

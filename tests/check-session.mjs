@@ -12,7 +12,7 @@ import {commandResult} from './fixture.mjs'
 import {guidePages} from './guide.mjs'
 import {sourceDiagnostic, sourceLayout, standard} from '../tools/standalone.mjs'
 import {displaySessionReply, protocolLines} from '../tools/standalone-session.mjs'
-import {catalogReader} from '../tools/documentation.mjs'
+import {documentationReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 
 const {values: options} = parseArgs({options: {
@@ -2782,7 +2782,7 @@ async function checkAnnotations() {
     // Check every host bound, including examples without named documentation tests.
     const guides = fileURLToPath(new URL('../.claude/skills/dx/references/language/', import.meta.url))
     let checked = 0
-    const reader = catalogReader(options.compiler ?? localCompiler())
+    const reader = documentationReader(options.compiler ?? localCompiler())
     for (const page of guidePages(guides)) {
       const source = readFileSync(join(guides, page), 'utf8')
       for (const [, line, start, end] of reader.examples(source, ':effects [')) {

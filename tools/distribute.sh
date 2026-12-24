@@ -53,7 +53,7 @@ compile_entry() {
 compile_entry tools unpack-builds build > "$work/unpack.wasm"
 compile_entry compiler target-entry build -- --batch dependency-report.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" target-entry.wasm dependency-report.wasm
-compile_entry pkg catalog module > "$out/lib/catalog.wasm"
+compile_entry pkg documentation-reader module > "$out/lib/documentation-reader.wasm"
 compile_entry tools test-discovery module > "$out/lib/test-discovery.wasm"
 compile_entry pkg check-flow build > "$out/lib/check-flow.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"

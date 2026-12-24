@@ -836,7 +836,7 @@ function checkExplicit() {
     const log = join(work, 'workers')
     const dependency = join(app, 'input.dx')
     const files = ['one.test.dx', 'two.test.dx']
-    // This checkout has no catalog, and neither an address nor escaped source needs one.
+    // This checkout has no example reader, and neither an address nor escaped source needs one.
     for (const [index, file] of files.entries()) {
       const title = index ? 'user@example.org' : 'source @example\\n'
       writeFileSync(join(app, file), '(import input) (test "' + title + '" (input/ready))', {flag: 'wx'})
@@ -927,7 +927,7 @@ function checkExplicit() {
       assert.equal(execFileSync(dx, [...args, '--list'], options), file + ':1:17 unsaved\n')
     }
 
-    // A cold documentation test builds the catalog and its example with the same engine configuration.
+    // A cold documentation test builds the reader and its example with the same engine configuration.
     copyForEdits(join(repo, 'pkg'), join(root, 'pkg'))
     writeFileSync(join(app, 'notes.md'), '```dx\n(test "example" true)\n```\n', {flag: 'wx'})
     const suite = join(app, 'wide.test.dx')
@@ -951,7 +951,7 @@ function checkExplicit() {
       const requests = launches.filter(call => !call.endsWith(' --help'))
       assert.equal(requests.length, wide ? 3 : 2)
       if (!wide || jobs === 1) assert.equal(launches.length, requests.length)
-      assert.match(requests[0], / --entry catalog\.dx .*module-inputs$/)
+      assert.match(requests[0], / --entry documentation-reader\.dx .*module-inputs$/)
       assert.ok(requests.some(call => call.endsWith(' --test-block test-list')))
       const expected = wide ? 256 : 128
       for (const call of launches) assert.ok(heap(call) === 32 || jobs === 1 && heap(call) === expected, call)
