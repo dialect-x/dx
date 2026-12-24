@@ -66,7 +66,6 @@ for (const line of readFileSync(join(repo, 'tests/command-scripts.txt'), 'utf8')
   const [name, script, native] = line.split(' ')
   groups.set(name, ['bash', script, ...(native && values.native ? [native] : [])])
 }
-groups.set('test-report', ['bash', 'tests/test-report.sh', '--inventory'])
 groups.set('offline-help', ['bash', 'tests/offline-help.sh'])
 groups.set('completion', ['bash', 'tests/completion.bash'])
 groups.set('dx-test', [...wasi, 'tests/dx-test.mjs'])

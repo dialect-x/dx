@@ -100,6 +100,7 @@ async function verify() {
     hostChecks.add(join(repo, 'tests/csv-reference.py'))
     hostChecks.add(join(repo, 'tests/decimal-reference.py'))
     hostChecks.add(join(repo, 'tests/command-scripts.txt'))
+    hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
   }
   // Quoted data imports are source inputs to the self-hosted test suites.
   const fixtures = join(repo, 'tests/fixtures')

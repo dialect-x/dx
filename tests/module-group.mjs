@@ -1,6 +1,7 @@
 import {checkScopedFile} from './scoped-file.mjs'
 import {checkLink} from './link.mjs'
 import {checkFunctionReferences} from './function-reference.mjs'
+import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
@@ -15,44 +16,25 @@ function dxGroup(name) {
     execFileSync('bash', ['tests/wasm/group.sh', name, ...selection], {stdio: 'inherit'})
 }
 
-/**
- * Lists the runtime checks shared by the command and in-memory compiler.
- * Run tests/commands.sh test-report to check agreement with tools/test-group.dx.
- */
-export const moduleGroups = {
+const remaining = {
   link: (work, compile) => checkLink(compile),
-  constants: dxGroup('constants'),
   'function-refs': (work, compile) => checkFunctionReferences(compile),
-  depth: dxGroup('depth'),
-  calls: dxGroup('calls'),
-  arithmetic: dxGroup('arithmetic'),
   wide(work, compile) {
     checkWide(compile)
     checkNativeWide(compile, work)
   },
   exceptions: (work, compile) => checkExceptions(compile),
-  loops: dxGroup('loops'),
-  'branch-hints': dxGroup('branch-hints'),
-  booleans: dxGroup('booleans'),
-  'trait-objects': dxGroup('trait-objects'),
-  'module-name': dxGroup('module-name'),
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
-  bytes: dxGroup('bytes'),
-  arrays: dxGroup('arrays'),
-  base64: dxGroup('base64'),
-  utf8: dxGroup('utf8'),
-  directory: dxGroup('directory'),
   'scoped-file': (work, compile) => checkScopedFile(compile),
-  stdin: dxGroup('stdin'),
-  csv: dxGroup('csv'),
-  jsonrpc: dxGroup('jsonrpc'),
   websocket: (work, compile) => checkWebSocket(compile),
-  json: dxGroup('json'),
-  text: dxGroup('text'),
-  iterators: dxGroup('iterators'),
-  trees: dxGroup('trees'),
   process: (work, compile) => checkProcess(compile),
-  args: dxGroup('args'),
   random: (work, compile) => checkRandom(compile),
 }
+
+/** Runs shared modules in inventory order, using the dX driver for each migrated group. */
+export const moduleGroups = Object.fromEntries(
+  readFileSync(new URL('./wasm-groups.txt', import.meta.url), 'utf8').trimEnd().split('\n')
+    .map(line => line.split(' '))
+    .filter(([, kind]) => kind === 'module')
+    .map(([name]) => [name, remaining[name] ?? dxGroup(name)]))

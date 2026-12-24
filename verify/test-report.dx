@@ -117,7 +117,4 @@
     (catalog)
     (help)
     (errors)
-    (match (cli/args)
-      ((:array "--inventory") (inventory))
-      ((:array) ())
-      (_ (cli/exit 2)))))
+    (inventory)))

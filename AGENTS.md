@@ -128,11 +128,11 @@ For fast runtime feedback after emitter edits, rebuild `compiler/adapter.dx` as 
 Keep the command run for filesystem, CLI and ABI coverage.
 Use `tests/run-wasm.sh --compiler FILE.wasm` for the full Wasm checks.
 
-Register shared Wasm checks in `tests/module-group.mjs` so the focused runner and the runtime suite exercise them.
-For dX groups, follow [the arithmetic driver](tests/wasm/arithmetic/check.dx) and register the group in both [the focused runner](tests/run-wasm.sh) and [the Wasmtime driver](tests/wasm/group.sh).
+Register shared Wasm checks as `module` entries in [the Wasm inventory](tests/wasm-groups.txt) so the focused runner and the runtime suite exercise them.
+For dX groups, follow [the arithmetic driver](tests/wasm/arithmetic/check.dx) and its [build steps](tests/wasm/arithmetic/run.sh).
 Check the group with Node blocked using both `--compiler` and `--adapter`, then combine it with a JavaScript group to check the shared runner.
 List each group in `tools/test-group.dx`.
-Run `tests/commands.sh test-report` to check that the lists agree.
+Run `tests/commands.sh test-report` to check that the lists agree and add `command-runner` to verify execution order.
 
 Use `tests/commands.sh --list` for focused command checks.
 On Linux amd64, use `tests/commands.sh --native check-session` for resident checker edits and `tests/commands.sh --native build-session` for build and publication changes.

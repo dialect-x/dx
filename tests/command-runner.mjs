@@ -12,6 +12,12 @@ import {join} from 'node:path'
 execFileSync(process.execPath, ['--test', 'tests/bootstrap-worker.test.mjs', 'tests/editable-copy.test.mjs'],
   {cwd: new URL('../', import.meta.url), stdio: 'inherit'})
 
+// Compare both ordered inventories with the groups the mixed runner can execute.
+for (const args of [['--list'], ['--adapter', 'lib/dx.wasm', '--list']]) {
+  assert.deepEqual(execFileSync('bash', ['tests/run-wasm.sh', ...args]),
+    execFileSync(process.execPath, ['tests/focused.mjs', ...args]))
+}
+
 const cwd = mkdtempSync(join(tmpdir(), 'dx suite driver-'))
 try {
   const dir = join(cwd, 'tests/commands')
@@ -186,7 +192,9 @@ try {
   const adapterArgs = ['--adapter', compiler]
   env.NO_SEED = '1'
   assert.deepEqual(JSON.parse(wasm('--runtime', ...adapterArgs).stdout), [...adapterArgs])
-  assert.deepEqual(JSON.parse(wasm('--list').stdout), ['--list'])
+  writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'first module\nsecond focused\nthird command\n', {flag: 'wx'})
+  assert.equal(wasm('--list').stdout, 'first\nsecond\nthird\n')
+  assert.equal(wasm(...adapterArgs, '--list').stdout, 'first\nsecond\n')
   assert.equal(wasm('text').status, 1)
   assert.equal(run('--list').stdout, listing.stdout)
   assert.match(run('environment').stderr, /tools\/seed\.sh/)

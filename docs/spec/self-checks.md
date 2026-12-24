@@ -14,7 +14,8 @@ Select `libraries` for sibling workspace grants, local dependency edits and diam
 Select `tree-tools test-report completion format-errors` for tree adapters, dependency inspection and scripting tools.
 Run `bash tests/test-report.sh` to [check the report CLI](../../tests/test-report.sh) with Node blocked.
 The [dX verifier](../../verify/test-report.dx) checks the selected protocol names, CSV quoting, NUL-terminated completions and diagnostics.
-The `test-report` command group also requests both inventories from the [focused runner](../../tests/focused.mjs) before blocking Node.
+The `test-report` command group compares the dX catalog with both [Wasm inventories](../../tests/wasm-groups.txt) without Node.
+The `command-runner` group compares the names and order with the [mixed runner](../../tests/focused.mjs).
 Select `command-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
 
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.

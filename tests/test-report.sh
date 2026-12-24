@@ -8,15 +8,13 @@ work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR=$work/cache
 mkdir "$work/out" "$work/bin"
-if [[ ${1-} == --inventory ]]; then
-  # The independent execution registry still lives in the focused runner.
-  node tests/focused.mjs --list > "$work/out/command"
-  node tests/focused.mjs --adapter unused.wasm --list > "$work/out/adapter"
-elif (( $# )); then exit 2
-fi
+(( $# == 0 )) || exit 2
 printf '%s\n' '#!/bin/sh' 'echo node >> "${0%/*}/calls"' 'exit 45' > "$work/bin/node"
 chmod +x "$work/bin/node"
 export PATH="$work/bin:$PATH"
+tests/run-wasm.sh --list >"$work/out/command"
+tests/run-wasm.sh --compiler lib/dx.wasm --list | cmp - "$work/out/command"
+tests/run-wasm.sh --adapter lib/dx.wasm --list >"$work/out/adapter"
 # Exercise the launcher directly and share one build for the report argument matrix.
 ./dx build tools/test-report.dx -o "$work/report.wasm"
 capture() {
@@ -81,5 +79,5 @@ reject filter-typo list --filtr
 reject show-typo show --filtr
 reject global-typo --filtr list
 ./dx build verify/test-report.dx -o "$work/verify.wasm"
-wasmtime run --dir "$work/out::." "$work/verify.wasm" "$@"
+wasmtime run --dir "$work/out::." "$work/verify.wasm"
 [[ ! -e $work/bin/calls ]]

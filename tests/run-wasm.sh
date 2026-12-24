@@ -38,7 +38,15 @@ case ${1-} in
     [[ $mode == full && $# -le 2 && ${2-HEAD} != -* ]] || usage ;;
   --list)
     [[ $mode == full && $# == 1 ]] || usage
-    exec node tests/focused.mjs "${selection[@]}" --list ;;
+    while read -r name scope; do
+      case $scope in
+        module|focused) ;;
+        command) if [[ ${selection[0]-} == --adapter ]]; then continue; fi ;;
+        *) echo "Unknown Wasm group scope for $name" >&2; exit 1 ;;
+      esac
+      printf '%s\n' "$name"
+    done < tests/wasm-groups.txt
+    exit 0 ;;
   --optimized)
     [[ $mode == abi && $# == 1 ]] || usage ;;
   --*) usage ;;

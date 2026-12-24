@@ -43,7 +43,8 @@ The [shared runner](../../../../../tests/wasm/group.sh) sources the script after
 The focused runner requires both files so an incomplete migration keeps using the previous driver.
 Keeping both files in the group lets `tests/run-wasm.sh --changed` select edits to either one.
 Mixed requests still go to the shared runner as a whole.
-Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.
+Register shared runtime checks as `module` in [the ordered inventory](../../../../../tests/wasm-groups.txt).
+Use `focused` for groups shared by both focused compiler interfaces outside the runtime suite and `command` for command-only groups.
 For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
 Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continuation-recovery` to build the reader once and recompile recovered source with the same compiler.

@@ -5,6 +5,7 @@ markdown-discovery tests/markdown-discovery.sh
 format-errors tests/format-errors.sh
 median tests/median.sh
 script-runner tests/script-runner.sh
+test-report tests/test-report.sh
 paths tests/commands/paths.sh --native
 display tests/commands/display.sh --native
 files tests/commands/files.sh --native
