@@ -42,11 +42,13 @@ These are local observations and carry no timing threshold.
 
 ## Build sessions
 
-Run `node bench/build-session.mjs 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).
+Run `bench/build-session.sh 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).
 Select the standalone compiler with `DX_COMPILER` or use the local compiler from a seeded checkout.
 Set `DX_BASELINE` to another compatible standalone command for a second resident session.
 Each workload alternates invocation order, excludes one warmup and compares the published Wasm bytes against a fresh launcher after every dependency edit.
-Session times include the request, compilation, publication and the JSON reply.
+The [driver](build-session.dx) also rejects an unchanged one-shot output after an edit.
+It publishes all four JSON rows together once both modes pass and the workers exit successfully.
+Session times include the request, shell relay, compilation, publication and the JSON reply.
 They exclude startup.
 
 ### Earlier build sessions

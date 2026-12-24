@@ -1,0 +1,120 @@
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Run [(dx text/T) (args (array/T text/T)) (label text/T) (mode text/T) (rounds i32/T)
+  (replies (iter/T (result/T text/T cli/TextReadError))) (targets (array/T text/T))])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private save [(file text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file file bytes)
+      ((Ok _) ())
+      (_ (fail (text/format "Cannot write " file)))))
+    (_ (trap))))
+
+; Generates one arithmetic or printing dependency for the given revision.
+(fn leaf [(kind text/T) (round i32/T)] text/T
+  (if (text/= kind "arithmetic")
+    (text/format "(fn go [] unit/T (let _ (i32// 7 " (+ round 1) ") ()))")
+    (text/format "(import std/cli) (fn go [] unit/T (cli/println \"hello " round "\"))")))
+
+; Accepts only the acknowledgement of a successful publication.
+(fn accepted [(reply text/T)] bool/T
+  (match (json/read reply)
+    ((Ok (Object (:array {key "ok" value (Bool true)}))) true)
+    (_ false)))
+
+(fn/private build [(run Run) (target text/T)] i64/T
+  (let start (clock/now)
+    (do
+      (if (text/= target "single")
+        (match (process/run (get run dx) (get run args))
+          ((Ok (Exited 0)) ())
+          (_ (fail "One-shot build failed")))
+        (do
+          (cli/println target)
+          (match (iter/next (get run replies))
+            ((Some (Ok line)) (if (accepted line) () (fail (text/format target " rejected build " line))))
+            (_ (fail (text/format "Missing " target " reply"))))))
+      (duration/nanoseconds (clock/since start)))))
+
+(struct/private Revision [(mut bytes byte-array/T)])
+
+(fn/private verify [(run Run) (kind text/T) (round i32/T) (previous Revision)] unit/T
+  (let expected (match (cli/read-file-bytes "single.wasm" 16777216)
+    ((Ok bytes) :when (> (byte-array/length bytes) 8) bytes)
+    (_ (do (fail "Missing one-shot command") (trap))))
+    (do
+      (if (equal/same expected (get previous bytes))
+        (fail (text/format "Unchanged one-shot output for " kind " revision " round)) ())
+      (set previous bytes expected)
+      (array/for-each (get run targets) (lambda [target]
+        (if (text/= target "single") ()
+          (match (cli/file-equals-at 3 (text/format target ".wasm") expected)
+            ((Ok true) ())
+            (_ (fail (text/format target " disagrees with one-shot " (get run mode) " for " kind " revision " round))))))))))
+
+; Alternates whole rounds including the untimed warmup.
+(fn index [(width i32/T) (round i32/T) (at i32/T)] i32/T
+  (if (= (i32/& round 1) 1) at (- (- width 1) at)))
+
+(fn/private measure [(run Run) (kind text/T)] text/T
+  (let/* [
+    (rounds (get run rounds))
+    (names (get run targets))
+    (width (array/length names))
+    (previous (new Revision (byte-array/literal)))
+    (times (array/init width (lambda [i] (array/repeat (i64/from-i32 0) rounds))))
+    (_ (iter/for-each (iter/range 0 (+ rounds 1)) (lambda [round]
+      (do
+        (save "leaf.dx" (leaf kind round))
+        (iter/for-each (iter/range 0 width) (lambda [step]
+          (let/* [
+            (i (index width round step))
+            (elapsed (build run (array/get names i)))]
+            (if (= round 0) () (array/set (array/get times i) (- round 1) elapsed)))))
+        (verify run kind round previous)))))
+    (medians (array/map-indexed times (lambda [i row]
+      (text/format (json/quote (text/format (array/get names i) "Ms")) ":"
+        (sample/milliseconds (array/get (array/sorted row) (i32/>>> rounds 1)))))))
+    (samples (array/map-indexed times (lambda [i row]
+      (text/format (json/quote (array/get names i)) ":[" (text/join (array/map row sample/milliseconds) ",") "]"))))]
+    (text/format "{\"compiler\":" (json/quote (get run label)) ",\"mode\":" (json/quote (get run mode))
+      ",\"kind\":" (json/quote kind) ",\"rounds\":" rounds "," (text/join medians ",")
+      ",\"times\":{" (text/join samples ",") "}}\n")))
+
+; Compares each published binary before saving either workload's measurements.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx dir compiler label mode count compare)
+      (let/* [
+        (entry (text/format dir "/main.dx"))
+        (output (text/format dir "/single.wasm"))
+        (args (if (text/= mode "module")
+          (array/literal _ "build" "--compiler" compiler "--module" entry "-o" output)
+          (array/literal _ "build" "--compiler" compiler entry "-o" output)))
+        (rounds (match (text/parse-i32 count)
+          ((Some n) :when (and (> n 0) (< n 2147483647) (= (i32/& n 1) 1)) n)
+          (_ (do (fail "Expected a positive odd round count below 2147483647") (trap)))))
+        (targets (if (text/= compare "compare") (array/literal _ "single" "session" "baseline")
+          (array/literal _ "single" "session")))
+        (run (new Run dx args label mode rounds (cli/stdin-lines) targets))]
+        (do
+          (save "main.dx" "(import leaf) (fn main [] unit/T (leaf/go))")
+          (cli/println "start")
+          (let arithmetic (measure run "arithmetic")
+            (save "report" (text/format arithmetic (measure run "cli")))))))
+    (_ (cli/exit 2))))

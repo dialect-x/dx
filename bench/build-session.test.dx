@@ -1,0 +1,23 @@
+(import build-session :as driver)
+(import std/text)
+
+(test "build session warmup and samples alternate both resident compilers and the one-shot build"
+  (and
+    (= (driver/index 2 0 0) 1)
+    (= (driver/index 2 1 0) 0)
+    (= (driver/index 3 1 2) 2)
+    (= (driver/index 3 2 0) 2)
+    (= (driver/index 3 2 1) 1)
+    (= (driver/index 3 2 2) 0)))
+
+(test "build session requires an exact success reply"
+  (and
+    (driver/accepted " { \"ok\": true } ")
+    (! (driver/accepted "{\"ok\":false}"))
+    (! (driver/accepted "{\"ok\":true,\"diagnostic\":\"unexpected\"}"))
+    (! (driver/accepted "invalid"))))
+
+(test "build dependency revisions change arithmetic operands and printed text"
+  (and
+    (text/= (driver/leaf "arithmetic" 0) "(fn go [] unit/T (let _ (i32// 7 1) ()))")
+    (text/= (driver/leaf "cli" 2) "(import std/cli) (fn go [] unit/T (cli/println \"hello 2\"))")))

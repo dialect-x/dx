@@ -45,7 +45,7 @@ The [dependency checks](../../tests/deps.mjs) share an opaque type across a diam
 
 Resident command and module builds reuse validated syntax and prepared declarations.
 The [build session checks](../../tests/build-session.mjs) compare bytes and source paths with one-shot builds, reorder imports and verify publication after errors.
-The [build benchmark](../../bench/build-session.mjs) measures both modes with a standalone compiler and an optional baseline.
+The [build benchmark](../../bench/build-session.sh) measures both modes with a standalone compiler and an optional baseline.
 
 The resident checker reuses decoded text and parsed documents for unchanged files across edits.
 The [source tests](../../compiler/source.test.dx) exercise syntax identity, changed namespace resolution, eviction and repair.
