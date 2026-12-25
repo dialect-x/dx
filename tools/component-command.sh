@@ -202,14 +202,10 @@ component_artifacts() (
           echo "Expected a core Wasm artifact: $file" >&2
           return 1
         fi
-        # Encoded WIT packages export types, so their graph alone does not prove an instance is present.
-        if ! wasm-tools print --skeleton --indent 2 "$file" |
-          LC_ALL=C grep -E '^  \(export [^"]*"([^"\\]|\\.)*" \(instance ' >/dev/null; then
-          echo "Expected a component with an exported instance: $file" >&2
-          return 1
-        fi
         {
           printf '%s\n' "$manifest"
+          base64 <"$file" | tr -d '\n'
+          printf '\n'
           wasm-tools component wit --no-docs --json "$file"
         } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" "${export_check[@]}"
       fi

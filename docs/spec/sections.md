@@ -9,6 +9,11 @@ The [Wasm reader](../../std/wasm.dx) searches section lists directly and propaga
 The [command](../../tools/size.dx) resolves every custom name before writing a table or JSON Lines.
 The [section size checks](../../tests/commands/size.sh) compare offsets and sizes with `wasm-tools objdump` on a module whose start function traps.
 
+`wasm/component-exports` reads the top-level component export names, kinds and indices in binary order.
+It includes exports across repeated sections, checks entry framing and leaves nested components opaque.
+The reader skips type ascriptions and does not validate their index references.
+The [provider checker](providers.md#checking-a-provider) requires the advertised interface name to be an actual exported instance before checking its WIT signatures.
+
 With `--functions`, the command reports each defined core body in module order.
 Both ordinary and exact function imports contribute to the index of the first definition.
 The byte range includes local declarations and instructions and excludes the length prefix.

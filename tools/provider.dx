@@ -1,6 +1,8 @@
 (import std/array)
 (import std/iter)
 (import std/json)
+(import std/list)
+(import std/wasm)
 (import std/map)
 (import std/option)
 (import std/result)
@@ -127,10 +129,15 @@
   (array/map rows (lambda [row] (new Function (get row name) (get row signature)))))
 
 ; Checks that a component exports the interface and functions advertised by one provider.
-(fn check-component [(file File) (graph json/T)] (result/T unit/T text/T)
+(fn check-component [(file File) (bytes byte-array/T) (graph json/T)] (result/T unit/T text/T)
   (let/* [
     (data (try/result (read (get file source))))
-    (rows (try/result (wit/exports graph (get data module))))]
+    (exports (try/result (wasm/component-exports bytes) :map-error (lambda [_] "Cannot read component exports")))
+    (module (get data module))
+    (_ (if (list/any exports (lambda [item] (match (get item kind)
+      ((Instance) (text/= (get item name) module))
+      (_ false)))) () (raise (text/format "no exact exported WIT interface " module))))
+    (rows (try/result (wit/exports graph module)))]
     (result/map-error (check-signatures (advertised data) (wit-functions rows))
       (lambda [why] (text/format "component exports differ from provider " (get data id) ": " why)))))
 

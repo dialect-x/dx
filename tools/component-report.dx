@@ -344,8 +344,9 @@
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (file (try/result (manifest path input)))
+        (bytes (try/result (base64/decode (try/result (line input))) :map-error (lambda [_] "Invalid Base64 component input")))
         (graph (try/result (json/read (text/join-iter input "\n")) :map-error text/of))
-        (_ (try/result (provider/check-component file graph) :map-error (lambda [why] (text/format path ": " why))))
+        (_ (try/result (provider/check-component file bytes graph) :map-error (lambda [why] (text/format path ": " why))))
         (_ (match flags
           ((:array) ())
           ((:array "--closed") (try/result (wit/check-closed graph)

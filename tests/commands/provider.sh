@@ -534,7 +534,7 @@ def check_package(package, root):
             wit.write_text('package dx:viewport@0.1.0; interface metrics { width: func() -> s32; } '
                            'world provider { export metrics; }')
             subprocess.run(['wasm-tools', 'component', 'wit', '--wasm', wit, '-o', malformed], check=True)
-            assert 'Expected a component with an exported instance' in run(1, *check, cwd=package, invalid=True)
+            assert 'no exact exported WIT interface' in run(1, *check, cwd=package, invalid=True)
             with_import = text.rsplit(b')', 1)[0] + b'\n(type $extra (func)) (import "extra-host" (func (type $extra))))'
             subprocess.run(['wasm-tools', 'parse', '-', '-o', malformed], input=with_import, check=True)
             files['component'].write_bytes(malformed.read_bytes())

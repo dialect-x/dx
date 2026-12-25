@@ -1671,6 +1671,37 @@
             (_ false))))
       (_ false))))
 
+(test "component exports retain names, kinds and indices across top-level sections"
+  (let bytes (byte-array/literal 0 97 115 109 13 0 1 0
+    4 17 0 97 115 109 13 0 1 0 11 7 1 0 1 110 5 0 0
+    11 8 1 0 1 109 0 17 0 0
+    0 2 1 99
+    11 10 1 1 1 105 5 129 1 1 5 0)
+    (match (wasm/component-exports bytes)
+      ((Ok (Link {name "m" kind (Module) index 0} (Link {name "i" kind (Instance) index 129} (Empty)))) true)
+      (_ false))))
+
+(test "component export names and ascriptions can carry extra data"
+  (let bytes (byte-array/literal 0 97 115 109 13 0 1 0
+    11 29 3 2 1 118 1 2 2 105 100 2 0 1 2 128 1
+    0 1 116 3 1 1 3 1
+    0 1 102 1 2 0)
+    (match (wasm/component-exports bytes)
+      ((Ok (Link {name "v" kind (Value) index 0} (Link {name "t" kind (Type) index 1}
+        (Link {name "f" kind (Function) index 2} (Empty))))) true)
+      (_ false))))
+
+(test "component exports reject invalid kinds, truncated ascriptions and trailing bytes at their offsets"
+  (and
+    (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 120 6 0 0))
+      ((Err (UnknownExportKind 14)) true) (_ false))
+    (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 120 5 0 1))
+      ((Err (Read (UnexpectedEnd 17))) true) (_ false))
+    (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 8 1 0 1 120 5 0 0 0))
+      ((Err (TrailingBytes 17)) true) (_ false))
+    (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 255 5 0 0))
+      ((Err (InvalidNameUtf8 13)) true) (_ false))))
+
 (test "component and core framing reject each other's version and only core sections check order"
   (let/* [
     (component (byte-array/literal 0 97 115 109 13 0 1 0))

@@ -143,10 +143,18 @@
       "\"args\":[\"--example\",\"small runtime\",\"\"]}]}"))
     (check-builder (lambda [(data text/T)] (component-report/process builder-args
       (text/format (encoded-line data) "\n" (encoded-line provider) "\n" contract))))
+    (binary (base64/encode (byte-array/literal 0 97 115 109 13 0 1 0 11 24 1 0 18
+      100 120 58 118 105 101 119 47 115 105 122 101 64 49 46 48 46 48
+      5 0 0)))
     (check-exports (lambda [(data text/T)] (component-report/process
       (array/literal _ "--check-provider-component" "built.wasm")
-      (text/format (encoded-line provider) "\n" data))))
+      (text/format (encoded-line provider) "\n" binary "\n" data))))
     (exports (text/replace (graph) "\"imports\"" "\"exports\""))
+    (type-only (base64/encode (byte-array/literal 0 97 115 109 13 0 1 0 11 24 1 0 18
+      100 120 58 118 105 101 119 47 115 105 122 101 64 49 46 48 46 48
+      3 0 0)))
+    (unimplemented (component-report/process (array/literal _ "--check-provider-component" "types.wasm")
+      (text/format (encoded-line provider) "\n" type-only "\n" exports)))
     (frame-args (array/map builder-args (lambda [arg]
       (if (text/= arg "--plan-provider-build") "--provider-build-frame" arg))))
     (frame (component-report/process frame-args
@@ -159,6 +167,9 @@
       (result/is-err (check (text/replace source "aux/math.wasm" "canvas.wasm")))
       (match (check-exports exports)
         ((Ok {ready true output ""}) true)
+        (_ false))
+      (match unimplemented
+        ((Err "types.wasm: no exact exported WIT interface dx:view/size@1.0.0") true)
         (_ false))
       (match (check-exports (text/replace exports "1.0.0" "1.0.1"))
         ((Err "built.wasm: no exact exported WIT interface dx:view/size@1.0.0") true)
