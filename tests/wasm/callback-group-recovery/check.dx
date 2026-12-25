@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/list)
 (import std/text)
 (import std/wasm)
 
@@ -17,9 +18,66 @@
         ((Ok (Link {kind (Function) name n} (Empty))) (text/= n target))
         (_ false)))))
 
+(fn/private exported [(items (list/T wasm/Export)) (name text/T)] wasm/Export
+  (match (list/find items (lambda [item] (text/= (get item name) name)))
+    ((Some item) item)
+    (_ (trap))))
+
+; Equal return values alone cannot identify a widened function reference.
+(fn/private globals [(name text/T) (record bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes (text/format name ".wasm") 1048576) ((Ok data) data) (_ (trap))))
+    (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
+    (items (match (wasm/exports bytes) ((Ok entries) entries) (_ (trap))))
+    (values (match (wasm/defined-globals bytes) ((Ok entries) (array/of-list entries)) (_ (trap))))
+    (points-to (lambda [(slot text/T) (target text/T)] bool/T
+      (match (exported items slot)
+        ({kind (Global) index i}
+          (match (get (array/get values i) initializer)
+            ((Link (RefFunc f) (Link (End) (Empty)))
+              (match (exported items target)
+                ({kind (Function) index j} (= f j))
+                (_ false)))
+            (_ false)))
+        (_ false))))]
+    (expect name (if record (points-to "alias" "f")
+      (and (points-to "wide" "child") (points-to "deep" "leaf"))))))
+
+(fn/private unchanged [(ops (list/T wasm/Instruction))] bool/T
+  (match ops
+    ((Link (End) (Empty)) true)
+    ((Link (:or (RefCast _) (LocalTee _)) rest) (unchanged rest))
+    (_ false)))
+
+(fn/private casts [(name text/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes (text/format name ".wasm") 1048576) ((Ok data) data) (_ (trap))))
+    (_ (match (wasm/imports bytes)
+      ((Ok (Link {descriptor (Function _)} (Link {descriptor (Function _)} (Empty)))) ())
+      (_ (trap))))
+    (items (match (wasm/exports bytes) ((Ok entries) entries) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok entries) entries) (_ (trap))))
+    (identity (lambda [(target text/T)] bool/T
+      (let index (get (exported items target) index)
+        (match (wasm/body-instructions bytes (array/get bodies (- index 2)))
+          ((Ok (Link (LocalGet i) rest)) (and (= i 0) (unchanged rest)))
+          (_ false)))))]
+    (expect name (and (identity "up") (identity "cast")))))
+
 ; Checks the recovered type declarations and the public surface of selected functions.
 (fn main [] unit/T
   (do
+    (count "subtype-all" "(wasm/rec " 3)
+    (count "subtype-other" "(wasm/rec " 2)
+    (selected "subtype-indirect" "indirect")
+    (count "records-all" "(wasm/rec " 3)
+    (array/for-each (array/literal text/T "" "-all" "-again")
+      (lambda [suffix]
+        (do
+          (globals (text/format "subtype" suffix) false)
+          (globals (text/format "records" suffix) true))))
+    (casts "subtype-client")
+    (casts "subtype-client-all")
     (count "group-all" "(wasm/rec " 1)
     (count "repeated-all" "(wasm/rec " 1)
     (count "mixed-all" "(wasm/rec " 2)

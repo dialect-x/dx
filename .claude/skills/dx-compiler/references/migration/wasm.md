@@ -128,6 +128,9 @@ The [recursive member checks](../../../../../tests/wasm/callback-group-recovery/
 The [earlier member checks](../../../../../tests/wasm/callback-group-recovery/earlier.sh) change one parameter or field target and exchange callbacks through records and arrays.
 The [storage checks](../../../../../tests/wasm/callback-group-recovery/storage.sh) narrow a field after merging duplicate groups and check its parent across module boundaries.
 Use `callback-entry-recovery` for entries, casts, sibling types and recursive calls.
+The [subtype checks](../../../../../tests/wasm/callback-group-recovery/subtype.sh) change a sibling’s parent or finality and test links, casts and calls through the parent.
+The [record checks](../../../../../tests/wasm/callback-group-recovery/record.sh) distinguish duplicate parents from a companion record with an extra field.
+The [dX checker](../../../../../tests/wasm/callback-group-recovery/check.dx) verifies global initializers, cast results and the exports retained by selected recovery.
 Use `callback-group-recovery` for recursive groups with functions, records and arrays.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
 The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.
