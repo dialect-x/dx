@@ -9,10 +9,11 @@ recover_edit() {
 }
 compile_edit() {
   local name=$1 reply
+  shift
   cp "$work/$name.dx" "$work/private-functions.dx"
   printf 'module\n' >&3
   IFS= read -r -t 30 reply <&4
-  printf '%s\n' "$reply" | "${engine[@]}" --dir "$work::." "$work/check.wasm" "$name-rebuilt.wasm" || {
+  printf '%s\n' "$reply" | "${engine[@]}" --dir "$work::." "$work/check.wasm" "$name-rebuilt.wasm" "$@" || {
     echo "Failed to rebuild $name with reply $reply" >&2
     exit 1
   }

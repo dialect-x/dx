@@ -1,16 +1,43 @@
+(import std/array)
 (import std/base64)
 (import std/cli)
 (import std/json)
+(import std/list)
+(import std/text)
+(import std/wasm)
 
 (struct/private Reply [(ok bool/T) (wasm text/T) (sources (array/T text/T))] :derive [json/Decode])
+
+(fn/private functions [(bytes byte-array/T) (names (array/T text/T))] bool/T
+  (match (wasm/exports bytes)
+    ((Ok items)
+      (and (= (list/length items) (array/length names))
+        (list/all (list/zip-with items (list/of-array names)
+          (lambda [item name]
+            (match (get item kind)
+              ((Function) (text/= (get item name) name))
+              (_ false))))
+          (lambda [ok] ok))))
+    (_ false)))
 
 ; Saves a successful module reply for the single source edited throughout the session.
 (fn main [] unit/T
   (let/* [
+    (args (cli/args))
     (input (match (cli/read-stdin-text) ((Ok text) text) (_ (trap))))
     (reply (match ((json/read-as Reply) input) ((Ok value) value) (_ (trap))))
-    (bytes (match (base64/decode (get reply wasm)) ((Ok data) data) (_ (trap))))]
-    (match (get reply sources)
-      ((:array "private-functions.dx") :when (get reply ok)
-        (match (cli/write-file (array/get (cli/args) 0) bytes) ((Ok _) ()) (_ (trap))))
-      (_ (trap)))))
+    (bytes (match (base64/decode (get reply wasm)) ((Ok data) data) (_ (trap))))
+    (imports (match (get reply sources)
+      ((:array "private-functions.dx" :rest paths) :when (get reply ok) paths)
+      (_ (trap))))
+    (valid (match args
+      ((:array _ "--pair-functions" :rest names)
+        (and (> (array/length imports) 0)
+          (text/= (array/get imports 0) "std/pair.dx")
+          (array/all imports (lambda [path] (text/starts-with path "std/")))
+          (functions bytes names)))
+      ((:array _) (= (array/length imports) 0))
+      (_ false)))]
+    (if valid
+      (match (cli/write-file (array/get args 0) bytes) ((Ok _) ()) (_ (trap)))
+      (trap))))

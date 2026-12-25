@@ -43,55 +43,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-const privateFunctions = `(module
-  (rec)
-  (import "host" "visit" (func $visit (param i32)))
-  (func $visible (export "answer") (result i32) i32.const 42)
-  (func $unused (param $value i32) (result i32 i64)
-    local.get $value call $visit
-    local.get $value call $twice i64.const -9007199254740993)
-  (func $twice (param $n i32) (result i32) local.get $n local.get $n i32.add)
-  (func $idle (call $visit (i32.const 0))))`
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: privateFunctions})
-const allLocals = reverse()
-assert.equal(allLocals.status, 0, allLocals.stderr)
-for (const name of ['visible', 'unused', 'twice', 'idle']) {
-  assert.equal(allLocals.stdout.split(`(fn/private ${name} `).length - 1, 1)
-}
-assert.match(allLocals.stdout, /\(fn\/private unused \[\(value i32\/T\)\]/)
-assert.match(allLocals.stdout, /\(import std\/pair\)/)
-const onlyAnswer = reverse('answer')
-assert.equal(onlyAnswer.status, 0, onlyAnswer.stderr)
-assert.doesNotMatch(onlyAnswer.stdout, /fn\/private (?:unused|twice|idle) /)
-const hiddenModule = await buildRecovered(allLocals.stdout)
-assert.deepEqual(WebAssembly.Module.exports(hiddenModule), [{name: 'answer', kind: 'function'}])
-const observed = []
-const host = {visit(n) { observed.push(n) }}
-assert.equal(new WebAssembly.Instance(hiddenModule, {host}).exports.answer(), 42)
-assert.deepEqual(observed, [])
-// Expose the private definitions in a test copy to exercise their bodies and native result order.
-const probe = await buildRecovered(allLocals.stdout + '\n(export/values "probe" unused) (export/values "idle" idle)')
-const probeApi = new WebAssembly.Instance(probe, {host}).exports
-assert.deepEqual(probeApi.probe(21), [42, -9007199254740993n])
-probeApi.idle()
-assert.deepEqual(observed, [21, 0])
-
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
-  '(module (func $hidden (result i64 i32) i64.const 7 i32.const 3))'})
-const noExports = reverse()
-assert.equal(noExports.status, 0, noExports.stderr)
-assert.match(noExports.stdout, /\(fn\/private hidden /)
-assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(noExports.stdout)), [])
-
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
-  `(module (func (export "ok") (result i32) i32.const 42)
-    (func $mask (result i32) v128.const i32x4 1 2 3 4 i8x16.bitmask))`})
-const withMask = reverse()
-assert.equal(withMask.status, 0, withMask.stderr)
-assert.match(withMask.stdout, /\(i8x16\/bitmask /)
-assert.equal(new WebAssembly.Instance(await buildRecovered(withMask.stdout)).exports.ok(), 42)
-assert.doesNotMatch(reverse('ok').stdout, /bitmask/)
-
 for (const module of recoveredModules(`(module
   (import "host" "current" (global $current (mut externref)))
   (func (export "pair") (param (ref extern)) (result externref (ref extern))

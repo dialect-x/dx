@@ -10,6 +10,8 @@ cat >>"$work/check.wast" <<'WAST'
 (assert_return (invoke "🙂\22\5c\00\1f\7fend") (i32.const 42))
 WAST
 
+source "$fixtures/private.sh"
+
 wasm-tools parse - -o "$work/record.wasm" <<'WAT'
 (module (type $s (struct (field i32))) (func (export "run") (result i32) i32.const 42 struct.new $s struct.get $s 0))
 WAT

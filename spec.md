@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [local name tests](tests/wasm/cli-callback-recovery/slots.sh) check assignment order, defaults and naming collisions in original and recovered modules.
-They also check that an initialized local retains its binding without a redundant store.
+The [resident recovery session](tests/wasm/cli-recovery-session/private.sh) checks private functions before and after exposing them for a test call.
+It verifies host effects, exact multi-value results and removal of the pair import after a subsequent edit.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move private function recovery and the module with no exports from `tests/cli-recovery.mjs` to the resident Wasmtime session.
-Preserve host call order, multi-value results and the export list before and after exposing private functions.
+Move the imported external reference global and seeded table cases in `tests/cli-recovery.mjs` to Wasmtime.
+Check non-null arguments, alias identity, initial contents and writes in both directions.
 
 ## Bootstrap details
 
