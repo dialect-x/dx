@@ -19,6 +19,29 @@
 (fn/private required [(name text/T)] wit/Function
   (new wit/Function "dx:viewport/metrics@0.1.0" name "() -> s32"))
 
+(test "complete providers are checked independently even when they share a target"
+  (let/* [
+    (source (text/format "{\"worlds\":[],\"types\":[],\"packages\":[{\"name\":\"dx:viewport@0.1.0\","
+      "\"interfaces\":{\"metrics\":0},\"worlds\":{}}],\"interfaces\":[{\"name\":\"metrics\",\"package\":0,"
+      "\"functions\":{\"width\":{\"name\":\"width\",\"kind\":\"freestanding\",\"params\":[],\"result\":\"s32\"}}}]}"))
+    (width (offer "width" "width"))
+    (first (file "first" width))
+    (second (file "second" width))
+    (extra (file "second" (text/format width "," (offer "height" "height"))))]
+    (match (json/read source)
+      ((Ok graph)
+        (match (wit/index "dx:viewport@0.1.0" graph)
+          ((Ok info)
+            (and
+              (match (provider/validate graph info (array/literal _ second first))
+                ((Ok (:array "first" "second")) true)
+                (_ false))
+              (match (provider/validate graph info (array/literal _ first extra))
+                ((Err "second: unexpected function height") true)
+                (_ false))))
+          (_ false)))
+      (_ false))))
+
 (test "a pure component needs no providers or grants"
   (match (provider/resolve (target) (array/literal _) (array/literal _))
     ((Ok {ready true bindings (:array)}) true)

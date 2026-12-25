@@ -38,6 +38,30 @@ def check_providers(root):
     providers = ['--provider', native, '--provider', browser]
     grant = ['--grant', 'width']
 
+    package = root / 'standalone'
+    (package / 'wit').mkdir(parents=True)
+    interface = package / 'wit/metrics.wit'
+    contract = 'package dx:viewport@0.1.0; interface metrics { width: func() -> s32; }'
+    interface.write_text(contract + ' interface unrelated { resource window; }')
+    alternate = package / 'second implementation.json'
+    data = json.loads(Path(native).read_text())
+    data['id'] = 'alternate'
+    alternate.write_text(json.dumps(data))
+    index = ['deps', '--json', '--wit', *providers, '--provider', alternate]
+    report = json.loads(run(0, *index, package))
+    assert report['worlds'] == []
+    assert report['providers'] == ['alternate', 'viewport-browser', 'viewport-wasmtime']
+    assert run(0, 'deps', '--wit', '--provider', alternate, package).endswith('(providers "alternate"))\n')
+    assert 'duplicate provider' in run(1, *index, '--provider', native, package, invalid=True)
+    for changed, reason in [
+        (contract.replace('0.1.0', '0.1.1'), 'no interface dx:viewport/metrics@0.1.0'),
+        (contract.replace('s32', 'u32'), 'signature of width must be () -> u32'),
+        (contract.replace('}', 'height: func() -> s32; }'), 'missing function height'),
+        (contract.replace('width: func() -> s32;', ''), 'unexpected function width'),
+    ]:
+        interface.write_text(changed)
+        assert 'alternate: ' + reason in run(1, *index, package, invalid=True)
+
     def widget(status, *options):
         ready = status == 'ready'
         report = json.loads(run(0 if ready else 1, *command, *options, viewport))

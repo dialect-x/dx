@@ -7,6 +7,26 @@ The [resolver](../../tools/provider.dx) runs in dX without access to the filesys
 It checks the operator's description of the target and produces a plan.
 It never runs the component, probes devices, installs a runtime or grants access.
 
+## Checking a provider
+
+Use `dx deps --wit --provider FILE` to check a manifest before writing a guest.
+Each implementation has a distinct ID even if it shares an interface, target and build language with another implementation.
+
+```sh
+./dx deps --workspace . --json --wit --target widget \
+  --provider host/viewport-native.json --provider host/viewport-browser.json app/viewport
+```
+
+Each manifest must name an exact versioned interface in the [root WIT package](components.md#indexing-a-wit-package).
+Its functions must match the complete interface by name and signature in any order.
+The checker reads signatures only for the named interfaces.
+An invalid manifest fails the whole command with no partial index.
+On success the index includes a `providers` list of IDs in sorted order.
+Omitting all provider files leaves that field out.
+
+This check reads declarations without building or running an implementation.
+Use `--resolve` to choose a provider for the functions a particular guest retains and check the proposed grants.
+
 ## Checking an application
 
 Run from the checkout root with wasm-tools on `PATH`.

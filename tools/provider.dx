@@ -104,6 +104,34 @@
           (raise (text/format (get file path) ": duplicate provider " (get data id)))))))))]
     (variant _ Ok (array/sorted-by items (lambda [item] (get item id))))))
 
+(fn/private check-offers [(rows (array/T wit/Function)) (data Manifest)] (result/T unit/T text/T)
+  (let/* [
+    (expected (array/filter rows (lambda [row] (text/= (get row module) (get data module)))))
+    (offers (get data functions))
+    (_ (try/result (array/try-for-each expected (lambda [(row wit/Function)] (result/T unit/T text/T)
+      (match (array/find offers (lambda [item] (text/= (get row name) (get item name))))
+        ((None) (raise (text/format "missing function " (get row name))))
+        ((Some item)
+          (if (text/= (get row signature) (get item signature)) (variant _ Ok ())
+            (raise (text/format "signature of " (get row name) " must be " (get row signature))))))))))]
+    (array/try-for-each offers (lambda [(item Offer)] (result/T unit/T text/T)
+      (if (array/any expected (lambda [row] (text/= (get row name) (get item name)))) (variant _ Ok ())
+        (raise (text/format "unexpected function " (get item name))))))))
+
+; Checks complete provider declarations independently of a guest's retained imports or runtime grants.
+(fn validate [(graph json/T) (info wit/Index) (files (array/T File))] (result/T (array/T text/T) text/T)
+  (let/* [
+    (items (try/result (load files)))
+    (modules (try/result (array/try-map items (lambda [(item Manifest)] (result/T text/T text/T)
+      (let module (get item module)
+        (if (includes (get info interfaces) module) (variant _ Ok module)
+          (raise (text/format (get item id) ": no interface " module " in " (get info package)))))))))
+    (rows (try/result (wit/declarations graph info modules)))]
+    (array/try-map items (lambda [(item Manifest)] (result/T text/T text/T)
+      (do
+        (try/result (check-offers rows item) :map-error (lambda [why] (text/format (get item id) ": " why)))
+        (variant _ Ok (get item id)))))))
+
 (fn/private compare [(target Target) (module text/T) (functions (array/T Function)) (data Manifest)] Candidate
   (let/* [
     (reasons ((vector/create text/T)))

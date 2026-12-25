@@ -32,6 +32,8 @@ The package must have a [versioned identifier](../../std/wit-id.dx).
 A package with no named interfaces or worlds has two empty lists.
 The target form additionally requires the selected world to occur in the root list.
 
+Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
+
 ## Component output directories
 
 `dx build --target NAME --out-dir DIR` creates a directory for one named component build.
@@ -48,6 +50,11 @@ Each file name contains its role and the lowercase SHA-256 digest of its bytes.
 For side-by-side builds, choose one output directory per target and implementation.
 For example, use `out/widget/x86_64-unknown-linux-gnu/debug/display-full/` and `out/widget/x86_64-unknown-linux-gnu/debug/display-half/` for two implementations built with the same toolchain.
 The caller chooses these directories and the launcher writes the guest artifacts to the one supplied with `--out-dir`.
+For package builds, reserve `out/<target>/<triple>/<profile>/<provider-id>/` for each implementation.
+Use the provider ID even for two Rust implementations of the same interface.
+The build driver should pass that directory to the selected builder and consume its inventory so a builder can return one or several Wasm files.
+Automatic directory selection and provider builds are planned.
+
 Read the inventory once and use its paths because the directory can also contain files from earlier builds.
 An unchanged build reuses identical files and a failed build leaves the previous inventory usable.
 The launcher retains earlier files for readers that opened the previous inventory.

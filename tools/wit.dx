@@ -161,6 +161,32 @@
       :map-error (lambda [why] (text/format module "#" label ": " why))))]
     (variant _ Ok (vector/push out (new Function module label value)))))
 
+(fn/private add-interface [(graph Graph) (rows (vector/T Function)) (module text/T) (item json/T)]
+  (result/T unit/T text/T)
+  (match (field item "functions")
+    ((Object fields) (array/try-for-each fields (lambda [row] (add graph rows module (get row value)))))
+    (_ (raise "expected WIT interface functions"))))
+
+; Reads only the requested interfaces of an indexed root, even when the package has no worlds.
+(fn declarations [(graph json/T) (info Index) (modules (array/T text/T))] (result/T (array/T Function) text/T)
+  (let/* [
+    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (package (try/result (result/of-option (array/find (get doc packages) (lambda [item]
+      (match (field item "name") ((String id) (text/= id (get info package))) (_ false))))
+      "Missing root WIT package")))
+    (rows ((vector/create Function)))
+    (_ (try/result (match (field package "interfaces")
+      ((Object fields)
+        (array/try-for-each fields (lambda [(row json/Member)] (result/T unit/T text/T)
+          (let/* [
+            (item (try/result (lookup (get doc interfaces) (get row value))))
+            (module (try/result (module-name doc item (get row key))))]
+            (if (array/any modules (lambda [id] (text/= id module)))
+              (add-interface doc rows module item)
+              (variant _ Ok ()))))))
+      (_ (raise "Expected a WIT interface map")))))]
+    (variant _ Ok (array/of-vector rows))))
+
 (enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function)))
 
 (fn/private visit [(graph Graph) (out Collect) (entry json/Member)] (result/T unit/T text/T)
@@ -177,9 +203,7 @@
         (match out
           ((Interfaces names) (variant _ Ok (vector/push names module)))
           ((Functions rows)
-            (match (field item "functions")
-              ((Object fields) (array/try-for-each fields (lambda [row] (add graph rows module (get row value)))))
-              (_ (raise "expected WIT interface functions")))))))
+            (add-interface graph rows module item)))))
     (_ (raise "unsupported WIT import"))))
 
 (fn/private collect [(graph json/T) (out Collect)] (result/T unit/T text/T)

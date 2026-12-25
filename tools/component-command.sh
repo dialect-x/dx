@@ -141,19 +141,23 @@ component_snapshot() {
   ) 2>/dev/null || :
 }
 
+component_manifest() {
+  local file=$1
+  if [[ -L $file || ! -f $file ]]; then
+    echo "Expected a regular provider file: $file" >&2
+    return 1
+  fi
+  base64 <"$file" | tr -d '\n'
+  printf '\n'
+}
+
 # The dX report command receives explicit provider contents and the final public interface.
 component_report() {
-  local i file
+  local i
   printf '%s\n' "$hosts"
   for (( i=2; i<${#selection[@]}; i+=2 )); do
     if [[ ${selection[i]} == --provider ]]; then
-      file=${selection[i+1]}
-      if [[ -L $file || ! -f $file ]]; then
-        echo "Expected a regular provider file: $file" >&2
-        return 1
-      fi
-      base64 -w 0 <"$file"
-      printf '\n'
+      component_manifest "${selection[i+1]}"
     fi
   done
   component_tool component wit --json <"$work/component"
@@ -197,20 +201,25 @@ component_command() (
     component_package "$resolved" "$dest" "${locked[@]}"
     packages+=("$resolved")
   done
+  local tool=component-input
+  if [[ $artifact == wit* ]]; then tool=component-report; fi
   if [[ $artifact == wit* && $OSTYPE != linux* && -f $repo/tools/bootstrap.sh ]]; then
-    decoder=$work/component-input.wasm
+    decoder=$work/$tool.wasm
     "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$compiler" \
-      --std-preopen --entry component-input.dx build </dev/null >"$decoder"
+      --std-preopen --entry "$tool.dx" build </dev/null >"$decoder"
   else
-    prepare_stream_tool component-input || { echo 'Cannot prepare component input decoder.' >&2; exit 1; }
+    prepare_stream_tool "$tool" || { echo "Cannot prepare $tool." >&2; exit 1; }
     decoder=$run_module
   fi
   if [[ $artifact == wit* ]]; then
     local header
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"
-    component_tool component wit --no-docs --json "$work/wit" >"$work/graph"
-    "${wasm_runner[@]}" "$decoder" --index "$artifact" "$header" "$world" <"$work/graph"
+    {
+      for path in "${selection[@]}"; do component_manifest "$path"; done
+      component_tool component wit --no-docs --json "$work/wit"
+    } >"$work/graph"
+    "${wasm_runner[@]}" "$decoder" --index "$artifact" "$header" "$world" "${selection[@]}" <"$work/graph"
     exit
   fi
   if (( ${#packages[@]} > 1 )); then

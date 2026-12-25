@@ -1540,7 +1540,17 @@ dependencies() {
     shift 2
   fi
   local -a selection=(--)
-  if [[ $query == deps* && -n $name && ${1-} == --resolve ]]; then
+  if [[ $query == wit* ]]; then
+    selection=()
+    while [[ ${1-} == --provider ]]; do
+      [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+      if [[ $2 == /* ]]; then selection+=("$2")
+      else selection+=("$PWD/$2")
+      fi
+      shift 2
+    done
+    selection+=(--)
+  elif [[ $query == deps* && -n $name && ${1-} == --resolve ]]; then
     [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
     selection=("$2" "$3")
     shift 3
@@ -1562,7 +1572,7 @@ dependencies() {
   fi
   if [[ $query == wit* && -z $name ]]; then
     cd -P -- "$dir"
-    component_target "$compiler" "$root" "" "" "$query" "" -- "" wit
+    component_target "$compiler" "$root" "" "" "$query" "" "${selection[@]}" "" wit
     exit
   fi
   if [[ -n $name ]]; then

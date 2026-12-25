@@ -4,6 +4,8 @@
 (import std/base64)
 (import std/cli)
 (import std/iter)
+(import std/json)
+(import wit)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -44,9 +46,47 @@
           (array/of-vector features) (array/of-vector grants) (array/of-vector choices))))))
     (_ (raise "Invalid provider target"))))
 
-; Reads one imports array and one Base64 line per selected manifest before the component WIT graph.
+(fn/private group [(label text/T) (names (array/T text/T))] text/T
+  (let out (text/builder)
+    (do
+      (text/append out (text/format " (" label))
+      (array/for-each names (lambda [id] (text/append out (text/format " " (json/quote id)))))
+      (text/append out ")")
+      (text/of-builder out))))
+
+; Formats an index of the root package declared by wasm-tools and checks any selected world.
+(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
+  (files (array/T provider/File) :default (array/literal _))] (result/T text/T text/T)
+  (let/* [
+    (root (match (text/split header " ")
+      ((:array "package" id) :when (text/ends-with id ";")
+        (text/replace (text/slice id 0 (- (text/code-unit-length id) 1)) "%" ""))
+      (_ (raise "Invalid WIT package header"))))
+    (graph (try/result (json/read source) :map-error text/of))
+    (info (try/result (wit/index root graph)))
+    (_ (if (or (text/= world "") (array/any (get info worlds) (lambda [name] (text/= name world)))) ()
+      (raise (text/format "Expected WIT world " world " in " root))))
+    (ids (if (= (array/length files) 0) (array/literal text/T) (try/result (provider/validate graph info files))))
+    (plain (= (array/length ids) 0))]
+    (if structured
+      (result/map-error (if plain (json/write info)
+        (json/write (new Checked root (get info interfaces) (get info worlds) ids))) (lambda [_] "Invalid WIT index"))
+      (variant _ Ok (text/format "(package " (json/quote root)
+        (group "interfaces" (get info interfaces)) (group "worlds" (get info worlds))
+        (if plain "" (group "providers" ids)) ")")))))
+
+(struct/private Checked [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
+  (providers (array/T text/T))] :derive [json/Encode])
+
+; Reads the WIT graph after any guest imports and one Base64 line per selected manifest.
 (fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
   (match args
+    ((:array "--index" (:as (:or "wit" "wit-json") format) header world :rest paths)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
+        (output (try/result (index header world (text/join-iter input "\n") (text/= format "wit-json") :files files)))]
+        (variant _ Ok (new provider-report/Reply true output))))
     ((:array artifact target world entry :rest flags)
       (let/* [
         (input (iter/of-array (text/split source "\n")))

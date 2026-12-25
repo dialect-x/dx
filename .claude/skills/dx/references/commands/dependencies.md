@@ -83,6 +83,8 @@ Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
 The guest source can be absent.
+Repeat [`--provider FILE`](../../../../../docs/spec/providers.md#checking-a-provider) after the optional target to check complete manifests against the indexed interfaces.
+The index then includes the sorted provider IDs.
 The index checks that the selected world belongs to the root package and excludes declarations owned by other packages.
 
 ```sh
