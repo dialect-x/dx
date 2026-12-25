@@ -48,6 +48,7 @@ The command ignores standard input and leaves the lockfile and dependency cache 
 [`dx fetch`](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
 Use `(git REPOSITORY COMMIT DIRECTORY)` to select a package below the repository root.
 Directory names are normalized inside the Git tree and the selected directory must contain a `lib.dx`.
+Inventory errors name paths from the repository root, even though the snapshot stores paths relative to the selected package.
 Path dependencies declared by a pinned package select sibling packages from that same repository and commit.
 The resolver rejects a path that leaves the pinned tree.
 Only the root authorizes repositories.
