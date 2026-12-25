@@ -71,6 +71,26 @@ A locked fetch skips publication and needs write access only to the dependency c
 Run [`tests/commands.sh git-graph`](../../tests/commands/git-graph.sh) without Node to check shared dependency identity, offline builds and changes to imported data.
 Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
+## Indexing packages offline
+
+Run `dx deps --json --package-index [DIR]` with wasm-tools on `PATH` to combine the library graph, versioned WIT contracts and checked provider declarations.
+Use `--workspace DIR` before `--json` to allow editable dependencies elsewhere in the same workspace.
+Run `dx fetch` first if the graph has Git dependencies without a verified lock and snapshots.
+
+The `format` field is `dx-package-index-v1`.
+The `graph` field is the output of `dx deps --json`, including the root library name, edges from nicknames to library names and Git pin identities.
+The `packages` object is keyed by those library names and includes the root and every reachable dependency once.
+Every indexed library needs a versioned root package in `wit/` that can be read independently.
+Each entry lists the WIT package name, interfaces, worlds and full provider declarations in provider ID order.
+A library with no implementations has an empty `providers` array.
+Provider IDs are local to their library.
+
+The index reads editable inputs from disk and checks pinned inputs against the same lock used by the compiler.
+It validates the complete declarations of discovered providers against the WIT interfaces.
+An invalid input fails the command before it prints any report.
+The command runs offline and leaves builders, published artifacts and lockfiles untouched.
+Use [provider resolution](providers.md#checking-an-application) to choose an implementation for a particular guest.
+
 ## Namespace aliases and binders
 
 The [resolver](../../compiler/symbol.dx) checks the complete suffix after the first slash before resolving an imported member.

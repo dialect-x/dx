@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Bring dependency identities, WIT contracts and provider implementations together in a single offline package index.
-Exercise the same package as an editable dependency and as a locked Git snapshot.
+Let package WIT contracts reference other WIT packages through explicit dependency declarations.
+Use the [offline package index](docs/spec/dependencies.md#indexing-packages-offline) to verify references from both editable libraries and pinned Git snapshots.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -169,6 +169,7 @@ On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) c
 The launcher can reuse the previous verified compiler after undo and reduces Wasmtime startup time for filtered tests of a changed checkout compiler.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
+The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text, packed arrays and arrays of `i32/T`, `i64/T` or `bool/T`.

@@ -5,6 +5,7 @@
 (import std/array)
 (import std/base64)
 (import std/cli)
+(import std/json)
 (import std/map)
 (import std/option)
 (import std/path)
@@ -102,11 +103,12 @@
       (_ (trap))))]
     (new LockedProvider base snapshot)))
 
-(fn/private locked-provider-rows [(owner LockedProvider) (nickname text/T)] (result/T (array/T text/T) text/T)
+(fn/private locked-provider-rows [(owner LockedProvider) (nickname text/T) (required bool/T :default true)]
+  (result/T (array/T text/T) text/T)
   (let/* [
     (snapshot (get owner snapshot))
     (paths (array/filter (get (get snapshot entry) files) git-tree/provider-path))
-    (_ (if (= (array/length paths) 0) (raise (text/format "No locked provider manifests for dependency '" nickname "'")) ()))]
+    (_ (if (and required (= (array/length paths) 0)) (raise (text/format "No locked provider manifests for dependency '" nickname "'")) ()))]
     (array/try-map paths (lambda [file] (result/T text/T text/T)
       (let/* [
         (source (match (map/get (get snapshot sources) (path/join (get owner directory) file))
@@ -160,9 +162,29 @@
       ((Some lines) (variant _ Ok lines))
       (_ (raise "Too many dependency provider manifests")))))
 
+(fn/private report-graph [(dir text/T) (workspace text/T) (load (-> text/T (result/T text/T text/T)))]
+  (result/T library/Graph text/T)
+  (library/resolve dir load (try/result (lockfile (path/resolve dir "dx.lock"))) workspace))
+
+; Frames the graph and each package's WIT location and verified provider inputs for the index launcher.
+(fn package-index-frame [(dir text/T) (workspace text/T)] (result/T text/T text/T)
+  (let/* [
+    (graph (try/result (report-graph dir workspace (lambda [file]
+      (result/map-error (cli/read-file-text file :follow false) read-error)))))
+    (rows (try/result (array/try-map (library/packages graph) (lambda [package] (result/T text/T text/T)
+      (let/* [
+        (name (get package name))
+        (base (get package directory))
+        (inputs (match (get package snapshot)
+          ((Some snapshot)
+            (let/* [
+              (wit (try/result (lock/snapshot-wit snapshot base "wit" name)))
+              (rows (try/result (locked-provider-rows (new LockedProvider base snapshot) name :required false)))]
+              (array/literal text/T wit (text/join rows "\n"))))
+          (_ (array/literal text/T "wit" ""))))]
+        (variant _ Ok (text/format (json/quote name) "\u0000" base "\u0000" (array/get inputs 0) "\u0000" (array/get inputs 1) "\u0000")))))))]
+    (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
+
 ; Describes the current dependency graph in either supported output format.
 (fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)
-  (let/* [
-    (locked (try/result (lockfile (path/resolve dir "dx.lock"))))
-    (graph (try/result (library/resolve dir read locked workspace)))]
-    (variant _ Ok (library/report graph json))))
+  (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json)))

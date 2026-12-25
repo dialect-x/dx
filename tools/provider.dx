@@ -24,10 +24,10 @@
 (struct ScopedFile [(owner text/T) (file File)])
 
 ; Declares one exact function signature and the grant required to bind it.
-(struct Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode])
+(struct Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode json/Encode])
 ; Describes a local provider for one versioned interface on a target platform.
 (struct Manifest [(id text/T) (platform text/T) (abi text/T) (features (array/T text/T))
-  (module text/T) (functions (array/T Offer))] :derive [json/Decode])
+  (module text/T) (functions (array/T Offer))] :derive [json/Decode json/Encode])
 
 ; Identifies a function required from one interface in the validated component.
 (struct Function [(name text/T) (signature text/T)] :derive [json/Encode])
@@ -161,22 +161,27 @@
     (result/map-error (check-signatures (advertised data) (wit-functions rows))
       (lambda [why] (text/format "component exports differ from provider " (get data id) ": " why)))))
 
-; Checks complete provider declarations independently of a guest's retained imports or runtime grants.
-(fn validate [(graph json/T) (info wit/Index) (files (array/T File))
-  (discovered bool/T :default false)] (result/T (array/T text/T) text/T)
+; Returns the manifests whose complete declarations match the WIT package.
+(fn validate-manifests [(graph json/T) (info wit/Index) (files (array/T File))
+  (discovered bool/T :default false)] (result/T (array/T Manifest) text/T)
   (let/* [
     (items (try/result (load files :discovered discovered)))
     (modules (try/result (array/try-map items (lambda [(item Manifest)] (result/T text/T text/T)
       (let module (get item module)
         (if (includes (get info interfaces) module) (variant _ Ok module)
           (raise (text/format (get item id) ": no interface " module " in " (get info package)))))))))
-    (rows (try/result (wit/declarations graph info modules)))]
-    (array/try-map items (lambda [(item Manifest)] (result/T text/T text/T)
-      (do
-        (try/result (check-signatures
-          (wit-functions (array/filter rows (lambda [row] (text/= (get row module) (get item module)))))
-          (advertised item)) :map-error (lambda [why] (text/format (get item id) ": " why)))
-        (variant _ Ok (get item id)))))))
+    (rows (try/result (wit/declarations graph info modules)))
+    (_ (try/result (array/try-for-each items (lambda [(item Manifest)] (result/T unit/T text/T)
+      (result/map-error (check-signatures
+        (wit-functions (array/filter rows (lambda [row] (text/= (get row module) (get item module)))))
+        (advertised item)) (lambda [why] (text/format (get item id) ": " why)))))))]
+    (variant _ Ok items)))
+
+; Returns checked provider IDs independently of a guest's retained imports or runtime grants.
+(fn validate [(graph json/T) (info wit/Index) (files (array/T File))
+  (discovered bool/T :default false)] (result/T (array/T text/T) text/T)
+  (result/map (validate-manifests graph info files :discovered discovered)
+    (lambda [items] (array/map items (lambda [item] (get item id))))))
 
 (fn/private compare [(target Target) (module text/T) (functions (array/T Function)) (data Manifest)] Candidate
   (let/* [

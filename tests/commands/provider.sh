@@ -851,6 +851,76 @@ def check_pinned_resolution(root):
     assert 'differs from dx.lock' in run(1, *command, *picked, *grant, guest, invalid=True)
 
 
+def check_package_index(root):
+    workspace = root / 'package index'
+    app = workspace / 'consumer'
+    package = workspace / 'editable display'
+    contract = package / 'wit'
+    providers = package / 'host'
+    contract.mkdir(parents=True)
+    (package / 'lib.dx').write_text('(library "display")')
+    shutil.copytree('app/viewport/wit', contract, dirs_exist_ok=True)
+    declarations = []
+    for name, source in [('browser', browser), ('native', native)]:
+        data = json.loads(Path(source).read_bytes())
+        data['id'] = name
+        declarations.append(data)
+        host = providers / name
+        host.mkdir(parents=True)
+        (host / 'provider.json').write_text(json.dumps(data))
+        (host / 'build.json').write_text('invalid recipe')
+    app.mkdir()
+    (app / 'wit').mkdir()
+    (app / 'wit/consumer.wit').write_text('package test:consumer@1.0.0; world consumer {}')
+    manifest = app / 'lib.dx'
+    manifest.write_text('(library "consumer" (depend screen (path "../editable display")))')
+    graph = ['deps', '--workspace', workspace, '--json']
+    index = [*graph, '--package-index']
+    editable = json.loads(run(0, *index, app))
+    assert editable['format'] == 'dx-package-index-v1'
+    assert editable['graph'] == json.loads(run(0, *graph, app))
+    assert editable['packages'] == {
+        'consumer': {'package': 'test:consumer@1.0.0', 'interfaces': [], 'worlds': ['test:consumer/consumer@1.0.0'],
+                     'providers': []},
+        'display': {'package': 'dx:viewport@0.1.0', 'interfaces': ['dx:viewport/metrics@0.1.0'],
+                    'worlds': ['dx:viewport/provider@0.1.0', 'dx:viewport/widget@0.1.0'],
+                    'providers': [{**data, 'features': sorted(data['features'])} for data in declarations]},
+    }
+    assert editable == json.loads(run(0, *index, cwd=app))
+    candidate = providers / 'native/provider.json'
+    original = candidate.read_bytes()
+    candidate.write_bytes(original.replace(b'width', b'height'))
+    assert 'width' in run(1, *index, app, invalid=True)
+    candidate.write_bytes(original)
+    (app / 'wit/consumer.wit').rename(app / 'consumer.wit')
+    assert 'No .wit files' in run(1, *index, app, invalid=True)
+    (app / 'consumer.wit').rename(app / 'wit/consumer.wit')
+    subprocess.run(['git', 'init', '-q', '--template=', package], check=True)
+    subprocess.run(['git', '-C', package, 'add', '.'], check=True)
+    subprocess.run(['git', '-C', package, '-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
+                    '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                    'commit', '-qm', 'display package'], check=True)
+    commit = subprocess.check_output(['git', '-C', package, 'rev-parse', 'HEAD'], text=True).strip()
+    manifest.write_text(f'(library "consumer" (depend screen (git "../editable display" "{commit}")))')
+    run(0, 'fetch', '--workspace', workspace, app)
+    package.rename(workspace / 'display offline')
+    pinned_output = run(0, *index, app)
+    pinned = json.loads(pinned_output)
+    assert pinned['packages'] == editable['packages']
+    assert pinned['graph'] == json.loads(run(0, *graph, app))
+    identity = next(item['git'] for item in pinned['graph']['libraries'] if item['name'] == 'display')
+    assert identity['commit'] == commit
+    assert run(0, *index, app) == pinned_output
+    snapshot = app / '_build/dx-deps' / identity['digest']
+    untracked = snapshot / 'host/extra'
+    untracked.mkdir()
+    (untracked / 'provider.json').write_text('outside the lock')
+    (snapshot / 'wit/extra.wit').write_text('outside the lock')
+    assert run(0, *index, app) == pinned_output
+    (snapshot / 'host/native/provider.json').write_bytes(original + b' ')
+    assert 'differs from dx.lock' in run(1, *index, app, invalid=True)
+
+
 def check_two_bindings(root):
     package = root / 'two providers'
     wit = package / 'wit'
@@ -930,4 +1000,5 @@ with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
     check_two_bindings(root)
     check_dependency_index(root)
     check_pinned_resolution(root)
+    check_package_index(root)
 PY

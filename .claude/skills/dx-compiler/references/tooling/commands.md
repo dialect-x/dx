@@ -68,6 +68,7 @@ When recovery gains a feature, check the full `wasm-interface` group for older r
 For module stdin checks, use a compiler rebuilt from the current sources.
 Test a real pipeline under `set -o pipefail` and check both exit status and final byte count on failure.
 When checking help under `pipefail`, capture the complete output before using `grep -q` so an early match cannot give the launcher SIGPIPE.
+When changing CLI help, update the exact output checks in [verify/help.dx](../../../../../verify/help.dx) and run `tests/commands.sh offline-help`.
 A stream has no persistent entry path, so bypass the file cache and keep stdin separate from the resident session protocol.
 
 For recovery launcher changes, run `tests/commands.sh --compiler FILE.wasm recover-format`.

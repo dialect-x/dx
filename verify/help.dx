@@ -35,8 +35,8 @@
   (let/* [
     (topic (page (text/format "topic-" command)))
     (lines (forms topic "dx "))
-    (_ (require (= (array/length lines) 1) command))
-    (usage (text/format "Usage: dx " (array/get lines 0) "\n"))
+    (_ (require (> (array/length lines) 0) command))
+    (usage (text/join (array/map lines (lambda [line] (text/format "Usage: dx " line "\n"))) ""))
     (expected (if (= (array/length guidance) 0) usage
       (text/format usage (text/join guidance "\n") "\n")))]
     (array/for-each (array/literal text/T "-h" "--help") (lambda [flag]
@@ -288,6 +288,7 @@
         "Use --custom-descriptors for cast branches between types in the same reference hierarchy."))
       (direct "deps" (array/literal text/T
         "List the libraries and dependency names resolved from DIR/lib.dx (default current directory)."
+        "Use --json --package-index to check every package in the offline library graph."
         "Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME."
         "Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency."
         "Use --wit with --provider FILE or --discover-providers to check complete implementations."

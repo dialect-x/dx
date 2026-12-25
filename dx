@@ -1564,6 +1564,40 @@ append_provider_dependencies() {
   done <<<"$frame"
 }
 
+# Assembles one report after the compiler and every package index succeed.
+package_index_command() (
+  local compiler=$1 root=$2 dir=$3 graph library directory wit manifests destination manifest_fd index separator=
+  local work
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  provider_dependency_query "$compiler" "$root" "$dir" --package-index >"$work/frame"
+  {
+    IFS= read -r -d '' graph
+    printf '{"format":"dx-package-index-v1","graph":%s,"packages":{' "$graph"
+    while IFS= read -r -d '' library; do
+      IFS= read -r -d '' directory
+      IFS= read -r -d '' wit
+      IFS= read -r -d '' manifests
+      destination=$(provider_dependency_directory "$root" "$directory")
+      if [[ $wit == :pin:* ]]; then
+        # The component adapter adds the blank line between the manifest rows and the WIT graph.
+        if [[ -n $manifests ]]; then exec {manifest_fd}<<<"$manifests"
+        else exec {manifest_fd}</dev/null
+        fi
+        index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" \
+          --index-pinned-package "$manifest_fd" -- "" "$wit")
+        exec {manifest_fd}<&-
+      else
+        index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" --index-package -- "" "$wit")
+      fi
+      printf '%s%s:%s' "$separator" "$library" "$index"
+      separator=,
+    done
+    printf '}}\n'
+  } <"$work/frame" >"$work/index"
+  cat "$work/index"
+)
+
 # Indexes the selected dependency or publishes a stage against an exact Git pin.
 provider_index_command() (
   local compiler=$1 root=$2 dir=$3 nickname=$4 dependency library directory destination kind
@@ -1644,6 +1678,10 @@ dependencies() {
   if [[ $mode == deps && ${1-} == --wit ]]; then
     query=wit${query#deps}
     shift
+  elif [[ $query == deps-json && ${1-} == --package-index ]]; then
+    query=package-index
+    shift
+    [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   fi
   if [[ -n $local_seed ]]; then
     if [[ $query == wit* && ${1-} != --target && ${1-} != --provider-dependency ]]; then
@@ -1753,6 +1791,10 @@ dependencies() {
   if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
     echo 'Expected a library inside the granted workspace without :: in its path.' >&2
     exit 1
+  fi
+  if [[ $query == package-index ]]; then
+    package_index_command "$compiler" "$root" "$dir"
+    exit
   fi
   if [[ -n $provider_dependency ]]; then
     provider_index_command "$compiler" "$root" "$dir" "$provider_dependency"

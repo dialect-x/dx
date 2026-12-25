@@ -67,6 +67,8 @@ Neither form selects an implementation or grants runtime permissions.
 
 ## Indexing a dependency
 
+Use the [offline package index](dependencies.md#indexing-packages-offline) to list full provider declarations for every library in one report.
+
 From the caller's package directory, use `dx deps --json --wit --provider-dependency NAME` to index the providers owned by a direct path or pinned Git dependency.
 `NAME` is the dependency nickname from the caller's `lib.dx`.
 Use `--workspace DIR` before `--json` when the dependency is a sibling inside the granted workspace.

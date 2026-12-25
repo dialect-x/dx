@@ -21,6 +21,16 @@
 (struct/opaque Graph [(root T) (names (map/T text/T T)) (directories (map/T text/T T))
   (snapshots (map/T text/T lock/Snapshot)) (workspace text/T)])
 
+; Associates each resolved library with its verified snapshot when it is pinned.
+(struct Package [(name text/T) (directory text/T) (snapshot (option/T lock/Snapshot))])
+
+; Returns each package in library name order.
+(fn packages [(graph Graph)] (array/T Package)
+  (array/map (map/keys (get graph names)) (lambda [name]
+    (let owner (lookup (get graph names) name)
+      (let directory (get owner directory)
+        (new Package name directory (map/get (get graph snapshots) directory)))))))
+
 (struct/private Frame [(owner T) (index i32/T) (seen (set/T text/T))])
 
 (struct/private Candidate [(directory text/T) (file text/T) (input text/T) (doc reader/Document)])

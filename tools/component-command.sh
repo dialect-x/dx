@@ -290,8 +290,9 @@ component_publish() (
 
 # The package author owns DIR/host even when a target uses a dependency's WIT.
 component_discover() {
-  local base=${1:-.} dir LC_ALL=C
+  local base=${1:-.} optional=${2:-0} dir LC_ALL=C
   selection=()
+  if (( optional )) && [[ ! -e $base/host && ! -L $base/host ]]; then return 0; fi
   if [[ -L $base/host || ! -d $base/host ]]; then
     echo 'Expected a local host directory for provider discovery' >&2
     return 1
@@ -303,7 +304,7 @@ component_discover() {
     fi
     if [[ -d $dir ]]; then selection+=("${dir#"$base/"}/provider.json"); fi
   done
-  if (( ! ${#selection[@]} )); then
+  if (( ! optional && ! ${#selection[@]} )); then
     echo 'Expected at least one host/<id>/provider.json' >&2
     return 1
   fi
@@ -505,7 +506,14 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --provider-dependency ]]; then
+    if [[ ${selection[0]-} == --index-package ]]; then
+      action=--index-package
+      component_discover . 1
+    elif [[ ${selection[0]-} == --index-pinned-package ]]; then
+      action=--index-pinned-package
+      index_fd=${selection[1]}
+      selection=()
+    elif [[ ${selection[0]-} == --provider-dependency ]]; then
       action=--index-dependency
       plan=("${selection[@]:1}")
       component_discover

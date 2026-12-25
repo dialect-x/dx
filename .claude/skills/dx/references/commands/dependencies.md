@@ -77,6 +77,11 @@ For example, list every dependency edge with jq.
 
 A missing manifest, a dependency cycle or a name conflict fails with a diagnostic on standard error and no graph on standard output.
 
+## Offline package index
+
+Use [`dx deps --json --package-index`](../../../../../docs/spec/dependencies.md#indexing-packages-offline) to check every package in a library graph.
+The report joins the dependency graph with versioned WIT contracts and full checked provider declarations for editable and pinned packages.
+
 ## WIT package index
 
 Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.

@@ -128,6 +128,9 @@
 (struct/private Checked [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
   (providers (array/T text/T))] :derive [json/Encode])
 
+(struct/private IndexedPackage [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
+  (providers (array/T provider/Manifest))] :derive [json/Encode])
+
 (struct/private Destination [(id text/T) (directory text/T) (inventory text/T)] :derive [json/Encode])
 (struct/private Plan [(target text/T) (triple text/T) (profile text/T) (providers (array/T Destination))]
   :derive [json/Encode])
@@ -493,6 +496,17 @@
         (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
         (output (try/result (index header world (text/join-iter input "\n") (text/= format "wit-json")
           :files files :discovered (text/= action "--discover-providers"))))]
+        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array (:as (:or "--index-package" "--index-pinned-package") action) "wit-json" header "" :rest paths)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (files (try/result (if (text/= action "--index-pinned-package")
+          (locked-manifests input)
+          (array/try-map paths (lambda [path] (manifest path input))))))
+        ({:graph :info} (try/result (read-index header "" (text/join-iter input "\n"))))
+        (providers (try/result (provider/validate-manifests graph info files :discovered true)))
+        (output (try/result (json/write (new IndexedPackage (get info package) (get info interfaces) (get info worlds) providers))
+          :map-error (lambda [_] "Invalid WIT index")))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--plan-providers" "wit-json" header world target triple profile :rest paths)
       (let/* [

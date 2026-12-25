@@ -6,6 +6,7 @@ command_forms() {
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]...] [--select-provider ID]... [--grant NAME]...]] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
@@ -63,7 +64,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --exports-json with a nonempty JSON array of names instead of positional exports.' \
           'Use --custom-descriptors for cast branches between types in the same reference hierarchy.' ;;
         deps) printf '%s\n' \
+          'Usage: dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]' \
           'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
+          'Use --json --package-index to check every package in the offline library graph.' \
           'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
           'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
           'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
@@ -356,8 +359,9 @@ Use --stdin-file FILE.dx or --stdin-file FILE.md to resolve imports as if the bu
 Markdown tests keep their original line numbers and run without changing the saved page.
 Use --stdio FILE.dx to send test or list on separate lines and read one JSON reply per request."
 describe deps 'List dependencies.' \
-'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.
-The index excludes dependency packages and does not require the guest source.
+'Use --json --package-index to check every package in the offline library graph.
+Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.
+The --wit report lists the selected WIT package and does not require the guest source.
 Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.
 Use --wit with --provider FILE or --discover-providers to check complete implementations.
 Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.
