@@ -7,18 +7,14 @@ import {chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, sym
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {run, selectionSession} from '../tools/select.mjs'
+import {run} from '../tools/select.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'dx edit '))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const path = join(dir, 'code.dx')
 const flags = process.argv.slice(2)
 const session = standaloneReader(flags[1])
-const read = () => readFileSync(path, 'utf8')
-function command(...args) {
-  if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)
-  return spawnSync(dx, args, {cwd: dir, encoding: 'utf8'})
-}
+
 function checkReplacementPermissions() {
   for (const [tool, before, after, mode, ...args] of [
     ['fix', '(f x', '(f x)', 0o751],
@@ -133,139 +129,8 @@ exec "$REAL_CP" "$@"
   rmSync(root, {recursive: true, force: true})
 }
 
-async function checkSession() {
-  const reference = selectionSession(session, ['.'])
-  function expected(selector) {
-    const cwd = process.cwd()
-    try {
-      process.chdir(dir)
-      return {ok: true, matches: reference(selector)}
-    } catch (error) {
-      return {ok: false, diagnostic: error.message}
-    } finally {
-      process.chdir(cwd)
-    }
-  }
-  const readers = [[], ['--', '.']].map(paths => {
-    const child = spawn(dx, ['select', ...flags, '--stdio', '.', ...paths],
-      {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
-    return {child, closed: once(child, 'close'), replies: protocolLines(child.stdout)}
-  })
-  async function compare(selector) {
-    const [actual, granted] = await Promise.all(readers.map(async ({child, replies}) => {
-      child.stdin.write(selector + '\n')
-      const next = await replies.next()
-      assert.ok(!next.done, selector)
-      return JSON.parse(next.value)
-    }))
-    assert.deepEqual(granted, actual, selector)
-    assert.deepEqual(actual, JSON.parse(JSON.stringify(expected(selector))), selector)
-    const fresh = command('select', '--json', selector, '.')
-    if (fresh.status === 2) {
-      assert.deepEqual(actual, {ok: false, diagnostic: fresh.stderr.trimEnd()})
-    } else {
-      const matches = fresh.stdout.trimEnd().split('\n').filter(Boolean).map(line => JSON.parse(line))
-      assert.equal(fresh.status, matches.length ? 0 : 1, fresh.stderr)
-      assert.deepEqual(actual, {ok: true, matches})
-    }
-    return actual
-  }
-  const extra = join(dir, 'extra.sexp')
-  try {
-    writeFileSync(path, '(fn a [] i32/T (read 1))', {flag: 'wx'})
-    const siblings = await compare('(splice (form fn a) [(:use) (fn b [] i32/T (a))] :expect 1)')
-    assert.equal(siblings.matches[0].replacement, '(fn a [] i32/T (read 1)) (fn b [] i32/T (a))')
-    const names = '(any (form fn b) (form fn c))'
-    const header = '(replace ' + names + ' #!bad)'
-    assert.deepEqual(await compare(header), {ok: false, diagnostic: 'Expected one replacement form'})
-    const rejected = command('select', '--check', '--write', header, 'code.dx')
-    assert.equal(rejected.status, 2)
-    assert.equal(rejected.stderr.trimEnd(), 'Expected one replacement form')
-    assert.equal(read(), '(fn a [] i32/T (read 1))')
-    assert.deepEqual((await compare(names)).matches, [])
-    assert.equal((await compare('(remove ' + names + ' :expect 1)')).ok, false)
-    const query = '(enclosing (form fn) (atom read))'
-    const absent = '(patch (remove (atom missing)) (remove (atom elsewhere)))'
-    assert.equal((await compare(absent)).matches.length, 0)
-    assert.equal((await compare(query)).matches[0].name, 'a')
-    assert.equal((await compare('(at 4)')).matches[0].text, 'a')
-    assert.deepEqual(await compare(header), {ok: false, diagnostic: 'Expected one replacement form'})
-    const alternatives = '(any (atom absent) (atom read) (at 18))'
-    assert.deepEqual((await compare(alternatives)).matches.map(hit => hit.text), ['read'])
-    assert.equal((await compare('(any (atom read))')).ok, false)
-    await compare('(atom absent)')
-    await compare('(replace (atom read) next)')
-    assert.equal((await compare('(remove (atom missing) :expect 1)')).ok, false)
-    assert.equal((await compare('(replace (atom read) next :expect 1)')).matches.length, 1)
-    assert.equal((await compare('(remove (form read))')).matches[0].replacement, '')
-    const rewrite = '(rewrite (form read) (load (:use 1)))'
-    assert.equal((await compare(rewrite)).matches[0].replacement, '(load 1)')
-    assert.equal((await compare('(rewrite (form read) [(:use 1) (:use)])')).matches[0].replacement,
-      '[1 (read 1)]')
-    assert.equal((await compare('(rewrite (form read) (:use 2))')).ok, false)
-    const batch = await compare('(patch (replace (atom read) next) (replace (atom a) b))')
-    assert.deepEqual(batch.matches.map(hit => [hit.text, hit.replacement]), [['a', 'b'], ['read', 'next']])
-    assert.equal((await compare('(patch (replace (atom a) b) (replace (form fn) x))')).ok, false)
-    assert.equal((await compare('(replace (form) next)')).ok, false)
-    assert.equal((await compare(query)).matches[0].name, 'a')
-    assert.equal(read(), '(fn a [] i32/T (read 1))')
-    writeFileSync(path, '(fn b [] i32/T (read 2))')
-    assert.equal((await compare(query)).matches[0].name, 'b')
-    assert.equal((await compare(rewrite)).matches[0].replacement, '(load 2)')
-    assert.equal((await compare(names)).matches[0].name, 'b')
-    assert.equal((await compare('(at 4)')).matches[0].text, 'b')
-    writeFileSync(path, '(fn b [] i32/T (reed 2))')
-    assert.equal((await compare(query)).matches.length, 0)
-    writeFileSync(path, '(fn b [] i32/T (read 2))')
-    assert.equal((await compare(query)).matches[0].name, 'b')
-    writeFileSync(extra, '(invalid', {flag: 'wx'})
-    assert.equal((await compare(names)).ok, false)
-    assert.equal((await compare(absent)).ok, false)
-    assert.equal((await compare(query)).ok, false)
-    await compare('(atom absent)')
-    writeFileSync(extra, '(fn c [] i32/T (read 3))')
-    assert.equal((await compare(query)).matches.length, 2)
-    rmSync(path)
-    assert.equal((await compare(query)).matches[0].name, 'c')
-    await compare('(invalid)')
-    await compare('(enclosing (atom x) (atom y))')
-    await compare('(child (form))')
-    writeFileSync(extra, '(struct Row [(x i32/T)]) (new Row 3)')
-    assert.equal((await compare('(form new Row)')).matches.length, 1)
-    assert.equal((await compare('(rows Row)')).matches.length, 1)
-    assert.equal((await compare('(atom 3)')).matches.length, 1)
-    await compare('(file)')
-    writeFileSync(path, '(field "\\u0061" 1) ((get box op) x)', {flag: 'wx'})
-    assert.equal((await compare(absent)).matches.length, 0)
-    assert.equal((await compare('(exact ((get box op) x))')).matches.length, 1)
-    assert.equal((await compare('(exact (field "\\u0061" 1))')).matches.length, 1)
-    assert.equal((await compare('(exact (field "a" 1))')).matches.length, 0)
-    assert.equal((await compare('(form field "a")')).matches.length, 1)
-    assert.equal((await compare('(any (atom absent) (form field "a"))')).matches[0].text, '(field "\\u0061" 1)')
-    assert.equal((await compare('(text "a")')).matches[0].text, '"\\u0061"')
-    writeFileSync(path, '(field "b" 1)')
-    assert.equal((await compare('(text "a")')).matches.length, 0)
-    assert.equal((await compare('(text)')).matches[0].text, '"b"')
-    writeFileSync(path, '(field "a\\u2028b\\u2029c" 1)')
-    assert.equal((await compare('(text "a\u2028b\u2029c")')).matches[0].text, '"a\\u2028b\\u2029c"')
-    // A late syntax error must discard all buffered rows, including those on earlier pages.
-    writeFileSync(path, '(read 1)\n'.repeat(1500))
-    writeFileSync(extra, '(missing')
-    assert.equal((await compare('(form read)')).ok, false)
-    writeFileSync(extra, '(read 2)')
-    assert.equal((await compare('(form read)')).matches.length, 1501)
-    rmSync(extra)
-    rmSync(path)
-    await compare(query)
-  } finally {
-    for (const {child} of readers) child.stdin.end()
-    for (const {closed} of readers) assert.equal((await closed)[0], 0)
-  }
-}
-
 // Exercise the direct reader alongside the launcher checks in tests/commands/tree-tools.sh.
 try {
-  await checkSession()
   await checkFileSession()
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
   {

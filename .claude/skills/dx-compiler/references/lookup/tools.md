@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `tests/commands.sh --compiler "$PWD/dx.wasm" search select-calls select-data select-directory select-output select-patch select-session select-source select-spans select-tree select-typed selector-rpc` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
+Run `tests/commands.sh --compiler "$PWD/dx.wasm" search select-calls select-data select-directory select-output select-patch select-resident select-session select-source select-spans select-tree select-typed selector-rpc` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
 Use an absolute compiler path because the fixtures run outside the checkout.
 
 When adding an import to a bundled tool, include its sources in [distribute.sh](../../../../../tools/distribute.sh).
@@ -13,6 +13,8 @@ Keep flag conflicts and operation checks in [selector-command.dx](../../../../..
 Run `./dx test tools/selector-command.test.dx` for option precedence and the launcher checks for stdin preservation on usage errors.
 
 The distribution omits the JavaScript selector and its reader.
+Keep reply captures outside the selected directory because `(file)` lists the captures too.
+The [comparison helper](../../../../../tests/commands/select-fixture.sh) runs each sequence under both resident path modes and checks fresh stdout and stderr separately.
 The live reader used by checkout tests compiles [span.dx](../../../../../tools/span.dx) once and passes each source and label through a fixed 64 KiB page.
 Build the whole module so its re-exported memory and transfer functions are available.
 Validate UTF-16 after the last page of each field because a surrogate pair can cross a page boundary.
@@ -46,7 +48,7 @@ The patch adapter reports matches after validation and copies edited text only f
 A source-only request returns the edit count without sending each original range.
 Copy at most 32,768 UTF-16 units per page and finish reading each result before reusing the page.
 The selector checks include an edit that grows beyond one page and a host-independent caller with `:effects []`.
-Run `tests/commands.sh --compiler lib/dx.wasm select-calls select-data select-directory select-output select-patch select-session select-source select-spans select-tree select-typed select tree-tools cold-tools search-reuse search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
+Run `tests/commands.sh --compiler lib/dx.wasm select-calls select-data select-directory select-output select-patch select-resident select-session select-source select-spans select-tree select-typed select tree-tools cold-tools search-reuse search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
 For checkout startup changes, compare cold and warm commands in separate checkout caches and include a same-size edit with restored timestamps.
 Exercise each checksum worker with a command that writes the correct output and then fails to ensure the launcher checks its exit status.
 Compare the captured list passed to the compiler with a separate serial checksum of the same files in dependency order.

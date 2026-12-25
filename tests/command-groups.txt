@@ -80,6 +80,7 @@ all select-directory script tests/commands/select-directory.sh --compiler
 all select-output script tests/commands/select-output.sh --compiler
 all select-patch script tests/commands/select-patch.sh --compiler
 all select-source script tests/commands/select-source.sh --compiler
+all select-resident script tests/commands/select-resident.sh --compiler
 all select-session script tests/commands/select-session.sh --compiler
 all select-spans script tests/commands/select-spans.sh --compiler
 all selector-rpc script tests/commands/selector-rpc.sh --compiler

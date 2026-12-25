@@ -3,7 +3,7 @@ import {localCompiler} from './local-compiler.mjs'
 import {standaloneReader, writePreview} from './reader.mjs'
 import {basename} from 'node:path'
 import {
-  closeSync, fchmodSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync,
+  closeSync, fchmodSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import {randomUUID} from 'node:crypto'
 
@@ -77,68 +77,6 @@ export function* files(paths, file, all) {
 }
 
 /**
- * Reuses parsed documents across read-only requests over the same paths.
- * Compares complete file contents before each reuse and bounds both paths and UTF-16 units.
- */
-export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, maxFiles = 1024} = {}) {
-  const entries = new Map()
-  const scratch = Buffer.allocUnsafe(64 * 1024)
-  // Compare through EOF without allocating a new buffer for every unchanged file.
-  function read(path, old) {
-    if (path === '-') return readFileSync(0)
-    if (!old) return readFileSync(path)
-    const fd = openSync(path, 'r')
-    try {
-      let at = 0
-      for (;;) {
-        const n = readSync(fd, scratch)
-        if (!n) return at === old.length ? old : Buffer.from(old.subarray(0, at))
-        const chunk = scratch.subarray(0, n)
-        if (!chunk.equals(old.subarray(at, at + n))) {
-          // Keep the verified prefix and read the remaining bytes from the same descriptor.
-          return Buffer.concat([old.subarray(0, at), chunk, readFileSync(fd)])
-        }
-        at += n
-      }
-    } finally {
-      closeSync(fd)
-    }
-  }
-  let size = 0
-  function remove(path) {
-    size -= entries.get(path).units
-    entries.delete(path)
-  }
-  return query => {
-    const request = session.compileRequest(query)
-    const missing = new Set(entries.keys())
-    const matches = []
-    function cached(path) {
-      missing.delete(path)
-      const old = entries.get(path)
-      const bytes = read(path, old?.bytes)
-      if (old?.bytes === bytes) return request.skipped(old.source, old.roots) ? null : old
-      const raw = decoder.decode(bytes)
-      if (old) remove(path)
-      // Overflow uses a single scan and leaves earlier cache entries in place.
-      const room = entries.size < maxFiles ? maxUnits - size : -1
-      const item = session.document(path, raw, {groups: request.groups, room})
-      if (item?.units >= 0) {
-        entries.set(path, {...item, bytes})
-        size += item.units
-      }
-      return item?.skip ? null : item
-    }
-    execute(session, request, paths, {cached}, match => matches.push(match))
-    // Only a completed scan can tell us which paths have disappeared from its scope.
-    if (!request.metadata) for (const path of missing) {
-      if (request.file === undefined || basename(path) === request.file) remove(path)
-    }
-    return matches
-  }
-}
-
-/**
  * Runs a structural query and prints matches or previews edits.
  * Only `--write` applies replacements.
  */
@@ -161,7 +99,7 @@ export function run(args, session, print) {
   return execute(session, request, paths, {mode, batch, write, check, workspace}, emit, flush)
 }
 
-function execute(session, request, paths, {mode = 'details', batch, write, check, workspace, cached}, emit, flush) {
+function execute(session, request, paths, {mode, batch, write, check, workspace}, emit, flush) {
   const {patch, file, metadata} = request
   const revised = mode === 'source'
   if ((check || revised) && paths[0] !== '-' && !lstatSync(paths[0]).isFile()) {
@@ -184,7 +122,7 @@ function execute(session, request, paths, {mode = 'details', batch, write, check
     }
     const adapted = patch && !sourceFile(path) && session.viewKind(path)
     if (adapted) throw new Error(adapted + ' views are read-only')
-    const input = cached ? cached(path) : session.document(path, sourceText(path === '-' ? 0 : path),
+    const input = session.document(path, sourceText(path === '-' ? 0 : path),
       {groups: request.groups, room: -1})
     if (!input) return 0
     const {source} = input

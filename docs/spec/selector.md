@@ -152,7 +152,10 @@ Larger choices keep a visited flag per bucket.
 Indexed queries verify each spelling and preserve source order even when unrelated tokens share a hash.
 Requests for forms, spans or revised source use offsets alone.
 Larger scans still read and validate every selected file without displacing earlier entries.
-The [selector checks](../../tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
+The [cache checks](../../tools/selector-cache.test.dx) exercise both limits, same-length edits, malformed input and deleted files.
+Run `tests/commands.sh select-resident` to compare [resident replies](../../tests/commands/select-resident.sh) with fresh commands over the same revisions.
+When the second file fails, a fresh command has already emitted 1,500 rows from the first file.
+Both resident modes return only the diagnostic and include all 1,501 rows after the file is repaired.
 
 The [reader](../../tools/span.dx) prepares read-only JSON documents without copying the rendered text back into the parser through JavaScript.
 The [reader bridge checks](../../tests/fixtures/span/check.dx) exercise the UTF-8 byte budget for JSON, Markdown and CSV with `tests/commands.sh span-pages`.

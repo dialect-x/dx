@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh select-data` for [JSON and CSV source ranges](tests/commands/select-data.sh) without Node.
-Both resident modes and fresh commands check the original offsets after edits, escaped cells and malformed input.
+Run `tests/commands.sh select-resident select-data` to compare [both resident modes](tests/commands/select-fixture.sh) with fresh commands without Node.
+The dX fixtures distinguish partial output on a late error from an atomic session reply.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [resident selector checks](tests/select.mjs) for escaped fields and large replies into the shared dX comparison fixture.
-Preserve exact spellings, Unicode line separators and the loss of all buffered results on a late error.
+Move the [recovered-source formatting comparison](tests/cli-recovery.mjs) off the JavaScript reader.
+Keep both export selections and verify the exact source with the standalone formatter and a focused command check.
 
 ## Bootstrap details
 

@@ -18,18 +18,25 @@ compare() {
   local id=$1 expr=$2
   ask_exact "../$id.reply" "$expr"
   if [[ $mode == directory ]]; then
-    local command=(select --compiler "$compiler" --json "$expr" .)
+    # Keep captures outside the directory being listed by (file).
+    local status=0 expected=0 output="../$id.out" diagnostic=/dev/null
+    "$query_dx" select --compiler "$compiler" --json "$expr" . >|../actual 2>|../error || status=$?
     if [[ -f ../$id.err ]]; then
-      invoke 2 "${command[@]}"
-      diff -u "../$id.err" error
-    elif [[ -s ../$id.out ]]; then
-      check "../$id.out" "${command[@]}"
-    else
-      [[ -f ../$id.out ]]
-      invoke 1 "${command[@]}"
-      [[ ! -s error ]]
+      expected=2
+      diagnostic="../$id.err"
+      # Only a fresh command may emit complete rows before a later file fails.
+      output=/dev/null
+      if [[ $# == 3 ]]; then output="../$3.out"; fi
+    elif [[ ! -s $output ]]; then
+      expected=1
     fi
-    rm actual error
+    if [[ $status != "$expected" ]]; then
+      echo "Unexpected status $status for $expr" >&2
+      cat ../error >&2
+      exit 1
+    fi
+    diff -u "$output" ../actual
+    diff -u "$diagnostic" ../error
   fi
 }
 

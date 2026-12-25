@@ -1,0 +1,94 @@
+(import query-file :as file)
+(import selector-reply :as reply)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private row [(start i32/T) (body text/T) (path text/T :default "code.dx")
+  (line i32/T :default 1) (column i32/T :default 0)
+  (head text/T :default "") (name text/T :default "") (edit text/T :default "")] text/T
+  (text/format "{\"path\":" (json/quote path) ",\"line\":" line
+    ",\"column\":" (if (= column 0) (+ start 1) column)
+    ",\"start\":" start ",\"end\":" (+ start (text/code-unit-length body))
+    ",\"text\":" (json/quote body)
+    (if (text/= head "") "" (text/format ",\"head\":" (json/quote head)))
+    (if (text/= name "") "" (text/format ",\"name\":" (json/quote name)))
+    edit "}"))
+
+(fn/private replacement [(body text/T)] text/T
+  (text/format ",\"replacement\":" (json/quote body)))
+
+(fn/private one [(id text/T) (value text/T)] unit/T
+  (reply/matches id (array/literal text/T value)))
+
+(fn/private rewrite [(id text/T) (number text/T) (body text/T)] unit/T
+  (one id (row 15 (text/format "(read " number ")") :head "read" :name number :edit (replacement body))))
+
+(fn/private edits [] unit/T
+  (let/* [
+    (first "(fn a [] i32/T (read 1))")
+    (second "(fn b [] i32/T (read 2))")
+    (third "(fn c [] i32/T (read 3))")
+    (b (row 0 second :head "fn" :name "b"))
+    (c (row 0 third :path "extra.sexp" :head "fn" :name "c"))
+    (next (row 16 "read" :edit (replacement "next")))]
+    (do
+      (file/save "first" first)
+      (file/save "second" second)
+      (file/save "third" third)
+      (one "splice" (row 0 first :head "fn" :name "a"
+        :edit (replacement "(fn a [] i32/T (read 1)) (fn b [] i32/T (a))")))
+      (one "a" (row 0 first :head "fn" :name "a"))
+      (one "b" b)
+      (one "c" c)
+      (reply/matches "both" (array/literal text/T b c))
+      (one "name-a" (row 4 "a"))
+      (one "name-b" (row 4 "b"))
+      (one "read" (row 16 "read"))
+      (one "next" next)
+      (rewrite "remove" "1" "")
+      (rewrite "load-one" "1" "(load 1)")
+      (rewrite "load-two" "2" "(load 2)")
+      (rewrite "vector" "1" "[1 (read 1)]")
+      (reply/matches "patch" (array/literal text/T (row 4 "a" :edit (replacement "b")) next)))))
+
+(fn/private literals [] unit/T
+  (do
+    (file/save "struct" "(struct Row [(x i32/T)]) (new Row 3)")
+    (one "record" (row 25 "(new Row 3)" :path "extra.sexp" :head "new" :name "Row"))
+    (one "three" (row 34 "3" :path "extra.sexp"))
+    (one "listing" "{\"path\":\"extra.sexp\"}")
+    (file/save "fields" "(field \"\\u0061\" 1) ((get box op) x)")
+    (one "expression" (row 19 "((get box op) x)"))
+    (one "field" (row 0 "(field \"\\u0061\" 1)" :head "field"))
+    (one "escaped" (row 7 "\"\\u0061\""))
+    (one "plain" (row 7 "\"b\""))
+    (one "separators" (row 7 "\"a\\u2028b\\u2029c\""))))
+
+; A fresh command can publish the first file before the second file fails.
+(fn/private pages [] unit/T
+  (let rows (array/init 1501 (lambda [i]
+    (if (= i 1500)
+      (row 0 "(read 2)" :path "extra.sexp" :head "read" :name "2")
+      (row (* 9 i) "(read 1)" :line (+ i 1) :column 1 :head "read" :name "1"))))
+    (do
+      (file/save "many" (text/repeat "(read 1)\n" 1500))
+      (file/line "partial.out" (text/join (array/init 1500 (lambda [i] (array/get rows i))) "\n"))
+      (reply/matches "all" rows))))
+
+; Writes independent expected replies for a changing two-file directory.
+(fn main [] unit/T
+  (do
+    (reply/matches "empty" (array/literal text/T))
+    (edits)
+    (literals)
+    (pages)
+    (reply/error "header" "Expected one replacement form")
+    (reply/error "count" "code.dx: edit 1 expected 1 match, found 0")
+    (reply/error "any" "any needs at least two patterns")
+    (reply/error "missing" "code.dx: missing child in rewrite at 15")
+    (reply/error "overlap" "Overlapping matches in code.dx")
+    (reply/error "broken" "extra.sexp:1:1: unclosed delimiter, expected )")
+    (reply/error "invalid" "Invalid selector: (invalid)")
+    (reply/error "scope" "Expected form patterns for the enclosing scope")
+    (reply/error "child" "child needs at least two selectors")))
