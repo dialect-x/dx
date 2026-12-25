@@ -234,6 +234,12 @@ component_command() (
   fi
   if [[ $artifact == wit* ]]; then
     local header action=--index
+    local -a plan=()
+    if [[ ${selection[0]-} == --plan-providers ]]; then
+      action=--plan-providers
+      plan=("$target" "${selection[1]}" "${selection[2]}")
+      component_discover
+    fi
     if [[ ${selection[0]-} == --discover-providers ]]; then
       action=--discover-providers
       component_discover
@@ -244,7 +250,7 @@ component_command() (
       for path in "${selection[@]}"; do component_manifest "$path"; done
       component_tool component wit --no-docs --json "$work/wit"
     } >"$work/graph"
-    "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${selection[@]}" <"$work/graph"
+    "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"
     exit
   fi
   if (( ${#packages[@]} > 1 )); then

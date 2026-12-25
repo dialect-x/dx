@@ -82,6 +82,29 @@ def check_providers(root):
         interface.write_text(changed)
         assert 'alternate: ' + reason in run(1, *index, package, invalid=True)
 
+    # Plan destinations before creating any guest sources or artifacts.
+    (package / 'wit/widget.wit').write_text('world widget {}')
+    interface.write_text(contract)
+    (package / 'lib.dx').write_text(
+        '(library "fixture" (target widget (component "widget.dx") '
+        '(world "dx:viewport/widget@0.1.0" (path "wit"))))')
+    (folder / 'provider.json').unlink()
+    shutil.copyfile(alternate, folder / 'provider.json')
+    plan = ['deps', '--json', '--wit', '--target', 'widget', '--plan-providers']
+    triple = 'x86_64-unknown-linux-gnu'
+    report = json.loads(run(0, *plan, triple, 'release', package))
+    assert report == {
+        'target': 'widget', 'triple': triple, 'profile': 'release',
+        'providers': [
+            {'id': id, 'directory': f'out/widget/{triple}/release/{id}',
+             'inventory': f'out/widget/{triple}/release/{id}/artifacts.json'}
+            for id in ['alternate', 'viewport-browser', 'viewport-wasmtime']
+        ],
+    }
+    assert not (package / 'out').exists()
+    assert 'Invalid provider build target triple' in run(1, *plan, '../linux', 'release', package, invalid=True)
+    assert 'Invalid provider build profile' in run(1, *plan, triple, '../../other', package, invalid=True)
+
     def widget(status, *options):
         ready = status == 'ready'
         report = json.loads(run(0 if ready else 1, *command, *options, viewport))

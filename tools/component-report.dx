@@ -6,6 +6,7 @@
 (import std/iter)
 (import std/json)
 (import wit)
+(import std/wit-id)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -54,9 +55,10 @@
       (text/append out ")")
       (text/of-builder out))))
 
-; Formats an index of the root package declared by wasm-tools and checks any selected world.
-(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
-  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
+(struct/private Indexed [(graph json/T) (info wit/Index)])
+
+(fn/private read-index [(header text/T) (world text/T) (source text/T)]
+  (result/T Indexed text/T)
   (let/* [
     (root (match (text/split header " ")
       ((:array "package" id) :when (text/ends-with id ";")
@@ -65,7 +67,15 @@
     (graph (try/result (json/read source) :map-error text/of))
     (info (try/result (wit/index root graph)))
     (_ (if (or (text/= world "") (array/any (get info worlds) (lambda [name] (text/= name world)))) ()
-      (raise (text/format "Expected WIT world " world " in " root))))
+      (raise (text/format "Expected WIT world " world " in " root))))]
+    (variant _ Ok (new Indexed graph info))))
+
+; Formats an index of the root package declared by wasm-tools and checks any selected world.
+(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
+  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
+  (let/* [
+    ({:graph :info} (try/result (read-index header world source)))
+    (root (get info package))
     (ids (if (= (array/length files) 0) (array/literal text/T) (try/result (provider/validate graph info files :discovered discovered))))
     (plain (= (array/length ids) 0))]
     (if structured
@@ -78,6 +88,36 @@
 (struct/private Checked [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
   (providers (array/T text/T))] :derive [json/Encode])
 
+(struct/private Destination [(id text/T) (directory text/T) (inventory text/T)] :derive [json/Encode])
+(struct/private Plan [(target text/T) (triple text/T) (profile text/T) (providers (array/T Destination))]
+  :derive [json/Encode])
+
+(fn/private segment-units [(value text/T) (at i32/T)] bool/T
+  (or (= at (text/code-unit-length value))
+    (and (match (text/code-unit-at value at)
+      ((:range 97 122) true)
+      ((:range 48 57) true)
+      (95 true)
+      (_ false))
+      (segment-units value (+ at 1)))))
+
+(fn/private segment [(value text/T)] bool/T
+  (array/all (text/split value "-") (lambda [part]
+    (and (> (text/code-unit-length part) 0) (segment-units part 0)))))
+
+(fn/private plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
+  (profile text/T) (files (array/T provider/File))] (result/T text/T text/T)
+  (let/* [
+    (_ (if (segment target) () (raise "Invalid provider build target name")))
+    (_ (if (and (segment triple) (text/contains triple "-")) () (raise "Invalid provider build target triple")))
+    (_ (if (wit-id/is-identifier profile) () (raise "Invalid provider build profile")))
+    ({:graph :info} (try/result (read-index header world source)))
+    (ids (try/result (provider/validate graph info files :discovered true)))
+    (providers (array/map ids (lambda [id]
+      (let dir (text/format "out/" target "/" triple "/" profile "/" id)
+        (new Destination id dir (text/format dir "/artifacts.json"))))))]
+    (result/map-error (json/write (new Plan target triple profile providers)) (lambda [_] "Invalid provider build plan"))))
+
 ; Reads the WIT graph after any guest imports and one Base64 line per selected manifest.
 (fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
   (match args
@@ -87,6 +127,12 @@
         (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
         (output (try/result (index header world (text/join-iter input "\n") (text/= format "wit-json")
           :files files :discovered (text/= action "--discover-providers"))))]
+        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--plan-providers" "wit-json" header world target triple profile :rest paths)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
+        (output (try/result (plan header world (text/join-iter input "\n") target triple profile files)))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array artifact target world entry :rest flags)
       (let/* [

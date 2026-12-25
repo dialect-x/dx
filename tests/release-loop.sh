@@ -1437,6 +1437,10 @@ check_component_target() (
   mkdir -p host/viewport-wasmtime
   cp provider.json host/viewport-wasmtime/provider.json
   dx deps --workspace ../.. --wit --target widget --discover-providers | cmp - checked.txt
+  dx deps --workspace ../.. --json --wit --target widget \
+    --plan-providers x86_64-unknown-linux-gnu release > plan.json
+  grep -Fq '"inventory":"out/widget/x86_64-unknown-linux-gnu/release/viewport-wasmtime/artifacts.json"' plan.json
+  test ! -e out
   cp "$source/app/viewport/widget.dx" .
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget

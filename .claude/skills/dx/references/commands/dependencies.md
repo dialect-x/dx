@@ -86,6 +86,8 @@ The guest source can be absent.
 Repeat [`--provider FILE`](../../../../../docs/spec/providers.md#checking-a-provider) after the optional target to check complete manifests against the indexed interfaces.
 Use [`--discover-providers`](../../../../../docs/spec/providers.md#discovering-implementations) in place of explicit files to check every `DIR/host/<id>/provider.json`.
 Both checks add the sorted provider IDs to the index.
+Use `--json --wit --target NAME --plan-providers TRIPLE PROFILE` to discover implementations and report package-relative destinations without building them.
+See the [output directory convention](../../../../../docs/spec/components.md#component-output-directories).
 The index checks that the selected world belongs to the root package and excludes declarations owned by other packages.
 
 ```sh

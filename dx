@@ -1540,7 +1540,11 @@ dependencies() {
     shift 2
   fi
   local -a selection=(--)
-  if [[ $query == wit* && ${1-} == --discover-providers ]]; then
+  if [[ $query == wit-json && -n $name && ${1-} == --plan-providers ]]; then
+    [[ $# -ge 3 && -n $2 && -n $3 ]] || { usage; exit 2; }
+    selection=(--plan-providers "$2" "$3" --)
+    shift 3
+  elif [[ $query == wit* && ${1-} == --discover-providers ]]; then
     selection=(--discover-providers --)
     shift
   elif [[ $query == wit* ]]; then

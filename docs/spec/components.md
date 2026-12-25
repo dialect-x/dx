@@ -53,7 +53,23 @@ The caller chooses these directories and the launcher writes the guest artifacts
 For package builds, reserve `out/<target>/<triple>/<profile>/<provider-id>/` for each implementation.
 Use the provider ID even for two Rust implementations of the same interface.
 The build driver should pass that directory to the selected builder and consume its inventory so a builder can return one or several Wasm files.
-Automatic directory selection and provider builds are planned.
+Run the planner with an explicit triple and profile.
+
+```sh
+dx deps --json --wit --target widget --plan-providers x86_64-unknown-linux-gnu release DIR
+```
+
+The planner discovers and validates the manifests under `DIR/host`.
+It returns the target, triple and profile with one entry per provider in ID order.
+Each entry has an `id`, a package-relative `directory` and a package-relative `inventory` path.
+The triple names a build destination and the manifest platform describes a runtime.
+The plan includes all discovered implementations so compatibility and selection can be checked separately.
+Planning creates no directories and runs no builders.
+
+Provider inventories will use the existing `dx-artifacts-v1` format with a `provider` object in place of the `component` object.
+The `files` array can list one or more artifacts, including several Wasm files with the same role and distinct paths.
+Consumers should use the listed paths relative to the inventory directory.
+Publishing and checking provider inventories remain planned.
 
 Read the inventory once and use its paths because the directory can also contain files from earlier builds.
 An unchanged build reuses identical files and a failed build leaves the previous inventory usable.
