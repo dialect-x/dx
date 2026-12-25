@@ -92,6 +92,7 @@ Use `cli-recovery-session` for [successive edits of a recovered module](../../..
 Use `cli-recovery-input` for [long UTF-8 labels, empty export names and exact byte offsets](../../../../../tests/wasm/cli-recovery-input/run.sh).
 The [dX fixture](../../../../../tests/wasm/cli-recovery-input/check.dx) changes SIMD lane and atomic fence operands in valid modules and computes the expected offsets independently of the reader.
 Use `cli-array-recovery` for [recursive arrays and independently recovered records](../../../../../tests/wasm/cli-array-recovery/run.sh) and [packed array exchange](../../../../../tests/wasm/cli-array-recovery/word.wast).
+The [64-bit table cases](../../../../../tests/wasm/cli-callback-recovery/wide.sh) check index widths and [verify table identity](../../../../../tests/wasm/cli-callback-recovery/wide.wast) by writing through each alias.
 Use `cli-callback-recovery` to [link null exception references](../../../../../tests/wasm/cli-callback-recovery/exceptions.sh) across original and recovered modules in both directions.
 Add `cli-recovery` for the remaining file-based recovery checks.
 For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
