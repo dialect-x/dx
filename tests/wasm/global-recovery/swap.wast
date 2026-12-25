@@ -1,0 +1,17 @@
+(module
+  (type $step (func (param i32) (result i32)))
+  (import "env" "seed" (global $seed funcref))
+  (import "subject" "alias" (global $alias (mut funcref)))
+  (import "subject" "slot" (global $slot (mut funcref)))
+  (import "subject" "swap" (func $swap (param funcref) (result funcref)))
+  (func (export "alias") (result i32)
+    i32.const 41 global.get $alias ref.cast (ref $step) call_ref $step)
+  (func (export "clear") (result i32)
+    i32.const 41 ref.null func call $swap ref.cast (ref $step) call_ref $step)
+  (func (export "restore") (result i32)
+    global.get $seed global.set $alias
+    i32.const 41 global.get $slot ref.cast (ref $step) call_ref $step))
+(assert_return (invoke "alias") (i32.const 42))
+(assert_return (invoke "clear") (i32.const 42))
+(assert_return (get $subject "slot") (ref.null func))
+(assert_return (invoke "restore") (i32.const 42))

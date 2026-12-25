@@ -173,6 +173,7 @@ For [recursive callbacks](../../../../../tests/wasm/cli-callback-recovery/siblin
 For [recursive tags](../../../../../tests/wasm/cli-callback-recovery/tags.sh), reject the wrong slot at link time and catch the expected tag to inspect its payload.
 For [tag aliases](../../../../../tests/wasm/cli-callback-recovery/tag-alias.wast), instantiate twice and catch the other local tag first to detect accidental sharing.
 Run `global-recovery` for [host globals and mutable aliases](../../../../../tests/wasm/global-recovery/globals.wast), identifier collisions and shared memory exports.
+The [function global checks](../../../../../tests/wasm/global-recovery/function.sh) combine the export list and local function count with typed calls through the original slot, its alias and the result of a swap.
 For [duplicate names with different types](../../../../../tests/wasm/global-recovery/positional.sh), verify the original import order before giving repeated fields distinct names in a WAST execution copy.
 Run with the Wasmtime C SDK to also [bind the untouched binaries by position](../../../../../tests/wasm/global-recovery/positional.c).
 Test missing fields before registering complete providers because registering the same module name can leave earlier fields available.

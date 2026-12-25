@@ -61,6 +61,7 @@ WAST
   } >>"$work/check.wast"
 done
 
+source "$fixtures/function.sh"
 source "$fixtures/fields.sh"
 source "$fixtures/memory.sh"
 source "$fixtures/table.sh"

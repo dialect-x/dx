@@ -45,6 +45,17 @@
   (match (cli/args)
     ((:array file "--position" "2") (position (read file) 2))
     ((:array file "--position" "3") (position (read file) 3))
+    ; Only the provider can supply an i32 callback because the sole local function is swap.
+    ((:array file "--callback" mode)
+      (let/* [
+        (bytes (read file))
+        (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+        (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))]
+        (match exports
+          ((Link {name "slot"} (Empty)) :when (and (text/= mode "selected") (= (array/length bodies) 0)) ())
+          ((Link {name "slot"} (Link {name "alias"} (Link {name "swap"} (Empty))))
+            :when (and (text/= mode "all") (= (array/length bodies) 1)) ())
+          (_ (do (cli/eprintln file) (cli/exit 1))))))
     ((:array file "--elements")
       (match (wasm/element-segments (read file))
         ((Ok segments)
