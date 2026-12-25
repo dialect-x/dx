@@ -160,6 +160,8 @@ The [nullable local checks](../../../../../tests/wasm/reference-recovery/local.w
 The [selection host](../../../../../tests/wasm/reference-recovery/select-host.wast) records calls to the left operand, right operand and flag as digits 1, 2 and 3.
 The [selection checks](../../../../../tests/wasm/reference-recovery/selection.sh) expect 12 after the null trap and 123 on success.
 The [exchange checks](../../../../../tests/wasm/reference-recovery/exchange.sh) read the old value across writes to nullable and non-null globals.
+The [alias checks](../../../../../tests/wasm/reference-recovery/alias.sh) cover abstract null types and mutable imports and compare recovery diagnostics for both the global and its reader.
+The [text reader](../../../../../tests/wasm/reference-recovery/message.wast) casts the abstract reference to a packed UTF-16 array and checks each code unit.
 The [packed integer client](../../../../../tests/wasm/reference-recovery/packed-client.dx) imports ordinary dX unit results with [explicit function types](../../../../../docs/spec/external.md).
 Use `(ref.null none)` for an expected null internal reference in Wasmtime WAST checks.
 Wasmtime 48 rejects a null i31 result against `(ref.null i31)`.

@@ -44,6 +44,8 @@ for type in "${types[@]}"; do
 done
 source "$fixtures/selection.sh"
 source "$fixtures/exchange.sh"
+source "$fixtures/alias.sh"
+prepare_aliases
 prepare_exchange
 for module in channels select; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
@@ -52,7 +54,8 @@ recover_source channels select-channel channel
 recover_source select select-choose choose
 recover_source select select-maybe maybe
 compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packed packed-client \
-  "${locals[@]}" select-{channel,choose,maybe} swap-one "${exchange_names[@]/%/-one}"
+  "${locals[@]}" select-{channel,choose,maybe} swap-one "${exchange_names[@]/%/-one}" \
+  message "${alias_names[@]/%/-one}"
 
 {
   for mode in required nullable; do
@@ -93,6 +96,7 @@ compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packe
   done
   selection_checks
   exchange_checks
+  alias_checks
   binary_module packed 'definition $packed'
   binary_module packed-client 'definition $client'
   while read -r seed expected; do

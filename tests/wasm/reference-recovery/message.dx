@@ -1,0 +1,14 @@
+; Stores a supplementary character behind an abstract reference.
+(global message eq/T (eq/of-ref "A🙂"))
+
+; Stores a nullable reference to a Greek letter.
+(global optional (Nullable eq/T) (eq/of-ref (ref/nullable "β")))
+
+; Counts the underlying UTF-16 units.
+(fn chars [] i32/T (array/length (ref/cast arrayref (global/get message))))
+
+; Exposes the message to a separate Wasm reader.
+(fn message-value [] eq/T (global/get message))
+
+; Exposes the nullable letter to the reader.
+(fn optional-value [] (Nullable eq/T) (global/get optional))
