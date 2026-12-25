@@ -1,0 +1,17 @@
+{
+  "id": "wide",
+  "platform": "linux-x86-64",
+  "abi": "component",
+  "features": [
+    "wasmtime-48",
+    "component-model"
+  ],
+  "module": "dx:viewport/metrics@0.1.0",
+  "functions": [
+    {
+      "name": "width",
+      "signature": "() -> s32",
+      "grant": "width"
+    }
+  ]
+}

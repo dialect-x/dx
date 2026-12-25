@@ -148,7 +148,7 @@ Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` 
 
 ## Viewport
 
-The [widget world](viewport/0.1.0/widget.wit) imports [`dx:viewport/metrics@0.1.0`](viewport/0.1.0/metrics.wit) and exports `center(size: s32) -> s32`.
+The [widget world](../app/viewport/wit/widget.wit) imports [`dx:viewport/metrics@0.1.0`](../app/viewport/wit/metrics.wit) and exports `center(size: s32) -> s32`.
 Both files belong to the same WIT package.
 Point the [component target](../app/viewport/lib.dx) at the directory so it can resolve the interface across files.
 The `metrics` interface supplies `width() -> s32` in pixels.

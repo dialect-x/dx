@@ -1,0 +1,8 @@
+; Exports the single function used by the viewport provider interface.
+(module/exports explicit)
+
+; Reports the available width in pixels.
+(fn width [] i32/T 400)
+
+; Exposes the canonical metrics function to the component encoder.
+(export "dx:viewport/metrics@0.1.0#width" width)

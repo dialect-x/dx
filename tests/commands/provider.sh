@@ -20,8 +20,8 @@ def features(*names):
     return [arg for name in names for arg in ('--feature', name)]
 
 
-def run(status, *args, invalid=False, cwd=None):
-    result = subprocess.run([dx, *args], input=b'', capture_output=True, cwd=cwd)
+def run(status, *args, invalid=False, cwd=None, env=None):
+    result = subprocess.run([dx, *args], input=b'', capture_output=True, cwd=cwd, env=env)
     assert result.returncode == status, (args, result.returncode, result.stdout, result.stderr)
     if invalid:
         assert not result.stdout, (args, result.stdout)
@@ -317,8 +317,8 @@ JSON
                  'viewport-browser.json', 'viewport-native.json', 'solver/provider.json')
     section = Path('host/README.md').read_bytes().decode('utf-8').split('### Provider support matrix\n\n')[1]
     assert matrix == section.split('\n\n')[0] + '\n'
-    shutil.copytree('app/viewport', viewport, copy_function=shutil.copyfile)
-    shutil.copytree('wit/viewport', root / 'wit/viewport', copy_function=shutil.copyfile)
+    shutil.copytree('app/viewport', viewport, ignore=shutil.ignore_patterns('out', '*.wasm'))
+    check_package(viewport, root)
     pure = json.loads(run(0, 'deps', '--workspace', '.', '--json', '--target', 'motion',
                           '--resolve', *web, 'app/motion'))
     assert pure['resolution']['bindings'] == []
@@ -380,7 +380,7 @@ JSON
     run(2, *command, 'browser', invalid=True)
 
     # WIT signedness changes without a core type change.
-    wit = root / 'wit/viewport/0.1.0/metrics.wit'
+    wit = viewport / 'wit/metrics.wit'
     wit.write_bytes(wit.read_bytes().replace(b'width: func() -> s32', b'width: func() -> u32', 1))
     mismatch = widget('incompatible', *web, '--provider', browser, *grant)
     reason = mismatch['candidates'][0]['reasons'][0]
@@ -409,6 +409,42 @@ JSON
     assert [item['selected'] for item in plan['bindings']] == ['solver-z3']
     plan = json.loads(run(1, *solver, 'verify/integer'))['resolution']
     assert plan['bindings'][0]['status'] == 'ungranted'
+
+
+def check_package(package, root):
+    dx_path = os.pathsep.join([str(Path(dx).parent), os.environ['PATH']])
+    env = dict(os.environ, PATH=dx_path)
+    target = ['--target', 'widget']
+    triple = 'wasm32-unknown-unknown'
+    indexed = json.loads(run(0, 'deps', '--json', '--wit', *target, '--discover-providers', cwd=package))
+    assert indexed['providers'] == ['compact', 'wide']
+    guest = root / 'widget.component.wasm'
+    run(0, 'build', *target, '-o', guest, cwd=package)
+    plan = json.loads(run(0, 'deps', '--json', '--wit', *target, '--plan-providers', triple, 'release', cwd=package))
+    resolve = ['deps', '--json', *target, '--resolve', 'linux-x86-64', 'component',
+               '--feature', 'component-model', '--feature', 'wasmtime-48',
+               '--provider', 'host/compact/provider.json', '--provider', 'host/wide/provider.json']
+    assert json.loads(run(1, *resolve, '--grant', 'width', cwd=package))['resolution']['bindings'][0]['status'] == 'ambiguous'
+    for item, id, expected in zip(plan['providers'], ('compact', 'wide'), ((175, -1), (375, 150)), strict=True):
+        picked = json.loads(run(0, *resolve, '--grant', 'width', '--select-provider', id,
+                               cwd=package))['resolution']['bindings'][0]
+        assert picked['selected'] == id and picked['status'] == 'ready'
+        assert item['id'] == id
+        run(0, 'build', *target, '--build-provider', triple, 'release', id, cwd=package, env=env)
+        inventory = package / item['inventory']
+        report = json.loads(inventory.read_bytes())
+        assert report['provider'] == {'target': 'widget', 'triple': triple, 'profile': 'release', 'id': id}
+        files = {f['role']: inventory.parent / f['path'] for f in report['files']}
+        assert files.keys() == {'core', 'component'}
+        assert all(file.is_file() for file in files.values())
+        prepared = root / f'widget-{id}.wasm'
+        composed = subprocess.run(['wasm-tools', 'compose', '-d', files['component'], guest, '-o', prepared],
+                                  capture_output=True)
+        assert composed.returncode == 0, composed.stderr.decode()
+        for size, offset in zip((50, 500), expected, strict=True):
+            guest_result = subprocess.check_output(['wasmtime', 'run', '--invoke', f'center({size})', prepared],
+                                                   text=True)
+            assert int(guest_result.strip()) == offset, (id, size, guest_result)
 
 
 with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:

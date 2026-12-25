@@ -1,0 +1,4 @@
+/// Supplies fixed viewport metrics to a composed guest.
+world provider {
+  export metrics;
+}

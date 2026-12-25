@@ -1424,13 +1424,13 @@ check_git_fetch() (
 
 # Re-encode the installed core and compare provider selection with the public component interface.
 check_component_target() (
-  local source=${BASH_SOURCE[0]%/*}/.. world=dx:viewport/widget@0.1.0 wit=../../wit/viewport/0.1.0
-  mkdir -p "$work/component workspace"/{app/viewport,wit/viewport/0.1.0}
+  local source=${BASH_SOURCE[0]%/*}/.. world=dx:viewport/widget@0.1.0 wit=wit
+  mkdir -p "$work/component workspace"/app/viewport/wit
   cd "$work/component workspace/app/viewport"
   cp "$source/app/viewport/lib.dx" .
-  cp "$source/wit/viewport/0.1.0/"*.wit "$wit/"
+  cp "$source/app/viewport/wit/"*.wit "$wit/"
   dx deps --workspace ../.. --json --wit --target widget > index.json
-  printf '%s\n' '{"package":"dx:viewport@0.1.0","interfaces":["dx:viewport/metrics@0.1.0"],"worlds":["dx:viewport/widget@0.1.0"]}' | cmp - index.json
+  printf '%s\n' '{"package":"dx:viewport@0.1.0","interfaces":["dx:viewport/metrics@0.1.0"],"worlds":["dx:viewport/provider@0.1.0","dx:viewport/widget@0.1.0"]}' | cmp - index.json
   cp "$source/host/viewport-native.json" provider.json
   dx deps --workspace ../.. --wit --target widget --provider provider.json > checked.txt
   grep -Fq '(providers "viewport-wasmtime")' checked.txt
@@ -1500,6 +1500,14 @@ SH
     --feature wasmtime-48 --feature component-model --provider provider.json --grant width > report
   grep -Fq '"module":"dx:viewport/metrics@0.1.0","name":"width"' report
   grep -Fq '"status":"ready","selected":"viewport-wasmtime"' report
+
+  cp "$source/app/viewport/build-metrics.sh" .
+  cp -R "$source/app/viewport/host/compact" host/
+  dx build --target widget --build-provider wasm32-unknown-unknown release compact
+  local compact=out/widget/wasm32-unknown-unknown/release/compact
+  grep -Fq '"id":"compact"' "$compact/artifacts.json"
+  wasm-tools compose -d "$compact"/builds/*/metrics-component.wasm widget.component.wasm -o compact-widget.wasm
+  [[ $(wasmtime run --invoke 'center(50)' compact-widget.wasm) == 175 ]]
 
   # Compile a scalar inside the component and check the same canonical adapter.
   grep -Fq '(i32// (- available size) 2)' widget.dx

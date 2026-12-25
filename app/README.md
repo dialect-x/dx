@@ -413,7 +413,9 @@ The running command only reads standard input.
 ## Viewport
 
 The [widget](viewport/widget.dx) centers a rectangle using a width supplied by its host.
-Follow the [host walkthrough](../host/README.md#viewport) to try the same component with and without the grant.
+The [viewport package](viewport/lib.dx) contains its own [WIT files](viewport/wit).
+It offers two [package-owned provider implementations](viewport/host) for the same interface.
+Use [the build and runtime walkthrough](../host/README.md#viewport) to try both providers and the explicit host grant.
 
 ## Label
 

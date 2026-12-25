@@ -149,13 +149,43 @@ Run `tests/commands.sh frame-page` to check descriptor bounds, fallback clipping
 ## Viewport
 
 The [widget](../app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.
-Its [world](../wit/viewport/0.1.0/widget.wit) imports `dx:viewport/metrics@0.1.0`.
+Its [world](../app/viewport/wit/widget.wit) imports `dx:viewport/metrics@0.1.0`.
 The [component host](viewport.c) checks the exact interface version and the `width() -> s32` signature before linking.
 It supplies the function only with an explicit `--allow-width N` grant.
 Without the grant, linking fails before the host calls the guest.
 No WASI interfaces are linked.
 The one-shot host limits the component file to 1 MiB and guest execution to one million fuel units.
 Use it for this example with trusted inputs.
+
+The widget can also use either of the package-owned [compact](../app/viewport/host/compact/provider.json) and [wide](../app/viewport/host/wide/provider.json) dX providers.
+Their component builds target `wasm32-unknown-unknown` and publish both a core module and a component.
+On Linux with `wasm-tools`, `wasmtime` and `jq` on `PATH`, run the following from the checkout root.
+
+```sh
+(
+  export PATH="$PWD:$PATH"
+  work=$(mktemp -d) || exit 1
+  trap 'rm -r -- "$work"' EXIT
+  cd app/viewport
+  dx build --target widget -o "$work/widget.component.wasm"
+  for id in compact wide; do
+    dx deps --target widget --resolve linux-x86-64 component \
+      --feature component-model --feature wasmtime-48 --grant width \
+      --provider host/compact/provider.json --provider host/wide/provider.json --select-provider "$id"
+    dx build --target widget --build-provider wasm32-unknown-unknown release "$id"
+    directory=out/widget/wasm32-unknown-unknown/release/$id
+    artifact=$(jq -er '.files[] | select(.role == "component") | .path' "$directory/artifacts.json")
+    wasm-tools compose -d "$directory/$artifact" "$work/widget.component.wasm" -o "$work/widget-$id.wasm"
+    wasmtime run --invoke 'center(50)' "$work/widget-$id.wasm"
+  done
+)
+```
+
+The calls return 175 for `compact` and 375 for `wide`.
+The explicit selection and width grant are checked before composition.
+The composed guest receives the fixed width from the selected component without importing a host function at runtime.
+The example uses the current wasm-tools compose command, which emits a deprecation warning.
+Run `tests/commands.sh provider` to exercise the package build and both guest invocations.
 It does not bound compiler memory or wall time.
 
 Run from the checkout root on Linux with the self-hosted compiler, wasm-tools, a C compiler and the Wasmtime 48.0.11 C SDK.

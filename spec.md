@@ -115,7 +115,8 @@ The [emission checks](docs/spec/emission-tests.md) cover optimization and contro
 
 Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implementation) with `--resolve` to choose among implementations of the same interface.
 The report retains all candidates and checks the chosen provider against the target and grants.
-The [viewport package](wit/viewport/0.1.0) defines its interface and world in separate WIT files.
+The [viewport package](app/viewport/wit) defines its interface and worlds in separate WIT files.
+The [viewport walkthrough](host/README.md#viewport) builds two dX providers and runs the same guest with either published component.
 
 Run [`dx deps --json --wit`](docs/spec/components.md#indexing-a-wit-package) to index `wit/` or add `--target NAME` to index the package selected by `lib.dx`.
 Use [`--discover-providers`](docs/spec/providers.md#discovering-implementations) to check every `host/<id>/provider.json` against the versioned interfaces without building a guest.
@@ -144,8 +145,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Build and run a real package-owned provider through the new declaration and publication flow.
-Exercise two interchangeable implementations of one versioned interface and check the results through an ordinary guest invocation on Linux amd64.
+Check that a built provider component exports the exact versioned interface and signatures advertised by its manifest before publishing it.
+Reject valid Wasm with the wrong interface version or a mismatched function type.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

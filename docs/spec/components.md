@@ -190,7 +190,7 @@ To select a different package, put `(from NAME)` or `(path "...")` immediately a
 The first form selects the `wit/` package of a direct library dependency and the second resolves a directory relative to the manifest.
 A named root uses the same resolution and snapshot checks as a named WIT dependency.
 Additional packages cannot repeat the root directory.
-The package directory can contain several WIT files, as in the [viewport example](../../wit/viewport/0.1.0).
+The package directory can contain several WIT files, as in the [viewport example](../../app/viewport/wit).
 List additional packages explicitly on the world, including transitive dependencies.
 The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.

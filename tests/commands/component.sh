@@ -74,7 +74,7 @@ def wit_index(directory):
     package = directory / "viewport"
     (package / "wit").mkdir(parents=True)
     for name in ("metrics.wit", "widget.wit"):
-        put(package / "wit" / name, (Path("wit/viewport/0.1.0") / name).read_bytes())
+        put(package / "wit" / name, (Path("app/viewport/wit") / name).read_bytes())
     run = launcher(directory, os.environ)
     assert json.loads(run(0, "deps", "--json", "--wit", "viewport")) == {
         "package": "dx:viewport@0.1.0",

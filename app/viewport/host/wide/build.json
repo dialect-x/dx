@@ -1,0 +1,11 @@
+{
+  "targets": [
+    {
+      "triple": "wasm32-unknown-unknown",
+      "program": "sh",
+      "args": [
+        "../../build-metrics.sh"
+      ]
+    }
+  ]
+}
