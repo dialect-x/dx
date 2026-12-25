@@ -142,6 +142,27 @@ Missing or mismatched artifacts produce a diagnostic before any artifact report 
 An unresolved request keeps its normal resolution report and leaves the output directories untouched.
 The command never invokes builders or guests.
 
+## Composing a guest
+
+On Linux amd64, use `dx build --compose-providers` to assemble a guest with the published components from a ready selection.
+The runtime platform and build triple are separate arguments.
+This command uses package discovery and the component ABI.
+
+```sh
+dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+  --feature component-model --feature wasmtime-48 --grant width --select-provider compact -o widget.wasm
+```
+
+Each selected implementation must have exactly one published artifact with the `component` role.
+The launcher copies and verifies the published bytes and wires each exact guest import to its selected provider export.
+Each provider and the final guest must have no remaining imports.
+The command builds the guest and leaves the selected provider builds untouched.
+It writes the composed output only after checking the complete component.
+An unresolved selection prints its resolution report and exits with status 1.
+A failed composition leaves the existing output file in place.
+The launcher uses the [wasm-tools composition configuration](https://raw.githubusercontent.com/bytecodealliance/wasm-tools/main/crates/wasm-compose/src/config.rs) to wire the selected bindings.
+The underlying `wasm-tools compose` subcommand is deprecated upstream.
+
 ## Choosing an implementation
 
 Several providers can implement the same WIT interface on the same target, even in the same language.

@@ -1517,8 +1517,11 @@ SH
       --artifacts wasm32-unknown-unknown release > ready-provider.json
     grep -Fq "\"inventory\":\"$compact/artifacts.json\"" ready-provider.json
     grep -Fq 'metrics-component.wasm' ready-provider.json
+    dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+      --feature wasmtime-48 --feature component-model --grant width --select-provider compact -o compact-widget.wasm
+  else
+    wasm-tools compose --quiet -d "$compact"/builds/*/metrics-component.wasm widget.component.wasm -o compact-widget.wasm
   fi
-  wasm-tools compose -d "$compact"/builds/*/metrics-component.wasm widget.component.wasm -o compact-widget.wasm
   [[ $(wasmtime run --invoke 'center(50)' compact-widget.wasm) == 175 ]]
 
   # Compile a scalar inside the component and check the same canonical adapter.

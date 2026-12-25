@@ -129,6 +129,7 @@ Use `dx build --target NAME --build-provider TRIPLE PROFILE ID` to [run the buil
 Published Wasm components must [export the exact advertised interface](docs/spec/components.md#component-output-directories) and function signatures.
 On Linux amd64, use `--resolve PLATFORM ABI --discover-providers` to [resolve a guest against the local implementations](docs/spec/providers.md#checking-an-application) without listing their manifests.
 Add `--json` and `--artifacts TRIPLE PROFILE` to [verify and report the selected published files](docs/spec/providers.md#locating-published-artifacts).
+Use `dx build --target NAME --compose-providers` to [wire exact selected components to guest imports](docs/spec/providers.md#composing-a-guest) and publish the checked component.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -148,8 +149,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Compose a guest with the component artifacts from a ready local selection through an explicit command.
-Use the verified published paths and leave existing outputs usable if composition fails.
+Run a composed guest export through dX with an explicit function and typed arguments.
+Exercise the viewport with each provider and keep resolution and runtime failures distinct.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

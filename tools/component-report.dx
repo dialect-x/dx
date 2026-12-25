@@ -224,10 +224,10 @@
       (variant _ Ok data))))
 
 ; Reads the WIT graph after any guest imports and one Base64 line per selected manifest.
-(struct/private SelectedBinding [(selected text/T)] :derive [json/Decode])
+(struct/private SelectedBinding [(selected text/T) (module text/T)] :derive [json/Decode])
 (struct/private ReadyResolution [(ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
 (struct/private DependencyReport [(target text/T) (resolution ReadyResolution)] :derive [json/Decode])
-(struct/private PublishedArtifacts [(id text/T) (inventory text/T) (files (array/T Artifact))] :derive [json/Encode])
+(struct/private PublishedArtifacts [(id text/T) (inventory text/T) (files (array/T Artifact))] :derive [json/Decode json/Encode])
 
 (fn/private published-locations [(source text/T) (target text/T) (triple text/T) (profile text/T)]
   (result/T text/T text/T)
@@ -262,6 +262,51 @@
       :map-error (lambda [_] "Cannot encode published provider files")))]
     (variant _ Ok (text/format output "\n" manifest "\n" (text/join paths "\n")))))
 
+(struct/private Deployment [(resolution ReadyResolution) (artifacts (array/T PublishedArtifacts))] :derive [json/Decode])
+(struct/private CompositionInput [(name text/T) (module text/T) (path text/T)])
+
+(fn/private composition-input [(item SelectedBinding) (builds (array/T PublishedArtifacts))]
+  (result/T CompositionInput text/T)
+  (let/* [
+    (id (get item selected))
+    (build (try/result (result/of-option (array/find builds (lambda [data] (text/= (get data id) id)))
+      (text/format "Missing published provider " id))))
+    (file (match (array/filter (get build files) (lambda [row] (text/= (get row role) "component")))
+      ((:array file) (get file path))
+      (_ (raise (text/format "Expected exactly one component artifact for provider " id)))))
+    (inventory (get build inventory))
+    (_ (if (and (wit-id/is-identifier id) (text/ends-with inventory "/artifacts.json")) ()
+      (raise "Invalid provider composition inventory path")))
+    (dir (text/slice inventory 0 (- (text/code-unit-length inventory) (text/code-unit-length "artifacts.json"))))
+    (_ (if (text/starts-with file dir) () (raise "Invalid provider composition path")))
+    (path (text/slice file (text/code-unit-length dir) (text/code-unit-length file)))
+    (_ (if (artifact-path path) () (raise "Invalid provider component path")))]
+    (variant _ Ok (new CompositionInput (text/format "provider-" id) (get item module)
+      (text/format "../providers/" id "/" path)))))
+
+(fn/private json-object [(members (array/T json/Member))] json/T
+  (variant _ Object members))
+
+(fn/private composition-config [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (data (try/result ((json/read-as Deployment) source) :map-error text/of))
+    (resolution (get data resolution))
+    (_ (if (get resolution ready) () (raise "Expected a ready provider selection for composition")))
+    (inputs (try/result (array/try-map (get resolution bindings)
+      (lambda [item] (composition-input item (get data artifacts))))))
+    (deps (json-object (array/map inputs (lambda [item]
+      (new json/Member (get item name) (json/of (get item path)))))))
+    (args (json-object (array/map inputs (lambda [item]
+      (new json/Member (get item module) (json-object (array/literal _
+        (new json/Member "instance" (json/of (get item name)))
+        (new json/Member "export" (json/of (get item module))))))))))
+    (instantiations (json-object (array/literal _ (new json/Member "root"
+      (json-object (array/literal _ (new json/Member "arguments" args)))))))]
+    (if (= (array/length inputs) 0) (variant _ Ok "")
+      (result/map-error (json/write (json-object (array/literal _
+        (new json/Member "dependencies" deps) (new json/Member "instantiations" instantiations))))
+        (lambda [_] "Cannot encode provider composition configuration")))))
+
 ; Reads one report frame and dispatches the requested component or package operation.
 (fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
   (match args
@@ -295,12 +340,17 @@
         (encoded (base64/encode (try/result (utf8/encode (get selected source)) :map-error (lambda [_] "Invalid provider text"))))
         (paths (array/map (get data files) (lambda [file] (text/format (get file role) "\t" (get file path)))))]
         (variant _ Ok (new provider-report/Reply true (text/format output "\n" encoded "\n" (text/join paths "\n"))))))
-    ((:array "--check-provider-component" path)
+    ((:array "--check-provider-component" path :rest flags)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (file (try/result (manifest path input)))
         (graph (try/result (json/read (text/join-iter input "\n")) :map-error text/of))
-        (_ (try/result (provider/check-component file graph) :map-error (lambda [why] (text/format path ": " why))))]
+        (_ (try/result (provider/check-component file graph) :map-error (lambda [why] (text/format path ": " why))))
+        (_ (match flags
+          ((:array) ())
+          ((:array "--closed") (try/result (wit/check-closed graph)
+            :map-error (lambda [why] (text/format path ": " why))))
+          (_ (raise "Invalid provider component check option"))))]
         (variant _ Ok (new provider-report/Reply true ""))))
     ((:array (:as (:or "--plan-provider-build" "--provider-build-frame") action)
       "wit-json" header world target triple profile id path :rest paths)
@@ -323,6 +373,13 @@
             (get dest directory) "artifacts.json" (get dest inventory)))
             :map-error (lambda [_] "Cannot encode provider builder plan"))))]
         (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--composition-config")
+      (result/map (composition-config source) (lambda [output] (new provider-report/Reply true output))))
+    ((:array "--check-composed-imports")
+      (let/* [
+        (graph (try/result (json/read source) :map-error text/of))
+        (_ (try/result (wit/check-closed graph)))]
+        (variant _ Ok (new provider-report/Reply true ""))))
     ((:array "--published-locations" target triple profile)
       (result/map (published-locations source target triple profile) (lambda [output] (new provider-report/Reply true output))))
     ((:array "--published-inventory" target triple profile id)

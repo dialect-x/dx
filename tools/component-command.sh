@@ -155,6 +155,8 @@ component_manifest() {
 component_artifacts() (
   set -eo pipefail
   local inventory=$1 decoder=$3 copy_to=${4-} stage output manifest role path parent file header copied
+  local -a export_check=()
+  if [[ ${5-} == --closed ]]; then export_check+=(--closed); fi
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
   IFS= read -r output
@@ -209,7 +211,7 @@ component_artifacts() (
         {
           printf '%s\n' "$manifest"
           wasm-tools component wit --no-docs --json "$file"
-        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file"
+        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" "${export_check[@]}"
       fi
     fi
   done
@@ -304,6 +306,7 @@ component_report() {
   for (( i=2; i<${#selection[@]}; i+=2 )); do
     if [[ ${selection[i]} == --provider ]]; then
       file=${selection[i+1]}
+      if [[ $artifact == compose ]]; then sources+=("$file"); fi
       if [[ -n $published_triple ]]; then
         id=${file%/provider.json}
         id=${id##*/}
@@ -319,9 +322,9 @@ component_report() {
 
 # The resolver has already checked the selected IDs and provided their exact manifest bytes.
 component_published() {
-  local decoder=$1 resolution=$2 target=$3 triple=$4 profile=$5
-  local output id inventory dir item separator=
-  local -a items=()
+  local decoder=$1 resolution=$2 target=$3 triple=$4 profile=$5 copy_to=${6-}
+  local output id inventory dir item separator= role path provider_stage
+  local -a items=() closed=()
   IFS= read -r output <"$resolution"
   "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" \
     <"$resolution" >"$work/locations"
@@ -341,7 +344,18 @@ component_published() {
     fi
     cat "$work/provider-frames/$id" "$inventory" |
       "${wasm_runner[@]}" "$decoder" --published-inventory "$target" "$triple" "$profile" "$id" >"$work/published"
-    item=$(component_artifacts "$PWD/$inventory" "$work/published" "$decoder")
+    provider_stage=
+    if [[ -n $copy_to ]]; then
+      provider_stage=$copy_to/$id
+      closed=(--closed)
+      sources+=("$inventory")
+      {
+        IFS= read -r item
+        IFS= read -r item
+        while IFS=$'\t' read -r role path; do sources+=("${inventory%/*}/$path"); done
+      } <"$work/published"
+    fi
+    item=$(component_artifacts "$PWD/$inventory" "$work/published" "$decoder" "$provider_stage" "${closed[@]}")
     items+=("$item")
   done <"$work/locations"
   printf '%s,"artifacts":[' "${output%\}}"
@@ -500,15 +514,16 @@ component_command() (
     output=$bundle/../artifacts.json
     artifact=deps-json
   fi
-  if [[ $artifact == deps* || $hosts != '[]' ]]; then
+  if [[ $artifact == deps* || $artifact == compose || $hosts != '[]' ]]; then
     prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
-    local report_fd=1
+    local report_fd=1 report_kind=$artifact
+    if [[ $artifact == compose ]]; then report_kind=deps-json; fi
     if [[ -n $published_triple ]]; then
       mkdir -- "$work/provider-frames"
       exec {report_fd}>"$work/resolution"
     fi
     component_report >"$work/request"
-    if ! "${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" "${selection[@]}" \
+    if ! "${wasm_runner[@]}" "$run_module" "$report_kind" "$target" "$world" "$entry" "${selection[@]}" \
         <"$work/request" >&"$report_fd" 2>"$work/diagnostic"; then
       if [[ -s $work/diagnostic ]]; then
         source_error "$root" "$entry" 'Component report failed.' <"$work/diagnostic"
@@ -519,7 +534,23 @@ component_command() (
     fi
     if [[ -n $published_triple ]]; then
       exec {report_fd}>&-
-      component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile"
+      if [[ $artifact == compose ]]; then
+        mkdir -- "$work/composition"
+        component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile" \
+          "$work/providers" >"$work/deployment"
+        "${wasm_runner[@]}" "$run_module" --composition-config <"$work/deployment" >"$work/composition/config.json"
+        if [[ -s $work/composition/config.json ]]; then
+          wasm-tools compose --quiet --no-imports --config "$work/composition/config.json" \
+            "$work/component" -o "$work/compose"
+        else
+          cp -- "$work/component" "$work/compose"
+        fi
+        component_tool validate "$work/compose"
+        component_tool component wit --no-docs --json "$work/compose" |
+          "${wasm_runner[@]}" "$run_module" --check-composed-imports
+      else
+        component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile"
+      fi
     fi
   fi
   if [[ -n $output ]]; then

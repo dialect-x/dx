@@ -474,9 +474,18 @@ def check_package(package, root):
         assert files.keys() == {'core', 'component'}
         assert all(file.is_file() for file in files.values())
         prepared = root / f'widget-{id}.wasm'
-        composed = subprocess.run(['wasm-tools', 'compose', '-d', files['component'], guest, '-o', prepared],
-                                  capture_output=True)
-        assert composed.returncode == 0, composed.stderr.decode()
+        compose = ['build', *target, '--compose-providers', 'linux-x86-64', triple, 'release',
+                   '--feature', 'component-model', '--feature', 'wasmtime-48']
+        picked = ['--select-provider', id]
+        output = ['-o', prepared]
+        assert run(0, *compose, *picked, *allow, *output, cwd=package) == ''
+        previous_guest = prepared.read_bytes()
+        blocked = json.loads(run(1, *compose, *picked, *output, cwd=package))
+        assert blocked['resolution']['bindings'][0]['status'] == 'ungranted'
+        assert prepared.read_bytes() == previous_guest
+        ambiguous = json.loads(run(1, *compose, *allow, *output, cwd=package))
+        assert ambiguous['resolution']['bindings'][0]['status'] == 'ambiguous'
+        assert prepared.read_bytes() == previous_guest
         if id == 'compact':
             previous = inventory.read_bytes()
             inventory.write_text(json.dumps({**report, 'provider': {**report['provider'], 'id': 'wide'}}))
@@ -495,6 +504,9 @@ def check_package(package, root):
             check = ['deps', '--json', '--wit', *target, '--check-provider-artifacts', triple, 'release', id, candidate]
             publish = ['build', *target, '--publish-provider', triple, 'release', id, candidate]
             original_component = files['component'].read_bytes()
+            error = run(1, *compose, *picked, *allow, '-o', files['component'], cwd=package, invalid=True)
+            assert 'Invalid output path' in error, error
+            assert files['component'].read_bytes() == original_component
             text = subprocess.check_output(['wasm-tools', 'print', files['component']])
             for old, new, message in [
                 (b'"dx:viewport/metrics@0.1.0" (instance', b'"dx:viewport/metrics@0.1.1" (instance',
@@ -517,6 +529,13 @@ def check_package(package, root):
                            'world provider { export metrics; }')
             subprocess.run(['wasm-tools', 'component', 'wit', '--wasm', wit, '-o', malformed], check=True)
             assert 'Expected a component with an exported instance' in run(1, *check, cwd=package, invalid=True)
+            with_import = text.rsplit(b')', 1)[0] + b'\n(type $extra (func)) (import "extra-host" (func (type $extra))))'
+            subprocess.run(['wasm-tools', 'parse', '-', '-o', malformed], input=with_import, check=True)
+            files['component'].write_bytes(malformed.read_bytes())
+            error = run(1, *compose, *picked, *allow, *output, cwd=package, invalid=True)
+            assert 'extra-host' in error, error
+            assert prepared.read_bytes() == previous_guest
+            files['component'].write_bytes(original_component)
             shutil.copyfile(files['core'], malformed)
             assert 'Expected a Wasm component artifact' in run(1, *check, cwd=package, invalid=True)
         for size, offset in zip((50, 500), expected, strict=True):
