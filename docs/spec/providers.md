@@ -437,6 +437,7 @@ Unversioned functions such as `$root` imports report `unsupported`.
 The resolver requires a direct correspondence between each retained core import and a public WIT function.
 A remapped name or a version substitution produces a diagnostic.
 A component can drop a resource when one of its imported functions uses that resource in its signature.
+It can also create, inspect and drop resources that it exports itself.
 Any other retained resource operation produces a diagnostic.
 
 One provider must cover every required function of an interface.

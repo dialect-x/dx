@@ -2021,13 +2021,117 @@ def resource_adapters(root):
         failed = subprocess.run(("wasmtime", "run", "--invoke", f"check({mode})", binary), capture_output=True)
         assert failed.returncode == 134 and b"wasm `unreachable` instruction executed" in failed.stderr, (mode, failed)
 
-    owner = root / "owner"
-    (owner / "wit").mkdir(parents=True)
-    put(owner / "wit/api.wit", contract)
-    put(owner / "lib.dx", b'''(library "owner" (target entry (component "adapter.dx") (world "demo:resources/provider@1.0.0")))''')
-    reject = launcher(owner, {**os.environ, "DX_CACHE_DIR": str(owner / "cache")})
-    assert f"{files}#file: unsupported exported WIT resource" in reject(
-        1, "deps", "--wit", "--target", "entry", "--export-adapters", "logic")
+
+def exported_resources(root):
+    functions = [
+        ("[constructor]file", "constructor(name: string);", "(name: string) -> own<resource file>"),
+        ("[method]file.name", "name: func() -> string;", "(self: borrow<resource file>) -> string"),
+        ("[method]file.rename", "rename: func(name: string) -> string;", "(self: borrow<resource file>, name: string) -> string"),
+        ("[static]file.open", "open: static func(id: u32) -> result<file, string>;", "(id: u32) -> result<own<resource file>, string>"),
+        ("nest", "nest: func(outer: file, inner: file) -> file;", "(outer: own<resource file>, inner: own<resource file>) -> own<resource file>"),
+        ("names", "names: func(items: list<borrow<file>>) -> list<string>;", "(items: list<borrow<resource file>>) -> list<string>"),
+        ("discard", "discard: func(item: file);", "(item: own<resource file>)"),
+        ("save", "save: func(item: borrow<file>);", "(item: borrow<resource file>)"),
+        ("reuse", "reuse: func() -> string;", "() -> string"),
+        ("steal", "steal: func(item: borrow<file>) -> file;", "(item: borrow<resource file>) -> own<resource file>"),
+        ("destroyed", "destroyed: func() -> list<string>;", "() -> list<string>"),
+    ]
+    members = " ".join(source for name, source, _ in functions if name.startswith("["))
+    others = " ".join(source for name, source, _ in functions if not name.startswith("["))
+    contract = f'''package demo:stored@1.0.0;
+      interface wire {{ resource file {{ {members} }} {others} }}
+      world provider {{ export wire; }}
+      world bridge {{ import wire; export check: func(mode: u32) -> u32; }}
+      world both {{ import wire; export wire; }}'''.encode()
+    packages = adapter_pair(root, "stored", contract)
+    provider, serve = packages["provider"]
+    bridge, run = packages["bridge"]
+    # The state module refers back to the generated types that import it.
+    put(provider / "wit-state.dx", b'''(import std/option)
+(import wit-type)
+(struct file [(mut name text/T) (mut inner (option/T wit-type/resource--file))])''')
+    put(provider / "logic.dx", b'''(import std/array)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+(import wit-state)
+(import wit-type)
+(global/private (mut saved) (Nullable wit-type/resource--file) (ref/null wit-type/resource--file))
+(global/private (mut log) (array/T text/T) (array/literal text/T))
+(fn wire--file--constructor [(name text/T)] wit-type/resource--file
+  (wit-type/new--file (new wit-state/file name (variant _ None))))
+(fn wire--file--destructor [(state wit-state/file)] unit/T
+  (let/* [
+    (count (array/length (global/get log)))
+    (old (global/get log))]
+    (do
+      (global/set log (array/init (+ count 1) (lambda [at] (if (= at count) (get state name) (array/get old at)))))
+      (match (get state inner) ((Some item) (wit-type/drop--file item)) (_ ())))))
+(fn wire--file--name [(self wit-type/resource--file)] text/T (get (wit-type/state--file self) name))
+(fn wire--file--rename [(self wit-type/resource--file) (name text/T)] text/T
+  (let/* [
+    (state (wit-type/state--file self))
+    (old (get state name))]
+    (do (set state name name) old)))
+(fn wire--file--open [(id i32/T)] (result/T wit-type/resource--file text/T)
+  (if (= id 0) (variant _ Err "missing") (variant _ Ok (wire--file--constructor (text/format "file-" id)))))
+(fn wire--nest [(outer wit-type/resource--file) (inner wit-type/resource--file)] wit-type/resource--file
+  (do (set (wit-type/state--file outer) inner (variant _ Some inner)) outer))
+(fn wire--names [(items (array/T wit-type/resource--file))] (array/T text/T) (array/map items wire--file--name))
+(fn wire--discard [(item wit-type/resource--file)] unit/T (wit-type/drop--file item))
+(fn wire--save [(item wit-type/resource--file)] unit/T (global/set saved (ref/nullable item)))
+(fn wire--reuse [] text/T (wire--file--name (ref/require-non-null (global/get saved))))
+(fn wire--steal [(item wit-type/resource--file)] wit-type/resource--file item)
+(fn wire--destroyed [] (array/T text/T) (global/get log))''')
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/result)
+(import std/text)
+(import incoming)
+(import wit-type)
+(fn/private joined [(items (array/T text/T))] text/T (text/join items ","))
+(fn root--check [(mode i32/T)] i32/T
+  (let/* [
+    (outer (incoming/wire--file--constructor "outer"))
+    (inner (incoming/wire--file--constructor "inner"))
+    (listed (joined (incoming/wire--names (array/literal _ inner outer inner))))
+    (old (incoming/wire--file--rename outer "renamed"))
+    (_ (incoming/wire--save outer))
+    (_ (match mode (1 (do (incoming/wire--reuse) ())) (2 (do (incoming/wire--steal outer) ())) (_ ())))
+    (nested (incoming/wire--nest outer inner))
+    (name (incoming/wire--file--name nested))
+    (_ (wit-type/drop--file nested))
+    (dropped (joined (incoming/wire--destroyed)))
+    (many (array/init 40 (lambda [id] (match (incoming/wire--file--open (+ id 1)) ((Ok item) item) (_ (trap))))))
+    (_ (array/for-each (array/init 20 (lambda [at] (* at 2))) (lambda [at]
+      (do
+        (incoming/wire--discard (array/get many at))
+        (array/set many at (incoming/wire--file--constructor (text/format "new-" at)))))))
+    (kept (joined (incoming/wire--names many)))
+    (expected (joined (array/init 40 (lambda [at]
+      (if (= (i32/& at 1) 0) (text/format "new-" at) (text/format "file-" (+ at 1)))))))
+    (_ (array/for-each many wit-type/drop--file))
+    (missing (match (incoming/wire--file--open 0) ((Err why) why) (_ (trap))))]
+    (if (and (text/= listed "inner,outer,inner") (text/= old "outer") (text/= name "renamed")
+          (text/= dropped "renamed,inner") (text/= kept expected) (text/= missing "missing")
+          (= (array/length (incoming/wire--destroyed)) 62))
+      73 (trap))))''')
+    binary = compose_pair(root, "stored", packages, [(name, signature) for name, _, signature in functions])
+    check_invocations(binary, (("check(0)", "73"),))
+    # The provider reads a saved borrow in one mode and returns a borrow as owned in the other.
+    for mode in (1, 2):
+        failed = subprocess.run(("wasmtime", "run", "--invoke", f"check({mode})", binary), capture_output=True)
+        assert failed.returncode == 134 and b"wasm `unreachable` instruction executed" in failed.stderr, (mode, failed)
+
+    both = root / "both"
+    (both / "wit").mkdir(parents=True)
+    put(both / "wit/api.wit", contract)
+    put(both / "lib.dx", b'''(library "both" (target entry (component "adapter.dx") (world "demo:stored/both@1.0.0")))''')
+    reject = launcher(both, {**os.environ, "DX_CACHE_DIR": str(both / "cache")})
+    for flags in (("--type-declarations",), ("--export-adapters", "logic")):
+        assert "demo:stored/wire@1.0.0: unsupported resource interface on both sides of a world" in reject(
+            1, "deps", "--wit", "--target", "entry", *flags)
 
 
 def wasi_resources(root):
@@ -2595,5 +2699,6 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     tuple_adapters(directory / "tuple adapters")
     list_adapters(directory / "list adapters")
     resource_adapters(directory / "resource adapters")
+    exported_resources(directory / "exported resources")
     wasi_resources(directory / "WASI resources")
 PYTHON

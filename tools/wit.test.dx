@@ -124,6 +124,25 @@
           (text/contains exports "(wit-types/release-borrows borrows)")))
       (_ false))))
 
+(test "an exported resource keeps its state and destructor when no function mentions it"
+  (let source (text/format
+    "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},\"exports\":{\"interface-0\":{\"interface\":{\"id\":0}}}}],"
+    "\"interfaces\":[{\"name\":\"store\",\"package\":0,\"types\":{\"file\":0},\"functions\":{}}],"
+    "\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],"
+    "\"types\":[{\"name\":\"file\",\"owner\":{\"interface\":0},\"kind\":\"resource\"}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (let world "demo:fixture/guest@1.0.0"
+          (match (array/literal _ (wit/type-declarations graph world) (wit/export-adapters graph world "implementation"))
+            ((:array (Ok types) (Ok exports))
+              (and (text/contains types "(import wit-state)")
+                (text/contains types "\"[export]demo:fixture/store@1.0.0\" \"[resource-new]file\"")
+                (text/contains types "(fn remove--file [(representation i32/T)] wit-state/file")
+                (text/contains exports "(wit-implementation/store--file--destructor (wit-types/remove--file representation))")
+                (text/contains exports "(export/values \"demo:fixture/store@1.0.0#[dtor]file\" store--file--destructor)")))
+            (_ false))))
+      (_ false))))
+
 (test "variant adapters reject missing payload types, empty variants and excessive nested cases"
   (let/* [
     (world "demo:fixture/guest@1.0.0")

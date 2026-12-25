@@ -9,6 +9,7 @@
 (import std/pair)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -737,7 +738,24 @@
       (let body (call implementation (array/map-indexed params (lambda [at value] (lift value (argument at)))))
         (if (array/any params has-payload) (text/format "(do (wit-release-inputs) " body ")") body)))))
 
+; Describes the component callback that destroys an exported resource.
+; It is not a WIT function, but its dX label must stay distinct from the resource's members.
+(fn destructor [(module text/T) (prefix text/T) (resource NominalType)] Function
+  (match (get resource kind)
+    ((Resource _ field)
+      (new Function module (text/format "[dtor]" field) prefix (text/format field "--destructor")
+        (array/literal _ (variant Value Handle (variant _ Own) resource)) (variant Value Primitive "unit")))
+    (_ (trap))))
+
 (fn/private write-export [(output ExportOutput) (item Function) (label text/T) (track-inputs bool/T)] unit/T
+  (match item
+    ({:module :field params (:array (Handle _ resource))} :when (text/starts-with field "[dtor]")
+      (text/append (get output source) (text/format "\n; Destroys the WIT resource `" (get resource name) "`.\n(fn/private " label
+        " [(representation i32/T)] unit/T\n  (wit-implementation/" label " (wit-types/remove--" (get resource name) " representation)))\n"
+        "(export/values " (json/quote (text/format module "#" field)) " " label ")\n")))
+    (_ (write-function-export output item label track-inputs))))
+
+(fn/private write-function-export [(output ExportOutput) (item Function) (label text/T) (track-inputs bool/T)] unit/T
   (let/* [
     (out (get output source))
     (module (get item module))
@@ -1050,6 +1068,62 @@
       "\n; Drops an owned handle and traps if it was already released or is only lent.\n(fn drop--" name " [(value " type ")] unit/T\n"
       "  (release-handle--" name " (take--" name " value)))\n"))))
 
+(fn/private write-slots [(out text/Builder)] unit/T
+  (text/append out (text/format
+    "\n; Keeps the dX values behind exported handles and links the unused positions.\n"
+    "(struct/private (Slots State) [(mut items (array/T (option/T State))) (mut links (array/T i32/T)) (mut free i32/T)])\n"
+    "\n(fn/private (grow-slots State) [(slots (Slots State))] unit/T\n  (let/* [\n"
+    "    (items (get slots items))\n    (links (get slots links))\n    (used (array/length items))\n"
+    "    (count (if (= used 0) 8 (* used 2)))]\n    (do\n"
+    "      (set slots items (array/init count (lambda [at] (if (< at used) (array/get items at) (variant _ None)))))\n"
+    "      (set slots links (array/init count (lambda [at]\n"
+    "        (if (< at used) (array/get links at) (if (= at (- count 1)) -1 (+ at 1))))))\n"
+    "      (set slots free used))))\n"
+    "\n(fn/private (claim-slot State) [(slots (Slots State)) (state State)] i32/T\n  (do\n"
+    "    (if (< (get slots free) 0) (grow-slots slots) ())\n    (let slot (get slots free)\n      (do\n"
+    "        (set slots free (array/get (get slots links) slot))\n"
+    "        (array/set (get slots items) slot (variant _ Some state))\n        slot))))\n"
+    "\n(fn/private (read-slot State) [(slots (Slots State)) (slot i32/T)] State\n"
+    "  (match (array/maybe-get (get slots items) slot) ((Some (Some state)) state) (_ (trap))))\n"
+    "\n(fn/private (release-slot State) [(slots (Slots State)) (slot i32/T)] State\n"
+    "  (let state (read-slot slots slot)\n    (do\n      (array/set (get slots items) slot (variant _ None))\n"
+    "      (array/set (get slots links) slot (get slots free))\n      (set slots free slot)\n      state)))\n")))
+
+(fn/private write-defined-resource [(out text/Builder) (item NominalType) (module text/T) (field text/T)] unit/T
+  (let/* [
+    (name (get item name))
+    (type (type-name item))
+    (state (text/format "wit-state/" name))
+    (slots (text/format "(global/get slots--" name ")"))
+    (intrinsic (lambda [(label text/T) (operation text/T) (result text/T)]
+      (text/format "(import/fn " label "-handle--" name " " (json/quote (text/format "[export]" module)) " "
+        (json/quote (text/format "[resource-" operation "]" field)) " [i32/T] " result ")\n")))]
+    (text/append out (text/format
+      "\n; Refers to WIT resource `" name "` implemented by this component until it is dropped, transferred or no longer lent.\n"
+      "(struct/opaque " type " [(mut handle i32/T) (mut representation i32/T) (owned bool/T)])\n"
+      "\n; Creates a raw handle for a representation.\n" (intrinsic "create" "new" "i32/T")
+      "\n; Returns the representation behind a raw handle.\n" (intrinsic "represent" "rep" "i32/T")
+      "\n; Drops a raw handle.\n" (intrinsic "release" "drop" "unit/T")
+      "\n(global/private slots--" name " (Slots " state ") (new Slots (array/literal (option/T " state ")) (array/literal i32/T) -1))\n"
+      "\n; Creates an owned resource that keeps the dX value until destruction.\n(fn new--" name " [(state " state ")] " type "\n"
+      "  (let representation (claim-slot " slots " state)\n"
+      "    (new " type " (create-handle--" name " representation) representation true)))\n"
+      "\n; Returns the dX value of a live resource and traps on a released one.\n(fn state--" name " [(value " type ")] " state "\n"
+      "  (read-slot " slots " (get value representation)))\n"
+      "\n; Wraps an owned handle received through the canonical ABI.\n(fn of-own--" name " [(handle i32/T)] " type "\n"
+      "  (new " type " handle (represent-handle--" name " handle) true))\n"
+      "\n; Wraps a representation lent until the current export returns.\n(fn of-borrow--" name " [(representation i32/T)] " type "\n"
+      "  (let value (new " type " 0 representation false)\n    (do\n"
+      "      (lend (lambda [] (set value representation -1)))\n      value)))\n"
+      "\n; Returns a live owned handle without giving it up.\n(fn borrow--" name " [(value " type ")] i32/T\n"
+      "  (if (and (get value owned) (>= (get value representation) 0)) (get value handle) (trap)))\n"
+      "\n; Gives up an owned handle and traps if it was already released or is only lent.\n(fn take--" name " [(value " type ")] i32/T\n"
+      "  (let handle (borrow--" name " value) (do (set value representation -1) handle)))\n"
+      "\n; Drops an owned resource and runs its destructor.\n(fn drop--" name " [(value " type ")] unit/T\n"
+      "  (release-handle--" name " (take--" name " value)))\n"
+      "\n; Removes and returns the dX value when the resource is destroyed.\n(fn remove--" name " [(representation i32/T)] " state "\n"
+      "  (release-slot " slots " representation))\n"))))
+
 (fn/private any-member [(item NominalType) (check (-> Value bool/T))] bool/T
   (match (get item kind)
     ((Record fields) (array/any fields (lambda [field] (check (get field value)))))
@@ -1071,21 +1145,24 @@
     ")\n")))
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
-(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value))] text/T
+(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (defined (set/T text/T))] text/T
   (let/* [
     (out (text/builder))
     (bytes (or strings (option/is-some (map/get elements "u8"))))
     (lists (array/filter (map/entries-unsorted elements) (lambda [[key _]] (! (text/= key "u8")))))
+    (states (array/any items (lambda [item]
+      (match (get item kind) ((Resource module _) (set/contains defined module)) (_ false)))))
     (used (lambda [(check (-> Value bool/T))]
       (or (array/any items (lambda [item] (any-member item check))) (array/any lists (lambda [[_ value]] (check value))))))]
     (do
       (text/append out (text/format "; @module\n; Defines the WIT types used by `" world "`.\n"))
       (if bytes (text/append out "\n(import std/byte-array)\n") ())
       (if strings (text/append out "(import std/utf8)\n") ())
-      (if (> (array/length lists) 0) (text/append out "\n(import std/array)\n") ())
+      (if (or states (> (array/length lists) 0)) (text/append out "\n(import std/array)\n") ())
       (if (used has-sum)
         (text/append out "\n(import std/option)\n(import std/result)\n")
-        ())
+        (if states (text/append out "\n(import std/option)\n") ()))
+      (if states (text/append out "\n(import wit-state)\n") ())
       (if (used has-pair) (text/append out "\n(import std/pair)\n") ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]
         (match (get item kind)
@@ -1094,8 +1171,10 @@
           ((Record fields) (write-record out item fields))
           ((Variant cases) (write-variant out item cases))
           ((Tuple count) (write-tuple out item count))
-          ((Resource module field) (write-resource out item module field)))))
+          ((Resource module field)
+            (if (set/contains defined module) (write-defined-resource out item module field) (write-resource out item module field))))))
       (if (array/any items resource) (write-borrows out) ())
+      (if states (write-slots out) ())
       (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads) ())
       (if bytes (write-byte-support out) ())
       (if strings (write-text-support out) ())

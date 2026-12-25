@@ -212,7 +212,38 @@ An exported function can lend a resource to dX through a `borrow` parameter, inc
 The export adapter drops lent handles when the implementation returns, and later use of a saved value traps.
 Dropping or transferring a lent handle also traps.
 
-The export generator rejects interfaces that define a resource, because it cannot yet store dX values behind exported handles.
+### Exported resources
+
+To implement a resource, declare its dX state in `wit-state.dx` beside the generated `wit-type.dx`.
+Use a struct with the resource's name, such as `file` for `resource file`.
+The state module can import `wit-type` to hold other resources, since dX imports may be cyclic.
+
+```lisp
+; wit-state.dx
+(struct file [(mut name text/T)])
+```
+
+Create a resource with `wit-type/new--file` and read its state with `wit-type/state--file`.
+The implementation receives the resource as the first argument of each method.
+It also provides a destructor that receives the state once, when the last owner drops the resource.
+
+```lisp
+(import wit-state)
+(import wit-type)
+
+(fn files--file--constructor [(name text/T)] wit-type/resource--file
+  (wit-type/new--file (new wit-state/file name)))
+
+(fn files--file--name [(self wit-type/resource--file)] text/T
+  (get (wit-type/state--file self) name))
+
+(fn files--file--destructor [(state wit-state/file)] unit/T
+  ())
+```
+
+Drop any owned resources stored in the state from the destructor.
+Ownership follows the same rules as for imported resources, so a borrowed `self` expires when the method returns.
+A world cannot both import and export an interface that defines a resource, because each side would have its own type.
 
 ### Options and results
 

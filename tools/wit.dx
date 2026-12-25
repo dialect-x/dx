@@ -522,14 +522,47 @@
           (_ (raise "expected WIT parameters"))))
         (collect-type graph items (field item "result"))))))
 
-; Exported resources need representation tables that the generator does not provide yet.
-(fn/private reject-exported-resources [(graph Graph) (module text/T) (item json/T)] (result/T unit/T text/T)
-  (match (field item "types")
-    ((Object rows) (array/try-for-each rows (lambda [(row json/Member)] (result/T unit/T text/T)
-      (match (field (try/result (lookup (get graph types) (get row value))) "kind")
-        ((String "resource") (raise (text/format module "#" (get row key) ": unsupported exported WIT resource")))
-        (_ (variant _ Ok ()))))))
+(fn/private owned-resources [(graph Graph) (interface json/T)] (result/T (array/T wit-binding/NominalType) text/T)
+  (match (field interface "types")
+    ((Object rows)
+      (let resources (try/result (array/try-map rows (lambda [(row json/Member)] (result/T (option/T wit-binding/NominalType) text/T)
+        (match (field (try/result (lookup (get graph types) (get row value))) "kind")
+          ((String "resource") (result/map (named-resource graph (get row value) 0) (variant/fn (option/T wit-binding/NominalType) Some)))
+          (_ (variant _ Ok (variant _ None)))))))
+        (variant _ Ok (array/filter-map resources (lambda [item] item)))))
+    (_ (variant _ Ok (array/literal _)))))
+
+; Adds the state and destructor of every exported resource, including one that no function mentions.
+(fn/private visit-exported-resources [(graph Graph) (out Collect) (module text/T) (prefix text/T) (interface json/T)]
+  (result/T unit/T text/T)
+  (match out
+    ((AdapterFunctions rows)
+      (variant _ Ok (array/for-each (try/result (owned-resources graph interface)) (lambda [item]
+        (vector/push rows (wit-binding/destructor module prefix item))))))
+    ((NominalTypes items)
+      (variant _ Ok (array/for-each (try/result (owned-resources graph interface)) (lambda [item] (remember-type items item)))))
     (_ (variant _ Ok ()))))
+
+; Lists the exported interfaces that define resources.
+; An interface on both sides of a world has two resource types with one WIT name.
+(fn/private defined-modules [(graph Graph) (world json/T)] (result/T (set/T text/T) text/T)
+  (let/* [
+    (modules ((set/create text/T)))
+    (inspect (lambda [(side text/T) (check (-> text/T (result/T unit/T text/T)))] (result/T unit/T text/T)
+      (match (field world side)
+        ((Object rows) (array/try-for-each rows (lambda [(row json/Member)] (result/T unit/T text/T)
+          (match (get row value)
+            ((Object (:array {key "interface" value ref}))
+              (let interface (try/result (lookup (get graph interfaces) (field ref "id")))
+                (if (= (array/length (try/result (owned-resources graph interface))) 0) (variant _ Ok ())
+                  (check (try/result (module-name graph interface (get row key)))))))
+            (_ (variant _ Ok ()))))))
+        (_ (raise (text/format "expected WIT " side))))))
+    (_ (try/result (inspect "exports" (lambda [module] (do (set/insert modules module) (variant _ Ok ()))))))
+    (_ (try/result (inspect "imports" (lambda [module]
+      (if (set/contains modules module) (raise (text/format module ": unsupported resource interface on both sides of a world"))
+        (variant _ Ok ()))))))]
+    (variant _ Ok modules)))
 
 (fn/private visit [(graph Graph) (out Collect) (entry json/Member) (exported bool/T)] (result/T unit/T text/T)
   (match (get entry value)
@@ -540,15 +573,15 @@
       (let/* [
         (item (try/result (lookup (get graph interfaces) (field ref "id"))))
         (module (try/result (module-name graph item (get entry key))))
-        (_ (if exported (try/result (reject-exported-resources graph module item)) ()))]
+        (prefix (match (field item "name") ((String value) value) (_ (get entry key))))
+        (_ (if exported (try/result (visit-exported-resources graph out module prefix item)) ()))]
         (match out
           ((Interfaces names) (variant _ Ok (vector/push names module)))
           (_
-            (let prefix (match (field item "name") ((String value) value) (_ (get entry key)))
-              (match (field item "functions")
-                ((Object members) (array/try-for-each members
-                  (lambda [row] (visit-function graph out module prefix (get row value)))))
-                (_ (raise "expected WIT interface functions"))))))))
+            (match (field item "functions")
+              ((Object members) (array/try-for-each members
+                (lambda [row] (visit-function graph out module prefix (get row value)))))
+              (_ (raise "expected WIT interface functions")))))))
     (_ (raise "unsupported WIT import"))))
 
 (fn/private exported-interface [(doc Graph) (entries (array/T json/Member)) (wanted text/T) (at i32/T)]
@@ -698,6 +731,7 @@
       (items (try/result (adapter-functions graph world "exports")))
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
+      (_ (try/result (defined-modules doc selected)))
       (incoming (try/result (abi-area doc selected "imports" ((map/create text/T wit-binding/Value)))))]
       (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads)) (get incoming payload-result)))
     (raise "Expected a dX implementation module name")))
@@ -721,11 +755,12 @@
     (elements ((map/create text/T wit-binding/Value)))
     (incoming (try/result (abi-area doc selected "imports" elements)))
     (outgoing (try/result (abi-area doc selected "exports" elements)))
+    (defined (try/result (defined-modules doc selected)))
     (caller (get incoming frame))
     (callee (get outgoing parameters))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
       (if (> caller callee) caller callee) (get outgoing result)
-      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings)) elements))))
+      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings)) elements defined))))
 
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)

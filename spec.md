@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate export adapters for WIT resources implemented in dX.
-Keep the dX value behind each exported handle until its destructor runs and verify construction, borrowed methods and destruction from another component.
+Write a command example over WASI streams and files with the generated resource adapters.
+Measure its stripped size and record which adapter helpers remain after tree shaking.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -193,7 +193,8 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Lists](docs/spec/components.md#lists) use byte arrays or typed dX arrays of any supported element with independent storage across calls.
 [Options and results](docs/spec/components.md#options-and-results) use dX sum types and copy the active payload.
 [Tuples](docs/spec/components.md#tuples) use `pair/T` or a generic struct for each other size and share the record field layout.
-[Imported resources](docs/spec/components.md#resources) use opaque dX values that track ownership and trap after a drop or transfer.
+[Resources](docs/spec/components.md#resources) use opaque dX values that track ownership and trap after a drop or transfer.
+[Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.
 [Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.
 [Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
