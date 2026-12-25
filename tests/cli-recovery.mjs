@@ -43,36 +43,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-for (const body of [
-  opaqueRecord + ' (table 1 (ref null $opaque))',
-  opaqueRecord + ' (func (param (ref null $opaque)) (result (ref null $opaque)) local.get 0)',
-  '(type $prior (func)) (rec (type $node (struct (field (ref $cb)))) (type $cb (sub (func (param (ref $node) (ref $prior)))))) (func (type $cb))',
-]) {
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
-    `(module (func (export "ok") (result i32) i32.const 42) ${body})`})
-  const failure = reverse()
-  assert.equal(failure.status, 1, failure.stdout)
-  assert.equal(failure.stdout, '')
-  assert.match(failure.stderr, /unsupported/)
-  const selected = reverse('ok')
-  assert.equal(selected.status, 0, selected.stderr)
-  assert.equal(new WebAssembly.Instance(await buildRecovered(selected.stdout)).exports.ok(), 42)
-}
-
-// An unused function keeps its open callback group only in whole-module recovery.
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
-  '(module (func (export "ok") (result i32) i32.const 42) ' +
-  '(rec (type $node (struct (field (ref $cb)))) (type $cb (sub (func)))) (func (type $cb)))'})
-const completeGroup = reverse()
-const withoutGroup = reverse('ok')
-assert.match(completeGroup.stdout, /\(fn\/type \w+ \(FnRef \[\]\) :wasm\/open\)/)
-assert.match(completeGroup.stdout, /\(wasm\/rec \[/)
-assert.doesNotMatch(withoutGroup.stdout, /\(fn\/type |\(wasm\/rec /)
-for (const result of [completeGroup, withoutGroup]) {
-  assert.equal(result.status, 0, result.stderr)
-  assert.equal(new WebAssembly.Instance(await buildRecovered(result.stdout)).exports.ok(), 42)
-}
-
 const localFields = `
   (import "env" "memory" (memory 1))
   (import "env" "table" (table 0 funcref))

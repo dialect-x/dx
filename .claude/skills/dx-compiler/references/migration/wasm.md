@@ -87,6 +87,7 @@ Check that the matching imports link and substituting the final function for the
 Use `cli-indirect-recovery` for [equivalent recursive record groups and distinct sibling slots](../../../../../tests/wasm/cli-indirect-recovery/records.sh).
 Use `cli-callback-recovery` for grouped exports, record fields and [multi-result branches and callbacks](../../../../../tests/wasm/cli-callback-recovery/vectors.sh) before and after recovery.
 The [local name tests](../../../../../tests/wasm/cli-callback-recovery/slots.sh) check local defaults, collisions and conditional updates in both modules.
+The [recursive group selections](../../../../../tests/wasm/cli-recovery-session/groups.sh) compare the source for one independent export across supported and unsupported groups.
 The [private function edits](../../../../../tests/wasm/cli-recovery-session/private.sh) expose hidden definitions for one revision, verify native result order and check host calls before and after each edit.
 The [shared counter](../../../../../tests/wasm/cli-callback-recovery/shared.sh) checks the selected export order, alias indices and start effects.
 Use [the resident session](../../../../../tests/wasm/cli-recovery-session/edits.sh) to check escaped export names containing a null byte.
