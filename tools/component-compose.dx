@@ -13,6 +13,12 @@
 ; Binds an exact imported interface to a selected component.
 (struct Provider [(module text/T) (bytes byte-array/T)])
 
+; Records an instance binding from its consuming component index to the exact imported interface.
+(struct Edge [(consumer i32/T) (module text/T)])
+
+; Keeps the emitted binary, its instance bindings and the provider indices in instantiation order.
+(struct Composition [(bytes byte-array/T) (edges (array/T Edge)) (order (array/T i32/T))])
+
 (fn/private bytes [(chunks (vector/T byte-array/T))] (result/T byte-array/T text/T)
   (result/of-option (byte-array/concat (array/of-vector chunks)) "Composed component is too large"))
 
@@ -71,7 +77,8 @@
     (variant _ Ok index)))
 
 (struct/private Assembly [(out (vector/T byte-array/T)) (links (map/T text/T Link))
-  (active (set/T text/T)) (instances (map/T text/T i32/T))])
+  (active (set/T text/T)) (instances (map/T text/T i32/T))
+  (edges (vector/T Edge)) (order (vector/T i32/T))])
 
 (fn/private instantiate [(state Assembly) (component i32/T) (imports (array/T text/T))]
   (result/T unit/T text/T)
@@ -84,6 +91,7 @@
       (do
         (try/result (link state module))
         (try/result (name args module))
+        (vector/push (get state edges) (new Edge component module))
         (emit-kind args 5)
         (match (map/get (get state instances) module)
           ((Some instance) (variant _ Ok (vector/push args (leb128/encode-u32 instance))))
@@ -106,6 +114,7 @@
           (try/result (alias aliases 5 instance module))
           (section (get state out) 6 (try/result (bytes aliases)))
           (set/remove active module)
+          (vector/push (get state order) (get item component))
           (variant _ Ok (map/put instances module (+ instance 1))))))))
 
 (fn/private re-export [(out (vector/T byte-array/T)) (guest byte-array/T) (guest-instance i32/T)
@@ -138,13 +147,15 @@
 
 ; Wraps a guest and its chosen providers in a Component Model binary.
 ; The caller validates the component types and the resulting binary.
-(fn compose [(guest byte-array/T) (providers (array/T Provider))] (result/T byte-array/T text/T)
+(fn compose [(guest byte-array/T) (providers (array/T Provider))] (result/T Composition text/T)
   (let/* [
     (out ((vector/create byte-array/T)))
     (count (array/length providers))
-    (state (new Assembly out (try/result (provider-index providers)) (set/create) (map/create)))
+    (state (new Assembly out (try/result (provider-index providers)) (set/create) (map/create)
+      (vector/create) (vector/create)))
     (required (try/result (imports guest)))]
-    (if (and (= count 0) (= (array/length required) 0)) (variant _ Ok guest)
+    (if (and (= count 0) (= (array/length required) 0))
+      (variant _ Ok (new Composition guest (array/literal _) (array/literal _)))
       (do
         (vector/push out (byte-array/literal 0 97 115 109 13 0 1 0))
         (array/for-each providers (lambda [provider] (section out 4 (get provider bytes))))
@@ -152,4 +163,5 @@
         (try/result (instantiate state count required))
         (if (= (map/size (get state instances)) count) () (raise "Unused component provider"))
         (try/result (re-export out guest (* 2 count) (+ count 1)))
-        (bytes out)))))
+        (variant _ Ok (new Composition (try/result (bytes out))
+          (array/of-vector (get state edges)) (array/of-vector (get state order))))))))

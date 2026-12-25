@@ -1086,18 +1086,47 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
                '--feature', 'component-model', '--discover-providers', '--provider-dependency', 'remote',
                '--provider-target', 'remote', 'chain', '--grant', 'top', '--grant', 'other']
     pick = ['--select-provider', 'remote/leaf']
+    inspection = ['deps', *scope, '--json', '--target', 'chain', '--resolve', 'linux-x86-64', 'component',
+                  '--artifacts', triple, 'release', '--composition-plan', '--feature', 'component-model',
+                  '--discover-providers', '--provider-dependency', 'remote', '--provider-target', 'remote', 'chain',
+                  '--grant', 'top', '--grant', 'other']
     output = app / 'composed.wasm'
     path = ['-o', output]
     output.write_bytes(b'older output')
     denial = json.loads(run(1, 'build', *compose, *pick, *path, cwd=app))
     binding = next(row for row in denial['resolution']['bindings'] if row['module'] == module('leaf'))
     assert binding['status'] == 'ungranted' and binding['selected'] == 'remote/leaf'
+    assert json.loads(run(1, *inspection, *pick, cwd=app)) == denial
+    assert 'composition' not in denial
     assert output.read_bytes() == b'older output'
     compose += ['--grant', 'leaf']
+    inspection += ['--grant', 'leaf']
     ambiguity = json.loads(run(1, 'build', *compose, *path, cwd=app))
     binding = next(row for row in ambiguity['resolution']['bindings'] if row['module'] == module('leaf'))
     assert binding['status'] == 'ambiguous'
     assert [item['id'] for item in binding['candidates']] == ['alternative', 'remote/leaf']
+    assert output.read_bytes() == b'older output'
+
+    inspected = run(0, *inspection, *pick, cwd=app)
+    report = json.loads(inspected)
+    assert report['entry'] == 'app/answer.dx'
+    assert report['resolution']['ready']
+    plan = report['composition']
+    assert plan['format'] == 'dx-composition-plan-v1'
+    assert plan['instantiationOrder'][0] == 'remote/leaf'
+    assert len(plan['instantiationOrder']) == 3 and set(plan['instantiationOrder'][1:]) == {'top', 'other'}
+    artifacts = {item['id']: item for item in report['artifacts']}
+    assert set(artifacts) == {'remote/leaf', 'top', 'other'}
+    assert artifacts['remote/leaf']['git']['commit'] == commit
+    assert artifacts['remote/leaf']['files'][0]['sha256'] == hashlib.sha256(
+        (leaf.parent / 'code.wasm').read_bytes()).hexdigest()
+    edges = {(edge['consumer'], edge['interface'], edge['provider'], edge['artifact']) for edge in plan['edges']}
+    expected = [(None, 'top', 'top'), (None, 'other', 'other'),
+                ('top', 'leaf', 'remote/leaf'), ('other', 'leaf', 'remote/leaf')]
+    assert len(plan['edges']) == len(edges) == len(expected)
+    assert edges == {(consumer, module(interface), provider, artifacts[provider]['files'][0]['path'])
+                     for consumer, interface, provider in expected}
+    assert run(0, *inspection, *pick, cwd=app) == inspected
     assert output.read_bytes() == b'older output'
     run(0, 'build', *compose, *pick, *path, cwd=app)
     binary = output.read_bytes()
@@ -1114,6 +1143,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     artifact = published / json.loads((published / 'artifacts.json').read_bytes())['files'][0]['path']
     original = artifact.read_bytes()
     artifact.write_bytes(original + b' ')
+    assert 'Published provider artifact digest mismatch' in run(1, *inspection, *pick, cwd=app, invalid=True)
     assert 'Published provider artifact digest mismatch' in run(1, 'build', *compose, *pick, *path, cwd=app, invalid=True)
     assert output.read_bytes() == binary
     artifact.write_bytes(original)
@@ -1121,6 +1151,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     publish('top', 'cycle-top', link('top', 'other'))
     publish('other', 'cycle-other', link('other', 'top'))
     assert 'implements an unused interface' in run(1, 'build', *compose, *pick, *path, cwd=app, invalid=True)
+    assert 'Component provider cycle' in run(1, *inspection, cwd=app, invalid=True)
     assert 'Component provider cycle' in run(1, 'build', *compose, *path, cwd=app, invalid=True)
     assert output.read_bytes() == binary
 

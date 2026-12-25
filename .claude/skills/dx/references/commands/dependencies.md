@@ -139,6 +139,7 @@ This report covers function imports, including `$root` functions and imports in 
 It does not enumerate type declarations or grant permissions.
 
 Add [`--resolve PLATFORM ABI`](../../../../../docs/spec/providers.md) after `--target NAME` to check local providers.
+Use [`--composition-plan`](../../../../../docs/spec/providers.md#inspecting-a-composition-plan) with `--json`, the component ABI and `--artifacts TRIPLE PROFILE` to inspect all verified component bindings.
 On Linux amd64, pass `--discover-providers` to check the implementations under `DIR/host` without repeating their manifest paths.
 Repeat [`--provider-dependency NAME`](../../../../../docs/spec/providers.md#resolving-providers-from-dependencies) to include direct editable and pinned dependencies and select their providers as `NAME/ID`.
 With `--json`, add [`--artifacts TRIPLE PROFILE`](../../../../../docs/spec/providers.md#locating-published-artifacts) to include the verified published files of each selected provider.

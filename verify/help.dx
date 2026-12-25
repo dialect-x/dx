@@ -300,6 +300,7 @@
         "With --resolve, use --discover-providers to consider implementations in DIR/host."
         "Repeat --provider-dependency NAME with --resolve to include editable and pinned dependency providers."
         "Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files."
+        "Add --composition-plan to validate the complete component graph and report its bindings without running it."
         "Use --provider-target NAME TARGET to locate builds in a selected editable dependency."))
       (direct "test" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag"

@@ -1762,10 +1762,16 @@ dependencies() {
     [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
     selection=("$2" "$3")
     shift 3
-    local discover=0 explicit=0 artifact_triple= artifact_profile=
+    local discover=0 explicit=0 artifact_triple= artifact_profile= composition_plan=0
     while [[ ${1-} == --feature || ${1-} == --provider || ${1-} == --select-provider ||
         ${1-} == --grant || ${1-} == --discover-providers || ${1-} == --artifacts ||
-        ${1-} == --provider-dependency || ${1-} == --provider-target ]]; do
+        ${1-} == --provider-dependency || ${1-} == --provider-target || ${1-} == --composition-plan ]]; do
+      if [[ $1 == --composition-plan ]]; then
+        (( ! composition_plan )) || { usage; exit 2; }
+        composition_plan=1
+        shift
+        continue
+      fi
       if [[ $1 == --artifacts ]]; then
         [[ $query == deps-json && -z $artifact_triple && $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] ||
           { usage; exit 2; }
@@ -1803,8 +1809,17 @@ dependencies() {
     if (( discover )); then
       selection=("${selection[@]:0:2}" --discover-providers "" "${selection[@]:2}")
     fi
+    if (( composition_plan )); then
+      [[ $query == deps-json && ${selection[1]} == component && -n $artifact_triple && $explicit == 0 ]] ||
+        { usage; exit 2; }
+      if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
+        echo 'Composition plans require the native Linux amd64 launcher.' >&2
+        exit 2
+      fi
+      query=compose-plan
+    fi
     if [[ -n $artifact_triple ]]; then
-      (( discover || (!explicit && ${#provider_dependencies[@]}) )) || { usage; exit 2; }
+      (( composition_plan || discover || (!explicit && ${#provider_dependencies[@]}) )) || { usage; exit 2; }
       selection=("${selection[@]:0:2}" --artifacts "$artifact_triple" "$artifact_profile" "${selection[@]:2}")
     fi
     [[ -n $artifact_triple || ${#provider_targets[@]} == 0 ]] || { usage; exit 2; }

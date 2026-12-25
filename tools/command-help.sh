@@ -5,7 +5,7 @@ command_forms() {
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
-    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]...] [--select-provider ID]... [--grant NAME]...]] [DIR]'
+    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
@@ -78,6 +78,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'With --resolve, use --discover-providers to consider implementations in DIR/host.' \
           'Repeat --provider-dependency NAME with --resolve to include editable and pinned dependency providers.' \
           'Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.' \
+          'Add --composition-plan to validate the complete component graph and report its bindings without running it.' \
           'Use --provider-target NAME TARGET to locate builds in a selected editable dependency.' ;;
       esac
       return
@@ -372,6 +373,7 @@ Use --resolve PLATFORM ABI to compare local providers with explicit features and
 With --resolve, use --discover-providers to consider implementations in DIR/host.
 Repeat --provider-dependency NAME with --resolve to include editable and pinned dependency providers.
 Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.
+Add --composition-plan to validate the complete component graph and report its bindings without running it.
 Use --provider-target NAME TARGET to locate builds in a selected editable dependency.
 The ABI is component or core.
 Each --provider FILE, --feature NAME and --grant NAME adds one item to this comparison.

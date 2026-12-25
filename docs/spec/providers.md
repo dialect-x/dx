@@ -245,6 +245,29 @@ The command leaves the selected provider builds untouched.
 An unresolved selection prints its resolution report and exits with status 1.
 A failed composition leaves the existing output file in place.
 
+## Inspecting a composition plan
+
+On Linux amd64, add `--composition-plan` to a `dx deps --json --target NAME --resolve PLATFORM component --artifacts TRIPLE PROFILE` request.
+Include the same provider candidates, build targets and grants you would pass to the compose command.
+For example, inspect a published viewport provider before building or invoking the guest.
+
+```sh
+dx deps --json --target widget --resolve linux-x86-64 component \
+  --artifacts wasm32-unknown-unknown release --composition-plan --discover-providers \
+  --feature component-model --feature wasmtime-48 --grant width --select-provider compact app/viewport
+```
+
+The report includes the guest entry, the resolution for every required interface and the inventories and files of all selected providers.
+It adds a `composition` object with format `dx-composition-plan-v1`, an `instantiationOrder` array of provider IDs and an `edges` array.
+Each edge records its `consumer` as a provider ID or null for the guest, the exact `interface`, the selected `provider` ID and the component `artifact` path.
+Resolve an artifact path in its provider's reported inventory using the same path rules as [artifact lookup](#locating-published-artifacts).
+An instance shared by two consumers has two edges and appears once in the instantiation order.
+
+The command compiles the guest, verifies the published artifacts and validates a temporary composed component.
+It does not run the component or publish output.
+A plan with unresolved bindings prints the resolution report without a `composition` object and exits with status 1.
+Invalid artifacts or components produce a diagnostic without a plan.
+
 ## Running a composed guest
 
 On Linux amd64, use `dx run --compose-providers` with `--invoke CALL` to compose the same selection and invoke a component export.

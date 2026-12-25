@@ -440,7 +440,28 @@
     (variant _ Ok (text/format output "\n" manifest "\n" (text/join paths "\n")))))
 
 (struct/private Deployment [(resolution ReadyResolution) (artifacts (array/T PublishedArtifacts))] :derive [json/Decode])
-(struct/private CompositionInput [(module text/T) (path text/T)])
+(struct/private CompositionInput [(module text/T) (id text/T) (path text/T) (artifact text/T)])
+(struct/private CompositionEdge [(consumer (option/T text/T)) (interface text/T)
+  (provider text/T) (artifact text/T)] :derive [json/Encode])
+(struct/private CompositionPlan [(format text/T) (instantiationOrder (array/T text/T))
+  (edges (array/T CompositionEdge))] :derive [json/Encode])
+
+(fn/private describe-composition [(source text/T) (inputs (array/T CompositionInput)) (result component-compose/Composition)]
+  (result/T text/T text/T)
+  (let/* [
+    (index ((map/create text/T CompositionInput)))
+    (_ (array/for-each inputs (lambda [input] (map/put index (get input module) input))))
+    (edges (array/map (get result edges) (lambda [edge]
+      (let/* [
+        (consumer (option/map (array/maybe-get inputs (get edge consumer)) (lambda [input] (get input id))))
+        (module (get edge module))
+        (provider (match (map/get index module) ((Some input) input) (_ (trap))))]
+        (new CompositionEdge consumer module (get provider id) (get provider artifact))))))
+    (order (array/map (get result order) (lambda [i] (get (array/get inputs i) id))))
+    (plan (try/result (json/write (new CompositionPlan "dx-composition-plan-v1" order edges))
+      :map-error (lambda [_] "Cannot encode composition plan")))
+    (object (text/trim source))]
+    (variant _ Ok (text/format (text/slice object 0 (- (text/code-unit-length object) 1)) ",\"composition\":" plan "}"))))
 
 (fn/private composition-input [(item SelectedBinding) (builds (array/T PublishedArtifacts))]
   (result/T CompositionInput text/T)
@@ -464,24 +485,33 @@
     (_ (if (text/starts-with file dir) () (raise "Invalid provider composition path")))
     (path (text/slice file (text/code-unit-length dir) (text/code-unit-length file)))
     (_ (if (artifact-path path) () (raise "Invalid provider component path")))]
-    (variant _ Ok (new CompositionInput (get item module) (text/format "providers/" id "/" path)))))
+    (variant _ Ok (new CompositionInput (get item module) id (text/format "providers/" id "/" path) file))))
 
-(fn/private compose-component [(source text/T)] (result/T byte-array/T text/T)
+(fn/private compose-component [(source text/T) (plan bool/T)] (result/T byte-array/T text/T)
   (let/* [
     (data (try/result ((json/read-as Deployment) source) :map-error text/of))
     (resolution (get data resolution))
     (_ (if (get resolution ready) () (raise "Expected a ready provider selection for composition")))
-    (providers (try/result (array/try-map (get resolution bindings) (lambda [(binding SelectedBinding)]
-      (result/T component-compose/Provider text/T)
+    (inputs (try/result (array/try-map (get resolution bindings)
+      (lambda [binding] (composition-input binding (get data artifacts))))))
+    (providers (try/result (array/try-map inputs (lambda [input] (result/T component-compose/Provider text/T)
       (let/* [
-        (input (try/result (composition-input binding (get data artifacts))))
         (path (get input path))
         (bytes (try/result (cli/read-file-bytes path 2147483647 :follow false) :map-error
           (lambda [_] (text/format "Cannot read staged provider " path))))]
         (variant _ Ok (new component-compose/Provider (get input module) bytes)))))))
     (guest (try/result (cli/read-file-bytes "component" 2147483647 :follow false) :map-error
-      (lambda [_] "Cannot read staged guest component")))]
-    (component-compose/compose guest providers)))
+      (lambda [_] "Cannot read staged guest component")))
+    (result (try/result (component-compose/compose guest providers)))]
+    (do
+      (if plan
+        (let/* [
+          (report (try/result (describe-composition source inputs result)))
+          (encoded (try/result (utf8/encode (text/format report "\n")) :map-error (lambda [_] "Invalid composition plan text")))]
+          (try/result (cli/with-create-new "composition-plan.json" (lambda [writer] (cli/write-chunk writer encoded))) :map-error
+            (lambda [_] "Cannot write staged composition plan")))
+        ())
+      (variant _ Ok (get result bytes)))))
 
 (fn/private check-closed [(bytes byte-array/T)] (result/T unit/T text/T)
   (match (try/result (wasm/component-imports bytes) :map-error (lambda [_] "Cannot read component imports"))
@@ -652,9 +682,9 @@
     (match args
       ((:array "--compose-round" (:as (:or "pending" "complete") phase) :rest request)
         (main-report request :compose (variant _ Some (text/= phase "pending"))))
-      ((:array "--compose-component")
+      ((:as (:or (:array "--compose-component") (:array "--compose-component" "--composition-plan")) command)
         (match (cli/read-stdin-text)
-          ((Ok source) (match (compose-component source)
+          ((Ok source) (match (compose-component source (= (array/length command) 2))
             ((Ok bytes) (cli/write-bytes bytes))
             ((Err message) (fail message))))
           (_ (fail "Cannot read component deployment"))))

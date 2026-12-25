@@ -482,6 +482,11 @@ component_command() (
   shopt -s nullglob dotglob
   local compiler=$1 root entry=${3##*/} output=$4 artifact=$5 target=$6 world resolved dest path
   local work stage= run_module decoder hosts bundle= published_triple= published_profile= invocation=
+  local -a composition_plan=()
+  if [[ $artifact == compose-plan ]]; then
+    composition_plan=(--composition-plan)
+    artifact=compose
+  fi
   if [[ $artifact == invoke ]]; then
     invocation=$output
     output=
@@ -698,10 +703,14 @@ component_command() (
     component_report >"$work/request"
     if [[ $artifact == compose ]]; then
       component_closure
-      "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component \
+      "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component "${composition_plan[@]}" \
         <"$work/deployment" >"$work/compose"
       component_tool validate "$work/compose"
       "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
+      if (( ${#composition_plan[@]} )); then
+        cat "$work/composition-plan.json"
+        exit
+      fi
       if [[ -n $invocation ]]; then
         local guest_status=0
         wasmtime run "--invoke=$invocation" "$work/compose" || guest_status=$?
