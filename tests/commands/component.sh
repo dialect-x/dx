@@ -1113,8 +1113,14 @@ def record_adapters(root):
     values = ", ".join(f"field-a{index}: {index + 1}" for index in reversed(range(15)))
     assert exec_checked("wasmtime", "run", "--invoke", f"total({{{values}}}, 2)", limit_binary).strip() == b"153"
     contract.write_text(wit.replace("tail: u32", "tail: u32, overflow: u32"))
-    diagnostic = generate(1, "deps", *guest, "--export-adapters", "logic")
-    assert "$root#total: WIT parameters exceed 16 flat ABI slots" in diagnostic, diagnostic
+    (limits / "wit-type.dx").write_text(generate(0, "deps", *guest, "--type-declarations"))
+    (limits / "adapter.dx").write_text(generate(0, "deps", *guest, "--export-adapters", "logic"))
+    (limits / "logic.dx").write_text('''(import wit-type)
+(fn root--total [(packet wit-type/record--packet) (tail i32/T) (overflow i32/T)] i32/T
+  (+ (get packet field-a0) (+ (* 10 (get packet field-a14)) (+ tail overflow))))''')
+    generate(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
+    generate(0, "build", "--target", "guest", "-o", limit_binary)
+    assert exec_checked("wasmtime", "run", "--invoke", f"total({{{values}}}, 2, 7)", limit_binary).strip() == b"160"
 
 
 def record_result_adapters(root):
@@ -1126,30 +1132,34 @@ def record_result_adapters(root):
       (target direct (component "direct.dx") (world "demo:records/direct@1.0.0"))
       (target guest (component "guest.dx") (world "demo:records/guest@1.0.0"))
       (target provider (component "service.dx") (world "demo:records/provider@1.0.0")))''')
-    put(root / "wit/api.wit", b'''package demo:records@1.0.0;
-      interface output {
-        enum mode { idle, ready }
-        flags access { first, second, third, fourth, fifth, sixth, seventh, eighth, ninth }
-        record stamp { wide: u64, active: bool }
-        record packet { marker: u8, mode: mode, access: access, stamp: stamp,
-                        code: u16, fraction: f32, ratio: f64, delta: s8 }
-        record single { count: u16 }
+    fields = ", ".join(f"byte-a{index}: u8" for index in range(13))
+    put(root / "wit/api.wit", f'''package demo:records@1.0.0;
+      interface output {{
+        enum mode {{ idle, ready }}
+        flags access {{ first, second, third, fourth, fifth, sixth, seventh, eighth, ninth }}
+        record stamp {{ wide: u64, active: bool }}
+        record packet {{ marker: u8, mode: mode, access: access, stamp: stamp,
+                         code: u16, fraction: f32, ratio: f64, delta: s8 }}
+        record single {{ count: u16 }}
+        record wide-block {{ active: bool, wide: u64, tag: u16, {fields} }}
         many: func(marker: u8) -> packet;
         again: func(marker: u8) -> packet;
         one: func() -> single;
-      }
-      interface sink {
-        record summary { marker: u32, sample: u64, delta: s16, enabled: bool }
+        wide: func(payload: wide-block, extra: u32) -> packet;
+        wide-count: func(payload: wide-block, extra: u32) -> single;
+      }}
+      interface sink {{
+        record summary {{ marker: u32, sample: u64, delta: s16, enabled: bool }}
         pass: func() -> summary;
-      }
-      world direct {
-        record tiny { number: u16 }
-        record leaf { code: tiny }
+      }}
+      world direct {{
+        record tiny {{ number: u16 }}
+        record leaf {{ code: tiny }}
         export one: func() -> leaf;
-      }
-      world guest { import output; import sink; export check: func() -> u32; }
-      world bridge { import output; export sink; }
-      world provider { export output; }''')
+      }}
+      world guest {{ import output; import sink; export check: func() -> u32; }}
+      world bridge {{ import output; export sink; }}
+      world provider {{ export output; }}'''.encode())
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     direct = ("--wit", "--target", "direct")
     provider = ("--wit", "--target", "provider")
@@ -1172,7 +1182,13 @@ def record_result_adapters(root):
     (new wit-type/record--stamp (i64/literal "4294967299") true)
     50001 (f32/literal "1.25") (f64/literal -2.5) -7))
 (fn output--again [(marker i32/T)] wit-type/record--packet (output--many marker))
-(fn output--one [] wit-type/record--single (new wit-type/record--single 50000))''')
+(fn output--one [] wit-type/record--single (new wit-type/record--single 50000))
+(fn output--wide [(payload wit-type/record--wide-block) (extra i32/T)] wit-type/record--packet
+  (if (and (get payload active) (i64/= (get payload wide) (i64/literal "4294967299")))
+    (output--many (+ extra (+ (get payload tag) (+ (get payload byte-a0) (get payload byte-a12)))))
+    (trap)))
+(fn output--wide-count [(payload wit-type/record--wide-block) (extra i32/T)] wit-type/record--single
+  (new wit-type/record--single (get (output--wide payload extra) marker)))''')
     direct_binary = root / "direct.wasm"
     run(0, "build", "--target", "direct", "-o", direct_binary)
     assert exec_checked("wasmtime", "run", "--invoke", "one()", direct_binary).strip().replace(b" ", b"") == b"{code:{number:50000}}"
@@ -1182,10 +1198,14 @@ def record_result_adapters(root):
     signature = ("(marker: u8) -> record packet { marker: u8, mode: enum mode { idle, ready }, "
                  "access: flags access { first, second, third, fourth, fifth, sixth, seventh, eighth, ninth }, "
                  "stamp: record stamp { wide: u64, active: bool }, code: u16, fraction: f32, ratio: f64, delta: s8 }")
+    wide_input = f"(payload: record wide-block {{ active: bool, wide: u64, tag: u16, {fields} }}, extra: u32)"
     put(root / "host/output/provider.json", json.dumps({
         "id": "output", "module": module, "platform": "linux-x86-64", "abi": "component", "features": [],
-        "functions": [{"name": name, "signature": signature, "grant": "output"} for name in ("many", "again")] +
-                     [{"name": "one", "signature": "() -> record single { count: u16 }", "grant": "output"}],
+        "functions": [{"name": name, "signature": signature, "grant": "output"} for name in ("many", "again")] + [
+            {"name": "one", "signature": "() -> record single { count: u16 }", "grant": "output"},
+            {"name": "wide", "signature": wide_input + " -> " + signature.split(" -> ", 1)[1], "grant": "output"},
+            {"name": "wide-count", "signature": wide_input + " -> record single { count: u16 }", "grant": "output"},
+        ],
     }).encode())
     sink_module = "demo:records/sink@1.0.0"
     put(root / "host/sink/provider.json", json.dumps({
@@ -1237,14 +1257,14 @@ def record_result_adapters(root):
 (test "nested return areas grow outside the reserved export result"
   (let/* [
     (_ (memory/store-i32 wit-type/abi-memory 0 75))
-    (outer (wit-type/acquire-result 8))
-    (inner (wit-type/acquire-result 65536))
+    (outer (wit-type/acquire-area 8))
+    (inner (wit-type/acquire-area 65536))
     (_ (memory/store-i32 wit-type/abi-memory outer 81))
     (_ (memory/store-i32 wit-type/abi-memory (+ inner 65532) 37))
-    (_ (wit-type/release-result inner 65536))
-    (reuse (wit-type/acquire-result 8))
-    (_ (wit-type/release-result reuse 8))
-    (_ (wit-type/release-result outer 8))]
+    (_ (wit-type/release-area inner 65536))
+    (reuse (wit-type/acquire-area 8))
+    (_ (wit-type/release-area reuse 8))
+    (_ (wit-type/release-area outer 8))]
     (and (= outer 24) (= inner 32) (= reuse inner) (= (memory/size wit-type/abi-memory) 2)
       (= (memory/load-i32 wit-type/abi-memory 0) 75)
       (= (memory/load-i32 wit-type/abi-memory outer) 81)
@@ -1270,11 +1290,16 @@ def record_result_adapters(root):
     (first (incoming/output--many 9))
     (second (incoming/output--again 21))
     (third (incoming/output--many 4))
-    (single (incoming/output--one))]
+    (single (incoming/output--one))
+    (payload (new wit-type/record--wide-block true (i64/literal "4294967299") 26 1 2 3 4 5 6 7 8 9 10 11 12 13))
+    (wide-first (incoming/output--wide payload 50))
+    (wide-second (incoming/output--wide payload 75))
+    (wide-count (incoming/output--wide-count payload 60))]
     (new wit-type/record--summary
       (+ (get single count) (+ (* 1000 (get first marker)) (+ (* 10 (get second marker)) (get third marker))))
       (get (get third stamp) wide) (get third delta)
-      (and (valid first) (valid second) (valid third)))))''')
+      (and (valid first) (valid second) (valid third) (valid wide-first) (valid wide-second)
+        (= (get wide-first marker) 90) (= (get wide-second marker) 115) (= (get wide-count count) 100)))))''')
     run(0, "build", "--target", "provider", "-o", root / "stage/output.wasm")
     generate(0, "build", "--target", "bridge", "-o", root / "stage/sink.wasm")
     for identifier in ("output", "sink"):
@@ -1301,6 +1326,28 @@ def record_result_adapters(root):
 (assert_trap (invoke "cabi_post_{module}#many" (i32.const 0)) "unreachable")
 (assert_return (invoke "{module}#again" (i32.const 21)) (i32.const 0))
 (assert_return (invoke "cabi_post_{module}#again" (i32.const 0)))
+(assert_trap (invoke "cabi_realloc" (i32.const 4) (i32.const 0) (i32.const 8) (i32.const 40)) "unreachable")
+(register "output-core")
+(module
+  (import "output-core" "memory" (memory 1))
+  (import "output-core" "cabi_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
+  (import "output-core" "{module}#wide-count" (func $wide-count (param i32) (result i32)))
+  (func $count (param $area i32) (param $extra i32) (result i32)
+    local.get $area i32.const 1 i32.store8
+    local.get $area i64.const 4294967299 i64.store offset=8
+    local.get $area i32.const 26 i32.store16 offset=16
+    local.get $area i32.const 1 i32.store8 offset=18
+    local.get $area i32.const 13 i32.store8 offset=30
+    local.get $area local.get $extra i32.store offset=32
+    local.get $area call $wide-count)
+  (func (export "reuse-parameters") (result i32)
+    (local $first i32) (local $second i32)
+    i32.const 0 i32.const 0 i32.const 8 i32.const 40 call $realloc local.tee $first
+    i32.const 60 call $count
+    i32.const 0 i32.const 0 i32.const 8 i32.const 40 call $realloc local.tee $second
+    local.get $first i32.ne if unreachable end
+    local.get $second i32.const 75 call $count i32.add))
+(assert_return (invoke "reuse-parameters") (i32.const 215))
 '''.encode())
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 

@@ -67,7 +67,7 @@
   (match value ((Nominal _) true) (_ false)))
 
 (fn/private adapted [(item Function)] bool/T
-  (or (nominal (get item result)) (array/any (get item params) nominal)))
+  (or (nominal (get item result)) (array/any (get item params) nominal) (indirect-parameters (get item params))))
 
 (fn/private type-import [(out text/Builder) (items (array/T Function))] unit/T
   (if (array/any items adapted) (text/append out "\n(import wit-type :as wit-types)\n") ()))
@@ -122,23 +122,45 @@
 (fn/private align [(offset i32/T) (alignment i32/T)] i32/T
   (i32/& (+ offset (- alignment 1)) (- 0 alignment)))
 
+(fn/private fields-layout [(value Value) (fields (array/T RecordField))] Layout
+  (let cursor (new LayoutCursor 0 1 (vector/create))
+    (do
+      (array/for-each fields (lambda [field]
+        (let/* [
+          (child (memory-layout (get field value)))
+          (alignment (get child alignment))
+          (offset (align (get cursor size) alignment))]
+          (do
+            (set cursor size (+ offset (get child size)))
+            (if (> alignment (get cursor alignment)) (set cursor alignment alignment) ())
+            (vector/push (get cursor fields) (new FieldLayout (get field name) offset child))))))
+      (new Layout (align (get cursor size) (get cursor alignment)) (get cursor alignment) value (array/of-vector (get cursor fields))))))
+
 (fn/private memory-layout [(value Value)] Layout
   (match value
-    ((Nominal {kind (Record fields)})
-      (let cursor (new LayoutCursor 0 1 (vector/create))
-        (do
-          (array/for-each fields (lambda [field]
-            (let/* [
-              (child (memory-layout (get field value)))
-              (alignment (get child alignment))
-              (offset (align (get cursor size) alignment))]
-              (do
-                (set cursor size (+ offset (get child size)))
-                (if (> alignment (get cursor alignment)) (set cursor alignment alignment) ())
-                (vector/push (get cursor fields) (new FieldLayout (get field name) offset child))))))
-          (new Layout (align (get cursor size) (get cursor alignment)) (get cursor alignment) value (array/of-vector (get cursor fields))))))
+    ((Nominal {kind (Record fields)}) (fields-layout value fields))
     (_ (let size (scalar-size value)
       (new Layout size size value (array/literal _))))))
+
+(fn/private flat-count [(value Value)] i32/T
+  (match value
+    ((Nominal {kind (Record fields)})
+      (array/fold fields 0 (lambda [count field] (+ count (flat-count (get field value))))))
+    (_ 1)))
+
+(fn/private indirect-parameters [(params (array/T Value))] bool/T
+  (> (array/fold params 0 (lambda [count value] (+ count (flat-count value)))) 16))
+
+(fn/private parameter-layout [(params (array/T Value))] Layout
+  (fields-layout (variant Value Primitive "unit") (array/map-indexed params (lambda [at value] (new RecordField (argument at) value)))))
+
+; Returns the size of the canonical parameter block or zero for flat parameters.
+(fn parameter-size [(params (array/T Value))] i32/T
+  (if (indirect-parameters params) (get (parameter-layout params) size) 0))
+
+; Sizes one caller frame so the result area follows the aligned parameter block.
+(fn frame-size [(parameters i32/T) (result i32/T)] i32/T
+  (+ (align parameters 8) (align result 8)))
 
 ; Returns the size of the canonical return area or zero for a direct result.
 (fn result-size [(value Value)] i32/T
@@ -149,17 +171,18 @@
     ((Primitive "f32") "f32") ((Primitive "f64") "f64")
     (_ (match (scalar-size value) (1 "byte") (2 "i16") (4 "i32") (_ "i64")))))
 
-(fn/private write-stores [(out text/Builder) (layout Layout) (source text/T) (offset i32/T)] unit/T
+(fn/private write-stores [(out text/Builder) (layout Layout) (source text/T) (base text/T) (offset i32/T) (indent text/T)] unit/T
   (let value (get layout value)
     (match value
       ((Nominal {kind (Record _)})
         (array/for-each (get layout fields) (lambda [item]
-          (write-stores out (get item layout) (text/format "(get " source " " (get item name) ")") (+ offset (get item offset))))))
+          (write-stores out (get item layout) (text/format "(get " source " " (get item name) ")") base (+ offset (get item offset)) indent))))
       (_
         (let/* [
           (lower (convert value source true))
-          (argument (match value ((Primitive "bool") (text/format "(if " lower " 1 0)")) (_ lower)))]
-          (text/append out (text/format "\n        (memory/store-" (storage-type value) " wit-types/abi-memory " offset " " argument ")")))))))
+          (argument (match value ((Primitive "bool") (text/format "(if " lower " 1 0)")) (_ lower)))
+          (address (if (text/= base "0") (text/of offset) (text/format ":offset " offset " " base)))]
+          (text/append out (text/format "\n" indent "(memory/store-" (storage-type value) " wit-types/abi-memory " address " " argument ")")))))))
 
 (fn/private load-result [(layout Layout) (offset i32/T)] text/T
   (let value (get layout value)
@@ -211,6 +234,28 @@
   (let count (array/length items)
     (array/init (+ count 1) (lambda [at] (if (= at count) last (array/get items at))))))
 
+(fn/private write-import-area [(out text/Builder) (params (array/T Value)) (result Value) (raw text/T)
+  (arguments (array/T text/T)) (indirect-params bool/T) (indirect-return bool/T)] unit/T
+  (let/* [
+    (parameters (parameter-layout (if indirect-params params (array/literal _))))
+    (result-offset (align (get parameters size) 8))
+    (result-layout (memory-layout result))
+    (size (frame-size (get parameters size) (if indirect-return (get result-layout size) 0)))
+    (release (text/format "(wit-types/release-area area " size ")"))]
+    (do
+      (text/append out (text/format "  (let/* [\n    (area (wit-types/acquire-area " size "))"))
+      (if indirect-return (text/append out (text/format "\n    (address (+ area " result-offset "))")) ())
+      (text/append out "]\n    (do")
+      (array/for-each (get parameters fields) (lambda [item]
+        (write-stores out (get item layout) (get item name) "area" (get item offset) "      ")))
+      (if indirect-return
+        ; Reclaim the frame before decoding the local result so an invalid value cannot retain it.
+        (text/append out (text/format "\n      " (call raw (append-slot arguments "address")) "\n      " release
+          "\n      " (load-result result-layout 0)))
+        (text/append out (text/format "\n      (let value " (call raw arguments) "\n        (do\n          " release
+          "\n          " (lift-result result "value") "))")))
+      (text/append out ")))\n"))))
+
 (fn/private write-import [(out text/Builder) (item Function) (label text/T)] unit/T
   (let/* [
     (module (get item module))
@@ -218,11 +263,13 @@
     (wrapped (adapted item))
     (raw (if wrapped (text/format "raw--" label) label))
     (params (get item params))
-    (flat (flat-arguments params))
+    (indirect-params (indirect-parameters params))
+    (flat (if indirect-params (array/literal _) (flat-arguments params)))
     (result (get item result))
     (indirect (indirect-result result))
-    (arguments (array/map flat (lambda [arg] (convert (get arg value) (get arg source) true))))
-    (raw-params (array/map flat (lambda [arg] (raw-type (get arg value)))))
+    (arguments (if indirect-params (array/literal _ "area")
+      (array/map flat (lambda [arg] (convert (get arg value) (get arg source) true)))))
+    (raw-params (if indirect-params (array/literal _ "i32/T") (array/map flat (lambda [arg] (raw-type (get arg value))))))
     (abi-params (if indirect (append-slot raw-params "i32/T") raw-params))
     (abi-result (if indirect "unit/T" (raw-type result)))]
     (do
@@ -232,14 +279,8 @@
         (do
           (text/append out (text/format "\n; Calls `" module "#" field "` with typed values.\n(fn " label
             " [" (bindings params) "] " (typed-type result) "\n"))
-          (if indirect
-            (let/* [
-              (layout (memory-layout result))
-              (size (align (get layout size) 8))]
-              ; Reclaim the area before the local decoding step, which can trap on invalid values.
-              (text/append out (text/format "  (let address (wit-types/acquire-result " size ")\n"
-                "    (do\n      " (call raw (append-slot arguments "address"))
-                "\n      (wit-types/release-result address " size ")\n      " (load-result layout 0) ")))\n")))
+          (if (or indirect-params indirect)
+            (write-import-area out params result raw arguments indirect-params indirect)
             (text/append out (text/format "  " (lift-result result (call raw arguments)) ")\n"))))
         ()))))
 
@@ -262,11 +303,23 @@
     (do
       (set output owner owner)
       (text/append out (text/format "  (do\n    (wit-result-ready)\n    (let value " body "\n      (do\n        (wit-result-ready)"))
-      (write-stores out layout "value" 0)
+      (write-stores out layout "value" "0" 0 "        ")
       (text/append out (text/format "\n        (global/set wit-result-owner " owner ")\n        0))))\n"
         "(export " (json/quote external) " " label ")\n"
         "\n(fn/private wit-post--" label " [(pointer i32/T)] unit/T\n  (wit-result-post pointer " owner "))\n"
         "(export/values " (json/quote (text/format "cabi_post_" external)) " wit-post--" label ")\n")))))
+
+(fn/private export-call [(label text/T) (params (array/T Value)) (indirect-params bool/T) (indent text/T)] text/T
+  (let implementation (text/format "wit-implementation/" label)
+    (if indirect-params
+      (let/* [
+        (layout (parameter-layout params))
+        (fields (get layout fields))
+        (bindings (array/map fields (lambda [item]
+          (text/format "\n" indent "(" (get item name) " " (load-result (get item layout) (get item offset)) ")"))))]
+        (text/format "(let/* [\n" indent "(_ (wit-types/release-area address " (align (get layout size) 8) "))"
+          (text/join bindings "") "]\n" indent (call implementation (array/map fields (lambda [item] (get item name)))) ")"))
+      (call implementation (array/map-indexed params (lambda [at value] (lift value (argument at))))))))
 
 (fn/private write-export [(output ExportOutput) (item Function) (label text/T)] unit/T
   (let/* [
@@ -279,13 +332,14 @@
     (abi (if indirect "i32/T" (raw-type result)))
     (directive (if (text/= abi "unit/T") "export/values" "export"))
     (params (get item params))
-    (raw-bindings (array/map (flat-arguments params) (lambda [arg]
-      (text/format "(" (get arg slot) " " (raw-type (get arg value)) ")"))))
-    (arguments (array/map-indexed params (lambda [at value] (lift value (argument at)))))
-    (body (text/format "(as " (typed-type result) " " (call (text/format "wit-implementation/" label) arguments) ")"))]
+    (indirect-params (indirect-parameters params))
+    (raw-bindings (if indirect-params "(address i32/T)"
+      (text/join (array/map (flat-arguments params) (lambda [arg]
+        (text/format "(" (get arg slot) " " (raw-type (get arg value)) ")"))) " ")))
+    (body (text/format "(as " (typed-type result) " " (export-call label params indirect-params (if indirect "      " "    ")) ")"))]
     (do
       (text/append out (text/format "\n; Adapts the WIT export `" external "`.\n(fn/private " label
-        " [" (text/join raw-bindings " ") "] " abi "\n"))
+        " [" raw-bindings "] " abi "\n"))
       (if indirect (write-indirect output result body label external)
         (text/append out (text/format "  " (lower-result result body) ")\n("
           directive " " (json/quote external) " " label ")\n"))))))
@@ -298,22 +352,30 @@
 
 (fn/private shared-memory [(out text/Builder) (incoming i32/T) (outgoing i32/T)] unit/T
   (let/* [
-    (base (align outgoing 8))
+    (base (align (if (> outgoing 0) outgoing 8) 8))
     (pages (i32// (+ (+ base incoming) 65535) 65536))]
     (do
-      (text/append out (text/format "\n; Provides the canonical memory for indirect results.\n(memory abi-memory " pages ")\n"))
+      (text/append out (text/format "\n; Provides canonical memory for indirect parameters and results.\n(memory abi-memory " pages ")\n"))
       (if (> incoming 0)
-        (text/append out (text/format "\n(global/private (mut result-cursor) i32/T " base ")\n"
-          "\n; Reserves an aligned return area for the current lowered import.\n(fn acquire-result [(size i32/T)] i32/T\n"
-          "  (let/* [\n    (offset (global/get result-cursor))\n"
+        (text/append out (text/format "\n(global/private (mut area-cursor) i32/T " base ")\n"
+          "\n; Reserves an aligned area for canonical parameters or results.\n(fn acquire-area [(size i32/T)] i32/T\n"
+          "  (let/* [\n    (offset (global/get area-cursor))\n"
           "    (_ (if (and (> size 0) (= (i32/& size 7) 0) (<= size (- 2147483647 offset))) () (trap)))\n"
           "    (end (+ offset size))\n    (pages (+ 1 (i32/>>> (- end 1) 16)))\n"
           "    (grow (- pages (memory/size abi-memory)))]\n    (do\n"
           "      (if (and (> grow 0) (= (memory/grow abi-memory grow) -1)) (trap) ())\n"
-          "      (global/set result-cursor end)\n      offset)))\n"
-          "\n; Releases the most recent import return area.\n(fn release-result [(offset i32/T) (size i32/T)] unit/T\n"
-          "  (if (and (>= offset " base ") (> size 0) (= size (- (global/get result-cursor) offset)))\n"
-          "    (global/set result-cursor offset)\n    (trap)))\n")) ()))))
+          "      (global/set area-cursor end)\n      offset)))\n"
+          "\n; Releases the most recent canonical area.\n(fn release-area [(offset i32/T) (size i32/T)] unit/T\n"
+          "  (if (and (>= offset " base ") (> size 0) (= size (- (global/get area-cursor) offset)))\n"
+          "    (global/set area-cursor offset)\n    (trap)))\n")) ()))))
+
+(fn/private parameter-allocation [(out text/Builder)] unit/T
+  (text/append out (text/format "\n; Allocates the block used to lower fixed-width export parameters.\n"
+    "(fn/private wit-realloc [(old i32/T) (old-size i32/T) (alignment i32/T) (size i32/T)] i32/T\n"
+    "  (if (and (= old 0) (= old-size 0) (> size 0) (<= size 2147483640)\n"
+    "    (or (= alignment 1) (= alignment 2) (= alignment 4) (= alignment 8)))\n"
+    "    (wit-types/acquire-area (i32/& (+ size 7) -8))\n    (trap)))\n"
+    "(export \"cabi_realloc\" wit-realloc)\n")))
 
 ; Checks an implementation's namespace path before placing it in source.
 (fn implementation-module [(source text/T)] bool/T
@@ -327,7 +389,8 @@
     (out (text/builder))
     (output (new ExportOutput out 0))
     (indirect (array/any items (lambda [item] (indirect-result (get item result)))))
-    (memory (or incoming indirect))]
+    (parameters (array/any items (lambda [item] (indirect-parameters (get item params)))))
+    (memory (or incoming indirect parameters))]
     (do
       (text/append out (text/format "; @module\n; Adapts exports for `" world "`.\n\n(module/exports explicit)\n"))
       (if (> (array/length items) 0)
@@ -337,10 +400,11 @@
       (visit-functions items (lambda [item label] (write-export output item label)))
       (if memory
         (if (array/any items (lambda [item] (and (text/= (get item module) "$root") (text/= (get item label) "memory"))))
-          (raise "A world function named memory conflicts with indirect result memory")
+          (raise "A world function named memory conflicts with canonical ABI memory")
           (text/append out "\n(export \"memory\" (memory wit-types/abi-memory))\n"))
         ())
       (if indirect (result-ownership out) ())
+      (if parameters (parameter-allocation out) ())
       (variant _ Ok (text/of-builder out)))))
 
 (fn/private write-enum [(out text/Builder) (item NominalType) (cases (array/T text/T))] unit/T

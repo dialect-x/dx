@@ -90,12 +90,35 @@
             (and (text/contains types "(byte-a16 i32/T)")
               (text/contains exports "(memory/store-byte wit-types/abi-memory 16 (get value byte-a16))")
               (text/contains types "(memory abi-memory 1)")
-              (text/contains types "(global/private (mut result-cursor) i32/T 24)")
+              (text/contains types "(global/private (mut area-cursor) i32/T 24)")
               (text/contains imports "(import/fn raw--root--fetch \"$root\" \"fetch\" [i32/T] unit/T)")
               (text/contains imports "(memory/load-byte wit-types/abi-memory :offset 16 address)")
-              (text/contains imports "(wit-types/release-result address 24)")
+              (text/contains imports "(wit-types/release-area area 24)")
               (text/contains import-only "(export \"memory\" (memory wit-types/abi-memory))")
               (text/contains exports "(export/values \"cabi_post_take\" wit-post--root--take)")))
+          (_ false)))
+      (_ false))))
+
+(test "seventeen scalar parameters use an aligned block even without nominal types"
+  (let/* [
+    (params (text/join (array/init 17 (lambda [at] (text/format "{\"name\":\"value-a" at "\",\"type\":\"u32\"}"))) ","))
+    (source (text/format "{\"worlds\":[{\"name\":\"guest\",\"package\":0,"
+      "\"imports\":{\"take\":{\"function\":{\"name\":\"take\",\"kind\":\"freestanding\",\"params\":[" params "],\"result\":\"u32\"}}},"
+      "\"exports\":{\"give\":{\"function\":{\"name\":\"give\",\"kind\":\"freestanding\",\"params\":[" params "],\"result\":\"u32\"}}}}],"
+      "\"interfaces\":[],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"types\":[]}"))
+    (world "demo:fixture/guest@1.0.0")]
+    (match (json/read source)
+      ((Ok graph)
+        (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
+          (wit/export-adapters graph world "implementation"))
+          ((:array (Ok types) (Ok imports) (Ok exports))
+            (and (text/contains types "(memory abi-memory 1)")
+              (text/contains imports "(import/fn raw--root--take \"$root\" \"take\" [i32/T] i32/T)")
+              (text/contains imports "(wit-types/acquire-area 72)")
+              (text/contains imports "(memory/store-i32 wit-types/abi-memory :offset 64 area argument-16)")
+              (text/contains exports "(fn/private root--give [(address i32/T)] i32/T")
+              (text/contains exports "(wit-types/release-area address 72)")
+              (text/contains exports "(export \"cabi_realloc\" wit-realloc)")))
           (_ false)))
       (_ false))))
 

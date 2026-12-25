@@ -148,7 +148,7 @@ Library discovery now reads [`lib.dx`](docs/spec/dependencies.md#checking-a-libr
 Rename `dx.lib` to `lib.dx`, update Git pins to migrated providers and run `dx fetch` to rebuild the lockfile.
 
 Rename `dx deps --wit --target NAME --enum-types` to `dx deps --wit --target NAME --type-declarations` and regenerate the shared `wit-type.dx` module when upgrading from the enum-only generator.
-Regenerate the shared module and adapters for WIT record results to use one canonical memory across imports and exports.
+Regenerate the shared module and WIT adapters to use one canonical memory for indirect parameters and results.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate WIT adapters for fixed-width parameters that exceed 16 flat slots.
-Lay out the canonical parameter block and verify mixed-width indirect parameters alongside indirect results in a composed component.
+Generate WIT export adapters for strings backed by dX text.
+Verify UTF-8 parameter lifting, result lowering and post-return storage in Wasmtime.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -186,7 +186,7 @@ Composition links type-only imports from the guest and its providers to one veri
 The [import generator](docs/spec/components.md#generating-import-declarations) emits dX declarations from the target's verified WIT world.
 The [export generator](docs/spec/components.md#generating-export-adapters) checks the dX implementation's parameter and result types through generated wrappers.
 WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-between-adapters) share nominal types and check ordinals and bit masks in both directions.
-[Record parameters](docs/spec/components.md#record-parameters) use the same nominal dX declaration across aliases and flatten every field in WIT order within the 16-slot parameter limit.
+[Record parameters](docs/spec/components.md#record-parameters) use the same nominal dX declaration across aliases, and signatures above 16 flat slots pass an aligned parameter block in canonical memory.
 [Exported record results](docs/spec/components.md#record-results) use a direct core value or an aligned result buffer that is released by the canonical post-return hook.
 [Imported record results](docs/spec/components.md#record-results) use caller-owned return areas in the same canonical memory as exports.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.

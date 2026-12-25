@@ -137,7 +137,10 @@ Distinct records with the same name receive separate suffixes in the WIT graph.
 
 Record fields can use the supported scalars, enums, flags and other records.
 The import wrapper passes every field in WIT declaration order and the export wrapper reconstructs the nested dX values in that order.
-The whole function can use up to 16 flat parameter slots, including parameters outside records.
+The adapters pass up to 16 flat parameter slots directly, counting fields in nested records and parameters outside records.
+When the function exceeds that limit, they pass an address to a canonical aligned parameter block in linear memory.
+The generated export entry provides `cabi_realloc` for that block and releases it after the core call receives its address, before invoking the dX implementation.
+On the import side, the calling component owns the parameter block and any indirect return area for the duration of the call.
 
 ### Record results
 
@@ -146,7 +149,7 @@ A single flattened field travels directly, including when that field is nested i
 An export with more than one flat result field writes each field at its canonical aligned offset in linear memory and returns the address.
 The component calls the generated post-return hook after reading the result so the adapter can reuse its memory on the next call.
 An indirect import instead passes a return area owned by the calling component and reads the fields from that area after the call.
-The generated adapters share `wit-type/abi-memory` and reserve separate storage for an outstanding export result and active imports.
+The generated adapters share `wit-type/abi-memory` and keep indirect parameter and import result areas separate from an outstanding export result.
 The generated export entry publishes this memory as `memory`, including when only its imports require it.
 If you write the entry yourself and call an indirect import, import `wit-type` and add `(export "memory" (memory wit-type/abi-memory))`.
 The record can contain supported scalars, enums, flags and nested records.
