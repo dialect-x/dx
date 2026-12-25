@@ -313,7 +313,7 @@ function general(status, ...args) {
   assert.equal(result.status, status, result.stdout + result.stderr)
   return result
 }
-function checkHostFilter() {
+function checkFilterArtifacts() {
   const file = '.input/mixed.test.dx'
   const pulse = '(import/fn pulse "demo" "pulse" [i32/T] i32/T)'
   const mixed = pulse + '\n(test "one pure" (= 5 (+ 2 3)))\n(test "one attached" (= (pulse 2) 3))'
@@ -322,8 +322,6 @@ function checkHostFilter() {
   const filter = (status, name) => general(status, '--jobs', '1', '--filter', name, file)
   write(file, mixed)
   const cold = filter(0, 'pure')
-  assert.equal(run(0, '--jobs', '1', '--filter', 'pure', file).stdout, cold.stdout)
-  assert.match(cold.stdout, /one pure\n1 passed, 0 failed/)
   const full = cache(file)
   const subset = full + '.selected'
   const broad = readArtifact(full)
@@ -339,8 +337,6 @@ function checkHostFilter() {
   assert.equal(statSync(subset).mtimeMs, 100000)
   assert.match(filter(1, 'attached').stderr, missing)
   assert.equal(filter(0, 'pure').stdout, cold.stdout)
-  assert.match(run(1, file).stderr, missing)
-  assert.match(run(0, '--list', file).stdout, /one pure\n.*one attached\n/)
   assert.match(filter(1, 'absent').stderr, /No tests match/)
   assert.deepEqual(readArtifact(full), broad)
 
@@ -354,32 +350,6 @@ function checkHostFilter() {
   }
   assert.deepEqual(readFileSync(subset), saved)
   assert.deepEqual(readArtifact(full), broad)
-  write(file, mixed.replace('(+ 2 3)', '(+ 2 4)'))
-  assert.match(filter(1, 'pure').stderr, /expected: 6\n    actual: 5/)
-  write(file, mixed.replace('(pulse 2)', '(pulse true)'))
-  assert.match(filter(1, 'pure').stderr, /expects i32\/T, got bool\/T/)
-
-  // A throwing JavaScript substitute for a SIMD result could be caught inside the guest.
-  write(file, '(import/fn lanes "demo" "lanes" [] v128/T)\n' +
-    '(test "vector" (try (do (lanes) true) (catch/all true)))\n(test "other" true)')
-  assert.match(filter(1, 'vector').stderr, /Missing test host function "demo" "lanes"/)
-  assert.match(filter(0, 'other').stdout, /1 passed/)
-  write(file, pulse + '\n(fn boot [] unit/T (do (pulse 7) ())) (start boot)\n' +
-    '(test "pure" true) (test "other" true)')
-  assert.match(filter(1, 'pure').stderr, missing)
-  write(file, '(import/global seed "theme" "seed" i32/T) (test "reads" (= (global/get seed) 42))')
-  assert.match(run(1, file).stderr, /Missing test host global "theme" "seed"/)
-
-  write(file, mixed.replace('"demo" "pulse"', '"wasi_snapshot_preview1" "missing"'))
-  assert.match(filter(0, 'pure').stdout, /1 passed/)
-  assert.match(filter(1, 'attached').stderr, /Missing test host function "wasi_snapshot_preview1" "missing"/)
-  const checks = Array.from({length: 32}, (_, i) => '(test "safe ' + i + '" (= (array/length (cli/args)) 0))')
-  write(file, '(import std/cli)\n' + mixed + '\n' + checks.join('\n'))
-  assert.match(filter(0, 'safe').stdout, /32 passed/)
-  assert.match(filter(0, 'safe 31').stdout, /safe 31\n1 passed/)
-  assert.match(filter(1, 'attached').stderr, missing)
-  const report = run(0, '--jobs', '3', '--filter', 'safe', file, 'ordinary_test.dx')
-  assert.match(report.stdout, /32 passed, 0 failed/)
 }
 // The same external entry and compiler can be used with different standard libraries.
 function checkStandardRoots(compiler) {
@@ -519,7 +489,7 @@ function checkSuites() {
   const missing = join(cwd, 'missing directory')
   assert.throws(() => sourceLayout(join(missing, 'nested', 'suite.test.dx')),
     {code: 'ENOENT', path: missing, syscall: 'lstat'})
-  checkHostFilter()
+  checkFilterArtifacts()
   write('helper.dx', '(fn ok [] bool/T true) (test "dependency" false)')
   write('a.test.dx', `(import helper)
 (module/exports explicit)

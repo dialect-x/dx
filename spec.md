@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use [`cli/inspect` and `cli/same-file`](.claude/skills/dx/references/commands/directories.md#file-identity-and-hard-links) to compare file identities within one runtime.
-`cli/hardlink-at` adds a name across directory grants without following a final source symlink.
+Run `tests/commands.sh test-filter` to check [host import filtering](docs/spec/tests.md#unsaved-native-tests) with saved suites, stdin and named buffers.
+The focused group checks warm listing reuse, unreachable host imports and the exact names in parallel reports.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the host filter checks from `tests/dx-test.mjs` into a focused command group.
-Verify the selected names and diagnostics with the optional native host and the checkout seed.
+Move standard library root checks from `tests/dx-test.mjs` to a focused command group.
+Exercise two checkout roots with the same compiler, external suite path and shared cache without Node.
 
 ## Bootstrap details
 

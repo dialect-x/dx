@@ -258,6 +258,8 @@ Run both groups with the optional host built locally to check that tests of the 
 Use `general` or `generalArgs` in `tests/dx-test.mjs` before inspecting `dx-tests-v4` records because the native workspace runner can use `dx-resident-v1`.
 Use `tests/commands.sh test-stdin` for [anonymous stdin tests](../../../../../tests/commands/test-stdin.sh) with and without a workspace.
 Use `tests/commands.sh test-session test-replay` for [escaped filters](../../../../../tests/commands/test-session.sh), [seed boundaries and shrinking replays](../../../../../tests/commands/test-replay.sh).
+Use `tests/commands.sh test-filter` for [host import filtering](../../../../../tests/commands/test-filter.sh), including start functions, vector results and parallel batches.
+The general runner’s separate broad and selected Wasm artifacts remain covered by `dx-test`.
 Use `tests/commands.sh test-buffer` to check [named buffers](../../../../../tests/commands/test-buffer.sh) independently of the general runner.
 The [test runner checks](../../../../../tests/dx-test.mjs) compare a saved library with the general runner before starting suite discovery alongside session and batch tests.
 Keep batch files outside the discovery workspace.

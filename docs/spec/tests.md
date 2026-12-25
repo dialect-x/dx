@@ -144,6 +144,9 @@ Once execution starts, the [reporter](../../compiler/test-output.dx) combines re
 
 The Linux amd64 test host runs unsaved suites from `dx test -`, `dx test --stdin-file FILE.dx` and `dx test --stdin-file FILE.md`.
 An anonymous suite sees an empty import directory unless the caller supplies `--workspace`.
+Run `tests/commands.sh test-filter` to check [host imports after filtering](../../tests/commands/test-filter.sh) on saved suites, stdin and named buffers.
+An unused host import can disappear when the selected tests do not need it.
+A start function still runs before the selected tests and an unselected test must still type-check.
 Run `tests/commands.sh test-buffer` to check [named buffers, library imports and saved record preservation](../../tests/commands/test-buffer.sh).
 Run `tests/commands.sh test-stdin` to check [anonymous suite input](../../tests/commands/test-stdin.sh), listing positions, seed replay and invalid argument combinations.
 A named suite can replace the source of an existing test in memory.
