@@ -21,6 +21,7 @@ test_needs_session() {
 select_test_reader() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
   if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
+    type -P sha256sum >/dev/null || return 1
     portable_checkout=1
   else
     [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
@@ -74,6 +75,7 @@ test_request() {
   elif (( resident )); then
     [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage
   fi
+  if (( list )); then type -P cat >/dev/null || return 1; fi
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$test_compiler" "$repo" "$workspace" || return 1
   if [[ -n $unsaved ]]; then
     if (( list )); then listing=$unsaved; fi
@@ -346,7 +348,12 @@ cached_test() {
   key=${key%% *}
   if [[ -n $filter_hint ]]; then test_slot; fi
   base=$cache/$key${local_seed:+.local}
-  [[ $tried != "$key" && ${#source[@]} == 2 && -z $page_snapshot ]] || return 1
+  [[ $tried != "$key" && ${#source[@]} == 2 ]] || return 1
+  # Without the batch verifier, check each fence against the same compiler snapshot.
+  if [[ -n $page_snapshot ]]; then
+    [[ ! -f $repo/lib/test-record.wasm ]] || return 1
+    local page_stamp=$page_snapshot
+  fi
   if [[ -n $hint ]]; then save_entry_hint "$base" "${selection:+.selected}"; fi
   cached_inputs --key "$key" "$verify" 2>/dev/null
 }
@@ -560,7 +567,7 @@ list_workspace() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
   local -a grant=()
   if [[ ${source[2]-} == --library && $cache != *::* && ! -L $cache ]] &&
-      { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
+      type -P sha256sum >/dev/null && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
       { [[ -n $local_seed ]] || { cp -- "$compiler" "$work/dx.wasm" && compiler=$work/dx.wasm; }; } &&
       digest=$(sha256sum <"$compiler"); then
     digest=${digest%% *}

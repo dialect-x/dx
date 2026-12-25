@@ -1118,6 +1118,7 @@ if [[ $mode == recover ]]; then
 fi
 # Verify each compiler helper in the caller's private directory before using it.
 prepare_compiler_tool() {
+  type -P sha256sum >/dev/null || return 1
   local standalone=$1 entry=$repo/${3:-compiler}/$2.dx mode=run local_seed=
   run_module=$work/$2.wasm
   cached_entry || { refresh_file && cached_inputs; }

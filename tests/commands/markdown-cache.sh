@@ -23,7 +23,7 @@ grep -Fxq '2 passed, 0 failed, 0 file errors' initial
 
 # Pin both files so a replaced entry cannot reuse its old inode.
 shopt -s nullglob
-records=(cache/{,explicit/}dx-test-v1/*.wasm cache/dx-tests-v4/*.bin)
+records=(cache/{,explicit/}{,portable/}dx-test-v1/*.wasm cache/dx-tests-v4/*.bin)
 [[ ${#records[@]} == 2 ]]
 ln "${records[0]}" first
 ln "${records[1]}" second

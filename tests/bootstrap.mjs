@@ -100,7 +100,12 @@ async function verify() {
     hostChecks.add(join(repo, 'tests/csv-reference.py'))
     hostChecks.add(join(repo, 'tests/decimal-reference.py'))
     hostChecks.add(join(repo, 'tests/command-groups.txt'))
-    hostChecks.add(join(repo, 'tests/command-inputs.txt'))
+    const manifest = join(repo, 'tests/command-inputs.txt')
+    hostChecks.add(manifest)
+    for (const line of readFileSync(manifest, 'utf8').split('\n')) {
+      const [input] = line.split(' ')
+      if (input.startsWith('tests/fixtures/')) hostChecks.add(join(repo, input))
+    }
     hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
     hostChecks.add(join(repo, 'tests/wasm/inputs.txt'))
   }

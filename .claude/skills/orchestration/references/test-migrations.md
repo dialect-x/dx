@@ -2,6 +2,10 @@
 
 ## Prepare an isolated checkout
 
+Run `node tests/bootstrap.mjs COMPILER.wasm --commands-only GROUP...` to reproduce command failures in the seed-only bootstrap checkout.
+Register command fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies them even when their extension differs from the source files.
+For cache tests, pin the original artifacts with hard links and verify both reuse and invalidation in the portable and installed layouts.
+
 Before running Git in a [disposable repository](../../../../tests/script-runner.sh), clear inherited repository variables listed by `git rev-parse --local-env-vars`.
 Verify isolation with a temporary `GIT_INDEX_FILE` and compare its bytes before and after the fixture runs.
 For Node-free resident builds on Linux amd64, copy the matching `lib/build-host` executable into the private checkout as a regular file.
