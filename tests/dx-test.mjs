@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {createHash} from 'node:crypto'
-import {cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync} from 'node:fs'
+import {lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -351,31 +351,6 @@ function checkFilterArtifacts() {
   assert.deepEqual(readFileSync(subset), saved)
   assert.deepEqual(readArtifact(full), broad)
 }
-// The same external entry and compiler can be used with different standard libraries.
-function checkStandardRoots(compiler) {
-  const home = mkdtempSync(join(cwd, 'libraries '))
-  const env = {...process.env, DX_COMPILER: compiler, DX_CACHE_DIR: join(home, 'cache')}
-  const entry = join(home, 'shared.test.dx')
-  writeFileSync(entry, '(import std/sample) (test "standard root" (sample/ok))', {flag: 'wx'})
-  const install = (name, value) => {
-    const root = join(home, name)
-    mkdirSync(join(root, 'std'), {recursive: true})
-    cpSync(new URL('../tools', import.meta.url), join(root, 'tools'), {recursive: true})
-    cpSync(launcher, join(root, 'dx'))
-    writeFileSync(join(root, 'std/sample.dx'), `(fn ok [] bool/T ${value})`, {flag: 'wx'})
-    return () => spawnSync(join(root, 'dx'), ['test', entry], {cwd, env, encoding: 'utf8'})
-  }
-  const first = install('one', true)
-  const second = install('two', false)
-  const warm = first()
-  assert.equal(warm.status, 0, warm.stdout + warm.stderr)
-  assert.match(warm.stdout, /1 passed, 0 failed/)
-  const other = second()
-  assert.equal(other.status, 1, other.stdout + other.stderr)
-  assert.match(other.stderr, /FAIL standard root/)
-  assert.equal(first().stdout, warm.stdout)
-}
-
 // Compare every frame against a separate compiler invocation, including diagnostic and listing bytes.
 function compareBatch(compiler, module, files, blocks, queries = ['tests', 'test-list']) {
   const [first, middle, last] = files
@@ -858,7 +833,6 @@ async function checkBatches() {
     assert.throws(() => compileStandalone(compiler, join(cwd, page), 'test-list',
       {names, block: {source: '["first",null]'}}), /expected an array of documentation blocks/)
   }
-  if (process.env.DX_COMPILER) checkStandardRoots(resolve(process.env.DX_COMPILER))
   // Force cold misses on both runs, including a second batch.
   // A bad file, a failing case and later successful files must keep their order.
   mkdirSync(join(cwd, 'batch'))

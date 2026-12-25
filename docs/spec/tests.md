@@ -144,6 +144,8 @@ Once execution starts, the [reporter](../../compiler/test-output.dx) combines re
 
 The Linux amd64 test host runs unsaved suites from `dx test -`, `dx test --stdin-file FILE.dx` and `dx test --stdin-file FILE.md`.
 An anonymous suite sees an empty import directory unless the caller supplies `--workspace`.
+Run `tests/commands.sh test-roots` to check [two checkouts sharing one cache](../../tests/commands/test-roots.sh) and one external suite.
+Changing the standard library root or the contents of an imported module must invalidate the previous result even when sizes and timestamps match.
 Run `tests/commands.sh test-filter` to check [host imports after filtering](../../tests/commands/test-filter.sh) on saved suites, stdin and named buffers.
 An unused host import can disappear when the selected tests do not need it.
 A start function still runs before the selected tests and an unselected test must still type-check.
