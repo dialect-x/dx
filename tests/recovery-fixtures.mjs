@@ -99,93 +99,6 @@ function checkIntegerRounding(width, modules, direct) {
 }
 
 export function checkFloatRecovery(root, recoveredModules, compile) {
-  for (const width of [32, 64]) {
-    const payload = width === 32 ? -8388607 : -4503599627370495n
-    const negativeZero = width === 32 ? -2147483648 : -9223372036854775808n
-    const locals = `(module
-      (func (export "move") (param i32) (result i${width} i${width}) (local f${width})
-        i${width}.const ${payload} f${width}.reinterpret_i${width} local.tee 1
-        local.get 0 if f${width}.const -0 local.set 1 end
-        i${width}.reinterpret_f${width} local.get 1 i${width}.reinterpret_f${width}))`
-    for (const module of recoveredModules(locals)) {
-      const {move} = new WebAssembly.Instance(module).exports
-      assert.deepEqual(move(0), [payload, payload])
-      assert.deepEqual(move(1), [payload, negativeZero])
-    }
-
-    const wat = `(module
-      (import "env" "data" (memory 1))
-      (func (export "save") (param i32 i${width})
-        local.get 0 local.get 1 f${width}.reinterpret_i${width} f${width}.store offset=5 align=2)
-      (func (export "read") (param i32) (result i${width})
-        local.get 0 f${width}.load offset=3 align=1 i${width}.reinterpret_f${width})
-      (func (export "snapshot") (param i32) (result i${width})
-        local.get 0 f${width}.load offset=5
-        local.get 0 f${width}.const 0 f${width}.store offset=5
-        i${width}.reinterpret_f${width}))`
-    for (const module of recoveredModules(wat)) {
-      const data = new WebAssembly.Memory({initial: 1})
-      const {save, read, snapshot} = new WebAssembly.Instance(module, {env: {data}}).exports
-      const view = new DataView(data.buffer)
-      for (const bits of width === 32 ? [-2147483648, -8388607] : [-9223372036854775808n, -4503599627370495n]) {
-        save(0, bits)
-        assert.equal(width === 32 ? view.getInt32(5, true) : view.getBigInt64(5, true), bits)
-        assert.equal(read(2), bits)
-        assert.equal(snapshot(0), bits)
-        assert.equal(read(2), width === 32 ? 0 : 0n)
-        const last = data.buffer.byteLength - width / 8
-        save(last - 5, bits)
-        assert.throws(() => save(last - 4, width === 32 ? 0 : 0n), WebAssembly.RuntimeError)
-        assert.equal(read(last - 3), bits)
-        assert.throws(() => read(last - 2), WebAssembly.RuntimeError)
-      }
-    }
-    const source = readFileSync(join(root, 'selected.dx'), 'utf8')
-    assert.match(source, new RegExp(`memory/load-f${width} [^ ]+ :offset 3 :align 1 `))
-    assert.match(source, new RegExp(`memory/store-f${width} [^ ]+ :offset 5 :align 2 `))
-  }
-
-  const crossMemory = `(module
-    (memory 1) (memory $other i64 1)
-    (func (export "copy") (param i64 i64) (result i64)
-      local.get 0 local.get 1 f64.reinterpret_i64 f64.store $other offset=3 align=1
-      i32.const 0 local.get 0 f64.load $other offset=3 align=1 f64.store
-      i32.const 0 i64.load))`
-  for (const module of recoveredModules(crossMemory)) {
-    const {copy} = new WebAssembly.Instance(module).exports
-    assert.equal(copy(0n, -4503599627370495n), -4503599627370495n)
-    assert.throws(() => copy(4294967296n, 0n), WebAssembly.RuntimeError)
-  }
-
-  const pairs = `(module
-    (import "env" "sample" (func $sample (result f32 f64)))
-    (func $read (export "read") (result f32 f64) call $sample)
-    (func (export "tail") (result f32 f64) return_call $read)
-    (func (export "mixed") (result f64 i32)
-      f64.const -0 i32.const 42 return)
-    (func (export "bits") (result i64 f32)
-      f64.const -nan:0x42 i64.reinterpret_f64 f32.const -0)
-    (func (export "pick") (param i32) (result f64 f32)
-      local.get 0 if (result f64 f32)
-        f64.const 1.25 f32.const -0
-      else
-        f64.const -0 f32.const 3.5
-      end))`
-  for (const module of recoveredModules(pairs)) {
-    let calls = 0
-    const api = new WebAssembly.Instance(module, {env: {sample() {
-      calls++
-      return [-0, 1 + 2 ** -40]
-    }}}).exports
-    assert.deepEqual(api.read(), [-0, 1 + 2 ** -40])
-    assert.deepEqual(api.tail(), [-0, 1 + 2 ** -40])
-    assert.equal(calls, 2)
-    assert.deepEqual(api.mixed(), [-0, 42])
-    assert.deepEqual(api.bits(), [-4503599627370430n, -0])
-    assert.deepEqual(api.pick(1), [1.25, -0])
-    assert.deepEqual(api.pick(0), [-0, 3.5])
-  }
-
   const floatFixture = readFileSync(new URL('./fixtures/wasm-spec/float-literals.wast', import.meta.url), 'utf8')
   const floatModule = floatFixture.slice(floatFixture.indexOf('(module'), floatFixture.indexOf('(assert_return'))
   const bitCases = [...floatFixture.matchAll(/\(assert_return \(invoke "([^"]+)"\) \(i(32|64)\.const (0x[0-9a-f]+|[0-9]+)\)\)/g)]
@@ -207,42 +120,6 @@ export function checkFloatRecovery(root, recoveredModules, compile) {
   const literalBinary = floatFixture.match(/^\(module binary[\s\S]*?^\)/m)[0]
   for (const module of recoveredModules(literalBinary)) {
     assert.equal(new WebAssembly.Instance(module).exports['4294967249'](), 4294967249)
-  }
-
-  for (const width of [32, 64]) {
-    const bits = width === 32 ? -8388607 : -4503599627370495n
-    const wat = `(module
-      (func $copy (param f${width}) (result f${width}) local.get 0)
-      (func (export "bits") (param i32) (result i${width}) (local $x f${width})
-        local.get 0 if
-          f${width}.const -nan:0x1 call $copy local.set $x
-        end
-        local.get $x call $copy i${width}.reinterpret_f${width})
-      (func (export "pick") (param f${width} f${width} i32) (result f${width})
-        local.get 0 local.get 1 local.get 2 select (result f${width})))`
-    for (const module of recoveredModules(wat)) {
-      const {bits: read, pick} = new WebAssembly.Instance(module).exports
-      assert.equal(read(0), width === 32 ? 0 : 0n)
-      assert.equal(read(1), bits)
-      assert.equal(pick(-0, 1.5, 1), -0)
-      assert.equal(pick(-0, 1.5, 0), 1.5)
-    }
-  }
-
-  for (const width of [32, 64]) {
-    const f = 'f' + width, bits = 'i' + width + '.reinterpret_' + f
-    const wat = `(module
-      (func (export "absolute") (result i${width}) ${f}.const -nan:0x42 ${f}.abs ${bits})
-      (func (export "negative") (result i${width}) ${f}.const 0 ${f}.neg ${bits})
-      (func (export "copy") (result i${width}) ${f}.const nan:0x42 ${f}.const -0 ${f}.copysign ${bits}))`
-    const nan = width === 32 ? 0x7f800042n : 0x7ff0000000000042n
-    const sign = 1n << BigInt(width - 1)
-    for (const module of recoveredModules(wat)) {
-      const api = new WebAssembly.Instance(module).exports
-      assert.equal(BigInt(api.absolute()), nan)
-      assert.equal(BigInt(api.negative()), -sign)
-      assert.equal(BigInt(api.copy()), nan - sign)
-    }
   }
 
   for (const width of [32, 64]) {

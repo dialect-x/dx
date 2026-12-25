@@ -113,8 +113,7 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [full Wasm runner](tests/cli-files.mjs) schedules float and continuation recovery independently.
-The [launcher pipeline](tests/wasm/cli-recovery-pipeline/run.sh) also exercises formatting and selected exports without Node.
+The [float storage group](tests/wasm/float-storage-recovery/run.sh) checks signed zero, NaN payloads, memory boundaries and paired results through both compiler interfaces without Node.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +125,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move mixed-width floating-point memory copies and paired results from `tests/recovery-fixtures.mjs` to Wasmtime.
-Compare exact bit patterns, operand effects and traps in both compiler interfaces.
+Move the upstream float literal fixtures from `tests/recovery-fixtures.mjs` to Wasmtime.
+Check integer bit patterns, floating results and binary literals across recovery.
 
 ## Bootstrap details
 
