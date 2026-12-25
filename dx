@@ -1784,6 +1784,13 @@ if [[ ${1-} == --target ]]; then
     elif [[ $? == 1 ]]; then exit 1
     fi
   fi
+  if [[ $mode == build && ${3-} == --build-provider ]]; then
+    [[ $# == 6 && ${#module_flags[@]} == 0 && -n $4 && -n $5 && -n $6 ]] || { usage; exit 2; }
+    resolve_target "$standalone" "$2" wit-json
+    component_target "$standalone" "$workspace" "$entry" "" wit-json "$2" \
+      --build-provider "$4" "$5" "$6" -- "${component[@]}"
+    exit
+  fi
   if [[ $mode == build && ${3-} == --publish-provider ]]; then
     [[ $# == 7 && ${#module_flags[@]} == 0 && -n $4 && -n $5 && -n $6 && -n $7 && $7 != -* ]] || { usage; exit 2; }
     inventory=$7

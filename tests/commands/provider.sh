@@ -250,6 +250,57 @@ def check_providers(root):
     assert len(list((output / 'builds').iterdir())) == 4
     assert all((output / p).is_file() for p in [*older, *newer, *read_publication()])
 
+    builder = host / 'alternate' / 'build-stage.sh'
+    builder.write_text("""#!/bin/bash
+set -euo pipefail
+[ "$#" = 4 ]
+[ "$1" = "two words" ]
+[ -z "$2" ]
+[ "$3" = '$literal *' ]
+[ "$4" = $'two\\nlines π' ]
+[ "${PWD##*/}" = alternate ]
+[ "$DX_PROVIDER_TARGET" = widget ]
+[ "$DX_PROVIDER_TRIPLE" = x86_64-unknown-linux-gnu ]
+[ "$DX_PROVIDER_PROFILE" = release ]
+[ "$DX_PROVIDER_ID" = alternate ]
+if IFS= read -r input; then exit 27; fi
+mkdir "$DX_PROVIDER_STAGE/lib"
+printf '\\000asm\\001\\000\\000\\000' > "$DX_PROVIDER_STAGE/runtime.wasm"
+printf '\\000asm\\015\\000\\001\\000' > "$DX_PROVIDER_STAGE/lib/math.wasm"
+printf '%s' "$DX_PROVIDER_STAGE" > "$DX_PROVIDER_STAGE/config.json"
+cat > "$DX_PROVIDER_STAGE/artifacts.json" <<'JSON'
+{"format":"dx-artifacts-v1","provider":{"target":"widget","triple":"x86_64-unknown-linux-gnu","profile":"release","id":"alternate"},"files":[{"role":"core","path":"runtime.wasm"},{"role":"core","path":"lib/math.wasm"},{"role":"config","path":"config.json"}]}
+JSON
+""")
+    builder.chmod(0o755)
+    path = host / 'alternate' / 'build.json'
+    path.write_text(json.dumps({'targets': [
+        {'triple': triple, 'program': './build-stage.sh', 'args': ['two words', '', '$literal *', 'two\nlines π']},
+    ]}))
+    build = ['build', '--target', 'widget', '--build-provider', triple, 'release', 'alternate']
+    builder_source = builder.read_text()
+    writers = [subprocess.Popen([dx, *build], cwd=package, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+               for _ in range(2)]
+    for writer in writers:
+        stdout, stderr = writer.communicate()
+        assert writer.returncode == 0 and stdout == b'' and stderr == b'', (writer.returncode, stdout, stderr)
+    assert len(list((output / 'builds').iterdir())) == 6
+    newest = read_publication()
+    built_stages = [(p / 'config.json').read_text() for p in (output / 'builds').iterdir()]
+    assert len(set(p for p in built_stages if '/.dx-build-' in p)) == 2
+    assert not list(output.glob('.dx-build-*'))
+
+    previous = published.read_bytes()
+    builder.write_text(builder_source + '\nexit 17\n')
+    assert run(17, *build, cwd=package) == ''
+    assert published.read_bytes() == previous
+    builder.write_text(builder_source + '\nprintf "(module)" > "$DX_PROVIDER_STAGE/runtime.wasm"\n')
+    assert 'Expected a binary Wasm artifact' in run(1, *build, cwd=package, invalid=True)
+    assert published.read_bytes() == previous
+    assert all((output / p).is_file() for p in newest)
+    assert not list(output.glob('.dx-build-*'))
+    assert len(list((output / 'builds').iterdir())) == 6
+
     def widget(status, *options):
         ready = status == 'ready'
         report = json.loads(run(0 if ready else 1, *command, *options, viewport))

@@ -107,6 +107,10 @@
       "\"args\":[\"--example\",\"small runtime\",\"\"]}]}"))
     (check-builder (lambda [(data text/T)] (component-report/process builder-args
       (text/format (encoded-line data) "\n" (encoded-line provider) "\n" contract))))
+    (frame-args (array/map builder-args (lambda [arg]
+      (if (text/= arg "--plan-provider-build") "--provider-build-frame" arg))))
+    (frame (component-report/process frame-args
+      (text/format (encoded-line builder) "\n" (encoded-line provider) "\n" contract)))
     (check (lambda [(data text/T)] (component-report/process args
       (text/format (encoded-line data) "\n" (encoded-line provider) "\n" contract))))]
     (and
@@ -115,6 +119,9 @@
       (result/is-err (check (text/replace source "aux/math.wasm" "canvas.wasm")))
       (match (check-builder builder)
         ((Ok {ready true :output}) (text/contains output "\"args\":[\"--example\",\"small runtime\",\"\"]"))
+        (_ false))
+      (match frame
+        ((Ok {ready true output "host/web\u0000./compile.sh\u0000--example\u0000small runtime\u0000\u0000"}) true)
         (_ false))
       (match (check-builder (text/replace builder "wasm32-unknown-unknown" "wasm32-wasip2"))
         ((Err "host/web/build.json: No builder declared for wasm32-unknown-unknown") true)

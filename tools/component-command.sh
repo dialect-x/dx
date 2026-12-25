@@ -192,15 +192,11 @@ component_artifacts() (
   printf '%s\n' "$output"
 ) <"$2"
 
-# Switch inventories only after copying and checking all the versioned files.
-component_publish() (
-  local inventory=$1 report=$2 output=$3 decoder=$4 dir name key generation= transaction
-  local source_json prefix folder
+component_output_directory() {
+  local dir name
   local -a folders
-  IFS= read -r source_json <"$report"
-  prefix=${source_json%\"files\":*}
   dir=$PWD
-  IFS=/ read -r -a folders <<<"$output/builds"
+  IFS=/ read -r -a folders <<<"$1"
   for name in "${folders[@]}"; do
     dir=$dir/$name
     if [[ ! -d $dir && ! -L $dir ]]; then mkdir -p -- "$dir"; fi
@@ -209,6 +205,35 @@ component_publish() (
       return 1
     fi
   done
+  printf '%s\n' "$dir"
+}
+
+# The plan's NUL-delimited fields preserve empty arguments, whitespace and newlines.
+component_run_builder() (
+  local frame=$1 build_stage=$2 target=$3 triple=$4 profile=$5 id=$6 cwd program argument
+  local -a arguments=()
+  {
+    IFS= read -r -d '' cwd
+    IFS= read -r -d '' program
+    while IFS= read -r -d '' argument; do arguments+=("$argument"); done
+  } <"$frame"
+  cd -P -- "$cwd"
+  if [[ $program != ./* ]]; then
+    local tool
+    tool=$(type -P -- "$program") || { echo "Provider builder not found: $program" >&2; return 1; }
+    program=$tool
+  fi
+  DX_PROVIDER_STAGE=$build_stage DX_PROVIDER_TARGET=$target DX_PROVIDER_TRIPLE=$triple \
+    DX_PROVIDER_PROFILE=$profile DX_PROVIDER_ID=$id "$program" "${arguments[@]}" </dev/null
+)
+
+# Switch inventories only after copying and checking all the versioned files.
+component_publish() (
+  local inventory=$1 report=$2 output=$3 decoder=$4 dir key generation= transaction
+  local source_json prefix folder
+  IFS= read -r source_json <"$report"
+  prefix=${source_json%\"files\":*}
+  dir=$(component_output_directory "$output/builds")
   dir=${dir%/builds}
   if ! component_inventory "$dir/artifacts.json" "$prefix"; then
     echo "Invalid provider output inventory: $dir/artifacts.json" >&2
@@ -309,7 +334,7 @@ component_command() (
     decoder=$run_module
   fi
   if [[ $artifact == wit* ]]; then
-    local header action=--index candidate= publish= builder= id=
+    local header action=--index candidate= publish= builder= id= build_dir=
     local -a plan=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -319,7 +344,10 @@ component_command() (
       plan=("$target" "${selection[@]:1}")
       candidate=${selection[4]}
       component_discover
-    elif [[ ${selection[0]-} == --plan-provider-build ]]; then
+    elif [[ ${selection[0]-} == --plan-provider-build || ${selection[0]-} == --build-provider ]]; then
+      if [[ ${selection[0]} == --build-provider ]]; then
+        publish=out/$target/${selection[1]}/${selection[2]}/${selection[3]}
+      fi
       action=--plan-provider-build
       id=${selection[3]}
       plan=("$target" "${selection[@]:1}")
@@ -347,14 +375,29 @@ component_command() (
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"
     {
-      if [[ -n $candidate ]]; then component_manifest "$candidate" "provider inventory"; fi
-      if [[ -n $builder ]]; then component_manifest "$builder" "provider build declaration"; fi
       for path in "${selection[@]}"; do component_manifest "$path"; done
       component_tool component wit --no-docs --json "$work/wit"
     } >"$work/graph"
+    if [[ -n $builder ]]; then
+      component_manifest "$builder" "provider build declaration" >"$work/builder"
+      if [[ -z $publish ]]; then
+        cat "$work/builder" "$work/graph" |
+          "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}"
+        exit
+      fi
+      cat "$work/builder" "$work/graph" |
+        "${wasm_runner[@]}" "$decoder" --provider-build-frame "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/argv"
+      build_dir=$(component_output_directory "$publish")
+      stage=$(mktemp -d -- "$build_dir/.dx-build-XXXXXXXX")
+      component_run_builder "$work/argv" "$stage" "${plan[@]:0:4}"
+      candidate=$stage/artifacts.json
+      action=--check-provider-artifacts
+      plan=("${plan[@]:0:4}" "$candidate")
+    fi
     if [[ -n $candidate ]]; then
-      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" \
-        <"$work/graph" >"$work/report"
+      component_manifest "$candidate" "provider inventory" >"$work/inventory"
+      cat "$work/inventory" "$work/graph" |
+        "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/report"
       if [[ -n $publish ]]; then
         component_publish "$candidate" "$work/report" "$publish" "$decoder"
       else

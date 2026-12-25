@@ -137,7 +137,33 @@ Readers that already opened that inventory can continue to use its files after a
 If two publishers succeed concurrently, the inventory from the last rename is current.
 The launcher retains all published generations.
 Remove earlier generations only after their readers have finished.
-Automatic builder invocation remains planned.
+## Running a provider builder
+
+Run `dx build` in the package directory to build and publish one explicitly selected implementation.
+
+```sh
+dx build --target widget --build-provider x86_64-unknown-linux-gnu release display-full
+```
+
+Use this command for packages whose build code you trust.
+The launcher runs the declared program in the implementation directory with its literal arguments and the caller's environment.
+The builder receives EOF on standard input and its output streams go to the caller.
+The program receives these additional environment variables.
+
+| Variable | Value |
+| --- | --- |
+| `DX_PROVIDER_STAGE` | Absolute path to this invocation's private staging directory |
+| `DX_PROVIDER_TARGET` | Named component target |
+| `DX_PROVIDER_TRIPLE` | Exact build triple |
+| `DX_PROVIDER_PROFILE` | Build profile |
+| `DX_PROVIDER_ID` | Local provider implementation ID |
+
+Write files under `DX_PROVIDER_STAGE` and include their relative paths in `DX_PROVIDER_STAGE/artifacts.json`.
+A builder's nonzero exit status is returned to the caller.
+If the builder succeeds, the launcher validates its inventory and copies and checks the staged files before switching the published inventory.
+The launcher's temporary stage is removed when the command exits.
+Concurrent invocations receive different stages.
+A builder that uses a shared toolchain cache is responsible for managing that cache.
 
 Read the inventory once and use its paths because the directory can also contain files from earlier builds.
 An unchanged build reuses identical files and a failed build leaves the previous inventory usable.

@@ -1458,6 +1458,31 @@ check_component_target() (
   test -s "$publication/artifacts.json"
   cmp runtime.wasm "$publication"/builds/*/runtime.wasm
   cmp lib/math.wasm "$publication"/builds/*/lib/math.wasm
+  (
+    cd host/viewport-wasmtime
+    (set -C; cat > build-provider.sh <<'SH'
+#!/bin/sh
+set -eu
+test "$#" = 2
+test "$1" = --features
+test "$2" = 'small runtime'
+test "$DX_PROVIDER_ID" = viewport-wasmtime
+mkdir "$DX_PROVIDER_STAGE/lib"
+cp ../../runtime.wasm "$DX_PROVIDER_STAGE/"
+cp ../../lib/math.wasm "$DX_PROVIDER_STAGE/lib/"
+cp ../../candidate.json "$DX_PROVIDER_STAGE/artifacts.json"
+SH
+    )
+    chmod +x build-provider.sh
+  )
+  cp "$publication/artifacts.json" previous-provider.json
+  dx build --workspace ../.. --target widget --build-provider x86_64-unknown-linux-gnu release viewport-wasmtime
+  ! cmp -s "$publication/artifacts.json" previous-provider.json
+  local generation
+  for generation in "$publication"/builds/*; do
+    cmp runtime.wasm "$generation/runtime.wasm"
+    cmp lib/math.wasm "$generation/lib/math.wasm"
+  done
   cp "$source/app/viewport/widget.dx" .
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget

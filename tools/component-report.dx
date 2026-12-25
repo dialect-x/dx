@@ -247,7 +247,8 @@
         (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
         (paths (array/map (get data files) (lambda [file] (get file path))))]
         (variant _ Ok (new provider-report/Reply true (text/format output "\n" (text/join paths "\n"))))))
-    ((:array "--plan-provider-build" "wit-json" header world target triple profile id path :rest paths)
+    ((:array (:as (:or "--plan-provider-build" "--provider-build-frame") action)
+      "wit-json" header world target triple profile id path :rest paths)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (declaration (try/result (manifest path input)))
@@ -257,9 +258,15 @@
           (text/format "Unknown planned provider " (json/quote id)))))
         (command (try/result (build-command (get declaration source) triple)
           :map-error (lambda [why] (text/format path ": " why))))
-        (output (try/result (json/write (new BuildPlan target triple profile id (text/format "host/" id)
-          (get command program) (get command args) (get dest directory) "artifacts.json" (get dest inventory)))
-          :map-error (lambda [_] "Cannot encode provider builder plan")))]
+        (cwd (text/format "host/" id))
+        (program (get command program))
+        (args (get command args))
+        (output (if (text/= action "--provider-build-frame")
+          (text/format cwd "\u0000" program "\u0000"
+            (text/join (array/map args (lambda [arg] (text/format arg "\u0000"))) ""))
+          (try/result (json/write (new BuildPlan target triple profile id cwd program args
+            (get dest directory) "artifacts.json" (get dest inventory)))
+            :map-error (lambda [_] "Cannot encode provider builder plan"))))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--address-provider-artifacts" prefix)
       (let/* [
@@ -281,12 +288,15 @@
 
 ; Prints the requested dependency report and fails if a provider is missing or incompatible.
 (fn main [] unit/T
-  (match (cli/read-stdin-text)
-    ((Ok input)
-      (match (process (cli/args) input)
-        ((Ok {:ready :output})
-          (do
-            (if (text/= output "") () (cli/println output))
-            (if ready () (cli/exit 1))))
-        ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
-    (_ (do (cli/eprintln "Cannot read component report input") (cli/exit 1)))))
+  (let args (cli/args)
+    (match (cli/read-stdin-text)
+      ((Ok input)
+        (match (process args input)
+          ((Ok {:ready :output})
+            (do
+              (match args
+                ((:array "--provider-build-frame" :rest _) (cli/print output))
+                (_ (if (text/= output "") () (cli/println output))))
+              (if ready () (cli/exit 1))))
+          ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
+      (_ (do (cli/eprintln "Cannot read component report input") (cli/exit 1))))))

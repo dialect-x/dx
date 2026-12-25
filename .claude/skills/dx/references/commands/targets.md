@@ -140,6 +140,7 @@ Commands and components share the same target names within a library.
 `dx build --module --target NAME` publishes `ENTRY.core.wasm` or writes to `-o FILE` after the same WIT checks.
 Use this core module with an adapter that implements the required imports and canonical ABI conventions.
 Use `dx build --target NAME --out-dir DIR` to publish both files together.
+Use `dx build --target NAME --build-provider TRIPLE PROFILE ID` to [run a declared builder](../../../../../docs/spec/components.md#running-a-provider-builder) and publish its output.
 For a completed provider stage, see [publishing a provider build](../../../../../docs/spec/components.md#publishing-a-provider-build).
 For example, from `app/viewport` run `../../dx build --workspace ../.. --target widget --out-dir out/widget`.
 Read [the inventory](../../../../../docs/spec/components.md#component-output-directories) at `out/widget/artifacts.json` to find the current files by role.
