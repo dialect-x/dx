@@ -79,8 +79,7 @@ For partial patterns, check the same three replies with a discarded tail, a name
 Count allocations in the emitted Wasm and test reference identity separately with a pair in the final native slot.
 Compare observable argument order and keep a discarded trapping instruction in the fixture.
 If Wasmtime rejects a recovered module for combining GC and stack switching, inspect generated storage for unnecessary arrays.
-For necessary GC allocations, use `checkWithGC` in the continuation fixtures.
-It validates with wasm-tools and executes on V8 builds with WasmFX.
+For necessary GC allocations, [validate each generation](../../../../../tests/wasm/continuation-recovery/run.sh) with wasm-tools and [run the original and rebuilt modules](../../../../../tests/continuation-recovery.mjs) on V8 builds with WasmFX.
 Report validation separately when execution is unavailable.
 
 For callback identities embedded in generic arguments, run `verify/abi.sh phantom --optimized`.

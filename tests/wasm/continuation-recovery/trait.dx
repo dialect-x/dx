@@ -1,0 +1,39 @@
+(import std/pair)
+
+; Associates a continuation array with its input and output types.
+(trait Resume (type Input) (type Output) (run [Self Input] Output))
+
+; Names a job that returns its input and another value.
+(type/alias (Job A B) (cont/T A [A B]))
+
+(fn/private (last A B) [(jobs (array/T (Job A B))) (n A)] B
+  (let [_ b] (cont/resume (array/get jobs 0) n) b))
+
+; Projects the last result of a two-result job.
+(impl Resume (array/T (Job A B)) :params [A B]
+  (type Input A) (type Output B) (run last))
+
+(fn/private (notify A) [(jobs (array/T (cont/T A []))) (n A)] unit/T
+  (cont/resume (array/get jobs 0) n))
+
+; Resumes a job that returns no values.
+(impl Resume (array/T (cont/T A [])) :params [A]
+  (type Input A) (type Output unit/T) (run notify))
+
+; Accumulates the value sent to the first job.
+(global (mut total) i32/T 0)
+
+(fn/private record [(n i32/T)] unit/T
+  (global/set total (+ (global/get total) n)))
+
+(fn/private parts [(n i32/T)] (pair/T i32/T i64/T)
+  (pair/make n (i64/from-i32 (+ n (global/get total)))))
+
+; Resumes jobs with different result counts through the same trait.
+(fn run [] i64/T
+  (let/* [
+    (events (array/literal (cont/T i32/T []) (cont/new (ref/values record))))
+    (jobs (array/literal (Job i32/T i64/T) (cont/new (ref/values parts))))]
+    (do
+      (method Resume run events 2)
+      (method Resume run jobs 40))))

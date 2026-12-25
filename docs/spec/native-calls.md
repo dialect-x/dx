@@ -56,7 +56,7 @@ The linking tests pair each original and rebuilt provider with both clients.
 The standalone reader also preserves an array result when a continuation moves from a mutable global into a table before resumption.
 
 [Recursive record callbacks](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can receive and return a typed continuation.
-The [continuation tests](../../tests/continuation-recovery.mjs) resume values through required and nullable signatures across two rebuilds.
+The [continuation tests](../../tests/wasm/continuation-recovery/run.sh) resume values through required and nullable signatures across two rebuilds.
 A separate test passes a record to the resumed function and checks that selecting only the enclosing record keeps the parameter type visible.
 
 [Recursive record callbacks](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can receive and return earlier standalone typed function references.

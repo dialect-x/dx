@@ -70,7 +70,7 @@ These include standalone functions, continuations and members of earlier groups 
 The reader preserves the parameter types, results and nullability of nested function and continuation references.
 For example, `(FnRef Node (cont/T Point i32/T) (cont/T Point i32/T))` can pass a continuation through a visitor on `Node`.
 Selecting an export that exposes only `Node` also exposes `Point` through the continuation signature.
-The [continuation tests](../../../../../tests/continuation-recovery.mjs) resume the returned continuation with a record and check its field value.
+The [continuation tests](../../../../../tests/wasm/continuation-recovery/point.wat) resume the returned continuation with a record and check its field value.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [identity rules for records and declared arrays in native result lists](functions.md).
 A callback whose signature refers back to the record must be final and have no parent.

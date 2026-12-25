@@ -38,7 +38,7 @@ export async function runFixtures(work, groups, compiler, requested) {
   const extra = fixtures.includes('runtime-interface') ? Math.min(2, Math.max(0, jobs - fixtures.length)) : 0
   const checks = fixtures.map(group => {
     const entry = join(work, group)
-    if (group.startsWith('cli-')) {
+    if (group.startsWith('cli-') || group === 'continuation-recovery') {
       return [group, 'bash', 'tests/wasm/group.sh', group, '--compiler', driver]
     }
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
@@ -49,10 +49,6 @@ export async function runFixtures(work, groups, compiler, requested) {
     if (group === 'runtime' || group === 'runtime-core') {
       const part = group === 'runtime-core' ? ['--core'] : []
       return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/runtime.mjs', entry, '--compiler', driver, ...part]
-    }
-    if (group === 'continuation-recovery') {
-      return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs',
-        '--compiler', driver, '--worker', group]
     }
     throw new Error('Unknown Wasm fixture ' + group)
   })

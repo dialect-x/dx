@@ -1,0 +1,23 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private source [(path text/T)] text/T
+  (match (cli/read-file-text path)
+    ((Ok value) value)
+    (_ (do (cli/eprintln path) (trap)))))
+
+(fn/private signature [(path text/T) (slot text/T)] unit/T
+  (if (text/contains (source path) (text/join (array/literal text/T " " slot " " slot ")") "")) ()
+    (do (cli/eprintln path) (cli/exit 1))))
+
+; Checks the recursive callback's input and result and the types reached only through its signature.
+(fn main [] unit/T
+  (let selected (source "selected.dx")
+    (do
+      (signature "required-1.dx" "(cont/T i64/T i32/T)")
+      (signature "required-2.dx" "(cont/T i64/T i32/T)")
+      (signature "nullable-1.dx" "(Nullable (cont/T i64/T i32/T))")
+      (signature "nullable-2.dx" "(Nullable (cont/T i64/T i32/T))")
+      (if (and (text/contains selected "(struct point ") (text/contains selected "(cont/T point i32/T)")) ()
+        (do (cli/eprintln selected) (cli/exit 1))))))

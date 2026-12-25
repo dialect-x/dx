@@ -51,7 +51,7 @@ Two positions in a recursion group keep distinct identities even if their signat
 The [link tests](../../tests/signatures.mjs) exchange exceptions between dX and independent Wasm modules and check native suspension replies.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader.md) can widen a child continuation from an immutable global and keep a narrower element segment when it initializes a parent table.
-[Recovery tests](../../tests/continuation-recovery.mjs) copy and resume two independent continuations through a table and an array.
+[Recovery tests](../../tests/wasm/continuation-recovery/copy.wat) copy and resume two independent continuations through a table and an array.
 [Declaration tests](../../tests/standalone/wasm.test.dx) reject narrowing, mutable source globals and incompatible nullability.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.

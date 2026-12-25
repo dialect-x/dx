@@ -1,0 +1,28 @@
+(import std/contref :as erased)
+
+; Names a slot for an erased continuation.
+(type/alias Slot (Nullable erased/T))
+
+; Stores a nullable erased reference.
+(global (mut stored) Slot (ref/null erased/T))
+
+; Holds aliases copied through different paths.
+(table slots Slot 2)
+
+(fn/private work [] i32/T 42)
+
+(fn/private pass [(k (cont/T i32/T))] erased/T k)
+
+; Resumes a typed alias after storing the erased continuation.
+(fn run [] i32/T
+  (let/* [
+    (typed (cont/new (ref/func work)))
+    ((handle erased/T) typed)
+    (source (array/literal (cont/T i32/T) typed))
+    (target (array/new-default Slot 1))
+    (_ (array/copy target 0 source 0 1))
+    (_ (table/set slots 0 (array/get target 0)))
+    (_ (global/set stored (ref/nullable handle)))
+    (_ (table/set slots 1 (ref/nullable (pass typed))))]
+    (if (or (ref/is-null (global/get stored)) (ref/is-null (table/get slots 0))
+      (ref/is-null (table/get slots 1))) 0 (cont/resume typed))))

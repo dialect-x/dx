@@ -1,13 +1,11 @@
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
 import {execFileSync} from 'node:child_process'
 import {cliGroups, runFixtures, sharedGroups} from './cli-files.mjs'
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {dirname, join} from 'node:path'
+import {join} from 'node:path'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {memoryFixtures, moduleCompiler} from './fixture.mjs'
-import {checkContinuations} from './continuation-recovery.mjs'
-import {buildReader, compileReader} from '../tools/wasm-to-dx.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 
@@ -32,26 +30,10 @@ async function checkInterface(work, compile) {
   }
 }
 
-function checkContinuationRecovery(root, compileModule) {
-  const binaryPath = join(root, 'out.wasm')
-  const reader = selected
-    ? buildReader(selected)
-    : compileReader(source => {
-      const recovery = readFileSync(join(dirname(source), 'recovery.dx'), 'utf8')
-      return new WebAssembly.Module(compileModule(readFileSync(source, 'utf8'), new Map([['recovery', recovery]])))
-    })
-  function reverse(...names) {
-    const [status, value] = reader.recover(reader.input(readFileSync(binaryPath)), reader.labels(names), false)
-    const message = reader.readText(value) + '\n'
-    return {status, stdout: status ? '' : message, stderr: status ? message : ''}
-  }
-  checkContinuations(binaryPath, reverse, compileModule)
-}
-
 let recoveryFixture
-const drivers = sharedGroups()
+// GC continuation execution still needs V8, so keep this driver outside the shared inventory.
+const drivers = [...sharedGroups(), 'continuation-recovery']
 const groups = {
-  'continuation-recovery': checkContinuationRecovery,
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [
     name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
   ])),
@@ -67,8 +49,6 @@ const groups = {
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
 const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
-// The parent scheduler reports elapsed time for each worker.
-const worker = names[0] === '--worker' && names.shift()
 const requested = names[0] === '--jobs' ? names.splice(0, 2)[1] : undefined
 // These groups only need the module compiler and never launch the command themselves.
 const available = adapter
@@ -89,7 +69,7 @@ if (names.length === 1 && names[0] === '--list') {
       for (const name of ['integer-data', 'scalar-memory', 'bulk-memory']) if (!names.includes(name)) names.push(name)
     }
     const fullInterface = names.includes('wasm-interface')
-    const precompile = fullInterface || names.includes('continuation-recovery') ||
+    const precompile = fullInterface ||
       names.includes('callback-recovery') || names.includes('gc-recovery') ||
       names.includes('wasm-bodies') || names.includes('wasm-sections')
     const included = fullInterface
@@ -108,7 +88,7 @@ if (names.length === 1 && names[0] === '--list') {
         }
         await groups[name](work, compile)
       }
-      if (!worker) console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
+      console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))
     if (cli.length) await runFixtures(join(work, 'cli'), cli, selected, requested)

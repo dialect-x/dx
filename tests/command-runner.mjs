@@ -186,7 +186,8 @@ try {
   writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'bytes module\nsecond focused\nthird command\n', {flag: 'wx'})
   mkdirSync(join(cwd, 'tests/wasm/bytes'), {recursive: true})
   for (const file of ['check.dx', 'run.sh']) writeFileSync(join(cwd, 'tests/wasm/bytes', file), '', {flag: 'wx'})
-  writeFileSync(join(cwd, 'tests/wasm/group.sh'), `test "$1" = bytes && test "$2" = --compiler && test -f "$3" || exit 9
+  writeFileSync(join(cwd, 'tests/wasm/group.sh'), `case "$1" in bytes|continuation-recovery) ;; *) exit 9 ;; esac
+    test "$2" = --compiler && test -f "$3" || exit 9
     exec node tests/runtime.mjs ignored "$2" "$3" "$1"`, {flag: 'wx'})
   for (const [jobs, parts] of [
     ['1', [[]]],
@@ -211,7 +212,7 @@ try {
     assert.equal(scheduled.status, 0, scheduled.stderr)
     const requests = scheduled.stdout.split('\n').filter(line => line.startsWith('[')).map(line => JSON.parse(line))
     assert.deepEqual(requests, [
-      ['--compiler', join(recovery, 'cli-driver.wasm'), '--worker', 'continuation-recovery'],
+      ['--compiler', join(recovery, 'cli-driver.wasm'), 'continuation-recovery'],
     ])
   }
   const adapterArgs = ['--adapter', compiler]

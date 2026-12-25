@@ -1,0 +1,28 @@
+; Names an integer continuation.
+(type/alias Job (cont/T i32/T i32/T))
+
+; Stores a mutable job and two immutable aliases.
+(struct Root [(mut job (Nullable Job)) (first (Nullable contref/T)) (empty (Nullable Job))] :wasm/open)
+
+; Narrows the immutable fields of the root.
+(struct Leaf [(mut job (Nullable Job)) (first Job) (empty (Nullable nocont/T))] :wasm/parent Root)
+
+(fn/private inc [(n i32/T)] i32/T (+ n 1))
+
+; Creates a leaf with a fresh first job.
+(fn make [] Leaf (new Leaf (ref/null Job) (cont/new (ref/func inc)) (ref/null nocont/T)))
+
+; Replaces the shared job through the parent view.
+(fn store [(r Root)] unit/T (set r job (cont/new (ref/func inc))))
+
+; Resumes the shared job through the parent.
+(fn parent [(r Root)] i32/T (cont/resume (get r job) 20))
+
+; Resumes the shared job through the child.
+(fn child [(l Leaf)] i32/T (cont/resume (get l job) 41))
+
+; Resumes the required first job.
+(fn first [(l Leaf)] i32/T (cont/resume (get l first) 6))
+
+; Checks the null field through the parent.
+(fn empty [(r Root)] bool/T (ref/is-null (get r empty)))
