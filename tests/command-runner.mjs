@@ -185,7 +185,8 @@ try {
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler(args) { return args.splice(0, 2)[1] }', {flag: 'wx'})
   const modules = [
     'bytes', 'atomic-recovery', 'simd-recovery',
-    'callback-entry-recovery', 'callback-subtype-recovery', 'callback-tail-recovery', 'callback-limit-recovery',
+    'callback-entry-recovery', 'callback-group-recovery', 'callback-subtype-recovery',
+    'callback-tail-recovery', 'callback-limit-recovery',
   ]
   const inventory = modules.map(name => name + ' module\n').join('')
   writeFileSync(join(cwd, 'tests/wasm-groups.txt'), inventory + 'second focused\nthird command\n', {flag: 'wx'})

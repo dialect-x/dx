@@ -122,12 +122,13 @@ The [recursive callback checks](../../../../../tests/wasm/callback-entry-recover
 Check the tail call operand in the emitted body because calling a local function of the same type can pass a runtime signature test.
 The [sibling checks](../../../../../tests/wasm/callback-entry-recovery/sibling.sh) exchange functions in both directions between whole and individually selected exports.
 They reject a sibling with identical slots in a different position of the recursive group.
-The [function group checks](../../../../../tests/wasm/callback-entry-recovery/group.sh) also link providers recovered from repeated groups and check that an ungrouped function cannot substitute for a member.
-The [mixed group checks](../../../../../tests/wasm/callback-entry-recovery/mixed.sh) pass packed records and arrays between modules and reject a provider whose group changes the record field width.
-The [recursive member checks](../../../../../tests/wasm/callback-entry-recovery/member.sh) exchange records containing callbacks and reject a changed field target or member order.
-The [earlier member checks](../../../../../tests/wasm/callback-entry-recovery/earlier.sh) change one parameter or field target and exchange callbacks through records and arrays.
-The [storage checks](../../../../../tests/wasm/callback-entry-recovery/storage.sh) narrow a field after merging duplicate groups and check its parent across module boundaries.
-Use `callback-entry-recovery` for entries, casts, mixed groups, sibling types and recursive calls.
+The [function group checks](../../../../../tests/wasm/callback-group-recovery/group.sh) also link providers recovered from repeated groups and check that an ungrouped function cannot substitute for a member.
+The [mixed group checks](../../../../../tests/wasm/callback-group-recovery/mixed.sh) pass packed records and arrays between modules and reject a provider whose group changes the record field width.
+The [recursive member checks](../../../../../tests/wasm/callback-group-recovery/member.sh) exchange records containing callbacks and reject a changed field target or member order.
+The [earlier member checks](../../../../../tests/wasm/callback-group-recovery/earlier.sh) change one parameter or field target and exchange callbacks through records and arrays.
+The [storage checks](../../../../../tests/wasm/callback-group-recovery/storage.sh) narrow a field after merging duplicate groups and check its parent across module boundaries.
+Use `callback-entry-recovery` for entries, casts, sibling types and recursive calls.
+Use `callback-group-recovery` for recursive groups with functions, records and arrays.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
 The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.
 Check both the emitted opcode and its result because a normal call can return the same result as a tail call.

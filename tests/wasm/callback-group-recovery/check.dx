@@ -1,0 +1,46 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/wasm)
+
+(fn/private expect [(name text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected recursive group in " name)) (cli/exit 1))))
+
+(fn/private count [(name text/T) (form text/T) (expected i32/T)] unit/T
+  (let source (match (cli/read-file-text (text/format name ".dx")) ((Ok data) data) (_ (trap)))
+    (expect name (= (array/length (text/split source form)) (+ expected 1)))))
+
+(fn/private selected [(name text/T) (target text/T)] unit/T
+  (let bytes (match (cli/read-file-bytes (text/format name ".wasm") 1048576) ((Ok data) data) (_ (trap)))
+    (expect name
+      (match (wasm/exports bytes)
+        ((Ok (Link {kind (Function) name n} (Empty))) (text/= n target))
+        (_ false)))))
+
+; Checks the recovered type declarations and the public surface of selected functions.
+(fn main [] unit/T
+  (do
+    (count "group-all" "(wasm/rec " 1)
+    (count "repeated-all" "(wasm/rec " 1)
+    (count "mixed-all" "(wasm/rec " 2)
+    (count "mixed-read" "(wasm/rec " 1)
+    (count "member-all" "(wasm/rec " 1)
+    (count "earlier-all" "(wasm/rec " 3)
+    (count "storage-all" "(wasm/rec " 2)
+    (count "left" "(fn/type " 2)
+    (count "right" "(fn/type " 2)
+    (count "plain" "(fn/type " 0)
+    (count "first-nullable" "(fn/type " 3)
+    (count "first-result" "(fn/type " 3)
+    (count "first-record" "(fn/type " 2)
+    (array/for-each (array/literal text/T "inc" "make" "apply" "invoke" "arg" "field")
+      (lambda [name] (selected (text/format "earlier-" name) name)))
+    (array/for-each (array/literal text/T "visit" "other" "make" "run")
+      (lambda [name] (selected (text/format "member-" name) name)))
+    (selected "storage-run" "run")
+    (selected "stored-inc" "inc")
+    (selected "stored-run" "run")
+    (selected "mixed-read" "read")
+    (selected "mixed-run" "run")
+    (selected "mixed-wrong" "wrong")
+    (selected "consumer-sum" "sum")))

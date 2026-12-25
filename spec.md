@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [earlier member checks](tests/wasm/callback-entry-recovery/earlier.sh) exchange callbacks through records and arrays without Node and distinguish changes to a single parameter or field target.
-The [storage checks](tests/wasm/callback-entry-recovery/storage.sh) verify narrowed fields across modules after recovery merges duplicate groups.
+The [recursive group checks](tests/wasm/callback-group-recovery/run.sh) run independently from the [entry checks](tests/wasm/callback-entry-recovery/run.sh).
+Use `tests/run-wasm.sh callback-group-recovery` for mixed groups, narrowed fields and links to earlier members.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.

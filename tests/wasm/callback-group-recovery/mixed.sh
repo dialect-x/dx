@@ -32,8 +32,6 @@ WAT
 WAT
   recover_source mixed mixed-all
   recover_source mixed mixed-read read
-  test "$(grep -c '^(wasm/rec ' "$work/mixed-all.dx")" = 2
-  test "$(grep -c '^(wasm/rec ' "$work/mixed-read.dx")" = 1
   grep -q ':wasm/type ' "$work/mixed-read.dx"
   recover_source mixed-client mixed-run run
   recover_source mixed-client mixed-wrong wrong

@@ -2,7 +2,7 @@ group_types='(rec (type $left (func (result i32))) (type $right (func (result i3
   (type $plain (func (result i32)))'
 
 prepare_groups() {
-  local name extra left sibling count
+  local name extra left sibling
   for name in group repeated; do
     extra=''
     left='$left'
@@ -17,22 +17,17 @@ prepare_groups() {
   (func (export "plain") (type \$plain) i32.const 20))
 WAT
     recover_source "$name" "$name-all"
-    test "$(grep -c '^(wasm/rec ' "$work/$name-all.dx")" = 1
   done
   for name in left right plain; do
     recover_source group "$name" "$name"
-    count=2
-    if [[ $name == plain ]]; then count=0; fi
-    test "$(grep -c '^(fn/type ' "$work/$name.dx")" = "$count"
   done
 
   # Selecting the first member still requires validating its unused siblings.
   for name in nullable result record; do
-    count=3
     case $name in
       nullable) sibling='(sub (func (param (ref null 2))))' ;;
       result) sibling='(func (result (ref 2)))' ;;
-      record) sibling='(struct)'; count=2 ;;
+      record) sibling='(struct)' ;;
     esac
     wasm-tools parse -o "$work/unused-$name.wasm" <<WAT
 (module (rec (type \$first (func)) (type (func)) (type $sibling))
@@ -40,7 +35,6 @@ WAT
 WAT
     wasm-tools validate "$work/unused-$name.wasm"
     recover_source "unused-$name" "first-$name" first
-    test "$(grep -c '^(fn/type ' "$work/first-$name.dx")" = "$count"
   done
 
   wasm-tools parse -o "$work/consumer.wasm" <<WAT

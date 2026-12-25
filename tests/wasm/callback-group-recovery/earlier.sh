@@ -34,7 +34,6 @@ WAT
   # The imported function only takes an integer but a sibling needs a nominal record identity.
   expect_failure earlier-client "$message" run
   recover_source earlier earlier-all
-  test "$(grep -c '^(wasm/rec ' "$work/earlier-all.dx")" = 3
   earlier_exports=(inc make apply invoke arg field)
   earlier_builds=(earlier-all)
   for name in "${earlier_exports[@]}"; do

@@ -85,6 +85,7 @@ continuation-link-recovery module
 atomic-recovery module
 simd-recovery module
 callback-entry-recovery module
+callback-group-recovery module
 callback-subtype-recovery module
 callback-tail-recovery module
 callback-limit-recovery module

@@ -3,16 +3,6 @@ source "$fixtures/cycle.sh"
 prepare_cycles
 source "$fixtures/sibling.sh"
 prepare_siblings
-source "$fixtures/group.sh"
-prepare_groups
-source "$fixtures/mixed.sh"
-prepare_mixed
-source "$fixtures/member.sh"
-prepare_members
-source "$fixtures/earlier.sh"
-prepare_earlier
-source "$fixtures/storage.sh"
-prepare_storage
 # Both branches widen the first value, so the fallthrough call needs a cast.
 for name in branch fail; do
   op=br_on_cast
@@ -35,18 +25,14 @@ recover_source cast cast-all
 recover_source read read-all
 cp "$fixtures"/{api,direct}.dx "$work/"
 compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all \
-  self-all mutual-all self-run mutual-run "${sibling_builds[@]}" "${group_builds[@]}" "${mixed_builds[@]}" \
-  "${member_builds[@]}" "${earlier_builds[@]}" outside-f storage-all storage-run
-for name in earlier member mixed mark storage; do
-  recover_source "$name-all" "$name-again"
-done
+  self-all mutual-all self-run mutual-run "${sibling_builds[@]}"
+recover_source mark-all mark-again
 recover_source direct direct-all
 for name in self mutual; do
   recover_source "$name-all" "$name-again"
   recover_source "$name-all" "$name-all-run" run
 done
-compile_recovered earlier-again member-again mixed-again mark-again storage-again \
-  direct-all self-again mutual-again self-all-run mutual-all-run
+compile_recovered mark-again direct-all self-again mutual-again self-all-run mutual-all-run
 for name in self mutual; do recover_source "$name-again" "$name-again-run" run; done
 compile_recovered self-again-run mutual-again-run
 
@@ -62,11 +48,6 @@ build_checker
 (register "host")
 WAST
   check_siblings
-  check_groups
-  check_mixed
-  check_members
-  check_earlier
-  check_storage
   binary_module provider '$provider'
   echo '(register "host" $provider)'
   calls=0

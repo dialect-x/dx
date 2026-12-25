@@ -41,7 +41,6 @@ WAT
   grep -q 'sub type' "$work/invalid.err"
   expect_failure invalid "$message" run
   recover_source storage storage-all
-  test "$(grep -c '^(wasm/rec ' "$work/storage-all.dx")" = 2
   recover_source storage storage-run run
 
   for name in right wrong; do

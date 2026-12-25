@@ -17,7 +17,6 @@ prepare_members() {
     i32.const 0 array.get \$copyrows struct.get \$row 1))
 WAT
   recover_source member member-all
-  test "$(grep -c '^(wasm/rec ' "$work/member-all.dx")" = 1
   member_builds=(member-all)
   for name in visit other make run; do
     recover_source member "member-$name" "$name"
