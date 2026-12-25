@@ -99,6 +99,7 @@
       (new Row "callback-entry-recovery" (variant Area Wasm) "Callback identity, casts and recursive calls")
       (new Row "callback-group-recovery" (variant Area Wasm) "Recursive callback groups, records and arrays")
       (new Row "callback-subtype-recovery" (variant Area Wasm) "Callback subtyping across module boundaries")
+      (new Row "callback-field-recovery" (variant Area Wasm) "Callback fields in records and arrays")
       (new Row "callback-tail-recovery" (variant Area Wasm) "Tail calls with widened reference and multiple results")
       (new Row "callback-limit-recovery" (variant Area Wasm) "Callback nesting and type expansion limits")
       (new Row "callback-recovery" (variant Area Wasm) "Nested typed function reference round trips")

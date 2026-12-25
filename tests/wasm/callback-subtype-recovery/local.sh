@@ -1,5 +1,5 @@
 prepare_locals() {
-  local mode op kind name
+  local mode op scenario name
   wasm-tools parse -o "$work/unused.wasm" <<'WAT'
 (module
   (type $base (sub (func)))
@@ -14,13 +14,13 @@ WAT
   for mode in call tail; do
     op=call_ref
     if [[ $mode == tail ]]; then op=return_call_ref; fi
-    for kind in child nullable base empty bad narrow; do
-      name=$mode-$kind
-      "${engine[@]}" "$work/check.wasm" "$op" "$kind" | wasm-tools parse -o "$work/$name.wasm"
-      case $kind in
+    for scenario in child nullable base empty bad narrow; do
+      name=$mode-$scenario
+      "${engine[@]}" "$work/check.wasm" "$op" "$scenario" | wasm-tools parse -o "$work/$name.wasm"
+      case $scenario in
         bad|narrow)
           reject_recovery "$name" run
-          if [[ $kind == bad ]]; then
+          if [[ $scenario == bad ]]; then
             echo 'unsupported operand type at instruction 4'
           else
             echo 'unsupported function signature or mismatched tail call results'
@@ -29,7 +29,7 @@ WAT
         base) recover_source "$name" "$name-rebuilt" ;;
         *) recover_source "$name" "$name-rebuilt" run ;;
       esac
-      if [[ $kind != empty ]]; then
+      if [[ $scenario != empty ]]; then
         grep -Fq ':wasm/open :wasm/parent ' "$work/$name-rebuilt.dx"
         grep -Fq ':wasm/type ' "$work/$name-rebuilt.dx"
       fi
@@ -39,7 +39,7 @@ WAT
 }
 
 check_locals() {
-  local mode op kind name suffix
+  local mode op scenario name suffix
   for name in unused-all unused-selected; do
     binary_module "$name"
     echo '(assert_return (invoke "ok") (i32.const 42))'
@@ -47,9 +47,9 @@ check_locals() {
   for mode in call tail; do
     op=call_ref
     if [[ $mode == tail ]]; then op=return_call_ref; fi
-    for kind in child nullable base empty; do
-      name=$mode-$kind
-      if [[ $kind != empty ]]; then
+    for scenario in child nullable base empty; do
+      name=$mode-$scenario
+      if [[ $scenario != empty ]]; then
         wasm-tools print "$work/$name-rebuilt.wasm" >"$work/$name-rebuilt.wat"
         grep -Fq '(sub final 1 (func (param anyref)' "$work/$name-rebuilt.wat"
         grep -Eq "^[[:space:]]+$op 0$" "$work/$name-rebuilt.wat"
@@ -64,7 +64,7 @@ check_locals() {
   (func (export "null") (result i32) ref.null eq call $run ref.cast (ref i31) i31.get_s)
   (func (export "value") (result i32) i32.const 42 ref.i31 call $run ref.cast (ref i31) i31.get_s))
 WAST
-        if [[ $kind == empty ]]; then
+        if [[ $scenario == empty ]]; then
           echo '(assert_trap (invoke "empty") "null")'
         else
           echo '(assert_return (invoke "null") (i32.const 1))'

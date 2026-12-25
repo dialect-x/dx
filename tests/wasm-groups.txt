@@ -87,6 +87,7 @@ simd-recovery module
 callback-entry-recovery module
 callback-group-recovery module
 callback-subtype-recovery module
+callback-field-recovery module
 callback-tail-recovery module
 callback-limit-recovery module
 continuation-recovery focused

@@ -1,0 +1,37 @@
+(import fixture)
+(import std/array)
+(import std/text)
+
+; Each record boundary ends inline expansion before the next callback.
+(fn/private chain [] text/T
+  (let links (array/init 128 (lambda [i]
+    (text/format "(type $f" i " (func (result (ref $r" i "))))\n"
+      "  (type $r" (+ i 1) " (struct (field (ref $f" i "))))")))
+    (text/format "(module (type $r0 (struct))\n  " (text/join links "\n  ") "\n"
+      "  (func (export \"run\") (param (ref $r128)) (result i32) i32.const 0))")))
+
+(fn/private holder [(types text/T) (callback text/T)] text/T
+  (text/format "(module\n  (type $point (struct))\n  " types "\n"
+    "  (type $holder (struct (field (ref " callback "))))\n"
+    "  (func (export \"run\") (param (ref $holder)) (result i32) i32.const 0))"))
+
+(fn/private nested [(index i32/T)] text/T
+  (let types (array/init 17 (lambda [i]
+    (let result (if (= i 0) "$point" (text/format "$f" (- i 1)))
+      (text/format "(type $f" i " (func (result (ref " result "))))"))))
+    (holder (text/join types "\n  ") (text/format "$f" index))))
+
+; Every occurrence of the same leaf contributes to the field's expansion cost.
+(fn/private wide [(extra i32/T)] text/T
+  (holder (text/format "(type $leaf (func (param " (text/repeat "i32 " 509) ") (result (ref $point))))\n"
+    "  (type $callback (func (param " (text/repeat "(ref $leaf) " 7) (text/repeat "i32 " (+ 511 extra)) ")))")
+    "$callback"))
+
+; Generates a record chain and pairs of callback fields at and beyond each recovery limit.
+(fn generate [] unit/T
+  (do
+    (fixture/save "record-field-chain" (chain))
+    (fixture/save "record-field-depth-15" (nested 15))
+    (fixture/save "record-field-depth-16" (nested 16))
+    (fixture/save "record-field-width" (wide 0))
+    (fixture/save "record-field-overflow" (wide 1))))

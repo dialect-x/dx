@@ -25,8 +25,8 @@ WAST
   } >>"$work/check.wast"
 done
 
-for kind in i64 array; do
-  if [[ $kind == i64 ]]; then
+for scenario in i64 array; do
+  if [[ $scenario == i64 ]]; then
     result=i64
     produce='i64.const 23'
     consume=i32.wrap_i64
@@ -36,29 +36,29 @@ for kind in i64 array; do
     consume='i32.const 0 array.get $a'
   fi
   types="(type \$a (array (mut i32))) (type \$f (func (result i32 $result)))"
-  wasm-tools parse - -o "$work/$kind-provider.wasm" <<WAT
+  wasm-tools parse - -o "$work/$scenario-provider.wasm" <<WAT
 (module $types
   (func (export "supply") (type \$f) i32.const 19 $produce))
 WAT
-  wasm-tools parse - -o "$work/$kind-0.wasm" <<WAT
+  wasm-tools parse - -o "$work/$scenario-0.wasm" <<WAT
 (module $types
   (table (export "slots") 1 funcref)
   (func (export "run") (result i32)
     i32.const 0 call_indirect (type \$f) $consume i32.add))
 WAT
-  recover "$kind-0" "$kind-1"
-  recover "$kind-1" "$kind-2" slots run
+  recover "$scenario-0" "$scenario-1"
+  recover "$scenario-1" "$scenario-2" slots run
   for pass in 0 1 2; do
     if [[ $pass != 0 ]]; then
-      if [[ $kind == array ]]; then
-        grep -Eq '\(type/alias/private [^ ]+ \(array/T i32/T\)\)' "$work/$kind-$pass.dx"
+      if [[ $scenario == array ]]; then
+        grep -Eq '\(type/alias/private [^ ]+ \(array/T i32/T\)\)' "$work/$scenario-$pass.dx"
       fi
-      check_unboxed "$kind-$pass"
+      check_unboxed "$scenario-$pass"
     fi
     {
-      binary_module "$kind-provider"
+      binary_module "$scenario-provider"
       echo '(register "provider")'
-      binary_module "$kind-$pass" '$consumer'
+      binary_module "$scenario-$pass" '$consumer'
       echo '(register "consumer")'
       echo '(assert_trap (invoke "run") "uninitialized element")'
       cat <<WAST

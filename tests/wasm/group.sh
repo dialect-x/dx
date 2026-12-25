@@ -8,7 +8,8 @@ case $group in
     group=cli-diagnostics ;;
   cli-diagnostics) family=names ;;
 esac
-kind=$2
+# Sourced fixtures must not change which compiler interface the helpers use.
+readonly kind=$2
 selected=$3
 helper_root=${4-}
 work=$(mktemp -d)

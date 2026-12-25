@@ -1,6 +1,6 @@
 variance_case() {
-  local family=$1 op=$2 kind=$3 error=${4-} name=$1-$2-$3
-  "${engine[@]}" "$work/check.wasm" "$family" "$op" "$kind" | wasm-tools parse -o "$work/$name.wasm"
+  local family=$1 op=$2 scenario=$3 error=${4-} name=$1-$2-$3
+  "${engine[@]}" "$work/check.wasm" "$family" "$op" "$scenario" | wasm-tools parse -o "$work/$name.wasm"
   if [[ -n $error ]]; then
     reject_recovery "$name" run
     if [[ $error == signature ]]; then
@@ -16,31 +16,31 @@ variance_case() {
 }
 
 prepare_variance() {
-  local op kind
+  local op scenario
   variance_cases=()
   for op in call_ref return_call_ref; do
-    for kind in value null empty-value empty-null; do variance_case argument "$op" "$kind"; done
+    for scenario in value null empty-value empty-null; do variance_case argument "$op" "$scenario"; done
     variance_case argument "$op" bad 5
     variance_case argument "$op" empty-bad 5
-    for kind in value null deep pair-eq pair-any empty; do variance_case result "$op" "$kind"; done
+    for scenario in value null deep pair-eq pair-any empty; do variance_case result "$op" "$scenario"; done
   done
-  for kind in narrow-eq narrow-null narrow-extern; do variance_case argument call_ref "$kind" 3; done
+  for scenario in narrow-eq narrow-null narrow-extern; do variance_case argument call_ref "$scenario" 3; done
   variance_case result return_call_ref empty-narrow signature
   variance_case result call_ref narrow 2
   variance_case result return_call_ref narrow signature
-  for kind in unrelated final nullable wide-middle wide-child; do variance_case result call_ref "$kind" 1; done
+  for scenario in unrelated final nullable wide-middle wide-child; do variance_case result call_ref "$scenario" 1; done
 }
 
 # Check each operand independently, including both effects before a null callee traps.
 argument_checks() {
-  local kind=$1
-  case $kind in
+  local scenario=$1
+  case $scenario in
     empty-*) echo '(assert_trap (invoke "run") "null")' ;;
     value) scalar_result 9 ;;
     null) scalar_result 17 ;;
-    *) echo "Unknown argument case $kind" >&2; exit 1 ;;
+    *) echo "Unknown argument case $scenario" >&2; exit 1 ;;
   esac
-  if [[ $kind == *value ]]; then
+  if [[ $scenario == *value ]]; then
     echo '(assert_return (get $trace "count") (i32.const 2))'
     echo '(assert_return (get $trace "first") (i32.const 9))'
     echo '(assert_return (get $trace "second") (i32.const 17))'
@@ -83,17 +83,17 @@ WAST
 }
 
 check_variance() {
-  local name family op kind suffix
+  local name family op scenario suffix
   for name in "${variance_cases[@]}"; do
-    IFS=- read -r family op kind <<<"$name"
-    if [[ $op == return_call_ref && $kind != empty* ]]; then
+    IFS=- read -r family op scenario <<<"$name"
+    if [[ $op == return_call_ref && $scenario != empty* ]]; then
       wasm-tools print "$work/$name-rebuilt.wasm" >"$work/$name-rebuilt.wat"
       grep -Eq '^[[:space:]]+return_call ' "$work/$name-rebuilt.wat"
     fi
     for suffix in '' -rebuilt; do
       if [[ $family == argument ]]; then cat "$fixtures/observe.wast"; fi
       binary_module "$name$suffix"
-      if [[ $family == argument ]]; then argument_checks "$kind"; else result_checks "$kind"; fi
+      if [[ $family == argument ]]; then argument_checks "$scenario"; else result_checks "$scenario"; fi
     done
   done
 }

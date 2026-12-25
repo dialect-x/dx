@@ -34,7 +34,7 @@ const interfaceDrivers = {
   'wasm-bodies': ['atomic-recovery', 'simd-recovery'],
   'callback-recovery': [
     'callback-entry-recovery', 'callback-group-recovery', 'callback-subtype-recovery',
-    'callback-tail-recovery', 'callback-limit-recovery',
+    'callback-field-recovery', 'callback-tail-recovery', 'callback-limit-recovery',
   ],
 }
 

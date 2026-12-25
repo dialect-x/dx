@@ -1,0 +1,106 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (let/* [
+    (path (text/format name ".wat"))
+    (bytes (match (utf8/encode source) ((Ok data) data) (_ (trap))))]
+    (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+      ((Ok _) ())
+      (_ (do (cli/eprintln (text/format "Cannot create " path)) (cli/exit 1))))))
+
+(fn/private layout [(array bool/T) (slot text/T)] text/T
+  (if array (text/format "(array " slot ")") (text/format "(struct (field " slot "))")))
+
+(fn/private create [(array bool/T) (name text/T)] text/T
+  (if array (text/format "array.new_fixed " name " 1") (text/format "struct.new " name)))
+
+(fn/private read [(array bool/T) (name text/T)] text/T
+  (if array (text/format "i32.const 0 array.get " name) (text/format "struct.get " name " 0")))
+
+(fn/private mutable [(array bool/T) (name text/T) (types text/T)] unit/T
+  (let/* [
+    (box (text/format types " (type $box " (layout array "(mut (ref null $base))") ")"))
+    (target (if array "local.get 0 i32.const 0 " "local.get 0 "))
+    (write (if array "array.set $box" "struct.set $box 0"))]
+    (do
+      (save (text/format name "-types") box)
+      (save name (text/format "(module " box
+        " (func $answer (type $child) i32.const 42 ref.i31) (elem declare func $answer)"
+        " (func (export \"make\") (result (ref $box)) ref.func $answer " (create array "$box") ")"
+        " (func (export \"read\") (param (ref $box)) (result anyref)"
+        " ref.null eq local.get 0 " (read array "$box") " call_ref $base)"
+        " (func (export \"reset\") (param (ref $box)) " target "ref.func $answer " write "))"))
+      (save (text/format name "-clear") (text/format "(module " box
+        " (func (export \"clear\") (param (ref $box)) " target "ref.null $base " write "))")))))
+
+; Only immutable fields can narrow their callback type in a derived container.
+(fn/private hierarchy [(array bool/T) (name text/T) (types text/T) (kind text/T)] unit/T
+  (let/* [
+    (slot (lambda [(type text/T)] text/T
+      (let ref (text/format "(ref $" type ")")
+        (layout array (if (text/= kind "mutable") (text/format "(mut " ref ")") ref)))))
+    (reverse (text/= kind "reverse"))
+    (boxes (text/format types
+      " (type $box (sub " (slot (if reverse "child" "base")) "))"
+      " (type $derived (sub final $box " (slot (if reverse "base" "child")) "))"))]
+    (do
+      (save (text/format name "-" kind) (text/format "(module " boxes
+        " (func (export \"run\") (param (ref $derived)) (result (ref $box)) local.get 0))"))
+      (if (text/= kind "valid")
+        (save (text/format name "-invoke") (text/format "(module " boxes
+          " (import \"host\" \"run\" (func $run (param (ref $derived)) (result (ref $box))))"
+          " (func $answer (type $child) i32.const 42 ref.i31) (elem declare func $answer)"
+          " (func (export \"invoke\") (result anyref) ref.null eq ref.func $answer "
+          (create array "$derived") " call $run " (read array "$box") " call_ref $base))"))
+        ()))))
+
+(fn/private holder [(array bool/T) (name text/T)] unit/T
+  (let/* [
+    (types (text/format "(type $point (struct (field i32)))"
+      " (type $step (func (param (ref $point)) (result i32)))"
+      " (type $holder " (layout array (if array "(mut (ref $step))" "(ref $step)")) ")"))
+    (make (create array "$holder"))
+    (get (read array "$holder"))]
+    (do
+      (save (text/format name "-holder") (text/format "(module " types
+        " (func $read (type $step) local.get 0 struct.get $point 0) (elem declare func $read)"
+        " (func (export \"id\") (param (ref $holder)) (result (ref $holder)) local.get 0)"
+        " (func (export \"run\") (result i32) i32.const 42 struct.new $point ref.func $read "
+        make " " get " call_ref $step))"))
+      (save (text/format name "-client") (text/format "(module " types
+        " (import \"host\" \"id\" (func $id (param (ref $holder)) (result (ref $holder))))"
+        " (func $inc (type $step) local.get 0 struct.get $point 0 i32.const 1 i32.add)"
+        " (elem declare func $inc)"
+        " (func (export \"invoke\") (result i32) i32.const 41 struct.new $point ref.func $inc "
+        make " call $id " get " call_ref $step))"))
+      (save (text/format name "-import") (text/format "(module " types
+        " (import \"host\" \"make\" (func $make (result (ref $holder))))"
+        " (func (export \"run\") call $make drop))")))))
+
+(fn/private generate [(name text/T)] unit/T
+  (let/* [
+    (array (text/= name "array"))
+    (types "(type $base (sub (func (param eqref) (result anyref)))) (type $child (sub final $base (func (param anyref) (result (ref i31)))))")]
+    (do
+      (mutable array name types)
+      (array/for-each (array/literal text/T "valid" "mutable" "reverse")
+        (lambda [kind] (hierarchy array name types kind)))
+      (holder array name))))
+
+(fn/private check [(name text/T)] unit/T
+  (let/* [
+    (file (text/format name "-id.dx"))
+    (source (match (cli/read-file-text file) ((Ok data) data) (_ (trap))))]
+    (if (and (text/contains source "(struct point ") (text/contains source "(FnRef point i32/T)")
+      (! (text/contains source "\"run\"")))
+      () (do (cli/eprintln (text/format "Unexpected selected callback type in " file)) (cli/exit 1)))))
+
+; Generates parallel record and array cases or checks the selected function types.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (do (generate "record") (generate "array")))
+    ((:array "check") (do (check "record") (check "array")))
+    (_ (cli/exit 2))))

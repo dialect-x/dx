@@ -1,5 +1,6 @@
 (import expansion)
 (import group)
+(import record-field)
 (import std/array)
 (import std/cli)
 (import std/text)
@@ -41,11 +42,13 @@
     (count "wide-8" "(wasm/rec " 1)
     (count "mixed-8" "(wasm/rec " 1)
     (count "linked-8" "(wasm/rec " 1)
-    (count "field-15" "(fn/type " 15)))
+    (count "field-15" "(fn/type " 15)
+    (count "record-field-chain-run" "(struct " 129)
+    (count "record-field-width" "(FnRef " 8)))
 
 ; Generates callback limit fixtures or checks the recovered sources and identity function.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array) (do (expansion/generate) (group/generate)))
+    ((:array) (do (expansion/generate) (group/generate) (record-field/generate)))
     ((:array "check") (check))
     (_ (cli/exit 2))))

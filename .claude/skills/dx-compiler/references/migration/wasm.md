@@ -54,6 +54,8 @@ Put each Node-free driver in `tests/wasm/GROUP/check.dx` and its build and execu
 In adapter mode `build_driver` uses the seed, so use [`compile_fixture`](../../../../../tests/wasm/bindings/run.sh) for a module that needs newer syntax and run both compiler and adapter checks.
 The [shared runner](../../../../../tests/wasm/group.sh) sources the script after defining the compiler and Wasmtime helpers.
 The focused runner requires both files so an incomplete migration keeps using the previous driver.
+The shared runner reserves the read-only variable `kind` for compiler selection.
+Use a distinct loop variable in sourced fixtures and check both interfaces because the adapter and command use different batch paths.
 Keeping both files in the group lets `tests/run-wasm.sh --changed` select edits to either one.
 If a group also checks an exported command, add the command name after `module` in [the inventory](../../../../../tests/wasm-groups.txt) and handle it in the same `run.sh`.
 Run `tests/run-wasm.sh --exports` to check the command variants, then compare `--list --changed` with and without `--adapter FILE.wasm` for a fixture edit.
@@ -146,6 +148,9 @@ The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/varian
 Check both the emitted opcode and its result because a normal call can return the same result as a tail call.
 Use `callback-tail-recovery` for [single](../../../../../tests/wasm/callback-tail-recovery/single.dx) and [multiple](../../../../../tests/wasm/callback-tail-recovery/multiple.dx) widened tail results.
 The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all cases in one generator invocation and tests an alternate provider to distinguish dynamic calls from static targets.
+Use `callback-field-recovery` for [callbacks stored in arrays and records](../../../../../tests/wasm/callback-field-recovery/check.dx).
+The [mutation checks](../../../../../tests/wasm/callback-field-recovery/mutation.wast) keep one object alive while an independent client clears the callback and the provider restores it.
+The [record field limits](../../../../../tests/wasm/callback-limit-recovery/record-field.dx) show where records stop inline expansion and where repeated references count separately.
 Use `callback-limit-recovery` for [nested signatures and expansion costs](../../../../../tests/wasm/callback-limit-recovery/expansion.dx) and [recursive groups](../../../../../tests/wasm/callback-limit-recovery/group.dx).
 Record fields, repeated visitors and factories consume the same expansion budget even when they refer to a shared canonical group.
 The [limit checks](../../../../../tests/wasm/callback-limit-recovery/run.sh) validate every input before checking recovery errors because a valid module can exceed the recovery budget.
