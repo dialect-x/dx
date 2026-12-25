@@ -248,53 +248,6 @@ async function checkSession() {
     assert.equal((await compare('(text)')).matches[0].text, '"b"')
     writeFileSync(path, '(field "a\\u2028b\\u2029c" 1)')
     assert.equal((await compare('(text "a\u2028b\u2029c")')).matches[0].text, '"a\\u2028b\\u2029c"')
-    // A data view uses generated names for filtering and patch previews remain read-only.
-    const data = join(dir, 'item.json')
-    const fields = '(inside (file "item.json") (form field))'
-    writeFileSync(data, '{"id":7,"id":"🙂"}', {flag: 'wx'})
-    assert.deepEqual((await compare(fields)).matches.map(hit => hit.path), ['item.json#sexp', 'item.json#sexp'])
-    await compare('(remove ' + fields + ')')
-    writeFileSync(data, '{"id":8,"id":"🙂"}')
-    assert.match((await compare(fields)).matches[0].text, /"8"/)
-    const nested = ' {"🍋":0,"a":[[ ],["\\u0061","a"]],"a":[[]]}'
-    writeFileSync(data, nested)
-    const rows = '(inside (file "item.json") (form array))'
-    const slices = async (query, raw) => (await compare(query)).matches.map(({original}) => {
-      assert.equal(original.path, 'item.json')
-      return raw.slice(original.start, original.end)
-    })
-    assert.deepEqual(await slices(rows, nested), ['[[ ],["\\u0061","a"]]', '[ ]', '["\\u0061","a"]', '[[]]', '[]'])
-    const cells = '(inside (file "item.json") (text "a"))'
-    assert.deepEqual(await slices(cells, nested), ['"a"', '"\\u0061"', '"a"', '"a"'])
-    const shifted = '\r\n' + nested
-    writeFileSync(data, shifted)
-    assert.deepEqual(await slices(cells, shifted), ['"a"', '"\\u0061"', '"a"', '"a"'])
-    writeFileSync(data, Buffer.from([0xff]))
-    assert.equal((await compare(fields)).ok, false)
-    rmSync(data)
-    assert.deepEqual((await compare(fields)).matches, [])
-    const csv = join(dir, 'item.csv')
-    const records = '(inside (file "item.csv") (form row))'
-    const raw = '\r\n,🍋,"a""b\r\nc",\n""'
-    writeFileSync(csv, raw, {flag: 'wx'})
-    const ranges = async query => {
-      const reply = await compare(query)
-      assert.ok(reply.ok, reply.diagnostic)
-      return reply.matches.map(hit => {
-        assert.equal(hit.original.path, 'item.csv')
-        return [hit.original.start, hit.original.end]
-      })
-    }
-    assert.deepEqual(await ranges(records), [[0, 0], [2, 16], [17, 19]])
-    assert.deepEqual(await ranges('(inside (file "item.csv") (text ""))'), [[2, 2], [16, 16], [17, 19]])
-    assert.deepEqual(await ranges('(inside (file "item.csv") (nth (form row) 3))'), [[6, 15]])
-    writeFileSync(csv, raw.replace('\r\n', '\n'))
-    assert.deepEqual(await ranges(records), [[0, 0], [1, 15], [16, 18]])
-    writeFileSync(csv, raw + '"')
-    assert.equal((await compare(records)).ok, false)
-    writeFileSync(csv, '')
-    assert.deepEqual(await ranges('(inside (file "item.csv") (form csv))'), [[0, 0]])
-    rmSync(csv)
     // A late syntax error must discard all buffered rows, including those on earlier pages.
     writeFileSync(path, '(read 1)\n'.repeat(1500))
     writeFileSync(extra, '(missing')

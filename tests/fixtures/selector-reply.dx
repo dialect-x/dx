@@ -1,0 +1,19 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+; Writes matching JSON Lines and resident responses from the same ordered rows.
+(fn matches [(id text/T) (rows (array/T text/T))] unit/T
+  (do
+    (file/line (text/format id ".reply")
+      (text/format "{\"ok\":true,\"matches\":[" (text/join rows ",") "]}"))
+    (if (= (array/length rows) 0) (file/save (text/format id ".out") "")
+      (file/line (text/format id ".out") (text/join rows "\n")))))
+
+; Writes the same diagnostic for a failed command and a recoverable session request.
+(fn error [(id text/T) (message text/T)] unit/T
+  (do
+    (file/line (text/format id ".reply")
+      (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))
+    (file/line (text/format id ".err") message)))

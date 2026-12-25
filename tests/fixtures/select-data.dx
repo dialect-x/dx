@@ -1,0 +1,74 @@
+(import query-file :as file)
+(import selector-reply :as reply)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private hit [(path text/T) (column i32/T) (start i32/T) (body text/T)
+  (from i32/T) (until i32/T) (head text/T :default "") (name text/T :default "")] text/T
+  (text/format "{\"path\":\"" path "#sexp\",\"line\":1,\"column\":" column ",\"start\":" start
+    ",\"end\":" (+ start (text/code-unit-length body)) ",\"text\":" (json/quote body)
+    (if (text/= head "") "" (text/format ",\"head\":" (json/quote head)))
+    (if (text/= name "") "" (text/format ",\"name\":" (json/quote name)))
+    ",\"original\":{\"path\":\"" path "\",\"start\":" from ",\"end\":" until "}}"))
+
+(fn/private fields [(id text/T) (value text/T)] unit/T
+  (do
+    (file/save id (text/format "{\"id\":" value ",\"id\":\"🙂\"}"))
+    (reply/matches id (array/literal text/T
+      (hit "item.json" 9 8 (text/format "(field \"id\" (number \"" value "\"))") 1 7 :head "field")
+      (hit "item.json" 35 34 "(field \"id\" \"🙂\")" 8 17 :head "field")))))
+
+; The escape occupies eight original units including quotes and only three in the view.
+(fn/private strings [(id text/T) (shift i32/T)] unit/T
+  (let cell (lambda [(start i32/T) (from i32/T) (until i32/T)]
+    (hit "item.json" start start "\"a\"" (+ from shift) (+ until shift)))
+    (reply/matches id (array/literal text/T
+      (cell 41 9 12) (cell 67 19 27) (cell 71 28 31) (cell 85 34 37)))))
+
+(fn/private arrays [] unit/T
+  (let nested " {\"🍋\":0,\"a\":[[ ],[\"\\u0061\",\"a\"]],\"a\":[[]]}"
+    (do
+      (file/save "nested" nested)
+      (file/save "shifted" (text/format "\r\n" nested))
+      (reply/matches "arrays" (array/literal text/T
+        (hit "item.json" 45 45 "(array (array) (array \"a\" \"a\"))" 13 33 :head "array" :name "array")
+        (hit "item.json" 52 52 "(array)" 14 17 :head "array")
+        (hit "item.json" 60 60 "(array \"a\" \"a\")" 18 32 :head "array")
+        (hit "item.json" 89 89 "(array (array))" 38 42 :head "array" :name "array")
+        (hit "item.json" 96 96 "(array)" 39 41 :head "array")))
+      (strings "strings" 0)
+      (strings "shifted" 2))))
+
+(fn/private records [(id text/T) (ending text/T)] unit/T
+  (let/* [
+    (width (text/code-unit-length ending))
+    (source (text/format ending ",🍋,\"a\"\"b\r\nc\",\n\"\""))]
+    (do
+      (file/save id source)
+      (reply/matches id (array/literal text/T
+        (hit "item.csv" 6 5 "(row)" 0 0 :head "row")
+        (hit "item.csv" 12 11 "(row \"\" \"🍋\" \"a\\\"b\\r\\nc\" \"\")" width (+ width 14) :head "row")
+        (hit "item.csv" 40 40 "(row \"\")" (+ width 15) (+ width 17) :head "row"))))))
+
+; Writes exact projected rows and original offsets across data revisions.
+(fn main [] unit/T
+  (do
+    (fields "first" "7")
+    (fields "second" "8")
+    (reply/error "readonly" "JSON views are read-only")
+    (arrays)
+    (file/save-bytes "invalid" (byte-array/literal 255))
+    (reply/error "invalid" "The encoded data was not valid for encoding utf-8")
+    (reply/matches "removed" (array/literal text/T))
+    (records "crlf" "\r\n")
+    (records "lf" "\n")
+    (reply/matches "empty" (array/literal text/T
+      (hit "item.csv" 17 16 "\"\"" 2 2)
+      (hit "item.csv" 36 36 "\"\"" 16 16)
+      (hit "item.csv" 45 45 "\"\"" 17 19)))
+    (reply/matches "quoted" (array/literal text/T
+      (hit "item.csv" 24 24 "\"a\\\"b\\r\\nc\"" 6 15)))
+    (reply/error "broken" "item.csv: invalid CSV at UTF-16 offset 20")
+    (reply/matches "blank" (array/literal text/T
+      (hit "item.csv" 1 0 "(csv)" 0 0 :head "csv")))))
