@@ -1529,7 +1529,7 @@ add_provider_target() {
 
 # Appends resolution flags with checked package locations and optional build targets.
 append_provider_dependencies() {
-  local compiler=$1 root=$2 dir=$3 nickname owner found frame kind directory destination row binding
+  local compiler=$1 root=$2 dir=$3 nickname owner found frame kind directory destination row binding repository commit digest
   local -n flags=$4
   for owner in "${!provider_targets[@]}"; do
     found=0
@@ -1545,6 +1545,10 @@ append_provider_dependencies() {
     IFS= read -r directory
     destination=$(provider_dependency_directory "$root" "$directory")
     if [[ $kind == git ]]; then
+      IFS= read -r repository
+      IFS= read -r commit
+      IFS= read -r digest
+      locked_provider_pins[$nickname]=$repository$'\n'$commit$'\n'$digest
       flags+=(--locked-dependency "$nickname")
       while IFS= read -r row && [[ -n $row ]]; do
         binding=$nickname$'\t'$destination/${row#*$'\t'}
@@ -1559,6 +1563,49 @@ append_provider_dependencies() {
     fi
   done <<<"$frame"
 }
+
+# Indexes the selected dependency or publishes a stage against an exact Git pin.
+provider_index_command() (
+  local compiler=$1 root=$2 dir=$3 nickname=$4 dependency library directory destination kind
+  local repository commit digest wit provider_index_fd inventory
+  shift 4
+  dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname")
+  exec {provider_index_fd}<<<"$dependency"
+  {
+    IFS= read -r kind
+    IFS= read -r library
+    IFS= read -r directory
+  } <&"$provider_index_fd"
+  destination=$(provider_dependency_directory "$root" "$directory")
+  if [[ $kind == git ]]; then
+    {
+      IFS= read -r repository
+      IFS= read -r commit
+      IFS= read -r digest
+      IFS= read -r wit
+    } <&"$provider_index_fd"
+    if (( $# )); then
+      inventory=$5
+      [[ $inventory == /* ]] || inventory=$dir/$inventory
+      cd -P -- "$dir"
+      component_target "$compiler" "$root" "" "" wit-json "" \
+        --publish-pinned-provider "$provider_index_fd" "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
+        -- "" ":pin:$destination/wit:${wit#:pin:wit:}"
+    else
+      cd -P -- "$destination"
+      component_target "$compiler" "$root" "" "" wit-json "" \
+        --pinned-provider-dependency "$provider_index_fd" "$nickname" "$library" "$directory" \
+        "$repository" "$commit" "$digest" -- "" "$wit"
+    fi
+  elif (( $# )); then
+    echo "Expected a direct Git dependency named $nickname" >&2
+    return 1
+  else
+    cd -P -- "$destination"
+    component_target "$compiler" "$root" "" "" wit-json "" \
+      --provider-dependency "$nickname" "$library" "$directory" -- "" wit
+  fi
+)
 
 dependencies() {
   # A failing command can unwind the function before the EXIT trap cleans up.
@@ -1617,7 +1664,7 @@ dependencies() {
   fi
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
-  local -A provider_targets=() locked_provider_frames=()
+  local -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
   if [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     provider_dependency=$2
@@ -1708,30 +1755,7 @@ dependencies() {
     exit 1
   fi
   if [[ -n $provider_dependency ]]; then
-    local dependency library directory destination kind repository commit digest wit provider_index_fd
-    dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$provider_dependency")
-    exec {provider_index_fd}<<<"$dependency"
-    {
-      IFS= read -r kind
-      IFS= read -r library
-      IFS= read -r directory
-    } <&"$provider_index_fd"
-    destination=$(provider_dependency_directory "$root" "$directory")
-    cd -P -- "$destination"
-    if [[ $kind == git ]]; then
-      {
-        IFS= read -r repository
-        IFS= read -r commit
-        IFS= read -r digest
-        IFS= read -r wit
-      } <&"$provider_index_fd"
-      component_target "$compiler" "$root" "" "" "$query" "" \
-        --pinned-provider-dependency "$provider_index_fd" "$provider_dependency" "$library" "$directory" \
-        "$repository" "$commit" "$digest" -- "" "$wit"
-    else
-      component_target "$compiler" "$root" "" "" "$query" "" \
-        --provider-dependency "$provider_dependency" "$library" "$directory" -- "" wit
-    fi
+    provider_index_command "$compiler" "$root" "$dir" "$provider_dependency"
     exit
   fi
   if [[ $query == wit* && -z $name ]]; then
@@ -1916,6 +1940,21 @@ if [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-file ]]; then
 fi
 component=()
 target_name=
+if [[ $mode == build && ${1-} == --publish-pinned-provider ]]; then
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
+    { echo 'Pinned provider publication requires the native Linux amd64 launcher.' >&2; exit 2; }
+  [[ $# == 7 && $stdio == 0 && ${#module_flags[@]} == 0 && ${#map_flags[@]} == 0 ]] || { usage; exit 2; }
+  for field in "${@:2}"; do [[ -n $field && $field != -* ]] || { usage; exit 2; }; done
+  if [[ -n $local_seed ]]; then standalone=$(manifest_compiler); fi
+  dir=$(pwd -P)
+  root=$(cd -P -- "${workspace:-.}" && pwd -P)
+  if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
+    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+    exit 1
+  fi
+  provider_index_command "$standalone" "$root" "$dir" "${@:2}"
+  exit
+fi
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
@@ -1944,7 +1983,7 @@ if [[ ${1-} == --target ]]; then
     compose_flags=("$4" component --artifacts "$5" "$6")
     compose_discover=0
     declare -a provider_dependencies=()
-    declare -A provider_targets=() locked_provider_frames=()
+    declare -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
     shift 6
     while [[ ${1-} == --feature || ${1-} == --select-provider || ${1-} == --grant ||
         ${1-} == --provider-dependency || ${1-} == --provider-target || ${1-} == --discover-providers ]]; do

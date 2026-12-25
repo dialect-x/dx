@@ -253,14 +253,9 @@ component_run_builder() (
 component_publish() (
   local inventory=$1 report=$2 output=$3 decoder=$4 dir key generation= transaction
   local source_json prefix folder
-  IFS= read -r source_json <"$report"
-  prefix=${source_json%\"files\":*}
+  shift 4
   dir=$(component_output_directory "$output/builds")
   dir=${dir%/builds}
-  if ! component_inventory "$dir/artifacts.json" "$prefix"; then
-    echo "Invalid provider output inventory: $dir/artifacts.json" >&2
-    return 1
-  fi
   transaction=$(mktemp -d -- "$dir/.dx-provider-XXXXXXXX")
   trap 'if [[ -n $generation ]]; then rm -rf -- "$generation"; fi; rm -rf -- "$transaction"' EXIT
   key=$(printf '%s' "${transaction##*-}" | od -An -tx1 | tr -d '[:space:]')
@@ -268,8 +263,14 @@ component_publish() (
   mkdir -- "$folder"
   generation=$folder
   component_artifacts "$inventory" "$report" "$decoder" "$generation" >"$transaction/checked"
-  "${wasm_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" \
+  "${wasm_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" "$@" \
     <"$transaction/checked" >"$transaction/artifacts.json"
+  IFS= read -r source_json <"$transaction/artifacts.json"
+  prefix=${source_json%\"files\":*}
+  if ! component_inventory "$dir/artifacts.json" "$prefix"; then
+    echo "Invalid provider output inventory: $dir/artifacts.json" >&2
+    return 1
+  fi
   generation=
   mv -f -- "$transaction/artifacts.json" "$dir/artifacts.json"
 )
@@ -304,7 +305,14 @@ component_report() {
       file=${selection[i+1]#*$'\t'}
       if [[ -n ${locked_provider_frames[${selection[i+1]}]+set} ]]; then
         if [[ $artifact == compose ]]; then sources+=("$file"); fi
-        printf '%s\n' "${locked_provider_frames[${selection[i+1]}]}"
+        if [[ -n $published_triple ]]; then
+          id=${file%/provider.json}
+          id=${selection[i+1]%%$'\t'*}:${id##*/}
+          printf '%s\n' "${locked_provider_frames[${selection[i+1]}]}" >"$work/provider-frames/$id"
+          cat "$work/provider-frames/$id"
+        else
+          printf '%s\n' "${locked_provider_frames[${selection[i+1]}]}"
+        fi
         continue
       fi
       qualifier=${selection[i+1]%%$'\t'*}:
@@ -331,7 +339,7 @@ component_report() {
 component_published() {
   local decoder=$1 resolution=$2 target=$3 triple=$4 profile=$5 copy_to=${6-}
   local output id inventory dir item separator= role path provider_stage build_target nickname base relative
-  local -a items=() closed=()
+  local -a items=() closed=() git=()
   IFS= read -r output <"$resolution"
   "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" "${build_targets[@]}" \
     <"$resolution" >"$work/locations"
@@ -339,11 +347,16 @@ component_published() {
     [[ -n $id ]] || continue
     base=$PWD
     relative=
+    git=("" "" "")
     if [[ $id == */* ]]; then
       nickname=${id%%/*}
-      base=${dependency_directories[$nickname]}
-      relative=.
-      if [[ $base != "$root" ]]; then relative=${base#"${root%/}/"}; fi
+      if [[ -n ${locked_provider_pins[$nickname]+set} ]]; then
+        mapfile -t git <<<"${locked_provider_pins[$nickname]}"
+      else
+        base=${dependency_directories[$nickname]}
+        relative=.
+        if [[ $base != "$root" ]]; then relative=${base#"${root%/}/"}; fi
+      fi
     fi
     inventory=${base%/}/$inventory
     dir=${inventory%/*}
@@ -360,7 +373,7 @@ component_published() {
       return 1
     fi
     cat "$work/provider-frames/${id/\//:}" "$inventory" |
-      "${wasm_runner[@]}" "$decoder" --published-inventory "$build_target" "$triple" "$profile" "$id" "$relative" >"$work/published"
+      "${wasm_runner[@]}" "$decoder" --published-inventory "$build_target" "$triple" "$profile" "$id" "$relative" "${git[@]}" >"$work/published"
     provider_stage=
     if [[ -n $copy_to ]]; then
       provider_stage=$copy_to/$id
@@ -444,7 +457,7 @@ component_command() (
   fi
   if [[ $artifact == wit* ]]; then
     local header action=--index candidate= publish= builder= id= build_dir= index_fd=
-    local -a plan=()
+    local -a plan=() pin=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
         publish=out/$target/${selection[1]}/${selection[2]}/${selection[3]}
@@ -486,6 +499,13 @@ component_command() (
       index_fd=${selection[1]}
       plan=("${selection[@]:2}")
       selection=()
+    elif [[ ${selection[0]-} == --publish-pinned-provider ]]; then
+      action=--check-pinned-provider-artifacts
+      index_fd=${selection[1]}
+      pin=("${selection[@]:2:3}")
+      plan=("${selection[@]:5}" "${pin[@]}")
+      candidate=${selection[9]}
+      selection=()
     elif [[ ${selection[0]-} == --discover-providers ]]; then
       action=--discover-providers
       component_discover
@@ -521,7 +541,13 @@ component_command() (
       component_manifest "$candidate" "provider inventory" >"$work/inventory"
       cat "$work/inventory" "$work/graph" |
         "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/report"
-      if [[ -n $publish ]]; then
+      if (( ${#pin[@]} )); then
+        {
+          IFS= read -r publish
+          cat >"$work/stage-report"
+        } <"$work/report"
+        component_publish "$candidate" "$work/stage-report" "$publish" "$decoder" "${pin[@]}"
+      elif [[ -n $publish ]]; then
         component_publish "$candidate" "$work/report" "$publish" "$decoder"
       else
         component_artifacts "$candidate" "$work/report" "$decoder"
@@ -546,6 +572,7 @@ component_command() (
     local -a requested=("${selection[@]:0:2}")
     local -a scanned=("${selection[@]}")
     local i nickname owner
+    local -a git=()
     for (( i=2; i<${#scanned[@]}; i+=2 )); do
       if [[ ${scanned[i]} == --dependency-directory ]]; then
         nickname=${scanned[i+1]%%$'\t'*}
@@ -557,9 +584,11 @@ component_command() (
           requested+=(--dependency-provider "$nickname"$'\t'"$owner/$path")
         done
       elif [[ ${scanned[i]} == --dependency-target ]]; then
-        build_targets+=("${scanned[i+1]%%$'\t'*}" "${scanned[i+1]#*$'\t'}")
+        build_targets+=("${scanned[i+1]%%$'\t'*}" "${scanned[i+1]#*$'\t'}" "" "" "")
       elif [[ ${scanned[i]} == --locked-dependency ]]; then
-        build_targets+=("${scanned[i+1]}" "")
+        nickname=${scanned[i+1]}
+        mapfile -t git <<<"${locked_provider_pins[$nickname]}"
+        build_targets+=("$nickname" "${provider_targets[$nickname]-}" "${git[@]}")
       else
         requested+=("${scanned[i]}" "${scanned[i+1]}")
       fi

@@ -1429,6 +1429,18 @@ check_git_fetch() (
       --provider-dependency p --feature wasmtime-48 --feature component-model \
       --grant width --select-provider p/viewport-wasmtime app > pinned-resolution.json
     grep -Fq '"status":"ready","selected":"p/viewport-wasmtime"' pinned-resolution.json
+    mkdir stage
+    printf '%s\n' '(module (func (export "dx:viewport/metrics@0.1.0#width") (result i32) i32.const 400))' |
+      wasm-tools component embed --world provider offline/wit - |
+      wasm-tools component new - -o stage/metrics.wasm
+    printf '%s\n' '{"format":"dx-artifacts-v1","provider":{"target":"metrics","triple":"wasm32-unknown-unknown","profile":"release","id":"viewport-wasmtime"},"files":[{"role":"component","path":"metrics.wasm"}]}' > stage/artifacts.json
+    (
+      cd app
+      dx build --workspace .. --publish-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime ../stage/artifacts.json
+      [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+        --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
+        --grant width --select-provider p/viewport-wasmtime --invoke 'center(50)') == 175 ]]
+    )
   fi
   if dx fetch --workspace . app > stdout 2> stderr; then exit 1; else [[ $? == 1 ]]; fi
   cmp original app/dx.lock

@@ -148,7 +148,9 @@
           (let/* [
             (owner (pinned-provider locked nickname))
             (rows (try/result (locked-provider-rows owner nickname)))
-            (header (array/literal text/T "git" nickname (get owner directory)))]
+            (pin (get (get owner snapshot) entry))
+            (header (array/literal text/T "git" nickname (get owner directory)
+              (get pin repository) (get pin commit) (get pin digest)))]
             (match (array/concat (array/literal _ header rows (array/literal _ "")))
               ((Some lines) (variant _ Ok lines))
               (_ (raise "Too many locked provider manifests")))))

@@ -170,7 +170,7 @@ Missing or mismatched artifacts produce a diagnostic before any artifact report 
 An unresolved request keeps its normal resolution report and leaves the output directories untouched.
 The command never invokes builders or guests.
 
-For a selected editable dependency provider, pass `--provider-target NAME TARGET` alongside `--provider-dependency NAME` to name the output target in that dependency.
+For a selected dependency provider, pass `--provider-target NAME TARGET` alongside `--provider-dependency NAME` to name its build target.
 Repeat the target option for each dependency whose providers are selected.
 Pass `--discover-providers` if the request should also consider providers owned by the guest package.
 
@@ -184,6 +184,23 @@ dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
 The dependency entry retains the qualified `id` and adds `dependency` with the nickname and workspace-relative directory.
 Its `build` records the checked inventory identity, including the owning target, triple, profile and unqualified ID.
 Resolve the `inventory` and file paths relative to the dependency directory.
+A pinned dependency entry instead carries its `git` identity and uses paths relative to the consumer package.
+
+## Publishing artifacts for a pinned dependency
+
+On Linux amd64, run `dx build --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE` from the consuming package to publish an externally built stage for a direct Git dependency.
+`NAME` is the consumer's dependency nickname, `ID` is the provider's unqualified ID and `TARGET` must match the target recorded in the [stage inventory](components.md#publishing-a-provider-build).
+
+```sh
+dx build --workspace ../.. --publish-pinned-provider display metrics wasm32-unknown-unknown release compact ../stage/artifacts.json
+```
+
+The launcher verifies the lock, the provider's declarations against the locked WIT and the copied file contents before switching the published inventory.
+The inventory records the repository, commit and snapshot digest alongside the build target, triple, profile and provider ID.
+The store is `_build/dx-provider-artifacts/KEY/out/TARGET/TRIPLE/PROFILE/ID` under the consuming package.
+`KEY` is the SHA-256 digest of the repository, commit and inventory digest joined by NUL bytes.
+The command leaves the dependency snapshot and the stage untouched.
+The published files can then be inspected with `--artifacts` or used for composition.
 
 ## Composing a guest
 
@@ -199,7 +216,7 @@ dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown
 Repeat `--provider-dependency NAME` to use providers from editable dependencies.
 Pass `--provider-target NAME TARGET` for each selected dependency to identify the published build.
 Add `--discover-providers` to include local implementations alongside dependency implementations.
-Selecting a pinned Git provider during artifact lookup or composition reports that its published artifacts are unavailable.
+Publish a pinned provider's artifacts from the consumer before selecting it for composition.
 
 ```sh
 dx build --workspace ../.. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \

@@ -31,6 +31,7 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --out-dir DIR'
     'dx run [--compiler FILE.wasm [--workspace DIR]] --target NAME --compose-providers PLATFORM TRIPLE PROFILE [--feature NAME]... [--discover-providers] [--provider-dependency NAME]... [--provider-target NAME TARGET]... [--select-provider ID]... [--grant NAME]... --invoke CALL'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --compose-providers PLATFORM TRIPLE PROFILE [--feature NAME]... [--discover-providers] [--provider-dependency NAME]... [--provider-target NAME TARGET]... [--select-provider ID]... [--grant NAME]... -o OUTPUT'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --build-provider TRIPLE PROFILE ID'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
@@ -323,6 +324,7 @@ Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE to link a guest wi
 Use --provider-dependency NAME and --provider-target NAME TARGET to use a published dependency provider.
 Use --target NAME --build-provider TRIPLE PROFILE ID to run a declared provider builder and publish its output.
 Use --target NAME --publish-provider TRIPLE PROFILE ID FILE to publish a completed provider stage.
+Use --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to publish a completed stage for a Git dependency.
 Wasm and WAT go to stdout unless -o FILE is given.\
  Native output needs -o FILE.
 Use --workspace DIR for local imports.\

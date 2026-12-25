@@ -2,6 +2,7 @@
 # Checks provider selection and host requirements through the public commands.
 set -euo pipefail
 exec python3 -I - "${1:-dx}" <<'PY'
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -766,9 +767,56 @@ def check_pinned_resolution(root):
     assert denied['candidates'][3]['ungranted'] == ['width']
     ready = json.loads(run(0, *command, *picked, *grant, guest))['resolution']['bindings'][0]
     assert ready['status'] == 'ready' and ready['selected'] == 'pinned/default'
-    assert 'Published artifacts for pinned provider pinned/default are unavailable' in run(
+    triple = 'wasm32-unknown-unknown'
+    assert 'Specify --provider-target pinned TARGET' in run(
         1, *command, *picked, *grant, '--artifacts', 'wasm32-unknown-unknown', 'release', guest, invalid=True)
+    target = ['--provider-target', 'pinned', 'metrics']
+    lookup = [*command, *picked, *grant, *target, '--artifacts', triple, 'release', guest]
+    assert 'Expected a published provider inventory' in run(1, *lookup, invalid=True)
+    stage = workspace / 'stage'
+    stage.mkdir()
+    core = b'(module (func (export "dx:viewport/metrics@0.1.0#width") (result i32) i32.const 200))'
+    subprocess.run(['wasm-tools', 'parse', '-', '-o', stage / 'core.wasm'], input=core, check=True)
+    embedded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world',
+                                        'provider', guest / 'wit', '-'], input=core)
+    subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', stage / 'metrics.wasm'],
+                   input=embedded, check=True)
+    identity = {'id': 'default', 'target': 'metrics', 'triple': triple, 'profile': 'release'}
+    candidate = stage / 'artifacts.json'
+    inventory = {'format': 'dx-artifacts-v1', 'provider': identity,
+                 'files': [{'role': 'core', 'path': 'core.wasm'}, {'role': 'component', 'path': 'metrics.wasm'}]}
+    candidate.write_text(json.dumps(inventory))
+    publish = ['build', '--workspace', workspace, '--publish-pinned-provider',
+               'pinned', 'metrics', triple, 'release', 'default', candidate]
+    run(0, *publish, cwd=guest)
     lock = json.loads((guest / 'dx.lock').read_bytes())
+    pin = {key: lock['libraries']['pinned-implementation'][key] for key in ('repository', 'commit', 'digest')}
+    key = hashlib.sha256('\0'.join(pin.values()).encode()).hexdigest()
+    relative = Path(f'_build/dx-provider-artifacts/{key}/out/metrics/{triple}/release/default/artifacts.json')
+    result = json.loads(run(0, *lookup))['artifacts']
+    published = guest / relative
+    data = json.loads(published.read_bytes())
+    assert data['format'] == 'dx-pinned-artifacts-v1' and data['git'] == pin
+    assert result == [{
+        'id': 'pinned/default', 'git': pin, 'build': identity, 'inventory': str(relative),
+        'files': [{'role': item['role'], 'path': str(relative.parent / item['path'])} for item in data['files']],
+    }]
+    assert not (guest / f"_build/dx-deps/{pin['digest']}/out").exists()
+    compose = ['--workspace', workspace, '--target', 'widget', '--compose-providers', 'linux-x86-64',
+               triple, 'release', *features('wasmtime-48', 'component-model'), '--provider-dependency', 'pinned',
+               *target, *picked, *grant]
+    output = guest / 'widget.wasm'
+    run(0, 'build', *compose, '-o', output, cwd=guest)
+    assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'center(50)', output], text=True).strip() == '75'
+    assert run(0, 'run', *compose, '--invoke', 'center(50)', cwd=guest).strip() == '75'
+    previous = published.read_bytes()
+    (stage / 'metrics.wasm').write_bytes(core)
+    assert 'Expected a binary Wasm artifact' in run(1, *publish, cwd=guest, invalid=True)
+    assert published.read_bytes() == previous
+    data['git']['commit'] = '0' * len(pin['commit'])
+    published.write_text(json.dumps(data))
+    assert 'Provider inventory does not match the verified Git pin' in run(1, *lookup, invalid=True)
+    published.write_bytes(previous)
     digest = lock['libraries']['old-implementation']['digest']
     (guest / f'_build/dx-deps/{digest}/host/default/provider.json').write_text(manifest)
     assert 'differs from dx.lock' in run(1, *command, *picked, *grant, guest, invalid=True)

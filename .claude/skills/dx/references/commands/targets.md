@@ -143,7 +143,8 @@ Use `dx build --target NAME --out-dir DIR` to publish both files together.
 Use `dx build --target NAME --build-provider TRIPLE PROFILE ID` to [run a declared builder](../../../../../docs/spec/components.md#running-a-provider-builder) and publish its output.
 For a completed provider stage, see [publishing a provider build](../../../../../docs/spec/components.md#publishing-a-provider-build).
 Use `dx build --target NAME --compose-providers PLATFORM TRIPLE PROFILE ... -o OUTPUT` to [compose the guest](../../../../../docs/spec/providers.md#composing-a-guest) with selected published components.
-Pass `--provider-dependency NAME --provider-target NAME TARGET` to compose with an editable dependency's published build.
+Pass `--provider-dependency NAME --provider-target NAME TARGET` to compose with a dependency's published build.
+Use [`dx build --publish-pinned-provider`](../../../../../docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish a stage for a verified Git pin from its consumer.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.
 For example, from `app/viewport` run `../../dx build --workspace ../.. --target widget --out-dir out/widget`.
 Read [the inventory](../../../../../docs/spec/components.md#component-output-directories) at `out/widget/artifacts.json` to find the current files by role.

@@ -138,6 +138,7 @@ Use `dx deps --json --wit --provider-dependency NAME` to [index providers owned 
 Repeat `--provider-dependency NAME` with `--resolve` to [compare editable, pinned and local providers](docs/spec/providers.md#resolving-providers-from-dependencies) and choose a dependency provider as `NAME/ID`.
 Use `--provider-target NAME TARGET` with `--artifacts TRIPLE PROFILE` to [verify published files owned by a selected dependency](docs/spec/providers.md#locating-published-artifacts).
 Use the same dependency and build target flags with [`dx build --compose-providers`](docs/spec/providers.md#composing-a-guest) and [`dx run --compose-providers`](docs/spec/providers.md#running-a-composed-guest) to use those components.
+Use [`dx build --publish-pinned-provider`](docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish checked files for a Git pin from the consuming package before composing with them.
 
 Git snapshots now include [root WIT and provider manifests](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` or `host/<id>/provider.json` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -157,8 +158,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Publish checked provider artifacts for an exact Git pin into the consuming project's build directory.
-Keep each publication bound to the verified snapshot, build target, triple, profile and provider ID so composition can select it without changing the snapshot.
+Record file digests when publishing artifacts for pinned providers.
+Recheck the exact bytes used for reporting and composition against the published inventory.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

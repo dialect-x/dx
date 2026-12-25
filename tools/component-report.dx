@@ -14,6 +14,7 @@
 (import std/pair)
 (import std/result)
 (import std/set)
+(import std/sha256)
 (import std/text)
 (import std/utf8)
 (import std/vector)
@@ -33,6 +34,13 @@
 
 (fn/private manifest [(path text/T) (input (iter/T text/T))] (result/T provider/File text/T)
   (manifest-bytes path (try/result (line input))))
+
+(fn/private locked-manifests [(input (iter/T text/T))] (result/T (array/T provider/File) text/T)
+  (let rows (array/of-iter (iter/take-while input (lambda [row] (! (text/= row "")))))
+    (array/try-map rows (lambda [row] (result/T provider/File text/T)
+      (match (text/split-once row "\t")
+        ((Some [encoded path]) (manifest-bytes path encoded))
+        (_ (raise "Invalid locked provider input")))))))
 
 (fn/private selection [(args (array/T text/T)) (input (iter/T text/T)) (files (vector/T provider/File))
   (dependencies (vector/T provider/ScopedFile))] (result/T (option/T provider/Target) text/T)
@@ -87,7 +95,7 @@
 (struct/private DependencyOwner [(nickname text/T) (library text/T) (directory text/T)] :derive [json/Encode])
 (struct/private DependencyIndex [(dependency DependencyOwner) (package text/T) (interfaces (array/T text/T))
   (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
-(struct/private GitPin [(repository text/T) (commit text/T) (digest text/T)] :derive [json/Encode])
+(struct/private GitPin [(repository text/T) (commit text/T) (digest text/T)] :derive [json/Decode json/Encode])
 (struct/private PinnedDependencyIndex [(dependency DependencyOwner) (git GitPin) (package text/T)
   (interfaces (array/T text/T)) (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
 
@@ -163,6 +171,19 @@
 (struct/private Artifact [(role text/T) (path text/T)] :derive [json/Decode json/Encode])
 (struct/private Inventory [(format text/T) (provider ProviderIdentity) (files (array/T Artifact))]
   :derive [json/Decode json/Encode])
+(struct/private PinnedInventory [(format text/T) (provider ProviderIdentity) (git GitPin)
+  (files (array/T Artifact))] :derive [json/Encode])
+
+(fn/private artifact-prefix [(target text/T) (triple text/T) (profile text/T) (pin (option/T GitPin))]
+  (result/T text/T text/T)
+  (let prefix (try/result (destination-prefix target triple profile))
+    (match pin
+      ((None) (variant _ Ok prefix))
+      ((Some git)
+        (let/* [
+          (key (text/format (get git repository) "\u0000" (get git commit) "\u0000" (get git digest)))
+          (bytes (try/result (utf8/encode key) :map-error (lambda [_] "Invalid Git pin for provider artifacts")))]
+          (variant _ Ok (text/format "_build/dx-provider-artifacts/" (sha256/hex bytes) "/" prefix)))))))
 
 (fn/private path-units [(part text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length part))
@@ -218,13 +239,27 @@
         (or (set/contains paths dir) (ancestor-file paths (text/format dir "/") rest))))
     (_ false)))
 
-(fn/private check-inventory [(identity ProviderIdentity) (source text/T)] (result/T Inventory text/T)
+(fn/private check-inventory [(identity ProviderIdentity) (source text/T)
+  (pin (option/T GitPin) :default (variant _ None))] (result/T Inventory text/T)
   (let/* [
     (value (try/result (json/read source) :map-error (lambda [_] "Invalid provider inventory JSON")))
     (data (try/result ((json/decode Inventory) value) :map-error text/of))
-    (_ (match value
-      ((Object (:array _ _ _)) ())
-      (_ (raise "Expected exactly format, provider and files in provider inventory"))))
+    (format (match pin
+      ((Some expected)
+        (match value
+          ((Object (:array _ _ _ _))
+            (match (json/field value "git")
+              ((Some raw)
+                (let git (try/result ((json/decode GitPin) raw) :map-error text/of)
+                  (if (and (text/= (get git repository) (get expected repository))
+                    (text/= (get git commit) (get expected commit)) (text/= (get git digest) (get expected digest)))
+                    "dx-pinned-artifacts-v1"
+                    (raise "Provider inventory does not match the verified Git pin"))))
+              (_ (raise "Expected Git pin in provider inventory"))))
+          (_ (raise "Expected exactly format, provider, git and files in pinned provider inventory"))))
+      (_ (match value
+        ((Object (:array _ _ _)) "dx-artifacts-v1")
+        (_ (raise "Expected exactly format, provider and files in provider inventory"))))))
     (_ (match (json/field value "provider")
       ((Some (Object (:array _ _ _ _))) ())
       (_ (raise "Expected exactly target, triple, profile and id in provider inventory"))))
@@ -232,7 +267,7 @@
       ((Some (Array items)) :when (and (> (array/length items) 0) (array/all items (lambda [item]
         (match item ((Object (:array _ _)) true) (_ false))))) ())
       (_ (raise "Expected one or more role and path pairs in provider inventory"))))
-    (_ (if (text/= (get data format) "dx-artifacts-v1") () (raise "Expected provider inventory format dx-artifacts-v1")))
+    (_ (if (text/= (get data format) format) () (raise (text/format "Expected provider inventory format " format))))
     (owner (get data provider))
     (_ (if (and (text/= (get owner target) (get identity target)) (text/= (get owner triple) (get identity triple))
       (text/= (get owner profile) (get identity profile)) (text/= (get owner id) (get identity id))) ()
@@ -253,7 +288,32 @@
           (variant _ Ok ())))))
       (variant _ Ok data))))
 
-; Reads the WIT graph after any guest imports and one Base64 line per selected manifest.
+(fn/private checked-stage [(candidate provider/File) (files (array/T provider/File)) (build Plan)
+  (identity ProviderIdentity)] (result/T text/T text/T)
+  (let/* [
+    (id (get identity id))
+    (_ (if (array/any (get build providers) (lambda [dest] (text/= (get dest id) id))) ()
+      (raise (text/format "Unknown planned provider " (json/quote id)))))
+    (data (try/result (check-inventory identity (get candidate source))
+      :map-error (lambda [why] (text/format (get candidate path) ": " why))))
+    (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
+    (selected (try/result (result/of-option (array/find files (lambda [file]
+      (text/= (get file path) (text/format "host/" id "/provider.json")))) "Missing selected provider manifest")))
+    (encoded (base64/encode (try/result (utf8/encode (get selected source)) :map-error (lambda [_] "Invalid provider text"))))
+    (paths (array/map (get data files) (lambda [file] (text/format (get file role) "\t" (get file path)))))]
+    (variant _ Ok (text/format output "\n" encoded "\n" (text/join paths "\n")))))
+
+(fn/private address-provider-artifacts [(source text/T) (prefix text/T) (pin (option/T GitPin))]
+  (result/T text/T text/T)
+  (let/* [
+    (data (try/result ((json/read-as Inventory) source) :map-error text/of))
+    (files (array/map (get data files) (lambda [file]
+      (new Artifact (get file role) (text/format prefix "/" (get file path))))))]
+    (result/map-error (match pin
+      ((Some git) (json/write (new PinnedInventory "dx-pinned-artifacts-v1" (get data provider) git files)))
+      (_ (json/write (new Inventory (get data format) (get data provider) files))))
+      (lambda [_] "Cannot encode published provider inventory"))))
+
 (struct/private SelectedBinding [(selected text/T) (module text/T)] :derive [json/Decode])
 (struct/private ReadyResolution [(ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
 (struct/private DependencyReport [(target text/T) (resolution ReadyResolution)] :derive [json/Decode])
@@ -261,20 +321,26 @@
 (struct/private PublishedDependency [(nickname text/T) (directory text/T)] :derive [json/Encode])
 (struct/private PublishedDependencyArtifacts [(id text/T) (dependency PublishedDependency) (build ProviderIdentity)
   (inventory text/T) (files (array/T Artifact))] :derive [json/Encode])
+(struct/private PublishedPinnedArtifacts [(id text/T) (git GitPin) (build ProviderIdentity)
+  (inventory text/T) (files (array/T Artifact))] :derive [json/Encode])
+(struct/private PublishedTarget [(target text/T) (pin (option/T GitPin))])
+
+(fn/private optional-pin [(repository text/T) (commit text/T) (digest text/T)] (option/T GitPin)
+  (if (text/= repository "") (variant _ None) (variant _ Some (new GitPin repository commit digest))))
 
 (fn/private published-locations [(source text/T) (target text/T) (triple text/T) (profile text/T)
   (build-targets (array/T text/T))]
   (result/T text/T text/T)
   (let/* [
     (prefix (try/result (destination-prefix target triple profile)))
-    (targets ((map/create text/T text/T)))
-    (_ (try/result (iter/try-for-each (iter/chunks (iter/of-array build-targets) 2)
+    (targets ((map/create text/T PublishedTarget)))
+    (_ (try/result (iter/try-for-each (iter/chunks (iter/of-array build-targets) 5)
       (lambda [pair] (result/T unit/T text/T)
         (match pair
-          ((:array nickname build-target)
+          ((:array nickname build-target repository commit digest)
             (do
               (if (text/= build-target "") () (do (try/result (destination-prefix build-target triple profile)) ()))
-              (map/put targets nickname build-target)
+              (map/put targets nickname (new PublishedTarget build-target (optional-pin repository commit digest)))
               (variant _ Ok ())))
           (_ (raise "Invalid dependency provider build target input")))))))
     (data (try/result ((json/read-as DependencyReport) source) :map-error text/of))
@@ -287,11 +353,11 @@
             ((Some [nickname local])
               (let/* [
                 (_ (if (wit-id/is-identifier local) () (raise "Invalid selected provider ID")))
-                (owner-target (try/result (result/of-option (map/get targets nickname)
-                  (text/format "Specify --provider-target " nickname " TARGET to locate published artifacts for " id))))
-                (_ (if (text/= owner-target "")
-                  (raise (text/format "Published artifacts for pinned provider " id " are unavailable")) ()))
-                (owner-prefix (try/result (destination-prefix owner-target triple profile)))]
+                (missing (text/format "Specify --provider-target " nickname " TARGET to locate published artifacts for " id))
+                (owner (try/result (result/of-option (map/get targets nickname) missing)))
+                (owner-target (get owner target))
+                (_ (if (text/= owner-target "") (raise missing) ()))
+                (owner-prefix (try/result (artifact-prefix owner-target triple profile (get owner pin))))]
                 (variant _ Ok (text/format id "\t" owner-target "\t" owner-prefix local "/artifacts.json"))))
             (_ (if (wit-id/is-identifier id)
               (variant _ Ok (text/format id "\t" target "\t" prefix id "/artifacts.json"))
@@ -299,12 +365,12 @@
     (variant _ Ok (text/join paths "\n"))))
 
 (fn/private published-inventory [(source text/T) (target text/T) (triple text/T) (profile text/T)
-  (id text/T) (directory text/T)]
+  (id text/T) (directory text/T) (pin (option/T GitPin))]
   (result/T text/T text/T)
   (let/* [
     (input (iter/of-array (text/split source "\n")))
     (manifest (try/result (line input)))
-    (prefix (try/result (destination-prefix target triple profile)))
+    (prefix (try/result (artifact-prefix target triple profile pin)))
     ([nickname local] (match (text/split-once id "/")
       ((Some parts) parts)
       (_ (pair/make "" id))))
@@ -312,15 +378,17 @@
     (dir (text/format prefix local "/"))
     (inventory (text/format dir "artifacts.json"))
     (identity (new ProviderIdentity target triple profile local))
-    (data (try/result (check-inventory identity (text/join-iter input "\n"))
+    (data (try/result (check-inventory identity (text/join-iter input "\n") :pin pin)
       :map-error (lambda [why] (text/format inventory ": " why))))
     (files (get data files))
     (paths (array/map files (lambda [file] (text/format (get file role) "\t" (get file path)))))
     (prefixed (array/map files (lambda [file] (new Artifact (get file role) (text/format dir (get file path))))))
-    (output (try/result (if (text/= directory "")
-      (json/write (new PublishedArtifacts id inventory prefixed))
-      (json/write (new PublishedDependencyArtifacts id (new PublishedDependency nickname directory)
-        identity inventory prefixed)))
+    (output (try/result (match pin
+      ((Some git) (json/write (new PublishedPinnedArtifacts id git identity inventory prefixed)))
+      (_ (if (text/= directory "")
+        (json/write (new PublishedArtifacts id inventory prefixed))
+        (json/write (new PublishedDependencyArtifacts id (new PublishedDependency nickname directory)
+          identity inventory prefixed)))))
       :map-error (lambda [_] "Cannot encode published provider files")))]
     (variant _ Ok (text/format output "\n" manifest "\n" (text/join paths "\n")))))
 
@@ -401,11 +469,7 @@
     ((:array "--index-pinned-dependency" "wit-json" header "" nickname library directory repository commit digest)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
-        (rows (array/of-iter (iter/take-while input (lambda [row] (! (text/= row ""))))))
-        (files (try/result (array/try-map rows (lambda [row] (result/T provider/File text/T)
-          (match (text/split-once row "\t")
-            ((Some [encoded path]) (manifest-bytes path encoded))
-            (_ (raise "Invalid locked provider input")))))))
+        (files (try/result (locked-manifests input)))
         (owner (variant option/T Some (new DependencyOwner nickname library directory)))
         (pin (variant option/T Some (new GitPin repository commit digest)))
         (output (try/result (index-report header "" (text/join-iter input "\n") true
@@ -417,16 +481,17 @@
         (candidate (try/result (manifest path input)))
         (files (try/result (array/try-map paths (lambda [file] (manifest file input)))))
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
-        (_ (if (array/any (get build providers) (lambda [dest] (text/= (get dest id) id))) ()
-          (raise (text/format "Unknown planned provider " (json/quote id)))))
-        (data (try/result (check-inventory (new ProviderIdentity target triple profile id) (get candidate source))
-          :map-error (lambda [why] (text/format path ": " why))))
-        (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
-        (selected (try/result (result/of-option (array/find files (lambda [file]
-          (text/= (get file path) (text/format "host/" id "/provider.json")))) "Missing selected provider manifest")))
-        (encoded (base64/encode (try/result (utf8/encode (get selected source)) :map-error (lambda [_] "Invalid provider text"))))
-        (paths (array/map (get data files) (lambda [file] (text/format (get file role) "\t" (get file path)))))]
-        (variant _ Ok (new provider-report/Reply true (text/format output "\n" encoded "\n" (text/join paths "\n"))))))
+        (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))]
+        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--check-pinned-provider-artifacts" "wit-json" header "" target triple profile id path repository commit digest)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (candidate (try/result (manifest path input)))
+        (files (try/result (locked-manifests input)))
+        (build (try/result (plan header "" (text/join-iter input "\n") target triple profile files)))
+        (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))
+        (prefix (try/result (artifact-prefix target triple profile (optional-pin repository commit digest))))]
+        (variant _ Ok (new provider-report/Reply true (text/format prefix id "\n" output)))))
     ((:array "--check-provider-component" path :rest flags)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
@@ -463,16 +528,15 @@
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--published-locations" target triple profile :rest targets)
       (result/map (published-locations source target triple profile targets) (lambda [output] (new provider-report/Reply true output))))
-    ((:array "--published-inventory" target triple profile id directory)
-      (result/map (published-inventory source target triple profile id directory) (lambda [output] (new provider-report/Reply true output))))
-    ((:array "--address-provider-artifacts" prefix)
-      (let/* [
-        (data (try/result ((json/read-as Inventory) source) :map-error text/of))
-        (files (array/map (get data files) (lambda [file]
-          (new Artifact (get file role) (text/format prefix "/" (get file path))))))
-        (output (try/result (json/write (new Inventory (get data format) (get data provider) files))
-          :map-error (lambda [_] "Cannot encode published provider inventory")))]
-        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--published-inventory" target triple profile id directory repository commit digest)
+      (result/map (published-inventory source target triple profile id directory (optional-pin repository commit digest))
+        (lambda [output] (new provider-report/Reply true output))))
+    ((:array "--address-provider-artifacts" prefix :rest git)
+      (let pin (match git
+        ((:array) (variant option/T None))
+        ((:array repository commit digest) (optional-pin repository commit digest))
+        (_ (raise "Invalid Git pin for provider publication")))
+        (result/map (address-provider-artifacts source prefix pin) (lambda [output] (new provider-report/Reply true output)))))
     ((:array artifact target world entry :rest flags)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
