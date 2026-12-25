@@ -70,8 +70,9 @@ if (names.length === 1 && names[0] === '--list') {
     }
     const fullInterface = names.includes('wasm-interface')
     // Keep the raw decoder and round trips in their original focused selections.
-    if (fullInterface || names.includes('wasm-bodies')) {
-      for (const name of interfaceDrivers) if (!names.includes(name)) names.push(name)
+    for (const [selection, shared] of Object.entries(interfaceDrivers)) {
+      if (!fullInterface && !names.includes(selection)) continue
+      for (const name of shared) if (!names.includes(name)) names.push(name)
     }
     const precompile = fullInterface ||
       names.includes('callback-recovery') || names.includes('gc-recovery') ||

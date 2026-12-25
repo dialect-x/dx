@@ -84,6 +84,7 @@ continuation-bind-recovery module
 continuation-link-recovery module
 atomic-recovery module
 simd-recovery module
+callback-entry-recovery module
 continuation-recovery focused
 gc-recovery focused
 callback-recovery focused

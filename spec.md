@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [SIMD recovery checks](tests/wasm/simd-recovery/run.sh) run without Node with either compiler interface.
-They check 155 padded subopcodes, compare 297 rebuilt lane functions with their originals and verify memory snapshots after vector operations and traps.
+The [callback entry checks](tests/wasm/callback-entry-recovery/check.dx) verify imported function identity through globals, tables and native entries without Node.
+They link independent providers and distinguish native procedures from dX unit callbacks.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,9 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move exact callback imports and imported entries from `tests/callback-recovery.mjs` to the shared Wasm runner.
-Link the recovered modules against independent providers and preserve selection diagnostics.
+Move the erased callback cast checks from `tests/callback-recovery.mjs` to the shared Wasm runner.
+Check identity, call counts and trap ordering for both null and non-null results.
+Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
 

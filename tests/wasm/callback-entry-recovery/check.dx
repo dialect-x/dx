@@ -1,0 +1,58 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+; Each fixture imports a single function at index zero.
+(fn/private imported [(ops (list/T wasm/Instruction))] bool/T
+  (match ops
+    ((Link (RefFunc index) (Link (End) (Empty))) (= index 0))
+    (_ false)))
+
+(fn/private slot [(bytes byte-array/T)] bool/T
+  (let segments (match (wasm/element-segments bytes) ((Ok items) items) (_ (trap)))
+    (match (list/filter segments (lambda [segment]
+      (match (get segment mode) ((Active _ _) true) (_ false))))
+      ((Link {mode (Active table (Link (I32Const offset) (Link (End) (Empty))))
+        items (Expressions (Link ops (Empty)))} (Empty))
+        (and (= table 0) (= offset 0) (imported ops)))
+      (_ false))))
+
+(fn/private identity [(bytes byte-array/T) (name text/T)] bool/T
+  (let/* [
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (entry (list/find exports (lambda [item] (text/= (get item name) name))))]
+    (match entry
+      ((Some {kind (Global) index i})
+        (match (wasm/defined-globals bytes)
+          ((Ok items) (imported (get (array/get (array/of-list items) i) initializer)))
+          (_ false)))
+      ((Some {kind (Function) index i})
+        (if (text/= name "read") (slot bytes)
+          (let bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap)))
+            (match (wasm/body-instructions bytes (array/get bodies (- i 1)))
+              ((Ok ops) (imported ops))
+              (_ false)))))
+      ((Some {kind (Table) index i}) (and (text/= name "slots") (= i 0) (slot bytes)))
+      (_ false))))
+
+(fn/private check [(file text/T) (name text/T) (host text/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (valid (match (wasm/imports bytes)
+      ((Ok (Link {module m name n descriptor (Function _)} (Empty)))
+        (and (text/= m "host") (text/= n host) (identity bytes name)))
+      (_ false)))]
+    (if valid () (do (cli/eprintln (text/format "Unexpected " name " reference in " file)) (cli/exit 1)))))
+
+; Verifies the identity of the imported function behind each exposed reference.
+(fn main [] unit/T
+  (do
+    (check "mark.wasm" "seed" "mark")
+    (check "mark-all.wasm" "seed" "mark")
+    (check "mark-again.wasm" "seed" "mark")
+    (check "pair.wasm" "slots" "split")
+    (check "pair-all.wasm" "slots" "split")
+    (check "pair-read.wasm" "read" "split")
+    (check "api.wasm" "procedure" "mark")))

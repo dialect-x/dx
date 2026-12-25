@@ -53,6 +53,9 @@ Verify that the identity check rejects the wrapper even with a non-function impo
 When an externalized Wasm struct supplies an initializer, also pass an opaque host reference through the reader and writer.
 A cast to `eqref` can succeed for the struct and fail for the host value.
 If the script runner cannot pass a null-only argument, [construct it inside Wasm](../../../../tests/wasm/cli-null-recovery/external.wast) and import the exact signature.
+When migrating function identity checks, [inspect the referenced function index](../../../../tests/wasm/callback-entry-recovery/check.dx) and call the linked function.
+Wasmtime accepted different expected indices in a WAST `ref.func` result assertion.
+Substitute a forwarding function and verify that the identity check fails even when all calls return the same results.
 When WAST cannot distinguish a null reference by its narrower static type, [test nullness inside Wasm](../../../../tests/wasm/cli-recovery-session/edits.sh) and extract the non-null value for an exact assertion.
 For [resident checkers](../../../../tests/commands/local-definitions.sh), preserve file paths, edit order, process reuse and whether the client waits for each reply.
 Trace the process ID and input bytes at each request to verify that a fresh process cannot hide stale state.

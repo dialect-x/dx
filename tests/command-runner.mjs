@@ -183,9 +183,9 @@ try {
   // The parallel runtime checks split the interface suite once and share the private compiler copy.
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler(args) { return args.splice(0, 2)[1] }', {flag: 'wx'})
-  writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'bytes module\natomic-recovery module\nsimd-recovery module\nsecond focused\nthird command\n', {flag: 'wx'})
-  // The dispatch check catches a second run of either driver owned by wasm-interface.
-  for (const group of ['bytes', 'atomic-recovery', 'simd-recovery']) {
+  writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'bytes module\natomic-recovery module\nsimd-recovery module\ncallback-entry-recovery module\nsecond focused\nthird command\n', {flag: 'wx'})
+  // The dispatch check catches a second run of any driver owned by wasm-interface.
+  for (const group of ['bytes', 'atomic-recovery', 'simd-recovery', 'callback-entry-recovery']) {
     mkdirSync(join(cwd, 'tests/wasm', group), {recursive: true})
     for (const file of ['check.dx', 'run.sh']) writeFileSync(join(cwd, 'tests/wasm', group, file), '', {flag: 'wx'})
   }
@@ -221,9 +221,9 @@ try {
   const adapterArgs = ['--adapter', compiler]
   env.NO_SEED = '1'
   assert.deepEqual(JSON.parse(wasm('--runtime', ...adapterArgs).stdout), [...adapterArgs])
-  assert.equal(wasm('--shared', '--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\n')
-  assert.equal(wasm('--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\nsecond\nthird\n')
-  assert.equal(wasm(...adapterArgs, '--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\nsecond\n')
+  assert.equal(wasm('--shared', '--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\ncallback-entry-recovery\n')
+  assert.equal(wasm('--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\ncallback-entry-recovery\nsecond\nthird\n')
+  assert.equal(wasm(...adapterArgs, '--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\ncallback-entry-recovery\nsecond\n')
   assert.equal(wasm('text').status, 1)
   assert.equal(run('--list').stdout, listing.stdout)
   assert.match(run('environment').stderr, /tools\/seed\.sh/)

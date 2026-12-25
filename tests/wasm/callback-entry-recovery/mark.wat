@@ -1,0 +1,10 @@
+(module
+  (type $proc (func))
+  (import "host" "mark" (func $mark (type $proc)))
+  (global (export "seed") funcref ref.func $mark)
+  (table 1 funcref)
+  (elem (i32.const 0) func $mark)
+  (func (export "test") (result i32) (local funcref)
+    ref.func $mark local.set 0 local.get 0 ref.test (ref $proc))
+  (func (export "direct") call $mark)
+  (func (export "stored") i32.const 0 table.get ref.cast (ref $proc) call_ref $proc))

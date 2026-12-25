@@ -1,0 +1,6 @@
+; Records one call in the independent provider.
+(import/fn mark "host" "mark" [] unit/T)
+; Returns a dX unit callback with an i32 result.
+(fn callback [] (FnRef unit/T) (ref/func mark))
+; Returns the native entry with no result.
+(fn procedure [] (FnRef []) (ref/values mark))
