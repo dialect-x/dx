@@ -1,0 +1,12 @@
+(module
+  (type $base (sub (struct (field anyref))))
+  (type $leaf (sub final $base (struct (field (ref eq)))))
+  (type $other (struct (field eqref)))
+  (func (export "wrap") (param externref) (result (ref eq))
+    local.get 0 any.convert_extern struct.new $base)
+  (func (export "leaf") (param i32) (result (ref eq))
+    local.get 0 ref.i31 struct.new $leaf)
+  (func (export "other") (result (ref eq)) ref.null eq struct.new $other)
+  (func (export "read") (param (ref eq)) (result externref)
+    local.get 0 ref.cast (ref $base) struct.get $base 0 extern.convert_any)
+  (func (export "is") (param eqref) (result i32) local.get 0 ref.test (ref $leaf)))

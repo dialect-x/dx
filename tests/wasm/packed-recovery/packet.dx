@@ -1,0 +1,9 @@
+; Wraps a packed array in a tagged payload.
+(enum Packet (Data immutable-byte-array/T) (Empty))
+
+; Constructs a packet containing the low bits of the input.
+(fn make [(n i32/T)] Packet (variant Packet Data (immutable-byte-array/literal n)))
+
+; Reads the unsigned element after downcasting the packet to its data case.
+(fn read [(p Packet)] i32/T
+  (match p ((Data data) (immutable-byte-array/get data 0)) ((Empty) -1)))

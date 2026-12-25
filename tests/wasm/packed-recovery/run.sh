@@ -64,10 +64,16 @@ i32 struct.get_u
 f32 struct.get_s
 CASES
 
-compile_recovered fields-all both cast-all known read {import,first,last}-run
-recover_module cast-all cast-again
+source "$fixtures/arrays.sh"
+prepare_fields
+compile_recovered {abstract,byte,half}-{all,read} fields-all both cast-all known read {import,first,last}-run
+for name in cast abstract byte half; do
+  recover_source "$name-all" "$name-again"
+done
+compile_recovered {cast,abstract,byte,half}-again
 
 {
+  check_fields
   binary_module both
   cat "$work/both.wast"
   for name in fields fields-all; do

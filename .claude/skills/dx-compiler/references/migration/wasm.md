@@ -166,6 +166,7 @@ The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) coun
 
 Use `packed-recovery` for [signed and unsigned reads](../../../../../tests/wasm/packed-recovery/check.dx), truncating writes and [cross-module casts](../../../../../tests/wasm/packed-recovery/cast.wast).
 The [field client](../../../../../tests/wasm/packed-recovery/fields.wast) reads the original record after each edit.
+The [array checks](../../../../../tests/wasm/packed-recovery/arrays.sh) also cover abstract reference fields and both cases of a [packet enum](../../../../../tests/wasm/packed-recovery/packet.dx) with byte or 16-bit storage.
 Keep the JavaScript argument checks in `gc-recovery` for the `TypeError` raised when a wider record reaches a narrower parameter.
 
 Use `dependency-recovery` for [recursive records and arrays](../../../../../tests/wasm/dependency-recovery/check.dx) that appear in callback signatures.

@@ -853,10 +853,10 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkMixedGroups(compile, recover, recoverAll)
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedArguments(compile, recoverAll)
-  checkPackedFields(compile, recover, recoverAll)
+  checkPacketArguments(compile, recoverAll)
   checkNumericArrayFields(compile, recover, recoverAll)
   checkOperationTables(compile, recover, recoverAll)
-  checkAbstractFields(compile, recover, recoverAll)
+  checkHostFields(compile, recover, recoverAll)
   checkCompactMarkers(compile, recover, recoverAll)
   checkPrivateCasts(compile, recover, recoverAll)
   checkPrivateChunks(compile, recover, recoverAll)
@@ -883,78 +883,38 @@ function checkPackedArguments(compile, recoverAll) {
   }
 }
 
-function checkAbstractFields(compile, recover, recoverAll) {
-  const original = assemble(`(module
-    (type $base (sub (struct (field anyref))))
-    (type $leaf (sub final $base (struct (field (ref eq)))))
-    (type $other (struct (field eqref)))
-    (func (export "wrap") (param externref) (result (ref eq))
-      local.get 0 any.convert_extern struct.new $base)
-    (func (export "leaf") (param i32) (result (ref eq))
-      local.get 0 ref.i31 struct.new $leaf)
-    (func (export "other") (result (ref eq)) ref.null eq struct.new $other)
-    (func (export "read") (param (ref eq)) (result externref)
-      local.get 0 ref.cast (ref $base) struct.get $base 0 extern.convert_any)
-    (func (export "is") (param eqref) (result i32) local.get 0 ref.test (ref $leaf)))`)
+// Exercise JavaScript values across the externref and i31 boundaries.
+function checkHostFields(compile, recover, recoverAll) {
+  const original = assemble(readFileSync(new URL('./wasm/packed-recovery/abstract.wat', import.meta.url)))
   const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const rebuilt = compile(recoverAll(original))
   const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(load)
   const selected = load(compile(recover(original, 'read')))
   for (const make of versions) {
     const leaf = make.leaf(42)
-    const other = make.other()
     for (const use of [selected, ...versions]) {
       for (const value of [null, {}, 'abc']) assert.equal(use.read(make.wrap(value)), value)
       assert.equal(use.read(leaf), 42)
-      assert.throws(() => use.read(other), WebAssembly.RuntimeError)
     }
-    for (const use of versions) {
-      assert.equal(use.is(null), 0)
-      assert.equal(use.is(make.wrap(42)), 0)
-      assert.equal(use.is(other), 0)
-      assert.equal(use.is(leaf), 1)
-    }
+    for (const use of versions) assert.equal(use.is(make.wrap(42)), 0)
   }
 }
 
-function checkPackedFields(compile, recover, recoverAll) {
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  // The local enum needs a real downcast from its tag record to the case payload.
-  const copies = []
-  for (const type of ['immutable-byte-array', 'immutable-u16-array']) {
-    const original = compile(`(enum Packet (Data ${type}/T) (Empty))
-      (fn make [(n i32/T)] Packet (variant Packet Data (${type}/literal n)))
-      (fn read [(p Packet)] i32/T
-        (match p ((Data data) (${type}/get data 0)) ((Empty) -1)))`)
-    const selected = recover(original, 'read')
-    assert.match(selected, /:wasm\/structural/)
+function checkPacketArguments(compile, recoverAll) {
+  const source = readFileSync(new URL('./wasm/packed-recovery/packet.dx', import.meta.url), 'utf8')
+  const versions = type => {
+    const original = compile(source.replaceAll('immutable-byte-array', type))
     const rebuilt = compile(recoverAll(original))
-    const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(load)
-    const readers = [...versions, load(compile(selected))]
-    const expected = type === 'immutable-byte-array' ? 0xcd : 0xabcd
-    for (const make of versions) {
-      const packet = make.make(0xabcd)
-      for (const use of readers) assert.equal(use.read(packet), expected)
-      for (const other of copies) {
-        assert.throws(() => other.read(packet), TypeError)
-        assert.throws(() => make.read(other.make(0)), TypeError)
-      }
-    }
-    copies.push(...versions)
+    return [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
+      new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
   }
-
-  // Every field must be immutable and a reference must never grant writes to text storage.
-  for (const [layout, field] of [
-    ['(array (mut i8))', '(mut (ref 0))'], ['(array (mut i16))', '(ref null 0)'],
-    ['(array i8)', '(mut (ref 0))'], ['(array i16)', '(mut (ref null 0))'],
-    ['(array i32)', '(mut (ref 0))'], ['(sub (array i8))', '(ref 0)'], ['(struct (field (mut i32)))', '(ref 0)'],
-    ['(array (mut i32))', '(mut (ref 0))'], ['(sub (array i32))', '(ref 0)'], ['(array eqref)', '(ref 0)'],
-    ['(func (param externref))', '(ref 0)'], ['(sub (func))', '(ref 0)'],
-  ]) {
-    const raw = assemble(`(module (type ${layout}) (type (struct (field ${field})))
-      (import "lib" "send" (func (param (ref 1)))) (export "send" (func 0)))`)
-    assert.ok(WebAssembly.validate(raw))
-    assert.equal(recover(raw, 'send'), 'signature')
+  const bytes = versions('immutable-byte-array')
+  for (const half of versions('immutable-u16-array')) {
+    const packet = half.make(0xabcd)
+    for (const byte of bytes) {
+      assert.throws(() => byte.read(packet), TypeError)
+      assert.throws(() => half.read(byte.make(0)), TypeError)
+    }
   }
 }
 
