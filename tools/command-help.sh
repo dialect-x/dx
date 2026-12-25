@@ -8,7 +8,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
+    'dx test [--compiler FILE.wasm [--workspace DIR]] [--find-library] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
@@ -25,7 +25,7 @@ command_forms() {
     syntax+=("${forms[@]}")
   done
   syntax+=(
-    'dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | --stdin-file FILE.dx | -)'
+    'dx check [--compiler FILE.wasm [--workspace DIR]] [--find-library] ([--stdio] FILE | --stdin-file FILE.dx | -)'
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
@@ -335,6 +335,7 @@ Use --workspace DIR for local imports.\
  Source maps require a source file."
 describe check 'Check types and diagnostics.' "$source_note" \
 'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
+Use --find-library to check nested entries in the closest library within the workspace.
 With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
 Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).
 Use rename POSITION NAME for a checked preview in the source field without writing a file.
@@ -355,6 +356,7 @@ Nullable integers, text and arrays display null when absent."
 describe test 'Discover and run tests and documentation examples.' \
 "Use - to read one test suite from stdin.\
  Use --workspace DIR for local imports.
+Use --find-library to discover the closest library for each named suite within the workspace.
 Use --markdown to discover Markdown pages in directories instead of *.test.dx suites.
 Use --stdin-file FILE.dx or --stdin-file FILE.md to resolve imports as if the buffer were saved at that path.
 Markdown tests keep their original line numbers and run without changing the saved page.

@@ -54,6 +54,7 @@ If focused tests run without Node but discovery falls back to Node, check `tools
 Repeat `./dx test` with a fresh absolute `DX_CACHE_DIR` and Node blocked to exercise discovery without cached suites.
 It runs loose files and library suites without Node, including tests that use WASI Preview 1.
 Use `dx test --workspace . app/value.test.dx` when the suite imports sibling libraries.
+Use [`--find-library`](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry) to resolve nested suites through their nearest enclosing library, including named buffers and batches spanning multiple packages.
 Use `dx test --workspace . --list --filter value app/value.test.dx` to inspect matching names and positions without running the tests.
 With the native walker installed, `dx test --workspace . --list app/ provider/value.test.dx` combines a directory and a saved suite.
 Focused tests can use compile-time expressions, including calls to imported dX functions.

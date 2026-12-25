@@ -1007,9 +1007,12 @@ inspection_file() {
     relative=${entry#"${root%/}/"}
     [[ $relative != "$entry" ]] || return 3
   fi
-  # Match the namespace selected by sourceLayout before allocating checkout scratch.
+  # The ancestor search uses the whole workspace grant without changing the entry spelling.
   source=(--entry "${entry##*/}")
-  if [[ -e $dir/lib.dx ]]; then
+  if (( ${find_library:-0} )); then
+    dir=$root
+    source=(--entry "$relative" --library --find-library)
+  elif [[ -e $dir/lib.dx ]]; then
     [[ -f $dir/lib.dx ]] || return 1
     dir=$root
     source=(--entry "$relative" --library)
@@ -1387,7 +1390,8 @@ session_compiler() {
 # The checker, publisher and test runner pin the same compiler and directory grants.
 try_portable_session() {
   local checkout_session=0
-  if [[ -f $repo/tools/bootstrap.sh && ( $mode == test || ! -e $repo/lib/build-host ) ]]; then
+  if [[ -f $repo/tools/bootstrap.sh &&
+        ( $mode == test || ${find_library:-0} == 1 || ! -e $repo/lib/build-host ) ]]; then
     checkout_session=1
   fi
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
@@ -1900,6 +1904,13 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
     exit 2
   fi
 fi
+find_library=0
+if [[ $mode == check && ${1-} == --find-library ]]; then
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo '--find-library requires the native Linux amd64 launcher.' >&2; exit 2; }
+  find_library=1
+  workspace=${workspace:-.}
+  shift
+fi
 module_flags=()
 if [[ $mode == build && ${1-} == --module ]]; then
   module_flags=(--module)
@@ -1917,6 +1928,7 @@ if (( stdio )) && [[ -n $local_seed ]]; then
   standalone=
 fi
 if [[ $mode == check ]]; then
+  if (( find_library )) && [[ $1 == --target || $1 == - ]]; then usage; exit 2; fi
   if [[ $1 == --target || $1 == --stdin-file ]]; then
     [[ $# == 2 ]] || { usage; exit 2; }
   elif [[ $# != 1 || $1 == --* ]]; then usage; exit 2; fi
@@ -2269,7 +2281,8 @@ check_file() (
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" || exit 2
   workspace_entry --skip-size || exit 2
   if [[ -n $local_seed && -z $target_name ]]; then session_image=; session_compiler; fi
-  if [[ ${#source[@]} == 3 && $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
+  if (( find_library )); then cache+=-find-library; fi
+  if [[ ${source[2]-} == --library && $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
       digest=$(sha256sum <"$session_image") && key=$(printf '%s\0%s' "$dir" "$entry" | sha256sum); then
     digest=${digest%% *}
     record=$cache/${key%% *}
@@ -2290,7 +2303,7 @@ check_file() (
     query=(check-inputs -- --library-proof "$dir" "$repo" "$digest")
   else
     stream_work || exit 2
-    if [[ ${#source[@]} == 3 && -f $portable ]]; then query=(check -- --locations "$dir" "$repo")
+    if (( find_library )) || [[ ${#source[@]} == 3 && -f $portable ]]; then query=(check -- --locations "$dir" "$repo")
     else query=(check -- --status "$dir" "$repo")
     fi
   fi
@@ -2410,21 +2423,24 @@ if [[ $mode == check ]]; then
     exit
   fi
   if (( stdio )); then
-    native_session
-    if [[ -n $session_image ]]; then
-      resident_session --check
+    if (( ! find_library )); then
+      native_session
+      if [[ -n $session_image ]]; then resident_session --check; fi
     fi
     try_portable_session
-    if [[ ! -f $repo/tools/check-session.mjs ]]; then
+    if (( find_library )) || [[ ! -f $repo/tools/check-session.mjs ]]; then
       echo 'Cannot open native check session. Check the input paths and installed build host.' >&2
       exit 1
     fi
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
   runner+=("" "$workspace" "$entry" "" "$format")
-  if [[ $entry != - && -f ${entry%/*}/lib.dx ]]; then
+  if [[ $entry != - ]] && { (( find_library )) || [[ -f ${entry%/*}/lib.dx ]]; }; then
     if check_file; then exit 0
     elif [[ $? == 1 ]]; then exit 1
+    elif (( find_library )); then
+      echo "Cannot prepare library-context check: $entry" >&2
+      exit 1
     fi
   elif [[ $format == check ]] && reuse_file; then exit 0
   fi

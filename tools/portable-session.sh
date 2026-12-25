@@ -15,6 +15,7 @@ same_session() {
   [[ -n $worker && $directory -ef /proc/self/fd/$project &&
      $repo/std -ef /proc/self/fd/$standard && ! -L $manifest &&
      ( -z $workspace || $workspace -ef /proc/self/fd/$grant ) ]] || return 1
+  if (( ${find_library:-0} )); then return 0; fi
   if [[ $library == yes ]]; then [[ -f $manifest ]]; else [[ ! -e $manifest ]]; fi
 }
 

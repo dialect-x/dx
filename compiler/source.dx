@@ -262,7 +262,7 @@
 
 ; Keep a project directory named std distinct from the standard library preopen.
 (fn/private local-path [(path text/T)] text/T
-  (if (text/starts-with path "std/") (text/format "./" path) path))
+  (if (or (text/= path "std") (text/starts-with path "std/")) (text/format "./" path) path))
 
 (fn/private dependency [(state State) (root text/T) (load Loader) (source Source)
   (binding module/Binding)] (result/T Unit Error)
@@ -338,9 +338,10 @@
 ; Loads a source graph with optional syntax reuse across edits.
 ; A failed load leaves the previous complete set of documents intact.
 ; @param overlay Replaces only the entry text while preserving its path and import resolution.
+; @param workspace-entry Treats a path under the workspace's std directory as a project path.
 (fn load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))
   (resolver (option/T Resolver)) (reuse (option/T Cache) :default (variant _ None))
-  (overlay (option/T text/T) :default (variant _ None))]
+  (overlay (option/T text/T) :default (variant _ None)) (workspace-entry bool/T :default false)]
   (result/T Program Error)
   (let revision (begin-revision reuse)
     (if (! (module/valid-path entry))
@@ -352,16 +353,16 @@
         (data-file (and other-file (module/data-path entry)))
         (script (and other-file (! data-file)))
         (_ (if (and script (text/contains leaf ".")) (raise (variant Error InvalidEntry entry)) ()))
-        (id (if (and standard (text/starts-with entry "std/")) entry leaf))
+        (id (if (and standard (! workspace-entry) (text/starts-with entry "std/")) entry leaf))
         (owner (match resolver
           (_ :when data-file (module/file-owner leaf))
           ((Some _) "")
           (_ (match block
             ((None) :when module-file (text/slice id 0 (- (text/code-unit-length id) 3)))
             (_ "")))))
-        (file (match resolver ((Some _) (local-path entry)) (_ entry)))
+        (file (if (or workspace-entry (option/is-some resolver)) (local-path entry) entry))
         (parent (path/parent entry))
-        (root (if (text/= parent ".") "" parent))
+        (root (if (text/= parent ".") "" (if workspace-entry (local-path parent) parent)))
         (state (new-state standard resolver revision))
         (content (match block
           ((None) (match overlay

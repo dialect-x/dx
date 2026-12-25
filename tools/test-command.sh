@@ -36,13 +36,14 @@ test_request() {
     if [[ $test_compiler != /* ]]; then test_compiler=$PWD/${test_compiler#./}; fi
     shift 2
   fi
-  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved=
+  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= find_library=0
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   test_workspace=$workspace discovery_workspace=$workspace
   test_roots=() test_grants=() test_selection=() stdin_page=0
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
+      --find-library) (( ! find_library )) || test_usage; find_library=1 ;;
       --markdown) test_selection=(--markdown) ;;
       --stdio) (( ! resident )) || test_usage; resident=1 ;;
       --filter) (( $# >= 2 )) || test_usage; filter=$2; shift ;;
@@ -70,6 +71,12 @@ test_request() {
     esac
     shift
   done
+  if (( find_library )); then
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo '--find-library requires the native Linux amd64 launcher.' >&2; exit 2; }
+    [[ $unsaved != stdin ]] || test_usage
+    workspace=${workspace:-.}
+    test_workspace=$workspace discovery_workspace=$workspace
+  fi
   if [[ -n $unsaved ]]; then
     (( ! resident && ! ${#test_roots[@]} )) || test_usage
   elif (( resident )); then
@@ -101,8 +108,9 @@ test_request() {
     fi
   fi
   if (( ! list )); then
-    if [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
-      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && ! -e $repo/lib/test-host ]] &&
+    if (( find_library && resident )) || [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
+      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]] &&
+        { (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; } &&
         type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
         portable_checkout=1
@@ -118,7 +126,7 @@ test_request() {
     if [[ -n $unsaved || $resident == 1 ]]; then return 0; fi
     if [[ -n $label && $test_jobs == 0 ]]; then
       # Without a resident host, prepare a library file like a discovered suite.
-      if (( ! portable_tests )) || ! test_needs_session; then return 0; fi
+      if (( ! find_library )) && { (( ! portable_tests )) || ! test_needs_session; }; then return 0; fi
       test_jobs=1
     fi
   elif [[ -n $unsaved ]]; then return 0
@@ -153,6 +161,10 @@ test_request() {
 }
 # Only portable bundles and source checkouts carry a second test runner.
 test_fallback() {
+  if (( ${find_library:-0} )); then
+    echo 'Cannot prepare native tests with library discovery. Check the source paths and the selected compiler.' >&2
+    exit 1
+  fi
   if [[ -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" "${test_args[@]}"; fi
   if [[ ! -f $test_compiler ]]; then
     printf 'Missing test compiler: %s\n' "$test_compiler" >&2
@@ -261,7 +273,7 @@ run_input_test() (
     fi
   fi
   # Older compilers and suites with host imports still need the original bytes.
-  if [[ -f $repo/tools/test.mjs ]]; then
+  if (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
     node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
   else exit 2
   fi
@@ -473,7 +485,7 @@ session_test() {
     session_image=
     session_compiler
   fi
-  if (( portable_tests )); then
+  if (( portable_tests || find_library )); then
     (( resident )) || return 2
     local standalone=$session_image local_seed= workspace=$test_workspace test_label=$label
     try_portable_session
@@ -509,13 +521,18 @@ test_args=("$@")
 test_request "$@" || test_fallback
 # Share helper proofs with checkout commands but isolate portable tables from native literal pools.
 test_table_dir=dx-test-v1
+test_list_dir=dx-tests-v4
 if (( portable_checkout )); then test_table_dir=portable/dx-test-v1; fi
+if (( find_library )); then
+  test_table_dir+=-find-library
+  test_list_dir+=-find-library
+fi
 portable_reader=
 test_record=$repo/lib/test-record.wasm
 if [[ $listing == run && $discover == 0 && $unsaved != page ]]; then return 0; fi
 # The source and compiler snapshots identify the exact request that produced this listing.
 list_saved() (
-  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 key record snapshot sum encoded status=0 heap=
+  local cache=${DX_CACHE_DIR:-$repo/_build}/$test_list_dir key record snapshot sum encoded status=0 heap=
   local work compiler=$repo/lib/dx.wasm dir entry
   local -a source=()
   [[ $OSTYPE == linux* && $cache != */../* && ! -L $repo/tools && ! -L $repo/std &&
@@ -564,7 +581,7 @@ list_workspace() (
   workspace_entry --saved-test "$label: " || exit 2
   stream_work || exit 2
   if [[ -n $local_seed ]]; then checkout_for_query; fi
-  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
+  local cache=${DX_CACHE_DIR:-$repo/_build}/$test_list_dir digest=
   local -a grant=()
   if [[ ${source[2]-} == --library && $cache != *::* && ! -L $cache ]] &&
       type -P sha256sum >/dev/null && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
@@ -816,8 +833,11 @@ page_test() (
   if [[ $compiler_choice == explicit ]]; then
     local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
   fi
-  if (( ! portable_checkout )) && [[ -f $repo/tools/bootstrap.sh ]]; then
-    [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || exit 2
+  if (( ! portable_checkout )) && [[ -f $repo/tools/bootstrap.sh ]] &&
+      ! { [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null; }; then
+    (( find_library )) || exit 2
+    portable_checkout=1 portable_tests=1 test_table_dir=portable/dx-test-v1-find-library
+    source "$repo/tools/test-portable.sh"
   fi
   if [[ -n $local_seed ]]; then
     stream_work || exit 2
@@ -847,7 +867,7 @@ page_request() (
   fi
   process_page || status=$?
   # Retry with the complete page if the host cannot prepare a fence.
-  if [[ $status == 2 && -n $page_input && -f $repo/tools/test.mjs ]]; then
+  if (( ! find_library )) && [[ $status == 2 && -n $page_input && -f $repo/tools/test.mjs ]]; then
     node "$repo/tools/test.mjs" "${test_args[@]}" <"$page_input" || exit 1
     exit 0
   fi
@@ -1327,7 +1347,7 @@ run_plan() {
 list_discovered() (
   local work= i=1 j=0 limit execution_limit=1 size value failed=0 retry=0 dir file verified_ready=0
   local -a files=() group=() pids=() out=() err=() complete=() staged=()
-  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
+  local cache=${DX_CACHE_DIR:-$repo/_build}/$test_list_dir digest=
   local test_tables=${DX_CACHE_DIR:-$repo/_build}/$test_table_dir
   local -a listing_grant=()
   stream_work || exit 2

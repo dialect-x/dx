@@ -64,6 +64,30 @@ The fetch adapter uses Git to retrieve committed sources and asks the selected c
 The adapters pass arguments through the cursor to the same dX parser.
 The command exits after writing candidates and skips the handler.
 
+## Finding the library for a nested entry
+
+On Linux amd64, pass `--find-library` to `dx check` or `dx test` to choose the closest enclosing library for each entry.
+Put `--workspace DIR` first to grant a different search boundary.
+Without an explicit workspace, this option uses the working directory as the grant.
+
+```sh
+dx check --workspace . --find-library app/src/view.dx
+dx check --workspace . --find-library --stdin-file app/src/view.dx < updated-view.dx
+dx test --workspace . --find-library --list app other-package
+dx test --workspace . --find-library app other-package
+```
+
+The search starts at the named file's directory and stops at the workspace root.
+It skips a regular module named `lib.dx` and selects the first library declaration it finds.
+The selected library provides its source directory and dependency graph for import resolution.
+Each test in a batch selects its own context and keeps its original path in the report.
+When no enclosing library is found, the entry resolves local imports from its own directory.
+Omitting the option keeps the usual entry-directory rule.
+
+The option works with named stdin buffers and saved entry sessions started with `--stdio`.
+An unnamed stdin stream has no directory to search.
+Changes to a candidate declaration, including the creation of a closer `lib.dx`, invalidate a saved result under this option.
+
 ## Namespace checks on exports
 
 Checks and builds validate explicit exports in each declaring namespace.

@@ -103,11 +103,16 @@
 ; Library resolution can inspect files that never become imported namespaces.
 (struct/private InputFile [(path text/T) (content (option/T source/Source))])
 
-(fn/private libraries [(entry text/T) (files (option/T (vector/T InputFile)))]
+(fn/private manifest-file [(path text/T)] bool/T
+  (or (text/= path "lib.dx") (text/ends-with path "/lib.dx")))
+
+(fn/private libraries [(entry text/T) (files (option/T (vector/T InputFile))) (ancestors bool/T :default false)]
   (result/T (option/T source/Resolver) text/T)
   (let/* [
-    ; Checking a declaration must not require its dependencies or a saved copy of the entry.
-    (_ (if (or (text/= entry "lib.dx") (text/ends-with entry "/lib.dx"))
+    (dir (path/parent entry))
+    (own-manifest (manifest-file entry))
+    ; An entry named lib.dx cannot select itself as its import context.
+    (_ (if (and own-manifest (or (! ancestors) (text/= dir ".")))
       (return (variant _ Ok (variant _ None))) ()))
     (record (lambda [(file text/T) (content (option/T text/T))]
       (match files
@@ -117,9 +122,12 @@
             (name (if (text/starts-with file "std/") (text/format "./" file) file))
             (snapshot (option/map content (lambda [data] (source/create name data))))]
             (vector/push items (new InputFile name snapshot)))))))]
-    (variant _ Ok (option/map (try/result (library-input/load (path/parent entry) "." record)) library/resolver))))
+    (let graph (if ancestors (library-input/discover (if own-manifest (path/parent dir) dir) record)
+      (library-input/load dir "." record))
+      (variant _ Ok (option/map (try/result graph) library/resolver)))))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))])
+(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
+  (find-library bool/T)])
 
 ; Listings report decoding errors against the stream even when imports have a named entry.
 (fn/private stream-source [(input Input)] (result/T text/T text/T)
@@ -147,12 +155,23 @@
           ((None) :when (get input block)
             (variant option/T Some (try/result (stream-source input))))
           (_ example)))
-        (resolver (if (get input library)
-          (try/result (libraries path files))
+        (find (get input find-library))
+        (manifest (and find (manifest-file path) (module/valid-path path)))
+        (local (if (text/starts-with path "std/") (text/format "./" path) path))
+        (buffer (if (and manifest (option/is-none overlay) (option/is-none block))
+          (match (apply load local) ((Ok text) (variant _ Some text)) (_ (variant _ None)))
+          overlay))
+        (declaration (and manifest (match (option/or-else block (lambda [] buffer))
+          ((Some text) (library-input/declaration path text))
+          (_ false))))
+        (resolver (if (and (! declaration) (or (get input library) find) (module/valid-path path))
+          (try/result (libraries path files find))
           (variant _ None)))]
-        (result/map-error (source/load-entry path load standard block resolver :reuse reuse :overlay overlay) source/format-error)))
+        (result/map-error (source/load-entry path load standard block resolver :reuse reuse :overlay buffer :workspace-entry find)
+          source/format-error)))
     ((None)
-      (if (get input library) (raise "--library requires --entry")
+      (if (or (get input library) (get input find-library))
+        (raise (if (get input find-library) "--find-library requires --entry" "--library requires --entry"))
         (if (and (get input standard) (! (get input separate))) (raise "--std requires --entry")
           (let code (try/result (stream-source input))
             (if (and (get input separate) (text/= code "")) (raise "<stdin>: empty source stream")
@@ -613,7 +632,7 @@
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
-(struct/private Watched [(directory i32/T) (path text/T) (saved (option/T cli/FileContent))])
+(struct/private Watched [(directory i32/T) (path text/T) (saved (option/T cli/FileContent)) (follow bool/T)])
 
 ; Strings decoded from files and compiler messages contain only valid scalars.
 (fn/private encoded [(value text/T)] byte-array/T
@@ -643,9 +662,10 @@
   (variant _ Bytes (wasm-reply bytes (text/format "\",\"inputs\":" inputs extra "}\n") "{\"wasm\":\"")))
 
 (fn/private watch [(entry Input) (path text/T) (saved (option/T cli/FileContent))] Watched
-  (if (and (get entry separate) (text/starts-with path "std/"))
-    (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved)
-    (new Watched 3 path saved)))
+  (let follow (! (and (get entry find-library) (manifest-file path)))
+    (if (and (get entry separate) (text/starts-with path "std/"))
+      (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved follow)
+      (new Watched 3 path saved follow))))
 
 (struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
   (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T)) (mut tests (option/T (array/T json/T)))])
@@ -664,10 +684,10 @@
 (fn/private unchanged [(file Watched)] bool/T
   (match (get file saved)
     ((Some saved)
-      (match (cli/file-matches-at (get file directory) (get file path) saved)
+      (match (cli/file-matches-at (get file directory) (get file path) saved :follow (get file follow))
         ((Ok same) same)
         (_ false)))
-    (_ (match (cli/read-file-text (get file path))
+    (_ (match (cli/read-file-text-at (get file directory) (get file path) :follow (get file follow))
       ((Err (Io 44)) true)
       (_ false)))))
 
@@ -688,7 +708,8 @@
       ((Some old) :when (reusable old (get edit changed)) (with old {position position}))
       (_ (let/* [
         (target (watch entry path (variant _ None)))
-        (data (try/result (cli/read-file-snapshot-at (get target directory) (get target path)) :map-error library-input/read-error))
+        (data (try/result (cli/read-file-snapshot-at (get target directory) (get target path) :follow (get target follow))
+          :map-error library-input/read-error))
         (watched (with target {saved (variant _ Some (get data saved))}))]
         (new CachedFile (get data text) watched position)))))]
     (do
@@ -748,8 +769,9 @@
     ; Watch the physical entry once and expose marked fences only in dedicated test sessions.
     (content (match (get entry entry)
       ((Some path) :when (get cache examples)
-        (variant option/T Some (try/result (read-source edit entry path)
-          :map-error (lambda [why] (source/format-error (variant source/Error Unavailable path why))))))
+        (let local (if (and (get entry find-library) (text/starts-with path "std/")) (text/format "./" path) path)
+          (variant option/T Some (try/result (read-source edit entry local)
+            :map-error (lambda [why] (source/format-error (variant source/Error Unavailable path why)))))))
       (_ overlay)))
     (block (match content
       ((Some code) :when (and (get cache examples) (text/contains code "@example")) (comment/maybe-example-source code))
@@ -1741,7 +1763,7 @@
 (fn/private discovered [(record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache) (siblings suite/Group)]
   (result/T Output text/T)
   (let/* [
-    (standard (and (! (get entry library)) (text/starts-with name "std/")))
+    (standard (and (! (get entry library)) (! (get entry find-library)) (text/starts-with name "std/")))
     (file (if standard (text/slice name 4 (text/code-unit-length name)) name))
     (code (match (cli/read-file-text-at (if standard 4 3) file :follow false)
       ((Ok source) source)
@@ -2042,7 +2064,7 @@
         (match (match args ((:array "--library" :rest names) names) (_ args))
           ((:array "session" (:as (:or "inspect" "publish") mode) root standard)
             (session (new Input (variant _ Some entry) true true false library false (variant _ None)
-              (if (text/= mode "publish") (compile-host/open true) (variant _ None)))
+              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false)
               (array/literal text/T mode root standard)))
           (_ (cli/exit 2)))))
     (_ (cli/exit 2))))
@@ -2052,15 +2074,17 @@
 (fn main [] unit/T
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
     (command/combine4
-      (command/combine
+      (command/combine3
         (command/combine4
           (command/option "entry" "e" "FILE" "Load this file and local imports or select a library directory for deps.")
           (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
           (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
           (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
-          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false (variant _ None) (variant _ None))))
+          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false
+            (variant _ None) (variant _ None) false)))
         (command/flag "library" :help "Resolve imports through lib.dx beside the entry.")
-        (lambda [input enabled] (with input {library enabled})))
+        (command/flag "find-library" :help "Search the entry directory and its ancestors inside the workspace for a library declaration.")
+        (lambda [input enabled find] (with input {library enabled find-library find})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ EvaluationOnce) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ MappedModule) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ Fetch) (variant _ FetchBlobs) (variant _ FetchLocked) (variant _ CheckLock) (variant _ PublishLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)

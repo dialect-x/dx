@@ -355,4 +355,119 @@ deps 1 "${compiler[@]}"
 expect_text "$stderr" 'stale dx.lock'
 invoke 1 check "${granted[@]}" main.dx
 expect_text "$stderr" 'stale dx.lock'
+(
+  cd "$workspace"
+  export DX_CACHE_DIR=$checks/library-context
+  mkdir -p nested/{app/{src,tests},second/{src,tests},units,loose/std}
+  write nested/units/lib.dx '(library "units" (expose size))'
+  write nested/units/size.dx '(fn width [] i32/T 3)'
+  write nested/app/lib.dx '(library "app" (source "src") (depend measure (path "../units")) (expose view))'
+  write nested/app/src/view.dx $'(import measure/size)
+(fn width [] i32/T (size/width))'
+  write 'nested/app/tests/width 令.test.dx' $'(import view)
+(test "width" (= (view/width) 3))'
+  write nested/second/lib.dx '(library "second" (source "src") (expose view))'
+  write nested/second/src/view.dx '(fn width [] i32/T 4)'
+  write nested/second/tests/width.test.dx $'(import view)
+(test "second width" (= (view/width) 4))'
+  write nested/loose/std/value.dx '(fn width [] i32/T 5)'
+  write nested/loose/std/local.test.dx $'(import value)
+(test "loose width" (= (value/width) 5))'
+  cd nested
+
+  context=("${compiler[@]}" --workspace . --find-library)
+  test='app/tests/width 令.test.dx'
+  invoke 1 check "${compiler[@]}" --workspace . app/src/view.dx
+  expect_text "$stderr" 'measure/size.dx: not found'
+  invoke 1 test "${compiler[@]}" --workspace . "$test"
+  expect_text "$stderr" 'view.dx: not found'
+  invoke 0 check "${context[@]}" app/src/view.dx
+  cmp /dev/null "$stdout"
+  cmp /dev/null "$stderr"
+  invoke 1 check "${compiler[@]}" --workspace app/src --find-library app/src/view.dx
+  expect_text "$stderr" 'measure/size.dx: not found'
+
+  "$repo/dx" check "${context[@]}" --stdin-file 'app/src/unsaved 令.dx' <app/src/view.dx >"$stdout" 2>"$stderr"
+  cmp /dev/null "$stdout"
+  cmp /dev/null "$stderr"
+  "$repo/dx" test "${context[@]}" --list --stdin-file 'app/tests/unsaved 令.test.dx' <"$test" >"$stdout" 2>"$stderr"
+  expect_stdout 'app/tests/unsaved 令.test.dx:2:15 width'
+  cmp /dev/null "$stderr"
+  "$repo/dx" test "${context[@]}" --stdin-file 'app/tests/unsaved 令.test.dx' <"$test" >"$stdout" 2>"$stderr"
+  expect_text "$stdout" 'ok app/tests/unsaved 令.test.dx · width'
+
+  write nested/app/tests/example.md '# Example
+
+```dx
+(import view)
+(test "document width" (= (view/width) 3))
+```
+'
+  invoke 0 test "${context[@]}" app/tests/example.md
+  expect_text "$stdout" 'ok app/tests/example.md · document width'
+  "$repo/dx" test "${context[@]}" --stdin-file 'app/tests/unsaved 令.md' <app/tests/example.md >"$stdout" 2>"$stderr"
+  expect_text "$stdout" 'ok app/tests/unsaved 令.md · document width'
+
+  invoke 0 test "${context[@]}" --list app second
+  cmp - "$stdout" <<'DX'
+app/tests/width 令.test.dx:2:15 width
+second/tests/width.test.dx:2:22 second width
+DX
+  invoke 0 test "${context[@]}" app second
+  expect_text "$stdout" 'ok app/tests/width 令.test.dx · width'
+  expect_text "$stdout" 'ok second/tests/width.test.dx · second width'
+  expect_text "$stdout" '2 passed, 0 failed, 0 file errors'
+  invoke 0 test "${context[@]}" 'loose/std/local.test.dx'
+  expect_text "$stdout" 'ok loose/std/local.test.dx · loose width'
+  invoke 0 test "${compiler[@]}" --workspace loose --find-library 'loose/std/local.test.dx'
+  expect_text "$stdout" 'ok loose/std/local.test.dx · loose width'
+
+  python3 -I - "$repo/dx" "$seed" <<'PY_SESSION'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+entry = Path('app/src/view.dx')
+candidate = entry.with_name('lib.dx')
+with subprocess.Popen([sys.argv[1], 'check', '--compiler', sys.argv[2], '--workspace', '.',
+                       '--find-library', '--stdio', entry],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as worker:
+    def query(line):
+        worker.stdin.write(line + '\n')
+        worker.stdin.flush()
+        return json.loads(worker.stdout.readline())
+
+    assert query('check') == {'ok': True}
+    assert query('check-source ' + json.dumps(entry.read_text())) == {'ok': True}
+    with candidate.open('x') as out:
+        out.write('(library "closer")')
+    problem = query('check')
+    assert not problem['ok'] and 'app/src/view.dx:1:1:' in problem['diagnostic'], problem
+    assert 'measure/size.dx: not found' in problem['diagnostic'], problem
+    candidate.rename(candidate.with_name('former-manifest.dx'))
+    assert query('check') == {'ok': True}
+    worker.stdin.close()
+    assert worker.wait() == 0 and worker.stderr.read() == ''
+PY_SESSION
+  printf '%s\n' list test | "$repo/dx" test "${context[@]}" --stdio "$test" >"$stdout" 2>"$stderr"
+  expect_text "$stdout" '"stdout":"app/tests/width 令.test.dx:2:15 width\n"'
+  expect_text "$stdout" '"stdout":"ok app/tests/width 令.test.dx · width\n1 passed, 0 failed, 0 file errors\n"'
+  cmp /dev/null "$stderr"
+
+  write nested/app/tests/lib.dx $'(import measure/size)
+(fn ordinary [] i32/T (size/width))'
+  invoke 0 check "${context[@]}" app/tests/lib.dx
+  invoke 0 test "${context[@]}" "$test"
+  expect_text "$stdout" 'ok app/tests/width 令.test.dx · width'
+  put nested/app/tests '(library "nearby")'
+  invoke 0 check "${context[@]}" app/tests/lib.dx
+  capture 1 "$repo/dx" test "${context[@]}" "$test"
+  expect_text "$stderr" 'app/tests/width 令.test.dx:1:1: app/tests/view.dx: not found'
+  invoke 1 test "${context[@]}" --list "$test"
+  expect_text "$stderr" 'app/tests/width 令.test.dx:1:1: app/tests/view.dx: not found'
+  mv -- app/tests/lib.dx app/tests/nearby.dx
+  invoke 0 test "${context[@]}" "$test"
+  expect_text "$stdout" 'ok app/tests/width 令.test.dx · width'
+)
 printf 'Standalone local library reports, imports and diagnostics matched\n'

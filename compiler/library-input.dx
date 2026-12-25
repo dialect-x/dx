@@ -33,15 +33,46 @@
   (result/map-error (cli/read-file-text path) read-error))
 
 ; Records discovery inputs even when a sibling lib.dx contains ordinary source.
-(fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))]
-  (result/T (option/T library/Graph) text/T)
+(fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))
+  (manifest (option/T text/T) :default (variant _ None))] (result/T (option/T library/Graph) text/T)
   (let/* [
+    (declaration (path/resolve dir "lib.dx"))
     (file (path/resolve dir "dx.lock"))
     (input (try/result (lockfile file)))
     (_ (apply record file input))]
     (library/discover-root dir (lambda [(path text/T)] (result/T text/T text/T)
-      (let data (try/result (read path))
+      (let data (match manifest
+        ((Some content) :when (text/= path declaration) content)
+        (_ (try/result (read path))))
         (do (apply record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
+
+; Checks whether the supplied file text declares a library.
+(fn declaration [(file text/T) (input text/T)] bool/T
+  (match (reader/read input)
+    ((Ok doc) (source/declaration file doc))
+    (_ false)))
+
+; Finds the closest library declaration without reading above the workspace preopen.
+; Records missing candidates and ordinary modules as discovery inputs.
+(fn discover [(dir text/T) (record (-> text/T (option/T text/T) unit/T))]
+  (result/T (option/T library/Graph) text/T)
+  (let/* [
+    (file (path/resolve dir "lib.dx"))
+    (content (match (cli/read-file-text file :follow false)
+      ((Ok input) (variant option/T Some input))
+      ((Err (Io 44)) (variant _ None))
+      ((Err why) (raise (text/format file ": " (read-error why))))))]
+    (do
+      (match content
+        ((Some input)
+          (let doc (try/result (reader/read input) :map-error
+            (lambda [err] (manifest/diagnostic file (reader/format-error "manifest" input err))))
+            (if (source/declaration file doc)
+              (return (load dir "." record :manifest content)) ())))
+        (_ ()))
+      (apply record file content)
+      (if (text/= dir ".") (variant _ Ok (variant _ None))
+        (discover (path/parent dir) record)))))
 
 (fn/private report-graph [(dir text/T) (workspace text/T) (load (-> text/T (result/T text/T text/T)))]
   (result/T library/Graph text/T)

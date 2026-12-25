@@ -168,6 +168,7 @@ Keep the exact import runtime checks on V8 while Wasmtime lacks custom descripto
 On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
 The launcher can reuse the previous verified compiler after undo and reduces Wasmtime startup time for filtered tests of a changed checkout compiler.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
+Checks and tests can [find the enclosing library](docs/spec/commands.md#finding-the-library-for-a-nested-entry) for each nested source or named buffer within the granted workspace.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
