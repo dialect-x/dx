@@ -45,4 +45,27 @@ ask matches empty "$query"
 printf '(read end)' >"$two"
 ask matches restored "$query"
 stop_session
+
+# Mirror the small-cache tests with real directory changes and the default limits.
+mkdir scan
+for name in a b c; do printf '(x)' >"scan/$name.dx"; done
+start_session timeout 15 "$query_dx" "${session[@]}" scan
+query='(atom x)'
+ask matches abc "$query"
+ask matches listing '(file)'
+ask matches only-b '(inside (file "b.dx") (atom x))'
+ask matches abc "$query"
+printf '(y)' >|scan/a.dx
+ask matches bc "$query"
+ask matches only-y '(inside (file "a.dx") (atom y))'
+printf '(z' >|scan/a.dx
+ask_exact failure "$query"
+rm scan/a.dx
+ask matches bc "$query"
+rm scan/b.dx
+ask matches only-c "$query"
+printf '(x)' >scan/a.dx
+ask matches ac "$query"
+ask matches ac "$query"
+stop_session
 [[ ! -e node-called ]]

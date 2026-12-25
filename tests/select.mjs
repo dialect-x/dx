@@ -57,48 +57,6 @@ function checkReplacementPermissions() {
   }
 }
 
-function checkCache(limits) {
-  const root = mkdtempSync(join(dir, 'scan-'))
-  const files = ['a.dx', 'b.dx', 'c.dx'].map(name => join(root, name))
-  const reads = []
-  const deferred = []
-  const scan = selectionSession({...session, document(label, source, options) {
-    reads.push(label)
-    const item = session.document(label, source, options)
-    if (item?.skip) deferred.push(label)
-    return item
-  }}, [root], limits)
-  const query = '(atom x)'
-  try {
-    for (const file of files) writeFileSync(file, '(x)', {flag: 'wx'})
-    assert.equal(scan(query).length, 3)
-    assert.deepEqual(reads.splice(0), files)
-    assert.equal(scan('(file)').length, 3)
-    assert.equal(scan('(inside (file "b.dx") (atom x))').length, 1)
-    assert.equal(scan(query).length, 3)
-    assert.deepEqual(reads.splice(0), [files[2]])
-    writeFileSync(files[0], '(y)')
-    assert.equal(scan(query).length, 2)
-    assert.deepEqual(reads.splice(0), [files[0], files[2]])
-    assert.deepEqual(deferred, [files[0]])
-    assert.equal(scan('(inside (file "a.dx") (atom y))').length, 1)
-    assert.deepEqual(reads, [])
-    writeFileSync(files[0], '(z')
-    assert.throws(() => scan(query), /a\.dx:1:/)
-    rmSync(files[0])
-    assert.equal(scan(query).length, 2)
-    assert.deepEqual(reads.splice(0), [files[0], files[2]])
-    rmSync(files[1])
-    assert.equal(scan(query).length, 1)
-    writeFileSync(files[0], '(x)', {flag: 'wx'})
-    assert.equal(scan(query).length, 2)
-    assert.equal(scan(query).length, 2)
-    assert.deepEqual(reads, [files[0]])
-  } finally {
-    rmSync(root, {recursive: true, force: true})
-  }
-}
-
 // Give each directory its own descriptor and keep one reply atomic across all grants.
 // The staged reader must see same-length edits without gaining access to sibling files.
 async function checkFileSession() {
@@ -354,8 +312,6 @@ async function checkSession() {
 
 // Exercise the direct reader alongside the launcher checks in tests/commands/tree-tools.sh.
 try {
-  checkCache({maxFiles: 2})
-  checkCache({maxUnits: 6})
   await checkSession()
   await checkFileSession()
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')

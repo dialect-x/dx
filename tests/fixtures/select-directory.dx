@@ -8,7 +8,25 @@
     ",\"line\":1,\"column\":1,\"start\":0,\"end\":10,\"text\":\"(read " name
     ")\",\"head\":\"read\",\"name\":\"" name "\"}"))
 
-; Writes the expected rows for two directory roots with the second root repeated.
+(fn/private atom [(file text/T) (value text/T)] text/T
+  (text/format "{\"path\":\"scan/" file ".dx\",\"line\":1,\"column\":2,\"start\":1,\"end\":2,\"text\":\"" value "\"}"))
+
+(fn/private scan [] unit/T
+  (let/* [
+    (a (atom "a" "x"))
+    (b (atom "b" "x"))
+    (c (atom "c" "x"))]
+    (do
+      (file/line "abc" (text/format "[" a "," b "," c "]"))
+      (file/line "listing" "[{\"path\":\"scan/a.dx\"},{\"path\":\"scan/b.dx\"},{\"path\":\"scan/c.dx\"}]")
+      (file/line "only-b" (text/format "[" b "]"))
+      (file/line "bc" (text/format "[" b "," c "]"))
+      (file/line "only-y" (text/format "[" (atom "a" "y") "]"))
+      (file/line "failure" "{\"ok\":false,\"diagnostic\":\"scan/a.dx:1:1: unclosed delimiter, expected )\"}")
+      (file/line "only-c" (text/format "[" c "]"))
+      (file/line "ac" (text/format "[" a "," c "]")))))
+
+; Writes the expected rows for repeated directory roots and changing file sets.
 (fn main [] unit/T
   (match (cli/args)
     ((:array first second)
@@ -19,6 +37,7 @@
         (restored (row second "end"))
         (message (text/format first ":1:1: unclosed delimiter, expected )"))]
         (do
+          (scan)
           (file/line "initial" (text/format "[" two "," one "," two "]"))
           (file/line "broken" (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))
           (file/line "recovered" (text/format "[" two "," updated "," two "]"))

@@ -264,6 +264,7 @@ It checks through the end of the file on each request so a same-length edit is v
 They also check Markdown heading changes, quoted CSV cells, malformed rows and reordered columns with [projected source ranges](../../tests/fixtures/select-view.dx).
 The [directory view checks](../../tests/commands/select-tree.sh) compare projected JSON fields with their original spans and preserve the exact text of multiline library targets.
 The [directory session checks](../../tests/commands/select-directory.sh) follow repeated roots through syntax errors, deletion of all matches and creation of a new file.
+They replay the same three-file sequence as the cache tests, which check every snapshot read with room for two files or six UTF-16 units.
 
 The [`nth` selector](../../.claude/skills/dx/references/commands/select.md) extracts children by written position, counting backward from the end for negative indices.
 For example, `(nth (form fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](../../std/array.dx).

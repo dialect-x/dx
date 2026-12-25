@@ -1,3 +1,4 @@
+(import std/array)
 (import selector-cache :as cache)
 (import std/cli)
 (import std/option)
@@ -184,3 +185,75 @@
 
 (test "a skipped JSON view needs exactly the raw and rendered units plus a newline"
   (and (view-budget 35 false) (view-budget 36 true)))
+
+(fn/private record-path [(out text/Builder) (name text/T)] unit/T
+  (do
+    (if (> (text/builder-length out) 0) (text/append out " ") ())
+    (text/append out name)))
+
+(struct/private Entry [(name text/T) (file cli/FileSnapshot)])
+
+; Records the paths that actually need a new snapshot, including failed reads.
+(fn/private visit [(scan cache/Scan) (query selector/T) (entry Entry) (reads text/Builder)
+  (hits text/Builder)] (result/T unit/T text/T)
+  (let/* [
+    ({:name :file} entry)
+    (doc (try/result (cache/try-input scan name
+      (lambda [saved] (variant _ Ok (ref/same saved (get file saved))))
+      (lambda []
+        (do
+          (record-path reads name)
+          (variant _ Ok file))))))]
+    (match doc
+      ((None) (do (text/append reads " (skipped)") (variant _ Ok ())))
+      ((Some input)
+        (let forms (try/result (input/try-select-forms input query))
+          (do
+            (array/for-each forms (lambda [_] (record-path hits name)))
+            (variant _ Ok ())))))))
+
+(fn/private scan-files [(state cache/T) (expr text/T) (files (array/T Entry))
+  (expected-reads text/T) (expected-hits text/T)] bool/T
+  (let/* [
+    (request (match (selector/try-parse-request expr) ((Ok plan) plan) (_ (trap))))
+    (scan (cache/begin state request))
+    (reads (text/builder))
+    (hits (text/builder))
+    (outcome (array/try-for-each files (lambda [entry]
+      (let name (get entry name)
+        (match (get request action)
+          (_ :when (! (cache/included name (get request file))) (variant _ Ok ()))
+          ((Files) (do (record-path hits name) (variant _ Ok ())))
+          ((Select query) (visit scan query entry reads hits))
+          (_ (trap)))))))]
+    (and (text/= (text/of-builder reads) expected-reads)
+      (match outcome
+        ((Err message) (text/= message expected-hits))
+        ((Ok _) (do (cache/finish scan) (text/= (text/of-builder hits) expected-hits)))))))
+
+(fn/private three-files [(state cache/T)] bool/T
+  (let/* [
+    (a (new Entry "a.dx" (snapshot "(x)")))
+    (b (new Entry "b.dx" (snapshot "(x)")))
+    (c (new Entry "c.dx" (snapshot "(x)")))
+    (changed (new Entry "a.dx" (snapshot "(y)")))
+    (broken (new Entry "a.dx" (snapshot "(z")))
+    (all (array/literal Entry a b c))
+    (edited (array/literal Entry changed b c))
+    (restored (array/literal Entry a c))
+    (x "(atom x)")]
+    (and
+      (scan-files state x all "a.dx b.dx c.dx" "a.dx b.dx c.dx")
+      (scan-files state "(file)" all "" "a.dx b.dx c.dx")
+      (scan-files state "(inside (file \"b.dx\") (atom x))" all "" "b.dx")
+      (scan-files state x all "c.dx" "a.dx b.dx c.dx")
+      (scan-files state x edited "a.dx (skipped) c.dx" "b.dx c.dx")
+      (scan-files state "(inside (file \"a.dx\") (atom y))" edited "" "a.dx")
+      (scan-files state x (array/literal Entry broken b c) "a.dx" "a.dx:1:1: unclosed delimiter, expected )")
+      (scan-files state x (array/literal Entry b c) "c.dx" "b.dx c.dx")
+      (scan-files state x (array/literal Entry c) "" "c.dx")
+      (scan-files state x restored "a.dx" "a.dx c.dx")
+      (scan-files state x restored "" "a.dx c.dx"))))
+
+(test "three files use the same snapshot sequence at the path and UTF-16 limits"
+  (and (three-files (cache/create :max-files 2)) (three-files (cache/create :max-units 6))))
