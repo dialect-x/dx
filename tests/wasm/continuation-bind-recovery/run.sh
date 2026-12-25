@@ -49,4 +49,5 @@ check_generations switch 2 run
 check_generations variance 2
 source "$fixtures/limits.sh"
 source "$fixtures/variance.sh"
+source "$fixtures/operands.sh"
 wasmtime wast -W stack-switching=y "$work/check.wast"

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [continuation binding group](tests/wasm/continuation-bind-recovery/variance.sh) checks input and result variance, private type retention and exact diagnostics without Node.
-The [executable fixture](tests/wasm/continuation-bind-recovery/variance.wat) also checks that a dropped bind still traps on a null continuation.
+The [continuation operand checks](tests/wasm/continuation-bind-recovery/operands.sh) verify call order, selected exports and exact trap effects without Node.
+The [direct receiver](tests/wasm/continuation-bind-recovery/direct.dx) exercises trait methods with zero and multiple results.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move continuation operand ordering and selected export recovery from `tests/continuation-recovery.mjs` to the shared group.
-Keep the direct, mixed, partial and fully bound calls distinct.
+Move generic continuation callback specialization and result inference from `tests/continuation-recovery.mjs` into dX fixtures.
+Keep validation and execution coverage for cases that also require GC arrays.
 
 ## Bootstrap details
 

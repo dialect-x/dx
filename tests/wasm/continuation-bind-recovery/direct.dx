@@ -1,0 +1,24 @@
+(import std/pair)
+; Resumes a continuation with one input and a projected output.
+(trait Resume (type Input) (type Output) (run [Self Input] Output))
+; Names a continuation with two results.
+(type/alias (Job A B) (cont/T A [A B]))
+(fn/private (last A B) [(k (Job A B)) (n A)] B
+  (let [_ b] (cont/resume k n) b))
+(impl Resume (Job A B) :params [A B]
+  (type Input A) (type Output B) (run last))
+(fn/private (notify A) [(k (cont/T A [])) (n A)] unit/T
+  (cont/resume k n))
+(impl Resume (cont/T A []) :params [A]
+  (type Input A) (type Output unit/T) (run notify))
+; Records the effect of the first call.
+(global (mut total) i32/T 0)
+(fn/private record [(n i32/T)] unit/T
+  (global/set total (+ (global/get total) n)))
+(fn/private parts [(n i32/T)] (pair/T i32/T i64/T)
+  (pair/make n (i64/from-i32 (+ n (global/get total)))))
+; Resumes a unit task before reading the second result of a pair task.
+(fn run [] i64/T
+  (do
+    (method Resume run (cont/new (ref/values record)) 2)
+    (method Resume run (cont/new (ref/values parts)) 40)))

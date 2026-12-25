@@ -13,6 +13,12 @@ export function checkContinuations(path, reverse, compile) {
   const validate = () => execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', path])
   const run = (name, ...options) => execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path],
     {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim()
+  function checkTrap(name, message, ...options) {
+    validate()
+    const result = spawnSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path], {encoding: 'utf8'})
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, message)
+  }
   // Continuations stored in GC arrays need a runtime that supports both features together.
   // Keep validation unconditional and execute these cases on capable V8 builds.
   const wasmfx = execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'})
@@ -460,65 +466,11 @@ export function checkContinuations(path, reverse, compile) {
     (type $two (cont $binary)) (type $one (cont $unary)) (type $zero (cont $empty))
     (func $digits (type $binary) local.get 0 i32.const 10 i32.mul local.get 1 i32.add)
     (elem declare func $digits)`
-  const wat = `(module ${types}
-    (type $mixed (func (param i64 i32) (result i32)))
-    (type $mix (cont $mixed))
-    (func $add (type $mixed) local.get 0 i32.wrap_i64 local.get 1 i32.add)
-    (elem declare func $add)
-    (func (export "mixed") (type $empty)
-      i32.const 2 i64.const 40 ref.func $add cont.new $mix cont.bind $mix $one resume $one)
-    (global $counter (mut i32) (i32.const 0))
-    (func $next (type $empty)
-      global.get $counter i32.const 1 i32.add global.set $counter global.get $counter)
-    (func (export "direct") (type $empty)
-      call $next call $next ref.func $digits cont.new $two resume $two)
-    (func (export "partial") (type $empty)
-      i32.const 2 i32.const 4 ref.func $digits cont.new $two
-      cont.bind $two $one resume $one)
-    (func (export "all") (type $empty)
-      i32.const 4 i32.const 2 ref.func $digits cont.new $two
-      cont.bind $two $two cont.bind $two $zero resume $zero))`
-  const cases = {direct: '12', partial: '42', all: '42', mixed: '42'}
-  assemble(wat)
-  validate()
-  for (const [name, value] of Object.entries(cases)) assert.equal(run(name), value)
-  for (const names of [['direct'], []]) {
-    assemble(wat)
-    const result = reverse(...names)
-    assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /\(cont\/new /)
-    assert.match(result.stdout, /\(cont\/resume /)
-    assert.equal(result.stdout.includes('(cont/bind '), names.length === 0)
-    assemble(compile(result.stdout))
-    validate()
-    for (const name of names.length ? names : Object.keys(cases)) assert.equal(run(name), cases[name])
-  }
   const tasks = `(global (mut total) i32/T 0)
     (fn/private record [(n i32/T)] unit/T
       (global/set total (+ (global/get total) n)))
     (fn/private parts [(n i32/T)] (pair/T i32/T i64/T)
       (pair/make n (i64/from-i32 (+ n (global/get total)))))`
-  // Direct receivers need no GC container.
-  // Use the same trait for both result shapes and observe the effect before reading the second result.
-  assemble(compile(`(import std/pair)
-    (trait Resume (type Input) (type Output) (run [Self Input] Output))
-    (type/alias (Job A B) (cont/T A [A B]))
-    (fn/private (last A B) [(k (Job A B)) (n A)] B
-      (let [_ b] (cont/resume k n) b))
-    (impl Resume (Job A B) :params [A B]
-      (type Input A) (type Output B) (run last))
-    (fn/private (notify A) [(k (cont/T A [])) (n A)] unit/T
-      (cont/resume k n))
-    (impl Resume (cont/T A []) :params [A]
-      (type Input A) (type Output unit/T) (run notify))
-    ${tasks}
-    (fn run [] i64/T
-      (do
-        (method Resume run (cont/new (ref/values record)) 2)
-        (method Resume run (cont/new (ref/values parts)) 40)))`))
-  validate()
-  assert.equal(run('run'), '42')
-
   // Project the result through a continuation alias.
   // The two implementations consume the same input but resume with different result counts.
   assemble(compile(`(import std/pair)
@@ -540,59 +492,6 @@ export function checkContinuations(path, reverse, compile) {
           (method Resume run events 2)
           (method Resume run jobs 40))))`))
   checkWithGC('run', '42')
-
-  // A typed null is a valid input to cont.new and traps when executed.
-  assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
-    (func (export "null") (result i32) ref.null $fn cont.new $k drop i32.const 0))`)
-  function checkTrap(name, message, ...options) {
-    validate()
-    const result = spawnSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path], {encoding: 'utf8'})
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, message)
-  }
-  checkTrap('null', /wasm trap: null reference/)
-  const nullable = reverse('null')
-  assert.equal(nullable.status, 0, nullable.stderr)
-  assemble(compile(nullable.stdout))
-  checkTrap('null', /wasm trap: null reference/)
-
-  // Dynamic nofunc operands still evaluate once and trap at cont.new.
-  assemble(`(module
-    (type $f (func (param i32) (result i32 i64)))
-    (type $task (cont $f))
-    (type $open (sub (cont $f)))
-    (table 1 nullfuncref)
-    (global $seen (export "seen") (mut i32) i32.const 0)
-    (func $empty (result nullfuncref)
-      global.get $seen i32.const 1 i32.add global.set $seen ref.null nofunc)
-    (func $make (param nullfuncref) (result (ref $task)) local.get 0 cont.new $task)
-    (func (export "strict") (param (ref nofunc)) (result (ref $open)) local.get 0 cont.new $open)
-    (func (export "parameter") ref.null nofunc call $make drop)
-    (func $from (param i32) local.get 0 table.get 0 cont.new $task drop)
-    (func (export "slot") i32.const 0 call $from)
-    (func (export "past") i32.const 1 call $from)
-    (func (export "once") call $empty cont.new $open drop))`)
-  for (let round = 0; round < 2; round++) {
-    for (const name of ['parameter', 'slot', 'once']) checkTrap(name, /wasm trap: null reference/)
-    checkTrap('past', /wasm trap: .*out of bounds table access/)
-    if (wasmfx) {
-      // Observe the counter on the same instance after the trap.
-      const observe = `
-        const bytes = require('node:fs').readFileSync(process.argv[1])
-        const {once, seen} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-        require('node:assert/strict').throws(once, WebAssembly.RuntimeError)
-        process.stdout.write(String(seen.value))
-      `
-      assert.equal(execFileSync(process.execPath,
-        ['--experimental-wasm-wasmfx', '-e', observe, path], {encoding: 'utf8'}), '1')
-    }
-    if (round === 1) break
-    const result = reverse()
-    assert.equal(result.status, 0, result.stderr)
-    const rebuilt = compile(result.stdout)
-    assert.equal(inspect(rebuilt).match(/\btable\.get\b/g)?.length, 1)
-    assemble(rebuilt)
-  }
 
   // The expected continuation signature specializes the callback before the caller provides any arguments, including through nullable coercion.
   assemble(compile(`(import std/pair)
