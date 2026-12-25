@@ -43,6 +43,8 @@ For a [non-null parameter](../../../../tests/wasm/cli-null-recovery/tables.sh), 
 An incompatible result can mask a widened parameter in a negative link test.
 When [two dispatch paths](../../../../tests/wasm/values-recovery/protected.wast) use the same target, add one case with distinct targets.
 Redirect one path to the other in a private build and verify that the new case fails.
+When successful and exceptional paths return the same number, keep the original inputs and add [distinct payloads](../../../../tests/wasm/catch-recovery/legacy.wast).
+Replace a payload with the original constant in a private build to check that the new assertion distinguishes them.
 For function identity, substitute a different function with the same body and verify that the [identity check](../../../../tests/wasm/cli-recovery-session/check.dx) still rejects it.
 For [imported aliases](../../../../tests/wasm/cli-callback-recovery/reexports.sh), try a forwarding wrapper that passes every call and observation.
 Verify that the identity check rejects the wrapper even with a non-function import between functions.

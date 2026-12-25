@@ -1,0 +1,15 @@
+(assert_return (invoke $subject "choose" (i32.const 0)) (i32.const 45))
+(invoke $host "set" (i32.const 1))
+(assert_return (invoke $subject "choose" (i32.const 0)) (i32.const 45))
+(assert_return (invoke $subject "choose" (i32.const 1)) (i32.const 41))
+(invoke $host "set" (i32.const 2))
+(assert_return (invoke $subject "choose" (i32.const 1)) (i32.const 45))
+(invoke $host "set" (i32.const 3))
+(assert_return (invoke $subject "choose" (i32.const 0)) (i32.const 10))
+
+;; Distinct payloads separate both fallthrough handlers from the ordinary result of 45.
+(invoke $host "set" (i32.const 4))
+(assert_return (invoke $subject "choose" (i32.const 0)) (i32.const 21))
+(assert_return (invoke $subject "choose" (i32.const 1)) (i32.const 17))
+(invoke $host "set" (i32.const 5))
+(assert_return (invoke $subject "choose" (i32.const 1)) (i32.const 38))

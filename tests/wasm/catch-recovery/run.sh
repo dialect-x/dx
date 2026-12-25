@@ -37,6 +37,7 @@ for module in catching catching-rebuilt; do
     done
   } >>"$work/check.wast"
 done
+source "$fixtures/legacy.sh"
 wasmtime wast -W exceptions=y "$work/check.wast"
 
 invalid_handler() {

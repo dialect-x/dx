@@ -1,0 +1,13 @@
+(module $host
+  (tag $word (export "word") (param i32))
+  (tag $pair (export "pair") (param i32 i64))
+  (tag $foreign)
+  (global $mode (mut i32) (i32.const 0))
+  (func (export "set") (param i32) local.get 0 global.set $mode)
+  (func (export "act")
+    (if (i32.eq (global.get $mode) (i32.const 1)) (then i32.const 41 throw $word))
+    (if (i32.eq (global.get $mode) (i32.const 2)) (then i32.const 40 i64.const 9007199254740994 throw $pair))
+    (if (i32.eq (global.get $mode) (i32.const 3)) (then throw $foreign))
+    (if (i32.eq (global.get $mode) (i32.const 4)) (then i32.const 17 throw $word))
+    (if (i32.eq (global.get $mode) (i32.const 5)) (then i32.const 30 i64.const 9007199254740997 throw $pair))))
+(register "host")
