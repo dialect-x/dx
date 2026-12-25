@@ -1,0 +1,140 @@
+(import std/array)
+(import std/byte-array)
+(import std/leb128)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+(import std/wasm)
+
+; Binds one exact guest import to a closed component.
+(struct Provider [(module text/T) (bytes byte-array/T)])
+
+(fn/private bytes [(chunks (vector/T byte-array/T))] (result/T byte-array/T text/T)
+  (result/of-option (byte-array/concat (array/of-vector chunks)) "Composed component is too large"))
+
+(fn/private section [(out (vector/T byte-array/T)) (id i32/T) (payload byte-array/T)] unit/T
+  (do
+    (vector/push out (byte-array/repeat id 1))
+    (vector/push out (leb128/encode-u32 (byte-array/length payload)))
+    (vector/push out payload)))
+
+(fn/private name [(out (vector/T byte-array/T)) (label text/T)] (result/T unit/T text/T)
+  (let encoded (try/result (wasm/encode-name label) :map-error (lambda [_] "Cannot encode component name"))
+    (variant _ Ok (vector/push out encoded))))
+
+(fn/private kind-code [(kind wasm/ComponentExternalKind)] i32/T
+  (match kind ((Module) 0) ((Function) 1) ((Value) 2) ((Type) 3) ((Component) 4) ((Instance) 5)))
+
+(fn/private emit-kind [(out (vector/T byte-array/T)) (code i32/T)] unit/T
+  (vector/push out (if (= code 0) (byte-array/literal 0 17) (byte-array/repeat code 1))))
+
+(fn/private alias [(out (vector/T byte-array/T)) (code i32/T) (instance i32/T) (label text/T)]
+  (result/T unit/T text/T)
+  (do
+    (emit-kind out code)
+    (vector/push out (byte-array/literal 0))
+    (vector/push out (leb128/encode-u32 instance))
+    (name out label)))
+
+(fn/private provider-index [(providers (array/T Provider))] (result/T (map/T text/T i32/T) text/T)
+  (let/* [
+    (index ((map/create text/T i32/T)))
+    (ids (array/init (array/length providers) (lambda [i] i)))
+    (_ (try/result (array/try-for-each ids (lambda [(i i32/T)] (result/T unit/T text/T)
+      (let/* [
+        (provider (array/get providers i))
+        (module (get provider module))
+        (bytes (get provider bytes))
+        (imports (try/result (wasm/component-imports bytes) :map-error (lambda [_] "Cannot read provider imports")))
+        (_ (match imports ((Empty) ()) ((Link item _) (raise (text/format "Component still imports " (get item name))))))
+        (exports (try/result (wasm/component-exports bytes) :map-error (lambda [_] "Cannot read provider exports")))
+        (_ (if (list/any exports (lambda [item]
+          (and (= (kind-code (get item kind)) 5) (text/= module (get item name)))))
+          () (raise (text/format "no exact exported WIT interface " module))))
+        (_ (if (map/contains index module) (raise (text/format "Duplicate component provider " module)) ()))]
+        (variant _ Ok (map/put index module i)))))))]
+    (variant _ Ok index)))
+
+(fn/private instantiate-guest [(guest byte-array/T) (index (map/T text/T i32/T)) (count i32/T)]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (imports (try/result (wasm/component-imports guest) :map-error (lambda [_] "Cannot read guest imports")))
+    (args ((vector/create byte-array/T)))
+    (seen ((set/create text/T)))
+    (_ (vector/push args (byte-array/literal 1 0)))
+    (_ (vector/push args (leb128/encode-u32 count)))
+    (_ (vector/push args (leb128/encode-u32 count)))
+    (_ (try/result (list/try-for-each imports (lambda [(item wasm/ComponentImport)] (result/T unit/T text/T)
+      (let/* [
+        (module (get item name))
+        (_ (if (= (kind-code (get item kind)) 5) () (raise (text/format "Cannot compose non-instance import " module))))
+        (selected (try/result (result/of-option (map/get index module) (text/format "Missing component provider " module))))
+        (_ (if (set/insert seen module) () (raise (text/format "Duplicate guest import " module))))]
+        (do
+          (try/result (name args module))
+          (emit-kind args 5)
+          (variant _ Ok (vector/push args (leb128/encode-u32 (+ count selected))))))))))]
+    (if (!= (set/size seen) count) (raise "Unused component provider") (bytes args))))
+
+(fn/private re-export [(out (vector/T byte-array/T)) (guest byte-array/T) (guest-instance i32/T)
+  (component-count i32/T)] (result/T unit/T text/T)
+  (let/* [
+    (exports (try/result (wasm/component-exports guest) :map-error (lambda [_] "Cannot read guest exports")))
+    (count (list/length exports))
+    (aliases ((vector/create byte-array/T)))
+    (outputs ((vector/create byte-array/T)))
+    (next (array/literal i32/T 0 0 0 0 component-count (+ guest-instance 1)))]
+    (if (= count 0) (variant _ Ok ())
+      (do
+        (vector/push aliases (leb128/encode-u32 count))
+        (vector/push outputs (leb128/encode-u32 count))
+        (try/result (list/try-for-each exports (lambda [(item wasm/ComponentExport)] (result/T unit/T text/T)
+          (let/* [
+            (code (kind-code (get item kind)))
+            (index (array/get next code))
+            (encoded (try/result (result/of-option
+              (byte-array/slice guest (get item name-start) (get item name-end)) "Invalid guest export name range")))]
+            (do
+              (try/result (alias aliases code guest-instance (get item name)))
+              (array/set next code (+ index 1))
+              (vector/push outputs encoded)
+              (emit-kind outputs code)
+              (vector/push outputs (leb128/encode-u32 index))
+              (variant _ Ok (vector/push outputs (byte-array/literal 0))))))))
+        (section out 6 (try/result (bytes aliases)))
+        (variant _ Ok (section out 11 (try/result (bytes outputs))))))))
+
+; Wraps a guest and its chosen providers in a Component Model binary.
+; The caller validates the component types and the resulting binary.
+(fn compose [(guest byte-array/T) (providers (array/T Provider))] (result/T byte-array/T text/T)
+  (let/* [
+    (out ((vector/create byte-array/T)))
+    (instances ((vector/create byte-array/T)))
+    (aliases ((vector/create byte-array/T)))
+    (count (array/length providers))
+    (index (try/result (provider-index providers)))
+    (instantiate (try/result (instantiate-guest guest index count)))]
+    (if (= count 0) (variant _ Ok guest)
+      (do
+        (vector/push out (byte-array/literal 0 97 115 109 13 0 1 0))
+        (vector/push instances (leb128/encode-u32 count))
+        (vector/push aliases (leb128/encode-u32 count))
+        (try/result (array/try-for-each (array/init count (lambda [i] i))
+          (lambda [(i i32/T)] (result/T unit/T text/T)
+            (let provider (array/get providers i)
+              (do
+                (section out 4 (get provider bytes))
+                (vector/push instances (byte-array/literal 0))
+                (vector/push instances (leb128/encode-u32 i))
+                (vector/push instances (byte-array/literal 0))
+                (alias aliases 5 i (get provider module)))))))
+        (section out 4 guest)
+        (section out 5 (try/result (bytes instances)))
+        (section out 6 (try/result (bytes aliases)))
+        (section out 5 instantiate)
+        (try/result (re-export out guest (* 2 count) (+ count 1)))
+        (bytes out)))))

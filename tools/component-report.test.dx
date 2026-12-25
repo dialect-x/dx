@@ -94,24 +94,6 @@
       (result/is-err (component-report/process args (text/replace source "true" "false")))
       (result/is-err (component-report/process args (text/replace source "compact" "../outside"))))))
 
-(test "composition pins each interface to its selected component"
-  (let/* [
-    (args (array/literal _ "--composition-config"))
-    (input (text/format "{\"resolution\":{\"ready\":true,\"bindings\":["
-      "{\"selected\":\"compact\",\"module\":\"dx:view/size@1.0.0\"},"
-      "{\"selected\":\"wide\",\"module\":\"dx:view/color@1.0.0\"}]},\"artifacts\":["
-      "{\"id\":\"compact\",\"inventory\":\"out/compact/artifacts.json\","
-      "\"files\":[{\"role\":\"component\",\"path\":\"out/compact/builds/a/metrics.wasm\"}]},"
-      "{\"id\":\"wide\",\"inventory\":\"out/wide/artifacts.json\","
-      "\"files\":[{\"role\":\"component\",\"path\":\"out/wide/builds/b/metrics.wasm\"}]}]}"))]
-    (and
-      (match (component-report/process args input)
-        ((Ok {ready true :output})
-          (and (text/contains output "\"provider-compact\":\"../providers/compact/builds/a/metrics.wasm\"")
-            (text/contains output "\"dx:view/color@1.0.0\":{\"instance\":\"provider-wide\",\"export\":\"dx:view/color@1.0.0\"}")))
-        (_ false))
-      (result/is-err (component-report/process args (text/replace input "\"role\":\"component\"" "\"role\":\"core\""))))))
-
 (test "addressing a provider inventory preserves nested paths and artifact roles"
   (let source (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
     "\"triple\":\"wasm32-unknown-unknown\",\"profile\":\"release\",\"id\":\"web\"},"

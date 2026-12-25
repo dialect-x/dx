@@ -550,6 +550,61 @@ def check_package(package, root):
             assert int(guest_result.strip()) == offset, (id, size, guest_result)
 
 
+def check_two_bindings(root):
+    package = root / 'two providers'
+    wit = package / 'wit'
+    wit.mkdir(parents=True)
+    (wit / 'contract.wit').write_text("""package dx:pair@1.0.0;
+interface left { value: func() -> s32; }
+interface right { value: func() -> s32; }
+world left-provider { export left; }
+world right-provider { export right; }
+world guest {
+  import left;
+  import right;
+  export difference: func() -> s32;
+  export right-value: func() -> s32;
+}
+""")
+    (package / 'lib.dx').write_text('(library "pair" (target pair (component "pair.dx") '
+                                     '(world "dx:pair/guest@1.0.0" (path "wit"))))')
+    (package / 'pair.dx').write_text("""(import/fn left "dx:pair/left@1.0.0" "value" [] i32/T)
+(import/fn right "dx:pair/right@1.0.0" "value" [] i32/T)
+(fn difference [] i32/T (- (left) (right)))
+(fn right-value [] i32/T (right))
+""")
+    triple = 'wasm32-unknown-unknown'
+    # The implementation IDs sort in the opposite order from the two interfaces.
+    for interface, id, value in [('right', 'first', 2), ('left', 'second', 9)]:
+        module = f'dx:pair/{interface}@1.0.0'
+        host = package / 'host' / id
+        host.mkdir(parents=True)
+        manifest = {'id': id, 'module': module, 'platform': 'linux-x86-64', 'abi': 'component',
+                    'features': [], 'functions': [{'name': 'value', 'signature': '() -> s32', 'grant': interface}]}
+        (host / 'provider.json').write_text(json.dumps(manifest))
+        stage = root / id
+        stage.mkdir()
+        core = f'(module (func (export "{module}#value") (result i32) i32.const {value}))'.encode()
+        embedded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world',
+                                            f'{interface}-provider', wit, '-'], input=core)
+        subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', stage / 'metrics.wasm'],
+                       input=embedded, check=True)
+        inventory = stage / 'artifacts.json'
+        inventory.write_text(json.dumps({
+            'format': 'dx-artifacts-v1', 'provider': {'target': 'pair', 'triple': triple, 'profile': 'release', 'id': id},
+            'files': [{'role': 'component', 'path': 'metrics.wasm'}],
+        }))
+        run(0, 'build', '--target', 'pair', '--publish-provider', triple, 'release', id, inventory, cwd=package)
+    composed = root / 'two-bindings.wasm'
+    run(0, 'build', '--target', 'pair', '--compose-providers', 'linux-x86-64', triple, 'release',
+        '--grant', 'left', '--grant', 'right', '-o', composed, cwd=package)
+    for call, expected in [('difference()', 7), ('right-value()', 2)]:
+        result = subprocess.check_output(['wasmtime', 'run', '--invoke', call, composed], text=True)
+        assert result.strip() == str(expected), (call, result)
+
+
 with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
-    check_providers(Path(directory))
+    root = Path(directory)
+    check_providers(root)
+    check_two_bindings(root)
 PY

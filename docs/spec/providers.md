@@ -160,8 +160,9 @@ The command builds the guest and leaves the selected provider builds untouched.
 It writes the composed output only after checking the complete component.
 An unresolved selection prints its resolution report and exits with status 1.
 A failed composition leaves the existing output file in place.
-The launcher uses the [wasm-tools composition configuration](https://raw.githubusercontent.com/bytecodealliance/wasm-tools/main/crates/wasm-compose/src/config.rs) to wire the selected bindings.
-The underlying `wasm-tools compose` subcommand is deprecated upstream.
+The [dX writer](../../tools/component-compose.dx) emits the wrapper directly.
+It embeds the selected providers and the guest, binds their instances by exact names and re-exports the guest's original external names.
+The launcher validates the wrapper before publishing it or passing it to Wasmtime.
 
 ## Running a composed guest
 

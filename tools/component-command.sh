@@ -539,16 +539,10 @@ component_command() (
     if [[ -n $published_triple ]]; then
       exec {report_fd}>&-
       if [[ $artifact == compose ]]; then
-        mkdir -- "$work/composition"
         component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile" \
           "$work/providers" >"$work/deployment"
-        "${wasm_runner[@]}" "$run_module" --composition-config <"$work/deployment" >"$work/composition/config.json"
-        if [[ -s $work/composition/config.json ]]; then
-          wasm-tools compose --quiet --no-imports --config "$work/composition/config.json" \
-            "$work/component" -o "$work/compose"
-        else
-          cp -- "$work/component" "$work/compose"
-        fi
+        "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component \
+          <"$work/deployment" >"$work/compose"
         component_tool validate "$work/compose"
         "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
         if [[ -n $invocation ]]; then

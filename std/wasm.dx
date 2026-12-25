@@ -715,7 +715,9 @@
 (enum ComponentExternalKind (Module) (Function) (Value) (Type) (Component) (Instance))
 
 ; Describes a top-level component export.
-(struct ComponentExport [(name text/T) (kind ComponentExternalKind) (index i32/T)])
+; The half-open name range includes the encoded marker and any name options.
+(struct ComponentExport [(name text/T) (kind ComponentExternalKind) (index i32/T)
+  (name-start i32/T) (name-end i32/T)])
 
 ; Diagnoses malformed component import or export framing at its original byte offset.
 (enum ComponentExternalError (Read ReadError) (InvalidNameUtf8 i32/T) (UnknownKind i32/T)
@@ -801,7 +803,7 @@
       ([kind start] (try/result (component-external-kind bytes (get name end) end)))
       (index (try/result (component-u32 bytes start end)))
       (next (try/result (component-export-type bytes (get index end) end)))
-      (item (new ComponentExport (get name value) kind (get index value)))]
+      (item (new ComponentExport (get name value) kind (get index value) at (get name end)))]
       (component-export-entries bytes next end (- remaining 1) (list/prepend item entries)))))
 
 (fn/private (component-external-sections Item) [(bytes byte-array/T) (sections (list/T Section))

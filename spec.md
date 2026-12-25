@@ -133,6 +133,7 @@ Use `dx build --target NAME --compose-providers` to [wire exact selected compone
 Use `dx run --target NAME --compose-providers ... --invoke CALL` to [invoke a composed export](docs/spec/providers.md#running-a-composed-guest) with Wasmtime without keeping an output file.
 The [component export reader](docs/spec/sections.md) checks the exact instance name in provider binaries before validating WIT signatures.
 The same [binary section reader](docs/spec/sections.md) now checks provider and composed guest imports directly.
+The [component composer](docs/spec/providers.md#composing-a-guest) now writes its binary wrapper in dX for exact selected providers.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -152,8 +153,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Emit a component composition envelope directly in dX for a guest and its selected closed providers.
-Keep guest exports and exact import bindings and verify the emitted component with Wasmtime.
+Index the provider manifests owned by an explicitly selected editable package dependency.
+Keep package ownership in the report and verify that the same local implementation ID can appear in separate packages.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

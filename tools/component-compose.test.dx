@@ -1,0 +1,36 @@
+(import component-compose)
+(import std/array)
+(import std/result)
+(import std/wasm)
+
+(fn/private provider [] component-compose/Provider
+  (new component-compose/Provider "p"
+    (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 112 5 0 0)))
+
+(fn/private guest [] byte-array/T
+  (byte-array/literal 0 97 115 109 13 0 1 0
+    10 6 1 0 1 112 5 0
+    11 19 3 1 1 102 1 9 0 0 1 99 4 8 0 0 1 105 5 7 0))
+
+(test "the composition wrapper aliases each kind in its own index space"
+  (match (component-compose/compose (guest) (array/literal _ (provider)))
+    ((Ok bytes)
+      (and
+        (match (wasm/component-imports bytes) ((Ok (Empty)) true) (_ false))
+        (match (wasm/component-exports bytes)
+          ((Ok (Link {name "f" kind (Function) index 0 :name-start}
+            (Link {name "c" kind (Component) index 2} (Link {name "i" kind (Instance) index 3} (Empty)))))
+            (= (byte-array/get bytes name-start) 1))
+          (_ false))))
+    (_ false)))
+
+(test "composition requires exact instance imports and closed providers"
+  (and
+    (result/is-err (component-compose/compose (guest) (array/literal component-compose/Provider)))
+    (result/is-err (component-compose/compose (guest) (array/literal _ (provider) (provider))))
+    (result/is-err (component-compose/compose (guest) (array/literal _
+      (new component-compose/Provider "p" (guest)))))
+    (match (component-compose/compose (byte-array/literal 0 97 115 109 13 0 1 0)
+      (array/literal component-compose/Provider))
+      ((Ok (:bytes 0 97 115 109 13 0 1 0)) true)
+      (_ false))))
