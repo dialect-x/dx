@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Profile the remaining Wasmtime worker startup cost after moving native compiler snapshots into the host.
-Compare first replies with the tagged v0.4.0 baseline while preserving replies, emitted Wasm and recovery across edits.
+Package a smaller compiler command for native resident sessions, paired with the exact general compiler generation.
+Measure package size and first-reply latency and verify diagnostics, emitted Wasm and recovery against the general compiler.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
