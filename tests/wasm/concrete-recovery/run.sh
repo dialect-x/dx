@@ -38,8 +38,11 @@ for shape in record array; do
   recover_source "$shape-all" "$shape-again"
 done
 compile_recovered record-again array-again
+source "$fixtures/recursive.sh"
+prepare_recursive
 
 {
+  check_recursive
   for shape in record array; do
     for variant in original all again invoke; do
       if [[ $variant == invoke ]]; then

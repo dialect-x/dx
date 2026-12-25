@@ -1,0 +1,12 @@
+(module
+  (rec (type $node (struct (field i32)
+      (field $visit (mut (ref null $callback))) (field (ref $callback))))
+    (type $callback (func (param (ref $node)) (result (ref $node)))))
+  (rec (type $other (struct (field i32)
+      (field $visit (mut (ref null $second))) (field (ref $second))))
+    (type $second (func (param (ref $other)) (result (ref $other)))))
+  (func (export "identity") (type $callback) local.get 0)
+  (func (export "dispatch") (type $second)
+    local.get 0 local.get 0 struct.get $other $visit call_ref $second)
+  (func (export "tail") (type $callback)
+    local.get 0 local.get 0 struct.get $node $visit return_call_ref $callback))
