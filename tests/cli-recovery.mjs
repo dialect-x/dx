@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {checkValuesRecovery, recoveryFixtures, checkFloatRecovery} from './recovery-fixtures.mjs'
+import {recoveryFixtures, checkFloatRecovery} from './recovery-fixtures.mjs'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
@@ -28,43 +28,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-checkValuesRecovery(recoveredModules)
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
-  input: `(module
-    (func $three (result i32 i64 i32) i32.const 1 i64.const 2 i32.const 3)
-    (func (export "bad") (result i32 f64 i32) return_call $three))`,
-})
-assert.match(reverse('bad').stderr, /unsupported function signature/)
-const mixedReturnsWat = `(module
-  (import "host" "observe" (func $observe))
-  (func $pair (result i32 i64) call $observe i32.const -17 i64.const 9007199254740993)
-  (func (export "direct") (result i32 i64) call $pair)
-  (func (export "tail") (result i32 i64) return_call $pair)
-  (func (export "reversed") (result i64 i32)
-    (local $wide i64)
-    call $pair local.set $wide drop local.get $wide i32.const 19))`
-for (const module of recoveredModules(mixedReturnsWat, ['direct', 'tail', 'reversed'])) {
-  let calls = 0
-  const api = new WebAssembly.Instance(module, {host: {observe() { calls++ }}}).exports
-  assert.deepEqual(api.direct(), [-17, 9007199254740993n])
-  assert.deepEqual(api.tail(), [-17, 9007199254740993n])
-  assert.deepEqual(api.reversed(), [9007199254740993n, 19])
-  assert.equal(calls, 3)
-}
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
-  input: `(module
-    (func $pair (result i32 i64) i32.const 1 i64.const 2)
-    (func (export "bad") (result i32 i32) return_call $pair))`,
-})
-const wrongTail = reverse('bad')
-assert.equal(wrongTail.status, 1)
-assert.match(wrongTail.stderr, /unsupported function signature/)
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
-  input: `(module
-    (func $pair (result f32 f64) f32.const 1 f64.const 2)
-    (func (export "bad") (result f64 f32) return_call $pair))`,
-})
-assert.match(reverse('bad').stderr, /unsupported function signature/)
 // An argument call can reach the handler but an exception from the tail target must escape it.
 const protectedTails = `(module
   (type $unary (func (param i32) (result i32)))

@@ -1,0 +1,20 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Checks ordered function exports and the identity of the only re-exported import.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array file :rest names)
+      (let/* [
+        (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+        (items (match (wasm/exports bytes) ((Ok results) results) (_ (trap))))
+        (matches (list/zip-with items (list/of-array names)
+          (lambda [item name]
+            (and (text/= (get item name) name)
+              (match (get item kind) ((Function) true) (_ false))
+              (if (text/= name "read") (= (get item index) 0) true)))))]
+        (if (and (= (list/length items) (array/length names)) (list/all matches (lambda [ok] ok)))
+          () (do (cli/eprintln file) (cli/exit 1)))))
+    (_ (trap))))

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {memoryFixtures, moduleCompiler} from './fixture.mjs'
-import {checkValuesRecovery, checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
+import {checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 
@@ -35,7 +35,6 @@ let sourceRecovery
 let recoveryFixture
 const recoveryGroups = {
   'continuation-recovery': (work, compile) => (sourceRecovery ??= recoveryFixtures(work, selected, compile)).checkContinuations(),
-  'values-recovery': (work, compile) => checkValuesRecovery((sourceRecovery ??= recoveryFixtures(work, selected, compile)).recoveredModules),
   'float-recovery': (work, compile) => {
     const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work, selected, compile)
     checkFloatRecovery(work, recoveredModules, compile)

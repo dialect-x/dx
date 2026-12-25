@@ -485,33 +485,3 @@ export function checkFloatRecovery(root, recoveredModules, compile) {
     assert.doesNotMatch(source, /\bunused\b/)
   }
 }
-
-export function checkValuesRecovery(recoveredModules) {
-  const wat = `(module
-    (type $three (func (result i32 i64 i32)))
-    (import "host" "read" (func $read (type $three)))
-    (export "read" (func $read))
-    (table 1 funcref)
-    (elem (i32.const 0) $read)
-    (func (export "direct") (type $three) call $read)
-    (func (export "indirect") (type $three) i32.const 0 call_indirect (type $three))
-    (func (export "tail") (type $three) return_call $read)
-    (func (export "relay") (type $three) i32.const 0 return_call_indirect (type $three))
-    (func (export "middle") (result i64) (local i64)
-      call $read drop local.set 0 drop local.get 0)
-    (func (export "local") (result f32 i32 i64 f64)
-      f32.const 1.5 i32.const 2 i64.const 3 f64.const 4.5))`
-  for (const module of recoveredModules(wat)) {
-    let calls = 0
-    const values = [-7, 9007199254740993n, 42]
-    const api = new WebAssembly.Instance(module, {host: {
-      read() { calls++; return values },
-    }}).exports
-    for (const name of ['read', 'direct', 'indirect', 'tail', 'relay']) {
-      assert.deepEqual(api[name](), values)
-    }
-    assert.equal(api.middle(), values[1])
-    assert.deepEqual(api.local(), [1.5, 2, 3n, 4.5])
-    assert.equal(calls, 6)
-  }
-}

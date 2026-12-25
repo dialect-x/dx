@@ -1,11 +1,17 @@
 # Recover whole modules or selected exports and compile the generated dX again.
 fixtures=tests/wasm/$group
-"${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build >"$work/recover.wasm"
+if [[ $kind == --adapter ]]; then
+  cp tools/recover.dx tools/recovery.dx "$work/"
+  compile_fixture --command recover.dx recovery.dx std/*.dx >"$work/recover.wasm"
+else
+  "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build >"$work/recover.wasm"
+fi
+
 recover_module() {
   local before=$1 after=$2
   shift 2
   "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$before.wasm" >"$work/$after.dx"
-  compile_fixture "$after.dx" >"$work/$after.wasm"
+  compile_fixture "$after.dx" std/*.dx >"$work/$after.wasm"
   wasm-tools validate "$work/$after.wasm"
 }
 reject_recovery() {

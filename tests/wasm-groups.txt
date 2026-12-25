@@ -77,7 +77,7 @@ process module
 args module
 random module
 continuation-recovery focused
-values-recovery focused
+values-recovery module
 float-recovery focused
 gc-recovery focused
 callback-recovery focused

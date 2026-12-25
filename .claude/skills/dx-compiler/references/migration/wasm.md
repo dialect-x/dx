@@ -65,7 +65,9 @@ For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` a
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
 When several invalid inputs share a prelude, [compile a valid example](../../../../../tests/wasm/exceptions/run.sh) first and use `reject_fixture` to match each intended diagnostic.
 A reserved name in the prelude can otherwise make every rejection pass for the wrong reason.
-Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continuation-recovery` to build the reader once and recompile recovered source with the same compiler.
+Run `tests/run-wasm.sh --compiler dx.wasm values-recovery` or use `--adapter` for [multi-value calls](../../../../../tests/wasm/values-recovery/run.sh) without Node.
+When the adapter builds a recovered module, supply its standard library imports explicitly through [the recovery helper](../../../../../tests/wasm/recovery.sh).
+Run `tests/run-wasm.sh --compiler dx.wasm float-recovery continuation-recovery` to share the reader across the remaining JavaScript recovery groups.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.
 Rounding a 64-bit integer through a JavaScript number can erase the deciding bit before conversion to binary32.
