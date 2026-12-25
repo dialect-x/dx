@@ -41,6 +41,8 @@ When a Wasmtime trap differs after recovery, inspect the emitted instructions an
 For example, a [proven upcast](../../../../tests/wasm/cli-null-recovery/run.sh) can leave just a null check.
 For a [non-null parameter](../../../../tests/wasm/cli-null-recovery/tables.sh), invoke the export with null directly and check the argument error.
 An incompatible result can mask a widened parameter in a negative link test.
+When [two dispatch paths](../../../../tests/wasm/values-recovery/protected.wast) use the same target, add one case with distinct targets.
+Redirect one path to the other in a private build and verify that the new case fails.
 For function identity, substitute a different function with the same body and verify that the [identity check](../../../../tests/wasm/cli-recovery-session/check.dx) still rejects it.
 For [imported aliases](../../../../tests/wasm/cli-callback-recovery/reexports.sh), try a forwarding wrapper that passes every call and observation.
 Verify that the identity check rejects the wrapper even with a non-function import between functions.

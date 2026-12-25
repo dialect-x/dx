@@ -14,7 +14,7 @@
           (lambda [item name]
             (and (text/= (get item name) name)
               (match (get item kind) ((Function) true) (_ false))
-              (if (text/= name "read") (= (get item index) 0) true)))))]
+              (if (or (text/= name "read") (text/= name "step")) (= (get item index) 0) true)))))]
         (if (and (= (list/length items) (array/length names)) (list/all matches (lambda [ok] ok)))
           () (do (cli/eprintln file) (cli/exit 1)))))
     (_ (trap))))

@@ -53,7 +53,28 @@ WAST
 WAST
   } >>"$work/check.wast"
 done
-wasmtime wast -W tail-call=y "$work/check.wast"
+wasm-tools parse "$fixtures/protected.wat" -o "$work/protected.wasm"
+recover_module protected protected-rebuilt
+for module in protected protected-rebuilt; do
+  "${engine[@]}" --dir "$work::." "$work/check.wasm" "$module.wasm" step ordinary direct dynamic many mixed
+  {
+    cat "$fixtures/protected-host.wast"
+    binary_module "$module" '$subject'
+    cat "$fixtures/protected.wast"
+    index=0
+    for value in 2 2 0 1 1 2 8 2 8 2 8 2 2; do
+      printf '(assert_return (invoke $host "argument" (i32.const %d)) (i32.const %d))\n' "$index" "$value"
+      index=$((index + 1))
+    done
+    cat <<'WAST'
+(assert_return (invoke "distinct" (i32.const 1)) (i32.const 18))
+(assert_return (get $host "calls") (i32.const 13))
+(assert_return (invoke "distinct" (i32.const 0)) (i32.const 9))
+(assert_return (get $host "calls") (i32.const 14))
+WAST
+  } >>"$work/check.wast"
+done
+wasmtime wast -W tail-call=y,function-references=y,exceptions=y "$work/check.wast"
 
 wrong_tail() {
   local name=tail-$1

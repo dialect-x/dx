@@ -28,69 +28,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-// An argument call can reach the handler but an exception from the tail target must escape it.
-const protectedTails = `(module
-  (type $unary (func (param i32) (result i32)))
-  (import "host" "step" (func $step (type $unary)))
-  (import "host" "event" (tag $event (param i32)))
-  (table 1 funcref)
-  (elem (i32.const 0) $step)
-  (export "step" (func $step))
-  (func (export "ordinary") (param i32) (result i32)
-    (try_table (result i32) (catch $event 0)
-      local.get 0 call $step return))
-  (func (export "direct") (param i32) (result i32)
-    (try_table (result i32) (catch $event 0)
-      local.get 0 call $step return_call $step))
-  (func (export "dynamic") (param i32 i32 (ref null $unary)) (result i32)
-    (try_table (result i32) (catch $event 0)
-      (block (result i32)
-        (try_table (result i32) (catch $event 0)
-          local.get 1
-          if (result i32)
-            local.get 0 local.get 2 return_call_ref $unary
-          else
-            local.get 0 i32.const 0 return_call_indirect (type $unary)
-          end))))
-  (func $loop (export "many") (param i32) (result i32)
-    (try_table (result i32) (catch $event 0)
-      local.get 0
-      if (result i32)
-        local.get 0 i32.const 1 i32.sub return_call $loop
-      else
-        i32.const 2 return_call $step
-      end))
-  (func $pair (param i64 i32) (result i32 i64)
-    local.get 1 call $step local.get 0)
-  (func (export "mixed") (param i32) (result i32 i64)
-    (block $caught (result i32)
-      (try_table (result i32 i64) (catch $event $caught)
-        i64.const 9007199254740993 local.get 0 return_call $pair)
-      return)
-    i64.const 0))`
-for (const module of recoveredModules(protectedTails)) {
-  const event = new WebAssembly.Tag({parameters: ['i32']})
-  const failure = new WebAssembly.Exception(event, [73])
-  const calls = []
-  const api = new WebAssembly.Instance(module, {host: {event, step(x) {
-    calls.push(x)
-    if (x === 2) throw failure
-    return x + 1
-  }}}).exports
-  assert.equal(api.ordinary(2), 73)
-  assert.equal(api.direct(2), 73)
-  assert.equal(api.direct(0), 2)
-  assert.throws(() => api.direct(1), e => e === failure)
-  for (const mode of [0, 1]) {
-    assert.equal(api.dynamic(8, mode, api.step), 9)
-    assert.throws(() => api.dynamic(2, mode, api.step), e => e === failure)
-  }
-  assert.throws(() => api.dynamic(2, 1, null), WebAssembly.RuntimeError)
-  assert.deepEqual(api.mixed(8), [9, 9007199254740993n])
-  assert.throws(() => api.mixed(2), e => e === failure)
-  assert.throws(() => api.many(100000), e => e === failure)
-  assert.deepEqual(calls, [2, 2, 0, 1, 1, 2, 8, 2, 8, 2, 8, 2, 2])
-}
 // The protected body and every legacy handler share a result label.
 const legacyTry = `(module
   (import "host" "word" (tag $word (param i32)))

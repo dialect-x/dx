@@ -1,0 +1,12 @@
+(module $host
+  (tag $event (export "event") (param i32))
+  (global $calls (export "calls") (mut i32) (i32.const 0))
+  (memory 1)
+  (func (export "step") (param i32) (result i32)
+    (i32.store (i32.mul (global.get $calls) (i32.const 4)) (local.get 0))
+    (global.set $calls (i32.add (global.get $calls) (i32.const 1)))
+    (if (i32.eq (local.get 0) (i32.const 2)) (then i32.const 73 throw $event))
+    local.get 0 i32.const 1 i32.add)
+  (func (export "argument") (param i32) (result i32)
+    local.get 0 i32.const 4 i32.mul i32.load))
+(register "host")
