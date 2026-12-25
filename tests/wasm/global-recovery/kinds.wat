@@ -1,0 +1,10 @@
+(module
+  (import "host" "table" (table $a 1 2 funcref))
+  (import "host" "seed" (global $seed i64))
+  (import "host" "event" (tag $event (param i32)))
+  (import "host" "visit" (func $visit (param i64)))
+  (import "host" "memory" (memory $m 1 2))
+  (import "host" "table" (table $b 0 funcref))
+  (import "host" "total" (global $total (mut i64)))
+  (func $init (global.set $total (global.get $seed)) (call $visit (global.get $total)))
+  (start $init))

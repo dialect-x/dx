@@ -97,7 +97,7 @@
       (new Row "callback-recovery" (variant Area Wasm) "Nested typed function reference round trips")
       (new Row "atomic-recovery" (variant Area Wasm) "Atomic memory round trips")
       (new Row "continuation-recovery" (variant Area Wasm) "Continuation creation, binding and resumption")
-      (new Row "global-recovery" (variant Area Wasm) "Global, table and memory aliases, name collisions and bulk operations")
+      (new Row "global-recovery" (variant Area Wasm) "Ordered imports, global, table and memory aliases and bulk operations")
       (new Row "catch-recovery" (variant Area Wasm) "Handler order, exception references and trap propagation")
       (new Row "values-recovery" (variant Area Wasm) "Multiple results from direct and indirect calls")
       (new Row "simd-recovery" (variant Area Wasm) "SIMD arithmetic and memory round trips")

@@ -14,15 +14,44 @@
         (text/= (get (array/get imports index) name) expected))
       true)))
 
-; Verifies export order and distinguishes imported globals from local copies.
+(fn/private read [(file text/T)] byte-array/T
+  (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+
+(fn/private imports [(bytes byte-array/T)] (list/T wasm/Import)
+  (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
+
+; Reads the function index from either encoding of an active segment.
+(fn/private first [(segment wasm/ElementSegment) (offset i32/T)] i32/T
+  (match (get segment mode)
+    ((Active 0 (Link (I32Const n) (Link (End) (Empty)))) :when (= n offset)
+      (match (get segment items)
+        ((Functions (Link index _)) index)
+        ((Expressions (Link (Link (RefFunc index) (Link (End) (Empty))) _)) index)
+        (_ (trap))))
+    (_ (trap))))
+
+; Checks ordered imports and exports, imported globals and overlapping table initializers.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array file "--elements")
+      (match (wasm/element-segments (read file))
+        ((Ok segments)
+          (match (list/filter segments (lambda [s] (match (get s mode) ((Active _ _) true) (_ false))))
+            ((Link a (Link b (Empty))) :when (= (first a 0) (first b 1)) ())
+            (_ (trap))))
+        (_ (trap))))
+    ((:array file "--imports" module :rest names)
+      (let/* [
+        (items (imports (read file)))
+        (matches (list/zip-with items (list/of-array names) (lambda [item name]
+          (and (text/= (get item module) module) (text/= (get item name) name)))))]
+        (if (and (= (list/length items) (array/length names)) (list/all matches (lambda [ok] ok)))
+          () (do (cli/eprintln file) (cli/exit 1)))))
     ((:array file :rest names)
       (let/* [
-        (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+        (bytes (read file))
         (items (match (wasm/exports bytes) ((Ok values) values) (_ (trap))))
-        (imports (match (wasm/imports bytes) ((Ok values) values) (_ (trap))))
-        (globals (array/of-list (list/filter imports (lambda [item]
+        (globals (array/of-list (list/filter (imports bytes) (lambda [item]
           (match (get item descriptor) ((:or (Global _ _) (ReferenceGlobal _ _) (VectorGlobal _)) true) (_ false))))))
         (matches (list/zip-with items (list/of-array names) (lambda [item name]
           (and (text/= (get item name) name) (linked item globals)))))]
