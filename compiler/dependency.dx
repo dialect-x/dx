@@ -20,7 +20,8 @@
   (let/* [
     (source (try/result (cli/read-file-text file)
       :map-error (lambda [_] (text/format "cannot read " file))))
-    (roots (try/result (reader/read-roots source)
+    (heads (array/literal _ "import" "namespace" "module/name" "module/exports"))
+    (roots (try/result (reader/read-headed-roots source heads)
       :map-error (lambda [error] (reader/format-error file source error))))
     (owner (path/join prefix (text/slice file 0 (- (text/code-unit-length file) 3))))
     (unit (try/result (module/collect owner roots)

@@ -22,7 +22,9 @@ Piped checks and inspections can now use an explicit `--workspace` directly with
 The [launcher](../../dx) grants the resolved directory and the standard library.
 [Checkout tests](../../tests/local-compiler.mjs) cover local dependency edits and diagnostics when a workspace link moves during a query.
 
-The [dependency command](../../compiler/dependency.dx) uses [`reader/read-roots`](../../std/reader.dx) to keep nested forms and source spans without building a second list of written occurrences.
+The [dependency command](../../compiler/dependency.dx) uses [`reader/read-headed-roots`](../../std/reader.dx) to select top-level `import`, `namespace`, `module/name` and `module/exports` groups.
+It checks the entire source for syntax errors, even when none of those groups are present.
+The selected roots keep their nested forms and original UTF-16 offsets, so namespace imports and module diagnostics still use their source locations.
 Editing and navigation still use full documents.
 [Reader tests](../../tests/reader.test.dx) check multiple roots, shorthand fields and diagnostics after the first form.
 

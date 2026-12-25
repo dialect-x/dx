@@ -112,6 +112,90 @@
         ((Ok (:array {end 14 value (Symbol "x-./09:<=>?@AZ")} {value (Symbol "λ")})) true)
         (_ false)))))
 
+(test "headed roots skip sparse noise and retain nested forms at their original offsets"
+  (let/* [
+    (prefix (text/format "#!dx 🙂 (take hidden)\r\n; (give hidden)\n" (text/repeat "(ignore (take x)) " 256)))
+    (start (text/code-unit-length prefix))
+    (source (text/format prefix "(take 🙂 (take x)) (give y)"))]
+    (match (reader/read-headed-roots source (array/literal _ "give" "take" "take"))
+      ((Ok (:array
+        {start a end b value (Group 40 (:array {value (Symbol "take")} {start c end d value (Symbol "🙂")}
+          {start e end f value (Group 40 (:array {value (Symbol "take")} {value (Symbol "x")}))}))}
+        {start g end h value (Group 40 (:array {value (Symbol "give")} {value (Symbol "y")}))}))
+        (and (= a start) (= b (+ start 18)) (= c (+ start 6)) (= d (+ start 8))
+          (= e (+ start 9)) (= f (+ start 17)) (= g (+ start 19)) (= h (+ start 27))))
+      (_ false))))
+
+(test "headed roots match parsed symbols including synthetic list and map heads"
+  (let source "take (take-more x) (\"take\" x) (42 x) (:take x) (true x) (null x) () [take] {:take 1} (take x)"
+    (and
+      (match (reader/read-headed-roots source (array/literal _ "take" "42" ":take" "true" "null" "" "map" "list"))
+        ((Ok (:array
+          {start a value (Group 91 (:array {start b value (Symbol "list")} {value (Symbol "take")}))}
+          {start c value (Group 123 (:array {start d value (Symbol "map")} {value (Keyword "take")} _))}
+          {value (Group 40 (:array {value (Symbol "take")} {value (Symbol "x")}))}))
+          (and (= a b) (= c d)))
+        (_ false))
+      (match (reader/read-headed-roots source (array/literal _ "take"))
+        ((Ok (:array {value (Group 40 (:array _ {value (Symbol "x")}))})) true)
+        (_ false)))))
+
+(test "headed roots recognize list syntax far from the start of the source"
+  (let first (text/repeat "(ignore) " 128)
+    (match (reader/read-headed-roots (text/format first "[] [x] (list y) \"[data]\"") (array/literal _ "list"))
+      ((Ok (:array {start a value (Group 91 (:array {value (Symbol "list")}))}
+        {value (Group 91 (:array _ {value (Symbol "x")}))}
+        {value (Group 40 (:array _ {value (Symbol "y")}))}))
+        (= a (text/code-unit-length first)))
+      (_ false))))
+
+(test "headed roots with no requested heads still accept complete valid input"
+  (match (reader/read-headed-roots "#!dx\n(take x) (new Pair {:left}) [y] {:right 1}" (array/literal text/T))
+    ((Ok (:array)) true)
+    (_ false)))
+
+(test "headed roots resume at the next group after deep runs of mixed closers"
+  (let/* [
+    (deep (text/format (text/repeat "([{" 256) "leaf" (text/repeat "}])" 256)))
+    (skipped (text/format "(skip " deep ")"))
+    (kept (text/format "(take " deep ")"))
+    (start (text/code-unit-length skipped))
+    (end (+ start (text/code-unit-length kept)))]
+    (match (reader/read-headed-roots (text/format skipped kept "(next x)") (array/literal _ "take" "next"))
+      ((Ok (:array
+        {start a end b value (Group 40 (:array {value (Symbol "take")} {start inner end close value (Group 40 _)}))}
+        {start c end d value (Group 40 (:array {value (Symbol "next")} {value (Symbol "x")}))}))
+        (and (= a start) (= b end) (= inner (+ start 6)) (= close (- end 1)) (= c end) (= d (+ end 8))))
+      (_ false))))
+
+(test "headed roots report the first late error after a hit, a miss or empty heads"
+  (let source (text/format (text/repeat " " 512) "(take 🙂) [) \"")
+    (array/all (array/literal _ (array/literal _ "take") (array/literal _ "missing") (array/literal text/T))
+      (lambda [heads]
+        (match (reader/read-headed-roots source heads)
+          ((Err (UnexpectedClose 523 41)) true)
+          (_ false))))))
+
+(test "headed roots preserve pipeline shorthand context and its earlier error"
+  (and
+    (match (reader/read-headed-roots (text/format "|> (base) (with {:x}) (keep (new Thing {:y}))" (text/repeat " " 512)) (array/literal _ "with" "keep"))
+      ((Ok (:array
+        {start 10 end 21 value (Group 40 (:array {value (Symbol "with")}
+          {value (Group 123 (:array {value (Keyword "fields")} x-label x-ref))}))}
+        {start 22 end 45 value (Group 40 (:array {value (Symbol "keep")}
+          {value (Group 40 (:array {value (Symbol "new")} {value (Symbol "Thing")}
+            {value (Group 123 (:array {value (Keyword "fields")} y-label y-ref))}))}))}))
+        (and
+          (! (ref/same x-label x-ref))
+          (! (ref/same y-label y-ref))
+          (match (array/literal _ x-label x-ref y-label y-ref)
+            ((:array {start 17 end 19 value (Symbol "x")} {start 17 end 19 value (Symbol "x")}
+              {start 40 end 42 value (Symbol "y")} {start 40 end 42 value (Symbol "y")}) true)
+            (_ false))))
+      (_ false))
+    (match (reader/read-headed-roots "|> (take) (with {:true}) [)" (array/literal _ "take"))
+      ((Err (InvalidKeyword 17)) true)
+      (_ false))))
 (fn/private found [(source text/T) (name text/T)] bool/T
   (match (reader/read-for-symbol source name)
     ((Ok {found value}) value)
