@@ -147,6 +147,8 @@ If the same commit was locked without its `wit/*.wit` or `host/<id>/provider.jso
 Library discovery now reads [`lib.dx`](docs/spec/dependencies.md#checking-a-library-declaration) beside the entry file.
 Rename `dx.lib` to `lib.dx`, update Git pins to migrated providers and run `dx fetch` to rebuild the lockfile.
 
+Rename `dx deps --wit --target NAME --enum-types` to `dx deps --wit --target NAME --type-declarations` and regenerate the shared `wit-type.dx` module when upgrading from the enum-only generator.
+
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
@@ -159,8 +161,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Extend generated WIT adapters to handle flags.
-Preserve bit order and exercise valid combinations and invalid bits through a component.
+Support flat WIT record parameters in generated adapters.
+Share one nominal dX record per defining WIT type and verify canonical field order and the flat parameter limit through component builds.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -182,7 +184,7 @@ Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) w
 Composition links type-only imports from the guest and its providers to one verified instance without a function grant.
 The [scalar import generator](docs/spec/components.md#generating-scalar-import-declarations) emits dX declarations from the target's verified WIT world.
 The [scalar export generator](docs/spec/components.md#generating-scalar-export-adapters) checks the dX implementation's parameter and result types through generated wrappers.
-WIT [enum adapters](docs/spec/components.md#sharing-enum-types-between-adapters) share nominal types and check ordinal bounds in both directions.
+WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-between-adapters) share nominal types and check ordinals and bit masks in both directions.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.

@@ -123,10 +123,10 @@
             (member scope row depth cases))))))
     (_ (raise "expected WIT parameters or variant cases"))))
 
-(fn/private enum-cases [(body json/T)] (result/T (array/T text/T) text/T)
-  (match (field body "cases")
+(fn/private nominal-members [(tag text/T) (body json/T)] (result/T (array/T text/T) text/T)
+  (match (field body (if (text/= tag "enum") "cases" "flags"))
     ((Array cases) (array/try-map cases name))
-    (_ (raise "expected WIT enum cases"))))
+    (_ (raise (text/format "expected WIT " tag " members")))))
 
 (fn/private render [(scope Scope) (value json/T) (depth i32/T)] (result/T unit/T text/T)
   (match value
@@ -138,9 +138,9 @@
         (item (try/result (lookup (get (get scope graph) types) value)))
         (next (+ depth 1))]
         (match (field item "kind")
-          ((Object (:array {key "enum" value body}))
-            (emit scope (text/format "enum " (try/result (type-name scope item)) " { "
-              (text/join (try/result (enum-cases body)) ", ") " }")))
+          ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
+            (emit scope (text/format tag " " (try/result (type-name scope item)) " { "
+              (text/join (try/result (nominal-members tag body)) ", ") " }")))
           ((Object (:array {key "variant" value body}))
             (do
               (try/result (emit scope (text/format "variant " (try/result (type-name scope item)) " { ")))
@@ -216,19 +216,25 @@
           (_ (variant _ Ok value)))))
     (_ (variant _ Ok value))))
 
-(fn/private named-enum [(graph Graph) (id text/T) (item json/T) (body json/T)] (result/T wit-binding/EnumType text/T)
+(fn/private named-type [(graph Graph) (id text/T) (item json/T) (tag text/T) (body json/T)]
+  (result/T wit-binding/NominalType text/T)
   (let/* [
     (label (try/result (name item)))
-    (cases (try/result (enum-cases body)))
-    (_ (if (and (wit-id/is-identifier label) (array/all cases wit-id/is-identifier)) ()
-      (raise "invalid WIT enum name")))
+    (members (try/result (nominal-members tag body)))
+    (enumeration (text/= tag "enum"))
+    (_ (if (and (wit-id/is-identifier label) (array/all members wit-id/is-identifier)) ()
+      (raise (text/format "invalid WIT " tag " name"))))
+    (_ (if (or enumeration (and (> (array/length members) 0) (<= (array/length members) 32))) ()
+      (raise "expected between 1 and 32 WIT flags")))
     (count (array/count-if (get graph types) (lambda [other]
       (match (field other "kind")
-        ((Object (:array {key "enum"}))
-          (match (field other "name") ((String candidate) (text/= label candidate)) (_ false)))
+        ((Object (:array {:key}))
+          (and (text/= key tag)
+            (match (field other "name") ((String candidate) (text/= label candidate)) (_ false))))
         (_ false)))))
+    (kind (if enumeration (variant wit-binding/NominalKind Enumeration) (variant wit-binding/NominalKind Flags)))
     (local (if (> count 1) (text/format label "--" id) label))]
-    (variant _ Ok (new wit-binding/EnumType local cases))))
+    (variant _ Ok (new wit-binding/NominalType kind local members))))
 
 (fn/private scalar-type [(graph Graph) (value json/T)] (result/T wit-binding/Value text/T)
   (match (try/result (resolve-alias graph value 0))
@@ -238,8 +244,8 @@
     ((:as (Number id) index)
       (let item (try/result (lookup (get graph types) index))
         (match (field item "kind")
-          ((Object (:array {key "enum" value body}))
-            (variant _ Ok (variant _ Enumeration (try/result (named-enum graph id item body)))))
+          ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
+            (variant _ Ok (variant _ Nominal (try/result (named-type graph id item tag body)))))
           ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported scalar WIT type " tag)))
           (_ (raise "invalid WIT type")))))
     ((String tag) (raise (text/format "unsupported scalar WIT type " tag)))
@@ -269,20 +275,20 @@
       :map-error (lambda [why] (text/format module "#" label ": " why))))]
     (variant _ Ok (vector/push rows entry))))
 
-(fn/private record-enum [(graph Graph) (items (map/T text/T wit-binding/EnumType)) (value json/T)]
+(fn/private record-type [(graph Graph) (items (map/T text/T wit-binding/NominalType)) (value json/T)]
   (result/T unit/T text/T)
   (match (try/result (resolve-alias graph value 0))
     ((:as (Number id) index)
       (let item (try/result (lookup (get graph types) index))
         (match (field item "kind")
-          ((Object (:array {key "enum" value body}))
-            (let data (try/result (named-enum graph id item body))
-              (variant _ Ok (map/put items (get data name) data))))
+          ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
+            (if (map/contains items id) (variant _ Ok ())
+              (variant _ Ok (map/put items id (try/result (named-type graph id item tag body))))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
 (enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function))
-  (ScalarFunctions (vector/T wit-binding/Function)) (EnumTypes (map/T text/T wit-binding/EnumType)))
+  (ScalarFunctions (vector/T wit-binding/Function)) (NominalTypes (map/T text/T wit-binding/NominalType)))
 
 (fn/private visit-function [(graph Graph) (out Collect) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
@@ -290,12 +296,12 @@
     ((Interfaces _) (variant _ Ok ()))
     ((Functions rows) (add graph rows module item))
     ((ScalarFunctions rows) (add-scalar graph rows module prefix item))
-    ((EnumTypes items)
+    ((NominalTypes items)
       (do
         (try/result (match (field item "params")
-          ((Array rows) (array/try-for-each rows (lambda [row] (record-enum graph items (field row "type")))))
+          ((Array rows) (array/try-for-each rows (lambda [row] (record-type graph items (field row "type")))))
           (_ (raise "expected WIT parameters"))))
-        (record-enum graph items (field item "result"))))))
+        (record-type graph items (field item "result"))))))
 
 (fn/private visit [(graph Graph) (out Collect) (entry json/Member)] (result/T unit/T text/T)
   (match (get entry value)
@@ -463,15 +469,15 @@
     (raise "Expected a dX implementation module name")))
 
 ; Generates the shared nominal types used by the world's import and export adapters.
-(fn enum-types [(graph json/T) (world text/T)] (result/T text/T text/T)
+(fn type-declarations [(graph json/T) (world text/T)] (result/T text/T text/T)
   (let/* [
     (doc (try/result ((json/decode Graph) graph) :map-error text/of))
     (selected (try/result (binding-world doc world)))
-    (items ((map/create text/T wit-binding/EnumType)))
-    (out (variant Collect EnumTypes items))
+    (items ((map/create text/T wit-binding/NominalType)))
+    (out (variant Collect NominalTypes items))
     (_ (try/result (collect-world doc selected out)))
     (_ (try/result (collect-world doc selected out :side "exports")))]
-    (variant _ Ok (wit-binding/enums world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))))))
+    (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))))))
 
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)

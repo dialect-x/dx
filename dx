@@ -1804,8 +1804,8 @@ dependencies() {
   if [[ $query == wit && -n $name && ${1-} == --import-declarations ]]; then
     selection=(--import-declarations --)
     shift
-  elif [[ $query == wit && -n $name && ${1-} == --enum-types ]]; then
-    selection=(--enum-types --)
+  elif [[ $query == wit && -n $name && ${1-} == --type-declarations ]]; then
+    selection=(--type-declarations --)
     shift
   elif [[ $query == wit && -n $name && ${1-} == --export-adapters ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }

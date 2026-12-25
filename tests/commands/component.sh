@@ -834,8 +834,8 @@ def enum_adapters(root):
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     guest = ("--wit", "--target", "guest")
     provider = ("--wit", "--target", "provider")
-    types = run(0, "deps", *guest, "--enum-types")
-    assert run(0, "deps", *provider, "--enum-types").split("\n\n", 1)[1] in types
+    types = run(0, "deps", *guest, "--type-declarations")
+    assert run(0, "deps", *provider, "--type-declarations").split("\n\n", 1)[1] in types
     assert types.count("(enum enum--mode (case-idle) (case-ready) (case-done))") == 1, types
     put(root / "wit-type.dx", types.encode())
     put(root / "incoming.dx", run(0, "deps", *guest, "--import-declarations").encode())
@@ -922,7 +922,7 @@ def enum_adapters(root):
         export answer: func(value: mode) -> mode;
       }''')
     generate = launcher(local, {**os.environ, "DX_CACHE_DIR": str(local / "cache")})
-    put(local / "wit-type.dx", generate(0, "deps", *guest, "--enum-types").encode())
+    put(local / "wit-type.dx", generate(0, "deps", *guest, "--type-declarations").encode())
     put(local / "adapter.dx", generate(0, "deps", *guest, "--export-adapters", "logic").encode())
     put(local / "logic.dx", b'''(import wit-type)
 (fn root--answer [(value wit-type/enum--mode)] wit-type/enum--mode
@@ -934,6 +934,95 @@ def enum_adapters(root):
     generate(0, "build", "--target", "guest", "-o", local_binary)
     for before, after in (("idle", "ready"), ("ready", "done"), ("done", "idle")):
         assert exec_checked("wasmtime", "run", "--invoke", f"answer({before})", local_binary).strip() == after.encode()
+
+
+def flags_adapters(root):
+    (root / "wit").mkdir(parents=True)
+    (root / "host/permissions").mkdir(parents=True)
+    (root / "stage").mkdir()
+    put(root / "lib.dx", b'''(library "permissions"
+      (target guest (component "adapter.dx") (world "demo:permissions/guest@1.0.0"))
+      (target provider (component "service.dx") (world "demo:permissions/provider@1.0.0")))''')
+    wide = ", ".join(f"flag-a{index}" for index in range(32))
+    put(root / "wit/api.wit", f'''package demo:permissions@1.0.0;
+      interface access {{
+        flags mode {{ read, write, audit }}
+        flags wide-mode {{ {wide} }}
+        check: func(value: mode) -> mode;
+        wide: func(value: wide-mode) -> wide-mode;
+      }}
+      world guest {{
+        use access.{{mode, wide-mode}};
+        import access;
+        export answer: func(value: mode) -> mode;
+        export wide-answer: func(value: wide-mode) -> wide-mode;
+      }}
+      world provider {{ export access; }}'''.encode())
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    guest = ("--wit", "--target", "guest")
+    provider = ("--wit", "--target", "provider")
+    types = run(0, "deps", *guest, "--type-declarations")
+    assert run(0, "deps", *provider, "--type-declarations").split("\n\n", 1)[1] in types
+    put(root / "wit-type.dx", types.encode())
+    put(root / "incoming.dx", run(0, "deps", *guest, "--import-declarations").encode())
+    put(root / "adapter.dx", run(0, "deps", *guest, "--export-adapters", "logic").encode())
+    put(root / "service.dx", run(0, "deps", *provider, "--export-adapters", "permissions").encode())
+    run(0, "fmt", "--check", "wit-type.dx", "incoming.dx", "adapter.dx", "service.dx")
+    put(root / "logic.dx", b'''(import wit-type)
+(import incoming)
+(fn root--answer [(value wit-type/flags--mode)] wit-type/flags--mode
+  (let checked (incoming/access--check value)
+    (if (wit-type/has--mode checked (variant _ flag-write))
+      (wit-type/union--mode checked (wit-type/singleton--mode (variant _ flag-read)))
+      checked)))
+(fn root--wide-answer [(value wit-type/flags--wide-mode)] wit-type/flags--wide-mode
+  (incoming/access--wide (wit-type/union--wide-mode value (wit-type/empty--wide-mode))))''')
+    put(root / "permissions.dx", b'''(import wit-type)
+(fn access--check [(value wit-type/flags--mode)] wit-type/flags--mode value)
+(fn access--wide [(value wit-type/flags--wide-mode)] wit-type/flags--wide-mode value)''')
+    module = "demo:permissions/access@1.0.0"
+    triple = "wasm32-unknown-unknown"
+    put(root / "host/permissions/provider.json", json.dumps({
+        "id": "permissions", "module": module, "platform": "linux-x86-64", "abi": "component", "features": [],
+        "functions": [{"name": label, "signature": f"(value: flags {name} {{ {members} }}) -> flags {name} {{ {members} }}",
+                       "grant": "permissions"} for label, name, members in
+                      [("check", "mode", "read, write, audit"), ("wide", "wide-mode", wide)]],
+    }).encode())
+    inventory = root / "stage/artifacts.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "guest", "triple": triple, "profile": "release", "id": "permissions"},
+        "files": [{"role": "component", "path": "permissions.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "provider", "-o", root / "stage/permissions.wasm")
+    run(0, "build", "--target", "guest", "--publish-provider", triple, "release", "permissions", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release",
+        "--grant", "permissions", "-o", binary)
+    for function, before, after in [("answer", "{}", "{}"), ("answer", "{audit}", "{audit}"),
+                                     ("answer", "{write, audit}", "{read, write, audit}"),
+                                     ("wide-answer", "{flag-a0, flag-a31}", "{flag-a0, flag-a31}")]:
+        result = exec_checked("wasmtime", "run", "--invoke", f"{function}({before})", binary).decode().strip()
+        assert result.replace(" ", "") == after.replace(" ", ""), result
+
+    run(0, "build", "--module", "--target", "guest")
+    image = "".join(f"\\{byte:02x}" for byte in (root / "adapter.core.wasm").read_bytes())
+    wast = root / "invalid-bits.wast"
+    put(wast, f'''(module $host
+  (global $invalid (mut i32) (i32.const 0))
+  (func (export "check") (param i32) (result i32) local.get 0 global.get $invalid i32.or)
+  (func (export "wide") (param i32) (result i32) local.get 0)
+  (func (export "return-invalid-bits") i32.const 8 global.set $invalid))
+(register "{module}" $host)
+(module binary "{image}")
+(assert_return (invoke "answer" (i32.const 2)) (i32.const 3))
+(assert_return (invoke "wide-answer" (i32.const -2147483647)) (i32.const -2147483647))
+(assert_trap (invoke "answer" (i32.const 8)) "unreachable")
+(assert_trap (invoke "answer" (i32.const -1)) "unreachable")
+(invoke $host "return-invalid-bits")
+(assert_trap (invoke "answer" (i32.const 0)) "unreachable")
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
@@ -954,4 +1043,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     scalar_import_declarations(directory / "scalar imports")
     scalar_export_adapters(directory / "scalar exports")
     enum_adapters(directory / "enum adapters")
+    flags_adapters(directory / "flags adapters")
 PYTHON

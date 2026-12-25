@@ -1,5 +1,5 @@
 ; @module
-; Renders typed dX adapters and shared enum declarations for WIT functions.
+; Renders typed dX adapters and shared nominal declarations for WIT functions.
 
 (import std/array)
 (import std/json)
@@ -8,11 +8,14 @@
 (import std/reader)
 (import std/text)
 
-; Records one defining WIT enum's local name and ordered case names.
-(struct EnumType [(name text/T) (cases (array/T text/T))])
+; Distinguishes ordered WIT enum cases from independently selectable flags.
+(enum NominalKind (Enumeration) (Flags))
 
-; Distinguishes a primitive ABI value from a nominal enum transported as an ordinal.
-(enum Value (Primitive text/T) (Enumeration EnumType))
+; Records a defining WIT type's local name and ordered member names.
+(struct NominalType [(kind NominalKind) (name text/T) (members (array/T text/T))])
+
+; Distinguishes a primitive ABI value from a nominal type transported as an i32.
+(enum Value (Primitive text/T) (Nominal NominalType))
 
 ; Identifies a WIT function and its typed dX adapter signature.
 (struct Function [(module text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value)])
@@ -39,19 +42,22 @@
           (write item label)))))))
 
 (fn/private raw-type [(value Value)] text/T
-  (match value ((Primitive name) name) ((Enumeration _) "i32/T")))
+  (match value ((Primitive name) name) ((Nominal _) "i32/T")))
+
+(fn/private type-name [(item NominalType)] text/T
+  (text/format (match (get item kind) ((Enumeration) "enum--") ((Flags) "flags--")) (get item name)))
 
 (fn/private typed-type [(value Value)] text/T
-  (match value ((Primitive name) name) ((Enumeration data) (text/format "wit-enum/enum--" (get data name)))))
+  (match value ((Primitive name) name) ((Nominal data) (text/format "wit-types/" (type-name data)))))
 
-(fn/private has-enum [(value Value)] bool/T
-  (match value ((Enumeration _) true) (_ false)))
+(fn/private nominal [(value Value)] bool/T
+  (match value ((Nominal _) true) (_ false)))
 
 (fn/private adapted [(item Function)] bool/T
-  (or (has-enum (get item result)) (array/any (get item params) has-enum)))
+  (or (nominal (get item result)) (array/any (get item params) nominal)))
 
-(fn/private enum-import [(out text/Builder) (items (array/T Function))] unit/T
-  (if (array/any items adapted) (text/append out "\n(import wit-type :as wit-enum)\n") ()))
+(fn/private type-import [(out text/Builder) (items (array/T Function))] unit/T
+  (if (array/any items adapted) (text/append out "\n(import wit-type :as wit-types)\n") ()))
 
 (fn/private argument [(at i32/T)] text/T
   (text/format "argument-" at))
@@ -62,8 +68,9 @@
 
 (fn/private convert [(value Value) (source text/T) (lower bool/T)] text/T
   (match value
-    ((Enumeration data)
-      (text/format "(wit-enum/" (if lower "ordinal--" "of-ordinal--") (get data name) " " source ")"))
+    ((Nominal data)
+      (let encoding (match (get data kind) ((Enumeration) "ordinal--") ((Flags) "bits--"))
+        (text/format "(wit-types/" (if lower "" "of-") encoding (get data name) " " source ")")))
     (_ source)))
 
 (fn/private call [(label text/T) (params (array/T Value)) (lower bool/T)] text/T
@@ -88,12 +95,12 @@
           (convert result (call raw params true) false) ")\n"))
         ()))))
 
-; Prints the declarations and any enum wrappers for the world's imports.
+; Prints the declarations and any nominal wrappers for the world's imports.
 (fn imports [(world text/T) (items (array/T Function))] text/T
   (let out (text/builder)
     (do
       (text/append out (text/format "; @module\n; Declares scalar imports for `" world "`.\n"))
-      (enum-import out items)
+      (type-import out items)
       (visit-functions items (lambda [item label] (write-import out item label)))
       (text/of-builder out))))
 
@@ -125,15 +132,15 @@
       (if (> (array/length items) 0)
         (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
         ())
-      (enum-import out items)
+      (type-import out items)
       (visit-functions items (lambda [item label] (write-export out item label)))
       (text/of-builder out))))
 
-(fn/private write-enum [(out text/Builder) (item EnumType)] unit/T
+(fn/private write-enum [(out text/Builder) (item NominalType)] unit/T
   (let/* [
     (name (get item name))
     (type (text/format "enum--" name))
-    (cases (get item cases))
+    (cases (get item members))
     (constructors (array/map cases (lambda [label] (text/format "case-" label))))
     (indices (array/init (array/length cases) (lambda [at] at)))]
     (do
@@ -148,10 +155,36 @@
         (text/append out (text/format "\n    (" at " (variant " type " " (array/get constructors at) "))"))))
       (text/append out "\n    (_ (trap))))\n"))))
 
-; Prints the shared enum types and ordinal conversions for one world.
-(fn enums [(world text/T) (items (array/T EnumType))] text/T
+(fn/private write-flags [(out text/Builder) (item NominalType)] unit/T
+  (let/* [
+    (name (get item name))
+    (flags (type-name item))
+    (flag (text/format "flag--" name))
+    (members (get item members))
+    (allowed (i32/>>> -1 (- 32 (array/length members))))]
+    (do
+      (text/append out (text/format "\n; Identifies a single `" name "` flag.\n(enum " flag))
+      (array/for-each members (lambda [label] (text/append out (text/format " (flag-" label ")"))))
+      (text/append out (text/format ")\n\n; Represents a set of `" name "` flags.\n(struct/opaque " flags " [(bits i32/T)])\n"
+        "\n(fn/private flag-bit--" name " [(flag " flag ")] i32/T\n  (match flag"))
+      (array/for-each (array/init (array/length members) (lambda [at] at)) (lambda [at]
+        (text/append out (text/format "\n    ((flag-" (array/get members at) ") " (i32/<< 1 at) ")"))))
+      (text/append out (text/format "))\n\n; Returns the canonical bit mask.\n(fn bits--" name
+        " [(value " flags ")] i32/T\n  (get value bits))\n\n; Decodes a canonical mask and traps on undeclared bits.\n(fn of-bits--"
+        name " [(bits i32/T)] " flags "\n  (if (= (i32/& bits " allowed ") bits) (new " flags " bits) (trap)))\n"
+        "\n; Returns an empty set of flags.\n(fn empty--" name " [] " flags "\n  (new " flags " 0))\n"
+        "\n; Returns a set containing one flag.\n(fn singleton--" name " [(flag " flag ")] " flags
+        "\n  (new " flags " (flag-bit--" name " flag)))\n"
+        "\n; Tests whether the set contains the given flag.\n(fn has--" name " [(value " flags ") (flag " flag ")] bool/T"
+        "\n  (! (= (i32/& (get value bits) (flag-bit--" name " flag)) 0)))\n"
+        "\n; Combines two sets of flags.\n(fn union--" name " [(left " flags ") (right " flags ")] " flags
+        "\n  (new " flags " (i32/| (get left bits) (get right bits))))\n")))))
+
+; Prints the shared nominal types and their checked ABI conversions for one world.
+(fn types [(world text/T) (items (array/T NominalType))] text/T
   (let out (text/builder)
     (do
-      (text/append out (text/format "; @module\n; Defines the WIT enums used by `" world "`.\n"))
-      (array/for-each (array/sorted-by items (lambda [item] (get item name))) (lambda [item] (write-enum out item)))
+      (text/append out (text/format "; @module\n; Defines the WIT types used by `" world "`.\n"))
+      (array/for-each (array/sorted-by items type-name) (lambda [item]
+        (match (get item kind) ((Enumeration) (write-enum out item)) ((Flags) (write-flags out item)))))
       (text/of-builder out))))

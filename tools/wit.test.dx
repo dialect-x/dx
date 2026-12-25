@@ -36,13 +36,37 @@
     (match (json/read source)
       ((Ok graph)
         (let world "demo:fixture/guest@1.0.0"
-          (match (array/literal _ (wit/enum-types graph world) (wit/scalar-imports graph world)
+          (match (array/literal _ (wit/type-declarations graph world) (wit/scalar-imports graph world)
             (wit/scalar-exports graph world "implementation"))
             ((:array (Ok types) (Ok imports) (Ok exports))
               (and (text/contains types "(enum enum--state--0 (case-idle) (case-ready))")
                 (text/contains types "(enum enum--state--1 (case-queued))")
-                (text/contains imports "(fn root--load [] wit-enum/enum--state--0")
-                (text/contains exports "(wit-enum/of-ordinal--state--1 argument-0)")))
+                (text/contains imports "(fn root--load [] wit-types/enum--state--0")
+                (text/contains exports "(wit-types/of-ordinal--state--1 argument-0)")))
+            (_ false))))
+      (_ false))))
+
+(test "flags declarations keep nominal identity when names overlap with other flags and enums"
+  (let source (text/format
+    "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},"
+    "\"exports\":{\"save\":{\"function\":{\"name\":\"save\",\"kind\":\"freestanding\","
+    "\"params\":[{\"name\":\"first\",\"type\":3},{\"name\":\"second\",\"type\":1},{\"name\":\"mode\",\"type\":2}],\"result\":0}}}}],"
+    "\"interfaces\":[{\"name\":\"other\",\"package\":0}],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],"
+    "\"types\":[{\"name\":\"access\",\"owner\":{\"world\":0},\"kind\":{\"flags\":{\"flags\":[{\"name\":\"write\"},{\"name\":\"read\"}]}}},"
+    "{\"name\":\"access\",\"owner\":{\"interface\":0},\"kind\":{\"flags\":{\"flags\":[{\"name\":\"read\"},{\"name\":\"write\"}]}}},"
+    "{\"name\":\"access\",\"owner\":{\"world\":0},\"kind\":{\"enum\":{\"cases\":[{\"name\":\"off\"}]}}},"
+    "{\"name\":\"local-access\",\"owner\":{\"world\":0},\"kind\":{\"type\":0}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (let world "demo:fixture/guest@1.0.0"
+          (match (array/literal _ (wit/type-declarations graph world) (wit/scalar-exports graph world "implementation"))
+            ((:array (Ok types) (Ok exports))
+              (and (text/contains types "(enum enum--access (case-off))")
+                (text/contains types "(enum flag--access--0 (flag-write) (flag-read))")
+                (text/contains types "(enum flag--access--1 (flag-read) (flag-write))")
+                (text/contains exports "(wit-types/of-bits--access--0 argument-0)")
+                (text/contains exports "(wit-types/of-bits--access--1 argument-1)")
+                (text/contains exports "(wit-types/of-ordinal--access argument-2)")))
             (_ false))))
       (_ false))))
 

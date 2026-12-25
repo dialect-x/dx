@@ -294,7 +294,7 @@
         "Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME."
         "Use --wit --target NAME --import-declarations to generate dX imports for scalar WIT functions."
         "Use --wit --target NAME --export-adapters MODULE to generate scalar WIT exports backed by a dX module."
-        "Use --wit --target NAME --enum-types to generate the shared dX types used by enum adapters."
+        "Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters."
         "Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency."
         "Use --wit with --provider FILE or --discover-providers to check complete implementations."
         "With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths."

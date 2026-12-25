@@ -86,25 +86,47 @@ dx deps --wit --target guest --export-adapters impl/logic > adapter.dx
 
 Define public functions in `impl/logic.dx` using the same local naming rules as the [import generator](#generating-scalar-import-declarations).
 For example, implement a world-level `answer` as `root--answer` and an interface's `read` function as `metrics--read` when the interface is named `metrics`.
-The generated entry exports each function under its canonical Wasm name and checks the implementation against the scalar dX parameter and result types.
+The generated entry exports each function under its canonical Wasm name and checks that the implementation has the dX parameter and result types for the WIT contract.
 It uses `export/values` for functions with no result.
 The command reads the selected WIT contract before either source module is needed.
 
-## Sharing enum types between adapters
+## Sharing nominal types between adapters
 
-Generate the companion module when functions in the selected world take or return a WIT enum.
+Generate the companion module when functions in the selected world take or return a WIT enum or flags type.
 
 ```sh
-dx deps --wit --target guest --enum-types > wit-type.dx
+dx deps --wit --target guest --type-declarations > wit-type.dx
 ```
 
-Both adapter generators import `wit-type.dx` for enum functions.
+Both adapter generators import `wit-type.dx` for functions that use these types.
 Import it in the implementation when defining or calling those functions.
+
+### Enums
+
 A WIT enum named `state` becomes `wit-type/enum--state` and its `idle` case becomes `case-idle`.
 Aliases share the type of the original declaration.
 Distinct enums with the same name receive separate suffixes in the resolved WIT graph.
 The wrappers lower and lift ordinals in WIT case order and trap if a core caller or provider supplies an invalid ordinal.
 When a world-level function uses an enum imported through `use`, [composition](providers.md#composing-a-guest) preserves the alias in the public signature.
+
+### Flags
+
+A WIT declaration `flags access { read, write, audit }` maps to the opaque flag set `wit-type/flags--access` and the individual flag type `wit-type/flag--access`.
+Create sets with `empty--access` and `singleton--access`, combine them with `union--access` and test membership with `has--access`.
+
+```lisp
+(import wit-type)
+
+(fn read-write [] wit-type/flags--access
+  (wit-type/union--access
+    (wit-type/singleton--access (variant _ flag-read))
+    (wit-type/singleton--access (variant _ flag-write))))
+```
+
+The adapters transport one `i32` mask in WIT declaration order, beginning at bit zero.
+The wrappers trap when a core value sets an undeclared bit and preserve bit 31 in a 32-flag declaration.
+Use `bits--access` and `of-bits--access` when you need an explicit conversion to or from a mask.
+Aliases share the original flag set type and distinct declarations with the same name receive separate suffixes.
 
 ## Component output directories
 

@@ -9,7 +9,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --enum-types [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
@@ -81,7 +81,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
           'Use --wit --target NAME --import-declarations to generate dX imports for scalar WIT functions.' \
           'Use --wit --target NAME --export-adapters MODULE to generate scalar WIT exports backed by a dX module.' \
-          'Use --wit --target NAME --enum-types to generate the shared dX types used by enum adapters.' \
+          'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
           'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
           'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
           'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
@@ -387,7 +387,7 @@ Use --wit to list interfaces and worlds in DIR/wit or the package selected by --
 The --wit report lists the selected WIT package and does not require the guest source.
 Use --wit --target NAME --import-declarations to generate dX imports for scalar WIT functions.
 Use --wit --target NAME --export-adapters MODULE to generate scalar WIT exports backed by a dX module.
-Use --wit --target NAME --enum-types to generate the shared dX types used by enum adapters.
+Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
 Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.
 Use --wit with --provider FILE or --discover-providers to check complete implementations.
 Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.

@@ -629,7 +629,7 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --enum-types ]]; then
+    if [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --type-declarations ]]; then
       action=${selection[0]}
       selection=()
     elif [[ ${selection[0]-} == --export-adapters ]]; then
