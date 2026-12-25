@@ -38,6 +38,7 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/records.wast"
 source "$fixtures/subtype.sh"
 source "$fixtures/cyclic.sh"
 source "$fixtures/packed.sh"
+source "$fixtures/immutable-packed.sh"
 
 # Share the same two instances across both directions of the packed array exchange.
 wasm-tools parse "$fixtures/word.wat" -o "$work/word.wasm"

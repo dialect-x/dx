@@ -55,53 +55,6 @@ async function buildRecovered(source, path = privateEntry) {
 }
 
 checkContinuations()
-for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
-  const wat = String.raw`(module
-    (type $fixed (array i${bits}))
-    (type $out (array (mut i${bits})))
-    (data $seed "\00\ff\ff\00\80")
-    (func (export "seed") (result (ref $fixed))
-      i32.const 1 i32.const 2 array.new_data $fixed $seed)
-    (func (export "literal") (result (ref $fixed))
-      i32.const 65537 i32.const -2 array.new_fixed $fixed 2)
-    (func (export "repeat") (result (ref $fixed))
-      i32.const -2 i32.const 2 array.new $fixed)
-    (func (export "zeros") (result (ref $fixed))
-      i32.const 2 array.new_default $fixed)
-    (func (export "read") (param (ref $fixed) i32) (result i32 i32)
-      local.get 0 local.get 1 array.get_s $fixed
-      local.get 0 local.get 1 array.get_u $fixed)
-    (func (export "copy") (param (ref $fixed)) (result (ref $out))
-      (local $xs (ref $out))
-      local.get 0 array.len array.new_default $out local.tee $xs
-      i32.const 0 local.get 0 i32.const 0 i32.const 2 array.copy $out $fixed
-      local.get $xs)
-    (func (export "first") (param (ref $out)) (result i32)
-      local.get 0 i32.const 0 array.get_u $out))`
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: wat})
-  const recovered = reverse()
-  assert.equal(recovered.status, 0, recovered.stderr)
-  for (const op of ['T', 'literal', 'from-data', 'repeat', 'get', 'get-signed', 'length']) {
-    assert.ok(recovered.stdout.includes(`immutable-${name}/${op}`), recovered.stdout)
-  }
-  {
-    const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(bytes =>
-      new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-    const max = 2 ** bits - 1
-    for (const [make, use] of [instances, instances.toReversed()]) {
-      const seed = make.seed()
-      assert.deepEqual(use.read(seed, 0), [-1, max])
-      assert.deepEqual(use.read(seed, 1), bits === 8 ? [-1, 255] : [-32768, 32768])
-      assert.deepEqual(use.read(make.literal(), 0), [1, 1])
-      assert.deepEqual(use.read(make.repeat(), 1), [-2, max - 1])
-      assert.deepEqual(use.read(make.zeros(), 0), [0, 0])
-      const out = use.copy(seed)
-      assert.equal(make.first(out), max)
-      assert.throws(() => make.read(out, 0), TypeError)
-      assert.throws(() => use.first(seed), TypeError)
-    }
-  }
-}
 {
   const wat = String.raw`(module
     (type $fixed (array i32))
