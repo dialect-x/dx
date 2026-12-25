@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh select-calls` to check [shorthand fields and nested calls](tests/fixtures/select-call.dx) without Node.
-The command verifies names, source spans, diagnostics and exact file contents after each edit.
+Run `tests/commands.sh select-session` to check [prepared document reuse](tools/selector-cache.test.dx) and [JSON revisions](tests/fixtures/select-view.dx) without Node.
+The checks cover same-length number edits and recovery from malformed and deeply nested input.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [live JSON selection checks](tests/select.mjs) to the dX selector and its cache tests.
-Verify reuse across queries, same-length number changes and recovery from malformed or deeply nested input.
+Exercise the [view cache budget](tests/select.mjs) through the typed reader client and the dX selector cache.
+Check the exact UTF-16 cost of a skipped view, one unit less and recovery after an invalid revision.
 
 ## Bootstrap details
 

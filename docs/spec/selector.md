@@ -119,6 +119,8 @@ Both forms use the [same traversal](../../tools/repository.dx) as literal search
 A failed request discards its buffered matches across all roots and leaves the session ready for another query.
 It can list files from metadata alone and filters unrelated names before sorting a directory for a scoped query.
 The [cache](../../tools/selector-cache.dx) compares complete byte snapshots and drops missing entries only after a successful source scan in their scope.
+The [cache tests](../../tools/selector-cache.test.dx) check that two queries reuse the same prepared JSON document and that later revisions recover from parse errors.
+Run `tests/commands.sh select-session` to check both document identity and the [resident command output](../../tests/commands/select-session.sh).
 When any argument names a file, the [launcher](../../tools/stream.sh) reserves descriptor 3 for a private snapshot directory.
 Explicit directory grants then start at descriptor 4.
 The selector requests metadata or contents by argument index over a control pipe and labels each result with the original path.

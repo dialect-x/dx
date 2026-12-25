@@ -96,3 +96,51 @@
       (option/is-none miss)
       (option/is-some (again (begin-scan state "(form field)") "x.json" file))
       (option/is-none (again (begin-scan state "(form row)") "x.json" file)))))
+
+; Only successful scans may finish and evict unseen files.
+(fn/private revision [(state cache/T) (query text/T) (file cli/FileSnapshot)
+  (previous (option/T cli/FileSnapshot) :default (variant _ None))]
+  (result/T (option/T input/T) text/T)
+  (let/* [
+    (scan (begin-scan state query))
+    (doc (try/result (cache/try-input scan "value.json"
+      (lambda [saved]
+        (match previous
+          ((Some old) (if (ref/same saved (get old saved)) (variant _ Ok false) (trap)))
+          (_ (trap))))
+      (lambda [] (variant _ Ok file)))))]
+    (do (cache/finish scan) (variant _ Ok doc))))
+
+(fn/private reused [(state cache/T) (query text/T) (file cli/FileSnapshot) (doc input/T)] bool/T
+  (let/* [
+    (scan (begin-scan state query))
+    (hit (again scan "value.json" file))]
+    (do
+      (cache/finish scan)
+      (match hit ((Some same) (ref/same doc same)) (_ false)))))
+
+(test "JSON queries reuse each revision and discard rejected edits"
+  (let/* [
+    (state (cache/create))
+    (first (snapshot "{\"x\":9007199254740993}"))
+    (second (snapshot "{\"x\":9007199254740992}"))
+    (number "(form number)")
+    (alternatives "(any (form bool) (form nil))")
+    (deep (snapshot (text/format (text/repeat "{\"k\":" 64) "true" (text/repeat "}" 64))))
+    (last (snapshot "true"))]
+    (and
+      (match (revision state number first)
+        ((Ok (Some doc)) (reused state "(form field)" first doc))
+        (_ false))
+      (match (revision state number second :previous (variant _ Some first))
+        ((Ok (Some doc)) (text/= (input/source doc) "(object (field \"x\" (number \"9007199254740992\")))"))
+        (_ false))
+      (match (revision state "(atom missing)" (snapshot "[\"🙂\",]") :previous (variant _ Some second))
+        ((Err "value.json: invalid JSON at UTF-16 offset 6") true)
+        (_ false))
+      (match (revision state alternatives deep)
+        ((Err "value.json: tree too deep") true)
+        (_ false))
+      (match (revision state alternatives last)
+        ((Ok (Some doc)) (reused state "(form bool)" last doc))
+        (_ false)))))

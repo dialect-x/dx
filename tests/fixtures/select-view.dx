@@ -2,6 +2,27 @@
 (import std/text)
 (import query-file :as file)
 
+(fn/private json-hit [(start i32/T) (end i32/T) (body text/T) (head text/T)
+  (from i32/T) (until i32/T)] text/T
+  (text/format "[{\"path\":\"value.json#sexp\",\"line\":1,\"column\":" (+ start 1)
+    ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote body) ",\"head\":" (json/quote head)
+    ",\"original\":{\"path\":\"value.json\",\"start\":" from ",\"end\":" until "}}]"))
+
+; Writes equal-length number edits, two bad revisions and the recovery value.
+(fn numbers [] unit/T
+  (do
+    (file/save "first-json" "{\"x\":9007199254740993}")
+    (file/save "second-json" "{\"x\":9007199254740992}")
+    (file/save "broken-json" "[\"🙂\",]")
+    (file/save "deep-json" (text/format (text/repeat "{\"k\":" 64) "true" (text/repeat "}" 64)))
+    (file/save "valid-json" "true")
+    (file/line "first-number" (json-hit 19 46 "(number \"9007199254740993\")" "number" 5 21))
+    (file/line "first-field" (json-hit 8 47 "(field \"x\" (number \"9007199254740993\"))" "field" 1 21))
+    (file/line "second-number" (json-hit 19 46 "(number \"9007199254740992\")" "number" 5 21))
+    (file/line "boolean" (json-hit 0 13 "(bool \"true\")" "bool" 0 4))
+    (file/line "json-syntax" "{\"ok\":false,\"diagnostic\":\"value.json: invalid JSON at UTF-16 offset 6\"}")
+    (file/line "json-depth" "{\"ok\":false,\"diagnostic\":\"value.json: tree too deep\"}")))
+
 (fn/private guide [(level text/T) (body text/T)] text/T
   (text/format "# Read `this` 🍋\r\n" level " Nested\n~~~dx\n(" body ")\n~~~\n# Other\n~~~dx\n(ok)\n~~~"))
 

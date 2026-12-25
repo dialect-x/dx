@@ -403,34 +403,6 @@ try {
     assert.deepEqual(calls, [path])
     assert.deepEqual(result, ['g'])
   }
-  writeFileSync(join(dir, 'value.json'), '{"x":9007199254740993}', {flag: 'wx'})
-  {
-    const file = join(dir, 'value.json')
-    let conversions = 0
-    const select = selectionSession({
-      ...session,
-      document(label, source, options) {
-        conversions++
-        return session.document(label, source, options)
-      },
-    }, [file])
-    assert.equal(select('(form number)')[0].path, file + '#sexp')
-    assert.equal(select('(form field)')[0].text, '(field "x" (number "9007199254740993"))')
-    assert.equal(conversions, 1)
-    writeFileSync(file, '{"x":9007199254740992}')
-    assert.equal(select('(form number)')[0].text, '(number "9007199254740992")')
-    writeFileSync(file, '["🙂",]')
-    assert.throws(() => select('(atom missing)'), /value\.json: invalid JSON at UTF-16 offset 6/)
-    const alternatives = '(any (form bool) (form nil))'
-    assert.throws(() => run([alternatives, file], session, assert.fail), /value\.json: invalid JSON at UTF-16 offset 6/)
-    writeFileSync(file, '{"k":'.repeat(64) + 'true' + '}'.repeat(64))
-    assert.throws(() => run([alternatives, file], session, assert.fail), /value\.json: tree too deep/)
-    assert.throws(() => select(alternatives), /value\.json: tree too deep/)
-    writeFileSync(file, 'true')
-    assert.equal(select(alternatives)[0].text, '(bool "true")')
-    assert.equal(select('(form bool)')[0].text, '(bool "true")')
-    assert.equal(conversions, 5)
-  }
   const src = [
     '; (fn f (g x))',
     '(fn (f T) [(x T)] T',

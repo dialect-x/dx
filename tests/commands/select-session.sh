@@ -5,6 +5,7 @@ set -euCo pipefail
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -P -- "$(dirname -- "$0")/../.."
+DX_COMPILER=$compiler ./dx test tools/selector-cache.test.dx
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx selector.XXXXXXXX")
 source tests/commands/query-fixture.sh
 ./dx build --compiler "$compiler" tests/fixtures/select-session.dx -o "$work/expect.wasm"
@@ -26,6 +27,24 @@ cp short code.dx
 ask matches one '(form)'
 cp after code.dx
 ask matches both '(form)'
+stop_session
+
+cp first-json value.json
+start_session "$query_dx" select --compiler "$compiler" --stdio value.json
+ask matches first-number '(form number)'
+ask matches first-field '(form field)'
+cp second-json value.json
+ask matches second-number '(form number)'
+cp broken-json value.json
+ask_exact json-syntax '(atom missing)'
+alternatives='(any (form bool) (form nil))'
+reject 2 'value.json: invalid JSON at UTF-16 offset 6' select --compiler "$compiler" "$alternatives" value.json
+cp deep-json value.json
+reject 2 'value.json: tree too deep' select --compiler "$compiler" "$alternatives" value.json
+ask_exact json-depth "$alternatives"
+cp valid-json value.json
+ask matches boolean "$alternatives"
+ask matches boolean '(form bool)'
 stop_session
 
 cp guide handbook.md

@@ -25,6 +25,7 @@
     (first "{\"path\":\"code.dx\",\"line\":2,\"column\":1,\"start\":65532,\"end\":65535,\"text\":\"(μ)\",\"head\":\"μ\"}")
     (last "{\"path\":\"code.dx\",\"line\":3,\"column\":1,\"start\":131074,\"end\":131079,\"text\":\"(end)\",\"head\":\"end\"}")]
     (do
+      (view/numbers)
       (view/markdown)
       (view/csv)
       (file/save "mixed" "🙂 x\r\n  x\r🙂🙂 x\nx")

@@ -163,6 +163,7 @@ tests/type-query.mjs type-query
 tools/check-docs.sh documentation
 tools/provider-matrix.dx provider
 tools/select-span.dx select-spans
+tools/selector-cache.test.dx select-session
 tools/sexp-query.dx tree-query
 tools/test-report.bash completion
 verify/array-law.dx array-law
