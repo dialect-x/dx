@@ -1570,7 +1570,7 @@ def variant_adapters(root):
       interface wire {{
         enum mode {{ idle, ready }}
         record point {{ x: s16, mode: mode, y: u64 }}
-        variant signal {{ off, dim, on }}
+        variant signal {{ off, DIM, on }}
         variant message {{
           quit, text(string), move(point), ratio(f32), total(u64), exact(f64),
           samples(list<s16>), nested(option<result<u32, string>>), inner(signal), active(bool)
@@ -1581,7 +1581,7 @@ def variant_adapters(root):
         rotate: func(value: signal) -> signal;
         send: func(value: message) -> message;
         widen: func(value: broad) -> broad;
-        limit: func(value: narrow) -> narrow;
+        LIMIT-u8: func(value: narrow) -> narrow;
         enclose: func(value: frame) -> frame;
         wide: func(value: message, {wide_wit}) -> message;
       }}
@@ -1592,7 +1592,7 @@ def variant_adapters(root):
         export rotate: func(value: signal) -> signal;
         export send: func(value: envelope) -> envelope;
         export widen: func(value: broad) -> broad;
-        export limit: func(value: narrow) -> narrow;
+        export LIMIT-u8: func(value: narrow) -> narrow;
         export enclose: func(value: frame) -> frame;
         export wide: func(value: envelope) -> envelope;
         export check: func() -> u32;
@@ -1601,7 +1601,7 @@ def variant_adapters(root):
     provider, serve = packages["provider"]
     bridge, run = packages["bridge"]
     declarations = (bridge / "wit-type.dx").read_text()
-    assert declarations.count("(enum variant--signal (case-off) (case-dim) (case-on))") == 1, declarations
+    assert declarations.count("(enum variant--signal (case-off) (case-DIM) (case-on))") == 1, declarations
     assert declarations.count("(enum variant--message ") == 1 and "envelope" not in declarations, declarations
     parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(extras))
     total = " ".join(f"(= extra-a{index} {index + 1})" for index in range(extras))
@@ -1609,19 +1609,19 @@ def variant_adapters(root):
     put(provider / "logic.dx", f'''(import wit-type)
 (fn wire--rotate [(value wit-type/variant--signal)] wit-type/variant--signal
   (match value
-    ((case-off) (variant _ case-dim))
-    ((case-dim) (variant _ case-on))
+    ((case-off) (variant _ case-DIM))
+    ((case-DIM) (variant _ case-on))
     ((case-on) (variant _ case-off))))
 (fn wire--send [(value wit-type/variant--message)] wit-type/variant--message value)
 (fn wire--widen [(value wit-type/variant--broad)] wit-type/variant--broad value)
-(fn wire--limit [(value wit-type/variant--narrow)] wit-type/variant--narrow value)
+(fn wire--LIMIT-u8 [(value wit-type/variant--narrow)] wit-type/variant--narrow value)
 (fn wire--enclose [(value wit-type/record--frame)] wit-type/record--frame value)
 (fn wire--wide [(value wit-type/variant--message) {parameters}] wit-type/variant--message
   (if (and {total}) value (trap)))'''.encode())
     put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     delegates = "\n".join(
         f"(fn root--{name} [(value wit-type/variant--{typ})] wit-type/variant--{typ} (incoming/wire--{name} value))"
-        for name, typ in (("rotate", "signal"), ("send", "message"), ("widen", "broad"), ("limit", "narrow")))
+        for name, typ in (("rotate", "signal"), ("send", "message"), ("widen", "broad"), ("LIMIT-u8", "narrow")))
     put(bridge / "logic.dx", f'''(import std/array)
 (import incoming)
 (import wit-type)
@@ -1642,12 +1642,12 @@ def variant_adapters(root):
           (match second ((case-text "second") true) (_ false))
           (match third ((case-quit) true) (_ false)))
       73 (trap))))'''.encode())
-    signal = "variant signal { off, dim, on }"
+    signal = "variant signal { off, DIM, on }"
     message = ("variant message { quit, text(string), move(record point { x: s16, mode: enum mode { idle, ready }, y: u64 }), "
                "ratio(f32), total(u64), exact(f64), samples(list<s16>), nested(option<result<u32, string>>), "
                f"inner({signal}), active(bool) }}")
     signatures = [(name, f"(value: {typ}) -> {typ}") for name, typ in
-                  (("rotate", signal), ("send", message), ("widen", broad), ("limit", narrow),
+                  (("rotate", signal), ("send", message), ("widen", broad), ("LIMIT-u8", narrow),
                    ("enclose", f"record frame {{ before: u8, value: {broad}, after: u8 }}"))]
     signatures.append(("wide", f"(value: {message}, {wide_wit}) -> {message}"))
     binary = compose_pair(root, "tagged", packages, signatures)
@@ -1656,10 +1656,10 @@ def variant_adapters(root):
                 "nested(none)", "nested(some(ok(4294967295)))", 'nested(some(err("東京")))',
                 "inner(off)", "inner(on)", "active(true)", "active(false)")
     check_invocations(binary, (
-        ("check()", "73"), ("rotate(off)", "dim"), ("rotate(dim)", "on"), ("rotate(on)", "off"),
+        ("check()", "73"), ("rotate(off)", "DIM"), ("rotate(DIM)", "on"), ("rotate(on)", "off"),
         *((f"{name}({value})", value) for name in ("send", "wide") for value in messages),
         *((f"widen({value})", value) for value in ("case-a0", "case-a255", "last(255)")),
-        *((f"limit({value})", value) for value in ("case-a0", "case-a254", "last(255)")),
+        *((f"LIMIT-u8({value})", value) for value in ("case-a0", "case-a254", "last(255)")),
         *((f"enclose({value})", value) for value in
           ("{before: 1, value: last(254), after: 3}", "{before: 255, value: case-a255, after: 254}")),
     ))
@@ -1677,7 +1677,7 @@ def variant_adapters(root):
 (assert_trap (invoke $wire "{wire}#rotate" (i32.const 3)) "unreachable")
 (assert_trap (invoke $wire "{wire}#rotate" (i32.const -1)) "unreachable")
 (assert_trap (invoke $wire "{wire}#widen" (i32.const 257) (i32.const 0)) "unreachable")
-(assert_trap (invoke $wire "{wire}#limit" (i32.const 256) (i32.const 0)) "unreachable")
+(assert_trap (invoke $wire "{wire}#LIMIT-u8" (i32.const 256) (i32.const 0)) "unreachable")
 (assert_return (invoke $wire "{wire}#widen" (i32.const 256) (i32.const 171)) (i32.const 0))
 (assert_return (invoke $probe "word" (i32.const 0)) (i32.const {171 << 16 | 256}))
 (assert_return (invoke $wire "cabi_post_{wire}#widen" (i32.const 0)))

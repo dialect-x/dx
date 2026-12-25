@@ -262,6 +262,18 @@ A `last-operation-failed` error owns a resource, so drop it after reading its me
 The `line-count` command group checks the program and compares the committed adapters with fresh output.
 See the [size measurement](../../bench/size.md#generated-wasi-adapters) for the cost of the adapters.
 
+### WASI HTTP service
+
+The [echo service](../../app/web-echo/main.dx) exports `wasi:http/incoming-handler` and runs under `wasmtime serve`.
+Generate its adapters with the same commands in `app/web-echo`, using `--target service`.
+
+WIT names can contain uppercase words, such as `DNS-error`, and the generated dX names keep them, as in `case-DNS-error`.
+Declare every case of an imported variant because component types must match exactly.
+Send the response with `response-outparam.set` before writing more body than the host can buffer.
+Drop the body stream before calling `outgoing-body.finish`.
+Drop an unfinished body after an error so that the client does not receive a complete response.
+The `web-echo` command group checks responses, a one-megabyte echo and a request that ends early.
+
 ### Options and results
 
 WIT `option<T>` maps to `option/T`, and WIT `result<T, E>` maps to `result/T`.

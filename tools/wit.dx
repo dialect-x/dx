@@ -259,7 +259,7 @@
 (fn/private local-type-name [(graph Graph) (id text/T) (item json/T) (tag text/T)] (result/T text/T text/T)
   (let/* [
     (label (try/result (name item)))
-    (_ (if (wit-id/is-identifier label) ()
+    (_ (if (wit-id/is-label label) ()
       (raise (text/format "invalid WIT " tag " name"))))
     (count (array/count-if (get graph types) (lambda [other]
       (match (field other "kind")
@@ -275,7 +275,7 @@
     (local (try/result (local-type-name graph id item tag)))
     (members (try/result (nominal-members tag body)))
     (enumeration (text/= tag "enum"))
-    (_ (if (array/all members wit-id/is-identifier) () (raise (text/format "invalid WIT " tag " name"))))
+    (_ (if (array/all members wit-id/is-label) () (raise (text/format "invalid WIT " tag " name"))))
     (_ (if (or enumeration (and (> (array/length members) 0) (<= (array/length members) 32))) ()
       (raise "expected between 1 and 32 WIT flags")))
     (kind (if enumeration (variant wit-binding/NominalKind Enumeration members) (variant wit-binding/NominalKind Flags members)))]
@@ -317,7 +317,7 @@
         (try/result (array/try-map rows (lambda [row] (result/T wit-binding/RecordField text/T)
           (let/* [
             (name (try/result (name row)))
-            (_ (if (wit-id/is-identifier name) () (raise "invalid WIT record field name")))
+            (_ (if (wit-id/is-label name) () (raise "invalid WIT record field name")))
             (value (try/result (adapter-value graph budget (field row "type") (+ depth 1))))]
             (variant _ Ok (new wit-binding/RecordField name value)))))))
       (_ (raise "expected nonempty WIT record fields"))))]
@@ -332,7 +332,7 @@
         (try/result (array/try-map rows (lambda [row] (result/T wit-binding/ChoiceCase text/T)
           (let/* [
             (name (try/result (name row)))
-            (_ (if (wit-id/is-identifier name) () (raise "invalid WIT variant case name")))
+            (_ (if (wit-id/is-label name) () (raise "invalid WIT variant case name")))
             ; Charge each case so nested payload-free variants stay within the expansion limit.
             (_ (try/result (take-slot budget)))
             (payload (match (try/option (json/field row "type") :error "missing WIT type")

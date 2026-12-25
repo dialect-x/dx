@@ -1,0 +1,496 @@
+; @module
+; Defines the WIT types used by `dx:web-echo/service@0.1.0`.
+
+(import std/byte-array)
+(import std/utf8)
+
+(import std/array)
+
+(import std/option)
+(import std/result)
+
+(import std/pair)
+
+; Represents WIT record `DNS-error-payload` in field order.
+(struct record--DNS-error-payload [(rcode (option/T text/T)) (info-code (option/T i32/T))])
+
+; Represents WIT record `TLS-alert-received-payload` in field order.
+(struct record--TLS-alert-received-payload [(alert-id (option/T i32/T)) (alert-message (option/T text/T))])
+
+; Represents WIT record `field-size-payload` in field order.
+(struct record--field-size-payload [(field-name (option/T text/T)) (field-size (option/T i32/T))])
+
+; Holds a handle to WIT resource `error` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--error [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--error "wasi:io/error@0.2.6" "[resource-drop]error" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--error [(handle i32/T)] resource--error
+  (new resource--error handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--error [(handle i32/T)] resource--error
+  (let value (new resource--error handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--error handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--error [(value resource--error)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--error [(value resource--error)] i32/T
+  (let handle (borrow--error value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--error [(value resource--error)] unit/T
+  (release-handle--error (take--error value)))
+
+; Holds a handle to WIT resource `fields` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--fields [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--fields "wasi:http/types@0.2.6" "[resource-drop]fields" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--fields [(handle i32/T)] resource--fields
+  (new resource--fields handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--fields [(handle i32/T)] resource--fields
+  (let value (new resource--fields handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--fields handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--fields [(value resource--fields)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--fields [(value resource--fields)] i32/T
+  (let handle (borrow--fields value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--fields [(value resource--fields)] unit/T
+  (release-handle--fields (take--fields value)))
+
+; Holds a handle to WIT resource `incoming-body` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--incoming-body [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--incoming-body "wasi:http/types@0.2.6" "[resource-drop]incoming-body" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--incoming-body [(handle i32/T)] resource--incoming-body
+  (new resource--incoming-body handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--incoming-body [(handle i32/T)] resource--incoming-body
+  (let value (new resource--incoming-body handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--incoming-body handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--incoming-body [(value resource--incoming-body)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--incoming-body [(value resource--incoming-body)] i32/T
+  (let handle (borrow--incoming-body value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--incoming-body [(value resource--incoming-body)] unit/T
+  (release-handle--incoming-body (take--incoming-body value)))
+
+; Holds a handle to WIT resource `incoming-request` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--incoming-request [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--incoming-request "wasi:http/types@0.2.6" "[resource-drop]incoming-request" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--incoming-request [(handle i32/T)] resource--incoming-request
+  (new resource--incoming-request handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--incoming-request [(handle i32/T)] resource--incoming-request
+  (let value (new resource--incoming-request handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--incoming-request handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--incoming-request [(value resource--incoming-request)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--incoming-request [(value resource--incoming-request)] i32/T
+  (let handle (borrow--incoming-request value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--incoming-request [(value resource--incoming-request)] unit/T
+  (release-handle--incoming-request (take--incoming-request value)))
+
+; Holds a handle to WIT resource `input-stream` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--input-stream [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--input-stream "wasi:io/streams@0.2.6" "[resource-drop]input-stream" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--input-stream [(handle i32/T)] resource--input-stream
+  (new resource--input-stream handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--input-stream [(handle i32/T)] resource--input-stream
+  (let value (new resource--input-stream handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--input-stream handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--input-stream [(value resource--input-stream)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--input-stream [(value resource--input-stream)] i32/T
+  (let handle (borrow--input-stream value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--input-stream [(value resource--input-stream)] unit/T
+  (release-handle--input-stream (take--input-stream value)))
+
+; Holds a handle to WIT resource `outgoing-body` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--outgoing-body [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--outgoing-body "wasi:http/types@0.2.6" "[resource-drop]outgoing-body" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--outgoing-body [(handle i32/T)] resource--outgoing-body
+  (new resource--outgoing-body handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--outgoing-body [(handle i32/T)] resource--outgoing-body
+  (let value (new resource--outgoing-body handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--outgoing-body handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--outgoing-body [(value resource--outgoing-body)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--outgoing-body [(value resource--outgoing-body)] i32/T
+  (let handle (borrow--outgoing-body value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--outgoing-body [(value resource--outgoing-body)] unit/T
+  (release-handle--outgoing-body (take--outgoing-body value)))
+
+; Holds a handle to WIT resource `outgoing-response` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--outgoing-response [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--outgoing-response "wasi:http/types@0.2.6" "[resource-drop]outgoing-response" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--outgoing-response [(handle i32/T)] resource--outgoing-response
+  (new resource--outgoing-response handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--outgoing-response [(handle i32/T)] resource--outgoing-response
+  (let value (new resource--outgoing-response handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--outgoing-response handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--outgoing-response [(value resource--outgoing-response)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--outgoing-response [(value resource--outgoing-response)] i32/T
+  (let handle (borrow--outgoing-response value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--outgoing-response [(value resource--outgoing-response)] unit/T
+  (release-handle--outgoing-response (take--outgoing-response value)))
+
+; Holds a handle to WIT resource `output-stream` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--output-stream [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--output-stream "wasi:io/streams@0.2.6" "[resource-drop]output-stream" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--output-stream [(handle i32/T)] resource--output-stream
+  (new resource--output-stream handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--output-stream [(handle i32/T)] resource--output-stream
+  (let value (new resource--output-stream handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--output-stream handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--output-stream [(value resource--output-stream)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--output-stream [(value resource--output-stream)] i32/T
+  (let handle (borrow--output-stream value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--output-stream [(value resource--output-stream)] unit/T
+  (release-handle--output-stream (take--output-stream value)))
+
+; Holds a handle to WIT resource `response-outparam` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--response-outparam [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--response-outparam "wasi:http/types@0.2.6" "[resource-drop]response-outparam" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--response-outparam [(handle i32/T)] resource--response-outparam
+  (new resource--response-outparam handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--response-outparam [(handle i32/T)] resource--response-outparam
+  (let value (new resource--response-outparam handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--response-outparam handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--response-outparam [(value resource--response-outparam)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--response-outparam [(value resource--response-outparam)] i32/T
+  (let handle (borrow--response-outparam value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--response-outparam [(value resource--response-outparam)] unit/T
+  (release-handle--response-outparam (take--response-outparam value)))
+
+; Represents WIT variant `error-code` in case order.
+(enum variant--error-code (case-DNS-timeout) (case-DNS-error record--DNS-error-payload) (case-destination-not-found) (case-destination-unavailable) (case-destination-IP-prohibited) (case-destination-IP-unroutable) (case-connection-refused) (case-connection-terminated) (case-connection-timeout) (case-connection-read-timeout) (case-connection-write-timeout) (case-connection-limit-reached) (case-TLS-protocol-error) (case-TLS-certificate-error) (case-TLS-alert-received record--TLS-alert-received-payload) (case-HTTP-request-denied) (case-HTTP-request-length-required) (case-HTTP-request-body-size (option/T i64/T)) (case-HTTP-request-method-invalid) (case-HTTP-request-URI-invalid) (case-HTTP-request-URI-too-long) (case-HTTP-request-header-section-size (option/T i32/T)) (case-HTTP-request-header-size (option/T record--field-size-payload)) (case-HTTP-request-trailer-section-size (option/T i32/T)) (case-HTTP-request-trailer-size record--field-size-payload) (case-HTTP-response-incomplete) (case-HTTP-response-header-section-size (option/T i32/T)) (case-HTTP-response-header-size record--field-size-payload) (case-HTTP-response-body-size (option/T i64/T)) (case-HTTP-response-trailer-section-size (option/T i32/T)) (case-HTTP-response-trailer-size record--field-size-payload) (case-HTTP-response-transfer-coding (option/T text/T)) (case-HTTP-response-content-coding (option/T text/T)) (case-HTTP-response-timeout) (case-HTTP-upgrade-failed) (case-HTTP-protocol-error) (case-loop-detected) (case-configuration-error) (case-internal-error (option/T text/T)))
+
+; Represents WIT variant `header-error` in case order.
+(enum variant--header-error (case-invalid-syntax) (case-forbidden) (case-immutable))
+
+; Represents WIT variant `method` in case order.
+(enum variant--method (case-get) (case-head) (case-post) (case-put) (case-delete) (case-connect) (case-options) (case-trace) (case-patch) (case-other text/T))
+
+; Represents WIT variant `stream-error` in case order.
+(enum variant--stream-error (case-last-operation-failed resource--error) (case-closed))
+
+(struct/private Lent [(release (-> unit/T)) (depth i32/T) (outer (Nullable Lent))])
+(global/private (mut lent) (Nullable Lent) (ref/null Lent))
+
+; Counts the borrowed handles held by the active exports.
+(fn borrow-mark [] i32/T
+  (let item (global/get lent) (if (ref/is-null item) 0 (get (ref/require-non-null item) depth))))
+
+(fn/private lend [(release (-> unit/T))] unit/T
+  (global/set lent (ref/nullable (new Lent release (+ (borrow-mark) 1) (global/get lent)))))
+
+; Drops the handles lent since the saved position and invalidates their dX values.
+(fn release-borrows [(mark i32/T)] unit/T
+  (if (<= (borrow-mark) mark) ()
+    (let {:release :outer} (ref/require-non-null (global/get lent))
+      (do (global/set lent outer) (apply release) (release-borrows mark)))))
+
+; Provides canonical memory for indirect parameters and results.
+(memory abi-memory 1)
+
+(global/private (mut area-cursor) i32/T 8)
+
+; Reserves an aligned area for canonical parameters or results.
+(fn acquire-area [(size i32/T)] i32/T
+  (let/* [
+    (offset (global/get area-cursor))
+    (_ (if (and (> size 0) (= (i32/& size 7) 0) (<= size (- 2147483647 offset))) () (trap)))
+    (end (+ offset size))
+    (pages (+ 1 (i32/>>> (- end 1) 16)))
+    (grow (- pages (memory/size abi-memory)))]
+    (do
+      (if (and (> grow 0) (= (memory/grow abi-memory grow) -1)) (trap) ())
+      (global/set area-cursor end)
+      offset)))
+
+; Releases the most recent canonical area.
+(fn release-area [(offset i32/T) (size i32/T)] unit/T
+  (if (and (>= offset 8) (> size 0) (= size (- (global/get area-cursor) offset)))
+    (global/set area-cursor offset)
+    (trap)))
+
+(global/private (mut import-depth) i32/T 0)
+
+; Marks a lowered import that can allocate a variable-length result.
+(fn begin-import [] unit/T
+  (global/set import-depth (+ (global/get import-depth) 1)))
+
+; Leaves the current lowered import.
+(fn end-import [] unit/T
+  (let depth (global/get import-depth)
+    (if (> depth 0) (global/set import-depth (- depth 1)) (trap))))
+
+; Tests whether canonical realloc serves an imported result.
+(fn import-active [] bool/T (> (global/get import-depth) 0))
+
+; Saves the current canonical allocation position.
+(fn area-mark [] i32/T (global/get area-cursor))
+
+; Releases all canonical areas allocated since the saved position.
+(fn restore-areas [(mark i32/T)] unit/T
+  (if (and (>= mark 8) (<= mark (global/get area-cursor)) (= (i32/& mark 7) 0))
+    (global/set area-cursor mark)
+    (trap)))
+
+; Holds a canonical payload address and its byte or element count.
+(struct PayloadSlice [(start i32/T) (size i32/T)])
+
+(fn/private store-descriptor [(descriptor i32/T) (value PayloadSlice)] unit/T
+  (do
+    (memory/store-i32 abi-memory descriptor (get value start))
+    (memory/store-i32 abi-memory :offset 4 descriptor (get value size))))
+
+(fn/private copy-bytes-in [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T
+  (if (= index (byte-array/length bytes)) ()
+    (do
+      (byte-array/set bytes index (memory/load-byte abi-memory (+ start index)))
+      (copy-bytes-in start bytes (+ index 1)))))
+
+(fn/private copy-bytes-out [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T
+  (if (= index (byte-array/length bytes)) ()
+    (do
+      (memory/store-byte abi-memory (+ start index) (byte-array/get bytes index))
+      (copy-bytes-out start bytes (+ index 1)))))
+
+; Copies a byte payload from canonical memory.
+(fn read-bytes [(start i32/T) (size i32/T)] byte-array/T
+  (let/* [
+    (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal "65536")))
+    (end (i64/+ (i64/from-i32 start) (i64/from-i32 size)))
+    (_ (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap)))
+    (bytes (byte-array/repeat 0 size))]
+    (do
+      (copy-bytes-in start bytes 0)
+      bytes)))
+
+; Copies bytes into canonical memory.
+(fn lower-bytes [(bytes byte-array/T)] PayloadSlice
+  (let/* [
+    (size (byte-array/length bytes))
+    (_ (if (<= size 2147483640) () (trap)))
+    (start (if (= size 0) 0 (acquire-area (i32/& (+ size 7) -8))))]
+    (do
+      (copy-bytes-out start bytes 0)
+      (new PayloadSlice start size))))
+
+; Stores a canonical descriptor for a byte payload.
+(fn write-bytes [(descriptor i32/T) (bytes byte-array/T)] unit/T
+  (store-descriptor descriptor (lower-bytes bytes)))
+
+; Lifts a UTF-8 string from canonical memory.
+(fn read-text [(start i32/T) (size i32/T)] text/T
+  (match (utf8/decode (read-bytes start size)) ((Ok value) value) (_ (trap))))
+
+; Encodes dX text as UTF-8 and traps on invalid text.
+(fn encode-text [(value text/T)] byte-array/T
+  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
+
+; Lowers text into a canonical UTF-8 descriptor and payload.
+(fn write-text [(descriptor i32/T) (value text/T)] unit/T
+  (write-bytes descriptor (encode-text value)))
+
+(fn/private list-size [(count i32/T) (stride i32/T)] i32/T
+  (if (and (>= count 0) (<= count (i32// 268435455 stride))) (* count stride) (trap)))
+
+(fn/private check-list-range [(start i32/T) (count i32/T) (stride i32/T) (alignment i32/T)] unit/T
+  (let/* [
+    (bytes (list-size count stride))
+    (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal "65536")))
+    (end (i64/+ (i64/from-i32 start) (i64/from-i32 bytes)))]
+    (if (and (>= start 0) (= (i32/& start (- alignment 1)) 0) (i64/<= end limit)) () (trap))))
+
+; Copies a canonical list into an owned dX array.
+(fn read-list--list--u8 [(start i32/T) (count i32/T)] (array/T byte-array/T)
+  (do
+    (check-list-range start count 8 4)
+    (array/init count (lambda [index]
+      (let address (+ start (* index 8))
+        (read-bytes (memory/load-i32 abi-memory :offset 0 address) (memory/load-i32 abi-memory :offset 4 address)))))))
+
+(fn/private copy-list--list--u8 [(start i32/T) (items (array/T byte-array/T)) (index i32/T)] unit/T
+  (if (= index (array/length items)) ()
+    (let/* [
+      (item (array/get items index))
+      (address (+ start (* index 8)))]
+      (do
+        (write-bytes (+ address 0) item)
+        (copy-list--list--u8 start items (+ index 1))))))
+
+; Copies a dX array and its nested payloads into canonical memory.
+(fn lower-list--list--u8 [(items (array/T byte-array/T))] PayloadSlice
+  (let/* [
+    (count (array/length items))
+    (bytes (list-size count 8))
+    (start (if (= bytes 0) 0 (acquire-area (i32/& (+ bytes 7) -8))))]
+    (do
+      (copy-list--list--u8 start items 0)
+      (new PayloadSlice start count))))
+
+; Stores the canonical descriptor and contents of a list.
+(fn write-list--list--u8 [(descriptor i32/T) (items (array/T byte-array/T))] unit/T
+  (store-descriptor descriptor (lower-list--list--u8 items)))
+
+; Copies a canonical list into an owned dX array.
+(fn read-list--tuple--2--string--list--u8 [(start i32/T) (count i32/T)] (array/T (pair/T text/T byte-array/T))
+  (do
+    (check-list-range start count 16 4)
+    (array/init count (lambda [index]
+      (let address (+ start (* index 16))
+        (new pair/T (read-text (memory/load-i32 abi-memory :offset 0 address) (memory/load-i32 abi-memory :offset 4 address)) (read-bytes (memory/load-i32 abi-memory :offset 8 address) (memory/load-i32 abi-memory :offset 12 address))))))))
+
+(fn/private copy-list--tuple--2--string--list--u8 [(start i32/T) (items (array/T (pair/T text/T byte-array/T))) (index i32/T)] unit/T
+  (if (= index (array/length items)) ()
+    (let/* [
+      (item (array/get items index))
+      (address (+ start (* index 16)))]
+      (do
+        (write-text (+ address 0) (get item first))
+        (write-bytes (+ address 8) (get item second))
+        (copy-list--tuple--2--string--list--u8 start items (+ index 1))))))
+
+; Copies a dX array and its nested payloads into canonical memory.
+(fn lower-list--tuple--2--string--list--u8 [(items (array/T (pair/T text/T byte-array/T)))] PayloadSlice
+  (let/* [
+    (count (array/length items))
+    (bytes (list-size count 16))
+    (start (if (= bytes 0) 0 (acquire-area (i32/& (+ bytes 7) -8))))]
+    (do
+      (copy-list--tuple--2--string--list--u8 start items 0)
+      (new PayloadSlice start count))))
+
+; Stores the canonical descriptor and contents of a list.
+(fn write-list--tuple--2--string--list--u8 [(descriptor i32/T) (items (array/T (pair/T text/T byte-array/T)))] unit/T
+  (store-descriptor descriptor (lower-list--tuple--2--string--list--u8 items)))

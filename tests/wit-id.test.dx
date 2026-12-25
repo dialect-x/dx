@@ -15,7 +15,8 @@
 
 (test "function names accept resource members and reject incomplete forms"
   (and
-    (array/all (array/literal _ "read" "[constructor]file" "[method]output-stream.check-write" "[static]file.open")
+    (array/all (array/literal _ "read" "[constructor]file" "[method]output-stream.check-write" "[static]file.open"
+      "[method]HTTP-request.set-URI")
       wit-id/is-function-name)
     (array/all (array/literal _ "" "[method]file" "[method]file.read.all" "[constructor]file.new" "[static].open"
       "[resource-drop]file" "[method]File.read" "[method" "file.read" "read]file")
@@ -43,6 +44,12 @@
     "dx:one:two/metrics@0.1.0" "dx:one/two/metrics@0.1.0" ":one/metrics@0.1.0"
     "dx:/metrics@0.1.0" "dx:one/@0.1.0" "dx:one/Metrics@0.1.0" "dx:two/metrics@0.1.0\n")
     (lambda [id] (option/is-none (wit-id/parse id)))))
+
+(test "each word of a label uses one case"
+  (and
+    (array/all (array/literal _ "read" "DNS-timeout" "HTTP-request-URI-too-long" "TLS13-alert" "A") wit-id/is-label)
+    (array/all (array/literal _ "" "Dns-timeout" "dNS" "HTTP-" "-HTTP" "HTTP-2" "HTTP_2" "É")
+      (lambda [name] (! (wit-id/is-label name))))))
 
 (test "each lowercase word starts with a letter"
   (and

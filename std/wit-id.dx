@@ -1,5 +1,5 @@
 ; @module
-; Validates the lowercase WIT names used by dX components and their hosts.
+; Validates the WIT names used by dX components and their hosts.
 
 (import std/array)
 (import std/option)
@@ -22,17 +22,29 @@
 (fn is-identifier [(name text/T)] bool/T
   (array/all (text/split name "-") (lambda [s] (word s 0))))
 
+(fn/private acronym [(s text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length s)) (> i 0)
+    (match (text/code-unit-at s i)
+      ((:range 65 90) (acronym s (+ i 1)))
+      ((:range 48 57) (and (> i 0) (acronym s (+ i 1))))
+      (_ false))))
+
+; Checks a WIT label for a type, field, case or function, such as `status-code` or `DNS-error`.
+; Each hyphen-separated word is entirely lowercase or entirely uppercase and starts with a letter.
+(fn is-label [(name text/T)] bool/T
+  (array/all (text/split name "-") (lambda [s] (or (word s 0) (acronym s 0)))))
+
 ; Checks a WIT function name, including resource names such as `[method]file.read` and `[constructor]file`.
 (fn is-function-name [(name text/T)] bool/T
   (if (text/starts-with name "[")
     (match (text/split-once name "]")
-      ((Some ["[constructor" resource]) (is-identifier resource))
+      ((Some ["[constructor" resource]) (is-label resource))
       ((Some [(:or "[method" "[static") path])
         (match (text/split path ".")
-          ((:array resource member) (and (is-identifier resource) (is-identifier member)))
+          ((:array resource member) (and (is-label resource) (is-label member)))
           (_ false)))
       (_ false))
-    (is-identifier name)))
+    (is-label name)))
 
 ; Identifies a WIT package by its namespace, name and exact semantic version.
 (struct Package [(path text/T) (version semver/T)])

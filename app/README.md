@@ -27,6 +27,29 @@ It reads standard input or the files named by its arguments and reports each unr
 The command prints `2 words`.
 Each `--dir` option grants one directory and other paths are rejected before any file is opened.
 
+## Serve HTTP through WASI
+
+The [echo service](web-echo/main.dx) implements the WASI `incoming-handler` interface.
+It greets `GET /` and streams the body of `POST /echo` back with its content type.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  (cd app/web-echo && ../../dx build --workspace ../.. --target service -o "$work/web-echo.wasm")
+  wasmtime serve -W gc=y,tail-call=y,function-references=y --addr 127.0.0.1:8080 "$work/web-echo.wasm"
+)
+```
+
+Send it a request from another terminal.
+
+```sh
+curl --data-binary 'hello' http://127.0.0.1:8080/echo
+```
+
+If the request body ends early, the response is cut off instead of ending normally, so clients can detect the failure.
+
 ## Inspect a synthetic price chart
 
 The [chart](chart/scene.dx) uses the same scene interface as Dusk.

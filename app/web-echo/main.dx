@@ -1,0 +1,123 @@
+; @module
+; Serves a greeting and an echo endpoint through the WASI HTTP handler.
+
+(import incoming)
+(import wit-type)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; WASI accepts at most this many bytes in one flushed write.
+(global/private write-limit i32/T 4096)
+
+; Labels the fixed text responses.
+(fn/private plain [] Header (pair/make "content-type" "text/plain; charset=utf-8"))
+
+; Pairs a response header name with its value.
+(type/alias Header (pair/T text/T text/T))
+
+(fn/private encoded [(value text/T)] byte-array/T
+  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
+
+; Consumes the resource inside a stream failure.
+(fn/private stream-message [(why wit-type/variant--stream-error)] text/T
+  (match why
+    ((case-closed) "stream closed")
+    ((case-last-operation-failed item)
+      (let message (incoming/error--error--to-debug-string item)
+        (do (wit-type/drop--error item) message)))))
+
+; Sends the status and headers and returns the body that remains to be written.
+(fn/private respond [(out wit-type/resource--response-outparam) (status i32/T) (headers (array/T Header))]
+  (result/T wit-type/resource--outgoing-body text/T)
+  (let/* [
+    (rows (array/map headers (lambda [[name value]] (pair/make name (encoded value)))))
+    (fields (try/result (incoming/types--fields--from-list rows) :map-error (lambda [_] "invalid response header")))
+    (response (incoming/types--outgoing-response--constructor fields))
+    (_ (try/result (incoming/types--outgoing-response--set-status-code response status) :map-error (lambda [_] "invalid status")))
+    (body (try/result (incoming/types--outgoing-response--body response) :map-error (lambda [_] "response body already taken")))
+    (_ (incoming/types--response-outparam--set out (variant _ Ok response)))]
+    (variant _ Ok body)))
+
+; Completes the body after its stream has been dropped.
+(fn/private finish [(body wit-type/resource--outgoing-body)] (result/T unit/T text/T)
+  (result/map-error (incoming/types--outgoing-body--finish body (variant _ None)) (lambda [_] "incomplete response")))
+
+; Runs one writer on the body and drops its stream before finishing.
+; A failed writer leaves the body unfinished, so the client sees a truncated response instead of a complete one.
+(fn/private write-body [(body wit-type/resource--outgoing-body)
+  (write (-> wit-type/resource--output-stream (result/T unit/T text/T)))] (result/T unit/T text/T)
+  (let/* [
+    (stream (try/result (incoming/types--outgoing-body--write body) :map-error (lambda [_] "response stream already taken")))
+    (written (apply write stream))
+    (_ (wit-type/drop--output-stream stream))]
+    (match written
+      ((Ok _) (finish body))
+      ((Err why) (do (wit-type/drop--outgoing-body body) (raise why))))))
+
+(fn/private reply [(out wit-type/resource--response-outparam) (status i32/T) (message text/T) (headers (array/T Header))]
+  (result/T unit/T text/T)
+  (let body (try/result (respond out status headers))
+    (write-body body (lambda [stream]
+      (result/map-error (incoming/streams--output-stream--blocking-write-and-flush stream (encoded message)) stream-message)))))
+
+(fn/private copy [(source wit-type/resource--input-stream) (target wit-type/resource--output-stream)] (result/T unit/T text/T)
+  (match (incoming/streams--input-stream--blocking-read source (i64/from-i32 (global/get write-limit)))
+    ((Err (case-closed)) (variant _ Ok ()))
+    ((Err why) (raise (stream-message why)))
+    ((Ok bytes)
+      (do
+        (if (= (byte-array/length bytes) 0) ()
+          (try/result (incoming/streams--output-stream--blocking-write-and-flush target bytes) :map-error stream-message))
+        (copy source target)))))
+
+; Returns the request's content type or a binary default.
+(fn/private content-type [(request wit-type/resource--incoming-request)] text/T
+  (let/* [
+    (headers (incoming/types--incoming-request--headers request))
+    (values (incoming/types--fields--get headers "content-type"))
+    (_ (wit-type/drop--fields headers))]
+    (match values
+      ((:array value) (match (utf8/decode value) ((Ok type) type) (_ "application/octet-stream")))
+      (_ "application/octet-stream"))))
+
+; Streams the request body back without collecting it.
+(fn/private echo [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] (result/T unit/T text/T)
+  (let/* [
+    (type (content-type request))
+    (source (try/result (incoming/types--incoming-request--consume request) :map-error (lambda [_] "request body already taken")))
+    (stream (try/result (incoming/types--incoming-body--stream source) :map-error (lambda [_] "request stream already taken")))
+    (sent (match (respond out 200 (array/literal Header (pair/make "content-type" type)))
+      ((Ok body) (write-body body (lambda [target] (copy stream target))))
+      ((Err why) (variant _ Err why))))]
+    (do
+      (wit-type/drop--input-stream stream)
+      (wit-type/drop--incoming-body source)
+      sent)))
+
+(fn/private route [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] (result/T unit/T text/T)
+  (let/* [
+    (target (match (incoming/types--incoming-request--path-with-query request) ((Some value) value) (_ "/")))
+    (path (match (text/split-once target "?") ((Some [before _]) before) (_ target)))
+    (method (incoming/types--incoming-request--method request))
+    (refuse (lambda [(allowed text/T)]
+      (reply out 405 "Method not allowed\n" (array/literal Header (plain) (pair/make "allow" allowed)))))]
+    (match path
+      ("/" (match method
+        ((:or (case-get) (case-head)) (reply out 200 "Hello from dX\n" (array/literal Header (plain))))
+        (_ (refuse "GET, HEAD"))))
+      ("/echo" (match method
+        ((case-post) (echo request out))
+        (_ (refuse "POST"))))
+      (_ (reply out 404 "Not found\n" (array/literal Header (plain)))))))
+
+; Answers one request and traps when the response cannot be completed.
+(fn incoming-handler--handle [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] unit/T
+  (let sent (route request out)
+    (do
+      (wit-type/drop--incoming-request request)
+      (match sent ((Ok _) ()) (_ (trap))))))
