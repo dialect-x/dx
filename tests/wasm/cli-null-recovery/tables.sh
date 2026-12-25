@@ -14,9 +14,11 @@ WAST
     binary_module "$module"
     cat <<'WAST'
 (register "reader")
+(assert_trap (invoke "pair" (ref.null extern)) "argument type mismatch")
 (assert_return (invoke "pair" (ref.extern 1)) (ref.null extern) (ref.extern 1))
 (assert_return (invoke $host "change" (ref.extern 2)))
 (assert_return (invoke "pair" (ref.extern 1)) (ref.extern 2) (ref.extern 1))
+(module (import "reader" "pair" (func (param (ref extern)) (result externref (ref extern)))))
 (assert_unlinkable
   (module (import "reader" "pair" (func (param externref) (result externref (ref extern)))))
   "incompatible import type")
@@ -37,6 +39,10 @@ WAST
   (import "m" "slots" (table $slots 2 3 externref))
   (import "client" "read" (func $read (param i32) (result externref)))
   (import "client" "write" (func $write (param externref)))
+  (export "write" (func $write))
+  (func (export "written") (result externref externref)
+    i32.const 1 call $read
+    i32.const 1 table.get $slots)
   (func $same (param externref) (result i32)
     local.get 0 any.convert_extern ref.cast (ref eq)
     global.get $seed any.convert_extern ref.cast (ref eq) ref.eq)
@@ -46,6 +52,9 @@ WAST
     global.get $seed call $write
     i32.const 1 table.get $slots call $same))
 (assert_return (invoke "exchange") (i32.const 1) (i32.const 1) (i32.const 1))
+;; The initializer uses an externalized Wasm struct, so also exchange an opaque host value.
+(assert_return (invoke "write" (ref.extern 3)))
+(assert_return (invoke "written") (ref.extern 3) (ref.extern 3))
 WAST
   done
 

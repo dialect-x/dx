@@ -38,6 +38,14 @@ exchange() {
   cat "$fixtures/$1.wast"
 }
 
+# A link error alone can also be caused by a mismatched result type.
+reject_null_argument() {
+  local target
+  for target in '$original' '$rebuilt'; do
+    printf '(assert_trap (invoke %s "%s" (ref.null %s)) "argument type mismatch")\n' "$target" "$1" "$2"
+  done
+}
+
 rebuild internal
 exchange internal >>"$work/check.wast"
 
@@ -50,6 +58,7 @@ recover_module conversion selected outside
   binary_module selected
   cat "$fixtures/selected.wast"
   exchange conversion
+  reject_null_argument required extern
 } >>"$work/check.wast"
 for branch in upcast downcast; do
   rebuild "$branch"
@@ -61,6 +70,7 @@ grep -Fq 'Nullable any/T' "$work/any-rebuilt.dx"
 {
   echo '(module (func (export "echo") (param anyref) (result anyref) local.get 0)) (register "host")'
   exchange any
+  reject_null_argument nonNull any
 } >>"$work/check.wast"
 source "$fixtures/branches.sh"
 source "$fixtures/tables.sh"
