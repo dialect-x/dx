@@ -8,13 +8,29 @@ else
   "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build >"$work/recover.wasm"
 fi
 
-recover_module() {
+recover_source() {
   local before=$1 after=$2
   shift 2
   "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$before.wasm" >"$work/$after.dx"
+}
+
+recover_module() {
+  local after=$2
+  recover_source "$@"
   compile_fixture "$after.dx" std/*.dx >"$work/$after.wasm"
   "${validate_recovery[@]}" "$work/$after.wasm"
 }
+
+expect_failure() {
+  local name=$1 message=$2 entry=${3-run} status=0
+  "${engine[@]}" "$work/recover.wasm" "$entry" <"$work/$name.wasm" >"$work/$name.out" 2>"$work/$name.err" || status=$?
+  if [[ $status != 1 || -s $work/$name.out ]] || ! printf '%s\n' "$message" | cmp - "$work/$name.err"; then
+    echo "Unexpected recovery result for $name (exit $status)" >&2
+    cat "$work/$name.err" >&2
+    exit 1
+  fi
+}
+
 reject_recovery() {
   local before=$1 status=0
   shift

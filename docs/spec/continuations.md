@@ -40,11 +40,11 @@ The [execution tests](../../tests/signatures.mjs) cover parent retention, wideni
 
 A [standalone continuation](../../.claude/skills/dx/references/wasm-reader/continuations.md) can refer to an earlier open, derived or self-recursive callback.
 Recovery preserves the callback’s declared parent and the continuation’s own finality.
-The [link tests](../../tests/continuation-recovery.mjs) resume a child callback through a parent signature and reject widening between unrelated continuations.
+The [link tests](../../tests/wasm/continuation-link-recovery/run.sh) resume a child callback through a parent signature and reject widening between unrelated continuations.
 
 The [reader](../../.claude/skills/dx/references/wasm-reader/continuations.md) retains declared parents of standalone continuations.
 It checks the callback at every step, keeps ancestors visible through exported records and widens a child at its use site.
-The [recovery tests](../../tests/continuation-recovery.mjs) link independently compiled providers and consumers and check the nesting limit for parent chains.
+The [recovery tests](../../tests/wasm/continuation-link-recovery/limits.sh) link independently compiled providers and consumers and check the nesting limit for parent chains.
 
 A local or imported [Wasm tag](../../.claude/skills/dx/references/wasm-interop/exceptions.md#named-tag-signatures) can take its payload and replies from a named function type with `:wasm/type`.
 Two positions in a recursion group keep distinct identities even if their signatures have equal slots.

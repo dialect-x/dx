@@ -1,0 +1,11 @@
+(module
+  (rec (type $bound (func (result (ref null $task))))
+    (type $step (func (param i32) (result (ref null $task))))
+    (type $task (cont $step)))
+  (type $done (cont $bound))
+  (rec (type $aliasBound (func (result (ref null $aliasTask))))
+    (type $aliasStep (func (param i32) (result (ref null $aliasTask))))
+    (type $aliasTask (cont $aliasStep)))
+  (type $start (cont $aliasStep))
+  (func (export "bind") (param (ref $start)) (result (ref $done))
+    i32.const 41 local.get 0 cont.bind $start $done))

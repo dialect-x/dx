@@ -40,11 +40,11 @@ The [link tests](../../tests/continuation-recovery.mjs) check construction, swit
 
 A [recursive group](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) can include several functions and continuations, including callbacks that never mention a continuation.
 The reader keeps unused siblings in binary order because removing one changes the group's type.
-[Link tests](../../tests/continuation-recovery.mjs) exchange the grouped continuation between original and rebuilt modules.
+[Link tests](../../tests/wasm/continuation-link-recovery/run.sh) exchange the grouped continuation between original and rebuilt modules.
 
 [Recursive function and continuation groups](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) can include several continuations and parent links to earlier siblings.
 The [reader](../../std/wasm.dx) checks each continuation's callback ancestry before allowing a parent to accept a child result.
-[Tests](../../tests/continuation-recovery.mjs) link the recovered declarations and exercise the signature limits with shared callbacks.
+[Tests](../../tests/wasm/continuation-link-recovery/limits.sh) link the recovered declarations and exercise the signature limits with shared callbacks.
 
 The Wasm reader recovers function imports and indirect calls that take a callback from the same [function group](../../.claude/skills/dx/references/wasm-reader/groups.md).
 The [boundary checks](../../tests/callback-recovery.mjs) link a recovered client to an independent provider and reject private record types nested inside callbacks.

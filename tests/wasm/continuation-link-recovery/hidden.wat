@@ -1,0 +1,11 @@
+(module
+  (type $cell (struct (field i32)))
+  (rec (type (func (param (ref $cell))))
+    (type $parent (sub (func (result (ref null $base)))))
+    (type $child (sub $parent (func (result (ref null $task)))))
+    (type $work (sub (func (param i32) (result (ref null $task)))))
+    (type $base (sub (cont $parent)))
+    (type $task (sub $base (cont $child))))
+  (type $start (cont $work))
+  (type $finish (cont $parent))
+  (import "host" "notify" (tag $notify (type $child))) (export "run" (tag $notify)))

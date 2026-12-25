@@ -82,6 +82,8 @@ For several independent dX modules, [batch the command builds](../../../../../te
 Pass `std/*.dx` to `compile_provider` for adapter fixtures that import standard modules.
 For [multi-result suspension handlers](../../../../../tests/wasm/continuation-bind-recovery/handler.dx), resolve typed blocks through `wasm/function-type-at` and check the capture signature separately from the enclosing result block.
 Swap the two fixture modes to verify that each rejects the other layout.
+Use `tests/run-wasm.sh continuation-link-recovery` for [cross-module continuation checks](../../../../../tests/wasm/continuation-link-recovery/run.sh).
+Execute all four combinations of original and rebuilt providers and clients with fresh instances so matching signature changes on both sides cannot hide a regression.
 The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

@@ -1,0 +1,10 @@
+(module
+  (type $input (func))
+  (type $step (sub (func (param (ref $input)) (result i32))))
+  (type $work (sub final $step (func (param (ref func)) (result i32))))
+  (type $task (cont $step))
+  (type $parent (sub (cont $step)))
+  (type $mid (sub $parent (cont $work)))
+  (type $child (sub final $mid (cont $work)))
+  (type $box (struct (field (ref null $child))))
+  (func (export "run") (param (ref $box))))
