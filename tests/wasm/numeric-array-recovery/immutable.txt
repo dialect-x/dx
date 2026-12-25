@@ -1,0 +1,4 @@
+unsupported operand type at instruction 3|i32.const 0 i32.const 42 array.set $a
+unsupported operand type at instruction 4|i32.const 0 i32.const 42 i32.const 1 array.fill $a
+unsupported operand type at instruction 5|i32.const 0 local.get 0 i32.const 0 i32.const 1 array.copy $a $a
+unsupported operand type at instruction 4|i32.const 0 i32.const 0 i32.const 1 array.init_data $a 0

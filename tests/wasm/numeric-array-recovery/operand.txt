@@ -1,0 +1,12 @@
+unsupported source recovery for array.new_default at instruction 1|i32.const 1 array.new_default 3 array.len
+unsupported source recovery for array.new_default at instruction 1|i32.const 1 array.new_default 2 array.len
+unsupported source recovery for struct.get at instruction 2|i32.const 1 array.new_default 0 struct.get 0 0
+unsupported operand type at instruction 2|i64.const 0 i32.const 1 array.new 0 array.len
+unsupported operand type at instruction 1|i64.const 1 array.new_default 0 array.len
+missing operand at instruction 1|i32.const 1 array.new_fixed 0 2 array.len
+missing operand at instruction 0|array.new_fixed 0 4294967295 array.len
+unsupported operand type at instruction 2|array.new_fixed 1 0 i32.const 0 array.get 0
+unsupported operand type at instruction 2|array.new_fixed 0 0 i64.const 1 array.get 0
+unsupported operand type at instruction 3|array.new_fixed 0 0 i32.const 0 i64.const 1 array.set 0 i32.const 0
+unsupported operand type at instruction 4|array.new_fixed 0 0 i32.const 0 i64.const 1 i32.const 0 array.fill 0 i32.const 0
+unsupported operand type at instruction 5|array.new_fixed 0 0 i32.const 0 array.new_fixed 1 0 i32.const 0 i32.const 0 array.copy 0 1 i32.const 0

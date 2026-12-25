@@ -110,6 +110,7 @@
       (new Row "private-recovery" (variant Area Wasm) "Private decoder state, byte arrays and type markers")
       (new Row "layout-recovery" (variant Area Wasm) "Private and structural casts, list identity and parent types")
       (new Row "recursive-recovery" (variant Area Wasm) "Recursive array ordering, nullability and shared updates")
+      (new Row "numeric-array-recovery" (variant Area Wasm) "Numeric array operations, data segments and bounds traps")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "callback-entry-recovery" (variant Area Wasm) "Callback identity, casts and recursive calls")
       (new Row "callback-group-recovery" (variant Area Wasm) "Recursive callback groups, records and arrays")

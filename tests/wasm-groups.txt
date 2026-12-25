@@ -94,6 +94,7 @@ boxed-recovery module
 private-recovery module
 layout-recovery module
 recursive-recovery module
+numeric-array-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module

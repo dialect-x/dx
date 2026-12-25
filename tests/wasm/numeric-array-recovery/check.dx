@@ -1,0 +1,38 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file name bytes)
+      ((Ok _) ())
+      (_ (trap))))
+    (_ (trap))))
+
+(fn/private values [(element text/T) (literal text/T) (projection text/T) (result text/T) (expected text/T)] unit/T
+  (let/* [
+    (read (text/format " array.get $a " projection))
+    (answer (text/format ") (" result ".const " expected "))\n"))]
+    (do
+      (save (text/format element ".wat") (text/format
+        "(module (type $a (array (mut " element ")))\n"
+        "  (func (export \"value\") (result " result ") (local (ref null $a))\n"
+        "    i32.const 1 array.new_default $a local.set 0\n"
+        "    local.get 0 i32.const 0 " literal " array.set $a\n"
+        "    local.get 0 i32.const 0" read ")\n"
+        "  (func (export \"fixed\") (result " result ")\n"
+        "    " literal " array.new_fixed $a 1 i32.const 0" read ")\n"
+        "  (func (export \"repeat\") (result " result ")\n"
+        "    " literal " i32.const 2 array.new $a i32.const 1" read "))\n"))
+      (save (text/format element ".wast") (text/format
+        "(assert_return (invoke \"value\"" answer
+        "(assert_return (invoke \"fixed\"" answer
+        "(assert_return (invoke \"repeat\"" answer)))))
+
+; Generates array operations that expose exact scalar bits or one vector lane.
+(fn main [] unit/T
+  (do
+    (values "i64" "i64.const -7000000000" "" "i64" "-7000000000")
+    (values "f32" "f32.const -0" "i32.reinterpret_f32" "i32" "-2147483648")
+    (values "f64" "f64.const -nan:0x8123456789abc" "i64.reinterpret_f64" "i64" "0xfff8123456789abc")
+    (values "v128" "v128.const i32x4 1 2 3 4" "i32x4.extract_lane 2" "i32" "3")))

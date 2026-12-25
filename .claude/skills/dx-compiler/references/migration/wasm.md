@@ -164,6 +164,9 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `numeric-array-recovery` for [exact float bits and vector lanes](../../../../../tests/wasm/numeric-array-recovery/check.dx), [packed reads](../../../../../tests/wasm/numeric-array-recovery/bytes.wast) and [data segment bounds](../../../../../tests/wasm/numeric-array-recovery/data.wast).
+The [operation checks](../../../../../tests/wasm/numeric-array-recovery/operations.wast) count callbacks before and after a trapping write.
+
 Use `recursive-recovery` for [array member order](../../../../../tests/wasm/recursive-recovery/check.dx) and [updates through nested arrays](../../../../../tests/wasm/recursive-recovery/links.wast).
 The [sibling arrays](../../../../../tests/wasm/recursive-recovery/twins.wat) cross the boundary between single-digit and double-digit type indices.
 The [mixed groups](../../../../../tests/wasm/recursive-recovery/groups.sh) exercise recursive arrays and records with independent clients for all four combinations of open and final record members.

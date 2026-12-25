@@ -1,0 +1,2 @@
+data instruction needs an index within the declared data count|i32.const 0 i32.const 1 array.new_data 0 1 drop
+data instruction needs an index within the declared data count|array.new_fixed 0 0 i32.const 0 i32.const 0 i32.const 1 array.init_data 0 1

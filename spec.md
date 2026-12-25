@@ -113,9 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [recursive group checks](tests/wasm/recursive-recovery/groups.sh) exchange records and arrays across original and recovered modules without Node.
-Independent clients check open members, non-null links and updates after a null-reference trap.
-V8 still checks JavaScript arguments against the same layouts.
+The [numeric array checks](tests/wasm/numeric-array-recovery/run.sh) exercise packed reads, overlapping copies and data segment bounds without Node.
+They compare exact float bits, count callbacks across traps and verify diagnostics for 35 invalid modules.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -129,9 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move numeric array operations from `checkNumericArrays` in `tests/gc-recovery.mjs` to the shared Wasm runner.
-Check evaluation order, mutations and bounds traps on the original and recovered modules.
-Keep JavaScript argument checks on V8.
+Move portable function array operations from `checkFunctionArrays` in `tests/gc-recovery.mjs` to the shared Wasm runner.
+Verify callback results and element segment lifetime while retaining JavaScript function identity checks on V8.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

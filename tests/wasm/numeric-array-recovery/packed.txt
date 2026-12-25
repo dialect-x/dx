@@ -1,0 +1,9 @@
+unsupported operand type at instruction 2|array.new_fixed 0 0 i32.const 0 array.get 0
+unsupported operand type at instruction 2|array.new_fixed 1 0 i32.const 0 array.get_s 1
+unsupported operand type at instruction 2|array.new_fixed 1 0 i32.const 0 array.get_u 1
+unsupported operand type at instruction 2|array.new_fixed 0 0 i32.const 0 array.get 1
+unsupported operand type at instruction 5|array.new_fixed 0 0 i32.const 0 array.new_fixed 1 0 i32.const 0 i32.const 0 array.copy 0 1 i32.const 0
+unsupported operand type at instruction 2|array.new_fixed 2 0 i32.const 0 array.get 2
+unsupported operand type at instruction 5|array.new_fixed 0 0 i32.const 0 array.new_fixed 3 0 i32.const 0 i32.const 0 array.copy 0 3 i32.const 0
+unsupported operand type at instruction 5|array.new_fixed 2 0 i32.const 0 array.new_fixed 0 0 i32.const 0 i32.const 0 array.copy 2 0 i32.const 0
+unsupported operand type at instruction 1|i64.const 1 array.new_fixed 0 1 array.len
