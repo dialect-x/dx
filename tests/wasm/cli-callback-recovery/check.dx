@@ -24,14 +24,17 @@
       (_ false))))
 
 ; A direct re-export must point at the imported function itself.
-(fn/private identity [(bytes byte-array/T) (items (list/T wasm/Export)) (name text/T) (stored bool/T)] bool/T
+(fn/private provider [(bytes byte-array/T) (index i32/T) (module text/T) (name text/T)] bool/T
   (let/* [
-    (index (get (find items "again") index))
     (imports (match (wasm/imports bytes) ((Ok entries) entries) (_ (trap))))
-    (functions (list/filter imports (lambda [item] (match (get item descriptor) ((Function _) true) (_ false)))))
-    (imported (array/get (array/of-list functions) index))]
-    (and (text/= (get imported name) name)
-      (text/= (get imported module) (if (text/= name "step") "api" "lib"))
+    (functions (list/filter imports (lambda [item] (match (get item descriptor) ((Function _) true) (_ false)))))]
+    (match (list/drop functions index)
+      ((Link imported _) (and (text/= (get imported name) name) (text/= (get imported module) module)))
+      (_ false))))
+
+(fn/private identity [(bytes byte-array/T) (items (list/T wasm/Export)) (name text/T) (stored bool/T)] bool/T
+  (let index (get (find items "again") index)
+    (and (provider bytes index (if (text/= name "step") "api" "lib") name)
       (if stored
         (and
           (match (wasm/defined-globals bytes)
@@ -54,6 +57,8 @@
 ; Verifies ordered exports, direct calls and callback identities.
 (fn main [] unit/T
   (let ok (match (cli/args)
+    ((:array "provider" file module alias name)
+      (let bytes (read file) (provider bytes (get (find (exports bytes) alias) index) module name)))
     ((:array "aliases" file)
       (let items (exports (read file))
         (= (get (find items "one") index) (get (find items "uno") index))))

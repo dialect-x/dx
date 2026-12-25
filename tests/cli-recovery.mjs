@@ -28,59 +28,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-const importedExports = `(module
-  (import "providers" "put" (func $put (param i32)))
-  (import "providers" "unused" (global i32))
-  (import "providers" "sample" (func $sample (param f32 f64) (result f64)))
-  (import "providers" "split" (func $split (param i64) (result i64 i32)))
-  (import "providers" "count" (func $count (param i32) (result i32)))
-  (export "record" (func $put)) (export "alias" (func $put))
-  (export "sample" (func $sample)) (export "split" (func $split)) (export "count" (func $count))
-  (func (export "twice") (param i32) (result i32) local.get 0 call $count call $count))`
-const providerWat = `(module
-  (import "host" "observe" (func $observe (param i32)))
-  (func (export "put") (param i32) local.get 0 call $observe)
-  (func (export "sample") (param f32 f64) (result f64)
-    local.get 0 f64.promote_f32 local.get 1 f64.add)
-  (func (export "split") (param i64) (result i64 i32) local.get 0 local.get 0 i32.wrap_i64)
-  (func (export "count") (param i32) (result i32)
-    local.get 0 call $observe local.get 0 i32.const 1 i32.add))`
-const providerModule = new WebAssembly.Module(execFileSync('wasm-tools', ['parse', '-'], {input: providerWat}))
-for (const module of recoveredModules(importedExports, ['record', 'alias', 'sample', 'split', 'count', 'twice'])) {
-  const visits = []
-  const stop = new Error('provider trap')
-  const providers = new WebAssembly.Instance(providerModule, {host: {observe(value) {
-    visits.push(value)
-    if (value < 0) throw stop
-  }}}).exports
-  const api = new WebAssembly.Instance(module, {providers: {...providers, unused: 0}}).exports
-  assert.equal(api.record, providers.put)
-  assert.equal(api.alias, api.record)
-  assert.equal(api.sample, providers.sample)
-  assert.equal(api.split, providers.split)
-  assert.equal(api.count, providers.count)
-  assert.equal(api.record(7), undefined)
-  assert.equal(api.sample(1.5, 0.75), 2.25)
-  assert.deepEqual(api.split(9007199254740993n), [9007199254740993n, 1])
-  assert.equal(api.twice(40), 42)
-  assert.throws(() => api.alias(-1), error => error === stop)
-  assert.deepEqual(visits, [7, 40, 41, -1])
-}
-
-// A standalone open import keeps its type through re-export.
-{
-  const [original, rebuilt] = recoveredModules(`(module
-    (type $f (sub (func (param i32))))
-    (import "host" "f" (func (type $f)))
-    (export "field" (func 0)))`)
-  const provider = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {
-    input: '(module (type $f (sub (func (param i32)))) (func (export "f") (type $f)))',
-  }))).exports
-  for (const module of [original, rebuilt]) {
-    assert.equal(new WebAssembly.Instance(module, {host: provider}).exports.field, provider.f)
-  }
-}
-
 // The sibling order and each field reference determine the callback's identity when linking.
 for (const siblings of [
   '(type (struct))',

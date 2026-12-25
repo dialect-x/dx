@@ -86,6 +86,8 @@ An abbreviated parameter and result list can resolve to the open type.
 Check that the matching imports link and substituting the final function for the open one fails.
 Use `cli-indirect-recovery` for [equivalent recursive record groups and distinct sibling slots](../../../../../tests/wasm/cli-indirect-recovery/records.sh).
 Use `cli-callback-recovery` for grouped exports, record fields and [multi-result branches and callbacks](../../../../../tests/wasm/cli-callback-recovery/vectors.sh) before and after recovery.
+For [imported functions and aliases](../../../../../tests/wasm/cli-callback-recovery/reexports.sh), check the export index against the function imports alone.
+A wrapper can reproduce every [host observation](../../../../../tests/wasm/cli-callback-recovery/provider.wast) while losing the original function identity.
 The [local name tests](../../../../../tests/wasm/cli-callback-recovery/slots.sh) check local defaults, collisions and conditional updates in both modules.
 For [function reference globals](../../../../../tests/wasm/cli-recovery-session/reference.wast), compare initializer indices with the [dX checker](../../../../../tests/wasm/cli-recovery-session/check.dx) because two distinct functions can return the same results.
 The [vector global client](../../../../../tests/wasm/cli-recovery-session/vectors.wast) writes through both aliases of each provider and observes every lane through a separate direct import.
