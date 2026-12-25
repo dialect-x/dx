@@ -72,6 +72,9 @@ The [literal checks](../../../../../tests/wasm/float-recovery/literals.sh) run e
 The [float global checks](../../../../../tests/wasm/float-recovery/globals.sh) install the subject callback in a shared table after instantiation to test a reentrant write between a read and its use.
 The [arithmetic checks](../../../../../tests/wasm/float-recovery/arithmetic.sh) use a counting host for operand order and a wrapper that reinterprets integer results for WAST NaN assertions.
 Run `tests/run-wasm.sh float-recovery` without Node to exercise [trapping and saturating truncation](../../../../../tests/wasm/float-recovery/truncation.sh) and [integer rounding](../../../../../tests/wasm/float-recovery/rounding.dx).
+Run `tests/run-wasm.sh continuation-bind-recovery` for [partial binding, open continuations and recursive table identity](../../../../../tests/wasm/continuation-bind-recovery/run.sh) without Node.
+Check both recovered generations because equivalent types can receive different indices on the second pass.
+For [signature limits](../../../../../tests/wasm/continuation-bind-recovery/limits.sh), validate the input first and compare the exact recovery diagnostic separately from Wasm validation.
 The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

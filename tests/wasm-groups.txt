@@ -80,6 +80,7 @@ values-recovery module
 catch-recovery module
 global-recovery module
 float-recovery module
+continuation-bind-recovery module
 continuation-recovery focused
 gc-recovery focused
 callback-recovery focused

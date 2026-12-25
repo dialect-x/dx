@@ -1,6 +1,5 @@
 import {checkCallbackRecovery} from './callback-recovery.mjs'
 import {foreignText} from './fixture.mjs'
-import {boundContinuationWat} from './continuation-recovery.mjs'
 import {checkReferenceArrayRecovery, checkReferenceFields, checkNestedArrays} from './reference-array-recovery.mjs'
 import {checkTypedTables} from './table-recovery.mjs'
 import assert from 'node:assert/strict'
@@ -2084,7 +2083,9 @@ export function checkFunctionSections(compile) {
     assert.deepEqual(events, [...locals, [19 + i, opcodeAt], [251, recordType],
       [251, recordType], [2, i % 2], [11, 0]], op)
   }
-  const boundContinuation = execFileSync('wasm-tools', ['parse'], {input: boundContinuationWat})
+  const boundContinuation = execFileSync('wasm-tools', ['parse'], {
+    input: readFileSync(new URL('./wasm/continuation-bind-recovery/bound.wat', import.meta.url)),
+  })
   execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: boundContinuation})
   groups.length = 0
   assert.deepEqual(api.instructions(input(boundContinuation), ...bounds(boundContinuation)[1]), [0, 0])

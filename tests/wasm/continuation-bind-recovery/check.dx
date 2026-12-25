@@ -1,0 +1,67 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/wasm)
+
+; Decode the original bind with both type indices before checking its recovered source.
+(fn/private instructions [] bool/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "bound.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))]
+    (match (wasm/body-instructions bytes (array/get bodies 1))
+      ((Ok (Link (I32Const 42)
+        (Link (RefFunc 0)
+          (Link (ContNew 2)
+            (Link (ContBind 2 3)
+              (Link (Resume 3 (Empty)) (Link (End) (Empty)))))))) true)
+      (_ false))))
+
+(fn/private count [(source text/T) (pattern text/T)] i32/T
+  (- (array/length (text/split source pattern)) 1))
+
+(fn/private after [(source text/T) (prefix text/T)] text/T
+  (match (text/split source prefix)
+    ((:array _ tail) tail)
+    (_ (trap))))
+
+(fn/private open-types [(source text/T)] bool/T
+  (let/* [
+    (input (array/get (text/split (after source "(cont/type ") " ") 0))
+    (target (array/get (text/split (after source "(cont/type/private ") " ") 0))]
+    (and
+      (= (count source "(cont/type") 2)
+      (text/contains source (text/format "(cont/type " input " (FnRef i32/T i32/T) :wasm/open)"))
+      (text/contains source (text/format "(cont/type/private " target " (FnRef i32/T) :wasm/open)"))
+      (text/contains source (text/format "(ref/null " input ")"))
+      (text/contains source (text/format "(caught " input ")"))
+      (text/contains source (text/format "(as " input " (cont/new "))
+      (= (count source (text/format "(as " target " (cont/bind ")) 2)
+      (text/contains source "(as (cont/T i32/T) (cont/bind "))))
+
+(fn/private group-names [(source text/T)] (array/T text/T)
+  (text/split (array/get (text/split (after source "(wasm/rec [") "])") 0) " "))
+
+(fn/private recursive-types [(source text/T)] bool/T
+  (match (group-names source)
+    ((:array callback task)
+      (and
+        (= (count source "(wasm/rec ") 1)
+        (text/contains source (text/format "(fn/type " callback " (FnRef (Nullable " task ") i32/T))"))
+        (text/contains source (text/format "(cont/type " task " " callback ")"))
+        (= (count (text/replace source "\n" " ") (text/format ":wasm/type " callback " ")) 2)))
+    (_ false)))
+
+; Checks type sharing and annotations in each recovered generation.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array kind path)
+      (let/* [
+        (source (match (cli/read-file-text path) ((Ok value) value) (_ (trap))))
+        (ok (match kind
+          ("bound" (and (instructions) (! (text/contains source "(as (cont/T "))))
+          ("open" (open-types source))
+          ("recursive" (recursive-types source))
+          ("switch" (= (array/length (group-names source)) 4))
+          (_ false)))]
+        (if ok () (do (cli/eprintln path) (cli/eprintln source) (cli/exit 1)))))
+    (_ (trap))))

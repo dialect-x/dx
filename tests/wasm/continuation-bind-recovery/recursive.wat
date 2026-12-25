@@ -1,0 +1,23 @@
+(module
+  (rec (type $step (func (param (ref null $k)) (result i32))) (type $k (cont $step)))
+  (rec (type $alias (func (param (ref null $next)) (result i32))) (type $next (cont $alias)))
+  (type $outside (func (param (ref null $next)) (result i32)))
+  (type $ordinary (cont $outside))
+  (tag $swap (result i32))
+  (table 1 funcref)
+  (global $empty (ref null $k) ref.null $next)
+  (func $work (type $alias)
+    local.get 0 ref.is_null
+    if (result i32) i32.const 40
+    else local.get 0 switch $next $swap ref.is_null i32.const 42 i32.add end)
+  (func $plain (type $outside) i32.const 7)
+  (elem (i32.const 0) $work)
+  (elem declare func $plain)
+  (func (export "run") (result i32)
+    ref.func $work cont.new $k ref.func $work cont.new $next resume $k (on $swap switch))
+  (func (export "plain") (result i32)
+    ref.null $k ref.func $plain cont.new $ordinary resume $ordinary)
+  (func (export "inside") (result i32)
+    global.get $empty i32.const 0 call_indirect (type $step))
+  (func (export "outside") (result i32)
+    ref.null $next i32.const 0 call_indirect (type $outside)))
