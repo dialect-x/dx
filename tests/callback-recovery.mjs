@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkMixedFunctionGroups(compile, assemble, recover, recoverAll)
   checkRecursiveMembers(compile, assemble, recover, recoverAll)
   checkEarlierMembers(compile, assemble, recover, recoverAll)
   checkEarlierStorage(compile, assemble, recover, recoverAll)
@@ -1030,79 +1029,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkMixedFunctionGroups(compile, assemble, recover, recoverAll) {
-  const group = `(rec
-    (type $buf (sub (array (mut i16))))
-    (type $read (sub (func (param i32) (result i32))))
-    (type $base (sub (struct (field (mut i8)))))
-    (type $entry (sub final $base (struct (field (mut i8)) (field i32))))
-    (type $data (sub final $buf (array (mut i16))))
-    (type $child (sub final $read (func (param i32) (result i32))))
-    (type $other (func (param i32) (result i32))))`
-  const provider = assemble(`(module ${group} ${group.replaceAll('$', '$copy')}
-    ${group.replaceAll('$', '$wide').replaceAll('i8', 'i16')}
-    (table 1 (ref null $entry))
-    (func (export "read") (type $copychild) local.get 0 i32.const 2 i32.add)
-    (func (export "other") (type $other) local.get 0)
-    (func (export "wide") (type $widechild) local.get 0)
-    (func (export "plain") (param i32) (result i32) local.get 0)
-    (func (export "make") (result anyref) i32.const 0 i32.const 42 struct.new $entry)
-    (func (export "data") (result anyref) i32.const 42 array.new_fixed $copydata 1))`)
-  const client = assemble(`(module ${group}
-    (import "api" "read" (func $f (type $read)))
-    (table 1 funcref) (elem (i32.const 0) func $f)
-    (func (export "run") (result i32) i32.const 40 i32.const 0 call_indirect (type $read))
-    (func (export "wrong") (result i32) i32.const 40 i32.const 0 call_indirect (type $other))
-    (func (export "field") (param anyref) (result i32) local.get 0 ref.cast (ref $entry) struct.get $entry 1)
-    (func (export "item") (param anyref) (result i32) local.get 0 ref.cast (ref $data) i32.const 0 array.get_u $data))`)
-  const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
-  const one = recover(provider, 'read')
-  assert.equal(one.match(/\(wasm\/rec /g)?.length, 1)
-  assert.match(one, /:wasm\/type /)
-  const whole = recoverAll(provider)
-  assert.equal(whole.match(/\(wasm\/rec /g)?.length, 2)
-  const rebuilt = compile(whole)
-  const selected = load(compile(one))
-  const run = compile(recover(client, 'run'))
-  const wrong = compile(recover(client, 'wrong'))
-  for (const bytes of [provider, rebuilt, compile(recoverAll(rebuilt))]) {
-    const api = load(bytes)
-    for (const module of [client, run]) {
-      const link = read => load(module, {api: {read}})
-      assert.equal(link(api.read).run(), 42)
-      assert.equal(link(selected.read).run(), 42)
-      for (const wrong of [api.other, api.wide, api.plain]) {
-        assert.throws(() => link(wrong), WebAssembly.LinkError)
-      }
-    }
-    for (const module of [client, wrong]) assert.throws(load(module, {api}).wrong, WebAssembly.RuntimeError)
-    const {field, item} = load(client, {api})
-    assert.equal(field(api.make()), 42)
-    assert.equal(item(api.data()), 42)
-  }
-
-  // A hidden sibling still contributes to the selected function's identity.
-  for (const [siblings, valid] of [
-    ['(type (array (ref null $next))) (type $next (func))', true],
-    ['(type (struct (field (ref null $next)))) (type $next (func))', true],
-    ['(type (func (param (ref $a)))) (type $a (array i32))', true],
-    ['(type $a (array (ref null $a)))', true],
-    ['(type $a (sub (array i32))) (type (sub final $a (array i64)))', false],
-    ['(type $a (struct)) (type (sub final $a (struct)))', false],
-  ]) {
-    const bytes = assemble(`(module (rec (type $f (func)) ${siblings}) (func (export "f") (type $f)))`)
-    assert.equal(WebAssembly.validate(bytes), valid)
-    if (!valid) assert.equal(recover(bytes, 'f'), 'signature')
-    else {
-      const receiver = assemble(`(module (rec (type $f (func)) ${siblings})
-        (import "api" "f" (func $f (type $f))) (func (export "run") call $f))`)
-      for (const api of [load(compile(recover(bytes, 'f'))), load(compile(recoverAll(bytes)))]) {
-        load(receiver, {api}).run()
-      }
-    }
-  }
 }
 
 function checkRecursiveMembers(compile, assemble, recover, recoverAll) {

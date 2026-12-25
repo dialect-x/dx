@@ -1,0 +1,10 @@
+(register "reader")
+(module
+  (import "provider" "make" (func $make (result anyref)))
+  (import "provider" "data" (func $data (result anyref)))
+  (import "reader" "field" (func $field (param anyref) (result i32)))
+  (import "reader" "item" (func $item (param anyref) (result i32)))
+  (func (export "field") (result i32) call $make call $field)
+  (func (export "item") (result i32) call $data call $item))
+(assert_return (invoke "field") (i32.const 42))
+(assert_return (invoke "item") (i32.const 42))
