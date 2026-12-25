@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [global recovery group](tests/wasm/global-recovery/run.sh) checks imported global identity, alias writes, instance isolation and name collisions without Node.
-It also verifies shared memory growth and fixed memory limits.
+The [memory checks](tests/wasm/global-recovery/memory.sh) cover bulk operations, naming conflicts and imported memory identity without Node.
+Wasmtime verifies writes across the host boundary and growth through two local aliases.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move memory name collisions, aliasing and bulk operations from `tests/cli-recovery.mjs` to Wasmtime.
-Check both imported and locally defined memories across the host boundary.
+Move selected table exports and mutable function slots from `tests/cli-recovery.mjs` to Wasmtime.
+Check function exchange, alias writes, null traps and growth limits.
 
 ## Bootstrap details
 

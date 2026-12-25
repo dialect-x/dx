@@ -229,67 +229,6 @@ assert.equal(malformedElements.status, 1)
 assert.equal(malformedElements.stdout, '')
 assert.match(malformedElements.stderr, /invalid Wasm element section/)
 
-// A memory and a parameter compete for the same name.
-for (const module of recoveredModules(`(module (memory $x 1)
-  (data (i32.const 4) "A")
-  (func (export "f") (param $x i32) (result i32) (i32.load $x (local.get $x))))`)) {
-  const {f} = new WebAssembly.Instance(module).exports
-  assert.equal(f(0), 0)
-  assert.equal(f(4), 65)
-}
-const shadowSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-assert.match(shadowSource, /\(memory x 1\)/)
-assert.match(shadowSource, /\(p0 i32\/T\)/)
-assert.match(shadowSource, /\(memory\/load-i32 x /)
-
-const memoryWat = `(module
-  (import "env" "heap" (memory $host 1 2))
-  (memory $local 1 2)
-  (data (memory $local) (i32.const 0) "A")
-  (export "local" (memory $local)) (export "alias" (memory $local))
-  (export "external" (memory $host))
-  (func (export "read") (result i32) (i32.load8_u $local (i32.const 0))))`
-for (const module of recoveredModules(memoryWat, ['local', 'external', 'alias', 'read'])) {
-  const heap = new WebAssembly.Memory({initial: 1, maximum: 2})
-  const api = new WebAssembly.Instance(module, {env: {heap}}).exports
-  assert.equal(api.external, heap)
-  assert.equal(api.local, api.alias)
-  assert.equal(api.read(), 65)
-  new Uint8Array(api.alias.buffer)[0] = 42
-  assert.equal(api.read(), 42)
-  assert.equal(new Uint8Array(heap.buffer)[0], 0)
-  assert.equal(api.local.grow(1), 1)
-  assert.equal(api.alias.buffer.byteLength, 131072)
-  assert.throws(() => api.alias.grow(1), RangeError)
-}
-const memorySource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(import/memory host ', '(memory local ', '(data d0 local ',
-  '(memory/load-byte local ', '(export "external" (memory host))', '(export "alias" (memory local))']) {
-  assert.ok(memorySource.includes(fragment), memorySource)
-}
-
-const bulkNames = `(module
-  (memory $dest 1 2) (memory $src 1) (memory $dup (@name "src") 1)
-  (memory $collision (@name "payload") 1)
-  (data $bytes "A")
-  (func $payload (result i32) (memory.size $collision))
-  (func (export "run") (result i32)
-    (memory.init $src $bytes (i32.const 0) (i32.const 0) (i32.const 1))
-    (memory.fill $src (i32.const 1) (i32.const 66) (i32.const 1))
-    (memory.copy $dest $src (i32.const 4) (i32.const 0) (i32.const 2))
-    (i32.store8 $dup (i32.const 0) (i32.const 3))
-    (i32.add (i32.load16_u $dest (i32.const 4))
-      (i32.add (memory.grow $dest (i32.const 1))
-        (i32.add (call $payload) (i32.load8_u $dup (i32.const 0)))))))`
-for (const module of recoveredModules(bulkNames)) {
-  assert.equal(new WebAssembly.Instance(module).exports.run(), 0x4241 + 5)
-}
-const bulkSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(memory/init src bytes ', '(memory/fill src ', '(memory/copy dest src ',
-  '(memory/grow dest ', '(memory/store-byte m2 ', '(memory/size m3)']) {
-  assert.ok(bulkSource.includes(fragment), bulkSource)
-}
-
 const tableWat = `(module
   (type $unary (func (param i32) (result i32)))
   (import "env" "callbacks" (table $host 1 2 funcref))

@@ -57,4 +57,5 @@ WAST
 done
 
 source "$fixtures/fields.sh"
-wasmtime wast -W exceptions=y,threads=y "$work/check.wast"
+source "$fixtures/memory.sh"
+wasmtime wast -W exceptions=y,threads=y,multi-memory=y "$work/check.wast"

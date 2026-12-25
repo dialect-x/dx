@@ -1,0 +1,13 @@
+(module
+  (memory $dest 1 2) (memory $src 1) (memory $dup (@name "src") 1)
+  (memory $collision (@name "payload") 1)
+  (data $bytes "A")
+  (func $payload (result i32) (memory.size $collision))
+  (func (export "run") (result i32)
+    (memory.init $src $bytes (i32.const 0) (i32.const 0) (i32.const 1))
+    (memory.fill $src (i32.const 1) (i32.const 66) (i32.const 1))
+    (memory.copy $dest $src (i32.const 4) (i32.const 0) (i32.const 2))
+    (i32.store8 $dup (i32.const 0) (i32.const 3))
+    (i32.add (i32.load16_u $dest (i32.const 4))
+      (i32.add (memory.grow $dest (i32.const 1))
+        (i32.add (call $payload) (i32.load8_u $dup (i32.const 0)))))))
