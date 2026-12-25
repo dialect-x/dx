@@ -238,7 +238,8 @@ if [[ ( $* == *'build-inputs'* || $* == *'mapped-build'* ) && -n $NO_REBUILD ]];
   echo "unexpected rebuild" >&2
   exit 1
 fi
-if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* ]]; then
+if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* &&
+      " $* " != *" --entry session-line.dx build-inputs "* && $* != */session-line.wasm ]]; then
   echo "unexpected compiler heap" >&2
   exit 1
 fi
@@ -336,7 +337,7 @@ function checkExplicit() {
     for (const mode of ['check', 'build']) {
       const result = execFileSync(dx, [mode, '--compiler', resolve(seed), '--stdio', source], {
         cwd: app, input: mode + '\n', encoding: 'utf8',
-        env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
+        env: {...env, DX_CACHE_DIR: join(work, 'session heaps'), EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
       })
       assert.deepEqual(JSON.parse(result), {ok: true})
     }
@@ -811,7 +812,13 @@ function checkExplicit() {
   })
   const type = {ok: true, type: '(-> i32/T)'}
   assert.deepEqual(replies.trim().split('\n').map(line => JSON.parse(line)), [type, {ok: true}, type])
-  assert.match(readFileSync(sessionLog, 'utf8'), /^[^\n]+\n$/)
+  const sessions = readFileSync(sessionLog, 'utf8').trim().split('\n')
+  if (process.platform === 'linux' && process.arch === 'x64') {
+    assert.equal(sessions.length, 3)
+    assert.match(sessions[0], / --entry session-line\.dx build-inputs -- --proof /)
+    assert.match(sessions[1], /\/session-line\.wasm$/)
+    assert.match(sessions[2], / --entry app\.dx session inspect /)
+  } else assert.equal(sessions.length, 1)
   for (const args of [['test'], ['run', 'app.dx'], ['select', '(form fn)', 'app.dx'], ['fix', 'app.dx'], ['search', '--help']]) {
     const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8', env})
     assert.equal(result.status, 2, result.stderr)

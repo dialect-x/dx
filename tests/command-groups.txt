@@ -153,6 +153,7 @@ all checkout-batch script tests/commands/checkout-batch.sh --compiler
 all checkout-markdown script tests/commands/checkout-markdown.sh --compiler
 all checkout-workspace script tests/commands/checkout-workspace.sh --compiler
 all checkout-session script tests/commands/checkout-session.sh --compiler
+all checkout-check script tests/commands/checkout-check.sh --compiler
 all dx-test wasi tests/dx-test.mjs
 all documentation script tests/commands/documentation.sh
 all manual script tests/commands/manual.sh

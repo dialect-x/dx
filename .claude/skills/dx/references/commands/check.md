@@ -92,6 +92,7 @@ The member must match exactly, be public and have the required declaration kind.
 The checker skips ambiguous matches and leaves an already bound prefix alone.
 
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
+On Linux amd64 with Bash 5 and procfs, a checkout with only the compiler seed in `lib/` can start the [portable checker](../../../../../docs/spec/sessions.md) without Node.
 On Linux amd64, run `tools/build-host.sh` to enable native check and build sessions with the Wasmtime C API SDK.
 Loose files and local libraries can use the resident checker without Node.
 This includes direct paths to regular files in `std/` and `compiler/` at the checkout root without a workspace or manifest.

@@ -18,11 +18,27 @@ same_session() {
   if [[ $library == yes ]]; then [[ -f $manifest ]]; else [[ ! -e $manifest ]]; fi
 }
 
+# Select the checker heap once per worker from the entry and first request.
+checker_heap() {
+  local size=0 value=0 heap=67108864
+  if [[ -f $entry && ! -L $entry ]]; then size=$(stat -c %s -- "$entry" 2>/dev/null) || size=0; fi
+  available_memory 2>/dev/null || value=0
+  if [[ ${entry%/*} -ef $repo/compiler ]]; then
+    heap=268435456
+    if [[ $entry == *.test.dx ]]; then heap=536870912; fi
+    if (( value >= 33554432 )) && [[ $entry == *.test.dx || $size -ge 65536 ]]; then heap=1610612736; fi
+  elif (( value >= 1048576 && (size >= 32768 || ${#request} >= 32768) )); then heap=268435456
+  elif (( value >= 33554432 )); then heap=134217728
+  fi
+  plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
+}
+
 open_session() {
   local label=$entry compiler=$standalone dir heap root_fd input output
   local -a source=()
   close_session
   inspection_file "$workspace" --skip-size || return 1
+  if [[ $mode == check ]] && (( checkout_session )); then checker_heap; fi
   exec {project}<"$directory" || return 1
   exec {standard}<"$repo/std" || return 1
   if [[ -n $workspace ]]; then exec {grant}<"$workspace" || return 1; fi
@@ -94,15 +110,23 @@ portable_session() {
   # Leave unsupported layouts to the general launcher before reading the first request.
   inspection_file "$workspace" --skip-size || return 0
   stream_work || exit 1
-  cp -- "$standalone" "$work/dx.wasm"
+  if [[ -n $local_seed ]]; then
+    if prepare_checkout "$work/dx.wasm" </dev/null; then :
+    elif [[ $? == 1 ]]; then exit 1
+    else release_stream_tool; return 0
+    fi
+  else cp -- "$standalone" "$work/dx.wasm"
+  fi
   exec {image}<"$work/dx.wasm"
-  if [[ $mode == check ]]; then release_stream_tool; fi
   local framer=$repo/lib/session-line.wasm
+  if (( checkout_session )); then
+    local run_module compiler_choice=default
+    prepare_compiler_tool "/proc/self/fd/$image" session-line tools </dev/null || { release_stream_tool; return 0; }
+    framer=$run_module
+  elif [[ $mode == check ]]; then release_stream_tool
+  fi
   if [[ $mode == test ]]; then
     if (( portable_checkout )); then
-      local run_module compiler_choice=default
-      prepare_compiler_tool "/proc/self/fd/$image" session-line tools </dev/null || { release_stream_tool; return 0; }
-      framer=$run_module
       prepare_compiler_tool "/proc/self/fd/$image" test-wrapper </dev/null || { release_stream_tool; return 0; }
       portable_wrapper=$run_module
     fi
