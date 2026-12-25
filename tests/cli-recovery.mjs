@@ -43,45 +43,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-const localNames = `(module (func (export "f") (result i32) (local i32) (local $x i32)
-  i32.const 1 local.set 0 i32.const 2 local.set $x local.get 0 local.get $x i32.add))`
-for (const module of recoveredModules(localNames)) {
-  assert.equal(new WebAssembly.Instance(module).exports.f(), 3)
-}
-assert.match(readFileSync(join(root, 'selected.dx'), 'utf8'), /\(x 2\)/)
-
-const namedSlots = `(module
-  (func $helper (result i32) i32.const 1)
-  (func (export "update") (param $arg i32) (result i32)
-    (local $old i32) (local $dup (@name "arg") i32)
-    (local $v3 i32) (local $helper i32) (local $zero i32)
-    local.get $arg local.set $old
-    local.get $old i32.const 3 local.tee $old i32.add
-    local.get $arg local.set $dup i32.const 7 local.set $v3 call $helper local.set $helper
-    local.get $dup i32.add local.get $v3 i32.add local.get $helper i32.add local.get $zero i32.add)
-  (func (export "branch") (param $flag i32) (result i32) (local $score i32)
-    i32.const 6 local.set $score local.get $score
-    local.get $flag if i32.const 4 local.set $score end
-    local.get $score i32.sub)
-  (func (export "wide") (result i64) (local $wideZero i64) local.get $wideZero)
-  (func (export "empty") (result i32) (local $node eqref) local.get $node ref.is_null))`
-for (const module of recoveredModules(namedSlots)) {
-  const {update, branch, wide, empty} = new WebAssembly.Instance(module).exports
-  assert.equal(update(10), 31)
-  assert.equal(branch(0), 0)
-  assert.equal(branch(1), 2)
-  assert.equal(wide(), 0n)
-  assert.equal(empty(), 1)
-}
-const slotSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-assert.match(slotSource, /\(old arg\)/)
-assert.match(slotSource, /\(score \(array\/literal i32\/T 6\)\)/)
-assert.doesNotMatch(slotSource, /\(array\/set score 0 6\)/)
-assert.match(slotSource, /\(array\/set score 0 4\)/)
-assert.match(slotSource, /\(zero 0\)/)
-assert.match(slotSource, /\(wideZero /)
-assert.match(slotSource, /\(node \(ref\/null /)
-
 const privateFunctions = `(module
   (rec)
   (import "host" "visit" (func $visit (param i32)))

@@ -86,6 +86,7 @@ An abbreviated parameter and result list can resolve to the open type.
 Check that the matching imports link and substituting the final function for the open one fails.
 Use `cli-indirect-recovery` for [equivalent recursive record groups and distinct sibling slots](../../../../../tests/wasm/cli-indirect-recovery/records.sh).
 Use `cli-callback-recovery` for grouped exports, record fields and [multi-result branches and callbacks](../../../../../tests/wasm/cli-callback-recovery/vectors.sh) before and after recovery.
+The [local name tests](../../../../../tests/wasm/cli-callback-recovery/slots.sh) check local defaults, collisions and conditional updates in both modules.
 The [shared counter](../../../../../tests/wasm/cli-callback-recovery/shared.sh) checks the selected export order, alias indices and start effects.
 Use [the resident session](../../../../../tests/wasm/cli-recovery-session/edits.sh) to check escaped export names containing a null byte.
 The [open function groups](../../../../../tests/wasm/cli-callback-recovery/open.sh) pass records through both consumers’ tables and check the exact diagnostics for unsupported references to earlier groups.
