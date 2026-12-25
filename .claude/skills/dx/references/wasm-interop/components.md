@@ -2,6 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Wasm interfaces](../wasm-interop.md) · [Glossary](../../../../../docs/glossary.md)
 
+Start with the [WASI component guide](../../../../../docs/guide/component.md) to generate typed adapters for imports, exports and resources.
 Follow the [motion example](../../../../../wit/README.md#motion) for a pure scalar export.
 Use a [named component](../commands/targets.md#named-components) for the complete build.
 For manual assembly build a core module with the self-hosted compiler and select the exact package version and world when embedding WIT.

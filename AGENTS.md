@@ -120,7 +120,7 @@ The [focused checks](.claude/skills/dx-compiler/references/migration/signatures.
 Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter.
 
 For scalar exports and string lifting, start with `tests/commands.sh motion component-boolean component-string`.
-For WIT adapter generator changes, run `tests/commands.sh component line-count web-echo web-fetch` and regenerate the [WASI example adapters](docs/spec/components.md#wasi-command) if they changed.
+For WIT adapter generator changes, run `tests/commands.sh component component-guide line-count web-echo web-fetch` and regenerate the [WASI example adapters](docs/spec/components.md#wasi-command) if they changed.
 For component import or provider changes, run `tests/commands.sh component component-imports component-boolean provider` and `./dx test tools/wit.test.dx tools/provider.test.dx`.
 Compare retained core names with the final component's WIT because encoding can remap a compatible version.
 Include `tests/commands.sh --native component-host` for the viewport hosts.
@@ -146,6 +146,8 @@ Run `tests/commands.sh test-report` to check that the lists agree and add `comma
 
 Start with `tests/commands.sh --list --changed` for edits to [registered command scripts](tests/command-groups.txt) or [their inputs](tests/command-inputs.txt) and omit `--list` to run them.
 When adding a script group or fixture, list every fixture consumer in [the input inventory](tests/command-inputs.txt).
+If the group reads a file under `docs/` or another directory that the clean bootstrap leaves out, add it to the copied files in `tests/bootstrap.mjs`.
+Check a new group in that copy with `node tests/bootstrap.mjs "$(node tools/local-compiler.mjs)" --commands-only GROUP`.
 For [additions to either inventory](docs/spec/compiler-tests.md), check that `--list --changed` includes `script-runner` and the affected groups.
 Use `tests/commands.sh --list` for focused command checks.
 On Linux amd64, use `tests/commands.sh --native check-session` for resident checker edits and `tests/commands.sh --native build-session` for build and publication changes.

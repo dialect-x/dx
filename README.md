@@ -228,7 +228,7 @@ The [documentation index](docs/index.md) links to the language, standard library
 | A script or command | [Run scripts](docs/guide/scripts.md) · [Write a CLI](docs/guide/cli.md) |
 | Files and services | [Filter streams](docs/guide/filters.md) · [Serve JSON-RPC and HTTP](docs/guide/rpc.md) |
 | Source and project data | [Inspect code, edit forms and query tables](docs/guide/inspection.md) |
-| A Wasm host or editor | [Build a module](docs/guide/wasm.md) · [Embed the compiler](docs/guide/embedding.md) |
+| A Wasm host or editor | [Build a module](docs/guide/wasm.md) · [Build a WASI component](docs/guide/component.md) · [Embed the compiler](docs/guide/embedding.md) |
 | A local toolchain | [Install outside the checkout](docs/guide/installation.md) · [Rebuild the compiler](docs/guide/compiler.md) |
 
 The [live spec](spec.md) tracks implemented behavior, [design goals](spec.md#design-goals) and the next milestone.

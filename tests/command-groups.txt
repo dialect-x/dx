@@ -8,6 +8,7 @@ all component-string script tests/commands/component-string.sh --native
 all line-count script tests/commands/line-count.sh
 all web-echo script tests/commands/web-echo.sh
 all web-fetch script tests/commands/web-fetch.sh
+all component-guide script tests/commands/component-guide.sh
 all effect-model script verify/effect.sh --compiler
 all compile-evaluator node tests/compile-evaluator.mjs
 all compile-transport node tests/compile-transport.mjs @compiler

@@ -29,6 +29,7 @@ Run the commands from the repository root unless a guide specifies a different d
 | Work with data | [Filter streams](guide/filters.md) | [JSON Lines and CSV](guide/filters.md#stream-json-lines-and-csv) · [Typed tables](guide/inspection.md#typed-tables-and-reports) |
 | Build a service | [JSON-RPC and HTTP](guide/rpc.md) | [Edit unsaved buffers](guide/rpc.md#query-and-edit-an-unsaved-buffer) · [Connect over TCP](guide/rpc.md#connect-over-tcp) |
 | Inspect a project | [Inspect source and data](guide/inspection.md) | [Find and edit code](guide/inspection.md#finding-and-editing-code) · [Reuse a matched expression](../.claude/skills/dx/references/commands/rewrite.md) |
+| Build a component | [Build a WASI component](guide/component.md) | [WASI examples](../app/README.md#count-lines-through-wasi) · [Component reference](spec/components.md) |
 | Embed dX | [Build a Wasm module](guide/wasm.md) | [Text extension](guide/wasm.md#embed-a-text-extension) · [In-memory compiler](guide/embedding.md) |
 | Verify the compiler | [Build and test the compiler](guide/compiler.md) | [Bootstrap from a seed](guide/compiler.md#bootstrap-the-standalone-compiler) · [Run focused tests](guide/compiler.md#run-focused-tests) |
 

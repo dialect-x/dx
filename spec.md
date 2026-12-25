@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Write a guide that builds a WASI component from an empty directory.
-Cover the world, generated adapters, resource ownership, tests and running the result, and check every command in the guide.
+Generate adapters for fixed-length WIT lists.
+Lay out the elements inline as the canonical ABI requires and trap when a dX array has a different length.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

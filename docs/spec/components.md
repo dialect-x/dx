@@ -59,6 +59,7 @@ Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete i
 
 ## Generating all adapter modules
 
+Follow the [WASI component guide](../guide/component.md) for a complete example.
 Run `dx deps --wit --target NAME --write-adapters MODULE [DIR]` to write every generated module for a component target.
 `MODULE` names the dX module that implements the exports.
 
