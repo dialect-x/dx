@@ -20,12 +20,20 @@ git ls-files --others --exclude-standard -z >>"$work/changes"
 if [[ -f tools/bootstrap.sh && -x lib/test-host ]]; then
   tools/test-host.sh --check || tools/test-host.sh --refresh
 fi
-if [[ ! -f lib/test-files.wasm || ! -f lib/test-record.wasm ]]; then
+walker=lib/test-files.wasm
+reader=lib/test-record.wasm
+portable=no
+if [[ -f tools/bootstrap.sh && ! -e lib/test-host ]]; then
+  portable=yes
+  # Discovery must still work while the checkout compiler is being edited.
+  walker=$work/test-files.wasm
+  ./dx build --compiler lib/dx.wasm tools/test-files.dx -o "$walker"
+elif [[ ! -f $walker || ! -f $reader ]]; then
   echo 'Run tools/test-host.sh to install the checkout test helpers.' >&2
   exit 1
 fi
 runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
-"${runner[@]}" --dir "$PWD::root0" lib/test-files.wasm "$PWD" "" ./ >"$work/files"
+"${runner[@]}" --dir "$PWD::root0" "$walker" "$PWD" "" ./ >"$work/files"
 mapfile -d '' -t files <"$work/files"
 (( ${#files[@]} > 1 )) || { echo 'No checkout suites discovered' >&2; exit 1; }
 cache=${DX_CACHE_DIR:-$PWD/_build}/dx-tests-v4
@@ -51,6 +59,10 @@ if [[ -z $compiler && ( $list == no || $all == no ) ]]; then
 fi
 selected=("${files[@]:1}")
 if [[ $all == no ]]; then
+  if [[ $portable == yes ]]; then
+    reader=$work/test-record.wasm
+    ./dx build --compiler lib/dx.wasm compiler/test-record.dx -o "$reader"
+  fi
   # Reuse the listing reader with the same directory grants as dx test.
   roots=() grants=()
   declare -A seen=()
@@ -72,7 +84,7 @@ if [[ $all == no ]]; then
       cat "$work/changes"
       printf '%s\0' "" "${files[@]}"
     } | "${runner[@]}" --dir "$cache::cache" --dir "$PWD/std::std" "${grants[@]}" \
-      lib/test-record.wasm "$mode" "$PWD" "$PWD/std" "${digest%% *}" "${roots[@]}" >"$work/part-$first"
+      "$reader" "$mode" "$PWD" "$PWD/std" "${digest%% *}" "${roots[@]}" >"$work/part-$first"
   }
   # Spread large compiler suites across workers and restore discovery order below.
   workers=$limit
@@ -127,7 +139,7 @@ else
     file=${selected[0]}
     dir=.
     if [[ $file == */* ]]; then dir=${file%/*}; fi
-    if [[ ! -e $dir/dx.lib && ! -L $dir/dx.lib ]]; then
+    if [[ $portable == no && ! -e $dir/dx.lib && ! -L $dir/dx.lib ]]; then
       # A focused loose run updates its module cache independently of the discovery listing.
       ./dx test --compiler "$compiler" --list -- "$file" >/dev/null 2>"$work/list-error" &
       listing=$!
@@ -139,7 +151,7 @@ else
       fi
       exit "$status"
     fi
-    # Library suites still need workspace discovery.
+    # The portable runner and library suites publish listings during discovery.
     jobs=(--jobs 1)
   fi
   ./dx test --compiler "$compiler" "${jobs[@]}" -- "${selected[@]}"

@@ -6,6 +6,9 @@
 
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.
 Use [`tests/changed.sh`](../../tests/changed.sh) for fast feedback on checkout edits after a full `./dx test` run.
+With only the checkout seed installed, the selector builds the walker on demand and builds the listing reader only when it can narrow the selection.
+Both builds use the seed directly so a broad `--list` preview still works during a compiler edit.
+Run `tests/commands.sh checkout-changed` to check both compiler selections without Node.
 When the installed test helpers are stale, the selector runs `tools/test-host.sh --refresh` before discovery, including for `--list`.
 This rebuilds the Wasm helpers and reuses the native executable if its sources and identity still match the installation record.
 The checkout records the union of the source paths read by the discovery, listing and reporting helpers.

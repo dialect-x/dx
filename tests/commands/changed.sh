@@ -2,17 +2,36 @@
 # Checks suite selection against real listing records in a disposable checkout.
 set -euCo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+portable=no
+if [[ ${1-} == --compiler ]]; then
+  [[ $(uname -sm) == 'Linux x86_64' && $BASH_VERSINFO -ge 5 ]] || exit 0
+  portable=yes
+  compiler=$2
+  if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR=$work/cache
 mkdir -p "$work/sample suite"/{tests,tools,example}
 cd "$work/sample suite"
+while IFS= read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)
 git init -q
 cp "$repo/dx" .
 cp "$repo/tests/changed.sh" tests/
 cp "$repo/tools/"{test-command,command-help}.sh tools/
 cp -R "$repo/std" .
-ln -s "${1:-$repo}/lib" lib
+if [[ $portable == yes ]]; then
+  mkdir compiler lib blocked
+  cp "$compiler" lib/dx.wasm
+  cp "$repo"/compiler/*.dx compiler/
+  cp "$repo"/tools/*.{dx,sh,wat} tools/
+  rm -- compiler/*.test.dx tools/*.test.dx
+  printf '%s\n' '#!/bin/sh' 'touch "${0%/*}/node-called"' 'exit 91' >blocked/node
+  chmod +x blocked/node
+  export PATH="$PWD/blocked:$PATH"
+else
+  ln -s "${1:-$repo}/lib" lib
+fi
 echo '(fn value [] i32/T 42)' >example/leaf.dx
 printf '%s\n' '(import leaf)' '(fn answer [] i32/T (leaf/value))' >example/middle.dx
 printf '%s\n' '(import middle)' '(test "dependent" (= (middle/answer) 42))' >example/first.test.dx
@@ -32,17 +51,29 @@ grep -qx '1 passed, 0 failed, 0 file errors' "$work/edit"
 "${changed[@]}" --list >"$work/warm"
 echo example/first.test.dx | cmp - "$work/warm"
 # A compiler edit selects everything even without a buildable compiler.
-mkdir compiler
+if [[ $portable == yes ]]; then mv compiler/lookup.dx "$work/lookup.dx"; else mkdir compiler; fi
 echo '(' >compiler/lookup.dx
 bash tests/changed.sh --explain --list >"$work/broad" 2>"$work/broad-reason"
 grep -Fxq 'All suites: shared input compiler/lookup.dx' "$work/broad-reason"
 printf '%s\n' example/{first,second}.test.dx | cmp - "$work/broad"
 rm compiler/lookup.dx
+if [[ $portable == yes ]]; then mv "$work/lookup.dx" compiler/lookup.dx; fi
 # The parallel listing must be available immediately after accepting the edit.
 git add example/leaf.dx
 git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm edit
 "${changed[@]}" --list >"$work/accepted"
 [[ ! -s $work/accepted ]]
+if [[ $portable == yes ]]; then
+  export DX_CACHE_DIR=$work/default-cache
+  bash tests/changed.sh >"$work/default"
+  grep -qx '2 passed, 0 failed, 0 file errors' "$work/default"
+  bash tests/changed.sh --list >"$work/default-clean"
+  [[ ! -s $work/default-clean ]]
+  echo >>example/leaf.dx
+  bash tests/changed.sh --list >"$work/default-edit"
+  echo example/first.test.dx | cmp - "$work/default-edit"
+  export DX_CACHE_DIR=$work/cache
+fi
 echo '(fn value [] i32/T false)' >|example/leaf.dx
 if "${changed[@]}" >"$work/type" 2>&1; then exit 1; fi
 [[ $(grep -c 'function result expects i32/T, got bool/T' "$work/type") == 1 ]]
@@ -89,3 +120,6 @@ SH
 chmod +x "$work/bin/wasmtime"
 if PATH="$work/bin:$PATH" "${changed[@]}" --jobs 2 --list >"$work/partial"; then exit 1
 else [[ $? == 17 && ! -s $work/partial ]]; fi
+if [[ $portable == yes ]]; then
+  [[ ! -e blocked/node-called && ! -e lib/test-files.wasm && ! -e lib/test-record.wasm ]]
+fi
