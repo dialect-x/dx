@@ -872,7 +872,7 @@ interface display {
   use demo:shared/types@1.0.0.{state};
   read: func() -> state;
 }
-world deliver { export display; }
+world deliver { use demo:shared/types@1.0.0.{state as publication-state}; export display; }
 world consume { import display; import demo:shared/types@1.0.0; export answer: func() -> s32; }
 '''
     types = '''package demo:shared@1.0.0;
@@ -1004,6 +1004,11 @@ world owner { export types; }
     edges = [(edge['consumer'], edge['provider']) for edge in report['composition']['edges']
              if edge['interface'] == 'demo:shared/types@1.0.0']
     assert len(edges) == 2 and set(edges) == {(None, 'types/types'), ('screen/main', 'types/types')}
+    alias, = report['composition']['typeBindings']
+    assert {key: value for key, value in alias.items() if key != 'artifact'} == {
+        'consumer': 'screen/main', 'alias': 'publication-state', 'interface': 'demo:shared/types@1.0.0',
+        'typeName': 'state', 'provider': 'types/types',
+    }, alias
     assert run(0, 'run', '--target', 'demo', '--compose-providers', 'linux-x86-64', triple, 'release',
                *providers, '--invoke', 'answer()', cwd=app).strip() == '42'
 

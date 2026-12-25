@@ -76,6 +76,28 @@
     ((Ok (:array {module "dx:viewport/metrics@0.1.0" name "width" signature "() -> s32"})) true)
     (_ false)))
 
+(test "a world type alias keeps the imported version through nested function value types"
+  (let source (text/format
+    "{\"worlds\":[{\"imports\":{\"interface-0\":{\"interface\":{\"id\":0}},\"state\":{\"type\":1}},"
+    "\"exports\":{\"answer\":{\"function\":{\"kind\":\"freestanding\",\"params\":[{\"name\":\"value\",\"type\":2}],\"result\":1}},"
+    "\"unrelated\":{\"function\":{\"kind\":\"freestanding\",\"params\":[],\"result\":3}}}}],"
+    "\"interfaces\":[{\"name\":\"channel\",\"package\":1},{\"name\":\"channel\",\"package\":0}],"
+    "\"packages\":[{\"name\":\"demo:enums@1.0.0\"},{\"name\":\"demo:enums@1.0.1\"}],"
+    "\"types\":[{\"name\":\"mode\",\"owner\":{\"interface\":0},\"kind\":{\"enum\":{\"cases\":[]}}},"
+    "{\"name\":\"state\",\"owner\":{\"world\":0},\"kind\":{\"type\":0}},{\"kind\":{\"option\":1}},"
+    "{\"name\":\"mode\",\"owner\":{\"interface\":1},\"kind\":{\"enum\":{\"cases\":[]}}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (match (wit/type-aliases graph)
+          ((Ok (:as (:array {label "state" module "demo:enums/channel@1.0.1" field "mode" index 1}) aliases))
+            (match (wit/alias-export-signatures graph aliases)
+              ((Ok (:array {name "answer" tag 64 params (:array {label "value"
+                value (Defined 107 (:array (Value (Named "state"))))}) result (Some (Named "state"))
+                aliases (:array "state")})) true)
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
 (test "WIT variants preserve parameter and case order across unrelated type and documentation changes"
   (match (read "\"interface-0\":{\"interface\":{\"id\":0}}"
     :interfaces (text/format "{\"name\":\"bit-vector\",\"package\":0,\"functions\":{\"check\":"

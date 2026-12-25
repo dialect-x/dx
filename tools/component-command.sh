@@ -157,7 +157,7 @@ component_manifest() {
 component_artifacts() (
   set -eo pipefail
   local inventory=$1 decoder=$3 copy_to=${4-} stage output manifest role path parent file header copied
-  local requirements=${5-} record_digests=${6-} contract=${7-} expected digest imports
+  local requirements=${5-} record_digests=${6-} contract=${7-} graph=${8-} expected digest imports
   local -a inspect
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
@@ -230,7 +230,11 @@ component_artifacts() (
           base64 <"$file" | tr -d '\n'
           printf '\n'
           if [[ -n $contract ]]; then cat "$contract"; fi
-          wasm-tools component wit --no-docs --json "$file"
+          if [[ $imports != /dev/null && -n $graph ]]; then
+            wasm-tools component wit --no-docs --json "$file" | tee "$graph"
+          else
+            wasm-tools component wit --no-docs --json "$file"
+          fi
         } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" "${inspect[@]}" >"$imports"
       fi
     fi
@@ -360,7 +364,11 @@ component_report() {
       component_manifest "$file"
     fi
   done
-  component_tool component wit --json <"$work/component"
+  if [[ $artifact == compose ]]; then
+    component_tool component wit --json <"$work/component" | tee "$work/guest-wit.json"
+  else
+    component_tool component wit --json <"$work/component"
+  fi
 }
 
 # The resolver has already checked the selected IDs and provided their exact manifest bytes.
@@ -421,7 +429,7 @@ component_published() {
     elif [[ -n ${git[0]} ]]; then
       provider_stage=$work/inspected/$id
     fi
-    item=$(component_artifacts "$inventory" "$work/published" "$decoder" "$provider_stage" "$requirements")
+    item=$(component_artifacts "$inventory" "$work/published" "$decoder" "$provider_stage" "$requirements" "" "" "$work/provider-wit/$key")
     if [[ -n $copy_to ]]; then
       if [[ ! -f $requirements ]]; then
         echo "Expected exactly one component artifact for provider $id" >&2
@@ -460,7 +468,7 @@ component_closure() {
   for (( i=2; i<${#selection[@]}; i+=2 )); do
     if [[ ${selection[i]} == --select-provider ]]; then phase=pending; break; fi
   done
-  mkdir -- "$work/staged" "$work/requirements"
+  mkdir -- "$work/staged" "$work/requirements" "$work/provider-wit"
   while :; do
     before=("$work/requirements/"*)
     if ! {

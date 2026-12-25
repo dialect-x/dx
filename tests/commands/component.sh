@@ -825,9 +825,10 @@ def enum_adapters(root):
         answer: func(value: mode) -> mode;
       }
       world guest {
+        use channel.{mode as state};
         import channel;
         export relay;
-        export answer: func(value: u32) -> u32;
+        export answer: func(value: state) -> state;
       }
       world provider { export channel; }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
@@ -845,8 +846,8 @@ def enum_adapters(root):
 (import incoming)
 (fn relay--answer [(value wit-type/enum--mode)] wit-type/enum--mode
   (incoming/channel--rotate value))
-(fn root--answer [(value i32/T)] i32/T
-  (wit-type/ordinal--mode (relay--answer (wit-type/of-ordinal--mode value))))''')
+(fn root--answer [(value wit-type/enum--mode)] wit-type/enum--mode
+  (relay--answer value))''')
     put(root / "rotation.dx", b'''(import wit-type)
 (fn channel--rotate [(value wit-type/enum--mode)] wit-type/enum--mode
   (match value
@@ -871,8 +872,27 @@ def enum_adapters(root):
     binary = root / "composed.wasm"
     run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release",
         "--grant", "rotate", "-o", binary)
-    for before, after in (("0", "1"), ("1", "2"), ("2", "0")):
+    for before, after in (("idle", "ready"), ("ready", "done"), ("done", "idle")):
         assert exec_checked("wasmtime", "run", "--invoke", f"answer({before})", binary).strip() == after.encode()
+    report = json.loads(run(0, "deps", "--json", "--target", "guest", "--resolve", "linux-x86-64", "component",
+                            "--artifacts", triple, "release", "--composition-plan", "--discover-providers", "--grant", "rotate"))
+    binding, = report["composition"]["typeBindings"]
+    assert binding == {"consumer": None, "alias": "state", "interface": "demo:enums/channel@1.0.0",
+                       "typeName": "mode", "provider": "turn", "artifact": report["artifacts"][0]["files"][0]["path"]}
+    wrapper = exec_checked("wasm-tools", "print", binary).decode()
+    assert not re.search(r'^  \(import ', wrapper, re.MULTILINE), wrapper
+    public = re.search(r'^  \(export \(;(\d+);\) "state" \(type \d+\)\)', wrapper, re.MULTILINE)
+    assert public, wrapper
+    matches(rf'(?m)^  \(type \(;\d+;\) \(func \(param "value" {public[1]}\) \(result {public[1]}\)\)\)', wrapper)
+    recorded = root / "plan.json"
+    put(recorded, json.dumps(report).encode())
+    compose = ("--target", "guest", "--compose-providers", "linux-x86-64", triple, "release", "--grant", "rotate")
+    run(0, "build", *compose, "--verify-plan", recorded, "-o", binary)
+    previous = binary.read_bytes()
+    binding["interface"] = "demo:enums/channel@1.0.1"
+    recorded.write_text(json.dumps(report))
+    assert "Composition plan differs" in run(1, "build", *compose, "--verify-plan", recorded, "-o", binary)
+    assert binary.read_bytes() == previous
 
     run(0, "build", "--module", "--target", "guest")
     core = (root / "adapter.core.wasm").read_bytes()

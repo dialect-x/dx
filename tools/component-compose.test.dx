@@ -5,7 +5,7 @@
 
 (fn/private provider [] component-compose/Provider
   (new component-compose/Provider "p"
-    (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 112 5 0 0)))
+    (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 112 5 0 0) (array/literal _)))
 
 (fn/private guest [] byte-array/T
   (byte-array/literal 0 97 115 109 13 0 1 0
@@ -31,7 +31,7 @@
     (result/is-err (component-compose/compose (guest) (array/literal component-compose/Provider)))
     (result/is-err (component-compose/compose (guest) (array/literal _ (provider) (provider))))
     (result/is-err (component-compose/compose (guest) (array/literal _
-      (new component-compose/Provider "p" (guest)))))
+      (new component-compose/Provider "p" (guest) (array/literal _)))))
     (match (component-compose/compose (byte-array/literal 0 97 115 109 13 0 1 0)
       (array/literal component-compose/Provider))
       ((Ok {bytes (:bytes 0 97 115 109 13 0 1 0) edges (:array) order (:array)}) true)

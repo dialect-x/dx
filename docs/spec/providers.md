@@ -250,7 +250,9 @@ An interface imported only for its types requires no function grant.
 The validated wrapper links those imports to the same type definitions for every consumer.
 
 The [dX writer](../../tools/component-compose.dx) instantiates providers in dependency order, binds instances by exact import names and re-exports the guest's original external names.
-Cycles and imports without a corresponding selected instance fail composition.
+World-level `use` aliases bind to the named type exported by that exact versioned instance.
+A world-level function that exposes an imported type receives a public alias in the composed component so its parameters and result use the same type.
+Cycles and imports without a corresponding selected instance or type fail composition.
 The launcher validates the wrapper and checks that it has no remaining imports before publishing it or passing it to Wasmtime.
 The command leaves the selected provider builds untouched.
 An unresolved selection prints its resolution report and exits with status 1.
@@ -298,6 +300,8 @@ dx deps --bundle dist/widget --wit --json
 The text view shows the WIT reconstructed from the captured component.
 Add `--json` for the wasm-tools WIT graph, including the world, interface and function types.
 Both views verify the bundle before reading the captured component.
+Current wasm-tools releases cannot reconstruct WIT for a component with world-level type exports.
+For such bundles, use the JSON plan to inspect type bindings and `wasm-tools print` on the component artifact to inspect its exports.
 
 ## Inspecting a composition plan
 
@@ -319,6 +323,8 @@ The `composedSha256` field records the digest of the composed component.
 Each edge records its `consumer` as a provider ID or null for the guest, the exact `interface`, the selected `provider` ID and the component `artifact` path.
 Resolve an artifact path in its provider's reported inventory using the same path rules as [artifact lookup](#locating-published-artifacts).
 An instance shared by two consumers has two edges and appears once in the instantiation order.
+If composition binds world-level type imports, the plan also includes a `typeBindings` array.
+Each entry records the `consumer`, world import `alias`, exact versioned `interface`, provider export `typeName`, selected `provider` and component `artifact` path.
 
 The command compiles the guest, verifies the published artifacts and validates a temporary composed component.
 It does not run the component or publish output.

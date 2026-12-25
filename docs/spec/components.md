@@ -104,6 +104,7 @@ A WIT enum named `state` becomes `wit-type/enum--state` and its `idle` case beco
 Aliases share the type of the original declaration.
 Distinct enums with the same name receive separate suffixes in the resolved WIT graph.
 The wrappers lower and lift ordinals in WIT case order and trap if a core caller or provider supplies an invalid ordinal.
+When a world-level function uses an enum imported through `use`, [composition](providers.md#composing-a-guest) preserves the alias in the public signature.
 
 ## Component output directories
 

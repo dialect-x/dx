@@ -498,8 +498,11 @@
 (struct/private CompositionInput [(module text/T) (id text/T) (path text/T) (artifact text/T)])
 (struct/private CompositionEdge [(consumer (option/T text/T)) (interface text/T)
   (provider text/T) (artifact text/T)] :derive [json/Decode json/Encode])
+(struct/private CompositionTypeBinding [(consumer (option/T text/T)) (alias text/T) (interface text/T)
+  (typeName text/T) (provider text/T) (artifact text/T)] :derive [json/Decode json/Encode])
 (struct/private CompositionPlan [(format text/T) (guestSha256 text/T) (providerSha256 (map/T text/T text/T))
-  (composedSha256 text/T) (instantiationOrder (array/T text/T)) (edges (array/T CompositionEdge))] :derive [json/Decode json/Encode])
+  (composedSha256 text/T) (instantiationOrder (array/T text/T)) (edges (array/T CompositionEdge))
+  (typeBindings (option/T (array/T CompositionTypeBinding)) :json/optional)] :derive [json/Decode json/Encode])
 
 (fn/private plan-format [] text/T "dx-composition-plan-v3")
 
@@ -514,12 +517,20 @@
         (module (get edge module))
         (provider (match (map/get index module) ((Some input) input) (_ (trap))))]
         (new CompositionEdge consumer module (get provider id) (get provider artifact))))))
+    (types (array/map (get result typeEdges) (lambda [edge]
+      (let/* [
+        (consumer (option/map (array/maybe-get inputs (get edge consumer)) (lambda [input] (get input id))))
+        (alias (get edge alias))
+        (module (get alias module))
+        (provider (match (map/get index module) ((Some input) input) (_ (trap))))]
+        (new CompositionTypeBinding consumer (get alias label) module (get alias field) (get provider id) (get provider artifact))))))
+    (bindings (if (= (array/length types) 0) (variant option/T None) (variant _ Some types)))
     (order (array/map (get result order) (lambda [i] (get (array/get inputs i) id))))
     (digests ((map/create text/T text/T)))]
     (do
       (iter/for-each (iter/zip (iter/of-array inputs) (iter/of-array providers))
         (lambda [[input provider]] (map/put digests (get input id) (sha256/hex (get provider bytes)))))
-      (new CompositionPlan (plan-format) (sha256/hex guest) digests (sha256/hex (get result bytes)) order edges))))
+      (new CompositionPlan (plan-format) (sha256/hex guest) digests (sha256/hex (get result bytes)) order edges bindings))))
 
 (fn/private same-plan [(expected json/T) (actual json/T)] bool/T
   (match (pair/make expected actual)
@@ -604,6 +615,11 @@
     (_ (if (artifact-path path) () (raise "Invalid provider component path")))]
     (variant _ Ok (new CompositionInput (get item module) id (text/format "providers/" id "/" path) file))))
 
+(fn/private staged-wit [(path text/T)] (result/T json/T text/T)
+  (let data (try/result (cli/read-file-text path :follow false)
+    :map-error (lambda [_] (text/format "Cannot read staged WIT graph " path)))
+    (result/map-error (json/read data) (lambda [at] (text/format "Invalid staged WIT graph " path " at offset " at)))))
+
 (fn/private compose-component [(source text/T) (plan PlanMode)] (result/T byte-array/T text/T)
   (let/* [
     (document (try/result (json/read source) :map-error (lambda [_] "Invalid component deployment JSON")))
@@ -616,11 +632,16 @@
       (let/* [
         (path (get input path))
         (bytes (try/result (cli/read-file-bytes path 2147483647 :follow false) :map-error
-          (lambda [_] (text/format "Cannot read staged provider " path))))]
-        (variant _ Ok (new component-compose/Provider (get input module) bytes)))))))
+          (lambda [_] (text/format "Cannot read staged provider " path))))
+        (graph (try/result (staged-wit (text/format "provider-wit/" (text/replace (get input id) "/" ":")))))
+        (aliases (try/result (wit/type-aliases graph)))]
+        (variant _ Ok (new component-compose/Provider (get input module) bytes aliases)))))))
     (guest (try/result (cli/read-file-bytes "component" 2147483647 :follow false) :map-error
       (lambda [_] "Cannot read staged guest component")))
-    (result (try/result (component-compose/compose guest providers)))]
+    (graph (try/result (staged-wit "guest-wit.json")))
+    (aliases (try/result (wit/type-aliases graph)))
+    (signatures (try/result (wit/alias-export-signatures graph aliases)))
+    (result (try/result (component-compose/compose guest providers :type-imports aliases :signatures signatures)))]
     (do
       (match plan
         ((Skip) ())
@@ -765,10 +786,12 @@
               (interfaces (try/result (array/try-map (array/of-list imports) (lambda [item] (result/T text/T text/T)
                 (match (get item kind)
                   ((Instance) (variant _ Ok (get item name)))
+                  ((Type) (variant _ Ok ""))
                   (_ (raise (text/format path ": Cannot compose non-instance import " (get item name)))))))))
+              (instances (array/filter interfaces (lambda [module] (! (text/= module "")))))
               (required (try/result (wit/imports graph) :map-error (lambda [why] (text/format path ": " why))))]
-              (if (and (= (array/length interfaces) 0) (= (array/length required) 0)) ""
-                (try/result (json/write (new wit/Imports interfaces required))
+              (if (and (= (array/length instances) 0) (= (array/length required) 0)) ""
+                (try/result (json/write (new wit/Imports instances required))
                   :map-error (lambda [_] "Cannot encode component imports")))))
           (_ (raise "Invalid provider component check option"))))]
         (variant _ Ok (new provider-report/Reply true output))))

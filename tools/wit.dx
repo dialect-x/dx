@@ -488,3 +488,202 @@
     (do
       (try/result (collect graph (variant _ Functions out)))
       (variant _ Ok (array/of-vector out)))))
+
+; Connects a world type import to an exact interface instance and named type export.
+(struct TypeAlias [(label text/T) (module text/T) (field text/T) (index i32/T)])
+
+; Describes a component value in a function export that uses a public type alias.
+(enum ExportValue (Primitive i32/T) (Named text/T) (Defined i32/T (array/T TypeOperand)))
+
+; Describes a field in a Component Model defined type.
+(enum TypeOperand (Byte i32/T) (Unsigned i32/T) (Value ExportValue) (Index ExportValue))
+
+; Keeps a component export parameter's external name and type.
+(struct ExportParameter [(label text/T) (value ExportValue)])
+
+; Keeps a function export ascription and the world aliases that it exposes.
+(struct ExportSignature [(name text/T) (tag i32/T) (params (array/T ExportParameter))
+  (result (option/T ExportValue)) (aliases (array/T text/T))])
+
+(fn/private component-world [(doc Graph)] (result/T json/T text/T)
+  (match (get doc worlds)
+    ((:array world) (variant _ Ok world))
+    (_ (raise "expected one component world"))))
+
+(fn/private interface-type [(doc Graph) (value json/T) (modules (set/T text/T)) (depth i32/T)]
+  (result/T (option/T (pair/T text/T text/T)) text/T)
+  (match value
+    ((Number _)
+      (let/* [
+        (_ (if (>= depth 64) (raise "WIT type alias nesting too deep") ()))
+        (item (try/result (lookup (get doc types) value)))
+        (_ (match (json/field (field item "owner") "interface")
+          ((Some owner)
+            (let/* [
+              (interface (try/result (lookup (get doc interfaces) owner)))
+              (module (try/result (module-name doc interface "")))]
+              (if (set/contains modules module)
+                (return (variant _ Ok (variant _ Some (pair/make module (try/result (name item))))))
+                ())))
+          (_ ())))]
+        (match (field item "kind")
+          ((Object (:array {key "type" value ref})) (interface-type doc ref modules (+ depth 1)))
+          (_ (variant _ Ok (variant _ None))))))
+    (_ (variant _ Ok (variant _ None)))))
+
+; Finds world type imports backed by types exported from the world's imported interfaces.
+(fn type-aliases [(graph json/T)] (result/T (array/T TypeAlias) text/T)
+  (let/* [
+    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (world (try/result (component-world doc)))
+    (entries (try/result (json/decode-object (field world "imports")) :map-error text/of))
+    (modules ((set/create text/T)))
+    (_ (try/result (array/try-for-each entries (lambda [(row json/Member)] (result/T unit/T text/T)
+      (match (get row value)
+        ((Object (:array {key "interface" value ref}))
+          (let interface (try/result (lookup (get doc interfaces) (field ref "id")))
+            (do (set/insert modules (try/result (module-name doc interface (get row key)))) (variant _ Ok ()))))
+        (_ (variant _ Ok ())))))))
+    (aliases ((vector/create TypeAlias)))]
+    (do
+      (try/result (array/try-for-each entries (lambda [(row json/Member)] (result/T unit/T text/T)
+        (match (get row value)
+          ((Object (:array {key "type" value ref}))
+            (match (try/result (interface-type doc ref modules 0))
+              ((Some [module exported])
+                (let index (try/result (json/decode-i32 ref) :map-error text/of)
+                  (variant _ Ok (vector/push aliases (new TypeAlias (get row key) module exported index)))))
+              (_ (variant _ Ok ()))))
+          (_ (variant _ Ok ()))))))
+      (variant _ Ok (array/of-vector aliases)))))
+
+(struct/private Ascription [(doc Graph) (aliases (map/T i32/T text/T)) (used (set/T text/T))])
+
+(fn/private export-primitive [(label text/T)] (result/T ExportValue text/T)
+  (let code (match label
+    ("bool" 127) ("s8" 126) ("u8" 125) ("s16" 124) ("u16" 123) ("s32" 122) ("u32" 121)
+    ("s64" 120) ("u64" 119) ("f32" 118) ("f64" 117) ("char" 116) ("string" 115) ("error-context" 100)
+    (_ (raise (text/format "Unsupported WIT value in export ascription: " label))))
+    (variant _ Ok (variant _ Primitive code))))
+
+(fn/private export-operands [(ctx Ascription) (value json/T) (depth i32/T)]
+  (result/T (array/T TypeOperand) text/T)
+  (match value
+    ((Array items) (array/try-map items (lambda [item] (result/map (export-value ctx item depth) (variant/fn TypeOperand Value)))))
+    (_ (raise "Expected WIT type elements"))))
+
+(fn/private optional-operand [(ctx Ascription) (value json/T) (depth i32/T)] (result/T (array/T TypeOperand) text/T)
+  (match value
+    ((Null) (variant _ Ok (array/literal _ (variant _ Byte 0))))
+    (_ (variant _ Ok (array/literal _ (variant _ Byte 1) (variant _ Value (try/result (export-value ctx value depth))))))))
+
+(fn/private defined-export [(ctx Ascription) (key text/T) (value json/T) (depth i32/T)]
+  (result/T ExportValue text/T)
+  (match key
+    ("type" (export-value ctx value depth))
+    ((:or "list" "option")
+      (variant _ Ok (variant _ Defined (if (text/= key "list") 112 107)
+        (array/literal _ (variant _ Value (try/result (export-value ctx value depth)))))))
+    ((:or "future" "stream")
+      (variant _ Ok (variant _ Defined (if (text/= key "future") 101 102)
+        (try/result (optional-operand ctx value depth)))))
+    ("result"
+      (let/* [
+        (ok (try/result (optional-operand ctx (field value "ok") depth)))
+        (err (try/result (optional-operand ctx (field value "err") depth)))
+        (operands (try/result (result/of-option (array/concat (array/literal _ ok err)) "Invalid WIT result")))]
+        (variant _ Ok (variant _ Defined 106 operands))))
+    ("tuple"
+      (let elements (try/result (export-operands ctx (field value "types") depth))
+        (variant _ Ok (variant _ Defined 111 (array/prepend (variant _ Unsigned (array/length elements)) elements)))))
+    ("map" (variant _ Ok (variant _ Defined 99 (try/result (export-operands ctx value depth)))))
+    ("fixed-length-list"
+      (match value
+        ((Array (:array element length))
+          (let/* [
+            (item (try/result (export-value ctx element depth)))
+            (count (try/result (json/decode-i32 length) :map-error text/of))]
+            (variant _ Ok (variant _ Defined 103 (array/literal _ (variant _ Value item) (variant _ Unsigned count))))))
+        (_ (raise "Invalid WIT fixed-length list"))))
+    ("handle"
+      (match value
+        ((Object (:array {key (:as (:or "own" "borrow") handle) value resource}))
+          (variant _ Ok (variant _ Defined (if (text/= handle "own") 105 104)
+            (array/literal _ (variant _ Index (try/result (export-value ctx resource depth)))))))
+        (_ (raise "Invalid WIT handle"))))
+    (_ (raise (text/format "Cannot ascribe WIT export type " key)))))
+
+(fn/private export-value [(ctx Ascription) (value json/T) (depth i32/T)] (result/T ExportValue text/T)
+  (match value
+    ((String label) (export-primitive label))
+    ((Number _)
+      (let index (try/result (json/decode-i32 value) :map-error text/of)
+        (match (map/get (get ctx aliases) index)
+          ((Some label) (do (set/insert (get ctx used) label) (variant _ Ok (variant _ Named label))))
+          (_ (let/* [
+            (_ (if (>= depth 64) (raise "WIT export type nesting too deep") ()))
+            (item (try/result (lookup (get (get ctx doc) types) value)))]
+            (match (field item "kind")
+              ((Object (:array {:key :value})) (defined-export ctx key value (+ depth 1)))
+              (_ (raise "Cannot ascribe WIT export type"))))))))
+    (_ (raise "Invalid WIT export value type"))))
+
+(fn/private uses-alias [(doc Graph) (aliases (map/T i32/T text/T)) (value json/T) (seen (set/T i32/T)) (depth i32/T)] bool/T
+  (if (>= depth 256) true
+    (match value
+      ((Number _)
+        (match (json/decode-i32 value)
+          ((Ok index)
+            (or (map/contains aliases index)
+              (and (set/insert seen index)
+                (match (array/maybe-get (get doc types) index)
+                  ((Some item) (uses-alias doc aliases (field item "kind") seen (+ depth 1)))
+                  (_ false)))))
+          (_ false)))
+      ((Array items) (array/any items (lambda [item] (uses-alias doc aliases item seen (+ depth 1)))))
+      ((Object (:array {key "fixed-length-list" value (Array (:array item _))}))
+        (uses-alias doc aliases item seen (+ depth 1)))
+      ((Object items) (array/any items (lambda [item]
+        (and (layout-field item) (uses-alias doc aliases (get item value) seen (+ depth 1))))))
+      (_ false))))
+
+(fn/private export-signature [(doc Graph) (aliases (map/T i32/T text/T)) (label text/T) (item json/T)]
+  (result/T (option/T ExportSignature) text/T)
+  (let/* [
+    (rest (field item "result"))
+    (seen ((set/create i32/T)))]
+    (if (or (uses-alias doc aliases rest seen 0) (uses-alias doc aliases (field item "params") seen 0))
+      (let/* [
+        (used ((set/create text/T)))
+        (ctx (new Ascription doc aliases used))
+        (tag (match (field item "kind")
+          ((String "freestanding") 64)
+          ((String "async-freestanding") 67)
+          (_ (raise "Expected a freestanding WIT export"))))
+        (fields (match (field item "params")
+          ((Array values) (try/result (array/try-map values (lambda [param] (result/T ExportParameter text/T)
+            (variant _ Ok (new ExportParameter (try/result (name param))
+              (try/result (export-value ctx (field param "type") 0))))))))
+          (_ (raise "Expected WIT export parameters"))))
+        (result (match rest
+          ((Null) (variant (option/T ExportValue) None))
+          (_ (variant _ Some (try/result (export-value ctx rest 0))))))]
+        (variant _ Ok (variant _ Some (new ExportSignature label tag fields result (set/values used)))))
+      (variant _ Ok (variant _ None)))))
+
+; Builds ascriptions for top-level function exports that expose world type aliases.
+(fn alias-export-signatures [(graph json/T) (imports (array/T TypeAlias))] (result/T (array/T ExportSignature) text/T)
+  (if (= (array/length imports) 0) (variant _ Ok (array/literal _))
+    (let/* [
+      (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+      (world (try/result (component-world doc)))
+      (entries (try/result (json/decode-object (field world "exports")) :map-error text/of))
+      (aliases ((map/create i32/T text/T)))
+      (_ (array/for-each imports (lambda [item] (map/put aliases (get item index) (get item label)))))
+      (signatures (try/result (array/try-map entries (lambda [(entry json/Member)] (result/T (option/T ExportSignature) text/T)
+        (match (get entry value)
+          ((Object (:array {key "function" value item}))
+            (result/map-error (export-signature doc aliases (get entry key) item)
+              (lambda [why] (text/format "Export " (get entry key) ": " why))))
+          (_ (variant _ Ok (variant _ None))))))))]
+      (variant _ Ok (array/filter-map signatures (lambda [item] item))))))
