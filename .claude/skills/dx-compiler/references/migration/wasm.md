@@ -85,7 +85,8 @@ When an open and a final function type have identical slots, name both types exp
 An abbreviated parameter and result list can resolve to the open type.
 Check that the matching imports link and substituting the final function for the open one fails.
 Use `cli-callback-recovery` for grouped exports, record fields and multi-result callbacks before and after recovery.
-Add `cli-recovery cli-array-recovery` to cover the remaining file-based recovery checks.
+Use `cli-array-recovery` for [recursive arrays and independently recovered records](../../../../../tests/wasm/cli-array-recovery/run.sh).
+Add `cli-recovery` for the remaining file-based recovery checks.
 For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links.

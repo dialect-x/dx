@@ -1,7 +1,7 @@
 # Compare both dispatch signatures before and after recovering the chosen exports.
 build_checker
 wasm-tools parse "tests/wasm/$group/input.wat" -o "$work/original.wasm"
-"${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build >"$work/recover.wasm"
+source "$work/recovery.sh"
 assert_slot() {
   local name=$1 slot=$2
   printf '(assert_return (invoke "%s" (i32.const %d)) (i32.const %d))\n' "$name" "$slot" "$((41+slot))"
@@ -11,8 +11,7 @@ assert_slot() {
 for choice in all named ordinary; do
   labels=()
   if [[ $choice != all ]]; then labels=("$choice"); fi
-  "${engine[@]}" "$work/recover.wasm" "${labels[@]}" <"$work/original.wasm" >"$work/$choice.dx"
-  compile_fixture "$choice.dx" >"$work/$choice.wasm"
+  recover_module original "$choice" "${labels[@]}"
   for file in original "$choice"; do
     binary_module "$file"
     if [[ $choice != ordinary ]]; then assert_slot named 0; fi
@@ -23,7 +22,6 @@ done
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"
 
 # A final function with identical slots must fail an open import.
-fixtures=tests/wasm/cli-indirect-recovery
 cp "$fixtures"/{open,parent}.dx "$work/"
 compile_fixture open.dx >"$work/open.wasm"
 compile_fixture parent.dx >"$work/parent.wasm"

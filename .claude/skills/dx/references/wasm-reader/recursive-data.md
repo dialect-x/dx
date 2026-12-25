@@ -9,7 +9,7 @@ Check whether every member can reach every other member through fields, array el
 For example, a field in the parent can point to the child while the child’s parent declaration supplies the return edge.
 Include isolated members in the count.
 When the group contains independent components, recovery emits [`wasm/rec`](../types/recursion.md#explicit-wasmgc-recursion-groups) and lists all records and declared arrays in binary order.
-The [linking tests](../../../../../tests/cli-array-recovery.mjs) rebuild each export separately and pass both results to a consumer expecting the original group.
+The [linking tests](../../../../../tests/wasm/cli-array-recovery/reader.wast) rebuild each export separately and pass both results to a consumer expecting the original group.
 The [callback tests](../../../../../tests/gc-recovery.mjs) exercise both orders in one module so matching fields cannot hide distinct group identities.
 Resolve references to earlier groups first.
 Compare the entire ordered group using relative positions for internal references, then reuse equivalent groups by member position.
@@ -51,7 +51,7 @@ An immutable array can supply the source of a copy.
 Reject set, fill, copy destinations and segment initializations that write to immutable slots.
 
 A singleton `(type $node (sub (array (mut (ref null $node)))))` recovers as `(array/type node (array/T (Nullable node)) :wasm/open)`.
-The [declared array checks](../../../../../tests/cli-array-recovery.mjs) link independent modules to check cyclic values, required references and the ordering of mixed groups.
+The [declared array checks](../../../../../tests/wasm/cli-array-recovery/cyclic.sh) link independent modules to check cyclic values, required references and the ordering of mixed groups.
 A singleton `(type $tree (array (mut (ref null $tree))))` recovers as an alias of [`recursive-array/T`](../standard-library/arrays.md).
 The reader preserves its self-reference across imports, exports and repeated equivalent type declarations.
 An outer array with the same element type retains its own heap identity.

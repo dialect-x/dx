@@ -89,10 +89,11 @@ With `--adapter FILE.wasm` the same edit selects only `scalar-memory`.
 Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.
 A standalone `tests/cli-*.mjs` entry selects its matching command group from the [Wasm inventory](../../tests/wasm-groups.txt).
-For example, changing `tests/cli-array-recovery.mjs` alongside a fixture under `tests/wasm/cli-indirect-recovery/` selects both groups.
+For example, changing `tests/cli-recovery.mjs` alongside a fixture under `tests/wasm/cli-indirect-recovery/` selects both groups.
 A shared helper such as `tests/cli-fixture.mjs` still triggers the full suite.
 A dX group needs both `check.dx` and `run.sh` so edits to its build steps and assertions select the same checks.
 The runner also selects every consumer of a [shared fixture](../../tests/wasm/inputs.txt).
+Editing `tests/wasm/recovery.sh` selects the array, callback and indirect recovery groups.
 For example, editing `tests/wasm/wasi.wast` selects `directory`, `scoped-file` and `stdin`.
 An edit to the input list itself, an unknown path or a missing entry point selects the full Wasm suite or the full runtime suite with `--adapter`.
 Changes confined to the main guides, specification, skill Markdown or documentation pages do not start a compiler.

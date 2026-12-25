@@ -1,15 +1,13 @@
 # Compare the original and recovered modules using independent Wasm clients.
 build_checker
-fixtures=tests/wasm/$group
-"${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build >"$work/recover.wasm"
+source "$work/recovery.sh"
 inspect() {
   "${engine[@]}" --dir "$work::." "$work/check.wasm" "$@"
 }
 recover() {
   local original=$1 rebuilt=$2
   shift 2
-  "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$original.wasm" >"$work/$rebuilt.dx"
-  compile_fixture "$rebuilt.dx" >"$work/$rebuilt.wasm"
+  recover_module "$original" "$rebuilt" "$@"
   inspect "$original.wasm" "$rebuilt.wasm" "$@"
 }
 

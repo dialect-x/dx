@@ -25,7 +25,7 @@ Recovery supports length, indexed reads, writes, fills and copies on these array
 It emits `array/type/new-default`, `array/type/repeat` and `array/type/literal` with the declared type to preserve the Wasm heap identity.
 For passive segments, recovery emits `array/type/from-data` or `array/type/from-elements` with the declared destination type.
 The ordinary `array/init-data` and `array/init-elements` operations infer the layout from their destination.
-Run `tests/run-wasm.sh cli-array-recovery` for [declared array round trips](../../../../../tests/cli-array-recovery.mjs) with independent consumers, unaligned byte offsets, dropped segments and bounds traps.
+Run `tests/run-wasm.sh cli-array-recovery` for [declared array round trips](../../../../../tests/wasm/cli-array-recovery/run.sh) with independent consumers, unaligned byte offsets, dropped segments and bounds traps.
 Packed declarations use the matching byte or u16 storage type.
 Recovery checks the storage width independently of the shared `i32/T` operand type and preserves signed and unsigned reads.
 Standalone final arrays use structural aliases unless that would merge the array with a distinct recursive member.

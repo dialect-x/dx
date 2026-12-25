@@ -8,7 +8,7 @@ This preserves final arrays before records, permuted array layouts and standalon
 
 Recovery preserves self-references in open arrays and the order of records and declared arrays in a shared recursion group.
 For example, `(array/type Node (array/T (Nullable Node)) :wasm/open)` can hold a reference to itself.
-The [cross-module tests](../../tests/cli-array-recovery.mjs) verify cycles, required slots and a parent whose element refers to its child.
+The [cross-module tests](../../tests/wasm/cli-array-recovery/cyclic.sh) verify cycles, required slots and a parent whose element refers to its child.
 Final singleton arrays without parents retain their structural recursive types.
 
 Declared arrays support packed 8-bit and 16-bit integer storage.
@@ -26,7 +26,7 @@ Recovery retains operand order and evaluates repeated values once.
 
 Use [declared arrays](../../.claude/skills/dx/references/types/arrays.md) to exchange non-final WasmGC arrays and their children across modules.
 Recovery preserves declared array hierarchies, including read-only element narrowing and invariant mutable storage.
-The [module tests](../../tests/cli-array-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
+The [module tests](../../tests/wasm/cli-array-recovery/subtype.sh) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
 
 [Recursive arrays](../../.claude/skills/dx/references/standard-library/arrays.md) have a WasmGC heap type that refers directly to itself.
 The `recursive-array` namespace provides mutable slots and `immutable-recursive-array` provides immutable slots.

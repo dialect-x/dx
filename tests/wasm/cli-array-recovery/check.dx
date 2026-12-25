@@ -1,0 +1,11 @@
+; Declares the second sibling first to test the explicit binary order.
+(struct B [(value i64/T)])
+; Holds the first member's narrower field.
+(struct First [(value i32/T)])
+(wasm/rec [First B])
+
+; Constructs the second sibling before the first has any use.
+(fn other [] B (new B (i64/literal "17")))
+
+; Constructs the first sibling for the independent reader.
+(fn make [] First (new First 42))

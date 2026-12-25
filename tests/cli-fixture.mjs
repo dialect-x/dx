@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process'
 import {mkdirSync, writeFileSync} from 'node:fs'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compilerArgs, sourceDiagnostic} from '../tools/standalone.mjs'
+import {compilerArgs} from '../tools/standalone.mjs'
 
 const driver = process.argv[3]
 /** Names the private compiler copy shared by recovery checks. */
@@ -28,11 +28,6 @@ export function launch(command, ...args) {
   return result
 }
 
-/** Compiles a module and resolves diagnostic paths. */
-export function dx(...args) {
-  const result = query(args)
-  return {...result, stdout: result.stdout.toString(), stderr: sourceDiagnostic(result.stderr.toString(), {root})}
-}
 function query(args) {
   if (args.length !== 1) {
     assert.equal(args.length, 2)

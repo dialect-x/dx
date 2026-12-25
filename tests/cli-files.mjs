@@ -38,7 +38,7 @@ export async function runFixtures(work, groups, compiler, requested) {
   const extra = fixtures.includes('runtime-interface') ? Math.min(2, Math.max(0, jobs - fixtures.length)) : 0
   const checks = fixtures.map(group => {
     const entry = join(work, group)
-    if (group.startsWith('cli-') && group !== 'cli-recovery' && group !== 'cli-array-recovery') {
+    if (group.startsWith('cli-') && group !== 'cli-recovery') {
       return [group, 'bash', 'tests/wasm/group.sh', group, '--compiler', driver]
     }
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
