@@ -165,6 +165,12 @@ Otherwise it verifies the [table adapter generator](../../compiler/test-wrapper.
 It retains verified builds in the command cache and runs private copies without installing files into `lib/`.
 Run `tests/commands.sh checkout-stdin` for [cold builds, warm reuse and reporter edits](../../tests/commands/checkout-stdin.sh).
 
+A checkout without the native test host can also run a single loose test file with optional filtering.
+The portable runner shares compiler and helper builds with other checkout commands.
+It stores the test tables in `portable/dx-test-v1` under the cache root because a native table can refer to literals held by the host.
+Run `tests/commands.sh checkout-suite` to check [two warm filter selections and dependency edits](../../tests/commands/checkout-suite.sh) for runtime and compile-time expressions.
+Discovery, workspaces and documentation examples still need additional helpers in a source checkout.
+
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.
 It keeps compiled modules under a separate `portable` cache directory because these suites need their literal data inside the module.

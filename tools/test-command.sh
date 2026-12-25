@@ -90,7 +90,11 @@ test_request() {
       [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && ! -e $repo/lib/test-host ]] &&
         type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
-        [[ $unsaved == stdin || $unsaved == block ]] || return 1
+        if [[ -z $unsaved ]]; then
+          [[ -n $label && $test_jobs == 0 ]] && ! test_needs_session || return 1
+        elif [[ $unsaved != stdin && $unsaved != block ]]; then return 1
+        fi
+        portable_checkout=1
       else
         [[ -f $repo/lib/test-wrapper.wasm && ! -L $repo/lib/test-wrapper.wasm &&
            -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
@@ -200,6 +204,25 @@ prepare_stream_suite() {
     "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" "$@" \
     >"$work/suite.wasm" 2>"$work/log"
 }
+# Check helper proofs against the same compiler used to produce the table.
+prepare_test_helpers() {
+  (( portable_checkout )) || return 0
+  local compiler_choice=default run_module image=${1:-$test_compiler} fd
+  # A cached suite can skip compilation and still need the compiler for its helpers.
+  if [[ -z ${1-} && -n $local_seed ]]; then
+    if [[ ! -f $work/dx.wasm ]]; then prepare_checkout "$work/dx.wasm" || return 1; fi
+    exec {fd}<"$work/dx.wasm" || return 1
+    image=/proc/self/fd/$fd
+  elif [[ $image == /proc/$BASHPID/fd/* ]]; then
+    # The input proof hashes filenames, so omit the owning PID from the inherited descriptor path.
+    image=/proc/self/fd/${image##*/}
+  fi
+  prepare_compiler_tool "$image" test-wrapper </dev/null || return 1
+  portable_wrapper=$run_module
+  prepare_compiler_tool "$image" test-output </dev/null || return 1
+  portable_output=$run_module
+}
+
 # An unsaved suite gets one source snapshot and no saved test record.
 run_input_test() (
   local compiler=$test_compiler session_image=$test_compiler work= root dir entry heap status=0
@@ -212,15 +235,7 @@ run_input_test() (
   fi
   if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
   stdin_workspace "$test_workspace" || exit 2
-  if (( portable_tests )) && [[ -f $repo/tools/bootstrap.sh ]]; then
-    local compiler_choice=default run_module image=$session_image
-    # The input proof hashes filenames, so refer to the inherited descriptor without the owning PID.
-    if [[ $image == /proc/$BASHPID/fd/* ]]; then image=/proc/self/fd/${image##*/}; fi
-    prepare_compiler_tool "$image" test-wrapper </dev/null || exit 2
-    portable_wrapper=$run_module
-    prepare_compiler_tool "$image" test-output </dev/null || exit 2
-    portable_output=$run_module
-  fi
+  prepare_test_helpers "$session_image" || exit 2
   mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
   prepare_stream_suite "$root" || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
@@ -322,6 +337,8 @@ run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
   local standalone=$test_compiler compiler=$test_compiler run_module status=0 record target=${1-} fence=${2-}
   local page_block=$fence page_snapshot=${3-} page_digest=
+  # Share compiler and helper proofs with other checkout commands but keep portable tables separate.
+  if (( portable_checkout )); then cache=${cache%/*}/portable/dx-test-v1; fi
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "${5-$discovery_workspace}" --defer-heap && [[ ${#source[@]} == 2 || -n $target ]] &&
@@ -342,7 +359,7 @@ run_focused_test() (
     page_digest=${sum%% *}
   fi
   local filter_hint=
-  if cached_test; then :
+  if DX_CACHE_DIR=${cache%/*} cached_test; then :
   elif (( ${#source[@]} != 2 )); then
     inspection_heap --saved-test "${6-}"
     prepare_library_suite "${4-}" || exit $?
@@ -409,7 +426,7 @@ run_focused_test() (
     cp -- "$run_module" "$work/staged" && mv -fT -- "$work/staged" "$base.wasm" &&
       mv -fT -- "$work/inputs" "$base.inputs" || :
     # The evaluator read the entry from disk, so verify its proof against the captured source.
-    if [[ $status == 4 ]]; then cached_inputs --key "$key" || exit 2; fi
+    if [[ $status == 4 ]]; then DX_CACHE_DIR=${cache%/*} cached_inputs --key "$key" || exit 2; fi
   fi
   cmp -s -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -f $work/module ]]; then cmp -s -- "$entry" "$work/module" || exit 2; fi
@@ -420,6 +437,7 @@ run_focused_test() (
     cp -- "$run_module" "$target/suite.wasm" || exit 2
     exit 0
   fi
+  prepare_test_helpers || exit 2
   local -a report=("$label" "$filter" "$first_seed" "$cases")
   report_tests "$work" "$run_module" "$first_seed" "$cases"
 )
@@ -463,7 +481,7 @@ session_test() {
   if (( resident )); then exec "${host[@]}"; fi
   "${host[@]}" </dev/null
 }
-discover=0 listing=run page_stamp= portable_tests=0
+discover=0 listing=run page_stamp= portable_tests=0 portable_checkout=0
 test_args=("$@")
 test_request "$@" || test_fallback
 if [[ $listing == run && $discover == 0 && $unsaved != page ]]; then return 0; fi
