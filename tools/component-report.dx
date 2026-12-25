@@ -181,12 +181,17 @@
     (if (wit-id/is-identifier profile) () (raise "Invalid provider build profile"))
     (variant _ Ok (text/format "out/" target "/" triple "/" profile "/"))))
 
+(fn/private selected-provider [(files (array/T provider/File)) (id text/T)] (result/T provider/File text/T)
+  (result/of-option (array/find files (lambda [file] (text/= (get file path) (text/format "host/" id "/provider.json"))))
+    (text/format "Unknown planned provider " (json/quote id))))
+
 (fn/private plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
-  (profile text/T) (files (array/T provider/File))] (result/T Plan text/T)
+  (profile text/T) (files (array/T provider/File)) (id text/T :default "")] (result/T Plan text/T)
   (let/* [
     (prefix (try/result (destination-prefix target triple profile)))
     ({:graph :info} (try/result (read-index header world source)))
-    (ids (try/result (provider/validate graph info files :discovered true)))
+    (selected (if (text/= id "") files (array/literal provider/File (try/result (selected-provider files id)))))
+    (ids (try/result (provider/validate graph info selected :discovered true)))
     (providers (array/map ids (lambda [id]
       (let dir (text/format prefix id)
         (new Destination id dir (text/format dir "/artifacts.json"))))))]
@@ -349,8 +354,7 @@
       :map-error (lambda [why] (text/format (get candidate path) ": " why))))
     (data (get checked inventory))
     (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
-    (selected (try/result (result/of-option (array/find files (lambda [file]
-      (text/= (get file path) (text/format "host/" id "/provider.json")))) "Missing selected provider manifest")))
+    (selected (try/result (selected-provider files id)))
     (encoded (base64/encode (try/result (utf8/encode (get selected source)) :map-error (lambda [_] "Invalid provider text"))))
     (paths (array/map (get data files) (lambda [file] (text/format (get file role) "\t" (get file path)))))]
     (variant _ Ok (text/format output "\n" encoded "\n" (text/join paths "\n")))))
@@ -714,15 +718,15 @@
         (input (iter/of-array (text/split source "\n")))
         (candidate (try/result (manifest path input)))
         (files (try/result (array/try-map paths (lambda [file] (manifest file input)))))
-        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
+        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
         (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--check-pinned-provider-artifacts" "wit-json" header "" target triple profile id path repository commit digest)
+    ((:array "--check-pinned-provider-artifacts" "wit-json" header world target triple profile id path repository commit digest)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (candidate (try/result (manifest path input)))
         (files (try/result (locked-manifests input)))
-        (build (try/result (plan header "" (text/join-iter input "\n") target triple profile files)))
+        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
         (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))
         (prefix (try/result (artifact-prefix target triple profile (optional-pin repository commit digest))))]
         (variant _ Ok (new provider-report/Reply true (text/format prefix id "\n" output)))))
@@ -752,7 +756,7 @@
         (input (iter/of-array (text/split source "\n")))
         (declaration (try/result (manifest path input)))
         (files (try/result (array/try-map paths (lambda [file] (manifest file input)))))
-        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
+        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
         (dest (try/result (result/of-option (array/find (get build providers) (lambda [item] (text/= (get item id) id)))
           (text/format "Unknown planned provider " (json/quote id)))))
         (command (try/result (build-command (get declaration source) triple)

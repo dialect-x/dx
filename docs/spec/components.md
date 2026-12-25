@@ -156,6 +156,7 @@ dx build --target widget --publish-provider x86_64-unknown-linux-gnu release dis
 ```
 
 Keep the stage unchanged until the command returns.
+Publication checks the selected implementation against the build target's WIT contract.
 The launcher copies only listed files into a fresh `builds/<key>/` directory at the planned destination and verifies Wasm using those copies.
 The published inventory prefixes each artifact path with that generation directory, preserving relative paths between the files.
 The launcher replaces `artifacts.json` by atomic rename after all copies pass.

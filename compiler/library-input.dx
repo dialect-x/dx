@@ -9,6 +9,7 @@
 (import std/json)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/path)
 (import std/reader)
 (import std/result)
@@ -200,8 +201,10 @@
         (bytes (try/result (utf8/encode source) :map-error (lambda [_] "Invalid UTF-8 in locked provider manifest")))]
         (variant _ Ok (text/format (base64/encode bytes) "\t" file)))))))
 
-; Frames the owner identity and carries verified manifest bytes for a direct Git dependency.
-(fn provider-index-lines [(dir text/T) (nickname text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+; Frames the owner identity and verified contract inputs for indexing or publication.
+; A declared build target selects its component world and WIT dependencies.
+(fn provider-index-lines [(dir text/T) (nickname text/T) (workspace text/T) (target text/T :default "")]
+  (result/T (array/T text/T) text/T)
   (let root (try/result (provider-root dir workspace))
     (if (has-provider-pin root nickname)
       (let/* [
@@ -209,10 +212,15 @@
         (base (pinned-directory (library/root-manifest graph) dir nickname))
         (snapshot (match (library/snapshot graph base) ((Some snapshot) snapshot) (_ (trap))))
         (pin (get snapshot entry))
-        (wit (try/result (wit-arguments graph base (array/literal text/T (path/join base "wit")))))
+        (data (get snapshot manifest))
+        ([world wit] (match (array/find (get data targets) (lambda [item] (text/= (get item name) target)))
+          ((Some {world (Some selected)})
+            (pair/make (get selected id) (try/result (world-wit-arguments graph base data selected))))
+          ((Some _) (raise (text/format "Provider build target '" target "' must declare a component world")))
+          (_ (pair/make "" (try/result (wit-arguments graph base (array/literal text/T (path/join base "wit"))))))))
         (rows (try/result (locked-provider-rows (new LockedProvider base snapshot) nickname)))
         (header (array/literal text/T "git" (get (get snapshot manifest) name) base
-          (get pin repository) (get pin commit) (get pin digest) (text/of (array/length wit))))]
+          (get pin repository) (get pin commit) (get pin digest) world (text/of (array/length wit))))]
         (match (array/concat (array/literal _ header wit rows))
           ((Some lines) (variant _ Ok lines))
           (_ (raise "Too many locked provider manifests"))))

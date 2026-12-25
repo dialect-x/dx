@@ -1661,10 +1661,10 @@ package_index_command() (
 # Indexes the selected dependency or publishes a stage against an exact Git pin.
 provider_index_command() (
   local compiler=$1 root=$2 dir=$3 nickname=$4 dependency library directory destination kind
-  local repository commit digest wit count i path provider_index_fd inventory plan relative
+  local repository commit digest world wit count i path provider_index_fd inventory plan relative
   local -a packages=() rebased=()
   shift 4
-  dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname")
+  dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname" "${1-}")
   exec {provider_index_fd}<<<"$dependency"
   {
     IFS= read -r kind
@@ -1677,6 +1677,7 @@ provider_index_command() (
       IFS= read -r repository
       IFS= read -r commit
       IFS= read -r digest
+      IFS= read -r world
       IFS= read -r count
       for (( i=0; i<count; ++i )); do
         IFS= read -r wit
@@ -1695,7 +1696,7 @@ provider_index_command() (
       cd -P -- "$dir"
       component_target "$compiler" "$root" "" "" wit-json "" \
         --publish-pinned-provider "$provider_index_fd" "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
-        -- "" "${rebased[@]}"
+        -- "$world" "${rebased[@]}"
     else
       cd -P -- "$destination"
       component_target "$compiler" "$root" "" "" wit-json "" \

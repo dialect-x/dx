@@ -851,6 +851,120 @@ def check_pinned_resolution(root):
     assert 'differs from dx.lock' in run(1, *command, *picked, *grant, guest, invalid=True)
 
 
+def check_pinned_target_publication(root):
+    workspace = root / 'target publication'
+    repo = workspace / 'provider'
+    app = workspace / 'app'
+    app.mkdir(parents=True)
+    for path in ('wit', 'contracts/api', 'contracts/types', 'host/main', 'host/standby', 'host/types'):
+        (repo / path).mkdir(parents=True)
+    (repo / 'lib.dx').write_text('''(library "target-provider"
+      (target deliver (component "deliver.dx")
+        (world "demo:render/deliver@1.1.0" (path "contracts/api") (depend (path "contracts/types"))))
+      (target absent (component "deliver.dx")
+        (world "demo:render/absent@1.1.0" (path "contracts/api") (depend (path "contracts/types"))))
+      (target types (component "types.dx")
+        (world "demo:shared/owner@1.0.0" (path "contracts/types")))
+      (target command (command "deliver.dx")))''')
+    (repo / 'wit/root.wit').write_text('package demo:default@1.0.0; interface idle { ping: func() -> s32; }')
+    contract = '''package demo:render@1.1.0;
+interface display {
+  use demo:shared/types@1.0.0.{count};
+  read: func() -> count;
+}
+world deliver { export display; }
+world consume { import display; import demo:shared/types@1.0.0; export answer: func() -> s32; }
+'''
+    types = '''package demo:shared@1.0.0;
+interface types { type count = s32; freeze: func() -> count; }
+world owner { export types; }
+'''
+    (repo / 'contracts/api/world.wit').write_text(contract)
+    (repo / 'contracts/types/world.wit').write_text(types)
+    declaration = json.loads(Path(native).read_bytes())
+    (repo / 'host/main/provider.json').write_text(json.dumps({
+        **declaration, 'id': 'main', 'module': 'demo:render/display@1.1.0',
+        'functions': [{'name': 'read', 'grant': 'read', 'signature': '() -> type count = type demo:shared/types@1.0.0#count = s32'}],
+    }))
+    (repo / 'host/standby/provider.json').write_text(json.dumps({
+        **declaration, 'id': 'standby', 'module': 'demo:default/idle@1.0.0',
+        'functions': [{'name': 'ping', 'grant': 'ping', 'signature': '() -> s32'}],
+    }))
+    (repo / 'host/types/provider.json').write_text(json.dumps({
+        **declaration, 'id': 'types', 'module': 'demo:shared/types@1.0.0',
+        'functions': [{'name': 'freeze', 'grant': 'freeze', 'signature': '() -> type count = s32'}],
+    }))
+    stage = workspace / 'stage'
+    (stage / 'wit/deps').mkdir(parents=True)
+    (stage / 'wit/deps/types.wit').write_text(types)
+    wit = stage / 'wit/world.wit'
+    component = stage / 'display.wasm'
+
+    def artifact(version):
+        wit.write_text(contract.replace('demo:render@1.1.0', f'demo:render@{version}'))
+        wat = f'(module (func (export "demo:render/display@{version}#read") (result i32) i32.const 42))'
+        encoded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'deliver', wit.parent, '-'],
+                                          input=wat.encode())
+        return subprocess.check_output(['wasm-tools', 'component', 'new', '-'], input=encoded)
+
+    good = artifact('1.1.0')
+    component.write_bytes(good)
+    triple = 'wasm32-unknown-unknown'
+    candidate = stage / 'artifacts.json'
+    candidate.write_text(json.dumps({
+        'format': 'dx-artifacts-v1',
+        'provider': {'target': 'deliver', 'triple': triple, 'profile': 'release', 'id': 'main'},
+        'files': [{'role': 'component', 'path': 'display.wasm'}],
+    }))
+    run(0, 'build', '--target', 'deliver', '--publish-provider', triple, 'release', 'main', candidate, cwd=repo)
+    subprocess.run(['git', 'init', '-q', '--template=', repo], check=True)
+    subprocess.run(['git', '-C', repo, 'add', 'lib.dx', 'wit', 'contracts', 'host'], check=True)
+    subprocess.run(['git', '-C', repo, '-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
+                    '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                    'commit', '-qm', 'Separate target contract'], check=True)
+    revision = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'HEAD'], text=True).strip()
+    (app / 'lib.dx').write_text(f'''(library "app" (depend screen (git "../provider" "{revision}"))
+      (depend types (git "../provider" "{revision}"))
+      (target demo (component "app.dx")
+        (world "demo:render/consume@1.1.0" (from screen (path "contracts/api"))
+          (depend screen (path "contracts/types")))))''')
+    (app / 'app.dx').write_text('''(import/fn read "demo:render/display@1.1.0" "read" [] i32/T)
+(import/fn freeze "demo:shared/types@1.0.0" "freeze" [] i32/T)
+(fn answer [] i32/T (+ (read) (freeze)))''')
+    run(0, 'fetch', cwd=app)
+    repo.rename(workspace / 'offline')
+    publish = ['build', '--publish-pinned-provider', 'screen', 'deliver', triple, 'release', 'main', candidate]
+    run(0, *publish, cwd=app)
+    pin = json.loads((app / 'dx.lock').read_bytes())['libraries']['target-provider']
+    key = hashlib.sha256('\0'.join(pin[name] for name in ('repository', 'commit', 'digest')).encode()).hexdigest()
+    published = app / '_build/dx-provider-artifacts' / key / 'out/deliver' / triple / 'release/main/artifacts.json'
+    baseline = published.read_bytes()
+    published_component = published.parent / json.loads(baseline)['files'][0]['path']
+    assert published_component.read_bytes() == good
+    assert 'Expected WIT world demo:render/absent@1.1.0' in run(
+        1, *publish[:3], 'absent', *publish[4:], cwd=app, invalid=True)
+    assert 'must declare a component world' in run(1, *publish[:3], 'command', *publish[4:], cwd=app, invalid=True)
+    component.write_bytes(artifact('1.1.1'))
+    assert 'no exact exported WIT interface demo:render/display@1.1.0' in run(1, *publish, cwd=app, invalid=True)
+    assert published.read_bytes() == baseline and published_component.read_bytes() == good
+    type_wasm = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'owner', wit.parent / 'deps', '-'],
+                                        input=b'(module (func (export "demo:shared/types@1.0.0#freeze") (result i32) i32.const 0))')
+    (stage / 'types.wasm').write_bytes(subprocess.check_output(['wasm-tools', 'component', 'new', '-'], input=type_wasm))
+    type_inventory = stage / 'types.json'
+    type_inventory.write_text(json.dumps({
+        'format': 'dx-artifacts-v1',
+        'provider': {'target': 'types', 'triple': triple, 'profile': 'release', 'id': 'types'},
+        'files': [{'role': 'component', 'path': 'types.wasm'}],
+    }))
+    run(0, 'build', '--publish-pinned-provider', 'types', 'types', triple, 'release', 'types', type_inventory, cwd=app)
+    assert run(0, 'run', '--target', 'demo', '--compose-providers', 'linux-x86-64', triple, 'release',
+               '--provider-dependency', 'screen', '--provider-target', 'screen', 'deliver',
+               '--provider-dependency', 'types', '--provider-target', 'types', 'types',
+               '--select-provider', 'screen/main', '--select-provider', 'types/types',
+               *features('wasmtime-48', 'component-model'), '--grant', 'read', '--grant', 'freeze',
+               '--invoke', 'answer()', cwd=app).strip() == '42'
+
+
 def check_package_index(root):
     workspace = root / 'package index'
     app = workspace / 'consumer'
@@ -1330,6 +1444,7 @@ with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
     check_two_bindings(root)
     check_dependency_index(root)
     check_pinned_resolution(root)
+    check_pinned_target_publication(root)
     check_package_index(root)
     check_transitive_composition(root)
 PY

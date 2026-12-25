@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Validate published provider artifacts against the WIT selected by their declared build target.
-Exercise nondefault WIT directories through pinned publication and retain exact interface and version checks.
+Resolve type-only instance imports from verified providers during component composition.
+Preserve shared type identity and require grants for callable imports.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -174,6 +174,7 @@ A small dX reporter uses the compiler's library loader for `dx deps` and `dx dep
 [Git pins](docs/spec/dependencies.md#resolving-dependencies) can select package subdirectories and bind sibling path dependencies within the same revision.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 The index includes the verified WIT contract and selected world for each component target.
+[Pinned provider publication](docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) uses the declared build target's WIT when it names a component target.
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
 [Manifest-selected WIT directories](docs/spec/components.md#named-commands) inside pinned packages are captured and verified by the lock before offline builds.
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
