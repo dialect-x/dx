@@ -1,0 +1,12 @@
+; Carries a suspended request value.
+(struct Request [(value i32/T)])
+
+; Requests an integer reply.
+(tag ask [Request] i32/T)
+
+(fn/private work [] i32/T (+ 1 (cont/suspend ask (new Request 40))))
+
+; Resumes the suspended worker with the incremented value.
+(fn run [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on ask [{:value} rest] (cont/resume rest (+ value 1)))))

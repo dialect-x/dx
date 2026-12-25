@@ -24,6 +24,13 @@ recover_module() {
 # Batch independent module builds, then validate every output before it is used.
 compile_recovered() {
   local name
+  # The batch writer does not inherit the shell's noclobber setting.
+  for name in "$@"; do
+    if [[ -e $work/$name.wasm || -L $work/$name.wasm ]]; then
+      echo "Recovery output already exists: $name.wasm" >&2
+      exit 1
+    fi
+  done
   if [[ $kind == --adapter ]]; then
     for name in "$@"; do compile_fixture "$name.dx" std/*.dx >"$work/$name.wasm"; done
   else

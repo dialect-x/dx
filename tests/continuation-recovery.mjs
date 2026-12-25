@@ -2,21 +2,10 @@ import {copyFileSync, writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 
-// Use Wasmtime for stack switching.
-// The Node engine hosting the reader need not implement the instructions in the input or recovered module.
+// V8 executes the remaining fixtures that combine GC storage with stack switching.
 export function checkContinuations(path, reverse, compile) {
   const assemble = input => typeof input !== 'string' ? writeFileSync(path, input) : execFileSync('wasm-tools', ['parse', '-', '-o', path], {input})
   const validate = () => execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', path])
-  const run = (name, ...options) => execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path],
-    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim()
-  function checkTrap(name, message, ...options) {
-    validate()
-    const result = spawnSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path], {encoding: 'utf8'})
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, message)
-  }
-  // Continuations stored in GC arrays need a runtime that supports both features together.
-  // Keep validation unconditional and execute these cases on capable V8 builds.
   const wasmfx = execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'})
     .includes('--experimental-wasm-wasmfx')
   function checkWithGC(name, expected) {
@@ -184,78 +173,6 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(withPoint.stdout))
   checkWithGC('run', '42')
   {
-    assemble(compile(`(struct Request [(value i32/T)])
-      (tag ask [Request] i32/T)
-      (fn/private work [] i32/T (+ 1 (cont/suspend ask (new Request 40))))
-      (fn run [] i32/T
-        (cont/resume (cont/new (ref/func work))
-          (:on ask [{:value} rest] (cont/resume rest (+ value 1)))))`))
-    validate()
-    assert.equal(run('run'), '42')
-  }
-  {
-    assemble(compile(`(fn/private work [] i32/T 1)
-      (fn run [] i32/T
-        (cont/resume-throw-ref (cont/new (ref/func work)) (ref/null noexn/T)))`))
-    validate()
-    checkTrap('run', /wasm trap: null reference/)
-  }
-  {
-    const empty = `(module
-      (type $f (func (result i32)))
-      (type $k (cont $f))
-      (global $absent (export "absent") nullcontref (ref.null nocont))
-      (global $typed (ref null $k) (global.get $absent))
-      (table $slots (export "slots") 2 nullcontref)
-      (func $id (param nullcontref) (result (ref null $k)) local.get 0)
-      (func (export "test") (result i32) global.get $absent call $id ref.is_null)
-      (func (export "read") (result i32) i32.const 0 table.get $slots ref.is_null)
-      (func (export "typed") (result i32) global.get $typed ref.is_null)
-      (func (export "run") (result i32) i32.const 1 table.get $slots resume $k)
-      (func (export "bind") (result i32) i32.const 0 table.get $slots cont.bind $k $k ref.is_null))`
-    function checkEmpty() {
-      validate()
-      for (const name of ['test', 'read', 'typed']) assert.equal(run(name), '1')
-      for (const name of ['run', 'bind']) checkTrap(name, /wasm trap: null reference/)
-    }
-    assemble(empty)
-    checkEmpty()
-    const result = reverse()
-    assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /\(Nullable nocont\/T\)/)
-    assemble(compile(result.stdout))
-    checkEmpty()
-    const host = path + '.empty.wasm'
-    copyFileSync(path, host)
-    assemble(`(module
-      (type $f (func (result i32)))
-      (type $k (cont $f))
-      (import "host" "absent" (global $seed nullcontref))
-      (global $alias nullcontref (global.get $seed))
-      (global $direct (ref null $k) (global.get $seed))
-      (global $indirect (ref null $k) (global.get $alias))
-      (func (export "run") (result i32)
-        global.get $direct ref.is_null global.get $indirect ref.is_null i32.add))`)
-    validate()
-    assert.equal(run('run', '--preload', 'host=' + host), '2')
-    const consumer = reverse()
-    assert.equal(consumer.status, 0, consumer.stderr)
-    assemble(compile(consumer.stdout))
-    validate()
-    assert.equal(run('run', '--preload', 'host=' + host), '2')
-    assemble(compile(`(import std/nocont :as empty)
-      (type/alias Missing (Nullable empty/T))
-      (fn/private work [] i32/T 42)
-      (fn/private absent [(x Missing)] bool/T (match x (null true)))
-      (fn run [] i32/T
-        (let/* [
-          (x (ref/null empty/T))
-          (k (if (absent x) (cont/new (ref/func work)) x))]
-          (cont/resume k)))`))
-    validate()
-    assert.equal(run('run'), '42')
-  }
-  {
     // Erasing a continuation keeps the value alive and leaves the typed alias usable.
     assemble(compile(`(import std/contref :as erased)
     (type/alias Slot (Nullable erased/T))
@@ -276,142 +193,8 @@ export function checkContinuations(path, reverse, compile) {
         (if (or (ref/is-null (global/get stored)) (ref/is-null (table/get slots 0))
           (ref/is-null (table/get slots 1))) 0 (cont/resume typed))))`))
     checkWithGC('run', '42')
-    const host = path + '.erased.wasm'
-    assemble(`(module
-      (type $f (func (result i32)))
-      (type $k (cont $f))
-      (global $absent nullcontref (ref.null nocont))
-      (global $wide (export "wide") contref (global.get $absent))
-      (global $typed (export "typed") (ref null $k) (ref.null $k))
-      (global $erased (export "erased") contref (global.get $typed))
-      (table $table (export "table") 1 contref)
-      (func $work (type $f) i32.const 42)
-      (elem declare func $work)
-      (func $erase (param (ref $k)) (result (ref cont)) local.get 0)
-      (func (export "read") (result i32)
-        global.get $wide ref.is_null
-        i32.const 0 table.get $table ref.is_null i32.add
-        i32.const 0 ref.func $work cont.new $k call $erase table.set $table
-        i32.const 0 table.get $table ref.is_null i32.sub))`)
-    validate()
-    assert.equal(run('read'), '2')
-    const provider = reverse()
-    assert.equal(provider.status, 0, provider.stderr)
-    assert.match(provider.stdout, /\(Nullable contref\/T\)/)
-    assemble(compile(provider.stdout))
-    validate()
-    assert.equal(run('read'), '2')
-    copyFileSync(path, host)
-    assemble(`(module
-      (type $f (func (result i32)))
-      (type $k (cont $f))
-      (import "host" "typed" (global $seed (ref null $k)))
-      (table $slots 1 contref (global.get $seed))
-      (global $saved contref (global.get $seed))
-      (func (export "read") (result i32)
-        global.get $saved ref.is_null
-        i32.const 0 table.get $slots ref.is_null i32.add))`)
-    validate()
-    assert.equal(run('read', '--preload', 'host=' + host), '2')
-    const consumer = reverse()
-    assert.equal(consumer.status, 0, consumer.stderr)
-    assemble(compile(consumer.stdout))
-    validate()
-    assert.equal(run('read', '--preload', 'host=' + host), '2')
   }
   {
-    // Growth, filling and copying store aliases of the same one-shot continuation.
-    function checkAliases() {
-      validate()
-      assert.equal(run('run'), '42')
-      checkTrap('twice', /continuation already consumed/)
-    }
-    assemble(compile(`(type/alias Job (cont/T i32/T i32/T))
-    (table jobs (Nullable Job) 1 3)
-    (fn/private work [(n i32/T)] i32/T (+ 1 n))
-    (fn run [] i32/T
-      (let/* [
-        (job (cont/new (ref/func work)))
-        (_ (table/set jobs 0 job))
-        (start (table/grow jobs job 2))
-        (_ (table/fill jobs start job 2))]
-        (cont/resume (table/get jobs 2) 41)))
-    (fn twice [] i32/T
-      (do (run) (cont/resume (table/get jobs 0) 0)))`))
-    checkAliases()
-    const original = path + '.typed.wasm'
-    const rebuilt = path + '.typed-rebuilt.wasm'
-    assemble(`(module
-      (type $sig (func (param i32) (result i32)))
-      (type $k (cont $sig))
-      (table $items (export "items") 2 (ref null $k) (ref.null nocont))
-      (table $saved 1 contref)
-      (table $empty 1 nullcontref)
-      (elem $reset (ref null $k) (ref.null $k))
-      (func $work (type $sig) local.get 0 i32.const 1 i32.add)
-      (elem declare func $work)
-      (func $setup
-        i32.const 0 ref.func $work cont.new $k table.set $items
-        i32.const 1 i32.const 0 i32.const 1 table.copy $items $items
-        i32.const 0 i32.const 0 i32.const 1 table.copy $saved $items)
-      (func $run (export "run") (result i32)
-        call $setup
-        i32.const 41 i32.const 0 table.get $items resume $k
-        i32.const 0 table.get $saved ref.is_null i32.add)
-      (func (export "twice") (result i32)
-        call $run drop
-        i32.const 0 i32.const 1 table.get $items resume $k)
-      (func (export "clear") (result i32)
-        call $setup
-        i32.const 0 i32.const 0 i32.const 1 table.init $items $reset
-        i32.const 1 i32.const 0 i32.const 1 table.copy $items $empty
-        i32.const 0 table.get $items ref.is_null i32.const 1 table.get $items ref.is_null i32.add))`)
-    checkAliases()
-    assert.equal(run('clear'), '2')
-    copyFileSync(path, original)
-    const provider = reverse()
-    assert.equal(provider.status, 0, provider.stderr)
-    assemble(compile(provider.stdout))
-    checkAliases()
-    assert.equal(run('clear'), '2')
-    copyFileSync(path, rebuilt)
-    assemble(`(module
-      (type $sig (func (param i32) (result i32)))
-      (type $k (cont $sig))
-      (import "host" "items" (table $items 2 (ref null $k)))
-      (func $work (type $sig) local.get 0 i32.const 1 i32.add)
-      (elem declare func $work)
-      (elem (table $items) (i32.const 0) (ref null $k) (ref.null nocont))
-      (func (export "linked") (result i32)
-        i32.const 1 ref.func $work cont.new $k table.set $items
-        i32.const 41 i32.const 1 table.get $items resume $k))`)
-    validate()
-    assert.equal(run('linked', '--preload', 'host=' + rebuilt), '42')
-    const consumer = reverse()
-    assert.equal(consumer.status, 0, consumer.stderr)
-    assemble(compile(consumer.stdout))
-    validate()
-    assert.equal(run('linked', '--preload', 'host=' + original), '42')
-
-    // A table read can resume a callback with multiple native results.
-    assemble(`(module
-      (type $f (func (result i32 i64)))
-      (type $k (cont $f))
-      (table $jobs 1 (ref null $k))
-      (func $work (type $f) i32.const 40 i64.const 2)
-      (elem declare func $work)
-      (func (export "sum") (result i32)
-        i32.const 0 ref.func $work cont.new $k table.set $jobs
-        i32.const 0 table.get $jobs resume $k
-        i32.wrap_i64 i32.add))`)
-    validate()
-    assert.equal(run('sum'), '42')
-    const pair = reverse()
-    assert.equal(pair.status, 0, pair.stderr)
-    assemble(compile(pair.stdout))
-    validate()
-    assert.equal(run('sum'), '42')
-
     // Array storage uses the same signature resolver as table entries.
     assemble(`(module
       (type $f (func (param i32) (result i32)))
@@ -429,30 +212,6 @@ export function checkContinuations(path, reverse, compile) {
     assemble(compile(array.stdout))
     checkWithGC('run', '42')
 
-    // Inspect invalid instructions without instantiating the module.
-    assemble(`(module
-      (type $sig (func (param i32) (result i32)))
-      (type $other (func (param i64) (result i32)))
-      (type $k (cont $sig))
-      (type $j (cont $other))
-      (table $a 1 (ref null $k))
-      (table $b 1 (ref null $j))
-      (table $c 1 contref)
-      (func (export "copy") i32.const 0 i32.const 0 i32.const 1 table.copy $a $b)
-      (func (export "narrow") i32.const 0 i32.const 0 i32.const 1 table.copy $a $c)
-      (func (export "write") i32.const 0 ref.null $j table.set $a)
-      (func (export "call") (result i32) i32.const 1 i32.const 0 call_indirect $a (type $sig)))`)
-    for (const [name, message] of [
-      ['copy', /unsupported table at index 0/],
-      ['narrow', /unsupported table at index 0/],
-      ['write', /unsupported operand type at instruction 2/],
-      ['call', /unsupported call target or signature at index 0/],
-    ]) {
-      const result = reverse(name)
-      assert.equal(result.status, 1)
-      assert.equal(result.stdout, '')
-      assert.match(result.stderr, message)
-    }
   }
 
   const tasks = `(global (mut total) i32/T 0)

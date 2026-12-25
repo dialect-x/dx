@@ -21,7 +21,7 @@ The [execution tests](../../tests/wasm/catch-recovery/ordered.wast) cover repeat
 
 [Tag recovery](../../.claude/skills/dx/references/wasm-reader/functions.md) preserves the selected function type of an exception or suspension tag.
 The [link tests](../../tests/wasm/cli-callback-recovery/tags.sh) exchange original and rebuilt providers and clients in both directions.
-A [suspension test](../../tests/continuation-recovery.mjs) resumes the handler’s reply with the same named tag signature.
+A [suspension test](../../tests/wasm/continuation-link-recovery/request.dx) resumes the handler’s reply with the same named tag signature.
 
 Multi-value tail calls check every result slot against its destination.
 The reader binds the call once and widens each reference independently.

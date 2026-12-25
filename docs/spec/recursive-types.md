@@ -36,7 +36,7 @@ The [command checks](../../tests/wasm/cli-recovery-session/groups.sh) keep the o
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) recovers a mutually recursive pair of a function and a continuation.
 It preserves their order and open flags and distinguishes a grouped function from a standalone callback with the same slots.
-The [link tests](../../tests/continuation-recovery.mjs) check construction, switching, table calls, aliases and traps with independent clients.
+The [link tests](../../tests/wasm/continuation-link-recovery/tables.sh) check table calls, aliases and traps with independent clients.
 
 A [recursive group](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) can include several functions and continuations, including callbacks that never mention a continuation.
 The reader keeps unused siblings in binary order because removing one changes the group's type.

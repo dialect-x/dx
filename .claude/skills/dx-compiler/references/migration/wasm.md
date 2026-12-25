@@ -90,7 +90,8 @@ Pass export names explicitly to `expect_failure` and omit them to recover the wh
 The [continuation global checks](../../../../../tests/wasm/continuation-bind-recovery/globals.sh) distinguish a consumed slot from a cleared one and check that a local cell disappears from rebuilt Wasm.
 The [reply checks](../../../../../tests/wasm/continuation-bind-recovery/replies.sh) distinguish escaping exceptions from null references and consumed continuations with separate Wasmtime assertions.
 The [handoff checks](../../../../../tests/wasm/continuation-bind-recovery/handoff.sh) count switch clauses separately from switch instructions because an unused clause can disappear without changing the result.
-The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
+The [table checks](../../../../../tests/wasm/continuation-link-recovery/tables.sh) run the growth and reuse cases on fresh instances to keep a second growth failure from masking the alias trap.
+The [remaining continuation group](../../../../../tests/continuation-recovery.mjs) uses V8 to run GC storage with stack switching.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.
 Rounding a 64-bit integer through a JavaScript number can erase the deciding bit before conversion to binary32.

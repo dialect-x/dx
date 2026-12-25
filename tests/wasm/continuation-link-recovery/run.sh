@@ -50,9 +50,11 @@ link_pair deep apply
 source "$fixtures/limits.sh"
 source "$fixtures/callbacks.sh"
 source "$fixtures/workers.sh"
+source "$fixtures/tables.sh"
 
 compile_recovered "${pending[@]}"
 check_workers
+check_tables
 
 # Use fresh instances and all four combinations so the same recovery mistake cannot cancel out.
 for ((i = 0; i < ${#pairs[@]}; i += 2)); do

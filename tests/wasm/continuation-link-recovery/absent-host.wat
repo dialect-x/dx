@@ -1,0 +1,12 @@
+(module
+  (type $f (func (result i32)))
+  (type $k (cont $f))
+  (global $absent (export "absent") nullcontref (ref.null nocont))
+  (global $typed (ref null $k) (global.get $absent))
+  (table $slots (export "slots") 2 nullcontref)
+  (func $id (param nullcontref) (result (ref null $k)) local.get 0)
+  (func (export "test") (result i32) global.get $absent call $id ref.is_null)
+  (func (export "read") (result i32) i32.const 0 table.get $slots ref.is_null)
+  (func (export "typed") (result i32) global.get $typed ref.is_null)
+  (func (export "run") (result i32) i32.const 1 table.get $slots resume $k)
+  (func (export "bind") (result i32) i32.const 0 table.get $slots cont.bind $k $k ref.is_null))

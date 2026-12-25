@@ -1,0 +1,15 @@
+(import std/nocont :as empty)
+
+; Names the null continuation type.
+(type/alias Missing (Nullable empty/T))
+
+(fn/private work [] i32/T 42)
+
+(fn/private absent [(x Missing)] bool/T (match x (null true)))
+
+; Resumes a fresh job after matching the null case.
+(fn run [] i32/T
+  (let/* [
+    (x (ref/null empty/T))
+    (k (if (absent x) (cont/new (ref/func work)) x))]
+    (cont/resume k)))

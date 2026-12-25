@@ -1,0 +1,12 @@
+(module
+  (type $sig (func (param i32) (result i32)))
+  (type $other (func (param i64) (result i32)))
+  (type $k (cont $sig))
+  (type $j (cont $other))
+  (table $a 1 (ref null $k))
+  (table $b 1 (ref null $j))
+  (table $c 1 contref)
+  (func (export "copy") i32.const 0 i32.const 0 i32.const 1 table.copy $a $b)
+  (func (export "narrow") i32.const 0 i32.const 0 i32.const 1 table.copy $a $c)
+  (func (export "write") i32.const 0 ref.null $j table.set $a)
+  (func (export "call") (result i32) i32.const 1 i32.const 0 call_indirect $a (type $sig)))
