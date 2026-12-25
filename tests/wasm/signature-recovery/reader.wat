@@ -1,0 +1,11 @@
+(module
+  (rec (type $a (func (result i32))) (type $left (struct (field (ref $a)))))
+  (rec (type $right (struct (field (ref $b)))) (type $b (func (result i32))))
+  (rec (type $c (func (param (ref $self)) (result i32))) (type $self (struct (field (ref $c)))))
+  (import "lib" "sum" (func $sum (param (ref $left) (ref $right) (ref $self)) (result i32)))
+  (func $first (type $a) i32.const 10)
+  (func $second (type $b) i32.const 20)
+  (func $third (type $c) i32.const 12)
+  (elem declare func $first $second $third)
+  (func (export "read") (result i32)
+    ref.func $first struct.new $left ref.func $second struct.new $right ref.func $third struct.new $self call $sum))

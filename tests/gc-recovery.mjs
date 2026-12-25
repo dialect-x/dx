@@ -843,8 +843,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkInheritedArrays(compile, recover, recoverAll)
   checkRecursiveParents(compile, recover, recoverAll)
   checkReadOnlyRefinement(compile, recoverAll)
-  checkCallbackReferences(compile, recover, recoverAll)
-  checkCallbackPositions(compile, recover, recoverAll)
   checkCallbackDependencies(compile, recover, recoverAll)
   checkCallbackArity(compile, recover, recoverAll)
   checkExternBoundary(compile, recover, recoverAll)
@@ -875,130 +873,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkStructuralCycles(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   checkAbstractArrays(compile, recover, recoverAll)
-}
-
-function checkCallbackReferences(compile, recover, recoverAll) {
-  const group = (id, type) => `(rec
-    (type $node_${id} (struct (field (ref $cb_${id}))))
-    (type $cb_${id} (func (param (ref $node_${id}) ${type}) (result ${type}))))`
-  const cases = [
-    ['host', 'externref'], ['required', '(ref extern)'], ['callable', 'funcref'],
-    ['peer', '(ref null $node_peer)'],
-  ]
-  cases.push(['object', 'anyref'])
-  const raw = assemble(`(module ${cases.map(args => group(...args)).join(' ')}
-    ${cases.map(([id]) => `
-      (func (export "keep_${id}") (type $cb_${id}) local.get 1)
-      (func (export "invoke_${id}") (type $cb_${id})
-        local.get 0 local.get 1 local.get 0 struct.get $node_${id} 0 call_ref $cb_${id})
-      (func (export "tail_${id}") (type $cb_${id})
-        local.get 0 local.get 1 local.get 0 struct.get $node_${id} 0 return_call_ref $cb_${id})`).join(' ')})`)
-  const source = recoverAll(raw)
-  assert.equal(source.match(/\(struct /g).length, cases.length)
-  const rebuilt = compile(source)
-  const providers = [raw, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
-    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-  for (const [id, type] of cases) {
-    const client = new WebAssembly.Module(assemble(`(module ${group(id, type)}
-      (import "lib" "keep" (func $keep (type $cb_${id})))
-      (import "lib" "invoke" (func $invoke (type $cb_${id})))
-      (elem declare func $keep)
-      (func (export "make") (result (ref $node_${id})) ref.func $keep struct.new $node_${id})
-      (func (export "run") (param ${type}) (result ${type})
-        ref.func $keep struct.new $node_${id} local.get 0 call $invoke))`))
-    const selected = new WebAssembly.Instance(new WebAssembly.Module(compile(recover(raw, 'keep_' + id)))).exports
-    for (const [i, provider] of providers.entries()) {
-      const keep = selected['keep_' + id]
-      const invoke = provider['invoke_' + id]
-      const api = new WebAssembly.Instance(client, {lib: {keep, invoke}}).exports
-      const node = api.make()
-      const value = id === 'peer' ? node : id === 'callable' ? keep : {}
-      assert.equal(api.run(value), value)
-      const tail = providers[(i + 1) % providers.length]['tail_' + id]
-      assert.equal(tail(node, value), value)
-      if (id !== 'required') assert.equal(api.run(null), null)
-      const other = provider[id === 'host' ? 'keep_required' : 'keep_host']
-      assert.throws(() => new WebAssembly.Instance(client, {lib: {keep: other, invoke}}), WebAssembly.LinkError)
-    }
-  }
-  // A separate type with the same slots cannot replace a member of the recursion group.
-  const outside = assemble(`(module ${group('host', 'externref')}
-    (func (export "keep") (param (ref $node_host) externref) (result externref) local.get 1))`)
-  assert.equal(recover(outside, 'keep'), 'signature')
-}
-
-function checkCallbackPositions(compile, recover, recoverAll) {
-  const groups = `
-    (rec (type $node (struct (field (ref $visit))))
-         (type $visit (func (param externref (ref $node)) (result externref))))
-    (rec (type $item (struct (field (ref $make))))
-         (type $make (func (result (ref $item)))))`
-  const original = assemble(`(module ${groups}
-    (func (export "visit") (type $visit) local.get 0)
-    (func $new (export "make") (type $make) ref.func $new struct.new $item))`)
-  const client = new WebAssembly.Module(assemble(`(module ${groups}
-    (import "lib" "visit" (func $visitFn (type $visit)))
-    (import "lib" "make" (func $new (type $make)))
-    (elem declare func $visitFn)
-    (func (export "run") (param externref) (result externref) (local $n (ref $node))
-      ref.func $visitFn struct.new $node local.set $n
-      local.get 0 local.get $n local.get $n struct.get $node 0 call_ref $visit)
-    (func (export "next") (param (ref $item)) (result (ref $item))
-      local.get 0 struct.get $item 0 call_ref $make))`))
-  const rebuilt = compile(recoverAll(original))
-  const exportsOf = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const single = name => exportsOf(compile(recover(original, name)))[name]
-  for (const lib of [exportsOf(original), exportsOf(rebuilt), exportsOf(compile(recoverAll(rebuilt))),
-    {visit: single('visit'), make: single('make')}]) {
-    const api = new WebAssembly.Instance(client, {lib}).exports
-    const input = {}
-    assert.equal(api.run(input), input)
-    assert.equal(api.run(null), null)
-    const item = lib.make()
-    const next = api.next(item)
-    assert.notEqual(item, next)
-    assert.notEqual(next, api.next(next))
-  }
-  for (const body of [
-    '(param externref (ref $node)) (result externref) local.get 0',
-    '(result (ref $item)) unreachable',
-  ]) {
-    const outside = assemble(`(module ${groups} (func (export "outside") ${body}))`)
-    assert.equal(WebAssembly.validate(outside), true)
-    assert.equal(recover(outside, 'outside'), 'signature')
-  }
-  // The explicit group keeps a callback whose signature has no reference back to the record.
-  const disconnected = assemble(`(module
-    (rec (type (struct (field (ref 1)))) (type (func (result externref))))
-    (func (export "outside") (param (ref 0)) (result externref) ref.null extern))`)
-  assert.equal(WebAssembly.validate(disconnected), true)
-  const recovered = recover(disconnected, 'outside')
-  assert.match(recovered, /\(fn\/type /)
-  assert.match(recovered, /\(wasm\/rec /)
-  assert.ok(WebAssembly.validate(compile(recovered)))
-
-  // Opposite orders must remain distinct even when the signatures and field lists coincide.
-  const orders = `
-    (rec (type $a (func (result i32))) (type $left (struct (field (ref $a)))))
-    (rec (type $right (struct (field (ref $b)))) (type $b (func (result i32))))
-    (rec (type $c (func (param (ref $self)) (result i32))) (type $self (struct (field (ref $c)))))`
-  const mixed = assemble(`(module ${orders}
-    (func (export "sum") (param (ref $left) (ref $right) (ref $self)) (result i32)
-      local.get 0 struct.get $left 0 call_ref $a
-      local.get 1 struct.get $right 0 call_ref $b i32.add
-      local.get 2 local.get 2 struct.get $self 0 call_ref $c i32.add))`)
-  const reader = new WebAssembly.Module(assemble(`(module ${orders}
-    (import "lib" "sum" (func $sum (param (ref $left) (ref $right) (ref $self)) (result i32)))
-    (func $first (type $a) i32.const 10)
-    (func $second (type $b) i32.const 20)
-    (func $third (type $c) i32.const 12)
-    (elem declare func $first $second $third)
-    (func (export "read") (result i32)
-      ref.func $first struct.new $left ref.func $second struct.new $right ref.func $third struct.new $self call $sum))`))
-  for (const bytes of [mixed, compile(recover(mixed, 'sum')), compile(recoverAll(mixed))]) {
-    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.equal(new WebAssembly.Instance(reader, {lib}).exports.read(), 42)
-  }
 }
 
 function checkVisitorParameters(compile, recover, recoverAll) {

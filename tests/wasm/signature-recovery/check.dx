@@ -50,9 +50,62 @@
       (client types compute (text/format "call_ref_" id) args "i32" "" expected)
       (client types compute (text/format "return_call_ref_" id) args "i32" "" expected)))))
 
+; Links the selected callback to two different generations of the dispatch module.
+(fn/private reference [(id text/T) (kind text/T) (value text/T) (compare text/T) (heap text/T)] unit/T
+  (let/* [
+    (types (text/format "(module (rec (type $node (struct (field (ref $cb))))\n"
+      "  (type $cb (func (param (ref $node) " kind ") (result " kind "))))\n"))
+    (wrong (if (text/= id "host") "required" "host"))
+    (invoke (text/format "  (import \"lib\" \"invoke_" id "\" (func $invoke (type $cb)))\n"))
+    (callable (text/= id "callable"))]
+    (save id (text/format
+      "(assert_unlinkable " types
+      "  (import \"lib\" \"keep_" wrong "\" (func $keep (type $cb)))\n"
+      invoke ") \"incompatible import type\")\n"
+      types
+      "  (import \"single\" \"keep_" id "\" (func $keep (type $cb)))\n"
+      invoke
+      "  (import \"next\" \"tail_" id "\" (func $tail (type $cb)))\n"
+      "  (type $handle (struct))\n"
+      "  (elem declare func $keep)\n"
+      "  (func $make (result (ref $node)) ref.func $keep struct.new $node)\n"
+      "  (func $run (param " kind ") (result " kind ") call $make local.get 0 call $invoke)\n"
+      (if callable
+        (text/format
+          "  (global $calls (mut i32) i32.const 0)\n"
+          "  (func $probe (type $cb) global.get $calls i32.const 1 i32.add global.set $calls local.get 1)\n"
+          "  (elem declare func $probe)\n")
+        "")
+      "  (func (export \"check\") (result i32) (local $n (ref $node)) (local $f (ref $cb)) (local $token (ref $handle))\n"
+      "    call $make local.set $n struct.new $handle local.set $token\n"
+      "    " value " call $run " compare "\n"
+      "    local.get $n " value " call $tail " compare " i32.and\n"
+      (if callable
+        (text/format
+          "    local.get $n ref.null func ref.func $probe call $run ref.cast (ref $cb) call_ref $cb drop\n"
+          "    global.get $calls i32.const 1 i32.eq i32.and\n"
+          "    local.get $n ref.null func local.get $n ref.func $probe call $tail ref.cast (ref $cb) call_ref $cb drop\n"
+          "    global.get $calls i32.const 2 i32.eq i32.and\n")
+        "")
+      (if (text/= heap "") "" (text/format "    ref.null " heap " call $run ref.is_null i32.and\n"))
+      "  ))\n(assert_return (invoke \"check\") (i32.const 1))\n"))))
+
+(fn/private references [] unit/T
+  (let/* [
+    (external "local.get $token extern.convert_any")
+    (same "any.convert_extern ref.cast (ref eq) local.get $token ref.eq")
+    (keep "ref.cast (ref $cb) local.set $f local.get $n ref.null func local.get $f call_ref $cb ref.is_null")]
+    (do
+      (reference "host" "externref" external same "extern")
+      (reference "required" "(ref extern)" external same "")
+      (reference "peer" "(ref null $node)" "local.get $n" "local.get $n ref.eq" "$node")
+      (reference "object" "anyref" "local.get $token" "ref.cast (ref eq) local.get $token ref.eq" "any")
+      (reference "callable" "funcref" "ref.func $keep" keep "func"))))
+
 ; Generates linked consumers that distinguish callback parameters and results.
 (fn main [] unit/T
   (do
+    (references)
     (output "i32" "i64" "i32" "" "42")
     (output "i64" "i32" "i64" "" "9007199254741035")
     (output "f32" "i32" "f32" "" "42.5")

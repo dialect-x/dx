@@ -164,8 +164,10 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
-Use `signature-recovery` for [numeric and vector callbacks](../../../../../tests/wasm/signature-recovery/check.dx) inside recursive records.
+Use `signature-recovery` for [numeric, vector and reference callbacks](../../../../../tests/wasm/signature-recovery/check.dx) inside recursive records.
 The [linked consumers](../../../../../tests/wasm/signature-recovery/run.sh) use both ordinary and tail calls with whole modules and isolated exports.
+Wasmtime accepted a WAST `(ref.func 1)` expectation when the returned function was at index zero.
+For [function reference round trips](../../../../../tests/wasm/signature-recovery/reference.sh), rule out other sources of function references and invoke a distinct callback with an observable effect.
 
 Use `name-recovery` for [type name checks](../../../../../tests/wasm/name-recovery/check.dx) and [array interoperability](../../../../../tests/wasm/name-recovery/array.wast) across original, rebuilt, twice rebuilt and fallback modules.
 The [record client](../../../../../tests/wasm/name-recovery/record.wast) exchanges recursive records and the [field fixture](../../../../../tests/wasm/name-recovery/field.wat) checks duplicate, reserved and Unicode field names.

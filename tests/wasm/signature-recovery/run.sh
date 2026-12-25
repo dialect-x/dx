@@ -37,16 +37,22 @@ check_signatures() {
   done
 }
 
+source "$fixtures/reference.sh"
+prepare_references
 results=(i32 i64 f32 f64 v128)
 inputs=(offset delta wide mixed)
 prepare_signatures results read wide "${results[@]}"
 prepare_signatures inputs compute swapped "${inputs[@]}"
-compile_recovered {results,inputs}-{distinct,all} "${results[@]/%/-one}" "${inputs[@]/%/-one}"
+compile_recovered refs-all "${references[@]/%/-one}" positions-all visit-one make-one disconnected-one ordered-one ordered-all \
+  {results,inputs}-{distinct,all} "${results[@]/%/-one}" "${inputs[@]/%/-one}"
 recover_source results-all results-again
 recover_source inputs-all inputs-again
-compile_recovered results-again inputs-again
+recover_source refs-all refs-again
+recover_source positions-all positions-again
+compile_recovered results-again inputs-again refs-again positions-again
 
 {
+  check_references
   check_signatures results "${results[@]}"
   check_signatures inputs "${inputs[@]}"
 } >"$work/check.wast"
