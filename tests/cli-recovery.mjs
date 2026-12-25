@@ -28,40 +28,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-const tagsWat = `(module
-  (import "unused" "func" (func))
-  (import "events" "notify" (tag $host (param i64)))
-  (tag $unused)
-  (tag $local (param i32 f32 i64 f64))
-  (export "local" (tag $local)) (export "again" (tag $local))
-  (export "notify" (tag $host)))`
-const throwingProvider = new WebAssembly.Module(execFileSync('wasm-tools', ['parse', '-'], {input: `(module
-  (import "events" "event" (tag $e (param i32 f32 i64 f64)))
-  (func (export "fire") i32.const 42 f32.const 1.5 i64.const 9007199254740993 f64.const -0 throw $e))`}))
-for (const module of recoveredModules(tagsWat, ['local', 'notify', 'again'])) {
-  const notify = new WebAssembly.Tag({parameters: ['i64']})
-  const imports = {unused: {func() {}}, events: {notify}}
-  const first = new WebAssembly.Instance(module, imports).exports
-  const second = new WebAssembly.Instance(module, imports).exports
-  assert.equal(first.local, first.again)
-  assert.equal(first.notify, notify)
-  assert.equal(second.notify, notify)
-  assert.notEqual(first.local, second.local)
-  const {fire} = new WebAssembly.Instance(throwingProvider, {events: {event: first.again}}).exports
-  assert.throws(fire, error => {
-    assert.ok(error.is(first.local))
-    assert.equal(error.is(first.notify), false)
-    assert.equal(error.is(second.local), false)
-    assert.deepEqual([0, 1, 2, 3].map(i => error.getArg(first.local, i)), [42, 1.5, 9007199254740993n, -0])
-    return true
-  })
-  const event = new WebAssembly.Exception(first.notify, [123n])
-  assert.equal(event.getArg(second.notify, 0), 123n)
-}
-const tagSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(import/tag host ', '(tag local ', '(export "again" (tag local))']) {
-  assert.ok(tagSource.includes(fragment), tagSource)
-}
 const throwingWat = `(module
   (import "host" "seen" (func $seen (param i32) (result i32)))
   (import "host" "wide" (func $wide (param i64) (result i64)))
