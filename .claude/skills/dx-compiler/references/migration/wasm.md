@@ -87,6 +87,7 @@ Check that the matching imports link and substituting the final function for the
 Use `cli-indirect-recovery` for [equivalent recursive record groups and distinct sibling slots](../../../../../tests/wasm/cli-indirect-recovery/records.sh).
 Use `cli-callback-recovery` for grouped exports, record fields and [multi-result branches and callbacks](../../../../../tests/wasm/cli-callback-recovery/vectors.sh) before and after recovery.
 The [local name tests](../../../../../tests/wasm/cli-callback-recovery/slots.sh) check local defaults, collisions and conditional updates in both modules.
+The [vector global client](../../../../../tests/wasm/cli-recovery-session/vectors.wast) writes through both aliases of each provider and observes every lane through a separate direct import.
 The [numeric globals](../../../../../tests/wasm/cli-recovery-session/globals.sh) cover wrapping and independent mutations, with [integer reinterpretation](../../../../../tests/wasm/cli-recovery-session/floats.wast) for exact floating point comparisons.
 The [private memory, table and tag tests](../../../../../tests/wasm/cli-recovery-session/fields.wast) exercise growth limits, indirect calls and tag identity after exposing the definitions in a test copy.
 The [recursive group selections](../../../../../tests/wasm/cli-recovery-session/groups.sh) compare the source for one independent export across supported and unsupported groups.

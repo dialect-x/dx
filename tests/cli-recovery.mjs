@@ -43,56 +43,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-// Move vectors through Wasm memory so every lane is observable from the host.
-const vectorBytes = [255, 1, 128, 3, 4, 0, 6, 7, 8, 11, 10, 9, 12, 13, 14, 254]
-const vectorFields = `
-  (global $fixed v128 (v128.const i8x16 ${vectorBytes.join(' ')}))
-  (global $cell (mut v128) (v128.const i8x16 ${vectorBytes.toReversed().join(' ')}))`
-const vectorExports = '(export "fixed" (global $fixed)) (export "cell" (global $cell))'
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${vectorFields})`})
-const privateVectors = reverse()
-assert.equal(privateVectors.status, 0, privateVectors.stderr)
-assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(privateVectors.stdout)), [])
-const vectors = [await buildRecovered(privateVectors.stdout + '\n(export "fixed" (global fixed)) (export "cell" (global cell))'),
-  ...recoveredModules(`(module ${vectorFields} ${vectorExports})`, ['cell', 'fixed'])]
-const importedVectors = recoveredModules(`(module
-  (import "env" "fixed" (global $a v128)) (import "env" "cell" (global $b (mut v128)))
-  (export "fixed" (global $a)) (export "cell" (global $b)))`, ['cell', 'fixed'])
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module
-  (import "env" "fixed" (global $fixed v128)) (import "env" "cell" (global $cell (mut v128)))
-  (memory (export "memory") 1)
-  (func (export "read")
-    (v128.store (i32.const 0) (global.get $fixed))
-    (v128.store (i32.const 16) (global.get $cell)))
-  (func (export "write") (global.set $cell (v128.load (i32.const 32)))))`})
-const vectorProbe = new WebAssembly.Module(readFileSync(binaryPath))
-for (const module of vectors) {
-  const cells = new WebAssembly.Instance(module).exports
-  for (const alias of importedVectors) {
-    const env = new WebAssembly.Instance(alias, {env: cells}).exports
-    const probe = new WebAssembly.Instance(vectorProbe, {env}).exports
-    const direct = new WebAssembly.Instance(vectorProbe, {env: cells}).exports
-    const memory = new Uint8Array(probe.memory.buffer)
-    probe.read()
-    assert.deepEqual([...memory.slice(0, 32)], [...vectorBytes, ...vectorBytes.toReversed()])
-    memory.set(vectorBytes, 32)
-    probe.write()
-    direct.read()
-    assert.deepEqual([...new Uint8Array(direct.memory.buffer, 0, 32)], [...vectorBytes, ...vectorBytes])
-    memory.set(vectorBytes.toReversed(), 32)
-    probe.write()
-  }
-}
-// The section boundary limits both the SIMD subopcode and its 16-byte immediate.
-for (const immediate of [[253, 140], [253, 12, ...vectorBytes.slice(0, 15)]]) {
-  const payload = [1, 123, 0, ...immediate]
-  const raw = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 6, payload.length, ...payload])
-  writeFileSync(binaryPath, raw)
-  const error = reverse()
-  assert.equal(error.status, 1)
-  assert.equal(error.stdout, '')
-  assert.match(error.stderr, new RegExp(`truncated Wasm global declaration at byte ${raw.length}\\b`))
-}
 const referenceGlobals = `
   (type $unary (func (param i32) (result i32)))
   (func $inc (type $unary) local.get 0 i32.const 1 i32.add)
