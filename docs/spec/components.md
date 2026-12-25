@@ -92,7 +92,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when generated adapters use WIT records, enums, flags or strings.
+Generate the companion module when generated adapters use WIT records, variants, enums, flags or strings.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -190,6 +190,28 @@ For flat parameters, the discriminant is followed by the joined payload slots, w
 In memory, a one-byte discriminant precedes the aligned payload area.
 Adapters trap on invalid discriminants and copy only the active payload.
 The canonical post-return hook releases storage for indirect exported results.
+
+### Variants
+
+A WIT declaration `variant event { idle, code(u32), message(string) }` becomes `wit-type/variant--event` with the constructors `case-idle`, `case-code` and `case-message`.
+A case without a payload takes no argument.
+
+```lisp
+(import wit-type)
+
+(fn describe [(value wit-type/variant--event)] text/T
+  (match value
+    ((case-idle) "idle")
+    ((case-code code) (text/of code))
+    ((case-message message) message)))
+```
+
+Payloads can use the same types as options and results, including other variants.
+Aliases share the dX type of the defining WIT variant.
+Distinct variants with the same name receive separate suffixes in the resolved WIT graph.
+Variants share the flat and memory layout rules of options and results.
+In memory, the discriminant takes one byte for up to 256 cases and two bytes for larger variants.
+[Composition](providers.md#composing-a-guest) preserves a world-level alias of a variant, including the provider types named by its payloads.
 
 ## Component output directories
 

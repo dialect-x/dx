@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate adapters for named WIT variants and share their case layout with options and results.
-Verify nominal identity, discriminant widths and joined payloads across a composed component boundary.
+Generate adapters for WIT tuples and share their field layout with records.
+Verify nested tuples, indirect parameters and managed elements across a composed component boundary.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -192,6 +192,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Exported strings](docs/spec/components.md#strings) use dX text with checked UTF-8 conversion and canonical post-return storage.
 [Scalar lists](docs/spec/components.md#scalar-lists) use byte arrays or typed dX arrays with independent storage across calls.
 [Options and results](docs/spec/components.md#options-and-results) use dX sum types and copy the active payload.
+[Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.
 [Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.

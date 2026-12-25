@@ -46,6 +46,50 @@
             (_ false))))
       (_ false))))
 
+(fn/private variant-contract [(types text/T)] json/T
+  (let source (text/format
+    "{\"worlds\":[{\"name\":\"guest\",\"package\":0,"
+    "\"imports\":{\"load\":{\"function\":{\"name\":\"load\",\"kind\":\"freestanding\",\"params\":[],\"result\":2}}},"
+    "\"exports\":{\"save\":{\"function\":{\"name\":\"save\",\"kind\":\"freestanding\",\"params\":[{\"name\":\"value\",\"type\":1}]}}}}],"
+    "\"interfaces\":[{\"name\":\"other\",\"package\":0}],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],"
+    "\"types\":[" types "]}")
+    (match (json/read source) ((Ok graph) graph) (_ (trap)))))
+
+(test "variant adapters share aliases and distinguish equally named definitions"
+  (let/* [
+    (graph (variant-contract (text/format
+      "{\"name\":\"event\",\"owner\":{\"world\":0},\"kind\":{\"variant\":{\"cases\":[{\"name\":\"idle\",\"type\":null},{\"name\":\"code\",\"type\":\"f32\"}]}}},"
+      "{\"name\":\"event\",\"owner\":{\"interface\":0},\"kind\":{\"variant\":{\"cases\":[{\"name\":\"next\",\"type\":3},{\"name\":\"size\",\"type\":\"u64\"}]}}},"
+      "{\"name\":\"alias\",\"owner\":{\"world\":0},\"kind\":{\"type\":0}},{\"kind\":{\"option\":2}}")))
+    (world "demo:fixture/guest@1.0.0")]
+    (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
+      (wit/export-adapters graph world "implementation"))
+      ((:array (Ok types) (Ok imports) (Ok exports))
+        (and (text/contains types "(enum variant--event--0 (case-idle) (case-code f32/T))")
+          (text/contains types "(enum variant--event--1 (case-next (option/T variant--event--0)) (case-size i64/T))")
+          (text/contains types "(import std/option)")
+          (text/contains imports "(fn root--load [] wit-types/variant--event--0")
+          (! (text/contains imports "(import std/option)"))
+          (text/contains exports "[(argument-0-0 i32/T) (argument-0-1 i64/T) (argument-0-2 i32/T) (argument-0-3 f32/T)] unit/T")
+          (text/contains exports "(variant wit-types/variant--event--1 case-size ")))
+      (_ false))))
+
+(test "variant adapters reject missing payload types, empty variants and excessive nested cases"
+  (let/* [
+    (world "demo:fixture/guest@1.0.0")
+    (rejects (lambda [(cases text/T) (why text/T)]
+      (match (wit/import-declarations (variant-contract (text/format
+        "{\"name\":\"small\",\"owner\":{\"world\":0},\"kind\":{\"variant\":{\"cases\":["
+        (text/join (array/init 256 (lambda [at] (text/format "{\"name\":\"case-a" at "\",\"type\":null}"))) ",") "]}}},"
+        "\"u8\",{\"name\":\"large\",\"owner\":{\"world\":0},\"kind\":{\"variant\":{\"cases\":[" cases "]}}}")) world)
+        ((Err message) (text/= message (text/format "$root#load: " why)))
+        (_ false))))]
+    (and (rejects "" "expected nonempty WIT variant cases")
+      (rejects "{\"name\":\"value\"}" "missing WIT type")
+      (rejects "{\"name\":\"Bad name\",\"type\":null}" "invalid WIT variant case name")
+      (rejects (text/join (array/init 256 (lambda [at] (text/format "{\"name\":\"case-a" at "\",\"type\":0}"))) ",")
+        "WIT value expansion exceeds 65536 scalar fields"))))
+
 (test "flags declarations keep nominal identity when names overlap with other flags and enums"
   (let source (text/format
     "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},"
@@ -233,6 +277,30 @@
                 {source {label "request" module "demo:packets/channel@1.0.0" field "packet"}
                   shape (Some (Defined 114 (:array (Unsigned 2) (Label "state") (Value (Named "dx-type-a0"))
                     (Label "bytes") (Value (Defined 112 (:array (Value (Primitive 125))))))))}) true)
+              (_ false)))))
+          (result/value-or (apply check) false)))
+      (_ false))))
+
+(test "a public variant names provider payloads and marks missing ones"
+  (let source (text/format
+    "{\"worlds\":[{\"imports\":{\"interface-0\":{\"interface\":{\"id\":0}},\"request\":{\"type\":2}},"
+    "\"exports\":{\"answer\":{\"function\":{\"kind\":\"freestanding\",\"params\":[{\"name\":\"value\",\"type\":2}],\"result\":\"u32\"}}}}],"
+    "\"interfaces\":[{\"name\":\"channel\",\"package\":0}],\"packages\":[{\"name\":\"demo:events@1.0.0\"}],"
+    "\"types\":[{\"name\":\"mode\",\"owner\":{\"interface\":0},\"kind\":{\"enum\":{\"cases\":[{\"name\":\"idle\"}]}}},"
+    "{\"name\":\"event\",\"owner\":{\"interface\":0},\"kind\":{\"variant\":{\"cases\":[{\"name\":\"quit\",\"type\":null},{\"name\":\"state\",\"type\":0}]}}},"
+    "{\"name\":\"request\",\"owner\":{\"world\":0},\"kind\":{\"type\":1}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (let check (lambda [] (result/T bool/T text/T)
+          (let/* [
+            (aliases (try/result (wit/type-aliases graph)))
+            (functions (try/result (wit/alias-export-signatures graph aliases)))
+            (types (try/result (wit/public-type-exports graph aliases functions)))]
+            (variant _ Ok (match types
+              ((:array {source {label "dx-type-a0" field "mode"} shape (None)}
+                {source {label "request" field "event"}
+                  shape (Some (Defined 113 (:array (Unsigned 2) (Label "quit") (Byte 0) (Byte 0)
+                    (Label "state") (Byte 1) (Value (Named "dx-type-a0")) (Byte 0))))}) true)
               (_ false)))))
           (result/value-or (apply check) false)))
       (_ false))))

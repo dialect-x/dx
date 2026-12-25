@@ -1352,6 +1352,58 @@ def record_result_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
+def adapter_pair(root, name, contract):
+    """Generates adapters for the provider and bridge worlds of demo:NAME."""
+    packages = {}
+    for target in ("provider", "bridge"):
+        folder = root / target
+        (folder / "wit").mkdir(parents=True)
+        put(folder / "wit/api.wit", contract)
+        put(folder / "lib.dx", f'''(library "{name}-{target}"
+          (target entry (component "adapter.dx") (world "demo:{name}/{target}@1.0.0")))'''.encode())
+        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(folder / "cache")})
+        command = ("deps", "--wit", "--target", "entry")
+        put(folder / "wit-type.dx", generate(0, *command, "--type-declarations").encode())
+        put(folder / "adapter.dx", generate(0, *command, "--export-adapters", "logic").encode())
+        packages[target] = (folder, generate)
+    return packages
+
+
+def compose_pair(root, name, packages, signatures):
+    """Publishes the wire interface and links it into the bridge."""
+    provider, serve = packages["provider"]
+    bridge, run = packages["bridge"]
+    serve(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
+    run(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
+    stage = root / "stage"
+    stage.mkdir()
+    serve(0, "build", "--target", "entry", "-o", stage / "wire.wasm")
+    (bridge / "host/wire").mkdir(parents=True)
+    put(bridge / "host/wire/provider.json", json.dumps({
+        "id": "wire", "module": f"demo:{name}/wire@1.0.0", "platform": "linux-x86-64",
+        "abi": "component", "features": [],
+        "functions": [{"name": label, "signature": sig, "grant": "wire"} for label, sig in signatures],
+    }).encode())
+    triple = "wasm32-unknown-unknown"
+    inventory = stage / "wire.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "entry", "triple": triple, "profile": "release", "id": "wire"},
+        "files": [{"role": "component", "path": "wire.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "entry", "--publish-provider", triple, "release", "wire", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", triple, "release",
+        "--grant", "wire", "-o", binary)
+    return binary
+
+
+def check_invocations(binary, cases):
+    for invocation, expected in cases:
+        output = exec_checked("wasmtime", "run", "--invoke", invocation, binary)
+        assert output.decode().strip() == expected, (invocation, output, expected)
+
+
 def choice_adapters(root):
     pairs = 14
     wide_wit = ", ".join(f"extra-a{index}: u32" for index in range(pairs))
@@ -1379,19 +1431,7 @@ def choice_adapters(root):
         {exports}
         export check: func() -> u32;
       }}'''.encode()
-    packages = {}
-    for target in ("provider", "bridge"):
-        folder = root / target
-        (folder / "wit").mkdir(parents=True)
-        put(folder / "wit/api.wit", contract)
-        put(folder / "lib.dx", f'''(library "choices-{target}"
-          (target entry (component "adapter.dx") (world "demo:choice/{target}@1.0.0")))'''.encode())
-        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(folder / "cache")})
-        command = ("deps", "--wit", "--target", "entry")
-        put(folder / "wit-type.dx", generate(0, *command, "--type-declarations").encode())
-        put(folder / "adapter.dx", generate(0, *command, "--export-adapters", "logic").encode())
-        packages[target] = (folder, generate)
-
+    packages = adapter_pair(root, "choice", contract)
     provider, serve = packages["provider"]
     abi_types = {
         "choose": "(option/T text/T)",
@@ -1443,33 +1483,12 @@ def choice_adapters(root):
             (_ false))
           (match (get third inner) ((None) true) (_ false)))
       73 (trap))))'''.encode())
-    serve(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
-    run(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
-    stage = root / "stage"
-    stage.mkdir()
-    serve(0, "build", "--target", "entry", "-o", stage / "wire.wasm")
-    (bridge / "host/wire").mkdir(parents=True)
     packet = "record packet { left: u32, inner: option<result<record number { high: u64 }, list<s16>>>, right: u32 }"
     signatures = [(name, "(value: result<_, _>) -> result<_, _>" if result == "result" else f"({params}) -> {result}")
                   for name, params, result in declarations]
     signatures.append(("wide", f"(value: {packet}, {wide_wit}) -> {packet}"))
-    put(bridge / "host/wire/provider.json", json.dumps({
-        "id": "wire", "module": "demo:choice/wire@1.0.0", "platform": "linux-x86-64",
-        "abi": "component", "features": [],
-        "functions": [{"name": name, "signature": sig, "grant": "wire"} for name, sig in signatures],
-    }).encode())
-    triple = "wasm32-unknown-unknown"
-    inventory = stage / "wire.json"
-    put(inventory, json.dumps({
-        "format": "dx-artifacts-v1",
-        "provider": {"target": "entry", "triple": triple, "profile": "release", "id": "wire"},
-        "files": [{"role": "component", "path": "wire.wasm"}],
-    }).encode())
-    run(0, "build", "--target", "entry", "--publish-provider", triple, "release", "wire", inventory)
-    binary = root / "composed.wasm"
-    run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", triple, "release",
-        "--grant", "wire", "-o", binary)
-    for invocation, expected in (
+    binary = compose_pair(root, "choice", packages, signatures)
+    check_invocations(binary, (
         ("check()", "73"), ("turn(ok(-1.5))", "err(7511998464)"),
         ("turn(err(18446744072631615488))", "ok(-1.5)"),
         ('choose(some("é🧪"))', 'some("é🧪")'), ('choose(some(""))', 'some("")'), ("choose(none)", "none"),
@@ -1481,9 +1500,7 @@ def choice_adapters(root):
         ("flat-nested(some(ok(none)))", "some(ok(none))"),
         ("flat-nested(some(err(18446744073709551615)))", "some(err(18446744073709551615))"),
         ("flat-nested(none)", "none"),
-    ):
-        output = exec_checked("wasmtime", "run", "--invoke", invocation, binary)
-        assert output.decode().strip() == expected, (invocation, output, expected)
+    ))
 
     serve(0, "build", "--module", "--target", "entry")
     image = "".join(f"\\{byte:02x}" for byte in (provider / "adapter.core.wasm").read_bytes())
@@ -1496,6 +1513,130 @@ def choice_adapters(root):
 (assert_return (invoke "demo:choice/wire@1.0.0#empty-result" (i32.const 1)) (i32.const 1))
 '''.encode())
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
+
+
+def variant_adapters(root):
+    extras = 16
+    wide_wit = ", ".join(f"extra-a{index}: u32" for index in range(extras))
+    broad = "variant broad { " + ", ".join(f"case-a{index}" for index in range(256)) + ", last(u8) }"
+    narrow = "variant narrow { " + ", ".join(f"case-a{index}" for index in range(255)) + ", last(u8) }"
+    contract = f'''package demo:tagged@1.0.0;
+      interface wire {{
+        enum mode {{ idle, ready }}
+        record point {{ x: s16, mode: mode, y: u64 }}
+        variant signal {{ off, dim, on }}
+        variant message {{
+          quit, text(string), move(point), ratio(f32), total(u64), exact(f64),
+          samples(list<s16>), nested(option<result<u32, string>>), inner(signal), active(bool)
+        }}
+        {broad}
+        {narrow}
+        record frame {{ before: u8, value: broad, after: u8 }}
+        rotate: func(value: signal) -> signal;
+        send: func(value: message) -> message;
+        widen: func(value: broad) -> broad;
+        limit: func(value: narrow) -> narrow;
+        enclose: func(value: frame) -> frame;
+        wide: func(value: message, {wide_wit}) -> message;
+      }}
+      world provider {{ export wire; }}
+      world bridge {{
+        use wire.{{signal, message as envelope, broad, narrow, frame}};
+        import wire;
+        export rotate: func(value: signal) -> signal;
+        export send: func(value: envelope) -> envelope;
+        export widen: func(value: broad) -> broad;
+        export limit: func(value: narrow) -> narrow;
+        export enclose: func(value: frame) -> frame;
+        export wide: func(value: envelope) -> envelope;
+        export check: func() -> u32;
+      }}'''.encode()
+    packages = adapter_pair(root, "tagged", contract)
+    provider, serve = packages["provider"]
+    bridge, run = packages["bridge"]
+    declarations = (bridge / "wit-type.dx").read_text()
+    assert declarations.count("(enum variant--signal (case-off) (case-dim) (case-on))") == 1, declarations
+    assert declarations.count("(enum variant--message ") == 1 and "envelope" not in declarations, declarations
+    parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(extras))
+    total = " ".join(f"(= extra-a{index} {index + 1})" for index in range(extras))
+    values = " ".join(str(index + 1) for index in range(extras))
+    put(provider / "logic.dx", f'''(import wit-type)
+(fn wire--rotate [(value wit-type/variant--signal)] wit-type/variant--signal
+  (match value
+    ((case-off) (variant _ case-dim))
+    ((case-dim) (variant _ case-on))
+    ((case-on) (variant _ case-off))))
+(fn wire--send [(value wit-type/variant--message)] wit-type/variant--message value)
+(fn wire--widen [(value wit-type/variant--broad)] wit-type/variant--broad value)
+(fn wire--limit [(value wit-type/variant--narrow)] wit-type/variant--narrow value)
+(fn wire--enclose [(value wit-type/record--frame)] wit-type/record--frame value)
+(fn wire--wide [(value wit-type/variant--message) {parameters}] wit-type/variant--message
+  (if (and {total}) value (trap)))'''.encode())
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    delegates = "\n".join(
+        f"(fn root--{name} [(value wit-type/variant--{typ})] wit-type/variant--{typ} (incoming/wire--{name} value))"
+        for name, typ in (("rotate", "signal"), ("send", "message"), ("widen", "broad"), ("limit", "narrow")))
+    put(bridge / "logic.dx", f'''(import std/array)
+(import incoming)
+(import wit-type)
+{delegates}
+(fn root--enclose [(value wit-type/record--frame)] wit-type/record--frame (incoming/wire--enclose value))
+(fn root--wide [(value wit-type/variant--message)] wit-type/variant--message
+  (incoming/wire--wide value {values}))
+(fn root--check [] i32/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (payload (array/literal i32/T -32768 32767))
+    (first (incoming/wire--send (variant _ case-samples payload)))
+    (_ (array/set payload 0 -257))
+    (second (root--wide (variant _ case-text "second")))
+    (third (root--wide (variant _ case-quit)))]
+    (if (and (= mark (wit-type/area-mark))
+          (match first ((case-samples items) (and (= (array/get items 0) -32768) (= (array/get items 1) 32767))) (_ false))
+          (match second ((case-text "second") true) (_ false))
+          (match third ((case-quit) true) (_ false)))
+      73 (trap))))'''.encode())
+    signal = "variant signal { off, dim, on }"
+    message = ("variant message { quit, text(string), move(record point { x: s16, mode: enum mode { idle, ready }, y: u64 }), "
+               "ratio(f32), total(u64), exact(f64), samples(list<s16>), nested(option<result<u32, string>>), "
+               f"inner({signal}), active(bool) }}")
+    signatures = [(name, f"(value: {typ}) -> {typ}") for name, typ in
+                  (("rotate", signal), ("send", message), ("widen", broad), ("limit", narrow),
+                   ("enclose", f"record frame {{ before: u8, value: {broad}, after: u8 }}"))]
+    signatures.append(("wide", f"(value: {message}, {wide_wit}) -> {message}"))
+    binary = compose_pair(root, "tagged", packages, signatures)
+    messages = ("quit", 'text("é🧪")', 'text("")', "move({x: -32768, mode: ready, y: 18446744073709551615})",
+                "ratio(-1.5)", "total(18446744073709551615)", "exact(-2.5)", "samples([-32768, 32767, -1])",
+                "nested(none)", "nested(some(ok(4294967295)))", 'nested(some(err("東京")))',
+                "inner(off)", "inner(on)", "active(true)", "active(false)")
+    check_invocations(binary, (
+        ("check()", "73"), ("rotate(off)", "dim"), ("rotate(dim)", "on"), ("rotate(on)", "off"),
+        *((f"{name}({value})", value) for name in ("send", "wide") for value in messages),
+        *((f"widen({value})", value) for value in ("case-a0", "case-a255", "last(255)")),
+        *((f"limit({value})", value) for value in ("case-a0", "case-a254", "last(255)")),
+        *((f"enclose({value})", value) for value in
+          ("{before: 1, value: last(254), after: 3}", "{before: 255, value: case-a255, after: 254}")),
+    ))
+
+    serve(0, "build", "--module", "--target", "entry")
+    image = "".join(f"\\{byte:02x}" for byte in (provider / "adapter.core.wasm").read_bytes())
+    wire = "demo:tagged/wire@1.0.0"
+    # A 32-bit load covers the discriminant and the byte payload that follows it.
+    put(root / "variant-layout.wast", f'''(module $wire binary "{image}")
+(register "wire" $wire)
+(module $probe
+  (import "wire" "memory" (memory 1))
+  (func (export "word") (param i32) (result i32) local.get 0 i32.load))
+(assert_return (invoke $wire "{wire}#rotate" (i32.const 2)) (i32.const 0))
+(assert_trap (invoke $wire "{wire}#rotate" (i32.const 3)) "unreachable")
+(assert_trap (invoke $wire "{wire}#rotate" (i32.const -1)) "unreachable")
+(assert_trap (invoke $wire "{wire}#widen" (i32.const 257) (i32.const 0)) "unreachable")
+(assert_trap (invoke $wire "{wire}#limit" (i32.const 256) (i32.const 0)) "unreachable")
+(assert_return (invoke $wire "{wire}#widen" (i32.const 256) (i32.const 171)) (i32.const 0))
+(assert_return (invoke $probe "word" (i32.const 0)) (i32.const {171 << 16 | 256}))
+(assert_return (invoke $wire "cabi_post_{wire}#widen" (i32.const 0)))
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", root / "variant-layout.wast")
 
 
 def scalar_list_adapters(root):
@@ -1998,4 +2139,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     byte_list_adapters(directory / "byte list adapters")
     scalar_list_adapters(directory / "scalar list adapters")
     choice_adapters(directory / "choice adapters")
+    variant_adapters(directory / "variant adapters")
 PYTHON

@@ -304,6 +304,25 @@
       (_ (raise "expected nonempty WIT record fields"))))]
     (variant _ Ok (new wit-binding/NominalType (variant _ Record fields) label))))
 
+(fn/private named-variant [(graph Graph) (budget FlatBudget) (id text/T) (item json/T) (body json/T) (depth i32/T)]
+  (result/T wit-binding/Value text/T)
+  (let/* [
+    (label (try/result (local-type-name graph id item "variant")))
+    (cases (match (field body "cases")
+      ((Array rows) :when (> (array/length rows) 0)
+        (try/result (array/try-map rows (lambda [row] (result/T wit-binding/ChoiceCase text/T)
+          (let/* [
+            (name (try/result (name row)))
+            (_ (if (wit-id/is-identifier name) () (raise "invalid WIT variant case name")))
+            ; Charge each case so nested payload-free variants stay within the expansion limit.
+            (_ (try/result (take-slot budget)))
+            (payload (match (try/option (json/field row "type") :error "missing WIT type")
+              ((Null) (variant (option/T wit-binding/Value) None))
+              ((:as _ value) (variant _ Some (try/result (adapter-value graph budget value (+ depth 1)))))))]
+            (variant _ Ok (wit-binding/variant-case name payload)))))))
+      (_ (raise "expected nonempty WIT variant cases"))))]
+    (variant _ Ok (variant _ Choice (variant _ Named label) cases))))
+
 (fn/private optional-payload [(graph Graph) (budget FlatBudget) (value json/T) (depth i32/T)] (result/T wit-binding/Value text/T)
   (match value
     ((Null) (variant _ Ok (variant _ Primitive "unit")))
@@ -319,14 +338,14 @@
           ((Object (:array {key "option" value body}))
             (do
               (try/result (take-slot budget))
-              (variant _ Ok (variant _ Choice (variant wit-binding/ChoiceKind Optional)
-                (variant wit-binding/Value Primitive "unit") (try/result (adapter-value graph budget body (+ depth 1)))))))
+              (variant _ Ok (wit-binding/optional (try/result (adapter-value graph budget body (+ depth 1)))))))
           ((Object (:array {key "result" value body}))
             (let/* [
               (_ (try/result (take-slot budget)))
               (ok (try/result (optional-payload graph budget (field body "ok") (+ depth 1))))
               (err (try/result (optional-payload graph budget (field body "err") (+ depth 1))))]
-              (variant _ Ok (variant _ Choice (variant wit-binding/ChoiceKind Outcome) ok err))))
+              (variant _ Ok (wit-binding/outcome ok err))))
+          ((Object (:array {key "variant" value body})) (named-variant graph budget id item body depth))
           (_ (scalar-slot graph budget index)))))
     ((:as _ leaf) (scalar-slot graph budget leaf))))
 
@@ -368,12 +387,18 @@
         (match (get item kind)
           ((Record fields) (array/for-each fields (lambda [field]
             (remember-value items (get field value)))))
+          ((Variant cases) (remember-cases items cases))
           (_ ()))))))
+
+(fn/private remember-cases [(items (map/T text/T wit-binding/NominalType)) (cases (array/T wit-binding/ChoiceCase))] unit/T
+  (array/for-each cases (lambda [item]
+    (match (get item payload) ((Some value) (remember-value items value)) (_ ())))))
 
 (fn/private remember-value [(items (map/T text/T wit-binding/NominalType)) (value wit-binding/Value)] unit/T
   (match value
     ((Nominal type) (remember-type items type))
-    ((Choice _ first second) (do (remember-value items first) (remember-value items second)))
+    ((Choice (Named label) cases) (remember-type items (new wit-binding/NominalType (variant _ Variant cases) label)))
+    ((Choice _ cases) (remember-cases items cases))
     (_ ())))
 
 (fn/private collect-type [(graph Graph) (items (map/T text/T wit-binding/NominalType)) (value json/T)]
@@ -386,7 +411,7 @@
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
           ((Object (:array {key "record" value body}))
             (variant _ Ok (remember-type items (try/result (named-record graph (record-budget) id item body 0)))))
-          ((Object (:array {key (:or "option" "result")}))
+          ((Object (:array {key (:or "option" "result" "variant")}))
             (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
@@ -868,14 +893,35 @@
           (try/result (array/try-for-each fields (lambda [row] (result/T unit/T text/T)
             (let/* [
               (label (try/result (name row)))
-              (type (try/result (public-record-field ctx (field row "type") (+ depth 1))))]
+              (type (try/result (public-member ctx (field row "type") (+ depth 1))))]
               (do
                 (vector/push operands (variant _ Label label))
                 (variant _ Ok (vector/push operands (variant _ Value type))))))))
           (variant _ Ok (variant _ Defined 114 (array/of-vector operands))))))
     (_ (raise "Expected public WIT record fields"))))
 
-(fn/private public-record-field [(ctx PublicTypes) (ref json/T) (depth i32/T)] (result/T ExportValue text/T)
+(fn/private variant-shape [(ctx PublicTypes) (value json/T) (depth i32/T)] (result/T ExportValue text/T)
+  (match (field value "cases")
+    ((Array cases)
+      (let operands ((vector/create TypeOperand))
+        (do
+          (vector/push operands (variant _ Unsigned (array/length cases)))
+          (try/result (array/try-for-each cases (lambda [row] (result/T unit/T text/T)
+            (do
+              (vector/push operands (variant _ Label (try/result (name row))))
+              (match (field row "type")
+                ((Null) (vector/push operands (variant _ Byte 0)))
+                ((:as _ ref)
+                  (let type (try/result (public-member ctx ref (+ depth 1)))
+                    (do
+                      (vector/push operands (variant _ Byte 1))
+                      (vector/push operands (variant _ Value type))))))
+              ; The binary format ends every case with an empty refinement.
+              (variant _ Ok (vector/push operands (variant _ Byte 0)))))))
+          (variant _ Ok (variant _ Defined 113 (array/of-vector operands))))))
+    (_ (raise "Expected public WIT variant cases"))))
+
+(fn/private public-member [(ctx PublicTypes) (ref json/T) (depth i32/T)] (result/T ExportValue text/T)
   (let/* [
     (doc (get ctx doc))
     (resolved (try/result (resolve-alias doc ref depth)))]
@@ -888,7 +934,7 @@
             (_ (match (try/result (interface-type doc ref (get ctx modules) depth))
               ((Some [module exported])
                 (let/* [
-                  (shape (try/result (public-record-shape ctx resolved depth)))
+                  (shape (try/result (public-shape ctx resolved depth)))
                   (label (fresh-type-name ctx))
                   (source (new TypeAlias label module exported index))]
                   (do
@@ -898,16 +944,17 @@
               (_ (let item (try/result (lookup (get doc types) resolved))
                 (match (field item "kind")
                   ((Object (:array {:key :value}))
-                    (defined-export (lambda [ref depth] (public-record-field ctx ref depth)) key value (+ depth 1)))
-                  (_ (raise "Cannot ascribe public WIT record field"))))))))))
-      (_ (raise "Invalid public WIT record field type")))))
+                    (defined-export (lambda [ref depth] (public-member ctx ref depth)) key value (+ depth 1)))
+                  (_ (raise "Cannot ascribe public WIT member"))))))))))
+      (_ (raise "Invalid public WIT member type")))))
 
-(fn/private public-record-shape [(ctx PublicTypes) (resolved json/T) (depth i32/T)] (result/T (option/T ExportValue) text/T)
+(fn/private public-shape [(ctx PublicTypes) (resolved json/T) (depth i32/T)] (result/T (option/T ExportValue) text/T)
   (match resolved
     ((Number _)
       (let item (try/result (lookup (get (get ctx doc) types) resolved))
         (match (field item "kind")
           ((Object (:array {key "record" value body})) (result/map (record-shape ctx body depth) (variant/fn (option/T ExportValue) Some)))
+          ((Object (:array {key "variant" value body})) (result/map (variant-shape ctx body depth) (variant/fn (option/T ExportValue) Some)))
           (_ (variant _ Ok (variant _ None))))))
     (_ (variant _ Ok (variant _ None)))))
 
@@ -915,7 +962,7 @@
   (let/* [
     (ref (variant json/T Number (text/of (get source index))))
     (resolved (try/result (resolve-alias (get ctx doc) ref 0)))
-    (shape (try/result (public-record-shape ctx resolved 0)))]
+    (shape (try/result (public-shape ctx resolved 0)))]
     (variant _ Ok (vector/push (get ctx out) (new PublicType source shape)))))
 
 ; Orders public aliases after the named provider types referenced by their fields.
