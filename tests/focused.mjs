@@ -35,7 +35,7 @@ const interfaceDrivers = {
     'record-recovery', 'array-global-recovery', 'aggregate-recovery', 'catch-recovery',
     'table-recovery', 'reference-recovery', 'cast-recovery', 'name-recovery', 'concrete-recovery',
     'signature-recovery', 'dependency-recovery', 'packed-recovery', 'boxed-recovery', 'private-recovery', 'layout-recovery', 'recursive-recovery', 'numeric-array-recovery', 'function-array-recovery',
-    'array-boundary-recovery',
+    'array-boundary-recovery', 'inheritance-recovery',
   ],
   'wasm-bodies': ['atomic-recovery', 'simd-recovery'],
   'callback-recovery': [

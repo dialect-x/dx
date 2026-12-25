@@ -113,6 +113,7 @@
       (new Row "numeric-array-recovery" (variant Area Wasm) "Numeric array operations, data segments and bounds traps")
       (new Row "function-array-recovery" (variant Area Wasm) "Function arrays, callback signatures and element segment lifetime")
       (new Row "array-boundary-recovery" (variant Area Wasm) "Recursive arrays and cross-module array signatures")
+      (new Row "inheritance-recovery" (variant Area Wasm) "Open records, inherited fields and ancestor identity")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "callback-entry-recovery" (variant Area Wasm) "Callback identity, casts and recursive calls")
       (new Row "callback-group-recovery" (variant Area Wasm) "Recursive callback groups, records and arrays")

@@ -1,0 +1,20 @@
+; Extends Base with a wide field.
+(struct Child [(value i32/T) (extra i64/T)] :wasm/parent Base)
+
+; Defines the open parent.
+(struct Base [(value i32/T)] :wasm/open)
+
+; Constructs a child.
+(fn make [(x i32/T) (y i64/T)] Child (new Child x y))
+
+; Reads the inherited field.
+(fn read [(b Base)] i32/T (get b value))
+
+; Reads through a parent view.
+(fn viaParent [(c Child)] i32/T (get (as Base c) value))
+
+; Widens a nullable child.
+(fn widen [(c (Nullable Child))] (Nullable Base) (as (Nullable Base) c))
+
+; Reads the wide field.
+(fn extra [(c Child)] i64/T (get c extra))

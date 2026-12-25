@@ -1,0 +1,17 @@
+; Adds the last field.
+(struct Leaf [(mut x i32/T) (y i64/T) (z i32/T)] :wasm/parent Middle)
+
+; Adds the wide field.
+(struct Middle [(mut x i32/T) (y i64/T)] :wasm/open :wasm/parent Base)
+
+; Defines the mutable root.
+(struct Base [(mut x i32/T)] :wasm/open)
+
+; Constructs a leaf.
+(fn make [(x i32/T) (y i64/T) (z i32/T)] Leaf (new Leaf x y z))
+
+; Widens a nullable leaf to its root.
+(fn root [(x (Nullable Leaf))] (Nullable Base) (as (Nullable Base) x))
+
+; Views a leaf as its parent.
+(fn middle [(x Leaf)] Middle (as Middle x))

@@ -1,0 +1,10 @@
+(module
+  (type $root (sub (struct)))
+  (type $mid (sub $root (struct (field i32))))
+  (type $leaf (sub final $mid (struct (field i32))))
+  (import "make" "make" (func $new (result (ref $leaf))))
+  (import "use" "up" (func $up (param (ref $leaf)) (result (ref $root))))
+  (import "use" "keep" (func $keep (param (ref $root)) (result (ref $root))))
+  (func (export "same") (result i32) (local (ref $leaf))
+    call $new local.tee 0 call $up call $keep local.get 0 ref.eq))
+(assert_return (invoke "same") (i32.const 1))

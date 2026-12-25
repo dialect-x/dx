@@ -1,0 +1,12 @@
+(module
+  (type $base (sub (struct (field $value i32))))
+  (type $child (sub final $base (struct (field $renamed i32) (field i64))))
+  (type $other (sub (struct (field i32) (field i64))))
+  (type $unrelated (sub final $other (struct (field i32) (field i64))))
+  (func (export "make") (param i32 i64) (result (ref $child))
+    local.get 0 local.get 1 struct.new $child)
+  (func (export "unrelated") (result (ref $unrelated)) struct.new_default $unrelated)
+  (func (export "read") (param (ref $base)) (result i32) local.get 0 struct.get $base 0)
+  (func (export "viaParent") (param (ref $child)) (result i32) local.get 0 struct.get $base 0)
+  (func (export "widen") (param (ref null $child)) (result (ref null $base)) local.get 0)
+  (func (export "extra") (param (ref $child)) (result i64) local.get 0 struct.get $child 1))

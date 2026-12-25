@@ -1,0 +1,16 @@
+; Extends Parent with an integer.
+(struct A [(mut item (Nullable A)) (n i32/T)] :wasm/parent Parent)
+
+; Refers back to its child.
+(struct Parent [(mut next (Nullable A))] :wasm/open)
+
+; Constructs an unlinked child.
+(fn make [(n i32/T)] A (new A (ref/null A) n))
+
+(fn/private link [(p Parent) (x A)] unit/T (set p next (ref/nullable x)))
+
+; Updates the parent field without returning a Wasm value.
+(export/values "link" link)
+
+; Reads the inherited link.
+(fn next [(a A)] (Nullable A) (get a item))

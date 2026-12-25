@@ -1,0 +1,13 @@
+(module
+  (type $item (sub (struct (field i32))))
+  (type $detail (sub final $item (struct (field i32) (field i64))))
+  (type $base (sub (struct (field (ref null $item)))))
+  (type $leaf (sub final $base (struct (field (ref $detail)))))
+  (func (export "make") (param i32 i64) (result (ref $leaf))
+    local.get 0 local.get 1 struct.new $detail struct.new $leaf)
+  (func (export "first") (param (ref $base)) (result (ref null $item))
+    local.get 0 struct.get $base 0)
+  (func (export "wide") (param (ref $leaf)) (result (ref null $item))
+    local.get 0 struct.get $leaf 0)
+  (func (export "detail") (param (ref $leaf)) (result (ref $detail))
+    local.get 0 struct.get $leaf 0))

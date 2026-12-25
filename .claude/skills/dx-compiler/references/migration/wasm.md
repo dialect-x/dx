@@ -164,6 +164,10 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `inheritance-recovery` for [open records](../../../../../tests/wasm/inheritance-recovery/open.wast), [ancestor identity](../../../../../tests/wasm/inheritance-recovery/ancestor.wast) and recursive parent links.
+When a Wasm client imports a setter with no results, use [`export/values`](../../../../../tests/wasm/inheritance-recovery/recursive-direct.dx) on the dX implementation.
+An ordinary `unit/T` export returns an i32 that JavaScript callers can silently discard.
+
 Use `array-boundary-recovery` for [self-referencing arrays](../../../../../tests/wasm/array-boundary-recovery/tree.wast), [shared mutations](../../../../../tests/wasm/array-boundary-recovery/boundary.wast) and [two-result imports](../../../../../tests/wasm/array-boundary-recovery/check.dx).
 Link the matching constructor first and change only one result type for each rejection.
 

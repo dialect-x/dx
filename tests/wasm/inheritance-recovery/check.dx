@@ -1,0 +1,43 @@
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(path text/T) (source text/T)] unit/T
+  (let/* [
+    (bytes (match (utf8/encode source) ((Ok data) data) (_ (trap))))]
+    (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+      ((Ok _) ())
+      (_ (do (cli/eprintln path) (cli/exit 1))))))
+
+(fn/private field [(name text/T) (slot text/T)] unit/T
+  (let/* [
+    (header (text/format "(module (type $node (sub (struct (field " slot "))))\n"))]
+    (do
+      (save (text/format name ".wat") (text/format header
+        "  (func (export \"make\") (result (ref $node)) struct.new_default $node)\n"
+        "  (func (export \"pass\") (param (ref $node)) (result (ref $node)) local.get 0))"))
+      (save (text/format name ".wast") (text/format header
+        "  (import \"make\" \"make\" (func $new (result (ref $node))))\n"
+        "  (import \"make\" \"pass\" (func $back (param (ref $node)) (result (ref $node))))\n"
+        "  (import \"use\" \"pass\" (func $pass (param (ref $node)) (result (ref $node))))\n"
+        "  (func (export \"same\") (result i32) (local (ref $node))\n"
+        "    call $new local.tee 0 call $pass call $back local.get 0 ref.eq))\n"
+        "(assert_return (invoke \"same\") (i32.const 1))\n")))))
+
+(fn/private chain [(depth i32/T)] unit/T
+  (let/* [
+    (parents (iter/fold (iter/range 0 depth) "" (lambda [prefix i]
+      (text/format prefix "  (type (sub " i " (struct)))\n"))))]
+    (save (text/format "depth-" depth ".wat") (text/format
+      "(module (type (sub (struct)))\n" parents
+      "  (func (export \"up\") (param (ref " depth ")) (result (ref 0)) local.get 0))"))))
+
+; Generates open record clients and the two inheritance depth limits.
+(fn main [] unit/T
+  (do
+    (field "exception" "exnref")
+    (field "self" "(ref null $node)")
+    (field "packed" "(mut i8)")
+    (chain 63)
+    (chain 64)))
