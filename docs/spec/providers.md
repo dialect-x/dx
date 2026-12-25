@@ -258,7 +258,9 @@ dx deps --json --target widget --resolve linux-x86-64 component \
 ```
 
 The report includes the guest entry, the resolution for every required interface and the inventories and files of all selected providers.
-It adds a `composition` object with format `dx-composition-plan-v1`, an `instantiationOrder` array of provider IDs and an `edges` array.
+It adds a `composition` object with format `dx-composition-plan-v2`, an `instantiationOrder` array of provider IDs and an `edges` array.
+The plan also records `guestSha256` and a `providerSha256` object keyed by provider ID.
+These are SHA-256 digests of the exact guest and provider components passed to the linker, including editable artifacts.
 Each edge records its `consumer` as a provider ID or null for the guest, the exact `interface`, the selected `provider` ID and the component `artifact` path.
 Resolve an artifact path in its provider's reported inventory using the same path rules as [artifact lookup](#locating-published-artifacts).
 An instance shared by two consumers has two edges and appears once in the instantiation order.
@@ -267,6 +269,24 @@ The command compiles the guest, verifies the published artifacts and validates a
 It does not run the component or publish output.
 A plan with unresolved bindings prints the resolution report without a `composition` object and exits with status 1.
 Invalid artifacts or components produce a diagnostic without a plan.
+
+## Verifying a recorded composition plan
+
+Save the JSON from [composition planning](#inspecting-a-composition-plan).
+Pass `--verify-plan FILE` to `dx build --compose-providers` or `dx run --compose-providers` with the same workspace, target and provider options.
+For example, build the viewport against a plan saved as `widget-plan.json`.
+
+```sh
+dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+  --feature component-model --feature wasmtime-48 --grant width --select-provider compact \
+  --verify-plan widget-plan.json -o widget.wasm
+```
+
+The command reads the plan before staging the guest and compares it with the resolution, artifact information and digests derived from the current staged copies.
+JSON whitespace and object member order can differ.
+Array order is part of the report.
+A mismatch fails before the command writes or runs a guest.
+When the change is intentional, record a fresh plan before retrying.
 
 ## Running a composed guest
 

@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Record the digests of the exact guest and every selected provider component in composition plans.
-Verify a recorded plan before publishing or running a composed guest, including when its editable artifacts have changed.
+Allow named command and component targets to use entry files under the declaring package's subdirectories.
+Check, build and run those targets with the package's library context and preserve source locations for diagnostics and source maps.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -174,6 +174,7 @@ The [offline package index](docs/spec/dependencies.md#indexing-packages-offline)
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.
+Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text, packed arrays and arrays of `i32/T`, `i64/T` or `bool/T`.

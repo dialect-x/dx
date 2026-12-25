@@ -482,8 +482,10 @@ component_command() (
   shopt -s nullglob dotglob
   local compiler=$1 root entry=${3##*/} output=$4 artifact=$5 target=$6 world resolved dest path
   local work stage= run_module decoder hosts bundle= published_triple= published_profile= invocation=
+  local plan_file= report_plan=0
   local -a composition_plan=()
   if [[ $artifact == compose-plan ]]; then
+    report_plan=1
     composition_plan=(--composition-plan)
     artifact=compose
   fi
@@ -503,6 +505,12 @@ component_command() (
   fi
   if [[ $root != "$PWD" ]]; then entry=${PWD#"${root%/}/"}/$entry; fi
   shift 6
+  if [[ $artifact == compose && ${1-} == --verify-plan ]]; then
+    plan_file=$2
+    [[ $plan_file == /* ]] || plan_file=$PWD/$plan_file
+    composition_plan=(--verify-plan)
+    shift 2
+  fi
   while [[ $1 != -- ]]; do selection+=("$1"); shift; done
   if [[ ${selection[2]-} == --artifacts ]]; then
     published_triple=${selection[3]}
@@ -513,6 +521,14 @@ component_command() (
   shift 2
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
+  if [[ -n $plan_file ]]; then
+    if [[ -L $plan_file || ! -f $plan_file || ! -r $plan_file ]]; then
+      echo "Expected a readable regular composition plan: $plan_file" >&2
+      exit 1
+    fi
+    cp -- "$plan_file" "$work/expected-composition-plan.json"
+    sources+=("$plan_file")
+  fi
   for path in "$@"; do
     locked=()
     if [[ $path == :pin:* ]]; then
@@ -655,7 +671,8 @@ component_command() (
   fi
   if [[ ${selection[2]-} == --discover-providers ]]; then
     local -a requested=("${selection[@]}")
-    component_discover
+    component_discover . "${requested[3]:-0}"
+    requested[3]=
     local -a manifests=("${selection[@]}")
     selection=("${requested[@]}")
     for path in "${manifests[@]}"; do selection+=(--provider "$path"); done
@@ -707,7 +724,7 @@ component_command() (
         <"$work/deployment" >"$work/compose"
       component_tool validate "$work/compose"
       "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
-      if (( ${#composition_plan[@]} )); then
+      if (( report_plan )); then
         cat "$work/composition-plan.json"
         exit
       fi

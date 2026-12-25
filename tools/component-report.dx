@@ -3,6 +3,7 @@
 (import provider-report)
 (import std/array)
 (import std/base64)
+(import std/bool)
 (import std/cli)
 (import std/iter)
 (import std/list)
@@ -443,11 +444,11 @@
 (struct/private CompositionInput [(module text/T) (id text/T) (path text/T) (artifact text/T)])
 (struct/private CompositionEdge [(consumer (option/T text/T)) (interface text/T)
   (provider text/T) (artifact text/T)] :derive [json/Encode])
-(struct/private CompositionPlan [(format text/T) (instantiationOrder (array/T text/T))
-  (edges (array/T CompositionEdge))] :derive [json/Encode])
+(struct/private CompositionPlan [(format text/T) (guestSha256 text/T) (providerSha256 (map/T text/T text/T))
+  (instantiationOrder (array/T text/T)) (edges (array/T CompositionEdge))] :derive [json/Encode])
 
-(fn/private describe-composition [(source text/T) (inputs (array/T CompositionInput)) (result component-compose/Composition)]
-  (result/T text/T text/T)
+(fn/private describe-composition [(inputs (array/T CompositionInput)) (result component-compose/Composition)
+  (guest byte-array/T) (providers (array/T component-compose/Provider))] CompositionPlan
   (let/* [
     (index ((map/create text/T CompositionInput)))
     (_ (array/for-each inputs (lambda [input] (map/put index (get input module) input))))
@@ -458,10 +459,67 @@
         (provider (match (map/get index module) ((Some input) input) (_ (trap))))]
         (new CompositionEdge consumer module (get provider id) (get provider artifact))))))
     (order (array/map (get result order) (lambda [i] (get (array/get inputs i) id))))
-    (plan (try/result (json/write (new CompositionPlan "dx-composition-plan-v1" order edges))
-      :map-error (lambda [_] "Cannot encode composition plan")))
-    (object (text/trim source))]
-    (variant _ Ok (text/format (text/slice object 0 (- (text/code-unit-length object) 1)) ",\"composition\":" plan "}"))))
+    (digests ((map/create text/T text/T)))]
+    (do
+      (iter/for-each (iter/zip (iter/of-array inputs) (iter/of-array providers))
+        (lambda [[input provider]] (map/put digests (get input id) (sha256/hex (get provider bytes)))))
+      (new CompositionPlan "dx-composition-plan-v2" (sha256/hex guest) digests order edges))))
+
+(fn/private same-plan [(expected json/T) (actual json/T)] bool/T
+  (match (pair/make expected actual)
+    ([(Null) (Null)] true)
+    ([(Bool a) (Bool b)] (bool/= a b))
+    ((:or [(String a) (String b)] [(Number a) (Number b)]) (text/= a b))
+    ([(Array a) (Array b)]
+      (and (= (array/length a) (array/length b))
+        (iter/all (iter/zip-with (iter/of-array a) (iter/of-array b) same-plan) (lambda [same] same))))
+    ([(Object a) (Object b)]
+      (and (= (array/length a) (array/length b))
+        (let sorted (lambda [(items (array/T json/Member))] (array/sorted-by items (lambda [item] (get item key))))
+          (iter/all (iter/zip (iter/of-array (apply sorted a)) (iter/of-array (apply sorted b)))
+            (lambda [[left right]]
+              (and (text/= (get left key) (get right key)) (same-plan (get left value) (get right value))))))))
+    (_ false)))
+
+(fn/private text-field [(doc json/T) (key text/T)] (option/T text/T)
+  (match (json/field doc key)
+    ((Some (String value)) (variant _ Some value))
+    (_ (variant _ None))))
+
+(fn/private verify-composition [(actual json/T) (plan CompositionPlan)] (result/T unit/T text/T)
+  (let/* [
+    (input (try/result (cli/read-file-text "expected-composition-plan.json" :follow false)
+      :map-error (lambda [_] "Cannot read recorded composition plan")))
+    (recorded (try/result (json/read input) :map-error (lambda [at] (text/format "Invalid composition plan JSON at offset " at))))
+    (composition (try/result (result/of-option (json/field recorded "composition") "Expected a recorded composition plan")))
+    (_ (if (text/= (option/value-or (text-field composition "format") "") (get plan format))
+      () (raise (text/format "Expected composition plan format " (get plan format)))))
+    (_ (if (text/= (option/value-or (text-field composition "guestSha256") "") (get plan guestSha256))
+      () (raise "Composition plan guest digest differs")))
+    (providers (try/result (result/of-option (json/field composition "providerSha256") "Expected recorded provider digests")))
+    (_ (try/result (array/try-for-each (map/entries (get plan providerSha256))
+      (lambda [[id digest]] (result/T unit/T text/T)
+        (if (text/= (option/value-or (text-field providers id) "") digest)
+          (variant _ Ok ()) (raise (text/format "Composition plan provider digest differs: " id)))))))]
+    (if (same-plan recorded actual) (variant _ Ok ()) (raise "Composition plan differs from the verified deployment"))))
+
+(enum/private PlanMode (Skip) (Report) (Verify))
+
+(fn/private composition-plan [(document json/T) (inputs (array/T CompositionInput)) (wrapped component-compose/Composition)
+  (guest byte-array/T) (providers (array/T component-compose/Provider)) (mode PlanMode)] (result/T unit/T text/T)
+  (let/* [
+    (plan (describe-composition inputs wrapped guest providers))
+    (actual (match document
+      ((Object members) (variant json/T Object (array/prepend (new json/Member "composition" (json/of plan)) members)))
+      (_ (raise "Expected a deployment object"))))]
+    (match mode
+      ((Verify) (verify-composition actual plan))
+      (_
+        (let/* [
+          (report (try/result (json/write actual) :map-error (lambda [_] "Cannot encode composition plan")))
+          (encoded (try/result (utf8/encode (text/format report "\n")) :map-error (lambda [_] "Invalid composition plan text")))]
+          (result/map-error (cli/with-create-new "composition-plan.json" (lambda [writer] (cli/write-chunk writer encoded)))
+            (lambda [_] "Cannot write staged composition plan")))))))
 
 (fn/private composition-input [(item SelectedBinding) (builds (array/T PublishedArtifacts))]
   (result/T CompositionInput text/T)
@@ -487,9 +545,10 @@
     (_ (if (artifact-path path) () (raise "Invalid provider component path")))]
     (variant _ Ok (new CompositionInput (get item module) id (text/format "providers/" id "/" path) file))))
 
-(fn/private compose-component [(source text/T) (plan bool/T)] (result/T byte-array/T text/T)
+(fn/private compose-component [(source text/T) (plan PlanMode)] (result/T byte-array/T text/T)
   (let/* [
-    (data (try/result ((json/read-as Deployment) source) :map-error text/of))
+    (document (try/result (json/read source) :map-error (lambda [_] "Invalid component deployment JSON")))
+    (data (try/result ((json/decode Deployment) document) :map-error text/of))
     (resolution (get data resolution))
     (_ (if (get resolution ready) () (raise "Expected a ready provider selection for composition")))
     (inputs (try/result (array/try-map (get resolution bindings)
@@ -504,13 +563,9 @@
       (lambda [_] "Cannot read staged guest component")))
     (result (try/result (component-compose/compose guest providers)))]
     (do
-      (if plan
-        (let/* [
-          (report (try/result (describe-composition source inputs result)))
-          (encoded (try/result (utf8/encode (text/format report "\n")) :map-error (lambda [_] "Invalid composition plan text")))]
-          (try/result (cli/with-create-new "composition-plan.json" (lambda [writer] (cli/write-chunk writer encoded))) :map-error
-            (lambda [_] "Cannot write staged composition plan")))
-        ())
+      (match plan
+        ((Skip) ())
+        (_ (try/result (composition-plan document inputs result guest providers plan))))
       (variant _ Ok (get result bytes)))))
 
 (fn/private check-closed [(bytes byte-array/T)] (result/T unit/T text/T)
@@ -682,9 +737,13 @@
     (match args
       ((:array "--compose-round" (:as (:or "pending" "complete") phase) :rest request)
         (main-report request :compose (variant _ Some (text/= phase "pending"))))
-      ((:as (:or (:array "--compose-component") (:array "--compose-component" "--composition-plan")) command)
+      ((:array "--compose-component" :rest flags)
         (match (cli/read-stdin-text)
-          ((Ok source) (match (compose-component source (= (array/length command) 2))
+          ((Ok source) (match (compose-component source (match flags
+            ((:array "--verify-plan") (variant PlanMode Verify))
+            ((:array "--composition-plan") (variant _ Report))
+            ((:array) (variant _ Skip))
+            (_ (do (fail "Invalid composition plan arguments") (variant _ Skip)))))
             ((Ok bytes) (cli/write-bytes bytes))
             ((Err message) (fail message))))
           (_ (fail "Cannot read component deployment"))))

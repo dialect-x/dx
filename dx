@@ -1821,6 +1821,9 @@ dependencies() {
         exit 2
       fi
       query=compose-plan
+      if (( ! discover && ! ${#provider_dependencies[@]} )); then
+        selection=("${selection[@]:0:2}" --discover-providers 1 "${selection[@]:2}")
+      fi
     fi
     if [[ -n $artifact_triple ]]; then
       (( composition_plan || discover || (!explicit && ${#provider_dependencies[@]}) )) || { usage; exit 2; }
@@ -2082,11 +2085,13 @@ if [[ ${1-} == --target ]]; then
     compose_target=$2
     compose_flags=("$4" component --artifacts "$5" "$6")
     compose_discover=0
+    compose_verification=()
     declare -a provider_dependencies=()
     declare -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
     shift 6
     while [[ ${1-} == --feature || ${1-} == --select-provider || ${1-} == --grant ||
-        ${1-} == --provider-dependency || ${1-} == --provider-target || ${1-} == --discover-providers ]]; do
+        ${1-} == --provider-dependency || ${1-} == --provider-target || ${1-} == --discover-providers ||
+        ${1-} == --verify-plan ]]; do
       if [[ $1 == --discover-providers ]]; then
         (( compose_discover == 0 )) || { usage; exit 2; }
         compose_discover=1
@@ -2097,6 +2102,10 @@ if [[ ${1-} == --target ]]; then
       case $1 in
         --provider-dependency) add_provider_dependency "$2" ;;
         --provider-target) add_provider_target "$2" "${3-}"; shift ;;
+        --verify-plan)
+          (( ${#compose_verification[@]} == 0 )) || { usage; exit 2; }
+          compose_verification=("$1" "$2")
+          ;;
         *) compose_flags+=("$1" "$2") ;;
       esac
       shift 2
@@ -2117,8 +2126,10 @@ if [[ ${1-} == --target ]]; then
       echo "lib.dx: expected a regular command entry beside the manifest: $entry" >&2
       exit 1
     fi
-    if (( compose_discover || ${#provider_dependencies[@]} == 0 )); then
+    if (( compose_discover )); then
       compose_flags=("${compose_flags[@]:0:5}" --discover-providers "" "${compose_flags[@]:5}")
+    elif (( ${#provider_dependencies[@]} == 0 )); then
+      compose_flags=("${compose_flags[@]:0:5}" --discover-providers 1 "${compose_flags[@]:5}")
     fi
     compose_dir=$(pwd -P)
     compose_root=$(cd -P -- "${workspace:-.}" && pwd -P)
@@ -2128,7 +2139,7 @@ if [[ ${1-} == --target ]]; then
     fi
     append_provider_dependencies "$standalone" "$compose_root" "$compose_dir" compose_flags
     component_target "$standalone" "$workspace" "$entry" "$2" "$compose_action" "$compose_target" \
-      "${compose_flags[@]}" -- "${component[@]}"
+      "${compose_verification[@]}" "${compose_flags[@]}" -- "${component[@]}"
     exit
   fi
   if [[ $mode == build && ${3-} == --build-provider ]]; then

@@ -1112,11 +1112,18 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert report['entry'] == 'app/answer.dx'
     assert report['resolution']['ready']
     plan = report['composition']
-    assert plan['format'] == 'dx-composition-plan-v1'
+    assert plan['format'] == 'dx-composition-plan-v2'
     assert plan['instantiationOrder'][0] == 'remote/leaf'
     assert len(plan['instantiationOrder']) == 3 and set(plan['instantiationOrder'][1:]) == {'top', 'other'}
     artifacts = {item['id']: item for item in report['artifacts']}
     assert set(artifacts) == {'remote/leaf', 'top', 'other'}
+    assert plan['providerSha256'] == {
+        name: hashlib.sha256((app / artifact['files'][0]['path']).read_bytes()).hexdigest()
+        for name, artifact in artifacts.items()
+    }
+    guest = workspace / 'guest.wasm'
+    run(0, 'build', *scope, '--target', 'chain', '-o', guest, cwd=app)
+    assert plan['guestSha256'] == hashlib.sha256(guest.read_bytes()).hexdigest()
     assert artifacts['remote/leaf']['git']['commit'] == commit
     assert artifacts['remote/leaf']['files'][0]['sha256'] == hashlib.sha256(
         (leaf.parent / 'code.wasm').read_bytes()).hexdigest()
@@ -1132,7 +1139,44 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     binary = output.read_bytes()
     assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'answer()', output], text=True).strip() == '85'
     assert run(0, 'run', *compose, *pick, '--invoke', 'answer()', cwd=app).strip() == '85'
-    run(0, 'build', *compose, *pick, *path, cwd=app)
+    recorded = workspace / 'recorded plan.json'
+    recorded.write_text(json.dumps(report, indent=2, sort_keys=True))
+    verify = ['--verify-plan', recorded]
+    run(0, 'build', *compose, *pick, *verify, *path, cwd=app)
+    assert output.read_bytes() == binary
+    assert run(0, 'run', *compose, *pick, *verify, '--invoke', 'answer()', cwd=app).strip() == '85'
+
+    recorded_bytes = recorded.read_bytes()
+    assert 'Invalid output path' in run(1, 'build', *compose, *pick, *verify, '-o', recorded, cwd=app, invalid=True)
+    assert recorded.read_bytes() == recorded_bytes
+    assert 'Composition plan differs from the verified deployment' in run(
+        1, 'build', *compose, *pick, *verify, '--grant', 'unused', *path, cwd=app, invalid=True)
+    assert output.read_bytes() == binary
+
+    editable = app / artifacts['top']['files'][0]['path']
+    editable_bytes = editable.read_bytes()
+    text = subprocess.check_output(['wasm-tools', 'print', editable])
+    assert b'i32.const 1' in text
+    replacement = subprocess.check_output(['wasm-tools', 'parse', '-'], input=text.replace(b'i32.const 1', b'i32.const 2', 1))
+    editable.write_bytes(replacement)
+    assert run(0, 'run', *compose, *pick, '--invoke', 'answer()', cwd=app).strip() == '86'
+    assert 'Composition plan provider digest differs: top' in run(
+        1, 'build', *compose, *pick, *verify, *path, cwd=app, invalid=True)
+    assert output.read_bytes() == binary
+    editable.write_bytes(editable_bytes)
+
+    source = app / 'answer.dx'
+    guest_source = source.read_bytes()
+    source.write_bytes(guest_source.replace(b'(+ (top) (other))', b'(+ (top) (+ (other) 2))'))
+    assert run(0, 'run', *compose, *pick, '--invoke', 'answer()', cwd=app).strip() == '87'
+    assert 'Composition plan guest digest differs' in run(
+        1, 'run', *compose, *pick, *verify, '--invoke', 'answer()', cwd=app, invalid=True)
+    source.write_bytes(guest_source)
+
+    recorded.write_bytes(recorded_bytes.replace(b'dx-composition-plan-v2', b'dx-composition-plan-v1'))
+    assert 'Expected composition plan format dx-composition-plan-v2' in run(
+        1, 'build', *compose, *pick, *verify, *path, cwd=app, invalid=True)
+    recorded.write_bytes(recorded_bytes)
     assert output.read_bytes() == binary
     (app / 'host/alternative').rename(workspace / 'alternative')
     run(0, 'build', *compose, *path, cwd=app)
@@ -1154,6 +1198,20 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert 'Component provider cycle' in run(1, *inspection, cwd=app, invalid=True)
     assert 'Component provider cycle' in run(1, 'build', *compose, *path, cwd=app, invalid=True)
     assert output.read_bytes() == binary
+
+    pure = workspace / 'pure'
+    (pure / 'wit').mkdir(parents=True)
+    (pure / 'lib.dx').write_text(
+        '(library "pure" (target pure (component "answer.dx") (world "demo:pure/guest@1.0.0")))')
+    (pure / 'answer.dx').write_text('(fn answer [] i32/T 9)')
+    (pure / 'wit/answer.wit').write_text('package demo:pure@1.0.0; world guest { export answer: func() -> s32; }')
+    target = ['--target', 'pure']
+    plan_text = run(0, 'deps', '--json', *target, '--resolve', 'linux-x86-64', 'component',
+                    '--artifacts', triple, 'release', '--composition-plan', cwd=pure)
+    assert json.loads(plan_text)['composition']['providerSha256'] == {}
+    recorded.write_text(plan_text)
+    assert run(0, 'run', *target, '--compose-providers', 'linux-x86-64', triple, 'release',
+               *verify, '--invoke', 'answer()', cwd=pure).strip() == '9'
 
 
 with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
