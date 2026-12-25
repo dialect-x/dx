@@ -1487,6 +1487,28 @@ component_target() {
     exec node "$repo/tools/component.mjs" "$@"
   fi
 }
+# Resolves an editable provider relative to the caller's granted workspace.
+provider_dependency_location() (
+  local run_module dependency entry_relative library directory destination
+  local compiler=$1 root=$2 dir=$3 provider_dependency=$4 work=
+  entry_relative=.
+  if [[ $dir != "$root" ]]; then entry_relative=${dir#"${root%/}/"}; fi
+  # Cache the checkout helper even when the caller supplies the compiler explicitly.
+  compiler_choice=default prepare_manifest_tool "$compiler" dependency-report || { echo 'Cannot prepare dependency reporter.' >&2; exit 1; }
+  dependency=$("${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" \
+    --editable-provider "$provider_dependency")
+  library=${dependency%%$'\n'*}
+  directory=${dependency#*$'\n'}
+  lexical_source "${root%/}/$directory"
+  destination=$resolved
+  if [[ ( $destination != "$root" && $destination != "${root%/}/"* ) ||
+        ! -f $destination/lib.dx || -L $destination/lib.dx ]] ||
+     [[ $(cd -P -- "$destination" && pwd -P) != "$destination" ]]; then
+    echo 'Expected an editable provider library inside the workspace without symlinks.' >&2
+    exit 1
+  fi
+  printf '%s\n' "$library" "$directory" "$destination"
+)
 dependencies() {
   # A failing command can unwind the function before the EXIT trap cleans up.
   work=
@@ -1543,7 +1565,7 @@ dependencies() {
     shift 2
   fi
   local provider_dependency=
-  local -a selection=(--)
+  local -a selection=(--) provider_dependencies=()
   if [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     provider_dependency=$2
@@ -1581,7 +1603,7 @@ dependencies() {
     shift 3
     local discover=0 explicit=0 artifact_triple= artifact_profile=
     while [[ ${1-} == --feature || ${1-} == --provider || ${1-} == --select-provider ||
-        ${1-} == --grant || ${1-} == --discover-providers || ${1-} == --artifacts ]]; do
+        ${1-} == --grant || ${1-} == --discover-providers || ${1-} == --artifacts || ${1-} == --provider-dependency ]]; do
       if [[ $1 == --artifacts ]]; then
         [[ $query == deps-json && -z $artifact_triple && $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] ||
           { usage; exit 2; }
@@ -1597,7 +1619,17 @@ dependencies() {
         continue
       fi
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-      if [[ $1 == --provider ]]; then
+      if [[ $1 == --provider-dependency ]]; then
+        if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
+          echo 'Dependency provider resolution requires the native Linux amd64 launcher.' >&2
+          exit 2
+        fi
+        local nickname
+        for nickname in "${provider_dependencies[@]}"; do
+          [[ $nickname != "$2" ]] || { echo "Duplicate provider dependency: $2" >&2; exit 2; }
+        done
+        provider_dependencies+=("$2")
+      elif [[ $1 == --provider ]]; then
         (( discover == 0 )) || { usage; exit 2; }
         explicit=1
         if [[ $2 != /* ]]; then selection+=("$1" "$PWD/$2")
@@ -1624,23 +1656,9 @@ dependencies() {
     exit 1
   fi
   if [[ -n $provider_dependency ]]; then
-    local run_module dependency entry_relative library directory destination
-    entry_relative=.
-    if [[ $dir != "$root" ]]; then entry_relative=${dir#"${root%/}/"}; fi
-    # Cache the checkout helper even when the caller supplies the compiler explicitly.
-    compiler_choice=default prepare_manifest_tool "$compiler" dependency-report || { echo 'Cannot prepare dependency reporter.' >&2; exit 1; }
-    dependency=$("${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" \
-      --editable-provider "$provider_dependency")
-    library=${dependency%%$'\n'*}
-    directory=${dependency#*$'\n'}
-    lexical_source "${root%/}/$directory"
-    destination=$resolved
-    if [[ ( $destination != "$root" && $destination != "${root%/}/"* ) ||
-          ! -f $destination/lib.dx || -L $destination/lib.dx ]] ||
-       [[ $(cd -P -- "$destination" && pwd -P) != "$destination" ]]; then
-      echo 'Expected an editable provider library inside the workspace without symlinks.' >&2
-      exit 1
-    fi
+    local dependency library directory destination
+    dependency=$(provider_dependency_location "$compiler" "$root" "$dir" "$provider_dependency")
+    { IFS= read -r library; IFS= read -r directory; IFS= read -r destination; } <<<"$dependency"
     cd -P -- "$destination"
     component_target "$compiler" "$root" "" "" "$query" "" \
       --provider-dependency "$provider_dependency" "$library" "$directory" -- "" wit
@@ -1652,6 +1670,16 @@ dependencies() {
     exit
   fi
   if [[ -n $name ]]; then
+    if (( ${#provider_dependencies[@]} )); then
+      local dependency_location destination nickname
+      unset 'selection[-1]'
+      for nickname in "${provider_dependencies[@]}"; do
+        dependency_location=$(provider_dependency_location "$compiler" "$root" "$dir" "$nickname")
+        destination=${dependency_location##*$'\n'}
+        selection+=(--dependency-directory "$nickname"$'\t'"$destination")
+      done
+      selection+=(--)
+    fi
     cd -P -- "$dir"
     resolve_target "$compiler" "$name" "$query"
     component_target "$compiler" "$root" "$entry" "" "$query" "$name" "${selection[@]}" "${component[@]}"

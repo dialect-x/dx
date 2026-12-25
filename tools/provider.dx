@@ -20,6 +20,9 @@
 ; Keeps each selected manifest's origin for diagnostics.
 (struct File [(path text/T) (source text/T)] :derive [json/Decode])
 
+; Keeps the editable dependency nickname with a manifest read from that package's host directory.
+(struct ScopedFile [(owner text/T) (file File)])
+
 ; Declares one exact function signature and the grant required to bind it.
 (struct Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode])
 ; Describes a local provider for one versioned interface on a target platform.
@@ -109,6 +112,23 @@
           (if (set/insert ids (get data id)) (variant _ Ok data)
             (raise (text/format (get file path) ": duplicate provider " (get data id))))))))))]
     (variant _ Ok (array/sorted-by items (lambda [item] (get item id))))))
+
+(fn/private load-scoped [(files (array/T ScopedFile))] (result/T (array/T Manifest) text/T)
+  (let ids ((set/create text/T))
+    (array/try-map files (lambda [(entry ScopedFile)] (result/T Manifest text/T)
+      (let/* [
+        (file (get entry file))
+        (path (get file path))
+        (owner (get entry owner))
+        (data (try/result (read (get file source)) :map-error (lambda [why] (text/format path ": " why))))
+        (local (get data id))
+        (id (text/format owner "/" local))]
+        (do
+          (if (or (text/= owner "") (text/contains owner "/")) (raise "Invalid provider dependency nickname") ())
+          (if (! (text/ends-with path (text/format "/host/" local "/provider.json")))
+            (raise (text/format path ": directory must match provider ID " local)) ())
+          (if (set/insert ids id) (variant _ Ok (with data {id id}))
+            (raise (text/format path ": duplicate provider " id)))))))))
 
 (fn/private check-signatures [(expected (array/T Function)) (actual (array/T Function))] (result/T unit/T text/T)
   (do
@@ -234,14 +254,19 @@
       (_ (new Binding module functions (variant _ Ambiguous) (variant _ None) candidates)))))
 
 ; Resolves each imported interface against exactly the supplied provider files.
+; Qualifies editable dependency candidates by nickname before matching explicit choices.
 ; A provider must cover every imported function on its interface with an exact signature.
 (fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))
-  (discovered bool/T :default false)] (result/T Plan text/T)
+  (discovered bool/T :default false) (dependencies (array/T ScopedFile) :default (array/literal _))] (result/T Plan text/T)
   (let/* [
     (target (with requested {features (unique (get requested features)) grants (unique (get requested grants))
       choices (unique (get requested choices))}))
     (_ (try/result (check-target (get target platform) (get target abi))))
-    (providers (try/result (load files :discovered discovered)))
+    (local (try/result (load files :discovered discovered)))
+    (scoped (try/result (load-scoped dependencies)))
+    (providers (if (= (array/length scoped) 0) local
+      (array/sorted-by (try/result (result/of-option (array/concat (array/literal _ local scoped)) "Too many providers"))
+        (lambda [item] (get item id)))))
     (modules ((set/create text/T)))
     (_ (array/for-each items (lambda [item] (do (set/insert modules (get item module)) ()))))
     (choices (try/result (selections (get target choices) providers modules)))

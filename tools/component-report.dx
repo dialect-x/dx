@@ -29,8 +29,8 @@
     (source (if (text/starts-with value "\ufeff") (text/slice-code-units value 1 (text/code-unit-length value)) value))]
     (variant _ Ok (new provider/File path source))))
 
-(fn/private selection [(args (array/T text/T)) (input (iter/T text/T)) (files (vector/T provider/File))]
-  (result/T (option/T provider/Target) text/T)
+(fn/private selection [(args (array/T text/T)) (input (iter/T text/T)) (files (vector/T provider/File))
+  (dependencies (vector/T provider/ScopedFile))] (result/T (option/T provider/Target) text/T)
   (match args
     ((:array) (variant _ Ok (variant _ None)))
     ((:array platform abi :rest flags)
@@ -45,6 +45,11 @@
               ((:array "--grant" name) (vector/push grants name))
               ((:array "--select-provider" id) (vector/push choices id))
               ((:array "--provider" path) (vector/push files (try/result (manifest path input))))
+              ((:array "--dependency-provider" binding)
+                (match (text/split-once binding "\t")
+                  ((Some [owner path])
+                    (vector/push dependencies (new provider/ScopedFile owner (try/result (manifest path input)))))
+                  (_ (raise "Invalid dependency provider input"))))
               ((:array "--discover-providers" "") ())
               (_ (raise "Invalid provider option"))))))))]
         (variant _ Ok (variant _ Some (new provider/Target platform abi
@@ -254,7 +259,9 @@
         (let id (get item selected)
           (if (wit-id/is-identifier id)
             (variant _ Ok (text/format id "\t" prefix id "/artifacts.json"))
-            (raise "Invalid selected provider ID")))))))]
+            (if (text/contains id "/")
+              (raise (text/format "Published artifacts for dependency provider " id " are not available through this command"))
+              (raise "Invalid selected provider ID"))))))))]
     (variant _ Ok (text/join paths "\n"))))
 
 (fn/private published-inventory [(source text/T) (target text/T) (triple text/T) (profile text/T) (id text/T)]
@@ -410,9 +417,10 @@
         (input (iter/of-array (text/split source "\n")))
         (hosts (try/result (line input)))
         (files ((vector/create provider/File)))
-        (selected (try/result (selection flags input files)))]
+        (dependencies ((vector/create provider/ScopedFile)))
+        (selected (try/result (selection flags input files dependencies)))]
         (provider-report/report artifact target world entry hosts selected (array/of-vector files)
-          (text/join-iter input "\n") :discovered (match flags
+          (text/join-iter input "\n") :dependencies (array/of-vector dependencies) :discovered (match flags
             ((:array _ _ "--discover-providers" "" :rest) true)
             (_ false)))))
     (_ (raise "Invalid component report arguments"))))

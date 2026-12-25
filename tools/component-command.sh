@@ -276,18 +276,18 @@ component_publish() (
 
 # The package author owns DIR/host even when a target uses a dependency's WIT.
 component_discover() {
-  local dir LC_ALL=C
+  local base=${1:-.} dir LC_ALL=C
   selection=()
-  if [[ -L host || ! -d host ]]; then
+  if [[ -L $base/host || ! -d $base/host ]]; then
     echo 'Expected a local host directory for provider discovery' >&2
     return 1
   fi
-  for dir in host/*; do
+  for dir in "$base"/host/*; do
     if [[ -L $dir ]]; then
       echo "Expected a local provider directory: $dir" >&2
       return 1
     fi
-    if [[ -d $dir ]]; then selection+=("$dir/provider.json"); fi
+    if [[ -d $dir ]]; then selection+=("${dir#"$base/"}/provider.json"); fi
   done
   if (( ! ${#selection[@]} )); then
     echo 'Expected at least one host/<id>/provider.json' >&2
@@ -300,7 +300,9 @@ component_report() {
   local i file id
   printf '%s\n' "$hosts"
   for (( i=2; i<${#selection[@]}; i+=2 )); do
-    if [[ ${selection[i]} == --provider ]]; then
+    if [[ ${selection[i]} == --dependency-provider ]]; then
+      component_manifest "${selection[i+1]#*$'\t'}"
+    elif [[ ${selection[i]} == --provider ]]; then
       file=${selection[i+1]}
       if [[ $artifact == compose ]]; then sources+=("$file"); fi
       if [[ -n $published_triple ]]; then
@@ -509,6 +511,24 @@ component_command() (
     local -a manifests=("${selection[@]}")
     selection=("${requested[@]}")
     for path in "${manifests[@]}"; do selection+=(--provider "$path"); done
+  fi
+  if (( ${#selection[@]} )); then
+    local -a requested=("${selection[@]:0:2}")
+    local -a scanned=("${selection[@]}")
+    local i nickname owner
+    for (( i=2; i<${#scanned[@]}; i+=2 )); do
+      if [[ ${scanned[i]} == --dependency-directory ]]; then
+        nickname=${scanned[i+1]%%$'\t'*}
+        owner=${scanned[i+1]#*$'\t'}
+        component_discover "$owner"
+        for path in "${selection[@]}"; do
+          requested+=(--dependency-provider "$nickname"$'\t'"$owner/$path")
+        done
+      else
+        requested+=("${scanned[i]}" "${scanned[i+1]}")
+      fi
+    done
+    selection=("${requested[@]}")
   fi
   component_snapshot
   component_tool component embed --world "$world" "$work/wit" - <"$work/core" >"$work/embedded"

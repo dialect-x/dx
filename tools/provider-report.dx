@@ -42,7 +42,8 @@
             ": no exact WIT interface for retained core import " name "#" (get item name)
             " (component imports " (if (= (array/length names) 0) "none" (text/join names ", ")) ")"))))))))
 
-(fn/private plan [(data Request) (discovered bool/T :default false)] (result/T (option/T provider/Plan) text/T)
+(fn/private plan [(data Request) (discovered bool/T :default false)
+  (dependencies (array/T provider/ScopedFile) :default (array/literal _))] (result/T (option/T provider/Plan) text/T)
   (let/* [
     (_ (try/result (check-versions (get data imports) (get data graph))))
     (target (match (get data target)
@@ -50,7 +51,7 @@
       ((None) (return (variant _ Ok (variant _ None))))))
     (functions (try/result (wit/imports (get data graph))))
     (_ (try/result (check-imports (get data imports) functions)))]
-    (result/map (provider/resolve target (get data files) functions :discovered discovered) (lambda [value] (variant _ Some value)))))
+    (result/map (provider/resolve target (get data files) functions :discovered discovered :dependencies dependencies) (lambda [value] (variant _ Some value)))))
 
 ; Prints the same decisions alongside the component's import locations.
 (fn/private details [(value provider/Plan)] text/T
@@ -104,7 +105,8 @@
 
 ; Checks the encoded component and formats dependency requests in the selected representation.
 (fn report [(artifact text/T) (target text/T) (world text/T) (entry text/T) (hosts text/T)
-  (selection (option/T provider/Target)) (files (array/T provider/File)) (graph text/T) (discovered bool/T :default false)]
+  (selection (option/T provider/Target)) (files (array/T provider/File)) (graph text/T) (discovered bool/T :default false)
+  (dependencies (array/T provider/ScopedFile) :default (array/literal _))]
   (result/T Reply text/T)
   (let/* [
     (items (try/result ((json/read-as (array/T Declaration)) hosts) :map-error text/of))
@@ -112,7 +114,7 @@
       (array/any items (lambda [item] (and (get item retained) (text/contains (get item module) "@"))))))
     (resolution (if check
       (let wit-graph (try/result (json/read graph) :map-error (lambda [_] "Invalid component WIT graph"))
-        (try/result (plan (new Request selection files items wit-graph) :discovered discovered)))
+        (try/result (plan (new Request selection files items wit-graph) :discovered discovered :dependencies dependencies)))
       (variant (option/T provider/Plan) None)))
     (ready (match resolution ((Some value) (get value ready)) (_ true)))
     (output (match artifact

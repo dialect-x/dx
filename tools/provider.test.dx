@@ -30,6 +30,24 @@
         ((Err "host/other/provider.json: directory must match provider ID first") true)
         (_ false)))))
 
+(test "dependency provider choices keep identical local IDs distinct"
+  (let/* [
+    (data (file "default" (offer "width" "width")))
+    (scoped (lambda [(owner text/T)] (new provider/ScopedFile owner
+      (new provider/File "/tmp/dep/host/default/provider.json" (get data source)))))
+    (dependencies (array/literal _ (scoped "wide") (scoped "narrow")))
+    (wanted (array/literal _ (required "width")))
+    (request (target (array/literal _ "width")))
+    (selected (with request {choices (array/literal _ "wide/default")}))]
+    (and
+      (match (provider/resolve request (array/literal _ data) wanted :dependencies dependencies)
+        ((Ok {ready false bindings (:array {status (Ambiguous)
+          candidates (:array {id "default"} {id "narrow/default"} {id "wide/default"})})}) true)
+        (_ false))
+      (match (provider/resolve selected (array/literal _ data) wanted :dependencies dependencies)
+        ((Ok {ready true bindings (:array {selected (Some "wide/default")})}) true)
+        (_ false)))))
+
 (test "complete providers are checked independently even when they share a target"
   (let/* [
     (source (text/format "{\"worlds\":[],\"types\":[],\"packages\":[{\"name\":\"dx:viewport@0.1.0\","

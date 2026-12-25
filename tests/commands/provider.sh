@@ -562,12 +562,14 @@ def check_dependency_index(root):
         (package / 'wit').mkdir()
         (package / 'wit/metrics.wit').write_text(
             'package dx:viewport@0.1.0; interface metrics { width: func() -> s32; }')
+        (package / 'wit/widget.wit').write_text('world widget { import metrics; export center: func(size: s32) -> s32; }')
         host = package / 'host/default'
         host.mkdir(parents=True)
         (host / 'provider.json').write_text(Path(native).read_text().replace('viewport-wasmtime', 'default'))
         # Indexing must leave the local recipe untouched.
         (host / 'build.json').write_text('invalid recipe')
     (app / 'lib.dx').write_text("""(library "consumer"
+      (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from narrow)))
       (depend narrow (path "../small package"))
       (depend linked (path "../linked"))
       (depend wide (path "../large-package"))
@@ -581,7 +583,7 @@ def check_dependency_index(root):
             'dependency': {'nickname': nickname, 'library': name, 'directory': directory},
             'package': 'dx:viewport@0.1.0',
             'interfaces': ['dx:viewport/metrics@0.1.0'],
-            'worlds': [], 'providers': ['default'],
+            'worlds': ['dx:viewport/widget@0.1.0'], 'providers': ['default'],
         }
     assert not (workspace / 'app/out').exists()
     for missing in ('pinned', 'unknown'):
@@ -589,10 +591,45 @@ def check_dependency_index(root):
     assert 'without symlinks' in run(1, *query, 'linked', app, invalid=True)
     outside = ['deps', '--workspace', app, '--json', '--wit', '--provider-dependency', 'narrow', app]
     assert 'inside the workspace' in run(1, *outside, invalid=True)
+    (app / 'lib.dx').write_text("""(library "consumer"
+      (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from narrow)))
+      (depend narrow (path "../small package"))
+      (depend wide (path "../large-package")))""")
+    shutil.copyfile('app/viewport/widget.dx', app / 'widget.dx')
+    local = app / 'host/default'
+    local.mkdir(parents=True)
+    shutil.copyfile(workspace / 'small package/host/default/provider.json', local / 'provider.json')
+    resolve = ['deps', '--workspace', workspace, '--json', '--target', 'widget', '--resolve',
+               'linux-x86-64', 'component', *features('wasmtime-48', 'component-model'),
+               '--provider-dependency', 'narrow', '--provider-dependency', 'wide']
+    allow = ['--grant', 'width']
+
+    def binding(code, *extra):
+        plan = json.loads(run(code, *resolve, *extra, app))
+        return plan['resolution']['bindings'][0]
+
+    decision = binding(1, '--discover-providers', *allow)
+    assert decision['status'] == 'ambiguous'
+    assert [row['id'] for row in decision['candidates']] == ['default', 'narrow/default', 'wide/default']
+    decision = binding(1, *allow)
+    assert [row['id'] for row in decision['candidates']] == ['narrow/default', 'wide/default']
+    withheld = binding(1, '--select-provider', 'wide/default')
+    assert withheld['status'] == 'ungranted' and withheld['selected'] == 'wide/default'
+    assert withheld['candidates'][1]['ungranted'] == ['width']
+    ready = binding(0, '--discover-providers', *allow, '--select-provider', 'narrow/default')
+    assert ready['status'] == 'ready' and ready['selected'] == 'narrow/default'
+    assert 'Published artifacts for dependency provider narrow/default' in run(
+        1, *resolve, '--discover-providers', *allow, '--select-provider', 'narrow/default',
+        '--artifacts', 'wasm32-unknown-unknown', 'release', app, invalid=True)
+    assert 'Duplicate provider dependency: narrow' in run(
+        2, *resolve, '--provider-dependency', 'narrow', app, invalid=True)
     manifest = workspace / 'small package/host/default/provider.json'
     manifest.write_text(manifest.read_text().replace('viewport/metrics@0.1.0', 'viewport/metrics@0.1.1'))
     assert 'no interface dx:viewport/metrics@0.1.1' in run(1, *query, 'narrow', app, invalid=True)
     assert json.loads(run(0, *query, 'wide', app))['providers'] == ['default']
+    remaining = binding(0, *allow)
+    assert remaining['selected'] == 'wide/default'
+    assert any('metrics@0.1.1' in reason for reason in remaining['candidates'][0]['reasons'])
 
 
 def check_two_bindings(root):

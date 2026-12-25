@@ -1509,6 +1509,12 @@ SH
   grep -Fq '"dependency":{"nickname":"display","library":"viewport","directory":"app/viewport"}' dependency-providers.json
   grep -Fq '"providers":["compact","viewport-wasmtime"]' dependency-providers.json
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    cp widget.dx ../../consumer/
+    printf '%s\n' '(library "consumer" (depend display (path "../app/viewport")) (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (path "../app/viewport/wit"))))' > ../../consumer/lib.dx
+    dx deps --workspace ../.. --json --target widget --resolve linux-x86-64 component \
+      --provider-dependency display --feature wasmtime-48 --feature component-model \
+      --grant width --select-provider display/compact ../../consumer > dependency-resolution.json
+    grep -Fq '"status":"ready","selected":"display/compact"' dependency-resolution.json
     dx deps --json --target widget --resolve linux-x86-64 component --discover-providers \
       --feature wasmtime-48 --feature component-model --grant width --select-provider compact > discovered.json
     grep -Fq '"status":"ready","selected":"compact"' discovered.json

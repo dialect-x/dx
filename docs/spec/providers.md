@@ -135,6 +135,17 @@ A complete plan exits with status 0 if all bindings are ready, including when th
 A plan with unresolved bindings goes to stdout with status 1.
 Invalid input produces a diagnostic on stderr and no partial report.
 
+## Resolving providers from dependencies
+
+On Linux amd64, repeat `--provider-dependency NAME` after `--resolve PLATFORM ABI` to include providers from named direct editable dependencies.
+Combine the dependency flags with `--discover-providers` to also consider local manifests, or pass specific local manifests with `--provider FILE`.
+A dependency provider's candidate ID is `NAME/ID`, while a local provider keeps its unqualified ID.
+For example, `--select-provider display/default` selects provider `default` from dependency `display`.
+Exact interface versions, signatures, runtime features and grants are checked as for local providers.
+The command reads provider manifests and does not build either package.
+Use [the dependency index](#indexing-an-editable-dependency) first to see the IDs owned by one dependency.
+Published artifact lookup and composition currently use the guest package's own providers.
+
 ## Locating published artifacts
 
 On Linux amd64, add `--artifacts TRIPLE PROFILE` to a `--json --resolve ... --discover-providers` request to locate the selected providers' published builds.
