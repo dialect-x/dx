@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [resident session](tests/wasm/cli-recovery-session/fields.sh) verifies that private memories, tables and tags stay hidden until a test edit exports them.
-A [Wasmtime client](tests/wasm/cli-recovery-session/fields.wast) checks growth limits, callback execution and exception payloads in the original and recovered modules.
+The [resident recovery tests](tests/wasm/cli-recovery-session/globals.sh) check integer overflow and independent mutations across two seeds.
+The [float client](tests/wasm/cli-recovery-session/floats.wast) compares exact bits across original, selected and privately recovered globals.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the private integer global cases from `tests/cli-recovery.mjs` to the resident Wasmtime session.
-Check wrapped initializers and independent mutations across both seed values.
+Move the private and re-exported vector global cases in `tests/cli-recovery.mjs` to Wasmtime.
+Verify all lanes, import mutability and writes through aliases.
 
 ## Bootstrap details
 
