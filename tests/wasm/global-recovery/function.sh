@@ -92,11 +92,7 @@ WAST
   done
 done
 
-while IFS='|' read -r name index declaration; do
-  echo "(module $declaration)" | wasm-tools parse - -o "$work/$name.wasm"
-  reject_recovery "$name" slot
-  echo "unsupported global type at index $index" | cmp - "$work/$name.err"
-done <<'WAT'
+reject_slots <<'WAT'
 null-slot|0|(global (export "slot") (ref func) (ref.null func))
 extern-slot|0|(global (export "slot") funcref (ref.null extern))
 mutable-seed|1|(global $seed (mut funcref) (ref.null func)) (global (export "slot") funcref (global.get $seed))

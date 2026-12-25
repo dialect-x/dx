@@ -5,6 +5,14 @@ inspect() {
   shift
   "${engine[@]}" --dir "$work::." "$work/check.wasm" "$name.wasm" "$@"
 }
+reject_slots() {
+  local name index declaration
+  while IFS='|' read -r name index declaration; do
+    echo "(module $declaration)" | wasm-tools parse - -o "$work/$name.wasm"
+    reject_recovery "$name" slot
+    echo "unsupported global type at index $index" | cmp - "$work/$name.err"
+  done
+}
 check_exports() {
   local name=$1
   shift
@@ -62,6 +70,7 @@ WAST
 done
 
 source "$fixtures/function.sh"
+source "$fixtures/reference.sh"
 source "$fixtures/fields.sh"
 source "$fixtures/memory.sh"
 source "$fixtures/table.sh"
