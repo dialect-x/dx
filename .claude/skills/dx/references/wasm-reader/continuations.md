@@ -120,7 +120,7 @@ A switch handler becomes `(:on tag :switch)` when the payload is empty and the t
 A payload-free handler transfers the continuation directly.
 With payloads the reader constructs nested pairs and destructures the block result immediately.
 An i32 and i64 payload followed by a continuation, for example, binds as `[first [second rest]]`.
-The [handler tests](../../../../../tests/continuation-recovery.mjs) check the native three-result block, inspect its handler for pair allocations and run the recovered handler against the original worker.
+The [handler tests](../../../../../tests/wasm/continuation-link-recovery/workers.sh) check the native three-result block, inspect its handler for pair allocations and run the recovered handler against the original worker.
 
 A reachable `suspend` becomes [`cont/suspend`](../wasm-interop/suspension.md).
 Declaration recovery resolves local and imported tags, checks the payload operands in declaration order and places the replies on the stack in declaration order.
@@ -133,7 +133,7 @@ Execute the suspension even when the tag has no reply or the next instruction dr
 A missing tag or unsupported signature reports `UnsupportedSuspend` with the tag index.
 Missing or mistyped payloads report the instruction position.
 
-The [suspension fixture](../../../../../tests/continuation-recovery.mjs) links each worker with a separately assembled handler.
+The [suspension fixture](../../../../../tests/wasm/continuation-link-recovery/workers.sh) links each worker with a separately assembled handler.
 One handler combines an i32 and an i64 into an i64 reply.
 The other resumes without a reply.
 Calling the worker directly checks that an unhandled tag traps.

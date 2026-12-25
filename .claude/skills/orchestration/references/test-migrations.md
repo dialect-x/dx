@@ -85,6 +85,8 @@ The runners must agree on group order as well as membership.
 When replacing a reference library, check the generated inputs too, since a different encoder can change the cases under test.
 When comparing builds of [rewritten fixtures](../../../../tests/commands/callback-parameters.sh), check that the intended rewrite occurred before comparing the bytes.
 Disable one rewrite and verify that the test rejects the unchanged input.
+When [testing a re-exported tag](../../../../tests/wasm/continuation-link-recovery/workers.sh), have one client import the original tag directly.
+Replace the provider’s import with a fresh tag of the same signature and verify that this client traps.
 Probe differences in what the decoders accept, such as whether an escaped slash in a source URL can become a path separator.
 For [recovered operations](../../../../tests/wasm/cli-array-recovery/immutable-packed.sh) with shared prefixes, match the complete token.
 Remove just `get` in a private copy and check that `get-signed` cannot satisfy its assertion.

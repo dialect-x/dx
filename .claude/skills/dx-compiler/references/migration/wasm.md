@@ -85,6 +85,7 @@ Swap the two fixture modes to verify that each rejects the other layout.
 Use `tests/run-wasm.sh continuation-link-recovery` for [cross-module continuation checks](../../../../../tests/wasm/continuation-link-recovery/run.sh).
 Execute all four combinations of original and rebuilt providers and clients with fresh instances so matching signature changes on both sides cannot hide a regression.
 The [callback diagnostics](../../../../../tests/wasm/continuation-link-recovery/callbacks.sh) cover whole-module and selected exports separately.
+The [worker checks](../../../../../tests/wasm/continuation-link-recovery/workers.sh) import a suspension tag both directly and through the worker to detect changes in tag identity.
 Pass export names explicitly to `expect_failure` and omit them to recover the whole module.
 The [continuation global checks](../../../../../tests/wasm/continuation-bind-recovery/globals.sh) distinguish a consumed slot from a cleared one and check that a local cell disappears from rebuilt Wasm.
 The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.

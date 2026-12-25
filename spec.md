@@ -113,8 +113,9 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [global recovery checks](tests/wasm/continuation-bind-recovery/globals.sh) distinguish consumed and cleared slots and exercise mutable locals across two rebuilds without Node.
-The [operand checks](tests/wasm/continuation-bind-recovery/bad-operands.sh) verify exact diagnostics for twelve invalid bodies.
+The [linked worker checks](tests/wasm/continuation-link-recovery/workers.sh) exercise suspension tag identity, payload evaluation order and multiple replies without Node.
+They run original and rebuilt handlers against fresh workers with whole and selected exports.
+
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +127,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move linked suspension workers and their handlers from `tests/continuation-recovery.mjs` to Wasmtime.
-Preserve tag identity, argument order, side effects and selected export checks.
+Move typed suspension handlers and continuation exception cases from `tests/continuation-recovery.mjs` to Wasmtime.
+Check reply subtyping, one-shot traps and escaping exceptions.
 
 ## Bootstrap details
 
