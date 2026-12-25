@@ -1434,6 +1434,9 @@ check_component_target() (
   cp "$source/host/viewport-native.json" provider.json
   dx deps --workspace ../.. --wit --target widget --provider provider.json > checked.txt
   grep -Fq '(providers "viewport-wasmtime")' checked.txt
+  mkdir -p host/viewport-wasmtime
+  cp provider.json host/viewport-wasmtime/provider.json
+  dx deps --workspace ../.. --wit --target widget --discover-providers | cmp - checked.txt
   cp "$source/app/viewport/widget.dx" .
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget

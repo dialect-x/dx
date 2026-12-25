@@ -117,8 +117,9 @@ Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implemen
 The report retains all candidates and checks the chosen provider against the target and grants.
 The [viewport package](wit/viewport/0.1.0) defines its interface and world in separate WIT files.
 
-Run [`dx deps --json --wit`](docs/spec/components.md#indexing-a-wit-package) to index the versioned package in `wit/` or add `--target NAME` to index the package selected by `lib.dx`.
-Repeat [`--provider FILE`](docs/spec/providers.md#checking-a-provider) to check complete implementations against exact interface versions without building a guest.
+Run [`dx deps --json --wit`](docs/spec/components.md#indexing-a-wit-package) to index `wit/` or add `--target NAME` to index the package selected by `lib.dx`.
+Use [`--discover-providers`](docs/spec/providers.md#discovering-implementations) to check every `host/<id>/provider.json` against the versioned interfaces without building a guest.
+Repeat `--provider FILE` instead to check a subset.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -138,9 +139,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Discover package providers under `host/<id>/provider.json` in stable ID order with an explicit option.
-Check that each directory matches the declared ID and support several implementations of the same interface on the same target.
-Keep discovery independent of building, selection and runtime grants.
+Plan [provider output directories](docs/spec/components.md#component-output-directories) from the target, target triple, profile and implementation ID without running a builder.
+Cover two implementations on one target and check that each output inventory can describe one or more Wasm artifacts.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

@@ -84,7 +84,8 @@ This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
 The guest source can be absent.
 Repeat [`--provider FILE`](../../../../../docs/spec/providers.md#checking-a-provider) after the optional target to check complete manifests against the indexed interfaces.
-The index then includes the sorted provider IDs.
+Use [`--discover-providers`](../../../../../docs/spec/providers.md#discovering-implementations) in place of explicit files to check every `DIR/host/<id>/provider.json`.
+Both checks add the sorted provider IDs to the index.
 The index checks that the selected world belongs to the root package and excludes declarations owned by other packages.
 
 ```sh

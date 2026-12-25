@@ -53,6 +53,26 @@ def check_providers(root):
     assert report['providers'] == ['alternate', 'viewport-browser', 'viewport-wasmtime']
     assert run(0, 'deps', '--wit', '--provider', alternate, package).endswith('(providers "alternate"))\n')
     assert 'duplicate provider' in run(1, *index, '--provider', native, package, invalid=True)
+    discover = ['deps', '--json', '--wit', '--discover-providers']
+    host = package / 'host'
+    assert 'local host directory' in run(1, *discover, package, invalid=True)
+    host.mkdir()
+    (host / 'README.md').write_text('Implementations')
+    assert 'at least one' in run(1, *discover, package, invalid=True)
+    for path in [native, browser, alternate]:
+        folder = host / json.loads(Path(path).read_text())['id']
+        folder.mkdir()
+        shutil.copyfile(path, folder / 'provider.json')
+    assert json.loads(run(0, *discover, package)) == report
+    assert 'Usage:' in run(2, *discover, '--provider', native, package, invalid=True)
+    folder.rename(host / 'wrong')
+    assert 'directory must match provider ID alternate' in run(1, *discover, package, invalid=True)
+    (host / 'wrong').rename(folder)
+    (folder / 'provider.json').unlink()
+    assert 'regular provider file' in run(1, *discover, package, invalid=True)
+    (folder / 'provider.json').symlink_to(alternate)
+    assert 'regular provider file' in run(1, *discover, package, invalid=True)
+    assert 'providers' not in json.loads(run(0, 'deps', '--json', '--wit', package))
     for changed, reason in [
         (contract.replace('0.1.0', '0.1.1'), 'no interface dx:viewport/metrics@0.1.0'),
         (contract.replace('s32', 'u32'), 'signature of width must be () -> u32'),

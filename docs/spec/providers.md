@@ -27,6 +27,42 @@ Omitting all provider files leaves that field out.
 This check reads declarations without building or running an implementation.
 Use `--resolve` to choose a provider for the functions a particular guest retains and check the proposed grants.
 
+## Discovering implementations
+
+Run `dx deps --json --wit --discover-providers DIR` to check all implementations in one package.
+Give each implementation a stable local name that matches its manifest's `id`.
+For example, two Rust implementations and a Zig implementation can share one WIT contract and target.
+
+```text
+wit/
+  metrics.wit
+  widget.wit
+host/
+  full/
+    provider.json
+    Cargo.toml
+  minimal/
+    provider.json
+    Cargo.toml
+  portable/
+    provider.json
+    build.zig
+```
+
+Discovery reads only the manifests.
+The build files illustrate how sources can coexist in the package.
+Automatic builder selection remains planned.
+
+Every immediate directory under `DIR/host` must have a regular `provider.json`.
+Ordinary files beside the directories are ignored.
+Missing or empty host trees, symbolic links at the host, implementation or manifest boundary and mismatched IDs fail the check.
+Use explicit `--provider FILE` arguments instead when checking a subset.
+The two modes are mutually exclusive.
+
+With `--target NAME`, discovery still starts at `DIR/host` when the selected WIT package comes from a dependency.
+Plain `--wit` leaves the host tree untouched.
+Neither form selects an implementation or grants runtime permissions.
+
 ## Checking an application
 
 Run from the checkout root with wasm-tools on `PATH`.

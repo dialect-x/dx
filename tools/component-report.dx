@@ -56,7 +56,7 @@
 
 ; Formats an index of the root package declared by wasm-tools and checks any selected world.
 (fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
-  (files (array/T provider/File) :default (array/literal _))] (result/T text/T text/T)
+  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (root (match (text/split header " ")
       ((:array "package" id) :when (text/ends-with id ";")
@@ -66,7 +66,7 @@
     (info (try/result (wit/index root graph)))
     (_ (if (or (text/= world "") (array/any (get info worlds) (lambda [name] (text/= name world)))) ()
       (raise (text/format "Expected WIT world " world " in " root))))
-    (ids (if (= (array/length files) 0) (array/literal text/T) (try/result (provider/validate graph info files))))
+    (ids (if (= (array/length files) 0) (array/literal text/T) (try/result (provider/validate graph info files :discovered discovered))))
     (plain (= (array/length ids) 0))]
     (if structured
       (result/map-error (if plain (json/write info)
@@ -81,11 +81,12 @@
 ; Reads the WIT graph after any guest imports and one Base64 line per selected manifest.
 (fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
   (match args
-    ((:array "--index" (:as (:or "wit" "wit-json") format) header world :rest paths)
+    ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
-        (output (try/result (index header world (text/join-iter input "\n") (text/= format "wit-json") :files files)))]
+        (output (try/result (index header world (text/join-iter input "\n") (text/= format "wit-json")
+          :files files :discovered (text/= action "--discover-providers"))))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array artifact target world entry :rest flags)
       (let/* [

@@ -95,13 +95,17 @@
 
 ; Checks selected provider files and returns their manifests in provider ID order.
 ; Rejects repeated IDs and diagnoses malformed input at its source file.
-(fn load [(files (array/T File))] (result/T (array/T Manifest) text/T)
+; Requires package-local paths to match the declared IDs during discovery.
+(fn load [(files (array/T File)) (discovered bool/T :default false)] (result/T (array/T Manifest) text/T)
   (let/* [
     (ids ((set/create text/T)))
     (items (try/result (array/try-map files (lambda [(file File)] (result/T Manifest text/T)
       (let data (try/result (read (get file source)) :map-error (lambda [why] (text/format (get file path) ": " why)))
-        (if (set/insert ids (get data id)) (variant _ Ok data)
-          (raise (text/format (get file path) ": duplicate provider " (get data id)))))))))]
+        (do
+          (if (and discovered (! (text/= (get file path) (text/format "host/" (get data id) "/provider.json"))))
+            (raise (text/format (get file path) ": directory must match provider ID " (get data id))) ())
+          (if (set/insert ids (get data id)) (variant _ Ok data)
+            (raise (text/format (get file path) ": duplicate provider " (get data id))))))))))]
     (variant _ Ok (array/sorted-by items (lambda [item] (get item id))))))
 
 (fn/private check-offers [(rows (array/T wit/Function)) (data Manifest)] (result/T unit/T text/T)
@@ -119,9 +123,10 @@
         (raise (text/format "unexpected function " (get item name))))))))
 
 ; Checks complete provider declarations independently of a guest's retained imports or runtime grants.
-(fn validate [(graph json/T) (info wit/Index) (files (array/T File))] (result/T (array/T text/T) text/T)
+(fn validate [(graph json/T) (info wit/Index) (files (array/T File))
+  (discovered bool/T :default false)] (result/T (array/T text/T) text/T)
   (let/* [
-    (items (try/result (load files)))
+    (items (try/result (load files :discovered discovered)))
     (modules (try/result (array/try-map items (lambda [(item Manifest)] (result/T text/T text/T)
       (let module (get item module)
         (if (includes (get info interfaces) module) (variant _ Ok module)

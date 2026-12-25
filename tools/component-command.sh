@@ -151,6 +151,27 @@ component_manifest() {
   printf '\n'
 }
 
+# The package author owns DIR/host even when a target uses a dependency's WIT.
+component_discover() {
+  local dir LC_ALL=C
+  selection=()
+  if [[ -L host || ! -d host ]]; then
+    echo 'Expected a local host directory for provider discovery' >&2
+    return 1
+  fi
+  for dir in host/*; do
+    if [[ -L $dir ]]; then
+      echo "Expected a local provider directory: $dir" >&2
+      return 1
+    fi
+    if [[ -d $dir ]]; then selection+=("$dir/provider.json"); fi
+  done
+  if (( ! ${#selection[@]} )); then
+    echo 'Expected at least one host/<id>/provider.json' >&2
+    return 1
+  fi
+}
+
 # The dX report command receives explicit provider contents and the final public interface.
 component_report() {
   local i
@@ -212,14 +233,18 @@ component_command() (
     decoder=$run_module
   fi
   if [[ $artifact == wit* ]]; then
-    local header
+    local header action=--index
+    if [[ ${selection[0]-} == --discover-providers ]]; then
+      action=--discover-providers
+      component_discover
+    fi
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"
     {
       for path in "${selection[@]}"; do component_manifest "$path"; done
       component_tool component wit --no-docs --json "$work/wit"
     } >"$work/graph"
-    "${wasm_runner[@]}" "$decoder" --index "$artifact" "$header" "$world" "${selection[@]}" <"$work/graph"
+    "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${selection[@]}" <"$work/graph"
     exit
   fi
   if (( ${#packages[@]} > 1 )); then

@@ -19,6 +19,17 @@
 (fn/private required [(name text/T)] wit/Function
   (new wit/Function "dx:viewport/metrics@0.1.0" name "() -> s32"))
 
+(test "discovery requires each implementation directory to name its provider"
+  (let/* [
+    (source (get (file "first" (offer "width" "width")) source))
+    (check (lambda [(path text/T)]
+      (provider/load (array/literal _ (new provider/File path source)) :discovered true)))]
+    (and
+      (match (check "host/first/provider.json") ((Ok (:array {id "first"})) true) (_ false))
+      (match (check "host/other/provider.json")
+        ((Err "host/other/provider.json: directory must match provider ID first") true)
+        (_ false)))))
+
 (test "complete providers are checked independently even when they share a target"
   (let/* [
     (source (text/format "{\"worlds\":[],\"types\":[],\"packages\":[{\"name\":\"dx:viewport@0.1.0\","
