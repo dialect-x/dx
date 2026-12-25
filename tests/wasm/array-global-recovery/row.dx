@@ -1,0 +1,31 @@
+; Stores a mutable counter.
+(struct Cell [(mut value i32/T)])
+
+; Supplies the initial counter value.
+(import/global seed "env" "seed" i32/T)
+
+; Supplies a zero index through its length.
+(global empty (array/T i32/T) (array/literal i32/T))
+
+; Allocates the shared counter.
+(global root Cell (new Cell (global/get seed)))
+
+; Stores two aliases and a distinct counter.
+(global cells (array/T Cell) (array/literal Cell (global/get root) (global/get root) (new Cell 1)))
+
+; Repeats a reference to the same inner array.
+(global rows (array/T (array/T Cell)) (array/repeat (global/get cells) 2))
+
+; Stores immutable increments.
+(global steps (immutable-array/T i32/T) (immutable-array/literal i32/T 1 2))
+
+; Updates the first row and observes both changes through the last row.
+(fn run [] i32/T
+  (let/* [
+    (first (array/get (global/get rows) 0))
+    (last (array/get (global/get rows) 1))
+    (cell (array/get first (array/length (global/get empty))))]
+    (do
+      (set cell value (+ (get cell value) (array/get (global/get steps) 1)))
+      (array/set first 2 cell)
+      (+ (get (array/get last 1) value) (get (array/get last 2) value)))))

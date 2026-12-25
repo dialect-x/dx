@@ -1,0 +1,15 @@
+(import std/cli)
+(import std/text)
+
+; Emits a global initializer at the literal limit or one element above it.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array family size)
+      (let/* [
+        (bytes (match family ("bytes" true) ("words" false) (_ (trap))))
+        (count (match size ("full" 10000) ("over" 10001) (_ (trap))))
+        (start (if bytes "byte-array/T (byte-array/literal" "(array/T i32/T) (array/literal i32/T"))
+        (length (if bytes "byte-array/length" "array/length"))]
+        (cli/print (text/format "(global items " start " " (text/repeat "1 " count) "))\n"
+          "(fn size [] i32/T (" length " (global/get items)))"))))
+    (_ (trap))))

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [record initializer group](tests/wasm/record-recovery/run.sh) runs independently without Node and also runs under `gc-recovery`.
-It checks aliasing across nested records, instance isolation, signed zero, NaN payloads and unused callback removal.
+The [array initializer group](tests/wasm/array-global-recovery/run.sh) checks the 10,000-element limit for byte and integer literals on both compiler interfaces without Node.
+It exercises mutable aliases across rows, packed values, repeated negative zero and malformed allocations.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move array global initializers from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Check byte literals, shared elements, nested allocations and rejected initializers on both compiler interfaces.
+Move callback references in record and array initializers from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Check selected dependencies, recursion through global aliases and removal of unused callbacks.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

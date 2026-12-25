@@ -13,75 +13,6 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
-function checkArrayInitializers(compile, recover, recoverAll) {
-  // A nonuniform byte literal must remain a constant expression even when pooling would save space.
-  const fixed = compile(`(global items byte-array/T (byte-array/literal 64 65 66 67 68 69 70))
-    (fn last [] i32/T (byte-array/get (global/get items) 6))`)
-  for (const bytes of [fixed, compile(recover(fixed, 'last'))]) {
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.last(), 70)
-  }
-  for (const [type, literal, length] of [
-    ['(array/T i32/T)', 'array/literal i32/T', 'array/length'],
-    ['byte-array/T', 'byte-array/literal', 'byte-array/length'],
-  ]) {
-    const source = n => `(global items ${type} (${literal} ${'1 '.repeat(n)}))
-      (fn size [] i32/T (${length} (global/get items)))`
-    assert.throws(() => compile(source(10001)), /initializer array literal exceeds 10000 elements/)
-    const full = compile(source(10000))
-    for (const bytes of [full, compile(recover(full, 'size'))]) {
-      assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.size(), 10000)
-    }
-  }
-  const raw = compile(`
-    (struct Cell [(mut value i32/T)])
-    (import/global seed "env" "seed" i32/T)
-    (global empty (array/T i32/T) (array/literal i32/T))
-    (global root Cell (new Cell (global/get seed)))
-    (global cells (array/T Cell) (array/literal Cell (global/get root) (global/get root) (new Cell 1)))
-    (global rows (array/T (array/T Cell)) (array/repeat (global/get cells) 2))
-    (global steps (immutable-array/T i32/T) (immutable-array/literal i32/T 1 2))
-    (fn run [] i32/T
-      (let/* [
-        (first (array/get (global/get rows) 0))
-        (last (array/get (global/get rows) 1))
-        (cell (array/get first (array/length (global/get empty))))]
-        (do
-          (set cell value (+ (get cell value) (array/get (global/get steps) 1)))
-          (array/set first 2 cell)
-          (+ (get (array/get last 1) value) (get (array/get last 2) value)))))`)
-  for (const bytes of [raw, compile(recover(raw, 'run')), compile(recoverAll(raw))]) {
-    const module = new WebAssembly.Module(bytes)
-    const make = seed => new WebAssembly.Instance(module, {env: {seed}}).exports
-    const a = make(19)
-    const b = make(19)
-    assert.equal(a.run(), 42)
-    assert.equal(a.run(), 46)
-    assert.equal(b.run(), 42)
-    assert.equal(make(7).run(), 18)
-  }
-  const packed = assemble(`(module
-    (type $bytes (array (mut i8)))
-    (type $words (array i16))
-    (type $floats (array (mut f64)))
-    (global $zeros (ref $bytes) i32.const 3 array.new_default $bytes)
-    (global $items (ref $words) i32.const 65578 i32.const 99 array.new_fixed $words 2)
-    (global $bits (export "bits") arrayref f64.const -0 i32.const 2 array.new $floats)
-    (func (export "read") (result i32)
-      global.get $zeros i32.const 2 array.get_u $bytes
-      global.get $items i32.const 0 array.get_u $words i32.add))`)
-  for (const bytes of [packed, compile(recoverAll(packed)), compile(recover(packed, 'read'))]) {
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.read(), 42)
-  }
-  for (const init of ['i32.const 1 array.new_fixed $a 2', 'i64.const 1 array.new_fixed $a 1',
-    'i32.const 1 array.new_fixed $a 0', 'i64.const 1 array.new_default $a',
-    'i32.const 0 global.get 0 array.new $a']) {
-    const invalid = assemble(`(module (type $a (array i32)) (global (mut i32) (i32.const 1))
-      (global (export "bad") (ref $a) ${init}))`)
-    assert.equal(WebAssembly.validate(invalid), false, init)
-    assert.equal(recover(invalid, 'bad'), 'unsupported global type', init)
-  }
-}
-
 function checkInitializerCallbacks(compile, recover, recoverAll) {
   const raw = assemble(`(module
     (type $step (func (param i32) (result i32)))
@@ -190,7 +121,6 @@ function checkConvertedAllocations(compile, recover, recoverAll) {
 function checkAggregateGlobals(compile, recover, recoverAll) {
   checkConvertedAllocations(compile, recover, recoverAll)
   checkInitializerCallbacks(compile, recover, recoverAll)
-  checkArrayInitializers(compile, recover, recoverAll)
   for (const [layout, make, read, write] of [
     ['(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'i32.const 42 struct.set $box 0'],
     ['(array (mut i32))', 'i32.const 1 array.new $box', 'i32.const 0 array.get $box', 'i32.const 0 i32.const 42 array.set $box'],

@@ -184,7 +184,7 @@ try {
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler(args) { return args.splice(0, 2)[1] }', {flag: 'wx'})
   const modules = [
-    'bytes', 'atomic-recovery', 'simd-recovery', 'record-recovery',
+    'bytes', 'atomic-recovery', 'simd-recovery', 'record-recovery', 'array-global-recovery',
     'callback-entry-recovery', 'callback-group-recovery', 'callback-subtype-recovery',
     'callback-field-recovery', 'callback-tail-recovery', 'callback-limit-recovery',
   ]
@@ -254,9 +254,10 @@ try {
     const pooled = nested.stdout.split('\n').filter(line => line.startsWith('pooled '))
     assert.deepEqual(pooled.sort(), jobs === '5' ? modules.slice(1).map(name => 'pooled ' + name).sort() : [])
   }
-  const records = wasm(...selected, '--jobs', '2', 'gc-recovery')
-  assert.equal(records.status, 0, records.stderr)
-  assert.deepEqual(records.stdout.split('\n').filter(line => line.startsWith('driver ')), ['driver record-recovery'])
+  const aggregates = wasm(...selected, '--jobs', '2', 'gc-recovery')
+  assert.equal(aggregates.status, 0, aggregates.stderr)
+  assert.deepEqual(aggregates.stdout.split('\n').filter(line => line.startsWith('driver ')).sort(),
+    ['driver array-global-recovery', 'driver record-recovery'])
   env.FAIL_DRIVER = 'callback-entry-recovery'
   const failedDriver = wasm(...selected, '--jobs', '2', 'callback-recovery')
   delete env.FAIL_DRIVER
