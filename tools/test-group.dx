@@ -101,6 +101,7 @@
       (new Row "table-recovery" (variant Area Wasm) "Reference table identity, copies and passive segments")
       (new Row "reference-recovery" (variant Area Wasm) "External references, storage and conversions")
       (new Row "cast-recovery" (variant Area Wasm) "Reference casts, branches and callback order")
+      (new Row "name-recovery" (variant Area Wasm) "Recovered type names and alias interoperability")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "callback-entry-recovery" (variant Area Wasm) "Callback identity, casts and recursive calls")
       (new Row "callback-group-recovery" (variant Area Wasm) "Recursive callback groups, records and arrays")

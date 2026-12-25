@@ -850,130 +850,7 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkExternBoundary(compile, recover, recoverAll)
 }
 
-function checkArrayNames(compile, recover, recoverAll) {
-  const raw = assemble(`(module
-    (type $Values (array (mut i32)))
-    (type $Alias (array (mut i32)))
-    (type $Rows (array (ref null $Values)))
-    (type $Other (@name "Values") (array (mut i8)))
-    (type $Nullable (array (mut i16)))
-    (type $Taken (array i64))
-    (func $Taken (export "make") (result (ref $Values)) i32.const 42 array.new_fixed $Values 1)
-    (func (export "empty") (result (ref null $Values)) ref.null $Alias)
-    (func (export "wrap") (param (ref null $Values)) (result (ref $Rows))
-      local.get 0 array.new_fixed $Rows 1)
-    (func (export "head") (param (ref $Rows)) (result (ref null $Values))
-      local.get 0 i32.const 0 array.get $Rows)
-    (func (export "matches") (param anyref) (result i32) local.get 0 ref.test (ref $Alias))
-    (func (export "cast") (param anyref) (result (ref null $Values)) local.get 0 ref.cast (ref null $Alias))
-    (func (export "read") (param (ref $Values)) (result i32)
-      local.get 0 i32.const 0 array.get $Alias)
-    (func (export "bytes") (result (ref $Other)) i32.const 1 array.new_default $Other)
-    (func (export "units") (result (ref $Nullable)) i32.const 1 array.new_default $Nullable)
-    (func (export "more") (result (ref $Taken)) i32.const 1 array.new_default $Taken))`)
-  const source = recoverAll(raw)
-  assert.equal(source.match(/\(type\/alias Values /g)?.length, 1, source)
-  assert.match(source, /\(type\/alias Rows \(immutable-array\/T \(Nullable Values\)\)\)/)
-  assert.match(source, /\(ref\/null Values\)/)
-  assert.match(source, /\(ref\/test Values /)
-  assert.match(source, /\(ref\/cast \(Nullable Values\) /)
-  assert.doesNotMatch(source, /\bAlias\b/)
-  for (const index of [3, 4, 5]) assert.ok(source.includes('(type/alias R000000000' + index + ' '), source)
-  const selected = recover(raw, 'matches')
-  assert.match(selected, /\(type\/alias\/private Alias /)
-  assert.match(selected, /\(ref\/test Alias /)
-  const fallback = recoverAll(Buffer.concat([raw,
-    Buffer.from([0, 12, 4, 110, 97, 109, 101, 4, 5, 2, 0, 1, 65, 1])]))
-  assert.match(fallback, /\(ref\/test R0000000000 /)
-  const matches = loadInherited(compile(selected)).matches
-  const rebuilt = compile(source)
-  const modules = [raw, rebuilt, compile(recoverAll(rebuilt)), compile(fallback)].map(loadInherited)
-  for (const maker of modules) {
-    const values = maker.make()
-    assert.equal(matches(values), 1)
-    assert.equal(matches(maker.bytes()), 0)
-    for (const reader of modules) {
-      assert.equal(reader.cast(values), values)
-      assert.equal(reader.read(reader.head(maker.wrap(values))), 42)
-      assert.equal(reader.cast(maker.empty()), null)
-      assert.throws(() => reader.cast(maker.bytes()), WebAssembly.RuntimeError)
-    }
-  }
-}
-
-function checkRecordNames(compile, recover, recoverAll) {
-  const raw = assemble(`(module
-    (type $Node (struct (field $next (ref null $Node))))
-    (type $Other (@name "Node") (struct (field $value i32)))
-    (type $Alias (struct (field $different (ref null $Alias))))
-    (type $Nullable (struct (field i64)))
-    (func (export "make") (result (ref $Node)) ref.null $Node struct.new $Node)
-    (func (export "empty") (param (ref $Alias)) (result i32)
-      local.get 0 struct.get $Node 0 ref.is_null)
-    (func (export "read") (result i32)
-      i32.const 42 struct.new $Other struct.get $Other 0)
-    (func (export "cast") (result structref)
-      struct.new_default $Nullable ref.cast (ref struct)))`)
-  const source = recoverAll(raw)
-  assert.equal((source.match(/\(struct(?:\/private)? Node /g) ?? []).length, 1, source)
-  assert.match(source, /\(next \(Nullable Node\)\)/)
-  assert.match(source, /\(new Node \(ref\/null Node\)\)/)
-  assert.match(source, /\(struct\/private R0000000001 /)
-  assert.match(source, /\(struct\/private R0000000003 /)
-  assert.doesNotMatch(source, /\bAlias\b/)
-  const selected = recover(raw, 'make')
-  assert.match(selected, /\(struct Node /)
-  const bad = recoverAll(Buffer.concat([raw,
-    Buffer.from([0, 12, 4, 110, 97, 109, 101, 4, 5, 2, 0, 1, 65, 1])]))
-  assert.match(bad, /\(next \(Nullable R0000000000\)\)/)
-  const instances = [raw, compile(source), compile(bad)].map(bytes =>
-    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-  const make = new WebAssembly.Instance(new WebAssembly.Module(compile(selected))).exports.make
-  for (const api of instances) {
-    assert.equal(api.read(), 42)
-    assert.ok(api.cast())
-    assert.equal(api.empty(make()), 1)
-    for (const other of instances) assert.equal(api.empty(other.make()), 1)
-  }
-}
-
-function checkFieldNames(compile, recover, recoverAll) {
-  const raw = assemble(`(module
-    (type $point (struct (field $x (mut i32)) (field $y i32)))
-    (type $alias (struct (field $left (mut i32)) (field $right i32)))
-    (type $other (struct (field $x (mut i8)) (field $dup (@name "x") i32)
-      (field $field1 i32) (field $bad (@name "bad name") i32) (field $"λ" i32)
-      (field $true i32) (field $false i32) (field $null i32)))
-    (func (export "cross") (param $amount i32) (result i32) (local (ref $point))
-      i32.const 0 i32.const 2 struct.new $point local.tee 1
-      local.get 0 struct.set $alias 0
-      local.get 1 struct.get $point 0 local.get 1 struct.get $alias 1 i32.add)
-    (func (export "packed") (result i32) (local (ref $other))
-      struct.new_default $other local.tee 0 i32.const 255 struct.set $other 0
-      local.get 0 struct.get_s $other 0))`)
-  const source = recoverAll(raw)
-  assert.equal((source.match(/\(struct\/private /g) ?? []).length, 2, source)
-  assert.match(source, /\(mut x i32\/T\) \(y i32\/T\)/)
-  assert.match(source, /\(mut x i32\/T :packed 8\) \(field1 i32\/T\) \(field2 i32\/T\) \(field3 i32\/T\) \(λ i32\/T\)/)
-  assert.match(source, /\(field5 i32\/T\) \(field6 i32\/T\) \(field7 i32\/T\)/)
-  assert.doesNotMatch(source, /\b(left|right)\b/)
-  const selected = recover(raw, 'cross')
-  assert.match(selected, /\(mut x i32\/T\)/)
-  // A truncated second field entry must discard the complete map without losing local names.
-  const bad = recoverAll(Buffer.concat([raw,
-    Buffer.from([0, 14, 4, 110, 97, 109, 101, 10, 7, 1, 0, 2, 0, 1, 65, 1])]))
-  assert.match(bad, /\(mut field0 i32\/T\)/)
-  assert.match(bad, /\(amount i32\/T\)/)
-  for (const bytes of [raw, compile(source), compile(selected), compile(bad)]) {
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.equal(api.cross(40), 42)
-    if (api.packed) assert.equal(api.packed(), -1)
-  }
-}
-
 export function checkNumericRecords(compile, {recover, recoverAll}) {
-  checkRecordNames(compile, recover, recoverAll)
-  checkFieldNames(compile, recover, recoverAll)
   const module = assemble(`(module
     (type $s (struct (field i32) (field i64) (field f32) (field f64) (field v128)))
     (type $empty (struct))
@@ -4184,7 +4061,6 @@ function checkSelfArrays(compile, recover, recoverAll) {
 }
 
 export function checkArrayBoundary(compile, {recover, recoverAll}) {
-  checkArrayNames(compile, recover, recoverAll)
   checkSelfArrays(compile, recover, recoverAll)
   const producer = assemble(`(module
     (type $words (array (mut i32)))

@@ -1,0 +1,65 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private source [(path text/T)] text/T
+  (match (cli/read-file-text path)
+    ((Ok data) data)
+    (_ (do (cli/eprintln path) (trap)))))
+
+(fn/private require [(condition bool/T) (label text/T)] unit/T
+  (if condition () (do (cli/eprintln label) (cli/exit 1))))
+
+(fn/private contains [(data text/T) (fragment text/T)] unit/T
+  (require (text/contains data fragment) fragment))
+
+(fn/private arrays [] unit/T
+  (let/* [
+    (all (source "array-rebuilt.dx"))
+    (selected (source "array-selected.dx"))]
+    (do
+      (require (= (array/length (text/split all "(type/alias Values ")) 2) "expected one Values alias")
+      (require (! (text/contains all "Alias")) "unexpected duplicate alias")
+      (contains all "(type/alias Rows (immutable-array/T (Nullable Values)))")
+      (contains all "(ref/null Values)")
+      (contains all "(ref/test Values ")
+      (contains all "(ref/cast (Nullable Values) ")
+      (contains all "(type/alias R0000000003 ")
+      (contains all "(type/alias R0000000004 ")
+      (contains all "(type/alias R0000000005 ")
+      (contains selected "(type/alias/private Alias ")
+      (contains selected "(ref/test Alias ")
+      (contains (source "array-fallback.dx") "(ref/test R0000000000 "))))
+
+(fn/private records [] unit/T
+  (let/* [
+    (all (source "record-rebuilt.dx"))
+    (public (array/length (text/split all "(struct Node ")))
+    (private (array/length (text/split all "(struct/private Node ")))]
+    (do
+      (require (= (+ public private) 3) "expected one Node declaration")
+      (require (! (text/contains all "Alias")) "unexpected duplicate record")
+      (contains all "(next (Nullable Node))")
+      (contains all "(new Node (ref/null Node))")
+      (contains all "(struct/private R0000000001 ")
+      (contains all "(struct/private R0000000003 ")
+      (contains (source "record-selected.dx") "(struct Node ")
+      (contains (source "record-fallback.dx") "(next (Nullable R0000000000))"))))
+
+(fn/private fields [] unit/T
+  (let/* [
+    (all (source "field-rebuilt.dx"))
+    (fallback (source "field-fallback.dx"))]
+    (do
+      (require (= (array/length (text/split all "(struct/private ")) 3) "expected two private records")
+      (require (! (or (text/contains all "left") (text/contains all "right"))) "unexpected field alias")
+      (contains all "(mut x i32/T) (y i32/T)")
+      (contains all "(mut x i32/T :packed 8) (field1 i32/T) (field2 i32/T) (field3 i32/T) (λ i32/T)")
+      (contains all "(field5 i32/T) (field6 i32/T) (field7 i32/T)")
+      (contains (source "field-selected.dx") "(mut x i32/T)")
+      (contains fallback "(mut field0 i32/T)")
+      (contains fallback "(amount i32/T)"))))
+
+; Checks shared type names and the recovery of malformed type and field name maps.
+(fn main [] unit/T
+  (do (arrays) (records) (fields)))

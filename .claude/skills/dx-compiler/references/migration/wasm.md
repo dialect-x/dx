@@ -155,6 +155,11 @@ The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all
 Use `record-recovery` for [shared global fields](../../../../../tests/wasm/record-recovery/cell.dx), [nested defaults and float bits](../../../../../tests/wasm/record-recovery/nested.wast) and removal of unused callbacks.
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
+Use `name-recovery` for [type name checks](../../../../../tests/wasm/name-recovery/check.dx) and [array interoperability](../../../../../tests/wasm/name-recovery/array.wast) across original, rebuilt, twice rebuilt and fallback modules.
+The [record client](../../../../../tests/wasm/name-recovery/record.wast) exchanges recursive records and the [field fixture](../../../../../tests/wasm/name-recovery/field.wat) checks duplicate, reserved and Unicode field names.
+A shared group needs both `check.dx` and `run.sh` for direct dispatch.
+Run `tests/run-wasm.sh --shared --list` to diagnose a missing fixture before testing the Node-free path.
+
 Use `cast-recovery` for [reference tests, casts and branches](../../../../../tests/wasm/cast-recovery/check.dx), [array length traps](../../../../../tests/wasm/cast-recovery/length.wast) and [reference equality](../../../../../tests/wasm/cast-recovery/compare.wast).
 The [host](../../../../../tests/wasm/cast-recovery/host.wast) checks the input identity and records 1 after reading it and 12 after completing a discarded cast.
 Failed casts must leave the trace at 1.

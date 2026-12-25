@@ -85,6 +85,7 @@ aggregate-recovery module
 table-recovery module
 reference-recovery module
 cast-recovery module
+name-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module
