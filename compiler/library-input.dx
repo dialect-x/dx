@@ -82,47 +82,81 @@
     (provider (try/result (manifest/read source :directory workspace)))]
     (variant _ Ok (array/literal text/T (get provider name) owner))))
 
-; Locates a direct editable dependency and reads its library name within the workspace preopen.
-(fn editable-provider-lines [(dir text/T) (nickname text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
-  (editable-provider (try/result (provider-root dir workspace)) dir nickname workspace))
+(fn/private has-provider-pin [(root manifest/T) (nickname text/T)] bool/T
+  (array/any (get root git) (lambda [pin] (text/= (get pin nickname) nickname))))
 
-(fn/private pinned-provider [(data manifest/T) (dir text/T) (nickname text/T) (workspace text/T)]
-  (result/T (array/T text/T) text/T)
+(fn/private provider-lock [(root manifest/T) (dir text/T) (workspace text/T)] (result/T lock/Plan text/T)
+  (lock/resolve dir root (try/result (lockfile (path/join dir "dx.lock"))) (lambda [file]
+    (result/map-error (cli/read-file-text file :follow false) read-error)) workspace))
+
+(struct/private LockedProvider [(directory text/T) (snapshot lock/Snapshot)])
+
+(fn/private pinned-provider [(plan lock/Plan) (nickname text/T)] LockedProvider
   (let/* [
-    (input (try/result (lockfile (path/join dir "dx.lock"))))
-    (plan (try/result (lock/resolve dir data input (lambda [file]
-      (result/map-error (cli/read-file-text file :follow false) read-error)) workspace)))
     (edge (match (array/find (get (get plan root) dependencies) (lambda [item] (text/= (get item nickname) nickname)))
       ((Some item) item)
       (_ (trap))))
-    (base (path/resolve dir (get edge directory)))
+    (base (path/resolve (get plan directory) (get edge directory)))
     (snapshot (match (map/get (get plan snapshots) base)
       ((Some item) item)
-      (_ (trap))))
-    (pin (get snapshot entry))
-    (wit (try/result (lock/snapshot-wit snapshot base "wit" nickname)))
-    (paths (array/filter (get pin files) git-tree/provider-path))
-    (_ (if (= (array/length paths) 0) (raise (text/format "No locked provider manifests for dependency '" nickname "'")) ()))
-    (rows (try/result (array/try-map paths (lambda [file] (result/T text/T text/T)
+      (_ (trap))))]
+    (new LockedProvider base snapshot)))
+
+(fn/private locked-provider-rows [(owner LockedProvider) (nickname text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (snapshot (get owner snapshot))
+    (paths (array/filter (get (get snapshot entry) files) git-tree/provider-path))
+    (_ (if (= (array/length paths) 0) (raise (text/format "No locked provider manifests for dependency '" nickname "'")) ()))]
+    (array/try-map paths (lambda [file] (result/T text/T text/T)
       (let/* [
-        (source (match (map/get (get snapshot sources) (path/join base file))
+        (source (match (map/get (get snapshot sources) (path/join (get owner directory) file))
           ((Some value) value)
           (_ (trap))))
         (bytes (try/result (utf8/encode source) :map-error (lambda [_] "Invalid UTF-8 in locked provider manifest")))]
         (variant _ Ok (text/format (base64/encode bytes) "\t" file)))))))
-    (header (array/literal text/T "git" (get (get snapshot manifest) name) base
-      (get pin repository) (get pin commit) (get pin digest) wit))]
-    (match (array/concat (array/literal _ header rows))
-      ((Some lines) (variant _ Ok lines))
-      (_ (raise "Too many locked provider manifests")))))
 
 ; Frames the owner identity and carries verified manifest bytes for a direct Git dependency.
 (fn provider-index-lines [(dir text/T) (nickname text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
   (let root (try/result (provider-root dir workspace))
-    (if (array/any (get root git) (lambda [pin] (text/= (get pin nickname) nickname)))
-      (pinned-provider root dir nickname workspace)
+    (if (has-provider-pin root nickname)
+      (let/* [
+        (owner (pinned-provider (try/result (provider-lock root dir workspace)) nickname))
+        (snapshot (get owner snapshot))
+        (base (get owner directory))
+        (pin (get snapshot entry))
+        (wit (try/result (lock/snapshot-wit snapshot base "wit" nickname)))
+        (rows (try/result (locked-provider-rows owner nickname)))
+        (header (array/literal text/T "git" (get (get snapshot manifest) name) base
+          (get pin repository) (get pin commit) (get pin digest) wit))]
+        (match (array/concat (array/literal _ header rows))
+          ((Some lines) (variant _ Ok lines))
+          (_ (raise "Too many locked provider manifests"))))
       (let fields (try/result (editable-provider root dir nickname workspace))
         (variant _ Ok (array/literal text/T "editable" (array/get fields 0) (array/get fields 1)))))))
+
+; Frames editable locations and verified Git manifests after checking the shared lock once.
+(fn provider-resolution-lines [(dir text/T) (nicknames (array/T text/T)) (workspace text/T)]
+  (result/T (array/T text/T) text/T)
+  (let/* [
+    (root (try/result (provider-root dir workspace)))
+    (plan (if (array/any nicknames (lambda [name] (has-provider-pin root name)))
+      (variant option/T Some (try/result (provider-lock root dir workspace)))
+      (variant option/T None)))
+    (frames (try/result (array/try-map nicknames (lambda [nickname] (result/T (array/T text/T) text/T)
+      (match plan
+        ((Some locked) :when (has-provider-pin root nickname)
+          (let/* [
+            (owner (pinned-provider locked nickname))
+            (rows (try/result (locked-provider-rows owner nickname)))
+            (header (array/literal text/T "git" nickname (get owner directory)))]
+            (match (array/concat (array/literal _ header rows (array/literal _ "")))
+              ((Some lines) (variant _ Ok lines))
+              (_ (raise "Too many locked provider manifests")))))
+        (_ (let fields (try/result (editable-provider root dir nickname workspace))
+          (variant _ Ok (array/literal text/T "editable" nickname (array/get fields 1))))))))))]
+    (match (array/concat frames)
+      ((Some lines) (variant _ Ok lines))
+      (_ (raise "Too many dependency provider manifests")))))
 
 ; Describes the current dependency graph in either supported output format.
 (fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)

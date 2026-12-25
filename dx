@@ -1487,21 +1487,20 @@ component_target() {
     exec node "$repo/tools/component.mjs" "$@"
   fi
 }
-# Resolves an editable provider relative to the caller's granted workspace.
-provider_dependency_location() (
-  local run_module dependency entry_relative library directory destination kind
-  local compiler=$1 root=$2 dir=$3 provider_dependency=$4 query=${5:---editable-provider} work=
-  entry_relative=.
+# Requests dependency metadata and verified Git manifests within the workspace preopen.
+provider_dependency_query() (
+  local run_module entry_relative=. work=
+  local compiler=$1 root=$2 dir=$3
+  shift 3
   if [[ $dir != "$root" ]]; then entry_relative=${dir#"${root%/}/"}; fi
   # Cache the checkout helper even when the caller supplies the compiler explicitly.
   compiler_choice=default prepare_manifest_tool "$compiler" dependency-report || { echo 'Cannot prepare dependency reporter.' >&2; exit 1; }
-  dependency=$("${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" \
-    "$query" "$provider_dependency")
-  {
-    if [[ $query == --provider-index ]]; then IFS= read -r kind; fi
-    IFS= read -r library
-    IFS= read -r directory
-  } <<<"$dependency"
+  "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" "$@"
+)
+
+# Checks that a reported provider package is a physical directory in the workspace.
+provider_dependency_directory() (
+  local root=$1 directory=$2 destination
   lexical_source "${root%/}/$directory"
   destination=$resolved
   if [[ ( $destination != "$root" && $destination != "${root%/}/"* ) ||
@@ -1510,14 +1509,10 @@ provider_dependency_location() (
     echo 'Expected a provider library inside the workspace without symlinks.' >&2
     exit 1
   fi
-  if [[ $query == --provider-index ]]; then
-    printf '%s\n' "$destination" "$dependency"
-  else
-    printf '%s\n' "$library" "$directory" "$destination"
-  fi
+  printf '%s\n' "$destination"
 )
 
-# Records an editable dependency once for resolution or composition.
+# Records a dependency once for resolution or composition.
 add_provider_dependency() {
   local nickname
   for nickname in "${provider_dependencies[@]}"; do
@@ -1534,7 +1529,7 @@ add_provider_target() {
 
 # Appends resolution flags with checked package locations and optional build targets.
 append_provider_dependencies() {
-  local compiler=$1 root=$2 dir=$3 nickname owner found dependency_location destination
+  local compiler=$1 root=$2 dir=$3 nickname owner found frame kind directory destination row binding
   local -n flags=$4
   for owner in "${!provider_targets[@]}"; do
     found=0
@@ -1543,14 +1538,26 @@ append_provider_dependencies() {
     done
     (( found )) || { echo "Provider build target requires --provider-dependency $owner" >&2; exit 2; }
   done
-  for nickname in "${provider_dependencies[@]}"; do
-    dependency_location=$(provider_dependency_location "$compiler" "$root" "$dir" "$nickname")
-    destination=${dependency_location##*$'\n'}
-    flags+=(--dependency-directory "$nickname"$'\t'"$destination")
-    if [[ -n ${provider_targets[$nickname]+set} ]]; then
+  (( ${#provider_dependencies[@]} )) || return 0
+  frame=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-resolution "${provider_dependencies[@]}")
+  while IFS= read -r kind; do
+    IFS= read -r nickname
+    IFS= read -r directory
+    destination=$(provider_dependency_directory "$root" "$directory")
+    if [[ $kind == git ]]; then
+      flags+=(--locked-dependency "$nickname")
+      while IFS= read -r row && [[ -n $row ]]; do
+        binding=$nickname$'\t'$destination/${row#*$'\t'}
+        locked_provider_frames[$binding]=${row%%$'\t'*}
+        flags+=(--dependency-provider "$binding")
+      done
+    else
+      flags+=(--dependency-directory "$nickname"$'\t'"$destination")
+    fi
+    if [[ $kind == editable && -n ${provider_targets[$nickname]+set} ]]; then
       flags+=(--dependency-target "$nickname"$'\t'"${provider_targets[$nickname]}")
     fi
-  done
+  done <<<"$frame"
 }
 
 dependencies() {
@@ -1610,7 +1617,7 @@ dependencies() {
   fi
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
-  local -A provider_targets=()
+  local -A provider_targets=() locked_provider_frames=()
   if [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     provider_dependency=$2
@@ -1702,14 +1709,14 @@ dependencies() {
   fi
   if [[ -n $provider_dependency ]]; then
     local dependency library directory destination kind repository commit digest wit provider_index_fd
-    dependency=$(provider_dependency_location "$compiler" "$root" "$dir" "$provider_dependency" --provider-index)
+    dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$provider_dependency")
     exec {provider_index_fd}<<<"$dependency"
     {
-      IFS= read -r destination
       IFS= read -r kind
       IFS= read -r library
       IFS= read -r directory
     } <&"$provider_index_fd"
+    destination=$(provider_dependency_directory "$root" "$directory")
     cd -P -- "$destination"
     if [[ $kind == git ]]; then
       {
@@ -1937,7 +1944,7 @@ if [[ ${1-} == --target ]]; then
     compose_flags=("$4" component --artifacts "$5" "$6")
     compose_discover=0
     declare -a provider_dependencies=()
-    declare -A provider_targets=()
+    declare -A provider_targets=() locked_provider_frames=()
     shift 6
     while [[ ${1-} == --feature || ${1-} == --select-provider || ${1-} == --grant ||
         ${1-} == --provider-dependency || ${1-} == --provider-target || ${1-} == --discover-providers ]]; do

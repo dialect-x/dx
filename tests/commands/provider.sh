@@ -716,6 +716,64 @@ def check_dependency_index(root):
     assert any('metrics@0.1.1' in reason for reason in remaining['candidates'][0]['reasons'])
 
 
+def check_pinned_resolution(root):
+    workspace = root / 'pinned providers'
+    workspace.mkdir()
+    guest = workspace / 'guest'
+    guest.mkdir()
+    shutil.copyfile('app/viewport/widget.dx', guest / 'widget.dx')
+    shutil.copytree('app/viewport/wit', guest / 'wit')
+    declarations = []
+    manifest = Path(native).read_text().replace('viewport-wasmtime', 'default')
+    for nickname in ('pinned', 'old'):
+        repo = workspace / f'{nickname} implementation'
+        host = repo / 'host/default'
+        host.mkdir(parents=True)
+        (repo / 'lib.dx').write_text(f'(library "{nickname}-implementation")')
+        shutil.copytree(guest / 'wit', repo / 'wit')
+        source = manifest if nickname == 'pinned' else manifest.replace('metrics@0.1.0', 'metrics@0.1.1')
+        (host / 'provider.json').write_text(source)
+        subprocess.run(['git', 'init', '-q', '--template=', repo], check=True)
+        subprocess.run(['git', '-C', repo, 'add', '.'], check=True)
+        subprocess.run(['git', '-C', repo, '-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
+                        '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                        'commit', '-qm', 'provider'], check=True)
+        commit = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'HEAD'], text=True).strip()
+        declarations.append(f'(depend {nickname} (git "../{repo.name}" "{commit}"))')
+    for package in (guest, workspace / 'editable'):
+        host = package / 'host/default'
+        host.mkdir(parents=True)
+        (host / 'provider.json').write_text(manifest)
+    (workspace / 'editable/lib.dx').write_text('(library "editable")')
+    (guest / 'lib.dx').write_text(
+        '(library "guest" (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from pinned))) '
+        '(depend editable (path "../editable")) ' + ' '.join(declarations) + ')')
+    run(0, 'fetch', '--workspace', workspace, guest)
+    for nickname in ('pinned', 'old'):
+        (workspace / f'{nickname} implementation').rename(workspace / f'{nickname} offline')
+    command = ['deps', '--workspace', workspace, '--json', '--target', 'widget', '--resolve',
+               'linux-x86-64', 'component', *features('wasmtime-48', 'component-model'),
+               '--provider-dependency', 'pinned', '--provider-dependency', 'editable', '--provider-dependency', 'old',
+               '--discover-providers']
+    grant = ['--grant', 'width']
+    picked = ['--select-provider', 'pinned/default']
+    report = json.loads(run(1, *command, *grant, guest))['resolution']['bindings'][0]
+    assert report['status'] == 'ambiguous'
+    assert [row['id'] for row in report['candidates']] == ['default', 'editable/default', 'old/default', 'pinned/default']
+    assert any('metrics@0.1.1' in reason for reason in report['candidates'][2]['reasons'])
+    denied = json.loads(run(1, *command, *picked, guest))['resolution']['bindings'][0]
+    assert denied['status'] == 'ungranted'
+    assert denied['candidates'][3]['ungranted'] == ['width']
+    ready = json.loads(run(0, *command, *picked, *grant, guest))['resolution']['bindings'][0]
+    assert ready['status'] == 'ready' and ready['selected'] == 'pinned/default'
+    assert 'Published artifacts for pinned provider pinned/default are unavailable' in run(
+        1, *command, *picked, *grant, '--artifacts', 'wasm32-unknown-unknown', 'release', guest, invalid=True)
+    lock = json.loads((guest / 'dx.lock').read_bytes())
+    digest = lock['libraries']['old-implementation']['digest']
+    (guest / f'_build/dx-deps/{digest}/host/default/provider.json').write_text(manifest)
+    assert 'differs from dx.lock' in run(1, *command, *picked, *grant, guest, invalid=True)
+
+
 def check_two_bindings(root):
     package = root / 'two providers'
     wit = package / 'wit'
@@ -794,4 +852,5 @@ with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
     check_providers(root)
     check_two_bindings(root)
     check_dependency_index(root)
+    check_pinned_resolution(root)
 PY

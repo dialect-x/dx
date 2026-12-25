@@ -1422,6 +1422,14 @@ check_git_fetch() (
   dx deps --workspace . --json --wit --provider-dependency p app > pinned-providers.json
   grep -Fq "\"repository\":\"../pin λ\",\"commit\":\"$commit\"" pinned-providers.json
   grep -Fq '"providers":["viewport-wasmtime"]' pinned-providers.json
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    cp "$source/app/viewport/widget.dx" app/
+    printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")) (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from p))))\n' "$commit" > app/lib.dx
+    dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
+      --provider-dependency p --feature wasmtime-48 --feature component-model \
+      --grant width --select-provider p/viewport-wasmtime app > pinned-resolution.json
+    grep -Fq '"status":"ready","selected":"p/viewport-wasmtime"' pinned-resolution.json
+  fi
   if dx fetch --workspace . app > stdout 2> stderr; then exit 1; else [[ $? == 1 ]]; fi
   cmp original app/dx.lock
   [[ ! -e dx.lock && ! -s stdout ]]

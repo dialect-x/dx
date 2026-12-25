@@ -139,12 +139,14 @@ Invalid input produces a diagnostic on stderr and no partial report.
 
 ## Resolving providers from dependencies
 
-On Linux amd64, repeat `--provider-dependency NAME` after `--resolve PLATFORM ABI` to include providers from named direct editable dependencies.
+On Linux amd64, repeat `--provider-dependency NAME` after `--resolve PLATFORM ABI` to include providers from named direct editable or pinned Git dependencies.
 Combine the dependency flags with `--discover-providers` to also consider local manifests, or pass specific local manifests with `--provider FILE`.
 A dependency provider's candidate ID is `NAME/ID`, while a local provider keeps its unqualified ID.
 For example, `--select-provider display/default` selects provider `default` from dependency `display`.
 Exact interface versions, signatures, runtime features and grants are checked as for local providers.
-The command reads provider manifests and does not build either package.
+The command reads editable declarations and uses verified manifest bytes from the lock for pinned dependencies.
+When several pinned dependencies are requested, provider discovery checks their shared lock once.
+Use artifact lookup or composition after resolution to work with published builds.
 Use [the dependency index](#indexing-a-dependency) first to see the IDs owned by one dependency.
 Use [published artifact lookup](#locating-published-artifacts) to inspect builds owned by the dependency.
 Use [composition](#composing-a-guest) to link and run the selected builds.
@@ -168,7 +170,7 @@ Missing or mismatched artifacts produce a diagnostic before any artifact report 
 An unresolved request keeps its normal resolution report and leaves the output directories untouched.
 The command never invokes builders or guests.
 
-For a selected dependency provider, pass `--provider-target NAME TARGET` alongside `--provider-dependency NAME` to name the output target in that dependency.
+For a selected editable dependency provider, pass `--provider-target NAME TARGET` alongside `--provider-dependency NAME` to name the output target in that dependency.
 Repeat the target option for each dependency whose providers are selected.
 Pass `--discover-providers` if the request should also consider providers owned by the guest package.
 
@@ -197,6 +199,7 @@ dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown
 Repeat `--provider-dependency NAME` to use providers from editable dependencies.
 Pass `--provider-target NAME TARGET` for each selected dependency to identify the published build.
 Add `--discover-providers` to include local implementations alongside dependency implementations.
+Selecting a pinned Git provider during artifact lookup or composition reports that its published artifacts are unavailable.
 
 ```sh
 dx build --workspace ../.. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \

@@ -5,8 +5,8 @@
 ; Prints a library graph using only the caller's workspace preopen.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array root dir "--editable-provider" nickname)
-      (match (library-input/editable-provider-lines dir nickname root)
+    ((:array root dir "--provider-resolution" :rest nicknames)
+      (match (library-input/provider-resolution-lines dir nicknames root)
         ((Ok fields) (cli/println (text/join fields "\n")))
         ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
     ((:array root dir "--provider-index" nickname)

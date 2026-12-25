@@ -302,6 +302,11 @@ component_report() {
   for (( i=2; i<${#selection[@]}; i+=2 )); do
     if [[ ${selection[i]} == --dependency-provider ]]; then
       file=${selection[i+1]#*$'\t'}
+      if [[ -n ${locked_provider_frames[${selection[i+1]}]+set} ]]; then
+        if [[ $artifact == compose ]]; then sources+=("$file"); fi
+        printf '%s\n' "${locked_provider_frames[${selection[i+1]}]}"
+        continue
+      fi
       qualifier=${selection[i+1]%%$'\t'*}:
     elif [[ ${selection[i]} == --provider ]]; then
       file=${selection[i+1]}
@@ -553,6 +558,8 @@ component_command() (
         done
       elif [[ ${scanned[i]} == --dependency-target ]]; then
         build_targets+=("${scanned[i+1]%%$'\t'*}" "${scanned[i+1]#*$'\t'}")
+      elif [[ ${scanned[i]} == --locked-dependency ]]; then
+        build_targets+=("${scanned[i+1]}" "")
       else
         requested+=("${scanned[i]}" "${scanned[i+1]}")
       fi

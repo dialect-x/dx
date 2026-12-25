@@ -273,7 +273,7 @@
         (match pair
           ((:array nickname build-target)
             (do
-              (try/result (destination-prefix build-target triple profile))
+              (if (text/= build-target "") () (do (try/result (destination-prefix build-target triple profile)) ()))
               (map/put targets nickname build-target)
               (variant _ Ok ())))
           (_ (raise "Invalid dependency provider build target input")))))))
@@ -289,6 +289,8 @@
                 (_ (if (wit-id/is-identifier local) () (raise "Invalid selected provider ID")))
                 (owner-target (try/result (result/of-option (map/get targets nickname)
                   (text/format "Specify --provider-target " nickname " TARGET to locate published artifacts for " id))))
+                (_ (if (text/= owner-target "")
+                  (raise (text/format "Published artifacts for pinned provider " id " are unavailable")) ()))
                 (owner-prefix (try/result (destination-prefix owner-target triple profile)))]
                 (variant _ Ok (text/format id "\t" owner-target "\t" owner-prefix local "/artifacts.json"))))
             (_ (if (wit-id/is-identifier id)

@@ -135,7 +135,7 @@ The [component export reader](docs/spec/sections.md) checks the exact instance n
 The same [binary section reader](docs/spec/sections.md) now checks provider and composed guest imports directly.
 The [component composer](docs/spec/providers.md#composing-a-guest) now writes its binary wrapper in dX for exact selected providers.
 Use `dx deps --json --wit --provider-dependency NAME` to [index providers owned by an editable or pinned dependency](docs/spec/providers.md#indexing-a-dependency).
-Repeat `--provider-dependency NAME` with `--resolve` to [compare editable dependencies and local providers](docs/spec/providers.md#resolving-providers-from-dependencies) and choose a dependency provider as `NAME/ID`.
+Repeat `--provider-dependency NAME` with `--resolve` to [compare editable, pinned and local providers](docs/spec/providers.md#resolving-providers-from-dependencies) and choose a dependency provider as `NAME/ID`.
 Use `--provider-target NAME TARGET` with `--artifacts TRIPLE PROFILE` to [verify published files owned by a selected dependency](docs/spec/providers.md#locating-published-artifacts).
 Use the same dependency and build target flags with [`dx build --compose-providers`](docs/spec/providers.md#composing-a-guest) and [`dx run --compose-providers`](docs/spec/providers.md#running-a-composed-guest) to use those components.
 
@@ -157,8 +157,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Resolve application imports against provider manifests from pinned Git dependencies alongside editable and local implementations.
-Keep exact version and grant checks, qualify candidates with their dependency nickname and verify the lock before using their manifests.
+Publish checked provider artifacts for an exact Git pin into the consuming project's build directory.
+Keep each publication bound to the verified snapshot, build target, triple, profile and provider ID so composition can select it without changing the snapshot.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

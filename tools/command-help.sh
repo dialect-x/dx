@@ -72,7 +72,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --target NAME to report declared and retained host functions of a component.' \
           'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' \
           'With --resolve, use --discover-providers to consider implementations in DIR/host.' \
-          'Repeat --provider-dependency NAME with --resolve to include editable dependency providers.' \
+          'Repeat --provider-dependency NAME with --resolve to include editable and pinned dependency providers.' \
           'Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.' \
           'Use --provider-target NAME TARGET to locate builds in a selected editable dependency.' ;;
       esac
@@ -364,7 +364,7 @@ Use --target NAME to check a component and report declared and retained host fun
 With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.
 Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.
 With --resolve, use --discover-providers to consider implementations in DIR/host.
-Repeat --provider-dependency NAME with --resolve to include editable dependency providers.
+Repeat --provider-dependency NAME with --resolve to include editable and pinned dependency providers.
 Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.
 Use --provider-target NAME TARGET to locate builds in a selected editable dependency.
 The ABI is component or core.
