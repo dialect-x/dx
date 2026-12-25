@@ -37,7 +37,7 @@ const recoveryGroups = {
   'continuation-recovery': (work, compile) => (sourceRecovery ??= recoveryFixtures(work, selected, compile)).checkContinuations(),
   'float-recovery': (work, compile) => {
     const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work, selected, compile)
-    checkFloatRecovery(work, recoveredModules, compile)
+    checkFloatRecovery(recoveredModules, compile)
   },
 }
 const drivers = sharedGroups()

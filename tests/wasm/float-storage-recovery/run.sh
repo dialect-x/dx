@@ -144,4 +144,6 @@ done >>"$work/check.wast"
 
 source "$fixtures/literals.sh"
 source "$fixtures/arithmetic.sh"
+source "$fixtures/globals.sh"
+source "$fixtures/conversions.sh"
 wasmtime wast -W multi-memory=y,memory64=y,tail-call=y "$work/check.wast"

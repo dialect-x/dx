@@ -1,14 +1,13 @@
 import {checkContinuations} from './continuation-recovery.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {readFileSync, writeFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {buildReader, compileReader} from '../tools/wasm-to-dx.mjs'
 
 /** Shares a single reader across fixtures built with the same command or adapter. */
 export function recoveryFixtures(root, selectedCompiler, compileModule) {
   const binaryPath = join(root, 'out.wasm')
-  const selected = join(root, 'selected.dx')
   const reader = selectedCompiler
     ? buildReader(selectedCompiler)
     : compileReader(source => {
@@ -20,16 +19,13 @@ export function recoveryFixtures(root, selectedCompiler, compileModule) {
     const message = reader.readText(value) + '\n'
     return {status, stdout: status ? '' : message, stderr: status ? message : ''}
   }
-  function recoveredModules(wat, names = []) {
+  function recoveredModules(wat) {
     execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: wat})
     const original = new WebAssembly.Module(readFileSync(binaryPath))
-    const recovered = reverse(...names)
+    const recovered = reverse()
     assert.equal(recovered.status, 0, recovered.stderr)
-    writeFileSync(selected, recovered.stdout)
     const rebuilt = new WebAssembly.Module(compileModule(recovered.stdout))
-    if (names.length === 0) {
-      assert.deepEqual(WebAssembly.Module.exports(rebuilt), WebAssembly.Module.exports(original))
-    }
+    assert.deepEqual(WebAssembly.Module.exports(rebuilt), WebAssembly.Module.exports(original))
     return [original, rebuilt]
   }
   return {recoveredModules, checkContinuations: () =>
@@ -98,30 +94,7 @@ function checkIntegerRounding(width, modules, direct) {
   }
 }
 
-export function checkFloatRecovery(root, recoveredModules, compile) {
-  const conversions = `(module
-    (func (export "bits32") (param i32) (result i32) local.get 0 f32.reinterpret_i32 i32.reinterpret_f32)
-    (func (export "bits64") (param i64) (result i64) local.get 0 f64.reinterpret_i64 i64.reinterpret_f64)
-    (func (export "narrow") (param f64) (result f32) local.get 0 f32.demote_f64)
-    (func (export "widen") (param f32) (result f64) local.get 0 f64.promote_f32)
-    (func (export "both") (param f64) (result f64) local.get 0 f32.demote_f64 f64.promote_f32))`
-  for (const module of recoveredModules(conversions)) {
-    const api = new WebAssembly.Instance(module).exports
-    for (const bits of [0, -2147483648, 1, 0x7f800001, -0x003fffff]) {
-      assert.equal(api.bits32(bits), bits)
-    }
-    for (const bits of [0n, -(1n << 63n), 1n, 0x7ff0000000000001n, -0x0007fffffffffffen]) {
-      assert.equal(api.bits64(bits), bits)
-    }
-    for (const x of [0, -0, 1 + 2 ** -24, 1 + 3 * 2 ** -24, 2 ** -149, -(2 ** -150),
-      3 * 2 ** -150, (2 - 2 ** -23) * 2 ** 127, 2 ** 128, -(2 ** 128), Infinity, -Infinity, NaN]) {
-      const narrow = Math.fround(x)
-      assert.equal(api.narrow(x), narrow)
-      assert.equal(api.widen(narrow), narrow)
-      assert.equal(api.both(x), narrow)
-    }
-  }
-
+export function checkFloatRecovery(recoveredModules, compile) {
   for (const width of [32, 64]) {
     const f = 'f' + width
     const declarations = []
@@ -198,56 +171,5 @@ export function checkFloatRecovery(root, recoveredModules, compile) {
         }
       }
     }
-  }
-
-  const globalFixture = readFileSync(new URL('./fixtures/wasm-spec/global.wast', import.meta.url), 'utf8')
-  const globalModule = globalFixture.match(/^\(module\n[\s\S]*?^\)/m)[0]
-  for (const module of recoveredModules(globalModule, ['get-3', 'get-4', 'get-7', 'get-8', 'set-7', 'set-8'])) {
-    const api = new WebAssembly.Instance(module, {spectest: {global_i32: 0, global_i64: 0n}}).exports
-    assert.deepEqual([3, 4, 7, 8].map(i => api[`get-${i}`]()), [-3, -4, -13, -14])
-    api['set-7'](-0)
-    api['set-8'](0.125)
-    assert.equal(api['get-7'](), -0)
-    assert.equal(api['get-8'](), 0.125)
-  }
-
-  for (const width of [32, 64]) {
-    const wat = `(module
-      (import "host" "cell" (global $cell (mut f${width})))
-      (import "host" "change" (func $change))
-      (func (export "change") f${width}.const -nan:0x42 global.set $cell)
-      (func (export "snapshot") (result i${width})
-        global.get $cell call $change i${width}.reinterpret_f${width})
-      (func (export "current") (result i${width}) global.get $cell i${width}.reinterpret_f${width}))`
-    for (const module of recoveredModules(wat)) {
-      const cell = new WebAssembly.Global({value: `f${width}`, mutable: true}, -0)
-      const api = new WebAssembly.Instance(module, {host: {cell, change() { api.change() }}}).exports
-      assert.equal(api.snapshot(), width === 32 ? -2147483648 : -9223372036854775808n)
-      assert.equal(api.current(), width === 32 ? -8388542 : -4503599627370430n)
-    }
-  }
-
-  for (const width of [32, 64]) {
-    const wat = `(module
-      (import "host" "seed" (global $seed f${width}))
-      (global $unused f${width} (f${width}.const 7))
-      (global $literal f${width} (f${width}.const -nan:0x42))
-      (global $copy f${width} (global.get $literal))
-      (global $cell (export "cell") (mut f${width}) (global.get $copy))
-      (global $first f${width} (global.get $seed))
-      (global $second f${width} (global.get $first))
-      (func (export "local-bits") (result i${width}) global.get $cell i${width}.reinterpret_f${width})
-      (func (export "host-bits") (result i${width}) global.get $second i${width}.reinterpret_f${width}))`
-    for (const module of recoveredModules(wat, ['cell', 'local-bits', 'host-bits'])) {
-      const api = new WebAssembly.Instance(module, {host: {seed: -0}}).exports
-      assert.equal(api['local-bits'](), width === 32 ? -8388542 : -4503599627370430n)
-      assert.equal(api['host-bits'](), width === 32 ? -2147483648 : -9223372036854775808n)
-      api.cell.value = 0
-      assert.equal(api['local-bits'](), width === 32 ? 0 : 0n)
-    }
-    const source = readFileSync(join(root, 'selected.dx'), 'utf8')
-    assert.match(source, /\(global copy f(?:32|64)\/T \(global\/get literal\)\)/)
-    assert.match(source, /\(global second f(?:32|64)\/T \(global\/get first\)\)/)
-    assert.doesNotMatch(source, /\bunused\b/)
   }
 }
