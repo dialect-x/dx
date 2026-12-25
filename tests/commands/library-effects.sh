@@ -9,11 +9,12 @@ source "$repo/tests/commands/binary.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+printf stream >stdin
 
 check_output() {
   local expected=$1 mode=$2
   shift 2
-  printf stream | "$repo/dx" "$mode" --compiler "$compiler" "$@" 2>diagnostic | cmp - <(printf '%s' "$expected")
+  "$repo/dx" "$mode" --compiler "$compiler" "$@" <stdin 2>diagnostic | cmp - <(printf '%s' "$expected")
   cmp diagnostic /dev/null
   rm diagnostic
 }
