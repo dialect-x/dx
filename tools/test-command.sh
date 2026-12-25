@@ -81,9 +81,8 @@ test_request() {
         listing=workspace; return 0
       elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
               -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host && -f $label && ! -L $label ]] &&
-           ! test_needs_session && grep -Fq -- '@example' "$label"; then
-        portable_checkout=1 listing=examples
-        return 0
+           ! test_needs_session; then
+        listing=workspace; return 0
       elif [[ $compiler_choice == default && ! -f $repo/lib/test-files.wasm &&
               $label -nt ${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 ]]; then
         listing=saved; return 0
@@ -538,7 +537,7 @@ list_saved() (
   if [[ $status == 3 ]]; then cat "$work/lines" >&3; exit 3; fi
   cat "$work/lines"
 )
-# A saved library keeps its workspace-relative entry when resolving sibling imports.
+# A loose file uses its containing directory and a library keeps its workspace-relative entry.
 list_workspace() (
   local compiler=$test_compiler work dir entry heap=134217728 status=0
   local -a source=()
@@ -577,10 +576,8 @@ list_workspace() (
 list_input() {
   local work root probe compiler=$test_compiler status=0 dir entry
   local -a source=()
-  if [[ $listing == block || $listing == examples ]]; then
-    local selection=--test-block heap
-    if [[ $listing == examples ]]; then selection=--saved-test; fi
-    stream_arguments "$workspace" && inspection_file "$workspace" "$selection" 2>/dev/null || return 0
+  if [[ $listing == block ]]; then
+    stream_arguments "$workspace" && inspection_file "$workspace" --test-block 2>/dev/null || return 0
     source+=(--test-block)
     workspace=$dir
   fi
@@ -605,19 +602,6 @@ list_input() {
     fi
   fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
-  if [[ $listing == examples ]]; then
-    local fd page_block= portable_image=$compiler
-    if [[ -n $local_seed ]]; then
-      exec {fd}<"$compiler" || exit 1
-      portable_image=/proc/self/fd/$fd
-    fi
-    if ! cp -- "$entry" "$work/source" || ! expand_module_examples; then
-      rm -rf -- "$work"
-      trap - EXIT
-      return 0
-    fi
-    exec <"$work/source"
-  fi
   "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
     ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi

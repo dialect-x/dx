@@ -165,12 +165,14 @@ Otherwise it verifies the [table adapter generator](../../compiler/test-wrapper.
 It retains verified builds in the command cache and runs private copies without installing files into `lib/`.
 Run `tests/commands.sh checkout-stdin` for [cold builds, warm reuse and reporter edits](../../tests/commands/checkout-stdin.sh).
 
-A checkout without the native test host can also run a single loose test file with optional filtering.
+A checkout without the native test host can also list or run a single loose test file with optional filtering.
+Listing checks the entire file even when a filter excludes the test with a type error.
 The portable runner shares compiler and helper builds with other checkout commands.
 It stores the test tables in `portable/dx-test-v1` under the cache root because a native table can refer to literals held by the host.
 Run `tests/commands.sh checkout-suite` to check [two warm filter selections and dependency edits](../../tests/commands/checkout-suite.sh) for runtime and compile-time expressions.
-For a loose module containing `@example`, listing and execution build the [example reader](../../tools/test-files.dx) from checkout sources and verify its inputs before reuse.
-The compiler receives one expanded block so example failures and listings preserve source positions.
+For a loose module containing `@example`, the compiler expands the examples directly when listing.
+Execution builds the [example reader](../../tools/test-files.dx) from checkout sources and verifies its inputs before reuse.
+Both paths preserve the original source positions.
 Discovery and workspace batches still need additional helpers in a source checkout.
 
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.

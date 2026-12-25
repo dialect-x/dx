@@ -30,6 +30,21 @@ fails() {
   grep -Fxq '    actual: 43' err
 }
 change 42
+listing=$'suite.test.dx:2:18 compiled\nsuite.test.dx:3:17 runtime\n'
+invoke 0 "$listing" test --list suite.test.dx
+invoke 0 "$listing" test --list suite.test.dx
+invoke 0 $'suite.test.dx:3:17 runtime\n' test --compiler "$compiler" --list --filter runtime suite.test.dx
+invoke 1 '' test --list --filter missing suite.test.dx
+grep -Fxq 'No tests match "missing"' err
+saved='./saved list.test.dx'
+printf '%s\n' '(test "sum" true)' '(test "hidden" 0)' >"$saved"
+touch -d @1 "$saved"
+invoke 1 '' test --list --filter sum "$saved"
+grep -Fxq "$saved: saved list.test.dx:2:16: test expects bool/T, got i32/T" err
+printf '%s\n' '(test "sum" true)' '(test "hidden" true)' >"$saved"
+touch -d @1 "$saved"
+invoke 0 $'./saved list.test.dx:1:13 sum\n' test --list --filter sum "$saved"
+[[ ! -s err ]]
 passes runtime
 passes compiled
 tables=$DX_CACHE_DIR/portable/dx-test-v1
@@ -81,7 +96,8 @@ example 21
 invoke 0 "$both" test example.dx
 sed 's/(cli\/print expanded)/(cli\/print source  )/' "$repo/$reader" >"$reader"
 touch -d @1 "$reader"
-invoke 0 $'example.dx:7:18 ordinary\n' test --list example.dx
+# Listing expands examples inside the compiler independently of the execution helper.
+invoke 0 "$listing" test --list example.dx
 invoke 0 $'ok example.dx · ordinary\n1 passed, 0 failed, 0 file errors\n' test example.dx
 cp "$repo/$reader" "$reader"
 invoke 0 "$listing" test --list example.dx

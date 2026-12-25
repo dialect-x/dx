@@ -1117,12 +1117,6 @@ if [[ $mode == recover ]]; then
   load_stream_tools || { echo 'Missing tools/stream.sh for dx recover.' >&2; exit 2; }
   recover_source "$@"
 fi
-# Verify each compiler helper in the caller's private directory before using it.
-prepare_compiler_tool() {
-  local standalone=$1 entry=$repo/${3:-compiler}/$2.dx mode=run local_seed=
-  run_module=$work/$2.wasm
-  cached_entry || { refresh_file && cached_inputs; }
-}
 if [[ $mode == test && $listing != run ]]; then
   if [[ $listing == page ]]; then
     if page_test; then exit 0
@@ -1136,7 +1130,6 @@ if [[ $mode == test && $listing != run ]]; then
     if list_saved 3>&2 2>/dev/null; then exit 0
     elif [[ $? == 3 ]]; then exit 1
     fi
-  elif [[ $listing == examples ]]; then list_input </dev/null
   else list_input
   fi
   test_fallback
@@ -1371,6 +1364,12 @@ try_portable_session() {
     source "$repo/tools/portable-session.sh"
     portable_session
   fi
+}
+# Verify each compiler helper in the caller's private directory before using it.
+prepare_compiler_tool() {
+  local standalone=$1 entry=$repo/${3:-compiler}/$2.dx mode=run local_seed=
+  run_module=$work/$2.wasm
+  cached_entry || { refresh_file && cached_inputs; }
 }
 if [[ $mode == test ]]; then
   # Test requests have their own compiler, workspace and option parser.
