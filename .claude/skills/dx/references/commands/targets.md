@@ -84,7 +84,15 @@ Run the [motion example](../../../../../wit/README.md#motion) with the self-host
 Select the workspace containing the application and its interface.
 On Linux amd64, checks, builds and component dependency reports use dX and wasm-tools without Node.
 For components with `compile`, install the [native build host](../../../../../docs/guide/installation.md#native-sessions-on-linux-amd64).
-The WIT path is relative to the manifest and may refer to a sibling directory within that workspace.
+Put the package’s `.wit` files in `wit/` beside `lib.dx` to select the world by name alone.
+
+```lisp
+(library "motion"
+  (target motion (component "motion.dx")
+    (world "dx:motion/simulation@0.1.0")))
+```
+
+To share a WIT package elsewhere in the workspace, give its directory relative to the manifest.
 
 ```lisp
 (library "motion"

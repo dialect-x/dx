@@ -27,6 +27,9 @@ The JSON object has three fields.
 
 The `core` role identifies the adapted module and `component` identifies the encoded component.
 Each file name contains its role and the lowercase SHA-256 digest of its bytes.
+For side-by-side builds, choose one output directory per target and implementation.
+For example, use `out/widget/x86_64-unknown-linux-gnu/debug/display-full/` and `out/widget/x86_64-unknown-linux-gnu/debug/display-half/` for two implementations built with the same toolchain.
+The caller chooses these directories and the launcher writes the guest artifacts to the one supplied with `--out-dir`.
 Read the inventory once and use its paths because the directory can also contain files from earlier builds.
 An unchanged build reuses identical files and a failed build leaves the previous inventory usable.
 The launcher retains earlier files for readers that opened the previous inventory.
@@ -47,6 +50,9 @@ The [motion example](../../wit/README.md#motion) wraps a core dX module in the `
 The standalone component test checks scalar results against the core module and rejects unknown worlds, incorrect versions and mismatched export signatures.
 
 [Named components](../../.claude/skills/dx/references/commands/targets.md#named-components) select one world from a local WIT package.
+A world without a `path` uses the `wit/` directory beside the declaring `lib.dx`.
+An explicit `(path "...")` immediately after the world identifier replaces that default.
+Both forms resolve relative to the manifest and reject dependencies that repeat the resolved directory.
 The package directory can contain several WIT files, as in the [viewport example](../../wit/viewport/0.1.0).
 List additional package directories explicitly on the world, including transitive dependencies.
 The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.

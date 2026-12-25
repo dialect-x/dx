@@ -1,6 +1,7 @@
 # Versioned WebAssembly interfaces
 
-Keep each WIT package under `wit/<name>/<version>/`.
+This checkout keeps shared WIT packages under `wit/<name>/<version>/`.
+For a package with its own interface, place its `.wit` files in `wit/` beside `lib.dx` and omit the world’s `path` in the [component target](../.claude/skills/dx/references/commands/targets.md#named-components).
 The package declaration carries the same name and version.
 [Local providers](../docs/spec/providers.md) identify each implemented interface by its fully qualified name and exact version.
 Use a fully qualified world such as `dx:motion/simulation@0.1.0` when selecting the component interface.
@@ -100,7 +101,7 @@ Add this target beside `motion` in [app/motion/lib.dx](../app/motion/lib.dx).
 ```
 
 Run `../../dx check --workspace ../.. --target preview` from `app/motion`.
-The first path must provide the selected world.
+The selected world must come from the explicit package directory or from the default `wit/` when the path is omitted.
 Each `depend` contributes one additional local package to the WIT resolver.
 Write the package names and exact versions in WIT and list every dependency path here, including the transitive ones.
 All paths are relative to this `lib.dx` and must stay inside the granted workspace.

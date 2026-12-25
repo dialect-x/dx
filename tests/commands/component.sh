@@ -220,6 +220,28 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     value = exec_checked("wasmtime", "run", "--invoke", "position(3, -5, 3, 10)", output)
     assert value == b"8\n", value
 
+    # Resolves a multi-file package beside lib.dx with the same transitive inputs.
+    local = app / "wit"
+    local.mkdir()
+    put(local / "base.wit", b"package dx:view@0.1.0;\nworld base { include dx:step/move@1.0.0; }\n")
+    put(local / "preview.wit", b"world preview { include base; }\n")
+    implicit = declared.replace(b' (path "../view")', b"", 1)
+    manifest.write_bytes(implicit)
+    local_graph = json.loads(run(0, "deps", "--workspace", "..", "--json"))
+    expected_target = {**graph["libraries"][0]["targets"][0], "path": "wit"}
+    assert local_graph["libraries"][0]["targets"] == [expected_target], local_graph
+    run(0, "check", *flags)
+    report = json.loads(hit(0, "deps", "--workspace", "..", "--json", "--target", "motion"))
+    assert report == {"target": "motion", "world": target, "entry": "app/motion.dx", "imports": []}
+    hit(0, "build", *both)
+    assert json.loads(inventory.read_bytes()) == {
+        "format": "dx-artifacts-v1", "component": report, "files": files,
+    }
+    manifest.write_bytes(implicit.replace(b"../middle", b"../app/wit", 1))
+    matches(r"duplicate WIT directory", run(1, "check", *flags))
+    manifest.write_bytes(declared)
+    run(0, "check", *flags)
+
     # Revalidates every WIT input on a core cache hit and preserves the working component.
     contract.write_bytes(wrong_type)
     for mode in ("check", "build", "deps"):

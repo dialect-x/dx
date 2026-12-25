@@ -127,14 +127,21 @@
           (world (match items
             ((:array _ _ _) :when (text/= kind "command") (variant (option/T World) None))
             ((:array _ _ _ {value (Group 40 (:as (:array {value (Symbol "world")} {value (Text id) start id-at}
-              path :rest) parts))})
+              :rest) parts))})
               :when (text/= kind "component")
               (let/* [
                 (_ (if (option/is-some (wit-id/parse id)) () (raise (error id-at "expected namespace:package/world@version"))))
                 (seen ((set/create text/T)))
-                (dir (try/result (wit-directory fields seen path)))
-                (deps (try/result (array/try-init (- (array/length parts) 3)
-                  (lambda [i] (wit-dependency fields seen (array/get parts (+ i 3)))))))]
+                (implicit (match parts
+                  ((:array _ _) true)
+                  ((:array _ _ {value (Group 40 (:array {value (Symbol "depend")} :rest))} :rest) true)
+                  (_ false)))
+                (dir (if implicit
+                  (do (set/insert seen (path/resolve (get fields directory) "wit")) "wit")
+                  (try/result (wit-directory fields seen (array/get parts 2)))))
+                (start (if implicit 2 3))
+                (deps (try/result (array/try-init (- (array/length parts) start)
+                  (lambda [i] (wit-dependency fields seen (array/get parts (+ i start)))))))]
                 (variant _ Some (new World id dir deps))))
             (_ (raise (error pos "expected a command or a component with one local world")))))]
           (variant _ Ok (vector/push (get fields targets) (new Target name file world)))))

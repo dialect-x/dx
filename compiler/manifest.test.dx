@@ -90,6 +90,26 @@
     ((Ok {entry "step.dx" world (Some {id "dx:motion/step@1.2.3-rc.1" directory "../wit/motion" dependencies (:array)})}) true)
     (_ false)))
 
+(fn/private local-world [(fields text/T)] text/T
+  (text/format "(library \"demo\" (target step (component \"step.dx\")"
+    " (world \"dx:motion/step@1.0.0\" " fields ")))"))
+
+(test "component worlds default to the local wit directory"
+  (and (match (manifest/target (local-world "") "step")
+    ((Ok {world (Some {directory "wit" dependencies (:array)})}) true)
+    (_ false))
+    (match (manifest/target (local-world "(depend (path \"../time\"))") "step")
+      ((Ok {world (Some {directory "wit" dependencies (:array "../time")})}) true)
+      (_ false))))
+
+(test "the default world directory participates in duplicate and ordering checks"
+  (and (match (manifest/target (local-world "(depend (path \"../app/wit\"))") "step" :directory "app")
+    ((Err why) (text/contains why "duplicate WIT directory"))
+    (_ false))
+    (rejects (local-world "(depend (path \"./wit\"))") "duplicate WIT directory")
+    (rejects (local-world "(depend (path \"../time\")) (path \"../motion\")") "expected (depend")
+    (rejects (local-world "(path)") "local WIT (path")))
+
 (fn/private with-packages [(fields text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\")"
     " (world \"dx:motion/step@1.0.0\" (path \"../motion\") " fields ")))"))
