@@ -101,6 +101,7 @@
       (new Row "simd-recovery" (variant Area Wasm) "SIMD arithmetic and memory round trips")
       (new Row "cli-imports" (variant Area Wasm) "Compiler file imports and project roots")
       (new Row "cli-diagnostics" (variant Area Wasm) "Compiler diagnostics and source positions")
+      (new Row "cli-indirect-recovery" (variant Area Wasm) "Indirect dispatch signatures and traps after export selection")
       (new Row "cli-array-recovery" (variant Area Wasm) "Declared array recovery and cross-module execution")
       (new Row "cli-recovery" (variant Area Wasm) "CLI recovery and execution of rebuilt modules")
       (new Row "wasm-bodies" (variant Area Wasm) "Function sections")

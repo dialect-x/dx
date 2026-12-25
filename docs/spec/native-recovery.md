@@ -20,6 +20,8 @@ The checker follows one layer of a declared signature at a time and still reject
 [Continuation tests](../../tests/commands/proposals.sh) bind a prefix of a named callback and return the shorter continuation across a function boundary.
 
 [Callback recovery](../../.claude/skills/dx/references/wasm-reader/groups.md) now names recursive function signatures and retains each sibling's position in the recursion group.
+Run `tests/run-wasm.sh cli-indirect-recovery` to check [indirect dispatch](../../tests/wasm/cli-indirect-recovery/check.dx) before and after recovering either export or both.
+The fixture checks the export order, ordinary and tail calls and the distinct traps for a wrong signature and a missing table slot.
 A [recursive singleton](../../tests/wasm-recovery.test.dx) stays distinct from a separate callback with the same visible slots.
 The [linking tests](../../tests/callback-recovery.mjs) also cover recursive result references through a table and reject hidden record types at dynamic casts.
 

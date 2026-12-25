@@ -11,33 +11,6 @@ const compile = moduleCompiler(root, compiler)
 const binaryPath = join(root, 'out.wasm')
 const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
 
-// Erasing the table element type must not erase the dispatch instruction's type.
-{
-  const wat = `(module
-    (rec (type $box (struct (field (ref $named))))
-      (type $named (func (param i32) (result i32))))
-    (type $ordinary (func (param i32) (result i32)))
-    (func $first (type $named) local.get 0 i32.const 1 i32.add)
-    (func $second (type $ordinary) local.get 0 i32.const 2 i32.add)
-    (table 2 funcref)
-    (elem (i32.const 0) func $first $second)
-    (func (export "named") (param i32) (result i32)
-      i32.const 40 local.get 0 call_indirect (type $named))
-    (func (export "ordinary") (param i32) (result i32)
-      i32.const 40 local.get 0 return_call_indirect (type $ordinary)))`
-  for (const names of [[], ['named'], ['ordinary']]) {
-    for (const mod of recoveredModules(wat, names)) {
-      const api = new WebAssembly.Instance(mod).exports
-      for (const [slot, name] of ['named', 'ordinary'].entries()) {
-        if (names.length && name !== names[0]) continue
-        assert.equal(api[name](slot), 41 + slot)
-        assert.throws(() => api[name](1 - slot), WebAssembly.RuntimeError)
-        assert.throws(() => api[name](2), WebAssembly.RuntimeError)
-      }
-    }
-  }
-}
-
 // Identical parameters and results must not collapse open and final roots.
 {
   const bytes = compile(`(fn/type Step (FnRef i32/T i32/T) :wasm/open)

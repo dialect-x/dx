@@ -1,0 +1,12 @@
+(module
+  (rec (type $box (struct (field (ref $named))))
+    (type $named (func (param i32) (result i32))))
+  (type $ordinary (func (param i32) (result i32)))
+  (func $first (type $named) local.get 0 i32.const 1 i32.add)
+  (func $second (type $ordinary) local.get 0 i32.const 2 i32.add)
+  (table 2 funcref)
+  (elem (i32.const 0) func $first $second)
+  (func (export "named") (param i32) (result i32)
+    i32.const 40 local.get 0 call_indirect (type $named))
+  (func (export "ordinary") (param i32) (result i32)
+    i32.const 40 local.get 0 return_call_indirect (type $ordinary)))

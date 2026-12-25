@@ -1,12 +1,15 @@
 import {execFileSync} from 'node:child_process'
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
-import {constants, copyFileSync, mkdirSync, realpathSync} from 'node:fs'
+import {constants, copyFileSync, mkdirSync, readFileSync, realpathSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {takeCompiler} from '../tools/standalone.mjs'
 
 /** Lists the file-based groups accepted by the focused runner. */
-export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery', 'cli-array-recovery']
+export const cliGroups = readFileSync(new URL('wasm-groups.txt', import.meta.url), 'utf8')
+  .trim().split('\n').map(line => line.split(/\s+/))
+  .filter(([name, scope]) => scope === 'command' && name.startsWith('cli-'))
+  .map(([name]) => name)
 
 /** Lists the shared dX groups after validating their entry points. */
 export function sharedGroups() {
@@ -35,7 +38,7 @@ export async function runFixtures(work, groups, compiler, requested) {
   const extra = fixtures.includes('runtime-interface') ? Math.min(2, Math.max(0, jobs - fixtures.length)) : 0
   const checks = fixtures.map(group => {
     const entry = join(work, group)
-    if (group === 'cli-imports' || group.startsWith('cli-diagnostics')) {
+    if (group.startsWith('cli-') && group !== 'cli-recovery' && group !== 'cli-array-recovery') {
       return [group, 'bash', 'tests/wasm/group.sh', group, '--compiler', driver]
     }
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
