@@ -1,3 +1,4 @@
+(import local-type)
 (import std/array)
 (import std/cli)
 (import std/list)
@@ -29,10 +30,16 @@
         (_ false))))]
     (if ok () (do (cli/eprintln (text/format "Unexpected callback boundary in " file)) (cli/exit 1)))))
 
-; Checks function identity across upcasts and the selected export list.
-(fn main [] unit/T
+(fn/private boundaries [] unit/T
   (do
     (check "subject.wasm" false)
     (check "subject-all.wasm" false)
     (check "subject-again.wasm" false)
     (check "selected.wasm" true)))
+
+; Generates local call fixtures or checks identity across module boundaries.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (boundaries))
+    ((:array op kind) (local-type/generate op kind))
+    (_ (cli/exit 2))))

@@ -102,4 +102,6 @@ Check binary export order separately because the upstream assertions may follow 
 When checking exit status 1 under Bash `noclobber`, [redirect the enclosing group](../../../../tests/wasm/recovery.sh) and capture only the command’s status inside it.
 Give repeated invocations separate output paths and change just the second expected diagnostic to verify that both ran.
 Deliberately perturb one result to confirm the new check detects the error.
+For a Bash function that relies on `set -e`, run the negative control in a separate Bash process and check its exit status.
+Calling the function as an `if` condition disables early exit inside it and can hide a failed assertion.
 For example, add a byte to the output of a rejected command and check that the comparison fails even when its exit status and diagnostic match.

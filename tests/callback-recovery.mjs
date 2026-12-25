@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkLocalSubtypes(compile, assemble, recover, recoverAll)
   checkContravariantCalls(compile, assemble, recover)
   checkCovariantCalls(compile, assemble, recover)
   checkTailResults(compile, assemble, recover)
@@ -1040,56 +1039,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkLocalSubtypes(compile, assemble, recover, recoverAll) {
-  const unused = assemble(`(module
-    (type $base (sub (func)))
-    (func (type $base))
-    (func (export "ok") (result i32) i32.const 42))`)
-  const all = recoverAll(unused)
-  const selected = recover(unused, 'ok')
-  assert.match(all, /:wasm\/open/)
-  assert.doesNotMatch(selected, /:wasm\/open/)
-  for (const source of [all, selected]) {
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports.ok(), 42)
-  }
-
-  const make = (op, local, init, input = 'local.get 0', param = 'anyref') => assemble(`(module
-    (type $base (sub (func (param eqref) (result anyref))))
-    (type $mid (sub $base (func (param eqref) (result eqref))))
-    (type $child (sub final $mid (func (param ${param}) (result (ref i31)))))
-    (func $callback (type $child) local.get 0 ref.is_null ref.i31)
-    (elem declare func $callback)
-    (func (export "run") (param eqref) (result anyref) (local ${local})
-      ${init} ${input} local.get 1 ${op} $base))`)
-  for (const op of ['call_ref', 'return_call_ref']) {
-    for (const local of ['(ref $child)', '(ref null $child)', '(ref $base)']) {
-      const original = make(op, local, 'ref.func $callback local.set 1')
-      const source = local === '(ref $base)' ? recoverAll(original) : recover(original, 'run')
-      assert.match(source, /:wasm\/open :wasm\/parent /)
-      assert.match(source, /:wasm\/type /)
-      const rebuilt = compile(source)
-      const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
-      assert.match(wat, /\(sub final 1 \(func \(param anyref\)/)
-      assert.match(wat, new RegExp('\\b' + op + ' 0\\b'))
-      for (const bytes of [original, rebuilt]) {
-        const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-        assert.equal(run(null), 1)
-        assert.equal(run(42), 0)
-      }
-    }
-    const empty = make(op, '(ref null $child)', '')
-    for (const bytes of [empty, compile(recover(empty, 'run'))]) {
-      assert.throws(() => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(null), WebAssembly.RuntimeError)
-    }
-    const bad = make(op, '(ref $child)', 'ref.func $callback local.set 1', 'ref.null any')
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'run'), 'invalid')
-    const narrow = make(op, '(ref $child)', 'ref.func $callback local.set 1', 'local.get 0', '(ref eq)')
-    assert.equal(WebAssembly.validate(narrow), false)
-    assert.equal(recover(narrow, 'run'), 'signature')
-  }
 }
 
 function checkContravariantCalls(compile, assemble, recover) {

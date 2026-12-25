@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [callback subtype checks](tests/wasm/callback-subtype-recovery/run.sh) exercise parent and child types through independent providers and clients without Node.
-The focused runner executes shared recovery checks once even when a third interface worker handles callbacks.
+The [local callback subtype checks](tests/wasm/callback-subtype-recovery/local.sh) verify calls through three levels of function types without Node.
+They check the emitted call and tail call instructions, null traps, invalid arguments and removal of unused open types after export selection.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move local callback subtype checks from `tests/callback-recovery.mjs` into `callback-subtype-recovery`.
-Preserve open types, selection, parent relationships, direct and tail calls through references, null traps and rejection diagnostics.
+Move contravariant and covariant callback calls from `tests/callback-recovery.mjs` into `callback-subtype-recovery`.
+Preserve operand evaluation order, effects before traps, reference types and rejection diagnostics.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

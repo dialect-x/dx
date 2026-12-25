@@ -1,0 +1,23 @@
+(import std/cli)
+(import std/text)
+
+; Emits a three-level callback hierarchy with one local reference and a call through the base.
+(fn generate [(op text/T) (kind text/T)] unit/T
+  (let/* [
+    (parameter (if (text/= kind "narrow") "(ref eq)" "anyref"))
+    (local (match kind
+      ((:or "child" "bad" "narrow") "(ref $child)")
+      ((:or "nullable" "empty") "(ref null $child)")
+      ("base" "(ref $base)")
+      (_ (trap))))
+    (init (if (text/= kind "empty") "" "ref.func $callback local.set 1 "))
+    (input (if (text/= kind "bad") "ref.null any" "local.get 0"))]
+    (cli/println (text/format
+      "(module\n"
+      "  (type $base (sub (func (param eqref) (result anyref))))\n"
+      "  (type $mid (sub $base (func (param eqref) (result eqref))))\n"
+      "  (type $child (sub final $mid (func (param " parameter ") (result (ref i31)))))\n"
+      "  (func $callback (type $child) local.get 0 ref.is_null ref.i31)\n"
+      "  (elem declare func $callback)\n"
+      "  (func (export \"run\") (param eqref) (result anyref) (local " local ")\n"
+      "    " init input " local.get 1 " op " $base))"))))
