@@ -58,6 +58,65 @@
 ; Exercises cleanup across an exception handled outside the callback.
 (tag stop [i32/T])
 
+(fn/private expect-byte [(child process/Child) (expected i32/T)] Check
+  (match (try/result (process/read child 1000))
+    ((Stdout bytes)
+      (do
+        (expect (and (= (byte-array/length bytes) 1) (= (byte-array/get bytes 0) expected)))
+        (variant _ Ok ())))
+    (_ (trap))))
+
+(fn/private round-trip-byte [(child process/Child) (byte i32/T)] Check
+  (do
+    (try/result (process/write child (byte-array/repeat byte 1)))
+    (expect-byte child byte)))
+
+(fn/private siblings [(outer process/Child)] Check
+  (cat (lambda [inner]
+    (do
+      (try/result (process/write outer (byte-array/literal 65)))
+      (try/result (process/write inner (byte-array/literal 233)))
+      (try/result (expect-byte inner 233))
+      (try/result (expect-byte outer 65))
+      (try/result (signal inner false))
+      (round-trip-byte outer 66)))))
+
+(fn/private isolation [(outer process/Child)] Check
+  (let empty (array/literal text/T)
+    (do
+      ; The outer byte is written only while the expiring child owns its scope.
+      (expect (match (process/with-child "/usr/bin/cat" empty 0 200
+        (lambda [inner]
+          (do
+            (try/result (process/write outer (byte-array/literal 67)))
+            (wait inner))))
+        ((Err (TimeLimit)) true)
+        (_ false)))
+      (try/result (expect-byte outer 67))
+      (expect (match (process/with-child "/usr/bin/cat" empty 0 2000
+        (lambda [inner] (round-trip-byte inner 69)))
+        ((Err (OutputLimit)) true)
+        (_ false)))
+      (expect (match (cat (lambda [_] (raise (variant _ Host 77))))
+        ((Err (Host 77)) true)
+        (_ false)))
+      (expect (match (process/with-child "/missing" empty 0 1000 wait)
+        ((Err (Host 2)) true)
+        (_ false)))
+      (round-trip-byte outer 68))))
+
+(fn/private capacity [(remaining i32/T)] Check
+  (if (= remaining 0)
+    (do
+      (expect (match (cat (lambda [_] (trap))) ((Err (TooLarge)) true) (_ false)))
+      (variant _ Ok ()))
+    (cat (lambda [child]
+      (do
+        (try/result (capacity (- remaining 1)))
+        ; Release of the deepest child frees a slot while 15 scopes are still live.
+        (if (= remaining 2) (try/result (cat (lambda [next] (round-trip-byte next 240)))) ())
+        (round-trip-byte child remaining))))))
+
 (fn/private checks [] Check
   (let/* [
     (empty (array/literal text/T))
@@ -69,9 +128,12 @@
       (try/result (cat (lambda [child]
         (do
           (expect (match (process/read old 0) ((Err (InvalidArgument)) true) (_ false)))
-          (expect (match (cat wait) ((Err (InvalidArgument)) true) (_ false)))
+          (try/result (siblings child))
+          (try/result (isolation child))
           (signal child true)))))
       (try/result (cat (lambda [child] (signal child false))))
+      (try/result (capacity 16))
+      (try/result (cat (lambda [child] (round-trip-byte child 255))))
       (expect (match (process/with-child "/usr/bin/cat" empty 0 50 wait)
         ((Err (TimeLimit)) true) (_ false)))
       (expect (match (process/with-child "/bin/false" empty 0 1000 wait)
@@ -93,6 +155,15 @@
           ((Stdout bytes) (cli/write-bytes bytes))
           (_ (trap)))
         (match mode
+          ("watch"
+            (cat (lambda [sibling]
+              (do
+                (try/result (round-trip-byte sibling 80))
+                (cli/read-bytes)
+                (expect (match (process/read child 0) ((Err (TimeLimit)) true) (_ false)))
+                (round-trip-byte sibling 81)))))
+          ("nested-trap" (lifetime "trap"))
+          ("nested-early" (lifetime "early"))
           ("trap" (trap))
           ("early" (variant _ Ok ()))
           (_ (do (cli/read-bytes)

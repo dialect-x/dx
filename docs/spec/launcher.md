@@ -350,6 +350,10 @@ The [interactive host](../../tools/child-host.h) uses a full-duplex socket for i
 The [child API](../../.claude/skills/dx/references/commands/processes.md#interactive-children) calls `child(op, id, a, b)` with four i32 arguments and an i32 result.
 Start (0) takes the packed argument size in place of the ID, the combined output limit in a and the lifetime in milliseconds in b.
 It returns a positive ID valid until release.
+The Linux host can keep 16 scopes open and returns -3 (`TooLarge`) for a further start.
+Each start checks its own executable grant and keeps separate stream queues, byte limits and deadline.
+A handle remains valid during a nested callback and returns -2 (`InvalidArgument`) after release.
+The host joins each deadline watcher before reaping its process and assigning the slot a fresh ID.
 Write (1) reads a bytes from offset zero of `dx_process_memory`.
 Close input (2), interrupt (3), terminate (4) and release (5) take just the ID.
 These operations and write return zero on success.

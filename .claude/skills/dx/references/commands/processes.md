@@ -209,8 +209,11 @@ The monotonic lifetime applies even when the callback is busy elsewhere.
 Expiry kills the child and subsequent I/O returns `TimeLimit`.
 The callback itself can keep running.
 
-The Linux amd64 host supports one live scope at a time.
-Nested starts and handles retained after a scope ends return `InvalidArgument`.
+Nest `process/with-child` calls to keep several peers open and use any live handle inside the inner callback.
+The Linux amd64 host supports 16 live scopes and returns `TooLarge` for another start until a scope ends.
+Each child has its own output budget, deadline, input and pending events.
+A long wait on one handle leaves less time on the others, so use short waits or poll with zero when serving multiple peers.
+Handles retained after their scope ends return `InvalidArgument`, even after another child takes the slot.
 The callback returns a result with `process/Error` and can return early without closing stdin.
 The host kills and reaps an unfinished direct child on scope exit, including errors, exceptions and traps.
 A parent-death signal also stops the direct child if the host is killed.

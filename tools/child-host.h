@@ -1,11 +1,12 @@
-// Linux command hosts execute one guest with one scoped interactive child at a time.
+// A guest may interleave operations on scoped interactive children.
+// Keep each child's address stable until its watchdog has joined.
 #include <pthread.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <time.h>
 
-enum { CHILD_CHUNK = 16384, CHILD_IDLE = 512, CHILD_OUT, CHILD_ERR };
+enum { CHILD_SCOPES = 16, CHILD_CHUNK = 16384, CHILD_IDLE = 512, CHILD_OUT, CHILD_ERR };
 
 struct child_frame {
   struct child_frame *next;
@@ -14,7 +15,7 @@ struct child_frame {
   char bytes[];
 };
 
-static struct {
+struct child_session {
   int32_t id, remaining, failure, status;
   pid_t pid;
   int input, output[2], ready, cancel[2], turn;
@@ -22,7 +23,16 @@ static struct {
   pthread_t watcher;
   bool watching;
   struct child_frame *head, *tail;
-} session;
+};
+
+static struct child_session children[CHILD_SCOPES];
+
+// ID zero finds an unused slot while positive IDs identify live scopes.
+static struct child_session *child_find(int32_t id) {
+  for (int i = 0; i < CHILD_SCOPES; ++i)
+    if (children[i].id == id) return &children[i];
+  return NULL;
+}
 
 static int64_t child_now(void) {
   struct timespec t;
@@ -32,16 +42,17 @@ static int64_t child_now(void) {
 
 // A callback may compute indefinitely without making another host call.
 // Keep the PID reserved until the watcher has stopped.
-static void *child_watch(void *unused) {
-  struct pollfd stop = {session.cancel[0], POLLIN, 0};
+static void *child_watch(void *data) {
+  struct child_session *child = data;
+  struct pollfd stop = {child->cancel[0], POLLIN, 0};
   for (;;) {
-    int64_t left = session.deadline - child_now();
+    int64_t left = child->deadline - child_now();
     if (left <= 0) break;
     int n = poll(&stop, 1, left);
     if (n > 0) return NULL;
     if (n < 0 && errno != EINTR) break;
   }
-  kill(session.pid, SIGKILL);
+  kill(child->pid, SIGKILL);
   return NULL;
 }
 
@@ -50,41 +61,45 @@ static void child_close(int *fd) {
   *fd = -1;
 }
 
-static void child_reap(bool aborting) {
-  if (!session.pid) return;
-  if (session.watching) {
-    child_close(&session.cancel[1]);
-    pthread_join(session.watcher, NULL);
-    session.watching = false;
+static void child_reap(struct child_session *child, bool aborting) {
+  if (!child->pid) return;
+  if (child->watching) {
+    child_close(&child->cancel[1]);
+    pthread_join(child->watcher, NULL);
+    child->watching = false;
   }
-  if (aborting) kill(session.pid, SIGKILL);
+  if (aborting) kill(child->pid, SIGKILL);
   int status;
-  while (waitpid(session.pid, &status, 0) < 0) {
+  while (waitpid(child->pid, &status, 0) < 0) {
     if (errno == EINTR) continue;
-    session.failure = -256 - errno;
-    session.pid = 0;
+    child->failure = -256 - errno;
+    child->pid = 0;
     return;
   }
-  session.status = WIFEXITED(status) ? WEXITSTATUS(status) : 256 + WTERMSIG(status);
-  session.pid = 0;
+  child->status = WIFEXITED(status) ? WEXITSTATUS(status) : 256 + WTERMSIG(status);
+  child->pid = 0;
 }
 
-static void child_release(void) {
-  if (!session.id) return;
-  child_reap(true);
-  child_close(&session.input);
-  child_close(&session.ready);
+static void child_release(struct child_session *child) {
+  if (!child->id) return;
+  child_reap(child, true);
+  child_close(&child->input);
+  child_close(&child->ready);
   for (int i = 0; i < 2; ++i) {
-    child_close(&session.cancel[i]);
-    child_close(&session.output[i]);
+    child_close(&child->cancel[i]);
+    child_close(&child->output[i]);
   }
-  while (session.head) {
-    struct child_frame *next = session.head->next;
-    free(session.head);
-    session.head = next;
+  while (child->head) {
+    struct child_frame *next = child->head->next;
+    free(child->head);
+    child->head = next;
   }
-  session.tail = NULL;
-  session.id = 0;
+  child->tail = NULL;
+  child->id = 0;
+}
+
+static void child_release_all(void) {
+  for (int i = 0; i < CHILD_SCOPES; ++i) child_release(&children[i]);
 }
 
 // Keep all staging descriptors above stderr even when the host has closed stdin.
@@ -103,18 +118,16 @@ static int child_pair(int pair[2], bool socket) {
 
 static int32_t child_start(char **argv, char **env, int32_t limit, int32_t timeout) {
   static int32_t generation;
-  if (session.id || limit < 0 || timeout <= 0) return -2;
-  if (generation == INT32_MAX) return -3;
-  if (!generation && atexit(child_release)) return -256 - ENOMEM;
-  session.id = ++generation;
-  session.remaining = limit;
-  session.deadline = child_now() + timeout;
-  session.failure = session.turn = 0;
-  session.ready = session.input = -1;
-  session.output[0] = session.output[1] = -1;
-  session.cancel[0] = session.cancel[1] = -1;
+  if (limit < 0 || timeout <= 0) return -2;
+  struct child_session *child = child_find(0);
+  if (!child || generation == INT32_MAX) return -3;
+  if (!generation && atexit(child_release_all)) return -256 - ENOMEM;
+  *child = (struct child_session){
+    .id = ++generation, .remaining = limit, .deadline = child_now() + timeout,
+    .ready = -1, .input = -1, .output = {-1, -1}, .cancel = {-1, -1}
+  };
   int pipes[4][2] = {{-1,-1}, {-1,-1}, {-1,-1}, {-1,-1}};
-  int error = child_pair(session.cancel, false);
+  int error = child_pair(child->cancel, false);
   for (int i = 0; !error && i < 4; ++i) error = child_pair(pipes[i], i == 0);
   if (!error) {
     struct sigaction reset = {.sa_handler = SIG_DFL};
@@ -137,19 +150,19 @@ static int32_t child_start(char **argv, char **env, int32_t limit, int32_t timeo
       _exit(127);
     }
     if (pid < 0) error = errno;
-    else session.pid = pid;
+    else child->pid = pid;
   }
   for (int i = 0; i < 4; ++i) child_close(&pipes[i][1]);
-  session.input = pipes[0][0];
-  session.output[0] = pipes[1][0];
-  session.output[1] = pipes[2][0];
+  child->input = pipes[0][0];
+  child->output[0] = pipes[1][0];
+  child->output[1] = pipes[2][0];
   if (!error) {
-    session.ready = syscall(SYS_pidfd_open, session.pid, 0);
-    if (session.ready < 0) error = errno;
+    child->ready = syscall(SYS_pidfd_open, child->pid, 0);
+    if (child->ready < 0) error = errno;
   }
   if (!error) {
-    error = pthread_create(&session.watcher, NULL, child_watch, NULL);
-    session.watching = !error;
+    error = pthread_create(&child->watcher, NULL, child_watch, child);
+    child->watching = !error;
   }
   if (!error) {
     ssize_t n;
@@ -158,21 +171,21 @@ static int32_t child_start(char **argv, char **env, int32_t limit, int32_t timeo
   }
   child_close(&pipes[3][0]);
   if (error) {
-    child_release();
+    child_release(child);
     return -256 - error;
   }
-  return session.id;
+  return child->id;
 }
 
-static int32_t child_fail(int32_t code) {
-  child_reap(true);
-  return session.failure = code;
+static int32_t child_fail(struct child_session *child, int32_t code) {
+  child_reap(child, true);
+  return child->failure = code;
 }
 
-static int32_t child_deliver(char *buffer) {
-  struct child_frame *frame = session.head;
-  session.head = frame->next;
-  if (!session.head) session.tail = NULL;
+static int32_t child_deliver(struct child_session *child, char *buffer) {
+  struct child_frame *frame = child->head;
+  child->head = frame->next;
+  if (!child->head) child->tail = NULL;
   memcpy(buffer, &frame->size, 4);
   memcpy(buffer + 4, frame->bytes, frame->size);
   int stream = frame->stream;
@@ -182,59 +195,60 @@ static int32_t child_deliver(char *buffer) {
 
 // Drain both streams during writes so a child can write a full reply before reading.
 // Each accepted byte counts once against the combined lifetime budget.
-static int32_t child_transfer(char *buffer, int32_t length, int32_t wait_ms) {
+static int32_t child_transfer(struct child_session *child, char *buffer,
+                              int32_t length, int32_t wait_ms) {
   bool writing = length >= 0;
-  if (writing && session.input < 0) return -2;
-  int64_t until = writing ? session.deadline : child_now() + wait_ms;
-  if (until > session.deadline) until = session.deadline;
+  if (writing && child->input < 0) return -2;
+  int64_t until = writing ? child->deadline : child_now() + wait_ms;
+  if (until > child->deadline) until = child->deadline;
   for (;;) {
-    if (!writing && session.head) return child_deliver(buffer);
-    if (!session.pid) return writing ? -2 : session.status;
+    if (!writing && child->head) return child_deliver(child, buffer);
+    if (!child->pid) return writing ? -2 : child->status;
     int64_t now = child_now();
-    if (now >= session.deadline) return child_fail(-5);
+    if (now >= child->deadline) return child_fail(child, -5);
     if (writing && !length) return 0;
-    bool drained = session.output[0] < 0 && session.output[1] < 0;
+    bool drained = child->output[0] < 0 && child->output[1] < 0;
     struct pollfd fds[] = {
-      {session.output[0], POLLIN, 0}, {session.output[1], POLLIN, 0},
-      {writing ? session.input : -1, POLLOUT, 0},
-      {drained && !writing ? session.ready : -1, POLLIN, 0}
+      {child->output[0], POLLIN, 0}, {child->output[1], POLLIN, 0},
+      {writing ? child->input : -1, POLLOUT, 0},
+      {drained && !writing ? child->ready : -1, POLLIN, 0}
     };
     int n = poll(fds, 4, until > now ? until - now : 0);
     if (n < 0 && errno == EINTR) continue;
-    if (n < 0) return child_fail(-256 - errno);
-    if (child_now() >= session.deadline) return child_fail(-5);
+    if (n < 0) return child_fail(child, -256 - errno);
+    if (child_now() >= child->deadline) return child_fail(child, -5);
     if (!n) return CHILD_IDLE;
     if (fds[3].revents) {
-      child_reap(false);
-      return session.failure ? session.failure : session.status;
+      child_reap(child, false);
+      return child->failure ? child->failure : child->status;
     }
     for (int j = 0; j < 2; ++j) {
-      int i = (session.turn + j) % 2;
+      int i = (child->turn + j) % 2;
       if (!fds[i].revents) continue;
       char bytes[CHILD_CHUNK];
       ssize_t size = read(fds[i].fd, bytes, sizeof bytes);
       if (size < 0 && errno == EINTR) continue;
-      if (size < 0) return child_fail(-256 - errno);
+      if (size < 0) return child_fail(child, -256 - errno);
       if (!size) {
-        child_close(&session.output[i]);
+        child_close(&child->output[i]);
         continue;
       }
-      if (size > session.remaining) return child_fail(-4);
-      session.remaining -= size;
+      if (size > child->remaining) return child_fail(child, -4);
+      child->remaining -= size;
       struct child_frame *frame = malloc(sizeof *frame + size);
-      if (!frame) return child_fail(-256 - ENOMEM);
+      if (!frame) return child_fail(child, -256 - ENOMEM);
       frame->next = NULL;
       frame->stream = CHILD_OUT + i;
       frame->size = size;
       memcpy(frame->bytes, bytes, size);
-      if (session.tail) session.tail->next = frame;
-      else session.head = frame;
-      session.tail = frame;
-      session.turn = 1 - i;
+      if (child->tail) child->tail->next = frame;
+      else child->head = frame;
+      child->tail = frame;
+      child->turn = 1 - i;
       break;
     }
     if (fds[2].revents) {
-      ssize_t count = send(session.input, buffer, length, MSG_DONTWAIT | MSG_NOSIGNAL);
+      ssize_t count = send(child->input, buffer, length, MSG_DONTWAIT | MSG_NOSIGNAL);
       if (count < 0 && (errno == EAGAIN || errno == EINTR)) continue;
       if (count < 0) return -256 - errno;
       buffer += count;
@@ -250,25 +264,26 @@ static int32_t child_request(wasmtime_caller_t *caller, struct process_grants *g
     int32_t failure = process_args(process_buffer(caller, (uint32_t)id), id, argv, grants);
     return failure ? failure : child_start(argv, grants->env, a, b);
   }
-  if (!id || id != session.id) return -2;
+  struct child_session *child = child_find(id);
+  if (!id || !child) return -2;
   if (op == 5) {
-    child_release();
+    child_release(child);
     return 0;
   }
-  if (session.failure) return session.failure;
-  if (session.pid && child_now() >= session.deadline) return child_fail(-5);
+  if (child->failure) return child->failure;
+  if (child->pid && child_now() >= child->deadline) return child_fail(child, -5);
   if (op == 1 || op == 6) {
     if (a < 0) return -2;
     char *buffer = process_buffer(caller, op == 1 ? a : CHILD_CHUNK + 4);
     if (!buffer) return -2;
-    return op == 1 ? child_transfer(buffer, a, 0) : child_transfer(buffer, -1, a);
+    return op == 1 ? child_transfer(child, buffer, a, 0) : child_transfer(child, buffer, -1, a);
   }
   if (op == 2) {
-    child_close(&session.input);
+    child_close(&child->input);
     return 0;
   }
-  if ((op == 3 || op == 4) && session.pid)
-    return kill(session.pid, op == 3 ? SIGINT : SIGTERM) ? -256 - errno : 0;
+  if ((op == 3 || op == 4) && child->pid)
+    return kill(child->pid, op == 3 ? SIGINT : SIGTERM) ? -256 - errno : 0;
   return -2;
 }
 
