@@ -183,6 +183,13 @@ printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --adapter 
 # Only shared groups run, and a malformed inventory must fail before the first job.
 inventory='sample suite/tests/wasm-groups.txt'
 printf '%s\n' 'bytes module export-bytes' 'calls focused' 'other command' 'new-group module' > "$inventory"
+# A command-only group stays unavailable to adapters after it gains a dX checker.
+: > 'sample suite/tests/wasm/other/run.sh'
+status=0
+calls="$work/adapter-only" bash "$wasm" --adapter "$candidate" other > adapter-only-out || status=$?
+[[ $status == 39 && ! -s adapter-only-out ]]
+grep -qx 'tests/focused.mjs' adapter-only
+rm 'sample suite/tests/wasm/other/run.sh'
 bash "$wasm" --shared --list > shared-list
 printf 'bytes\nnew-group\n' | cmp - shared-list
 bash "$wasm" --shared --adapter "$candidate" --jobs 1 > shared-adapter

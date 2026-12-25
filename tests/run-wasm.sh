@@ -31,7 +31,11 @@ case ${1-} in
 esac
 if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
 has_checker() {
-  [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx && -f tests/wasm/$1/run.sh ]]
+  [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && -f tests/wasm/$1/check.dx && -f tests/wasm/$1/run.sh ]] || return 1
+  # A standalone command fixture can have a dX checker without supporting the module adapter.
+  if [[ ${selection[0]-} == --adapter && -f tests/wasm-groups.txt ]]; then
+    ! grep -Eq "^$1[[:space:]]+command[[:space:]]*$" tests/wasm-groups.txt
+  fi
 }
 
 preview=no

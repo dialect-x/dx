@@ -1,0 +1,11 @@
+(import std/cli)
+
+; Reads the computed result from the compiled project.
+(import/fn answer "project" "answer" [] i32/T)
+
+; Checks both the original imports and the temporary override.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "42") (if (= (answer) 42) () (trap)))
+    ((:array "33") (if (= (answer) 33) () (trap)))
+    (_ (trap))))
