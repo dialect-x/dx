@@ -5,8 +5,6 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {moduleCompiler} from './fixture.mjs'
-import {compilerArgs} from '../tools/standalone.mjs'
-import {compilerSession} from '../tools/standalone-session.mjs'
 
 const compiler = process.argv[3]
 const root = resolve(process.argv[2], 'source project')
@@ -23,71 +21,12 @@ const binaryPath = join(root, 'out.wasm')
 execFileSync('bash', [fileURLToPath(new URL('./commands/recover-format.sh', import.meta.url)), '--compiler', compiler])
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
 
-// Each edit of the same recovered file can use one Wasmtime compiler session.
-const privateEntry = 'private-functions.dx'
-const session = compilerSession(compilerArgs(compiler, {root, file: privateEntry}, 'session', [], {builder: true}))
-await using builds = {request: session.request, [Symbol.asyncDispose]: session.finish}
-async function buildRecovered(source) {
-  file(privateEntry, source)
-  const reply = await builds.request('module')
-  assert.equal(reply.ok, true, reply.diagnostic)
-  const bytes = Buffer.from(reply.wasm, 'base64')
-  file('out.wasm', bytes)
-  return new WebAssembly.Module(bytes)
-}
-
 checkContinuations()
 // A callback reference from a mixed group to an earlier group still prevents recovery.
 const opaqueRecord = `(type $prior (func))
   (rec (type (array (ref null $prior))) (type $open (sub (func))))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
-
-const referenceGlobals = `
-  (type $unary (func (param i32) (result i32)))
-  (func $inc (type $unary) local.get 0 i32.const 1 i32.add)
-  (global $target (ref $unary) (ref.func $inc))
-  (global $copy (mut (ref null $unary)) (global.get $target))
-  (global $empty (ref null $unary) (ref.null $unary))
-  (global $packed (ref eq) (ref.i31 (i32.const -3)))`
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${referenceGlobals})`})
-const privateRefs = reverse()
-assert.equal(privateRefs.status, 0, privateRefs.stderr)
-assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(privateRefs.stdout)), [])
-const refProbe = await buildRecovered(privateRefs.stdout + `
-  (export "target" (global target)) (export "copy" (global copy))
-  (export "empty" (global empty)) (export "packed" (global packed))`)
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${referenceGlobals}
-  (export "target" (global $target)) (export "copy" (global $copy))
-  (export "empty" (global $empty)) (export "packed" (global $packed)))`})
-for (const module of [new WebAssembly.Module(readFileSync(binaryPath)), refProbe]) {
-  const {target, copy, empty, packed} = new WebAssembly.Instance(module).exports
-  assert.equal(copy.value, target.value)
-  assert.equal(copy.value(41), 42)
-  copy.value = null
-  assert.equal(target.value(3), 4)
-  assert.equal(empty.value, null)
-  assert.equal(packed.value, -3)
-}
-// An unsupported private cell must also fail when there is no export to select.
-for (const [field, error] of [
-  ['(global anyref (any.convert_extern (ref.null any)))', /unsupported global initializer/],
-  ['(global anyref (any.convert_extern (global.get 0)))', /unsupported global initializer/],
-  ['(global (ref any) (any.convert_extern (ref.null extern)))', /unsupported global initializer/],
-  ['(global externref (any.convert_extern (ref.null extern)))', /unsupported global initializer/],
-  ['(global nullref (ref.null eq))', /unsupported global type at index 0/],
-  ['(global (ref none) (ref.null none))', /unsupported global type at index 0/],
-  ['(global nullexternref (ref.null extern))', /unsupported global type at index 0/],
-  ['(global nullexternref (ref.null none))', /unsupported global type at index 0/],
-  [opaqueRecord + ' (global (ref null $opaque) (ref.null $opaque))', /unsupported global type at index 0/],
-  ['(global i32 (i32.wrap_i64 (i64.const 0)))', /unsupported global initializer/],
-]) {
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${field})`})
-  const failed = reverse()
-  assert.equal(failed.status, 1)
-  assert.equal(failed.stdout, '')
-  assert.match(failed.stderr, error)
-}
 
 const importedExports = `(module
   (import "providers" "put" (func $put (param i32)))

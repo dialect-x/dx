@@ -15,6 +15,7 @@ source "$fixtures/groups.sh"
 source "$fixtures/fields.sh"
 source "$fixtures/globals.sh"
 source "$fixtures/vectors.sh"
+source "$fixtures/reference.sh"
 
 wasm-tools parse - -o "$work/record.wasm" <<'WAT'
 (module (type $s (struct (field i32))) (func (export "run") (result i32) i32.const 42 struct.new $s struct.get $s 0))

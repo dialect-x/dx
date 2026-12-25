@@ -20,10 +20,28 @@
           (lambda [ok] ok))))
     (_ false)))
 
-; Saves a successful module reply for the single source edited throughout the session.
-(fn main [] unit/T
+(fn/private global-index [(items (list/T wasm/Export)) (name text/T)] i32/T
+  (match (list/find items (lambda [item] (text/= (get item name) name)))
+    ((Some {kind (Global) index i}) i)
+    (_ (trap))))
+
+; The fixture has no imported globals and Wasm cannot compare function references directly.
+(fn/private identity [(bytes byte-array/T)] bool/T
   (let/* [
-    (args (cli/args))
+    (items (match (wasm/exports bytes) ((Ok exports) exports) (_ (trap))))
+    (globals (match (wasm/defined-globals bytes) ((Ok entries) (array/of-list entries)) (_ (trap))))
+    (target (global-index items "target"))
+    (copy (global-index items "copy"))]
+    (match (get (array/get globals copy) initializer)
+      ((Link (GlobalGet i) (Link (End) (Empty))) (= i target))
+      ((Link (RefFunc i) (Link (End) (Empty)))
+        (match (get (array/get globals target) initializer)
+          ((Link (RefFunc j) (Link (End) (Empty))) (= i j))
+          (_ false)))
+      (_ false))))
+
+(fn/private save [(args (array/T text/T))] unit/T
+  (let/* [
     (input (match (cli/read-stdin-text) ((Ok text) text) (_ (trap))))
     (reply (match ((json/read-as Reply) input) ((Ok value) value) (_ (trap))))
     (bytes (match (base64/decode (get reply wasm)) ((Ok data) data) (_ (trap))))
@@ -42,3 +60,12 @@
     (if valid
       (match (cli/write-file (array/get args 0) bytes) ((Ok _) ()) (_ (trap)))
       (trap))))
+
+; Checks an initializer or saves the verified reply for a resident edit.
+(fn main [] unit/T
+  (let args (cli/args) (match args
+    ((:array "--identity")
+      (match (cli/read-stdin-bytes 1048576)
+        ((Ok bytes) :when (identity bytes) ())
+        (_ (do (cli/eprintln "Expected copy to hold the function reference from target") (cli/exit 1)))))
+    (_ (save args)))))

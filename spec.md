@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [vector global tests](tests/wasm/cli-recovery-session/vectors.sh) compare every lane through direct and re-exported globals for six provider and alias combinations.
-The runner also checks both truncated SIMD immediate diagnostics.
+The [resident recovery session](tests/wasm/cli-recovery-session/reference.sh) checks private reference globals and ten unsupported declarations without Node.
+The [dX checker](tests/wasm/cli-recovery-session/check.dx) compares initializer indices to distinguish separate functions with identical bodies.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move private reference globals from `tests/cli-recovery.mjs` to the resident Wasmtime session.
-Verify function identity, independent mutations, null and packed initializers and unsupported global diagnostics.
+Move imported function re-exports from `tests/cli-recovery.mjs` to Wasmtime.
+Check the identity of provider functions, aliases, multi-value results and host call order.
 
 ## Bootstrap details
 
