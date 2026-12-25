@@ -62,7 +62,7 @@ tests/commands/edit-fixture.sh fix select-calls select-output select-patch selec
 tests/commands/git-fixture.sh git-graph git-libraries
 tests/commands/query-fixture.sh local-definitions position-queries repository-queries select-data select-directory select-resident select-session type-query type-reports
 tests/commands/select-fixture.sh select-data select-resident
-tests/commands/tool-checkout.sh cold-tools search-reuse checkout-stdin checkout-suite checkout-batch
+tests/commands/tool-checkout.sh cold-tools search-reuse checkout-stdin checkout-suite checkout-batch checkout-markdown
 tests/commands/type-cli.sh type-query
 tests/comment.test.dx guide-examples
 tests/component-string.c component-string

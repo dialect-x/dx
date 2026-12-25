@@ -17,6 +17,16 @@ test_number() {
 test_needs_session() {
   (( resident )) || [[ -n $test_workspace || -f ${label%/*}/dx.lib || ( $label != */* && -f dx.lib ) ]]
 }
+# Resolve the page reader and directory walker before consuming test input.
+select_test_reader() {
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
+  if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]] &&
+     [[ -z $workspace || $stdin_page == 1 ]]; then
+    portable_checkout=1
+  else
+    [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
+  fi
+}
 # Parse once so focused tests, listings and discovery accept the same options.
 test_request() {
   local list=0 has_page=0 number path root
@@ -70,7 +80,7 @@ test_request() {
     if (( list )); then listing=$unsaved; fi
     stream_arguments "$label" || return 1
     if (( stdin_page )); then
-      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
+      select_test_reader || return 1
       test_roots=("$label")
     fi
   elif [[ ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && ! -d ${test_roots[0]} ]]; then
@@ -97,7 +107,6 @@ test_request() {
         if [[ -z $unsaved ]]; then
           [[ -z $workspace && $resident == 0 ]] || return 1
           if [[ -n $label ]] && test_needs_session; then return 1; fi
-        elif [[ $unsaved != stdin && $unsaved != block ]]; then return 1
         fi
         portable_checkout=1
       else
@@ -118,14 +127,7 @@ test_request() {
   elif [[ -n $unsaved ]]; then return 0
   fi
   # Give the dX walker one preopen per directory and explicit files as labels only.
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -L $repo/std && ! -L $repo/tools ]] || return 1
-  if (( portable_checkout && ${#test_selection[@]} )); then return 1; fi
-  if (( BASH_VERSINFO >= 5 && ! ${#test_selection[@]} )) &&
-     [[ -z $workspace && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
-    portable_checkout=1
-  else
-    [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
-  fi
+  [[ ! -L $repo/std && ! -L $repo/tools ]] && select_test_reader || return 1
   stream_arguments "$PWD" "${test_roots[@]}" || return 1
   (( ${#test_roots[@]} )) || test_roots=(.)
   action=--discover
@@ -146,7 +148,6 @@ test_request() {
     fi
   done
   if (( has_page )); then
-    (( ! portable_checkout )) || return 1
     label=${test_roots[0]} unsaved=page
     if (( list )); then listing=page; fi
     return 0
@@ -173,7 +174,7 @@ test_fallback() {
 }
 # Keep the original bytes if the diagnostic stream is not text.
 page_errors() {
-  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --page-errors "$label" "${source[1]}" <"$1" 2>/dev/null || cat "$1"
+  "${wasm_runner[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" --page-errors "$label" "${source[1]}" <"$1" 2>/dev/null || cat "$1"
 }
 page_root=
 test_diagnostic() {
@@ -687,7 +688,9 @@ list_suites() {
   local label=$1 dir entry heap=134217728 compiler=$session_image
   local -a source=()
   inspection_file "${discovery_workspace:-}" --saved-test || return 2
-  if (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
+  if [[ -n ${page_heap-} && ! $dir -ef $repo/compiler ]]; then
+    plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$page_heap")
+  elif (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap")
   fi
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
@@ -712,23 +715,21 @@ list_test_file() (
       exit 3
     }
 )
+# Reuse a single reader and compiler snapshot across discovery, extraction and reporting.
+prepare_test_reader() {
+  local compiler_choice=default run_module fd
+  # The proof needs a stable name for both a session descriptor and a private compiler copy.
+  if [[ $1 == /proc/$$/fd/* ]]; then fd=${1##*/}
+  else exec {fd}<"$1" || return 2
+  fi
+  prepare_compiler_tool "/proc/self/fd/$fd" test-files tools </dev/null || return 2
+  portable_reader=$run_module
+  if (( portable_tests )); then prepare_test_helpers "/proc/self/fd/$fd" </dev/null || return 2; fi
+}
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {
-  local walker=$repo/lib/test-files.wasm
-  if (( portable_checkout )); then
-    local compiler_choice=default run_module fd
-    # The proof needs a stable name for both a session descriptor and a private compiler copy.
-    if [[ $session_image == /proc/$$/fd/* ]]; then fd=${session_image##*/}
-    else exec {fd}<"$session_image" || return 2
-    fi
-    prepare_compiler_tool "/proc/self/fd/$fd" test-files tools </dev/null || return 2
-    walker=$run_module
-    if [[ $action == --selected ]]; then
-      portable_reader=$walker
-      prepare_test_helpers "/proc/self/fd/$fd" </dev/null || return 2
-    fi
-  fi
-  "${wasm_runner[@]}" "${test_grants[@]}" "$walker" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
+  if (( portable_checkout )) && [[ -z $portable_reader ]]; then prepare_test_reader "$session_image" || return 2; fi
+  "${wasm_runner[@]}" "${test_grants[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
   mapfile -d '' -t files <"$work/files" || return 2
   (( ${#files[@]} )) || return 2
@@ -743,7 +744,7 @@ discover_pages() {
 read_page() {
   local mode=$1
   shift
-  "${wasm_runner[@]}" "$@" "$repo/lib/test-files.wasm" "$mode" <"${page_input:-$label}" 2>/dev/null || {
+  "${wasm_runner[@]}" "$@" "${portable_reader:-$repo/lib/test-files.wasm}" "$mode" <"${page_input:-$label}" 2>/dev/null || {
     if [[ $? == 3 && -n $page_input ]]; then
       printf '%s: invalid UTF-8\n' "$label" >&2
       return 3
@@ -784,14 +785,31 @@ list_test_files() {
   collect_listings || return 2
   finish_listings
 }
+# Build the reader and list explicit examples with one Wasmtime engine configuration.
+page_listing_heap() {
+  local file value
+  page_heap=134217728
+  if ! available_memory 2>/dev/null || (( test_jobs > value / 1048576 )); then
+    page_heap=33554432
+  else
+    for file in "${test_roots[@]}"; do
+      if [[ $file == *.test.dx && -f $file && ! -L $file && ! ${file%/*} -ef $repo/compiler &&
+            $(stat -c %s -- "$file" 2>/dev/null) -ge 65536 ]]; then
+        page_heap=268435456
+        break
+      fi
+    done
+  fi
+  plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$page_heap")
+}
 # Keep the private checkout compiler outside the writable block directory.
 page_test() (
-  local work= snapshot page_stamp=
+  local work= snapshot page_stamp= page_heap=
   # Keep one explicit compiler selection without evicting the default compiler's suites.
   if [[ $compiler_choice == explicit ]]; then
     local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
   fi
-  if [[ -f $repo/tools/bootstrap.sh ]]; then
+  if (( ! portable_checkout )) && [[ -f $repo/tools/bootstrap.sh ]]; then
     [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || exit 2
   fi
   if [[ -n $local_seed ]]; then
@@ -801,6 +819,15 @@ page_test() (
     # A private path changes on every invocation, so key the digest by its source entry.
     page_stamp="${snapshot%% *}  $repo/compiler/lookup.dx"
     local_seed=
+  elif (( portable_checkout )); then
+    stream_work || exit 2
+    cp -- "$test_compiler" "$work/dx.wasm" && snapshot=$(sha256sum <"$work/dx.wasm") || exit 2
+    page_stamp="${snapshot%% *}  $test_compiler"
+    test_compiler=$work/dx.wasm
+  fi
+  if (( portable_checkout )); then
+    if [[ $listing == page ]]; then page_listing_heap; fi
+    prepare_test_reader "$test_compiler" || exit 2
   fi
   page_request
 )
@@ -957,7 +984,7 @@ page_cache_ready() {
 }
 # Verify all cached modules against one snapshot and one set of import hashes.
 restore_page() {
-  local entry dir cache=$DX_CACHE_DIR/dx-test-v1
+  local entry dir cache=$DX_CACHE_DIR/$test_table_dir
   local -a source=()
   page_cache_ready || return 1
   "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
@@ -1012,7 +1039,7 @@ prepare_page() {
 }
 # Sibling pages can share one extractor and one verifier without merging directory grants.
 stage_siblings() {
-  local label=${test_roots[0]} dir entry i k count cache=$DX_CACHE_DIR/dx-test-v1
+  local label=${test_roots[0]} dir entry i k count cache=$DX_CACHE_DIR/$test_table_dir
   local -a source=() names=() dirs=() fields=()
   (( ! ${#test_grants[@]} )) || return 1
   page_cache_ready || return 1
@@ -1027,7 +1054,7 @@ stage_siblings() {
     dirs+=("$pages/$((${#dirs[@]}+1))")
   done
   mkdir -p -- "${dirs[@]}" || return 2
-  "${wasm_runner[@]}" --dir "$pages::stage" --dir "$dir::." "$repo/lib/test-files.wasm" \
+  "${wasm_runner[@]}" --dir "$pages::stage" --dir "$dir::." "${portable_reader:-$repo/lib/test-files.wasm}" \
     --pages "$PWD" "${test_roots[@]}" </dev/null >"$work/files" || return 2
   mapfile -d '' -t fields <"$work/files" || return 2
   (( ${#fields[@]} && ${#fields[@]} % 2 == 0 )) || return 2
@@ -1082,7 +1109,7 @@ run_pages() {
   test_limit
   local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}
   if (( stdin_page )); then DX_CACHE_DIR=$stage/cache
-  elif [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/dx-test-v1" 2>/dev/null; then
+  elif [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/$test_table_dir" 2>/dev/null; then
     DX_CACHE_DIR=$stage/cache
   fi
   if [[ -n $page_stamp ]]; then

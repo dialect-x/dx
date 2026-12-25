@@ -948,14 +948,17 @@ function checkExplicit() {
         cwd: app, encoding: 'utf8', env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: log},
       }), 'notes.md:2:17 example\n' + (wide ? 'wide.test.dx:1:14 wide\n' : ''))
       const launches = readFileSync(log, 'utf8').trim().split('\n')
-      const requests = launches.filter(call => !call.endsWith(' --help'))
+      const readers = launches.filter(call => call.includes('/test-files.wasm '))
+      const requests = launches.filter(call => !readers.includes(call))
+      assert.equal(readers.length, wide ? 2 : 1)
+      assert.match(readers.at(-1), / --examples$/)
       assert.equal(requests.length, wide ? 3 : 2)
-      if (!wide || jobs === 1) assert.equal(launches.length, requests.length)
-      assert.match(requests[0], / --entry documentation-reader\.dx .*module-inputs$/)
-      assert.ok(requests.some(call => call.endsWith(' --test-block test-list')))
+      assert.match(requests[0], / --entry test-files\.dx build-inputs -- --proof /)
+      assert.ok(requests.some(call => call.includes(' --test-block test-list -- ')))
+      if (wide) assert.ok(requests.some(call => call.includes(' --entry wide.test.dx test-list -- ')))
       const expected = wide ? 256 : 128
-      for (const call of launches) assert.ok(heap(call) === 32 || jobs === 1 && heap(call) === expected, call)
-      assert.equal(new Set(launches.map(heap)).size, 1)
+      for (const call of requests) assert.ok(heap(call) === 32 || jobs === 1 && heap(call) === expected, call)
+      assert.equal(new Set(requests.map(heap)).size, 1)
     }
   }
 }

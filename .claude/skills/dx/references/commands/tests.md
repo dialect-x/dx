@@ -270,6 +270,7 @@ Pass a module explicitly to run its marked source examples.
 
 Run `./dx test README.md` to check the introductory example.
 To check an editor buffer, pipe the entire Markdown document to `./dx test --stdin-file guide.md`.
+On Linux amd64 with Bash 5, a [checkout with only the seed](../../../../../docs/spec/tests.md#portable-test-execution) supports both saved pages and buffers without Node.
 The parent directory supplies sibling imports even if the page does not yet exist.
 A fence error starts with the page location, such as `guide/notes.md:4:15`.
 If an imported module fails to compile, its own location follows the page name.

@@ -178,7 +178,10 @@ For `dx test DIR` and `dx test --list DIR`, the checkout builds the dX file walk
 Multiple roots keep their argument order and overlapping roots list each suite once.
 A batch shares one compiler snapshot, walker, wrapper and reporter across the selected suites.
 Run `tests/commands.sh checkout-batch` to check [report order, file errors and edits between runs](../../tests/commands/checkout-batch.sh).
-Markdown discovery and workspace batches still need additional helpers in a source checkout.
+
+Use `dx test FILE.md` for a saved page, `dx test --stdin-file FILE.md` for an editor buffer and `dx test --markdown DIR` to include Markdown pages during discovery.
+Run `tests/commands.sh checkout-markdown` to check [filtered listings, block locations and buffer isolation](../../tests/commands/checkout-markdown.sh).
+Workspace batches still need additional helpers in a source checkout.
 
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.
@@ -492,7 +495,8 @@ Ordinary projects keep the same settings.
 The [test runner](../../tools/test-compiler.mjs) shares a Wasmtime compiler configuration across ordinary listings and execution.
 The [launcher checks](../../tests/local-compiler.mjs) verify that switching after an edit can reuse compiled code while a smaller worker heap still gets its own warmup.
 
-The [test runner](../../tools/test.mjs) uses the same Wasmtime heap to build the checkout documentation reader and compile its examples.
+For explicit Markdown listings, the [portable runner](../../tools/test-command.sh) uses the same Wasmtime heap to build the reader and compile the examples.
+The [reader](../../tools/test-files.dx) runs separately to extract the examples and to discover paths for mixed batches.
 [Launcher tests](../../tests/local-compiler.mjs) compare the effective settings at ordinary and constrained worker budgets.
 
 The [batch tests](../../tests/dx-test.mjs) reuse one compiled command with fresh WASI instances for the expected frames.

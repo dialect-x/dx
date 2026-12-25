@@ -150,6 +150,7 @@ all test-stdin script tests/commands/test-stdin.sh --compiler
 all checkout-stdin script tests/commands/checkout-stdin.sh --compiler
 all checkout-suite script tests/commands/checkout-suite.sh --compiler
 all checkout-batch script tests/commands/checkout-batch.sh --compiler
+all checkout-markdown script tests/commands/checkout-markdown.sh --compiler
 all dx-test wasi tests/dx-test.mjs
 all documentation script tests/commands/documentation.sh
 all manual script tests/commands/manual.sh
