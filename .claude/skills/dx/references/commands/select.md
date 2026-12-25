@@ -9,6 +9,10 @@ The installed launcher can list matches and preview patches directly from a sing
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
 On Linux amd64, `dx select --check --source QUERY -` checks the complete revision without Node before writing any output.
 Use `--workspace DIR` to allow local imports from a piped program.
+If repeated queries are slow on Linux amd64, run `DX_CACHE_TRACE=1 ./dx select --forms '(form fn answer)' sample.dx` with your query and file.
+A validator that rejects required features forces a [private build](../../../../../docs/spec/launcher.md) on every miss.
+The trace goes to stderr.
+Use [the recommended wasm-tools version](../../../../../docs/guide/scripts.md) to restore caching.
 On Linux amd64, `./dx select --compiler dx.wasm --check --write PATCH FILE` uses the chosen compiler for the selector and the complete revision.
 A failed check leaves the file untouched and prints no match rows.
 Omit `--write` to preview matches or use `--source` to inspect the checked source.

@@ -262,6 +262,10 @@ stream_checks() {
 prepare_query_command() {
   local tool=$1 selected=$2 failure=${3:-2}
   if prepare_stream_tool "$tool" --cached "$selected"; then return 0; fi
+  private_query_command "$tool" "$selected" "$failure"
+}
+private_query_command() {
+  local tool=$1 selected=$2 failure=$3
   [[ -n $work ]] || stream_work || exit "$failure"
   if [[ -z $selected ]]; then
     # A missing proof still permits a fresh private build from the current sources.
@@ -338,12 +342,14 @@ recover_source() {
 }
 # Preserve the original stdin across named files and stop at the first unreadable input.
 query_inputs() {
-  local tool=$1
-  shift
-  local selected=$1 work= run_module path status result=1 kinds= parallel=1 kind=directory
+  local work= run_module
+  prepare_query_command "$1" "$2"
+  read_query_inputs "$1" "${@:3}"
+}
+read_query_inputs() {
+  local tool=$1 path status result=1 kinds= parallel=1 kind=directory
   local -a options=("$2" "$3") files=() sources=() labels=() grants=()
   shift 3
-  prepare_query_command "$tool" "$selected"
   stream_arguments "$@" || { echo "Expected UTF-8 $tool paths." >&2; exit 2; }
   # Wasmtime requires UTF-8 arguments, so decode malformed term bytes on a separate stream.
   if ! stream_arguments "${options[1]}"; then
@@ -825,8 +831,7 @@ select_plan() {
   shift "$first"
   case $action in
     read)
-      release_stream_tool
-      query_inputs select "$selector_compiler" "$view" "$query" "$@"
+      read_query_inputs select "$view" "$query" "$@"
       return ;;
     check) checked=preview; if [[ $view == source ]]; then checked=source; fi ;;
     apply) checked=write ;;

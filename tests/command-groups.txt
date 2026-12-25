@@ -75,6 +75,7 @@ all source-map node tests/source-map.mjs --compiler @compiler
 all arithmetic-map node tests/arithmetic-map.mjs --compiler @compiler
 all search script tests/commands/search.sh --compiler
 all fix script tests/commands/fix.sh --compiler
+all select-cache script tests/commands/select-cache.sh
 all select-calls script tests/commands/select-calls.sh --compiler
 all select-data script tests/commands/select-data.sh --compiler
 all select-directory script tests/commands/select-directory.sh --compiler

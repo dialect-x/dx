@@ -40,6 +40,10 @@ The [cache tests](../../tests/launcher.mjs) cover an unfinished last path, linke
 On Linux amd64 with wasm-tools, a first checkout search or selection builds its dX command through the checkout launcher without Node.
 The build reads from an empty stream and the launcher verifies the saved command against its inputs before reading the query.
 If the cache cannot supply a verified search or selection command, the launcher builds a private copy with the selected compiler or a fresh checkout compiler.
+On a query cache miss, the launcher [checks the validator](../../tests/commands/select-cache.sh) on an empty Wasm module before building the compiler or command for publication.
+It still validates each new artifact before publication.
+If wasm-tools rejects the required features, `DX_CACHE_TRACE=1` prints the first diagnostic line and reports the private fallback on stderr for `select`, `search` and `recover`.
+Warm cache hits skip the probe.
 A failed private build reports the compiler diagnostic and exits with status 2 without consuming stdin.
 
 Checkout checks, compiler lookups, searches, selections and previews can reuse their [entry path keys](../../tools/standalone-cache.mjs).
