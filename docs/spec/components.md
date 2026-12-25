@@ -141,12 +141,15 @@ The whole function can use up to 16 flat parameter slots, including parameters o
 
 ### Record results
 
-The export adapter accepts a dX implementation that returns the generated record type.
-It returns a single flattened field directly, including when that field is nested inside another record.
-For a result with more than one flat field, it writes each field at its canonical aligned offset in linear memory and returns the address.
+Both adapters use the generated dX record type.
+A single flattened field travels directly, including when that field is nested inside another record.
+An export with more than one flat result field writes each field at its canonical aligned offset in linear memory and returns the address.
 The component calls the generated post-return hook after reading the result so the adapter can reuse its memory on the next call.
+An indirect import instead passes a return area owned by the calling component and reads the fields from that area after the call.
+The generated adapters share `wit-type/abi-memory` and reserve separate storage for an outstanding export result and active imports.
+The generated export entry publishes this memory as `memory`, including when only its imports require it.
+If you write the entry yourself and call an indirect import, import `wit-type` and add `(export "memory" (memory wit-type/abi-memory))`.
 The record can contain supported scalars, enums, flags and nested records.
-Import adapters currently accept scalar, enum and flags results.
 
 ## Component output directories
 

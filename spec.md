@@ -148,6 +148,7 @@ Library discovery now reads [`lib.dx`](docs/spec/dependencies.md#checking-a-libr
 Rename `dx.lib` to `lib.dx`, update Git pins to migrated providers and run `dx fetch` to rebuild the lockfile.
 
 Rename `dx deps --wit --target NAME --enum-types` to `dx deps --wit --target NAME --type-declarations` and regenerate the shared `wit-type.dx` module when upgrading from the enum-only generator.
+Regenerate the shared module and adapters for WIT record results to use one canonical memory across imports and exports.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -161,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Support WIT record results in generated import adapters.
-Use caller-owned memory for indirect results and verify that a component can call imports and export records through the same canonical memory.
+Generate WIT adapters for fixed-width parameters that exceed 16 flat slots.
+Lay out the canonical parameter block and verify mixed-width indirect parameters alongside indirect results in a composed component.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -187,6 +188,7 @@ The [export generator](docs/spec/components.md#generating-export-adapters) check
 WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-between-adapters) share nominal types and check ordinals and bit masks in both directions.
 [Record parameters](docs/spec/components.md#record-parameters) use the same nominal dX declaration across aliases and flatten every field in WIT order within the 16-slot parameter limit.
 [Exported record results](docs/spec/components.md#record-results) use a direct core value or an aligned result buffer that is released by the canonical post-return hook.
+[Imported record results](docs/spec/components.md#record-results) use caller-owned return areas in the same canonical memory as exports.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.

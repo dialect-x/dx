@@ -74,18 +74,27 @@
   (let/* [
     (fields (array/init 17 (lambda [at]
       (text/format "{\"name\":\"byte-a" at "\",\"type\":\"u8\"}"))))
-    (source (text/format "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},"
-      "\"exports\":{\"take\":{\"function\":{\"name\":\"take\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}}}],"
+    (source (text/format "{\"worlds\":[{\"name\":\"guest\",\"package\":0,"
+      "\"imports\":{\"fetch\":{\"function\":{\"name\":\"fetch\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}},"
+      "\"exports\":{\"take\":{\"function\":{\"name\":\"take\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}}},"
+      "{\"name\":\"import-only\",\"package\":0,\"exports\":{},"
+      "\"imports\":{\"fetch\":{\"function\":{\"name\":\"fetch\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}}}],"
       "\"interfaces\":[],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],"
       "\"types\":[{\"name\":\"packet\",\"kind\":{\"record\":{\"fields\":[" (text/join fields ",") "]}}}]}"))
     (world "demo:fixture/guest@1.0.0")]
     (match (json/read source)
       ((Ok graph)
-        (match (array/literal _ (wit/type-declarations graph world) (wit/export-adapters graph world "implementation"))
-          ((:array (Ok types) (Ok exports))
+        (match (array/literal _ (wit/type-declarations graph world) (wit/export-adapters graph world "implementation")
+          (wit/import-declarations graph world) (wit/export-adapters graph "demo:fixture/import-only@1.0.0" "implementation"))
+          ((:array (Ok types) (Ok exports) (Ok imports) (Ok import-only))
             (and (text/contains types "(byte-a16 i32/T)")
-              (text/contains exports "(memory/store-byte wit-result 16 (get value byte-a16))")
-              (text/contains exports "(memory wit-result 1 1)")
+              (text/contains exports "(memory/store-byte wit-types/abi-memory 16 (get value byte-a16))")
+              (text/contains types "(memory abi-memory 1)")
+              (text/contains types "(global/private (mut result-cursor) i32/T 24)")
+              (text/contains imports "(import/fn raw--root--fetch \"$root\" \"fetch\" [i32/T] unit/T)")
+              (text/contains imports "(memory/load-byte wit-types/abi-memory :offset 16 address)")
+              (text/contains imports "(wit-types/release-result address 24)")
+              (text/contains import-only "(export \"memory\" (memory wit-types/abi-memory))")
               (text/contains exports "(export/values \"cabi_post_take\" wit-post--root--take)")))
           (_ false)))
       (_ false))))

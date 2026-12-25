@@ -1120,6 +1120,7 @@ def record_adapters(root):
 def record_result_adapters(root):
     (root / "wit").mkdir(parents=True)
     (root / "host/output").mkdir(parents=True)
+    (root / "host/sink").mkdir()
     (root / "stage").mkdir()
     put(root / "lib.dx", b'''(library "records"
       (target direct (component "direct.dx") (world "demo:records/direct@1.0.0"))
@@ -1132,21 +1133,26 @@ def record_result_adapters(root):
         record stamp { wide: u64, active: bool }
         record packet { marker: u8, mode: mode, access: access, stamp: stamp,
                         code: u16, fraction: f32, ratio: f64, delta: s8 }
+        record single { count: u16 }
         many: func(marker: u8) -> packet;
         again: func(marker: u8) -> packet;
+        one: func() -> single;
+      }
+      interface sink {
+        record summary { marker: u32, sample: u64, delta: s16, enabled: bool }
+        pass: func() -> summary;
       }
       world direct {
         record tiny { number: u16 }
         record leaf { code: tiny }
         export one: func() -> leaf;
       }
-      world guest { import output; export check: func() -> u32; }
+      world guest { import output; import sink; export check: func() -> u32; }
+      world bridge { import output; export sink; }
       world provider { export output; }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     direct = ("--wit", "--target", "direct")
     provider = ("--wit", "--target", "provider")
-    incoming = ("--wit", "--target", "guest")
-    assert "unsupported scalar WIT type record" in run(1, "deps", *incoming, "--import-declarations")
     # Each world emits the declarations used by its own entry, so merge the disjoint direct type definitions.
     one_types = run(0, "deps", *direct, "--type-declarations")
     shared = run(0, "deps", *provider, "--type-declarations")
@@ -1165,7 +1171,8 @@ def record_result_adapters(root):
       (wit-type/singleton--access (variant _ flag-ninth)))
     (new wit-type/record--stamp (i64/literal "4294967299") true)
     50001 (f32/literal "1.25") (f64/literal -2.5) -7))
-(fn output--again [(marker i32/T)] wit-type/record--packet (output--many marker))''')
+(fn output--again [(marker i32/T)] wit-type/record--packet (output--many marker))
+(fn output--one [] wit-type/record--single (new wit-type/record--single 50000))''')
     direct_binary = root / "direct.wasm"
     run(0, "build", "--target", "direct", "-o", direct_binary)
     assert exec_checked("wasmtime", "run", "--invoke", "one()", direct_binary).strip().replace(b" ", b"") == b"{code:{number:50000}}"
@@ -1177,13 +1184,20 @@ def record_result_adapters(root):
                  "stamp: record stamp { wide: u64, active: bool }, code: u16, fraction: f32, ratio: f64, delta: s8 }")
     put(root / "host/output/provider.json", json.dumps({
         "id": "output", "module": module, "platform": "linux-x86-64", "abi": "component", "features": [],
-        "functions": [{"name": name, "signature": signature, "grant": "output"} for name in ("many", "again")],
+        "functions": [{"name": name, "signature": signature, "grant": "output"} for name in ("many", "again")] +
+                     [{"name": "one", "signature": "() -> record single { count: u16 }", "grant": "output"}],
+    }).encode())
+    sink_module = "demo:records/sink@1.0.0"
+    put(root / "host/sink/provider.json", json.dumps({
+        "id": "sink", "module": sink_module, "platform": "linux-x86-64", "abi": "component", "features": [],
+        "functions": [{"name": "pass", "signature": "() -> record summary { marker: u32, sample: u64, delta: s16, enabled: bool }", "grant": "sink"}],
     }).encode())
     put(root / "guest.dx", f'''(module/exports explicit)
 (memory page 1 1)
 (export "memory" (memory page))
 (import/fn many "{module}" "many" [i32/T i32/T] unit/T)
 (import/fn again "{module}" "again" [i32/T i32/T] unit/T)
+(import/fn pass "{sink_module}" "pass" [i32/T] unit/T)
 (fn/private valid [(base i32/T)] bool/T
   (and (= (memory/load-byte page (+ base 1)) 1)
        (= (memory/load-u16 page (+ base 2)) 257)
@@ -1198,21 +1212,81 @@ def record_result_adapters(root):
     (many 9 64)
     (again 21 128)
     (many 4 192)
-    (if (and (valid 64) (valid 128) (valid 192))
+    (pass 256)
+    (if (and (valid 64) (valid 128) (valid 192)
+             (= (memory/load-i32 page 256) 59214)
+             (i64/= (memory/load-i64 page 264) (i64/literal "4294967299"))
+             (= (memory/load-i16 page 272) -7)
+             (= (memory/load-byte page 274) 1))
       (+ (* 1000 (memory/load-byte page 64))
         (+ (* 10 (memory/load-byte page 128)) (memory/load-byte page 192)))
       (trap))))
 (export "check" check)'''.encode())
-    inventory = root / "stage/artifacts.json"
-    put(inventory, json.dumps({
-        "format": "dx-artifacts-v1",
-        "provider": {"target": "guest", "triple": triple, "profile": "release", "id": "output"},
-        "files": [{"role": "component", "path": "output.wasm"}],
-    }).encode())
+    bridge = root / "bridge"
+    (bridge / "wit").mkdir(parents=True)
+    put(bridge / "wit/api.wit", (root / "wit/api.wit").read_bytes())
+    put(bridge / "lib.dx", b'''(library "records-bridge"
+      (target bridge (component "adapter.dx") (world "demo:records/bridge@1.0.0")))''')
+    generate = launcher(bridge, {**os.environ, "DX_CACHE_DIR": str(bridge / "cache")})
+    contract = ("--wit", "--target", "bridge")
+    put(bridge / "wit-type.dx", generate(0, "deps", *contract, "--type-declarations").encode())
+    put(bridge / "incoming.dx", generate(0, "deps", *contract, "--import-declarations").encode())
+    put(bridge / "adapter.dx", generate(0, "deps", *contract, "--export-adapters", "logic").encode())
+    generate(0, "fmt", "--check", "wit-type.dx", "incoming.dx", "adapter.dx")
+    put(bridge / "allocator.test.dx", b'''(import wit-type)
+(test "nested return areas grow outside the reserved export result"
+  (let/* [
+    (_ (memory/store-i32 wit-type/abi-memory 0 75))
+    (outer (wit-type/acquire-result 8))
+    (inner (wit-type/acquire-result 65536))
+    (_ (memory/store-i32 wit-type/abi-memory outer 81))
+    (_ (memory/store-i32 wit-type/abi-memory (+ inner 65532) 37))
+    (_ (wit-type/release-result inner 65536))
+    (reuse (wit-type/acquire-result 8))
+    (_ (wit-type/release-result reuse 8))
+    (_ (wit-type/release-result outer 8))]
+    (and (= outer 24) (= inner 32) (= reuse inner) (= (memory/size wit-type/abi-memory) 2)
+      (= (memory/load-i32 wit-type/abi-memory 0) 75)
+      (= (memory/load-i32 wit-type/abi-memory outer) 81)
+      (= (memory/load-i32 wit-type/abi-memory (+ inner 65532)) 37))))''')
+    assert "1 passed, 0 failed" in generate(0, "test", "allocator.test.dx")
+    put(bridge / "logic.dx", b'''(import incoming)
+(import wit-type)
+(fn/private valid [(packet wit-type/record--packet)] bool/T
+  (let/* [
+    (stamp (get packet stamp))
+    (access (get packet access))]
+    (and (get stamp active)
+      (match (get packet mode) ((case-ready) true) (_ false))
+      (wit-type/has--access access (variant _ flag-first))
+      (wit-type/has--access access (variant _ flag-ninth))
+      (! (wit-type/has--access access (variant _ flag-second)))
+      (= (get packet code) 50001)
+      (= (get packet delta) -7)
+      (f32/= (get packet fraction) (f32/literal "1.25"))
+      (f64/= (get packet ratio) (f64/literal -2.5)))))
+(fn sink--pass [] wit-type/record--summary
+  (let/* [
+    (first (incoming/output--many 9))
+    (second (incoming/output--again 21))
+    (third (incoming/output--many 4))
+    (single (incoming/output--one))]
+    (new wit-type/record--summary
+      (+ (get single count) (+ (* 1000 (get first marker)) (+ (* 10 (get second marker)) (get third marker))))
+      (get (get third stamp) wide) (get third delta)
+      (and (valid first) (valid second) (valid third)))))''')
     run(0, "build", "--target", "provider", "-o", root / "stage/output.wasm")
-    run(0, "build", "--target", "guest", "--publish-provider", triple, "release", "output", inventory)
+    generate(0, "build", "--target", "bridge", "-o", root / "stage/sink.wasm")
+    for identifier in ("output", "sink"):
+        inventory = root / f"stage/{identifier}.json"
+        put(inventory, json.dumps({
+            "format": "dx-artifacts-v1",
+            "provider": {"target": "guest", "triple": triple, "profile": "release", "id": identifier},
+            "files": [{"role": "component", "path": f"{identifier}.wasm"}],
+        }).encode())
+        run(0, "build", "--target", "guest", "--publish-provider", triple, "release", identifier, inventory)
     binary = root / "composed.wasm"
-    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release", "--grant", "output", "-o", binary)
+    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release", "--grant", "output", "--grant", "sink", "-o", binary)
     assert exec_checked("wasmtime", "run", "--invoke", "check()", binary).strip() == b"9214"
 
     run(0, "build", "--module", "--target", "provider")
