@@ -1,0 +1,10 @@
+(module
+  (import "env" "unused" (global i32))
+  (import "env" "at" (global $at i32))
+  (import "env" "stride" (global $stride i32))
+  (global $next i32 (i32.add (global.get $at) (i32.const 1)))
+  (table (export "hooks") 5 funcref)
+  (func $first (result i32) i32.const 11)
+  (func $last (result i32) i32.const 22)
+  (elem (global.get $at) func $first)
+  (elem (offset (i32.sub (i32.mul (global.get $next) (global.get $stride)) (i32.const 1))) func $last))

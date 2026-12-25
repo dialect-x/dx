@@ -1,12 +1,3 @@
-for i31_fixture in provider client transfer; do
-  wasm-tools parse "$fixtures/i31-$i31_fixture.wat" -o "$work/i31-$i31_fixture.wasm"
-done
-recover_source i31-provider i31-provider-slots slots
-recover_source i31-client i31-client-all
-recover_source i31-client i31-client-read read
-recover_source i31-transfer i31-transfer-all
-compile_recovered i31-provider-slots i31-client-all i31-client-read i31-transfer-all
-
 i31_link_provider() {
   binary_module "$1"
   cat <<'WAST'

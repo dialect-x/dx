@@ -179,12 +179,81 @@ function checkInheritedArrays(compile, recoverAll) {
   }
 }
 
+// V8 preserves JavaScript table and function identities across Wasm module boundaries.
+function checkTableBoundary(compile, recover, recoverAll) {
+  const fixture = name => assemble(readFileSync(new URL('./wasm/table-recovery/' + name + '.wat', import.meta.url)))
+  const provider = fixture('typed-provider')
+  const consumer = fixture('typed-client')
+  const clients = [consumer, compile(recoverAll(consumer))]
+  for (const original of [provider, compile(recoverAll(provider))]) {
+    for (const client of clients) {
+      const p = new WebAssembly.Instance(new WebAssembly.Module(original)).exports
+      const api = new WebAssembly.Instance(new WebAssembly.Module(client), {p}).exports
+      assert.equal(api.alias, p.hooks)
+      p.install()
+      const saved = api.save(2)
+      assert.equal(saved(9), -9)
+      api.restore(2, saved)
+      api.move()
+      assert.equal(api.erase(), saved)
+    }
+  }
+
+  const mismatch = fixture('mismatch')
+  const source = recover(mismatch, 'mismatch')
+  const messages = []
+  for (const bytes of [mismatch, compile(source), compile(recoverAll(mismatch))]) {
+    const trace = []
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+      env: {tick(x) { trace.push(x); return x }},
+    }).exports
+    for (const i of [0, 1]) {
+      assert.throws(() => api.mismatch(i), error => {
+        assert.ok(error instanceof WebAssembly.RuntimeError)
+        if (bytes === mismatch) messages.push(error.message)
+        else assert.equal(error.message, messages[i])
+        return true
+      })
+      assert.deepEqual(trace.splice(0), [5, i])
+    }
+  }
+
+  const seed = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports.full.get(0)
+  const seeded = fixture('seeded')
+  for (const bytes of [seeded, compile(recover(seeded, 'read')), compile(recoverAll(seeded))]) {
+    const {read} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {unused: 0, seed}}).exports
+    assert.equal(read(0), 13)
+    assert.equal(read(1), 13)
+  }
+  const fromGlobals = fixture('globals')
+  const selectedTable = compile(recover(fromGlobals, 'slots'))
+  for (const bytes of [fromGlobals, compile(recoverAll(fromGlobals)), selectedTable]) {
+    const {slots, install} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {seed}}).exports
+    assert.equal(typeof install, bytes === selectedTable ? 'undefined' : 'function')
+    assert.equal(slots.get(0), seed)
+    assert.equal(slots.get(1)(21), 42)
+    assert.equal(slots.get(2), null)
+    if (install) {
+      install()
+      assert.equal(slots.get(2), slots.get(1))
+    }
+  }
+  const erased = fixture('erased')
+  for (const bytes of [erased, compile(recover(erased, 'slots'))]) {
+    for (const value of [seed, null]) {
+      const {slots} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {seed: value}}).exports
+      assert.equal(slots.get(0), value)
+    }
+  }
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
   checkInheritedArguments(compile, recoverAll)
   checkTransferArguments(compile, recoverAll)
   checkInheritedCallbacks(compile, recoverAll)
   checkInheritedHandles(compile, recover, recoverAll)
   checkInheritedArrays(compile, recoverAll)
+  checkTableBoundary(compile, recover, recoverAll)
   checkExternBoundary(compile, recover, recoverAll)
 }
 

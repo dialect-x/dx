@@ -1,7 +1,6 @@
 import {checkCallbackRecovery} from './callback-recovery.mjs'
 import {foreignText} from './fixture.mjs'
 import {checkReferenceArrayRecovery, checkReferenceFields, checkNestedArrays} from './reference-array-recovery.mjs'
-import {checkTypedTables} from './table-recovery.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
@@ -3511,7 +3510,6 @@ function checkGc(compile, fixture) {
   checkReferenceArrayRecovery(compile, fixture)
   checkReferenceFields(compile, fixture)
   checkNestedArrays(compile, fixture)
-  checkTypedTables(compile, fixture)
   checkGcRecovery(compile, fixture.recover, fixture.recoverAll)
 }
 

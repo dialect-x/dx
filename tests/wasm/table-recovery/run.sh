@@ -13,7 +13,23 @@ done
 recover_source provider provider-cells cells
 recover_source client client-all
 recover_source segment segment-all
-compile_recovered provider-cells client-all segment-all
+for i31_fixture in provider client transfer; do
+  wasm-tools parse "$fixtures/i31-$i31_fixture.wat" -o "$work/i31-$i31_fixture.wasm"
+done
+recover_source i31-provider i31-provider-slots slots
+recover_source i31-client i31-client-all
+recover_source i31-client i31-client-read read
+recover_source i31-transfer i31-transfer-all
+
+wasm-tools parse "$fixtures/external.wat" -o "$work/external.wasm"
+recover_source external external-read read
+recover_source external external-all
+grep -Eq '\(table [^ ]+ extern/T 2 :init \(global/get ' "$work/external-all.dx"
+
+source "$fixtures/typed.sh"
+prepare_typed
+compile_recovered provider-cells client-all segment-all "${typed_names[@]}" \
+  i31-provider-slots i31-client-all i31-client-read i31-transfer-all external-read external-all
 while IFS='|' read -r name type; do
   echo "(module (table (export \"cells\") 4 5 $type))" | wasm-tools parse - -o "$work/$name.wasm"
 done <<'WAT'
@@ -24,6 +40,9 @@ required|(ref eq) (ref.i31 (i32.const 0))
 WAT
 
 {
+  check_placement
+  check_typed
+  check_seeds
   binary_module factory
   echo '(register "factory")'
   cat "$fixtures/values.wast"

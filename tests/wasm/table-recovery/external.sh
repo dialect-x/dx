@@ -1,9 +1,3 @@
-wasm-tools parse "$fixtures/external.wat" -o "$work/external.wasm"
-recover_source external external-read read
-recover_source external external-all
-grep -Eq '\(table [^ ]+ extern/T 2 :init \(global/get ' "$work/external-all.dx"
-compile_recovered external-read external-all
-
 {
   for module in external external-read; do
     cat "$fixtures/external-host.wast"

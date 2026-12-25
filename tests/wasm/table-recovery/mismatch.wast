@@ -1,0 +1,11 @@
+;; Both operands must run before the signature or bounds check traps.
+(invoke $env "reset")
+(assert_trap (invoke "mismatch" (i32.const 0)) "indirect call type mismatch")
+(assert_return (get $env "count") (i32.const 2))
+(assert_return (get $env "first") (i32.const 5))
+(assert_return (get $env "last") (i32.const 0))
+(invoke $env "reset")
+(assert_trap (invoke "mismatch" (i32.const 1)) "out of bounds table access")
+(assert_return (get $env "count") (i32.const 2))
+(assert_return (get $env "first") (i32.const 5))
+(assert_return (get $env "last") (i32.const 1))

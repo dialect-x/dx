@@ -1,0 +1,23 @@
+(module
+  (type $padding (struct))
+  (type $step (func (param i32) (result i32)))
+  (import "p" "hooks" (table $hooks 4 6 (ref null $step)))
+  (import "p" "full" (table $full 2 (ref $step)))
+  (export "alias" (table $hooks))
+  (table $any 4 funcref)
+  (func (export "save") (param i32) (result (ref null $step))
+    local.get 0 table.get $hooks
+    local.get 0 ref.null $step table.set $hooks)
+  (func (export "restore") (param i32 (ref null $step))
+    local.get 0 local.get 1 table.set $hooks)
+  (func (export "fill") (param i32 i32)
+    local.get 0 i32.const 0 table.get $full local.get 1 table.fill $hooks)
+  (func (export "grow") (param i32) (result i32)
+    i32.const 1 table.get $full local.get 0 table.grow $hooks)
+  (func (export "copy")
+    i32.const 0 i32.const 0 i32.const 2 table.copy $hooks $full)
+  (func (export "move")
+    i32.const 1 i32.const 0 i32.const 3 table.copy $hooks $hooks)
+  (func (export "erase") (result funcref)
+    i32.const 0 i32.const 1 i32.const 1 table.copy $any $hooks
+    i32.const 0 table.get $any))

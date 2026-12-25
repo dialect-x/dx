@@ -56,7 +56,7 @@ This keeps the actual Wasm bounds, null and signature checks even if the display
 For unrelated named targets or layouts that lack the required identity, the reader preserves operand evaluation, reads the indexed slot for the bounds check and emits a trap.
 This fallback can report an unreachable instruction for a null or mismatched slot.
 A mismatched `table.copy` is invalid before execution.
-See [typed table tests](../../../../../tests/table-recovery.mjs) for mismatched imports and observable argument evaluation.
+See [typed table tests](../../../../../tests/wasm/table-recovery/typed.sh) for mismatched imports and observable argument evaluation.
 Run `tests/run-wasm.sh gc-recovery`.
 
 Match `(TableGet index)` and `(TableSet index)` for slot access.

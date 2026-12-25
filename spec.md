@@ -120,6 +120,9 @@ The [viewport package](wit/viewport/0.1.0) defines its interface and world in se
 Named component builds support [output directories](docs/spec/components.md#component-output-directories) with `--out-dir DIR`.
 The launcher publishes the adapted core and component together through `artifacts.json` and reuses identical files.
 
+The [typed table checks](tests/wasm/table-recovery/typed.sh) cover element placement, shared mutation and indirect call traps without Node.
+V8 checks JavaScript identity and runtime messages using the same modules.
+
 Library discovery now reads [`lib.dx`](docs/spec/dependencies.md#checking-a-library-declaration) beside the entry file.
 Rename `dx.lib` to `lib.dx`, update Git pins to migrated providers and run `dx fetch` to rebuild the lockfile.
 
@@ -135,7 +138,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move portable typed table recovery from `tests/table-recovery.mjs` to the Node-free Wasm runner.
+Resolve a component world without an explicit path from the declaring package’s `wit/` directory.
+Verify multi-file packages, local dependencies and explicit paths through `dx deps`, `dx check` and `dx build`.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
