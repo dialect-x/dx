@@ -1,0 +1,14 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+; Writes a generated file once so duplicate case names fail.
+(fn write [(path text/T) (source text/T)] unit/T
+  (let bytes (match (utf8/encode source) ((Ok data) data) (_ (trap)))
+    (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+      ((Ok _) ())
+      (_ (do (cli/eprintln (text/format "Cannot create " path)) (cli/exit 1))))))
+
+; Saves a Wasm input for the external assembler.
+(fn save [(name text/T) (wat text/T)] unit/T
+  (write (text/format name ".wat") wat))

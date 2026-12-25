@@ -1,0 +1,48 @@
+(import expansion)
+(import group)
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/wasm)
+
+(fn/private source [(name text/T)] text/T
+  (match (cli/read-file-text (text/format name ".dx"))
+    ((Ok contents) contents)
+    (_ (trap))))
+
+(fn/private expect [(name text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected callback expansion in " name)) (cli/exit 1))))
+
+(fn/private count [(name text/T) (needle text/T) (expected i32/T)] unit/T
+  (expect name (= (array/length (text/split (source name) needle)) (+ 1 expected))))
+
+; The sole function must return its parameter even if another callback would produce 42.
+(fn/private identity [] bool/T
+  (let bytes (match (cli/read-file-bytes "identity.wasm" 1048576) ((Ok data) data) (_ (trap)))
+    (match (wasm/code-bodies bytes)
+      ((Ok (:array body))
+        (match (wasm/body-instructions bytes body)
+          ((Ok (Link (LocalGet i) (Link (End) (Empty)))) (= i 0))
+          (_ false)))
+      (_ false))))
+
+(fn/private check [] unit/T
+  (do
+    (expect "identity" (identity))
+    (expect "chain-16" (text/contains (source "rebuilt") (expansion/nested 16)))
+    (expect "exact" (text/contains (source "expanded") (text/format (text/repeat "(FnRef " 11) "[])")))
+    (count "full" "i32/T" 4088)
+    (count "outer-16" "(wasm/rec " 16)
+    (count "inner-16" "(wasm/rec " 16)
+    (count "ring-16" "(fn/type " 16)
+    (count "wide-8" "(wasm/rec " 1)
+    (count "mixed-8" "(wasm/rec " 1)
+    (count "linked-8" "(wasm/rec " 1)
+    (count "field-15" "(fn/type " 15)))
+
+; Generates callback limit fixtures or checks the recovered sources and identity function.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (do (expansion/generate) (group/generate)))
+    ((:array "check") (check))
+    (_ (cli/exit 2))))

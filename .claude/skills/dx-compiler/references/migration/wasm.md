@@ -122,6 +122,8 @@ The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/varian
 Check both the emitted opcode and its result because a normal call can return the same result as a tail call.
 Use `callback-tail-recovery` for [single](../../../../../tests/wasm/callback-tail-recovery/single.dx) and [multiple](../../../../../tests/wasm/callback-tail-recovery/multiple.dx) widened tail results.
 The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all cases in one generator invocation and tests an alternate provider to distinguish dynamic calls from static targets.
+Use `callback-limit-recovery` for [nested signatures and expansion costs](../../../../../tests/wasm/callback-limit-recovery/expansion.dx) and [recursive groups](../../../../../tests/wasm/callback-limit-recovery/group.dx).
+The [limit checks](../../../../../tests/wasm/callback-limit-recovery/run.sh) validate every input before checking recovery errors because a valid module can exceed the recovery budget.
 The broader `callback-recovery` group includes these shared drivers and the remaining typed function reference cases.
 Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading, diagnostics and indirect dispatch without Node.
 When an open and a final function type have identical slots, name both types explicitly in the [WAST client](../../../../../tests/wasm/cli-indirect-recovery/open.wast).

@@ -1,0 +1,58 @@
+(import fixture)
+(import std/array)
+(import std/text)
+
+(fn/private chain [(depth i32/T)] text/T
+  (text/join (array/init depth (lambda [i]
+    (let result (if (= i 0) "i32" (text/format "(ref $t" (- i 1) ")"))
+      (text/format "(type $t" i " (func (result " result ")))")))) "\n"))
+
+(fn/private provider [] text/T
+  (let factories (array/init 17 (lambda [i]
+    (let body (if (= i 0) "i32.const 42" (text/format "ref.func $f" (- i 1)))
+      (text/format "(func $f" i " (export \"f" i "\") (type $t" i ") " body ")"))))
+    (text/format "(module " (chain 17) "\n" (text/join factories "\n") ")")))
+
+(fn/private consumer [(depth i32/T)] text/T
+  (let calls (array/init depth (lambda [i]
+    (text/format "call_ref $t" (- (- depth 1) i))))
+    (text/format "(module " (chain depth) "\n"
+      "  (func (export \"run\") (param (ref $t" (- depth 1) ")) (result i32)\n"
+      "    local.get 0 " (text/join calls " ") "))")))
+
+; Eight references to two equivalent types cost 4096 nodes and slots.
+(fn/private wide [(extra bool/T)] text/T
+  (let parameters (text/repeat "i32 " 511)
+    (text/format "(module\n"
+      "  (type $left (func (param " parameters ")))\n"
+      "  (type $right (func (param " parameters ")))\n"
+      "  (func (export \"run\") (param " (text/repeat "(ref $left) (ref $right) " 4)
+      (if extra "(ref $left)" "") ")))")))
+
+; One leaf costs one node and each fork adds three to the cost of its two children.
+; Ten forks cost 4093 despite using only eleven distinct type indices.
+(fn/private tree [(extra i32/T)] text/T
+  (let forks (array/init 10 (lambda [i]
+    (text/format "(type $b" (+ i 1) " (func (param (ref $b" i ") (ref $b" i "))))")))
+    (text/format "(module (type $b0 (func)) " (text/join forks "\n") "\n"
+      "  (type $copy (func))\n"
+      "  (func (export \"run\") (param (ref $b10) (ref $copy)) (result "
+      (text/repeat "(ref null $b0) " extra) ")\n    " (text/repeat "ref.null $b0 " extra) "))")))
+
+; Builds a nested dX callback type independently of Wasm recovery.
+(fn nested [(depth i32/T)] text/T
+  (text/format (text/repeat "(FnRef " depth) "i32/T" (text/repeat ")" depth)))
+
+; Generates both sides of the nesting and expansion limits.
+(fn generate [] unit/T
+  (let type (nested 17)
+    (do
+      (fixture/save "provider" (provider))
+      (fixture/save "chain-16" (consumer 16))
+      (fixture/save "chain-17" (consumer 17))
+      (fixture/write "identity.dx" (text/format "(fn keep [(f " type ")] " type " f)"))
+      (fixture/save "full" (wide false))
+      (fixture/save "extra" (wide true))
+      (fixture/save "exact" (tree 2))
+      (fixture/save "overflow" (tree 3))
+      (fixture/write "types.wat" (text/format (chain 17) "\n")))))

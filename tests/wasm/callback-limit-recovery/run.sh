@@ -1,0 +1,31 @@
+source "$work/recovery.sh"
+build_checker expansion.dx fixture.dx group.dx
+"${engine[@]}" --dir "$work::." "$work/check.wasm"
+
+for name in provider chain-{16,17} full extra exact overflow {outer,inner,ring}-{16,17} {wide,mixed,linked}-{8,9} field-{15,16}; do
+  wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"
+  wasm-tools validate "$work/$name.wasm"
+  case $name in
+    provider) ;;
+    chain-16) recover_source "$name" rebuilt run ;;
+    exact) recover_source "$name" expanded run ;;
+    *-17|field-16)
+      expect_failure "$name" 'callback nesting exceeds the recovery limit of 16 signatures' run ;;
+    extra|overflow|*-9)
+      expect_failure "$name" 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots' run ;;
+    *) recover_source "$name" "$name" run ;;
+  esac
+done
+compile_recovered rebuilt identity expanded
+"${engine[@]}" --dir "$work::." "$work/check.wasm" check
+
+{
+  for name in provider chain-16 rebuilt chain-17 identity; do
+    binary_module "$name"
+    echo "(register \"$name\")"
+  done
+  echo '(module'
+  cat "$work/types.wat"
+  cat "$fixtures/chain.wast"
+} >"$work/check.wast"
+wasmtime wast "$work/check.wast"

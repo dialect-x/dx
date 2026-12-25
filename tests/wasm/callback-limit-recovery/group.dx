@@ -1,0 +1,64 @@
+(import fixture)
+(import std/array)
+(import std/text)
+
+(fn/private parameters [(types text/T) (params text/T)] text/T
+  (text/format "(module " types "\n  (func (export \"run\") (param " params ")))"))
+
+; Visiting the innermost type first warms the cache while visiting the outermost first starts cold.
+(fn/private nested [(count i32/T) (outer-first bool/T)] text/T
+  (let/* [
+    (chain (array/init count (lambda [i]
+      (text/format "(rec (type $t" i " (func (result " (if (= i 0) "i32" (text/format "(ref $t" (- i 1) ")")) "))) (type (func)))"))))
+    (params (array/init count (lambda [i]
+      (text/format "(ref $t" (if outer-first (- (- count 1) i) i) ")"))))]
+    (parameters (text/join chain "\n  ") (text/join params " "))))
+
+; A back edge closes the current path without expanding its first member again.
+(fn/private ring [(count i32/T)] text/T
+  (let types (array/init count (lambda [i]
+    (text/format "(type (func (result (ref " (i32/rem (+ i 1) count) "))))")))
+    (text/format "(module (rec " (text/join types " ") ")\n  (func (export \"run\") (type 0) unreachable))")))
+
+(fn/private copies [(name text/T) (group text/T) (reference text/T)] unit/T
+  (do
+    (fixture/save (text/format name "-8") (parameters group (text/repeat reference 8)))
+    (fixture/save (text/format name "-9") (parameters group (text/repeat reference 9)))))
+
+; Each reference costs 510 parameters and two function declarations.
+(fn/private wide [] unit/T
+  (copies "wide" (text/format "(rec (type $wide (func (param " (text/repeat "i32 " 510) "))) (type (func)))") "(ref $wide) "))
+
+; Eight copies cost 4096 including three declarations, the array element and 508 fields.
+(fn/private mixed [] unit/T
+  (copies "mixed" (text/format
+    "(rec (type $f (func)) (type (array i32)) (type (struct (field " (text/repeat "i32 " 508) "))))")
+    "(ref $f) "))
+
+; The array element and the initial declaration each expand the 254-parameter callback.
+(fn/private linked [] unit/T
+  (copies "linked" (text/format
+    "(rec (type $f (func (param " (text/repeat "i32 " 254) "))) (type (array (ref null $f))))")
+    "(ref $f) "))
+
+(fn/private field [(count i32/T)] text/T
+  (let types (array/init (- count 1) (lambda [i]
+    (text/format "(type (func (param (ref " i "))))")))
+    (text/format "(module (rec (type $f (func)) " (text/join types " ")
+      " (type (struct (field (ref " (- count 1) ")))))\n"
+      "  (func (export \"run\") (type $f)))")))
+
+; Emits recursive group fixtures at the expansion limits and immediately beyond them.
+(fn generate [] unit/T
+  (do
+    (fixture/save "outer-16" (nested 16 true))
+    (fixture/save "outer-17" (nested 17 true))
+    (fixture/save "inner-16" (nested 16 false))
+    (fixture/save "inner-17" (nested 17 false))
+    (fixture/save "ring-16" (ring 16))
+    (fixture/save "ring-17" (ring 17))
+    (wide)
+    (mixed)
+    (linked)
+    (fixture/save "field-15" (field 15))
+    (fixture/save "field-16" (field 16))))

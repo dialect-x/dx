@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkGroupLimits(assemble, recover)
   checkSiblingBoundaries(compile, assemble, recover, recoverAll)
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
@@ -144,7 +143,6 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
     }
   }
 
-  checkExpansion(compile, assemble, recover)
 
   for (const layout of ['(struct)', '(sub (struct))']) {
     const concrete = `(type $data ${layout})
@@ -1035,107 +1033,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkExpansion(compile, assemble, recover) {
-  // Each factory returns the previous one, ending in a function that produces 42.
-  const chain = count => Array.from({length: count}, (_, i) =>
-    `(type $t${i} (func (result ${i ? '(ref $t' + (i - 1) + ')' : 'i32'})))`).join('\n')
-  const provider = assemble(`(module ${chain(17)}
-    ${Array.from({length: 17}, (_, i) =>
-      `(func $f${i} (export "f${i}") (type $t${i}) ${i ? 'ref.func $f' + (i - 1) : 'i32.const 42'})`).join('\n')})`)
-  const {f15, f16} = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
-  const consumer = count => assemble(`(module ${chain(count)}
-    (func (export "run") (param (ref $t${count - 1})) (result i32)
-      local.get 0 ${Array.from({length: count}, (_, i) => 'call_ref $t' + (count - i - 1)).join(' ')}))`)
-  const deep = consumer(16)
-  const source = recover(deep, 'run')
-  assert.ok(source.includes('(FnRef '.repeat(16) + 'i32/T' + ')'.repeat(16)), source)
-  for (const bytes of [deep, compile(source)]) {
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(f15), 42)
-  }
-  const beyond = consumer(17)
-  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(beyond)).exports.run(f16), 42)
-  assert.equal(recover(beyond, 'run'), 'depth 16')
-  const type = '(FnRef '.repeat(17) + 'i32/T' + ')'.repeat(17)
-  const identity = compile(`(fn keep [(f ${type})] ${type} f)`)
-  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(identity)).exports.keep(f16), f16)
-
-  // Eight references to a 511-parameter function cost 4096, even at different indices.
-  const wide = extra => assemble(`(module
-    (type $left (func (param ${'i32 '.repeat(511)})))
-    (type $right (func (param ${'i32 '.repeat(511)})))
-    (func (export "run") (param ${'(ref $left) (ref $right) '.repeat(4)}${extra ? '(ref $left)' : ''})))`)
-  const full = wide(false)
-  const tooWide = wide(true)
-  assert.ok(WebAssembly.validate(full))
-  assert.ok(WebAssembly.validate(tooWide))
-  assert.equal(recover(full, 'run').match(/i32\/T/g)?.length, 4088)
-  assert.equal(recover(tooWide, 'run'), 'size 4096')
-
-  // A leaf costs one node and each fork costs three plus both expanded children.
-  // Ten forks cost 4093 even though only eleven type indices appear in the module.
-  const tree = Array.from({length: 10}, (_, i) =>
-    `(type $b${i + 1} (func (param (ref $b${i}) (ref $b${i}))))`).join('\n')
-  const branch = extra => assemble(`(module (type $b0 (func)) ${tree}
-    (type $copy (func))
-    (func (export "run") (param (ref $b10) (ref $copy)) (result ${'(ref null $b0) '.repeat(extra)})
-      ${'ref.null $b0 '.repeat(extra)}))`)
-  const exact = branch(2)
-  assert.ok(WebAssembly.validate(exact))
-  const expanded = recover(exact, 'run')
-  assert.ok(expanded.includes('(FnRef '.repeat(11) + '[])'))
-  assert.ok(WebAssembly.validate(compile(expanded)))
-  const overflow = branch(3)
-  assert.ok(WebAssembly.validate(overflow))
-  assert.equal(recover(overflow, 'run'), 'size 4096')
-}
-
-function checkGroupLimits(assemble, recover) {
-  const chain = Array.from({length: 17}, (_, i) =>
-    `(rec (type $t${i} (func (result ${i ? '(ref $t' + (i - 1) + ')' : 'i32'}))) (type (func)))`)
-  const nested = (count, reverse) => {
-    const params = Array.from({length: count}, (_, i) => `(ref $t${i})`)
-    if (reverse) params.reverse()
-    return assemble(`(module ${chain.slice(0, count).join(' ')}
-      (func (export "run") (param ${params.join(' ')})))`)
-  }
-  // Visit the innermost type first to warm the cache or the outermost to start cold.
-  for (const reverse of [true, false]) {
-    assert.equal(recover(nested(16, reverse), 'run').match(/\(wasm\/rec /g)?.length, 16)
-    assert.equal(recover(nested(17, reverse), 'run'), 'depth 16')
-  }
-  // A back edge closes the current path without expanding its first member again.
-  const ring = n => assemble(`(module (rec ${Array.from({length: n}, (_, i) =>
-    `(type (func (result (ref ${(i + 1) % n}))))`).join(' ')})
-    (func (export "run") (type 0) unreachable))`)
-  assert.equal(recover(ring(16), 'run').match(/\(fn\/type /g)?.length, 16)
-  assert.equal(recover(ring(17), 'run'), 'depth 16')
-  // Each reference costs 510 parameters and two function declarations.
-  const wide = count => assemble(`(module
-    (rec (type $wide (func (param ${'i32 '.repeat(510)}))) (type (func)))
-    (func (export "run") (param ${'(ref $wide) '.repeat(count)})))`)
-  assert.equal(recover(wide(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
-  assert.equal(recover(wide(9), 'run'), 'size 4096')
-  // Eight copies cost 4096 including three declarations, the array element and 508 fields.
-  const mixed = count => assemble(`(module
-    (rec (type $f (func)) (type (array i32)) (type (struct (field ${'i32 '.repeat(508)}))))
-    (func (export "run") (param ${'(ref $f) '.repeat(count)})))`)
-  assert.equal(recover(mixed(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
-  assert.equal(recover(mixed(9), 'run'), 'size 4096')
-  // The array field and the initial declaration each expand the 254-parameter callback.
-  const linked = count => assemble(`(module
-    (rec (type $f (func (param ${'i32 '.repeat(254)}))) (type (array (ref null $f))))
-    (func (export "run") (param ${'(ref $f) '.repeat(count)})))`)
-  assert.equal(recover(linked(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
-  assert.equal(recover(linked(9), 'run'), 'size 4096')
-  const field = count => assemble(`(module
-    (rec (type $f (func))
-      ${Array.from({length: count - 1}, (_, i) => `(type (func (param (ref ${i}))))`).join(' ')}
-      (type (struct (field (ref ${count - 1})))))
-    (func (export "run") (type $f)))`)
-  assert.equal(recover(field(15), 'run').match(/\(fn\/type /g)?.length, 15)
-  assert.equal(recover(field(16), 'run'), 'depth 16')
 }
 
 function checkSiblingBoundaries(compile, assemble, recover, recoverAll) {

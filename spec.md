@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [callback tail call checks](tests/wasm/callback-tail-recovery/run.sh) cover single and multiple widened results without Node.
-They distinguish static and dynamic targets, verify direct and indirect tail instructions and reject extra casts and boxed results.
+The [callback limit checks](tests/wasm/callback-limit-recovery/run.sh) exercise the 16-level nesting and 4096-node expansion boundaries without Node.
+The checks validate the original modules and execute both the deepest recoverable signature and a 17-level signature that the compiler can still use directly.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move callback type expansion and recursive group limits from `tests/callback-recovery.mjs` to the shared Wasm runner.
-Preserve depth and size diagnostics, cache traversal order and execution across independent modules.
+Move sibling callback boundaries and calls from `tests/callback-recovery.mjs` to the shared Wasm runner.
+Preserve forward references, parent types, identity checks, cross-module calls and rejection diagnostics.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
