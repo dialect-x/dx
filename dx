@@ -2138,7 +2138,7 @@ if [[ ${1-} == --target ]]; then
       fi
       compose_action=invoke
     else
-      [[ $# == 2 && $1 == -o && -n $2 && $2 != -* ]] || { usage; exit 2; }
+      [[ $# == 2 && ( $1 == -o || $1 == --out-dir ) && -n $2 && $2 != -* ]] || { usage; exit 2; }
     fi
     resolve_target "$standalone" "$compose_target" wit-json
     require_target_entry
@@ -2154,6 +2154,12 @@ if [[ ${1-} == --target ]]; then
       exit 1
     fi
     append_provider_dependencies "$standalone" "$compose_root" "$compose_dir" compose_flags
+    if [[ $1 == --out-dir ]]; then
+      source "$repo/tools/component-command.sh"
+      component_bundle "$2" "$standalone" "$workspace" "$entry" "$compose_target" compose-bundle \
+        "${compose_verification[@]}" "${compose_flags[@]}" -- "${component[@]}"
+      exit
+    fi
     component_target "$standalone" "$workspace" "$entry" "$2" "$compose_action" "$compose_target" \
       "${compose_verification[@]}" "${compose_flags[@]}" -- "${component[@]}"
     exit
@@ -2551,7 +2557,7 @@ case $mode in
     fi
     if [[ -n $out_dir ]]; then
       source "$repo/tools/component-command.sh"
-      component_bundle "$out_dir" "$standalone" "$workspace" "$entry" "$target_name" "${component[@]}"
+      component_bundle "$out_dir" "$standalone" "$workspace" "$entry" "$target_name" bundle -- "${component[@]}"
       exit
     fi
     if [[ $output == - ]]; then

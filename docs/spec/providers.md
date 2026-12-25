@@ -245,6 +245,25 @@ The command leaves the selected provider builds untouched.
 An unresolved selection prints its resolution report and exits with status 1.
 A failed composition leaves the existing output file in place.
 
+### Publishing a composed bundle
+
+Use `--out-dir DIR` in place of `-o OUTPUT` to publish the composed component together with its composition plan.
+
+```sh
+dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+  --feature component-model --feature wasmtime-48 --grant width --select-provider compact \
+  --out-dir dist/widget
+```
+
+Read `artifacts.json` once and use the two paths from its `dx-artifacts-v1` inventory.
+The `component` role names the composed Wasm file and the `composition-plan` role names the JSON plan.
+Both filenames include the SHA-256 digest of their contents.
+The plan describes the exact guest and provider bytes used to compose the component.
+Pass `--verify-plan FILE` to require a recorded plan before publishing.
+If verification succeeds, the bundle records the plan from the current staged inputs.
+The publisher replaces the inventory after both artifacts are available and keeps earlier files available to readers of the previous inventory.
+A failed composition or verification leaves the previous inventory and its files usable.
+
 ## Inspecting a composition plan
 
 On Linux amd64, add `--composition-plan` to a `dx deps --json --target NAME --resolve PLATFORM component --artifacts TRIPLE PROFILE` request.

@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Publish composed guests as a directory bundle with an inventory that names the composed component and its verified composition plan.
-Validate both against the same staged inputs and preserve the previous inventory if composition or verification fails.
+Run composed bundles directly from their inventories on Linux amd64.
+Verify the named component and composition plan before invoking an export from the captured component bytes.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -176,6 +176,7 @@ Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) w
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.
 Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).
+A [composed bundle](docs/spec/providers.md#publishing-a-composed-bundle) publishes the component and its plan from the same staged inputs and switches the inventory after both files are available.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text, packed arrays and arrays of `i32/T`, `i64/T` or `bool/T`.

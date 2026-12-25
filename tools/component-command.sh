@@ -491,6 +491,12 @@ component_command() (
     composition_plan=(--composition-plan)
     artifact=compose
   fi
+  if [[ $artifact == compose-bundle ]]; then
+    bundle=$output
+    output=$bundle/../artifacts.json
+    artifact=compose
+    composition_plan=(--composition-plan)
+  fi
   if [[ $artifact == invoke ]]; then
     invocation=$output
     output=
@@ -514,7 +520,7 @@ component_command() (
   if [[ $artifact == compose && ${1-} == --verify-plan ]]; then
     plan_file=$2
     [[ $plan_file == /* ]] || plan_file=$PWD/$plan_file
-    composition_plan=(--verify-plan)
+    composition_plan=(--verify-plan "${composition_plan[@]}")
     shift 2
   fi
   while [[ $1 != -- ]]; do selection+=("$1"); shift; done
@@ -760,8 +766,13 @@ component_command() (
       fi
     done
     if [[ -n $bundle ]]; then
-      cat "$work/core" >"$bundle/core"
-      cat "$work/component" >"$bundle/component"
+      if [[ $artifact == compose ]]; then
+        cat "$work/compose" >"$bundle/component"
+        cat "$work/composition-plan.json" >"$bundle/composition-plan"
+      else
+        cat "$work/core" >"$bundle/core"
+        cat "$work/component" >"$bundle/component"
+      fi
       exit 0
     fi
     stage=$(mktemp -d -- "$(dirname -- "$output")/.dx-component-XXXXXXXX")
@@ -778,12 +789,13 @@ component_inventory() {
   [[ -f $1 ]] && IFS= read -r -n "${#2}" previous <"$1" && [[ $previous == "$2" ]]
 }
 
-# Publishes immutable Wasm files before switching readers to the new inventory.
+# Publishes immutable artifacts before switching readers to the new inventory.
 component_bundle() (
   set -eo pipefail
-  local dir=$1 compiler=$2 workspace=$3 entry=$4 target=$5
-  local stage inventory role digest file prefix='{"format":"dx-artifacts-v1",'
-  shift 5
+  local dir=$1 compiler=$2 workspace=$3 entry=$4 target=$5 kind=$6
+  local stage inventory role digest file extension separator= prefix='{"format":"dx-artifacts-v1",'
+  local -a roles=(core component)
+  shift 6
   while [[ $dir == */ && $dir != / ]]; do dir=${dir%/}; done
   [[ $dir == /* ]] || dir=$PWD/$dir
   mkdir -p -- "$dir"
@@ -794,22 +806,31 @@ component_bundle() (
   fi
   stage=$(mktemp -d -- "$dir/.dx-component-XXXXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
-  (component_target "$compiler" "$workspace" "$entry" "$stage" bundle "$target" -- "$@") >"$stage/metadata"
+  if [[ $kind == compose-bundle ]]; then
+    roles=(component composition-plan)
+    (component_target "$compiler" "$workspace" "$entry" "$stage" "$kind" "$target" "$@")
+  else
+    (component_target "$compiler" "$workspace" "$entry" "$stage" "$kind" "$target" "$@") >"$stage/metadata"
+  fi
   {
-    printf '%s"component":%s,"files":[' "$prefix" "$(<"$stage/metadata")"
-    for role in core component; do
+    printf '%s' "$prefix"
+    if [[ $kind == bundle ]]; then printf '"component":%s,' "$(<"$stage/metadata")"; fi
+    printf '"files":['
+    for role in "${roles[@]}"; do
       if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$stage/$role")
       else digest=$(shasum -a 256 <"$stage/$role")
       fi
-      file=$role-${digest%% *}.wasm
+      extension=wasm
+      if [[ $role == composition-plan ]]; then extension=json; fi
+      file=$role-${digest%% *}.$extension
       if [[ -e $dir/$file || -L $dir/$file ]] || ! ln "$stage/$role" "$dir/$file" 2>/dev/null; then
         if [[ -L $dir/$file || ! -f $dir/$file ]] || ! cmp -s "$stage/$role" "$dir/$file"; then
           echo "Cannot publish component output: $dir/$file" >&2
           exit 1
         fi
       fi
-      if [[ $role != core ]]; then printf ','; fi
-      printf '{"role":"%s","path":"%s"}' "$role" "$file"
+      printf '%s{"role":"%s","path":"%s"}' "$separator" "$role" "$file"
+      separator=,
     done
     printf ']}\n'
   } >"$stage/artifacts.json"

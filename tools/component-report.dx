@@ -503,7 +503,7 @@
           (variant _ Ok ()) (raise (text/format "Composition plan provider digest differs: " id)))))))]
     (if (same-plan recorded actual) (variant _ Ok ()) (raise "Composition plan differs from the verified deployment"))))
 
-(enum/private PlanMode (Skip) (Report) (Verify))
+(enum/private PlanMode (Skip) (Report) (Verify) (VerifyAndReport))
 
 (fn/private composition-plan [(document json/T) (inputs (array/T CompositionInput)) (wrapped component-compose/Composition)
   (guest byte-array/T) (providers (array/T component-compose/Provider)) (mode PlanMode)] (result/T unit/T text/T)
@@ -511,9 +511,12 @@
     (plan (describe-composition inputs wrapped guest providers))
     (actual (match document
       ((Object members) (variant json/T Object (array/prepend (new json/Member "composition" (json/of plan)) members)))
-      (_ (raise "Expected a deployment object"))))]
+      (_ (raise "Expected a deployment object"))))
+    (_ (match mode
+      ((:or (Verify) (VerifyAndReport)) (try/result (verify-composition actual plan)))
+      (_ ())))]
     (match mode
-      ((Verify) (verify-composition actual plan))
+      ((Verify) (variant _ Ok ()))
       (_
         (let/* [
           (report (try/result (json/write actual) :map-error (lambda [_] "Cannot encode composition plan")))
@@ -742,6 +745,7 @@
           ((Ok source) (match (compose-component source (match flags
             ((:array "--verify-plan") (variant PlanMode Verify))
             ((:array "--composition-plan") (variant _ Report))
+            ((:array "--verify-plan" "--composition-plan") (variant _ VerifyAndReport))
             ((:array) (variant _ Skip))
             (_ (do (fail "Invalid composition plan arguments") (variant _ Skip)))))
             ((Ok bytes) (cli/write-bytes bytes))

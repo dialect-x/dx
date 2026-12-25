@@ -1146,6 +1146,25 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     recorded = workspace / 'recorded plan.json'
     recorded.write_text(json.dumps(report, indent=2, sort_keys=True))
     verify = ['--verify-plan', recorded]
+    bundle = app / 'composed bundle'
+    bundle_args = ['--out-dir', bundle]
+    manifest = bundle / 'artifacts.json'
+    run(0, 'build', *compose, *pick, *bundle_args, cwd=app)
+    inventory = manifest.read_bytes()
+    published = json.loads(inventory)
+    assert published['format'] == 'dx-artifacts-v1'
+    assert [item['role'] for item in published['files']] == ['component', 'composition-plan']
+    bundle_component, bundle_plan = [bundle / item['path'] for item in published['files']]
+    assert bundle_component.read_bytes() == binary
+    assert json.loads(bundle_plan.read_bytes()) == report
+    for role, artifact in zip(('component', 'composition-plan'), (bundle_component, bundle_plan)):
+        assert artifact.stem == role + '-' + hashlib.sha256(artifact.read_bytes()).hexdigest()
+    bundle_paths = set(bundle.iterdir())
+    run(0, 'build', *compose, *pick, *verify, *bundle_args, cwd=app)
+    assert set(bundle.iterdir()) == bundle_paths and manifest.read_bytes() == inventory
+    assert run(0, 'run', *compose, *pick, '--verify-plan', bundle_plan, '--invoke', 'answer()', cwd=app).strip() == '85'
+    assert json.loads(run(1, 'build', *compose, *bundle_args, cwd=app)) == ambiguity
+    assert set(bundle.iterdir()) == bundle_paths and manifest.read_bytes() == inventory
     run(0, 'build', *compose, *pick, *verify, *path, cwd=app)
     assert output.read_bytes() == binary
     assert run(0, 'run', *compose, *pick, *verify, '--invoke', 'answer()', cwd=app).strip() == '85'
@@ -1167,6 +1186,22 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert 'Composition plan provider digest differs: top' in run(
         1, 'build', *compose, *pick, *verify, *path, cwd=app, invalid=True)
     assert output.read_bytes() == binary
+    assert 'Composition plan provider digest differs: top' in run(
+        1, 'build', *compose, *pick, *verify, *bundle_args, cwd=app, invalid=True)
+    assert set(bundle.iterdir()) == bundle_paths and manifest.read_bytes() == inventory
+    updated_report = run(0, *inspection, *pick, cwd=app).encode()
+    blocked = bundle / ('composition-plan-' + hashlib.sha256(updated_report).hexdigest() + '.json')
+    blocked.write_bytes(b'unrelated file')
+    assert 'Cannot publish component output' in run(
+        1, 'build', *compose, *pick, *bundle_args, cwd=app, invalid=True)
+    assert blocked.read_bytes() == b'unrelated file' and manifest.read_bytes() == inventory
+    blocked.unlink()
+    run(0, 'build', *compose, *pick, *bundle_args, cwd=app)
+    updated = json.loads(manifest.read_bytes())['files']
+    assert (bundle / updated[1]['path']).read_bytes() == updated_report
+    assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'answer()', bundle / updated[0]['path']],
+                                   text=True).strip() == '86'
+    assert bundle_component.read_bytes() == binary and json.loads(bundle_plan.read_bytes()) == report
     editable.write_bytes(editable_bytes)
 
     source = app / 'src' / 'answer.dx'
