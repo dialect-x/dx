@@ -1310,6 +1310,79 @@
       (array/all (array/literal _ "(patch (remove))" "(patch (remove (atom x) z))" "(patch (remove (file)))")
         (lambda [invalid] (match (selector/try-parse-patch invalid) ((Err _) true) (_ false)))))))
 
+(test "detailed patches identify duplicate targets after an earlier edit"
+  (let/* [
+    (doc (read "head x"))
+    (rules (array/literal selector/Rule
+      (rule "(atom x)" "one")
+      (rule "(atom head)" "longer-head")
+      (rule "(atom x)" "two")))
+    (message "Overlapping matches in sample.dx")]
+    (and
+      (match (selector/try-replace-many-detailed rules doc)
+        ((Err (:as (Overlap {rule 0 span {start 5 end 6}} {rule 2 span {start 5 end 6}}) error))
+          (text/= (selector/format-edit-error doc error) message))
+        (_ false))
+      (match (selector/try-replace-many rules doc)
+        ((Err legacy) (text/= legacy message))
+        (_ false)))))
+
+(test "detailed patches order nested targets by original UTF-16 offsets"
+  (let/* [
+    (doc (read "; 🙂\n(f [x])"))
+    (rules (array/literal selector/Rule (rule "(atom x)" "y") (rule "(form f)" "z")))]
+    (match (selector/try-replace-many-detailed rules doc)
+      ((Err (Overlap {rule 1 span {start 5 end 12}} {rule 0 span {start 9 end 10}})) true)
+      (_ false))))
+
+(test "detailed patches identify nested targets from a single rule"
+  (let rules (array/literal selector/Rule (rule "(form f)" "y"))
+    (match (selector/try-replace-many-detailed rules (read "(f (f x))"))
+      ((Err (Overlap {rule 0 span {start 0 end 9}} {rule 0 span {start 3 end 8}})) true)
+      (_ false))))
+
+(test "detailed patches retain ordinary expectation and limit diagnostics"
+  (match (selector/try-parse-patch "(patch (replace (atom x) yy :expect 2))")
+    ((Ok rules)
+      (let/* [
+        (fewer (read "x"))
+        (both (read "x x"))
+        (message "sample.dx: edit 1 expected 2 matches, found 1")]
+        (and
+          (match (selector/try-replace-many-detailed rules fewer)
+            ((Err (:as (Diagnostic detail) error))
+              (and (text/= detail message) (text/= (selector/format-edit-error fewer error) message)))
+            (_ false))
+          (match (selector/try-replace-many rules fewer)
+            ((Err legacy) (text/= legacy message))
+            (_ false))
+          (match (selector/try-replace-many-detailed rules both :limit 4)
+            ((Err (Diagnostic "Replacement result too large")) true)
+            (_ false))
+          (match (selector/try-replace-many-detailed rules both :max-matches 1)
+            ((Err (Diagnostic "Too many matches")) true)
+            (_ false)))))
+    (_ false)))
+
+(fn/private expected-edit-batch [(batch selector/Batch)] bool/T
+  (match batch
+    ({source "w (f z)" edits (:array
+      {rule 1 replacement "w" form {start 0 end 1}}
+      {rule 0 replacement "(f z)" form {start 2 end 3}})} true)
+    (_ false)))
+
+(test "detailed patches return the same successful batch as legacy patches"
+  (let/* [
+    (doc (read "y x"))
+    (rules (array/literal selector/Rule (rule "(atom x)" "(f z)") (rule "(atom y)" "w")))]
+    (and
+      (match (selector/try-replace-many-detailed rules doc :limit 7 :max-matches 2)
+        ((Ok batch) (expected-edit-batch batch))
+        (_ false))
+      (match (selector/try-replace-many rules doc :limit 7 :max-matches 2)
+        ((Ok batch) (expected-edit-batch batch))
+        (_ false)))))
+
 (fn/private read-csv [(source text/T)] selector/Document
   (match (selector/try-data-view "data.csv" source)
     ((Ok text) (read text))
