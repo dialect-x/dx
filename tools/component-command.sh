@@ -157,7 +157,7 @@ component_manifest() {
 component_artifacts() (
   set -eo pipefail
   local inventory=$1 decoder=$3 copy_to=${4-} stage output manifest role path parent file header copied
-  local requirements=${5-} record_digests=${6-} expected digest imports
+  local requirements=${5-} record_digests=${6-} contract=${7-} expected digest imports
   local -a inspect
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
@@ -222,11 +222,14 @@ component_artifacts() (
           fi
           inspect=(--imports)
           imports=$requirements
+        elif [[ -n $contract ]]; then
+          inspect=(--contract)
         fi
         {
           printf '%s\n' "$manifest"
           base64 <"$file" | tr -d '\n'
           printf '\n'
+          if [[ -n $contract ]]; then cat "$contract"; fi
           wasm-tools component wit --no-docs --json "$file"
         } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" "${inspect[@]}" >"$imports"
       fi
@@ -272,9 +275,9 @@ component_run_builder() (
 
 # Switch inventories only after copying and checking all the versioned files.
 component_publish() (
-  local inventory=$1 report=$2 output=$3 decoder=$4 dir key generation= transaction
+  local inventory=$1 report=$2 output=$3 decoder=$4 contract=$5 dir key generation= transaction
   local source_json prefix folder
-  shift 4
+  shift 5
   dir=$(component_output_directory "$output/builds")
   dir=${dir%/builds}
   transaction=$(mktemp -d -- "$dir/.dx-provider-XXXXXXXX")
@@ -285,7 +288,7 @@ component_publish() (
   generation=$folder
   local digests=
   if (( $# )); then digests=$transaction/digests; fi
-  component_artifacts "$inventory" "$report" "$decoder" "$generation" "" "$digests" >"$transaction/checked"
+  component_artifacts "$inventory" "$report" "$decoder" "$generation" "" "$digests" "$contract" >"$transaction/checked"
   if [[ -n $digests ]]; then cat "$digests" >>"$transaction/checked"; fi
   "${wasm_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" "$@" \
     <"$transaction/checked" >"$transaction/artifacts.json"
@@ -631,6 +634,7 @@ component_command() (
     fi
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"
+    component_tool component wit --no-docs --json "$work/wit" >"$work/contract"
     {
       if [[ -n $index_fd ]]; then
         cat <&"$index_fd"
@@ -638,7 +642,7 @@ component_command() (
       else
         for path in "${selection[@]}"; do component_manifest "$path"; done
       fi
-      component_tool component wit --no-docs --json "$work/wit"
+      cat "$work/contract"
     } >"$work/graph"
     if [[ -n $builder ]]; then
       component_manifest "$builder" "provider build declaration" >"$work/builder"
@@ -657,6 +661,7 @@ component_command() (
       plan=("${plan[@]:0:4}" "$candidate")
     fi
     if [[ -n $candidate ]]; then
+      { base64 <"$work/contract" | tr -d '\n'; printf '\n'; } >"$work/contract-frame"
       component_manifest "$candidate" "provider inventory" >"$work/inventory"
       cat "$work/inventory" "$work/graph" |
         "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/report"
@@ -665,11 +670,11 @@ component_command() (
           IFS= read -r publish
           cat >"$work/stage-report"
         } <"$work/report"
-        component_publish "$candidate" "$work/stage-report" "$publish" "$decoder" "${pin[@]}"
+        component_publish "$candidate" "$work/stage-report" "$publish" "$decoder" "$work/contract-frame" "${pin[@]}"
       elif [[ -n $publish ]]; then
-        component_publish "$candidate" "$work/report" "$publish" "$decoder"
+        component_publish "$candidate" "$work/report" "$publish" "$decoder" "$work/contract-frame"
       else
-        component_artifacts "$candidate" "$work/report" "$decoder"
+        component_artifacts "$candidate" "$work/report" "$decoder" "" "" "" "$work/contract-frame"
       fi
     else
       "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"

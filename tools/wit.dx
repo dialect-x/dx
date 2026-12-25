@@ -1,7 +1,10 @@
 (import std/array)
+(import std/iter)
 (import std/json)
 (import std/option)
+(import std/pair)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 (import std/wit-id)
@@ -77,15 +80,17 @@
 
 ; Type indices only have meaning in the current document.
 (fn/private type-name [(scope Scope) (item json/T)] (result/T text/T text/T)
+  (qualified-type-name (get scope graph) (get scope module) item))
+
+(fn/private qualified-type-name [(graph Graph) (module text/T) (item json/T)] (result/T text/T text/T)
   (let/* [
     (label (try/result (name item)))
-    (graph (get scope graph))
     (owner (match (json/field (field item "owner") "interface")
       ((Some id)
         (let interface (try/result (lookup (get graph interfaces) id))
-          (try/result (module-name graph interface (get scope module)))))
+          (try/result (module-name graph interface module))))
       (_ "$root")))]
-    (variant _ Ok (if (text/= owner (get scope module)) label (text/format owner "#" label)))))
+    (variant _ Ok (if (text/= owner module) label (text/format owner "#" label)))))
 
 ; Bound repeated expansions of a shared type as well as deep chains.
 (fn/private emit [(scope Scope) (part text/T)] (result/T unit/T text/T)
@@ -223,19 +228,101 @@
               (_ (exported-interface doc entries wanted (+ at 1))))))
         (_ (exported-interface doc entries wanted (+ at 1)))))))
 
+(fn/private exported [(doc Graph) (wanted text/T)] (result/T json/T text/T)
+  (let entries (match (get doc worlds)
+    ((:array world) (match (field world "exports")
+      ((Object items) items)
+      (_ (raise "expected WIT exports"))))
+    (_ (raise "expected one component world")))
+    (exported-interface doc entries wanted 0)))
+
 ; Reads the functions of one exact named interface exported from a validated component.
 (fn exports [(graph json/T) (wanted text/T)] (result/T (array/T Function) text/T)
   (let/* [
     (doc (try/result ((json/decode Graph) graph) :map-error text/of))
-    (entries (match (get doc worlds)
-      ((:array world) (match (field world "exports")
-        ((Object items) items)
-        (_ (raise "expected WIT exports"))))
-      (_ (raise "expected one component world"))))
-    (item (try/result (exported-interface doc entries wanted 0)))
+    (item (try/result (exported doc wanted)))
     (rows ((vector/create Function)))
     (_ (try/result (add-interface doc rows wanted item)))]
     (variant _ Ok (array/of-vector rows))))
+
+(fn/private declared-interface [(doc Graph) (module text/T) (at i32/T)] (result/T json/T text/T)
+  (match (array/maybe-get (get doc interfaces) at)
+    ((Some candidate)
+      (if (text/= (try/result (module-name doc candidate "")) module) (variant _ Ok candidate)
+        (declared-interface doc module (+ at 1))))
+    (_ (raise (text/format "no declared WIT interface " module)))))
+
+(struct/private TypeComparison [(expected Graph) (actual Graph) (seen (set/T text/T))])
+
+(fn/private require-shape [(equal bool/T)] (result/T unit/T text/T)
+  (if equal (variant _ Ok ()) (raise "type shape differs")))
+
+(fn/private layout-field [(row json/Member)] bool/T
+  (match (get row key) ((:or "docs" "stability") false) (_ true)))
+
+; Index pairs are local to these two graphs and are compared at most once.
+(fn/private compare-index [(ctx TypeComparison) (a text/T) (b text/T) (depth i32/T)] (result/T unit/T text/T)
+  (let/* [
+    (_ (if (>= depth 128) (raise "WIT type nesting too deep") ()))
+    (_ (if (set/insert (get ctx seen) (text/format a "\u0000" b)) () (return (variant _ Ok ()))))
+    (expected (get ctx expected))
+    (actual (get ctx actual))
+    (left (try/result (lookup (get expected types) (variant json/T Number a))))
+    (right (try/result (lookup (get actual types) (variant json/T Number b))))
+    (_ (try/result (match (pair/make (field left "name") (field right "name"))
+      ([(Null) (Null)] (variant _ Ok ()))
+      ([(String _) (String _)]
+        (require-shape (text/= (try/result (qualified-type-name expected "" left))
+          (try/result (qualified-type-name actual "" right)))))
+      (_ (raise "type name differs")))))
+    (next (+ depth 1))]
+    (match (pair/make (field left "kind") (field right "kind"))
+      ([(Object (:array {key "fixed-length-list" value (Array (:array first (Number count)))}))
+        (Object (:array {key "fixed-length-list" value (Array (:array second (Number length)))}))]
+        (do
+          (try/result (require-shape (text/= count length)))
+          (compare-shape ctx first second next)))
+      ([first second] (compare-shape ctx first second next)))))
+
+; Treats numeric leaves as type indices after compare-index handles fixed list lengths.
+(fn/private compare-shape [(ctx TypeComparison) (left json/T) (right json/T) (depth i32/T)] (result/T unit/T text/T)
+  (match (pair/make left right)
+    ([(Null) (Null)] (variant _ Ok ()))
+    ([(String a) (String b)] (require-shape (text/= a b)))
+    ([(Number a) (Number b)] (compare-index ctx a b depth))
+    ([(Array a) (Array b)]
+      (do
+        (try/result (require-shape (= (array/length a) (array/length b))))
+        (iter/try-for-each (iter/zip (iter/of-array a) (iter/of-array b))
+          (lambda [[first second]] (compare-shape ctx first second depth)))))
+    ([(Object a) (Object b)]
+      (let rows (array/filter a layout-field)
+        (do
+          (try/result (require-shape (= (array/length rows) (array/count-if b layout-field))))
+          (array/try-for-each rows (lambda [(row json/Member)] (result/T unit/T text/T)
+            (let item (try/option (json/field right (get row key)) :error "type shape differs")
+              (compare-shape ctx (get row value) item depth)))))))
+    (_ (raise "type shape differs"))))
+
+; Compares the named types declared by a WIT interface with its component export.
+; Resolves graph-local type references and keeps member order and qualified type identity.
+(fn check-exported-types [(contract json/T) (artifact json/T) (module text/T)] (result/T unit/T text/T)
+  (let/* [
+    (expected (try/result ((json/decode Graph) contract) :map-error text/of))
+    (actual (try/result ((json/decode Graph) artifact) :map-error text/of))
+    (declared (try/result (declared-interface expected module 0)))
+    (implemented (try/result (exported actual module)))
+    (types (try/result (json/decode-object (field declared "types")) :map-error text/of))
+    (table (field implemented "types"))
+    (exports (try/result (json/decode-object table) :map-error text/of))
+    (ctx (new TypeComparison expected actual (set/create)))
+    (_ (if (= (array/length types) (array/length exports)) () (raise "exported type count differs")))]
+    (array/try-for-each types (lambda [(row json/Member)] (result/T unit/T text/T)
+      (let/* [
+        (label (get row key))
+        (value (try/option (json/field table label) :error (text/format "missing type " module "#" label)))]
+        (result/map-error (compare-shape ctx (get row value) value 0)
+          (lambda [why] (text/format module "#" label ": " why))))))))
 
 (fn/private collect [(graph json/T) (out Collect)] (result/T unit/T text/T)
   (let doc (try/result ((json/decode Graph) graph) :map-error text/of)

@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Check published type-only provider interfaces against the WIT type declarations of their build targets.
-Reject incompatible type definitions under the same exact interface name before publishing the inventory.
+Generate dX import declarations for scalar functions in a selected WIT component world.
+Build a guest with the generated declarations and exercise exact interface versions and scalar ABI types.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -180,6 +180,7 @@ Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) w
 [Manifest-selected WIT directories](docs/spec/components.md#named-commands) inside pinned packages are captured and verified by the lock before offline builds.
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
 Composition links type-only imports from the guest and its providers to one verified instance without a function grant.
+Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.
 Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).
 A [composed bundle](docs/spec/providers.md#publishing-a-composed-bundle) publishes the component and its plan from the same staged inputs and switches the inventory after both files are available.

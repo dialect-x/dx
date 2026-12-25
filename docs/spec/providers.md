@@ -210,6 +210,9 @@ The command leaves the dependency snapshot and the stage untouched.
 The published files can then be inspected with `--artifacts` or used for composition.
 If the requested build target is a declared component target in the pinned package, publication checks the selected implementation against that target's world and WIT directories.
 An external build label selects the package's root `wit/` contract.
+Artifact checks compare a type-only provider's exported types with the selected WIT interface.
+Named type identity, referenced types and ordered fields and cases must match.
+Artifacts may export other interfaces and functions.
 The launcher reads the target declaration and all pinned WIT inputs from the verified lock snapshot.
 Both workflows verify the digests on the copies they inspect or compose.
 Republish a stage to replace a pinned inventory created before file digests were recorded.

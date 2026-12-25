@@ -4,6 +4,26 @@
 (import std/result)
 (import std/text)
 
+(fn/private type-contract [(base i32/T) (length i32/T) (package text/T) (padding text/T :default "")] json/T
+  (let source (text/format
+    "{\"worlds\":[{\"exports\":{\"interface-1\":{\"interface\":{\"id\":1}}}}],"
+    "\"interfaces\":[{\"name\":\"foreign\",\"package\":0},{\"name\":\"types\",\"package\":1,\"types\":{\"docs\":" (+ base 2) "}}],"
+    "\"packages\":[{\"name\":" (json/quote package) "},{\"name\":\"demo:owner@1.0.0\"}],\"types\":[" padding
+    "{\"name\":\"entry\",\"owner\":{\"interface\":0},\"kind\":{\"record\":{\"fields\":[{\"name\":\"value\",\"type\":\"u32\"}]}}},"
+    "{\"name\":null,\"kind\":{\"fixed-length-list\":[" base "," length "]}},"
+    "{\"name\":\"docs\",\"owner\":{\"interface\":1},\"kind\":{\"type\":" (+ base 1) "}}]}")
+    (match (json/read source) ((Ok graph) graph) (_ (trap)))))
+
+(test "type-only interfaces compare imported type identity and fixed list lengths across graph indices"
+  (let/* [
+    (baseline (type-contract 0 4 "demo:foreign@1.0.0"))
+    (padding "{\"name\":null,\"kind\":{\"type\":\"u8\"}},")
+    (check (lambda [(candidate json/T)] (wit/check-exported-types baseline candidate "demo:owner/types@1.0.0")))]
+    (and
+      (result/is-ok (check (type-contract 1 4 "demo:foreign@1.0.0" :padding padding)))
+      (result/is-err (check (type-contract 1 5 "demo:foreign@1.0.0" :padding padding)))
+      (result/is-err (check (type-contract 1 4 "demo:foreign@1.0.1" :padding padding))))))
+
 (fn/private read [(imports text/T) (interfaces text/T :default "") (packages text/T :default "")
   (types text/T :default "")] (result/T (array/T wit/Function) text/T)
   (let source (text/format "{\"worlds\":[{\"imports\":{" imports "}}],\"interfaces\":[" interfaces

@@ -736,10 +736,17 @@
         (input (iter/of-array (text/split source "\n")))
         (file (try/result (manifest path input)))
         (bytes (try/result (base64/decode (try/result (line input))) :map-error (lambda [_] "Invalid Base64 component input")))
+        (contract (match flags
+          ((:array "--contract")
+            (variant (option/T json/T) Some
+              (try/result (json/read (get (try/result (manifest path input)) source)) :map-error text/of)))
+          (_ (variant _ None))))
         (graph (try/result (json/read (text/join-iter input "\n")) :map-error text/of))
-        (_ (try/result (provider/check-component file bytes graph) :map-error (lambda [why] (text/format path ": " why))))
+        (_ (try/result (provider/check-component file bytes graph :contract contract)
+          :map-error (lambda [why] (text/format path ": " why))))
         (output (match flags
           ((:array) "")
+          ((:array "--contract") "")
           ((:array "--imports")
             (let/* [
               (imports (try/result (wasm/component-imports bytes) :map-error (lambda [_] "Cannot read component imports")))

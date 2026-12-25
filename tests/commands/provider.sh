@@ -917,6 +917,38 @@ world owner { export types; }
         'provider': {'target': 'deliver', 'triple': triple, 'profile': 'release', 'id': 'main'},
         'files': [{'role': 'component', 'path': 'display.wasm'}],
     }))
+    type_file = stage / 'types.wasm'
+    type_inventory = stage / 'types.json'
+    type_inventory.write_text(json.dumps({
+        'format': 'dx-artifacts-v1',
+        'provider': {'target': 'types', 'triple': triple, 'profile': 'release', 'id': 'types'},
+        'files': [{'role': 'component', 'path': 'types.wasm'}],
+    }))
+
+    def type_artifact(states):
+        source = stage / 'type-artifact.wit'
+        source.write_text(types.replace('idle, ready', states).replace(
+            'export types;', 'export types; export unrelated: func();'))
+        encoded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'owner', source, '-'],
+                                          input=b'(module (func (export "unrelated")))')
+        return subprocess.check_output(['wasm-tools', 'component', 'new', '-'], input=encoded)
+
+    original_types = type_artifact('idle, ready')
+    type_file.write_bytes(original_types)
+    editable = ['build', '--target', 'types', '--publish-provider', triple, 'release', 'types', type_inventory]
+    run(0, *editable, cwd=repo)
+    local_types = repo / 'out/types' / triple / 'release/types/artifacts.json'
+    local_baseline = local_types.read_bytes()
+    local_binary = local_types.parent / json.loads(local_baseline)['files'][0]['path']
+    local_generations = set((local_types.parent / 'builds').iterdir())
+    type_file.write_bytes(type_artifact('ready, idle'))
+    mismatch = 'demo:shared/types@1.0.0#state: type shape differs'
+    assert mismatch in run(1, *editable, cwd=repo, invalid=True)
+    assert mismatch in run(1, 'deps', '--json', '--wit', '--target', 'types', '--check-provider-artifacts',
+                           triple, 'release', 'types', type_inventory, cwd=repo, invalid=True)
+    assert local_types.read_bytes() == local_baseline and local_binary.read_bytes() == original_types
+    assert set((local_types.parent / 'builds').iterdir()) == local_generations
+    type_file.write_bytes(original_types)
     run(0, 'build', '--target', 'deliver', '--publish-provider', triple, 'release', 'main', candidate, cwd=repo)
     subprocess.run(['git', 'init', '-q', '--template=', repo], check=True)
     subprocess.run(['git', '-C', repo, 'add', 'lib.dx', 'wit', 'contracts', 'host'], check=True)
@@ -947,16 +979,16 @@ world owner { export types; }
     component.write_bytes(artifact('1.1.1'))
     assert 'no exact exported WIT interface demo:render/display@1.1.0' in run(1, *publish, cwd=app, invalid=True)
     assert published.read_bytes() == baseline and published_component.read_bytes() == good
-    type_wasm = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'owner', wit.parent / 'deps', '-'],
-                                        input=b'(module)')
-    (stage / 'types.wasm').write_bytes(subprocess.check_output(['wasm-tools', 'component', 'new', '-'], input=type_wasm))
-    type_inventory = stage / 'types.json'
-    type_inventory.write_text(json.dumps({
-        'format': 'dx-artifacts-v1',
-        'provider': {'target': 'types', 'triple': triple, 'profile': 'release', 'id': 'types'},
-        'files': [{'role': 'component', 'path': 'types.wasm'}],
-    }))
-    run(0, 'build', '--publish-pinned-provider', 'types', 'types', triple, 'release', 'types', type_inventory, cwd=app)
+    pinned_types = ['build', '--publish-pinned-provider', 'types', 'types', triple, 'release', 'types', type_inventory]
+    run(0, *pinned_types, cwd=app)
+    published_types = app / '_build/dx-provider-artifacts' / key / 'out/types' / triple / 'release/types/artifacts.json'
+    types_baseline = published_types.read_bytes()
+    published_binary = published_types.parent / json.loads(types_baseline)['files'][0]['path']
+    generations = set((published_types.parent / 'builds').iterdir())
+    type_file.write_bytes(type_artifact('idle, failed'))
+    assert mismatch in run(1, *pinned_types, cwd=app, invalid=True)
+    assert published_types.read_bytes() == types_baseline and published_binary.read_bytes() == original_types
+    assert set((published_types.parent / 'builds').iterdir()) == generations
     providers = ['--provider-dependency', 'screen', '--provider-target', 'screen', 'deliver',
                  '--provider-dependency', 'types', '--provider-target', 'types', 'types',
                  '--select-provider', 'screen/main', '--select-provider', 'types/types',
@@ -1084,6 +1116,51 @@ def check_package_index(root):
     target_snapshot.write_text(extra)
     (snapshot / 'host/native/provider.json').write_bytes(original + b' ')
     assert 'differs from dx.lock' in run(1, *index, app, invalid=True)
+
+
+def check_type_alias_publication(root):
+    app = root / 'type alias publication'
+    wit = app / 'wit'
+    dependency = app / 'base'
+    host = app / 'host/alias'
+    stage = app / 'stage'
+    for folder in (wit, dependency, host, stage / 'wit/deps'):
+        folder.mkdir(parents=True)
+    (app / 'lib.dx').write_text('''(library "alias"
+      (target alias (component "alias.dx")
+        (world "demo:alias/owner@1.0.0" (depend (path "base")))))''')
+    contract = '''package demo:alias@1.0.0;
+interface types { use demo:base/values@1.0.0.{value}; type alias = value; }
+world owner { export types; }
+'''
+    original = 'package demo:base@1.0.0; interface values { record value { count: u32 } }'
+    (wit / 'alias.wit').write_text(contract)
+    (dependency / 'base.wit').write_text(original)
+    (stage / 'wit/alias.wit').write_text(contract)
+    (host / 'provider.json').write_text(json.dumps({
+        **json.loads(Path(native).read_bytes()), 'id': 'alias', 'module': 'demo:alias/types@1.0.0',
+        'functions': [],
+    }))
+    triple = 'wasm32-unknown-unknown'
+    inventory = stage / 'artifacts.json'
+    inventory.write_text(json.dumps({
+        'format': 'dx-artifacts-v1',
+        'provider': {'target': 'alias', 'triple': triple, 'profile': 'release', 'id': 'alias'},
+        'files': [{'role': 'component', 'path': 'code.wasm'}],
+    }))
+    check = ['deps', '--json', '--wit', '--target', 'alias', '--check-provider-artifacts',
+             triple, 'release', 'alias', inventory]
+
+    def stage_artifact(base):
+        (stage / 'wit/deps/base.wit').write_text(base)
+        embedded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'owner', stage / 'wit', '-'],
+                                          input=b'(module)')
+        subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', stage / 'code.wasm'], input=embedded, check=True)
+
+    stage_artifact(original)
+    run(0, *check, cwd=app)
+    stage_artifact(original.replace('count: u32', 'count: s32'))
+    assert 'demo:alias/types@1.0.0#value: type shape differs' in run(1, *check, cwd=app, invalid=True)
 
 
 def check_two_bindings(root):
@@ -1505,5 +1582,6 @@ with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
     check_pinned_resolution(root)
     check_pinned_target_publication(root)
     check_package_index(root)
+    check_type_alias_publication(root)
     check_transitive_composition(root)
 PY

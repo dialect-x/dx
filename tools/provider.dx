@@ -151,7 +151,9 @@
   (array/map rows (lambda [row] (new Function (get row name) (get row signature)))))
 
 ; Checks that a component exports the interface and functions advertised by one provider.
-(fn check-component [(file File) (bytes byte-array/T) (graph json/T)] (result/T unit/T text/T)
+; Checks type-only exports against the WIT contract when publishing an artifact.
+(fn check-component [(file File) (bytes byte-array/T) (graph json/T)
+  (contract (option/T json/T) :default (variant _ None))] (result/T unit/T text/T)
   (let/* [
     (data (try/result (read (get file source))))
     (exports (try/result (wasm/component-exports bytes) :map-error (lambda [_] "Cannot read component exports")))
@@ -159,8 +161,12 @@
     (_ (if (list/any exports (lambda [item] (match (get item kind)
       ((Instance) (text/= (get item name) module))
       (_ false)))) () (raise (text/format "no exact exported WIT interface " module))))
-    (rows (try/result (wit/exports graph module)))]
-    (result/map-error (check-signatures (advertised data) (wit-functions rows))
+    (rows (try/result (wit/exports graph module)))
+    (functions (advertised data))]
+    (result/map-error (result/and-then (check-signatures functions (wit-functions rows)) (lambda [_]
+      (match contract
+        ((Some declared) :when (= (array/length functions) 0) (wit/check-exported-types declared graph module))
+        (_ (variant _ Ok ())))))
       (lambda [why] (text/format "component exports differ from provider " (get data id) ": " why)))))
 
 ; Carries the graph and root package of one verified WIT selection.
