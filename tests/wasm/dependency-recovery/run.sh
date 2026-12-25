@@ -49,12 +49,16 @@ for name in private distinct record array; do
   recover_source "$name" "$name-all"
 done
 test "$(grep -o '(struct/private ' "$work/private-all.dx" | wc -l)" = 2
+source "$fixtures/result.sh"
+prepare_results
 variants=({left,right,mixed,point}-{one,all})
-compile_recovered "${variants[@]}" {earlier,explicit,extended}-one {private,distinct,record,array}-all
+compile_recovered arity-all nullable-all nullable-distinct "${variants[@]}" \
+  {earlier,explicit,extended}-one {private,distinct,record,array}-all
 for name in "${variants[@]}"; do
   recover_source "$name" "$name-again"
 done
-compile_recovered "${variants[@]/%/-again}"
+recover_source nullable-all nullable-again
+compile_recovered nullable-again "${variants[@]/%/-again}"
 
 reject_client() {
   echo '(assert_unlinkable'
@@ -63,6 +67,7 @@ reject_client() {
 }
 
 {
+  check_results
   for shape in left right mixed point; do
     for variant in original one one-again all all-again; do
       name=$shape

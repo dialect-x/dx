@@ -39,9 +39,39 @@
       (save (text/format name "-client") (client header params member make))
       (save (text/format name "-wrong") (client (types mixed true member) params member make)))))
 
-; Generates callback clients that differ only in the finality of one record in the group.
+(fn/private imports [(provider text/T) (name text/T)] text/T
+  (text/format
+    "  (import \"" provider "\" \"visit_" name "\" (func $" provider "-visit (type $cb)))\n"
+    "  (import \"" provider "\" \"apply_" name "\" (func $" provider "-apply (type $cb)))\n"))
+
+(fn/private invoke [(name text/T) (result text/T) (node text/T) (target text/T)] text/T
+  (text/format "  (func (export \"" name "\") (param externref) (result " result ")\n"
+    "    " node " local.get 0 call $" target ")\n"))
+
+; Reuses one original node across providers and also swaps their callbacks.
+(fn/private arity [(name text/T) (result text/T)] unit/T
+  (save name (text/format
+    "(module\n  (rec (type $node (struct (field (ref $cb))))\n"
+    "    (type $cb (func (param (ref $node) externref) (result " result "))))\n"
+    (imports "original" name)
+    (imports "rebuilt" name)
+    "  (elem declare func $original-visit $rebuilt-visit)\n"
+    "  (global $item (ref $node) ref.func $original-visit struct.new $node)\n"
+    (invoke "original-apply" result "global.get $item" "original-apply")
+    (invoke "original-visit" result "global.get $item" "original-visit")
+    (invoke "rebuilt-apply" result "global.get $item" "rebuilt-apply")
+    (invoke "rebuilt-visit" result "global.get $item" "rebuilt-visit")
+    (invoke "original-cross" result "ref.func $original-visit struct.new $node" "rebuilt-apply")
+    (invoke "rebuilt-cross" result "ref.func $rebuilt-visit struct.new $node" "original-apply")
+    ")\n")))
+
+; Generates callback clients for result arity and record finality.
 (fn main [] unit/T
   (do
+    (arity "empty" "")
+    (arity "single" "i32")
+    (arity "pair" "externref i32")
+    (arity "wide" "externref i64")
     (pair "left" false "$a" "struct.new_default $a")
     (pair "right" false "$b" "struct.new_default $b")
     (pair "mixed" true "$b" "i32.const 1 array.new_default $b")))

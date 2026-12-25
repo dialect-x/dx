@@ -1,0 +1,32 @@
+(module
+  (rec
+    (type $node_required (struct (field i32) (field (ref $cb_required))))
+    (type $cb_required (func (param (ref $node_required))
+      (result (ref $node_required)))))
+  (rec
+    (type $node_field (struct (field i32) (field (ref null $cb_field))))
+    (type $cb_field (func (param (ref $node_field))
+      (result (ref $node_field)))))
+  (rec
+    (type $node_result (struct (field i32) (field (ref $cb_result))))
+    (type $cb_result (func (param (ref $node_result))
+      (result (ref null $node_result)))))
+  (rec
+    (type $node_both (struct (field i32) (field (ref $cb_both))))
+    (type $cb_both (func (param (ref null $node_both))
+      (result (ref null $node_both)))))
+  (func (export "read_required") (param (ref $node_required)) (result i32)
+    local.get 0 struct.get $node_required 0)
+  (func (export "keep_required") (type $cb_required) local.get 0)
+  (func (export "read_field") (param (ref $node_field)) (result i32)
+    local.get 0 struct.get $node_field 0)
+  (func (export "keep_field") (type $cb_field) local.get 0)
+  (func (export "read_result") (param (ref $node_result)) (result i32)
+    local.get 0 struct.get $node_result 0)
+  (func (export "keep_result") (type $cb_result) local.get 0)
+  (func (export "read_both") (param (ref $node_both)) (result i32)
+    local.get 0 struct.get $node_both 0)
+  (func (export "keep_both") (type $cb_both) local.get 0)
+  (func (export "missing") (type $cb_result) ref.null $node_result)
+  (func (export "next") (type $cb_result)
+    local.get 0 local.get 0 struct.get $node_result 1 call_ref $cb_result))

@@ -166,6 +166,7 @@ The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) coun
 
 Use `dependency-recovery` for [recursive records and arrays](../../../../../tests/wasm/dependency-recovery/check.dx) that appear in callback signatures.
 The [link checks](../../../../../tests/wasm/dependency-recovery/run.sh) vary one record’s finality or the width of a field in an earlier group.
+The [result checks](../../../../../tests/wasm/dependency-recovery/result.sh) exchange callbacks between original and rebuilt providers and distinguish nullable fields, parameters and results.
 
 Use `signature-recovery` for [numeric, vector and reference callbacks](../../../../../tests/wasm/signature-recovery/check.dx) inside recursive records.
 The [linked consumers](../../../../../tests/wasm/signature-recovery/run.sh) use both ordinary and tail calls with whole modules and isolated exports.

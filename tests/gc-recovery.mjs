@@ -843,12 +843,10 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkInheritedArrays(compile, recover, recoverAll)
   checkRecursiveParents(compile, recover, recoverAll)
   checkReadOnlyRefinement(compile, recoverAll)
-  checkCallbackArity(compile, recover, recoverAll)
   checkExternBoundary(compile, recover, recoverAll)
 }
 
 export function checkNumericRecords(compile, {recover, recoverAll}) {
-  checkCallbackNullability(compile, recover, recoverAll)
   checkRecursiveRecords(compile, recover, recoverAll)
   checkRecordGroups(compile, recover, recoverAll)
   checkMixedGroups(compile, recover, recoverAll)
@@ -872,103 +870,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkStructuralCycles(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   checkAbstractArrays(compile, recover, recoverAll)
-}
-
-function checkCallbackArity(compile, recover, recoverAll) {
-  // The empty result layout has an unused i32 slot and both pairs start with externref.
-  const cases = [
-    ['empty', '', '', undefined],
-    ['single', 'i32', 'i32.const 17', 17],
-    ['pair', 'externref i32', 'local.get 1 i32.const 23', 23],
-    ['wide', 'externref i64', 'local.get 1 i64.const 29', 29n],
-  ]
-  const group = (id, results) => `(rec
-    (type $node_${id} (struct (field (ref $cb_${id}))))
-    (type $cb_${id} (func (param (ref $node_${id}) externref) (result ${results}))))`
-  const raw = assemble(`(module ${cases.map(([id, results]) => group(id, results)).join(' ')}
-    ${cases.map(([id, , body]) => `
-      (func (export "visit_${id}") (type $cb_${id}) ${body})
-      (func (export "apply_${id}") (type $cb_${id})
-        local.get 0 local.get 1 local.get 0 struct.get $node_${id} 0 call_ref $cb_${id})`).join(' ')})`)
-  const source = recoverAll(raw)
-  assert.equal(source.match(/\(struct /g).length, cases.length)
-  const rebuilt = compile(source)
-  // The exported callbacks must link as members of the original recursive group.
-  const providers = [raw, rebuilt].map(bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-  for (const [id, results, body, expected] of cases) {
-    const client = new WebAssembly.Module(assemble(`(module ${group(id, results)}
-      (import "lib" "visit" (func $visit (type $cb_${id})))
-      (import "lib" "apply" (func $apply (type $cb_${id})))
-      (elem declare func $visit)
-      (func (export "make") (result (ref $node_${id})) ref.func $visit struct.new $node_${id})
-      (func (export "run") (param externref) (result ${results})
-        ref.func $visit struct.new $node_${id} local.get 0 call $apply))`))
-    const value = {}
-    const check = result => {
-      if (results.startsWith('externref')) {
-        assert.equal(result[0], value)
-        assert.equal(result[1], expected)
-      } else assert.equal(result, expected)
-    }
-    const original = {visit: providers[0]['visit_' + id], apply: providers[0]['apply_' + id]}
-    const node = new WebAssembly.Instance(client, {lib: original}).exports.make()
-    for (const [i, provider] of providers.entries()) {
-      check(provider['apply_' + id](node, value))
-      check(provider['visit_' + id](node, value))
-      {
-        const lib = {visit: provider['visit_' + id], apply: providers[1 - i]['apply_' + id]}
-        check(new WebAssembly.Instance(client, {lib}).exports.run(value))
-      }
-    }
-    const separate = assemble(`(module ${group(id, results)}
-      (func (export "outside") (param (ref $node_${id}) externref) (result ${results}) ${body}))`)
-    assert.equal(recover(separate, 'outside'), 'signature')
-  }
-}
-
-function checkCallbackNullability(compile, recover, recoverAll) {
-  const group = id => `(rec
-    (type $node_${id} (struct (field i32) (field (ref ${id === 'field' ? 'null' : ''} $cb_${id}))))
-    (type $cb_${id} (func (param (ref ${id === 'both' ? 'null' : ''} $node_${id}))
-      (result (ref ${['result', 'both'].includes(id) ? 'null' : ''} $node_${id})))))`
-  const cases = ['required', 'field', 'result', 'both']
-  const original = assemble(`(module ${cases.map(group).join(' ')}
-    ${cases.map(id => `
-      (func (export "read_${id}") (param (ref $node_${id})) (result i32)
-        local.get 0 struct.get $node_${id} 0)
-      (func (export "keep_${id}") (type $cb_${id}) local.get 0)`).join(' ')}
-    (func (export "missing") (type $cb_result) ref.null $node_result)
-    (func (export "next") (type $cb_result)
-      local.get 0 local.get 0 struct.get $node_result 1 call_ref $cb_result))`)
-  const client = new WebAssembly.Module(assemble(`(module ${group('result')} ${group('both')}
-    (import "lib" "keep_result" (func $keep (type $cb_result)))
-    (import "lib" "missing" (func $missing (type $cb_result)))
-    (import "lib" "next" (func $next (type $cb_result)))
-    (import "lib" "keep_both" (func $both (type $cb_both)))
-    (elem declare func $keep $missing)
-    (func (export "run") (result i32) (local $item (ref $node_result))
-      i32.const 42 ref.func $keep struct.new $node_result local.tee $item
-      call $next local.get $item ref.eq
-      i32.const 42 ref.func $missing struct.new $node_result call $next ref.is_null i32.and
-      ref.null $node_both call $both ref.is_null i32.and))`))
-  const check = new WebAssembly.Module(assemble(`(module ${group('result')}
-    (import "lib" "read" (func (param (ref $node_result)) (result i32))))`))
-  const source = recoverAll(original)
-  assert.equal(source.match(/\(struct /g).length, cases.length)
-  const rebuilt = compile(source)
-  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
-    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.equal(new WebAssembly.Instance(client, {lib}).exports.run(), 1)
-    new WebAssembly.Instance(check, {lib: {read: lib.read_result}})
-    for (const read of [lib.read_required, lib.read_field, lib.read_both]) {
-      assert.throws(() => new WebAssembly.Instance(check, {lib: {read}}), WebAssembly.LinkError)
-    }
-  }
-  const separate = assemble(`(module ${group('both')}
-    (func (export "same") (param (ref null $node_both)) (result (ref null $node_both)) local.get 0)
-    (func (export "distinct") (param (ref $node_both)) (result (ref null $node_both)) local.get 0))`)
-  assert.equal(recover(separate, 'same'), 'signature')
-  assert.ok(WebAssembly.validate(compile(recover(separate, 'distinct'))))
 }
 
 function checkPackedRecords(compile, recover, recoverAll) {
