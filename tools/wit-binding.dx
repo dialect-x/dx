@@ -9,13 +9,13 @@
 (import std/pair)
 (import std/reader)
 (import std/result)
-(import std/set)
 (import std/text)
 (import std/vector)
 
 ; Keeps the ordered members of each supported nominal WIT type.
+; A resource names its interface and WIT label and is either imported or defined by this component.
 (enum NominalKind (Enumeration (array/T text/T)) (Flags (array/T text/T)) (Record (array/T RecordField))
-  (Variant (array/T ChoiceCase)) (Tuple i32/T) (Resource text/T text/T))
+  (Variant (array/T ChoiceCase)) (Tuple i32/T) (Resource text/T text/T) (Defined text/T text/T))
 
 ; Records a defining WIT type's local name and shape.
 (struct NominalType [(kind NominalKind) (name text/T)])
@@ -108,7 +108,7 @@
 ; Returns the distinct dX type name for a resolved WIT declaration.
 (fn type-name [(item NominalType)] text/T
   (text/format (match (get item kind) ((Enumeration _) "enum--") ((Flags _) "flags--") ((Record _) "record--") ((Variant _) "variant--")
-    ((Tuple _) "tuple--") ((Resource _ _) "resource--"))
+    ((Tuple _) "tuple--") ((:or (Resource _ _) (Defined _ _)) "resource--"))
     (get item name)))
 
 ; Names the helpers for a list by the complete shape of its elements.
@@ -746,7 +746,7 @@
 ; It is not a WIT function, but its dX label must stay distinct from the resource's members.
 (fn destructor [(module text/T) (prefix text/T) (resource NominalType)] Function
   (match (get resource kind)
-    ((Resource _ field)
+    ((Defined _ field)
       (new Function module (text/format "[dtor]" field) prefix (text/format field "--destructor")
         (array/literal _ (variant Value Handle (variant _ Own) resource)) (variant Value Primitive "unit")))
     (_ (trap))))
@@ -1046,7 +1046,7 @@
       (text/join fields " ") "])\n"))))
 
 (fn/private resource [(item NominalType)] bool/T
-  (match (get item kind) ((Resource _ _) true) (_ false)))
+  (match (get item kind) ((:or (Resource _ _) (Defined _ _)) true) (_ false)))
 
 (fn/private write-borrows [(out text/Builder)] unit/T
   (text/append out (text/format
@@ -1158,13 +1158,13 @@
     ")\n")))
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
-(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (defined (set/T text/T))] text/T
+(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value))] text/T
   (let/* [
     (out (text/builder))
     (bytes (or strings (option/is-some (map/get elements "u8"))))
     (lists (array/filter (map/entries-unsorted elements) (lambda [[key _]] (! (text/= key "u8")))))
     (states (array/any items (lambda [item]
-      (match (get item kind) ((Resource module _) (set/contains defined module)) (_ false)))))
+      (match (get item kind) ((Defined _ _) true) (_ false)))))
     (enumerated (array/any items (lambda [item] (match (get item kind) ((:or (Enumeration _) (Flags _)) true) (_ false)))))
     (listed (array/any items (lambda [item] (match (get item kind) ((Enumeration cases) (lists-cases cases)) (_ false)))))
     (used (lambda [(check (-> Value bool/T))]
@@ -1188,8 +1188,8 @@
           ((Record fields) (write-record out item fields))
           ((Variant cases) (write-variant out item cases))
           ((Tuple count) (write-tuple out item count))
-          ((Resource module field)
-            (if (set/contains defined module) (write-defined-resource out item module field) (write-resource out item module field))))))
+          ((Resource module field) (write-resource out item module field))
+          ((Defined module field) (write-defined-resource out item module field)))))
       (if (array/any items resource) (write-borrows out) ())
       (if states (write-slots out) ())
       (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads) ())

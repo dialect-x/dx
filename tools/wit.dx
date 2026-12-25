@@ -295,10 +295,26 @@
     ((String tag) (raise (text/format "unsupported WIT adapter type " tag)))
     (_ (raise "invalid scalar WIT type"))))
 
-(struct/private FlatBudget [(mut slots i32/T) (error text/T)])
+; Maps each interface whose resources this component defines to whether the world also imports it.
+(type/alias Defined (map/T text/T bool/T))
 
-(fn/private record-budget [] FlatBudget
-  (new FlatBudget 65536 "WIT value expansion exceeds 65536 scalar fields"))
+(struct/private FlatBudget [(mut slots i32/T) (error text/T) (defined Defined)])
+
+(fn/private record-budget [(defined Defined)] FlatBudget
+  (new FlatBudget 65536 "WIT value expansion exceeds 65536 scalar fields" defined))
+
+; Marks the exported version of a type that also exists on the import side.
+; WIT labels cannot contain two adjacent hyphens, so the prefix cannot clash with another type.
+(fn/private exported-label [(label text/T)] text/T (text/format "export--" label))
+
+(fn/private holds-exported [(value wit-binding/Value)] bool/T
+  (match value
+    ((Handle _ {:name}) (text/starts-with name "export--"))
+    ((List element) (holds-exported element))
+    ((Product _ fields) (array/any fields (lambda [field] (holds-exported (get field value)))))
+    ((Choice _ cases) (array/any cases (lambda [item]
+      (match (get item payload) ((Some value) (holds-exported value)) (_ false)))))
+    (_ false)))
 
 (fn/private take-slot [(budget FlatBudget)] (result/T unit/T text/T)
   (let slots (get budget slots)
@@ -321,7 +337,8 @@
             (value (try/result (adapter-value graph budget (field row "type") (+ depth 1))))]
             (variant _ Ok (new wit-binding/RecordField name value)))))))
       (_ (raise "expected nonempty WIT record fields"))))]
-    (variant _ Ok (variant _ Product (variant _ Named label) fields))))
+    (let value (variant wit-binding/Value Product (variant _ Named label) fields)
+      (variant _ Ok (if (holds-exported value) (variant _ Product (variant _ Named (exported-label label)) fields) value)))))
 
 (fn/private named-variant [(graph Graph) (budget FlatBudget) (id text/T) (item json/T) (body json/T) (depth i32/T)]
   (result/T wit-binding/Value text/T)
@@ -340,10 +357,11 @@
               ((:as _ value) (variant _ Some (try/result (adapter-value graph budget value (+ depth 1)))))))]
             (variant _ Ok (wit-binding/variant-case name payload)))))))
       (_ (raise "expected nonempty WIT variant cases"))))]
-    (variant _ Ok (variant _ Choice (variant _ Named label) cases))))
+    (let value (variant wit-binding/Value Choice (variant _ Named label) cases)
+      (variant _ Ok (if (holds-exported value) (variant _ Choice (variant _ Named (exported-label label)) cases) value)))))
 
 ; Follows aliases to the interface that owns the resource because its drop import belongs there.
-(fn/private named-resource [(graph Graph) (ref json/T) (depth i32/T)] (result/T wit-binding/NominalType text/T)
+(fn/private named-resource [(graph Graph) (defined Defined) (ref json/T) (depth i32/T)] (result/T wit-binding/NominalType text/T)
   (match (try/result (resolve-alias graph ref depth))
     ((:as (Number id) index)
       (let/* [
@@ -356,8 +374,11 @@
               (match (field interface "name")
                 ((Null) (raise "unsupported resource in an inline WIT interface"))
                 (_ (try/result (module-name graph interface ""))))))
-          (_ "$root")))]
-        (variant _ Ok (new wit-binding/NominalType (variant _ Resource module (try/result (name item))) label))))
+          (_ "$root")))
+        (field (try/result (name item)))]
+        (variant _ Ok (match (map/get defined module)
+          ((Some imported) (new wit-binding/NominalType (variant _ Defined module field) (if imported (exported-label label) label)))
+          (_ (new wit-binding/NominalType (variant _ Resource module field) label))))))
     (_ (raise "expected a WIT resource"))))
 
 (fn/private optional-payload [(graph Graph) (budget FlatBudget) (value json/T) (depth i32/T)] (result/T wit-binding/Value text/T)
@@ -377,7 +398,7 @@
               (try/result (take-slot budget))
               (variant _ Ok (variant _ Handle
                 (if (text/= kind "own") (variant wit-binding/Ownership Own) (variant wit-binding/Ownership Borrow))
-                (try/result (named-resource graph ref (+ depth 1)))))))
+                (try/result (named-resource graph (get budget defined) ref (+ depth 1)))))))
           ((Object (:array {key "list" value body}))
             (do
               (try/result (take-slot budget))
@@ -400,16 +421,16 @@
           (_ (scalar-slot graph budget index)))))
     ((:as _ leaf) (scalar-slot graph budget leaf))))
 
-(fn/private adapter-parameters [(graph Graph) (item json/T)] (result/T (array/T wit-binding/Value) text/T)
-  (let budget (record-budget)
+(fn/private adapter-parameters [(graph Graph) (defined Defined) (item json/T)] (result/T (array/T wit-binding/Value) text/T)
+  (let budget (record-budget defined)
     (match (field item "params")
       ((Array rows) (array/try-map rows (lambda [row] (adapter-value graph budget (field row "type") 0))))
       (_ (raise "expected WIT parameters")))))
 
-(fn/private adapter-result [(graph Graph) (item json/T)] (result/T wit-binding/Value text/T)
+(fn/private adapter-result [(graph Graph) (defined Defined) (item json/T)] (result/T wit-binding/Value text/T)
   (match (field item "result")
     ((Null) (variant _ Ok (variant _ Primitive "unit")))
-    ((:as _ value) (adapter-value graph (record-budget) value 0))))
+    ((:as _ value) (adapter-value graph (record-budget defined) value 0))))
 
 ; Replaces the bracketed ABI spelling with a dX name such as `file--read`.
 (fn/private function-label [(label text/T) (kind json/T)] (result/T text/T text/T)
@@ -423,20 +444,20 @@
       ((Some [_ path]) (text/join (text/split path ".") "--"))
       (_ label)))))
 
-(fn/private adapter-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T)]
+(fn/private adapter-declaration [(graph Graph) (defined Defined) (module text/T) (prefix text/T) (label text/T) (item json/T)]
   (result/T wit-binding/Function text/T)
   (let/* [
     (local (try/result (function-label label (field item "kind"))))
     (_ (if (wit-id/is-identifier prefix) () (raise "invalid WIT function name")))
-    (params (try/result (adapter-parameters graph item)))
-    (result (try/result (adapter-result graph item)))]
+    (params (try/result (adapter-parameters graph defined item)))
+    (result (try/result (adapter-result graph defined item)))]
     (variant _ Ok (new wit-binding/Function module label prefix local params result))))
 
-(fn/private add-adapter [(graph Graph) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
+(fn/private add-adapter [(graph Graph) (defined Defined) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
   (let/* [
     (label (try/result (name item)))
-    (entry (try/result (adapter-declaration graph module prefix label item)
+    (entry (try/result (adapter-declaration graph defined module prefix label item)
       :map-error (lambda [why] (text/format module "#" label ": " why))))]
     (variant _ Ok (vector/push rows entry))))
 
@@ -471,7 +492,7 @@
     ((Choice _ cases) (remember-cases items cases))
     (_ ())))
 
-(fn/private collect-type [(graph Graph) (items (map/T text/T wit-binding/NominalType)) (value json/T)]
+(fn/private collect-type [(graph Graph) (defined Defined) (items (map/T text/T wit-binding/NominalType)) (value json/T)]
   (result/T unit/T text/T)
   (match (try/result (resolve-alias graph value 0))
     ((:as (Number id) index)
@@ -480,16 +501,16 @@
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
           ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list" "handle")}))
-            (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget) index 0)))))
+            (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget defined) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
 (struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut payloads bool/T) (mut payload-result bool/T) (mut strings bool/T) (elements (map/T text/T wit-binding/Value))])
 
-(fn/private size-abi-area [(graph Graph) (item json/T) (area AbiArea)] unit/T
+(fn/private size-abi-area [(graph Graph) (defined Defined) (item json/T) (area AbiArea)] unit/T
   (let/* [
-    (params (result/value-or (adapter-parameters graph item) (array/literal _)))
-    (value (result/value-or (adapter-result graph item) (variant wit-binding/Value Primitive "unit")))
+    (params (result/value-or (adapter-parameters graph defined item) (array/literal _)))
+    (value (result/value-or (adapter-result graph defined item) (variant wit-binding/Value Primitive "unit")))
     (payload-result (wit-binding/has-payload value))
     (parameters (wit-binding/parameter-size params))
     (result (wit-binding/result-size value))
@@ -508,79 +529,94 @@
   (AdapterFunctions (vector/T wit-binding/Function)) (NominalTypes (map/T text/T wit-binding/NominalType))
   (AbiMemory AbiArea))
 
-(fn/private visit-function [(graph Graph) (out Collect) (module text/T) (prefix text/T) (item json/T)]
+(fn/private visit-function [(graph Graph) (defined Defined) (out Collect) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
   (match out
     ((Interfaces _) (variant _ Ok ()))
     ((Functions rows) (add graph rows module item))
-    ((AdapterFunctions rows) (add-adapter graph rows module prefix item))
-    ((AbiMemory area) (variant _ Ok (size-abi-area graph item area)))
+    ((AdapterFunctions rows) (add-adapter graph defined rows module prefix item))
+    ((AbiMemory area) (variant _ Ok (size-abi-area graph defined item area)))
     ((NominalTypes items)
       (do
         (try/result (match (field item "params")
-          ((Array rows) (array/try-for-each rows (lambda [row] (collect-type graph items (field row "type")))))
+          ((Array rows) (array/try-for-each rows (lambda [row] (collect-type graph defined items (field row "type")))))
           (_ (raise "expected WIT parameters"))))
-        (collect-type graph items (field item "result"))))))
+        (collect-type graph defined items (field item "result"))))))
 
-(fn/private owned-resources [(graph Graph) (interface json/T)] (result/T (array/T wit-binding/NominalType) text/T)
+(fn/private owned-resources [(graph Graph) (defined Defined) (interface json/T)] (result/T (array/T wit-binding/NominalType) text/T)
   (match (field interface "types")
     ((Object rows)
       (let resources (try/result (array/try-map rows (lambda [(row json/Member)] (result/T (option/T wit-binding/NominalType) text/T)
         (match (field (try/result (lookup (get graph types) (get row value))) "kind")
-          ((String "resource") (result/map (named-resource graph (get row value) 0) (variant/fn (option/T wit-binding/NominalType) Some)))
+          ((String "resource") (result/map (named-resource graph defined (get row value) 0) (variant/fn (option/T wit-binding/NominalType) Some)))
           (_ (variant _ Ok (variant _ None)))))))
         (variant _ Ok (array/filter-map resources (lambda [item] item)))))
     (_ (variant _ Ok (array/literal _)))))
 
 ; Adds the state and destructor of every exported resource, including one that no function mentions.
-(fn/private visit-exported-resources [(graph Graph) (out Collect) (module text/T) (prefix text/T) (interface json/T)]
+(fn/private visit-exported-resources [(graph Graph) (defined Defined) (out Collect) (module text/T) (prefix text/T) (interface json/T)]
   (result/T unit/T text/T)
   (match out
     ((AdapterFunctions rows)
-      (variant _ Ok (array/for-each (try/result (owned-resources graph interface)) (lambda [item]
+      (variant _ Ok (array/for-each (try/result (owned-resources graph defined interface)) (lambda [item]
         (vector/push rows (wit-binding/destructor module prefix item))))))
     ((NominalTypes items)
-      (variant _ Ok (array/for-each (try/result (owned-resources graph interface)) (lambda [item] (remember-type items item)))))
+      (variant _ Ok (array/for-each (try/result (owned-resources graph defined interface)) (lambda [item] (remember-type items item)))))
     (_ (variant _ Ok ()))))
 
-; Lists the exported interfaces that define resources.
-; An interface on both sides of a world has two resource types with one WIT name.
-(fn/private defined-modules [(graph Graph) (world json/T)] (result/T (set/T text/T) text/T)
-  (let/* [
-    (modules ((set/create text/T)))
-    (inspect (lambda [(side text/T) (check (-> text/T (result/T unit/T text/T)))] (result/T unit/T text/T)
-      (match (field world side)
-        ((Object rows) (array/try-for-each rows (lambda [(row json/Member)] (result/T unit/T text/T)
-          (match (get row value)
-            ((Object (:array {key "interface" value ref}))
-              (let interface (try/result (lookup (get graph interfaces) (field ref "id")))
-                (if (= (array/length (try/result (owned-resources graph interface))) 0) (variant _ Ok ())
-                  (check (try/result (module-name graph interface (get row key)))))))
-            (_ (variant _ Ok ()))))))
-        (_ (raise (text/format "expected WIT " side))))))
-    (_ (try/result (inspect "exports" (lambda [module] (do (set/insert modules module) (variant _ Ok ()))))))
-    (_ (try/result (inspect "imports" (lambda [module]
-      (if (set/contains modules module) (raise (text/format module ": unsupported resource interface on both sides of a world"))
-        (variant _ Ok ()))))))]
-    (variant _ Ok modules)))
+(fn/private defines-resource [(graph Graph) (interface json/T)] bool/T
+  (match (field interface "types")
+    ((Object rows) (array/any rows (lambda [(row json/Member)]
+      (match (lookup (get graph types) (get row value))
+        ((Ok item) (match (field item "kind") ((String "resource") true) (_ false)))
+        (_ false)))))
+    (_ false)))
 
-(fn/private visit [(graph Graph) (out Collect) (entry json/Member) (exported bool/T)] (result/T unit/T text/T)
+(fn/private resource-modules [(graph Graph) (world json/T) (side text/T)] (result/T (array/T text/T) text/T)
+  (match (field world side)
+    ((Object rows)
+      (result/map (array/try-map rows (lambda [(row json/Member)] (result/T (option/T text/T) text/T)
+        (match (get row value)
+          ((Object (:array {key "interface" value ref}))
+            (let interface (try/result (lookup (get graph interfaces) (field ref "id")))
+              (if (defines-resource graph interface)
+                (variant _ Ok (variant _ Some (try/result (module-name graph interface (get row key)))))
+                (variant _ Ok (variant _ None)))))
+          (_ (variant _ Ok (variant _ None))))))
+        (lambda [rows] (array/filter-map rows (lambda [item] item)))))
+    (_ (raise (text/format "expected WIT " side)))))
+
+; Finds the interfaces whose resources this component implements.
+; An interface on both sides of the world has two resource types with one WIT name.
+(fn/private defined-modules [(graph Graph) (world json/T)] (result/T Defined text/T)
+  (let/* [
+    (imported (try/result (resource-modules graph world "imports")))
+    (exported (try/result (resource-modules graph world "exports")))
+    (defined ((map/create text/T bool/T)))]
+    (do
+      (array/for-each exported (lambda [module]
+        (map/put defined module (array/any imported (lambda [other] (text/= module other))))))
+      (variant _ Ok defined))))
+
+; Visits an entry of a world.
+; Functions of an exported interface refer to this component's own resources, while world-level functions refer to imports.
+(fn/private visit [(graph Graph) (defined Defined) (out Collect) (entry json/Member) (exported bool/T)] (result/T unit/T text/T)
   (match (get entry value)
     ((Object (:array {key "function" value item}))
-      (visit-function graph out "$root" "root" item))
+      (visit-function graph ((map/create text/T bool/T)) out "$root" "root" item))
     ((Object (:array {key "type"})) (variant _ Ok ()))
     ((Object (:array {key "interface" value ref}))
       (let/* [
         (item (try/result (lookup (get graph interfaces) (field ref "id"))))
         (module (try/result (module-name graph item (get entry key))))
         (prefix (match (field item "name") ((String value) value) (_ (get entry key))))
-        (_ (if exported (try/result (visit-exported-resources graph out module prefix item)) ()))]
+        (_ (if exported (try/result (visit-exported-resources graph defined out module prefix item)) ()))]
         (match out
           ((Interfaces names) (variant _ Ok (vector/push names module)))
           (_
             (match (field item "functions")
               ((Object members) (array/try-for-each members
-                (lambda [row] (visit-function graph out module prefix (get row value)))))
+                (lambda [row] (visit-function graph defined out module prefix (get row value)))))
               (_ (raise "expected WIT interface functions")))))))
     (_ (raise "unsupported WIT import"))))
 
@@ -704,9 +740,12 @@
 
 (fn/private collect-world [(doc Graph) (world json/T) (out Collect) (side text/T :default "imports")]
   (result/T unit/T text/T)
-  (match (field world side)
-    ((Object fields) (array/try-for-each fields (lambda [row] (visit doc out row (text/= side "exports")))))
-    (_ (raise (text/format "expected WIT " side)))))
+  (let/* [
+    (exported (text/= side "exports"))
+    (defined (if exported (try/result (defined-modules doc world)) ((map/create text/T bool/T))))]
+    (match (field world side)
+      ((Object fields) (array/try-for-each fields (lambda [row] (visit doc defined out row exported))))
+      (_ (raise (text/format "expected WIT " side))))))
 
 (fn/private binding-world [(doc Graph) (world text/T)] (result/T json/T text/T)
   (result/of-option (try/result (named-member doc (get doc worlds) world 0))
@@ -731,7 +770,6 @@
       (items (try/result (adapter-functions graph world "exports")))
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
-      (_ (try/result (defined-modules doc selected)))
       (incoming (try/result (abi-area doc selected "imports" ((map/create text/T wit-binding/Value)))))]
       (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads)) (get incoming payload-result)))
     (raise "Expected a dX implementation module name")))
@@ -755,12 +793,11 @@
     (elements ((map/create text/T wit-binding/Value)))
     (incoming (try/result (abi-area doc selected "imports" elements)))
     (outgoing (try/result (abi-area doc selected "exports" elements)))
-    (defined (try/result (defined-modules doc selected)))
     (caller (get incoming frame))
     (callee (get outgoing parameters))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
       (if (> caller callee) caller callee) (get outgoing result)
-      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings)) elements defined))))
+      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings)) elements))))
 
 ; Generates every module that a component entry needs, with the file name of each module.
 ; Omits the import module without imported functions and the type module when neither adapter uses it.

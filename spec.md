@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate adapters for a world that imports and exports the same resource interface.
-Give each side its own dX types and test the result with a component that wraps another implementation of the interface.
+Write a guide that builds a WASI component from an empty directory.
+Cover the world, generated adapters, resource ownership, tests and running the result, and check every command in the guide.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -199,6 +199,7 @@ The [WASI line counter](docs/spec/components.md#wasi-command) uses generated ada
 The [WASI HTTP service](docs/spec/components.md#wasi-http-service) implements `incoming-handler` and streams request bodies back.
 The [WASI fetch command](docs/spec/components.md#wasi-http-client) sends requests through `outgoing-handler` and waits with a pollable.
 [Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.
+A component can [import and export the same interface](docs/spec/components.md#interfaces-on-both-sides-of-a-world) to wrap another implementation.
 [Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.
 [Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.

@@ -2076,8 +2076,7 @@ def exported_resources(root):
     contract = f'''package demo:stored@1.0.0;
       interface wire {{ resource file {{ {members} }} {others} }}
       world provider {{ export wire; }}
-      world bridge {{ import wire; export check: func(mode: u32) -> u32; }}
-      world both {{ import wire; export wire; }}'''.encode()
+      world bridge {{ import wire; export check: func(mode: u32) -> u32; }}'''.encode()
     packages = adapter_pair(root, "stored", contract)
     provider, serve = packages["provider"]
     bridge, run = packages["bridge"]
@@ -2159,14 +2158,144 @@ def exported_resources(root):
         failed = subprocess.run(("wasmtime", "run", "--invoke", f"check({mode})", binary), capture_output=True)
         assert failed.returncode == 134 and b"wasm `unreachable` instruction executed" in failed.stderr, (mode, failed)
 
-    both = root / "both"
-    (both / "wit").mkdir(parents=True)
-    put(both / "wit/api.wit", contract)
-    put(both / "lib.dx", b'''(library "both" (target entry (component "adapter.dx") (world "demo:stored/both@1.0.0")))''')
-    reject = launcher(both, {**os.environ, "DX_CACHE_DIR": str(both / "cache")})
-    for flags in (("--type-declarations",), ("--export-adapters", "logic")):
-        assert "demo:stored/wire@1.0.0: unsupported resource interface on both sides of a world" in reject(
-            1, "deps", "--wit", "--target", "entry", *flags)
+
+def wrapped_resources(root):
+    functions = [
+        ("[constructor]file", "constructor(name: string);", "(name: string) -> own<resource file>"),
+        ("[method]file.name", "name: func() -> string;", "(self: borrow<resource file>) -> string"),
+        ("grow", "grow: func(value: entry) -> entry;",
+         "(value: record entry { size: u32, item: own<resource file> }) -> record entry { size: u32, item: own<resource file> }"),
+        ("move", "move: func(value: slot) -> slot;",
+         "(value: variant slot { empty, full(own<resource file>) }) -> variant slot { empty, full(own<resource file>) }"),
+        ("note", "note: func(value: label) -> label;",
+         "(value: record label { text: string }) -> record label { text: string }"),
+        ("join", "join: func(items: list<borrow<file>>) -> string;", "(items: list<borrow<resource file>>) -> string"),
+        ("live", "live: func() -> u32;", "() -> u32"),
+    ]
+    members = " ".join(source for name, source, _ in functions if name.startswith("["))
+    others = " ".join(source for name, source, _ in functions if not name.startswith("["))
+    contract = f'''package demo:layered@1.0.0;
+      interface wire {{
+        resource file {{ {members} }}
+        record entry {{ size: u32, item: file }}
+        variant slot {{ empty, full(file) }}
+        record label {{ text: string }}
+        {others}
+      }}
+      world provider {{ export wire; }}
+      world wrapper {{ import wire; export wire; }}
+      world mixed {{ use wire.{{file}}; import wire; export wire; export peek: func(item: borrow<file>) -> string; }}
+      world bridge {{ import wire; export check: func() -> u32; }}'''.encode()
+    targets = ("provider", "wrapper", "mixed", "bridge")
+    packages = adapter_pair(root, "layered", contract, targets)
+    for target in targets:
+        package, run = packages[target]
+        if target != "provider":
+            put(package / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+            run(0, "fmt", "--check", "incoming.dx")
+        run(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
+    types = (packages["wrapper"][0] / "wit-type.dx").read_text()
+    # Only the types that contain a resource need a version for each side.
+    for name, count in (("record--entry", 1), ("record--export--entry", 1), ("variant--slot", 1), ("variant--export--slot", 1),
+                        ("record--label", 1), ("record--export--label", 0), ("resource--file", 1), ("resource--export--file", 1)):
+        assert len(re.findall(rf"(?m)^\((?:struct|struct/opaque|enum) {name} ", types)) == count, (name, types)
+
+    provider, serve = packages["provider"]
+    put(provider / "wit-state.dx", b"(struct file [(name text/T)])")
+    put(provider / "logic.dx", b'''(import std/array)
+(import std/text)
+(import wit-state)
+(import wit-type)
+(global/private (mut count) i32/T 0)
+(fn wire--file--constructor [(name text/T)] wit-type/resource--file
+  (do (global/set count (+ (global/get count) 1)) (wit-type/new--file (new wit-state/file name))))
+(fn wire--file--destructor [(state wit-state/file)] unit/T (global/set count (- (global/get count) 1)))
+(fn wire--file--name [(self wit-type/resource--file)] text/T (get (wit-type/state--file self) name))
+(fn wire--grow [(value wit-type/record--entry)] wit-type/record--entry
+  (new wit-type/record--entry (+ (get value size) 1) (get value item)))
+(fn wire--move [(value wit-type/variant--slot)] wit-type/variant--slot value)
+(fn wire--note [(value wit-type/record--label)] wit-type/record--label
+  (new wit-type/record--label (text/format (get value text) "!")))
+(fn wire--join [(items (array/T wit-type/resource--file))] text/T (text/join (array/map items wire--file--name) "+"))
+(fn wire--live [] i32/T (global/get count))''')
+
+    state = b'''(import std/option)
+(import wit-type)
+(struct export--file [(mut inner (option/T wit-type/resource--file))])'''
+    logic = b'''(import std/array)
+(import std/option)
+(import std/text)
+(import incoming)
+(import wit-state)
+(import wit-type)
+(fn/private wrap [(item wit-type/resource--file)] wit-type/resource--export--file
+  (wit-type/new--export--file (new wit-state/export--file (variant _ Some item))))
+(fn/private inner [(item wit-type/resource--export--file)] wit-type/resource--file
+  (match (get (wit-type/state--export--file item) inner) ((Some file) file) (_ (trap))))
+; Moves the wrapped file out so that the destructor leaves it alone.
+(fn/private unwrap [(item wit-type/resource--export--file)] wit-type/resource--file
+  (let file (inner item)
+    (do
+      (set (wit-type/state--export--file item) inner (variant _ None))
+      (wit-type/drop--export--file item)
+      file)))
+(fn wire--file--constructor [(name text/T)] wit-type/resource--export--file
+  (wrap (incoming/wire--file--constructor (text/format "<" name ">"))))
+(fn wire--file--destructor [(state wit-state/export--file)] unit/T
+  (match (get state inner) ((Some file) (wit-type/drop--file file)) (_ ())))
+(fn wire--file--name [(self wit-type/resource--export--file)] text/T (incoming/wire--file--name (inner self)))
+(fn wire--grow [(value wit-type/record--export--entry)] wit-type/record--export--entry
+  (let {:size :item} (incoming/wire--grow (new wit-type/record--entry (* (get value size) 10) (unwrap (get value item))))
+    (new wit-type/record--export--entry size (wrap item))))
+(fn wire--move [(value wit-type/variant--export--slot)] wit-type/variant--export--slot
+  (match value
+    ((case-empty) (variant _ case-full (wire--file--constructor "filled")))
+    ((case-full item)
+      (match (incoming/wire--move (variant wit-type/variant--slot case-full (unwrap item)))
+        ((case-full file) (variant _ case-full (wrap file)))
+        (_ (trap))))))
+(fn wire--note [(value wit-type/record--label)] wit-type/record--label (incoming/wire--note value))
+(fn wire--join [(items (array/T wit-type/resource--export--file))] text/T (incoming/wire--join (array/map items inner)))
+(fn wire--live [] i32/T (incoming/wire--live))'''
+    for target, extra in (("wrapper", b""), ("mixed", b'''
+(fn root--peek [(item wit-type/resource--file)] text/T (incoming/wire--file--name item))''')):
+        package, run = packages[target]
+        put(package / "wit-state.dx", state)
+        put(package / "logic.dx", logic + extra)
+        run(0, "build", "--target", "entry", "-o", root / f"{target}.wasm")
+
+    bridge, run = packages["bridge"]
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/text)
+(import incoming)
+(import wit-type)
+(fn root--check [] i32/T
+  (let/* [
+    (first (incoming/wire--file--constructor "a"))
+    (second (incoming/wire--file--constructor "b"))
+    (joined (incoming/wire--join (array/literal _ first second first)))
+    ({:size :item} (incoming/wire--grow (new wit-type/record--entry 4 first)))
+    (grown (incoming/wire--file--name item))
+    (moved (match (incoming/wire--move (variant wit-type/variant--slot case-full second)) ((case-full file) file) (_ (trap))))
+    (filled (match (incoming/wire--move (variant wit-type/variant--slot case-empty)) ((case-full file) file) (_ (trap))))
+    (names (text/join (array/map (array/literal _ moved filled) incoming/wire--file--name) ","))
+    (note (get (incoming/wire--note (new wit-type/record--label "hi")) text))
+    (live (incoming/wire--live))
+    (_ (array/for-each (array/literal _ item moved filled) wit-type/drop--file))]
+    (if (and (text/= joined "<a>+<b>+<a>") (= size 41) (text/= grown "<a>") (text/= names "<b>,<filled>")
+          (text/= note "hi!") (= live 3) (= (incoming/wire--live) 0))
+      73 (trap))))''')
+    stage = root / "stage"
+    stage.mkdir()
+    signatures = [(name, signature) for name, _, signature in functions]
+    serve(0, "build", "--target", "entry", "-o", stage / "inner.wasm")
+    wrapper, wrap = packages["wrapper"]
+    publish_component(wrapper, wrap, stage / "inner.wasm", "wire", "demo:layered/wire@1.0.0", signatures)
+    # The linked wrapper has no imports left, so it can provide the same interface to the bridge.
+    (stage / "outer.wasm").write_bytes(compose_bridge(root, wrap).read_bytes())
+    (root / "composed.wasm").unlink()
+    publish_component(bridge, run, stage / "outer.wasm", "wire", "demo:layered/wire@1.0.0", signatures)
+    check_invocations(compose_bridge(root, run), (("check()", "73"),))
 
 
 def adapter_files(root):
@@ -2812,6 +2941,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     list_adapters(directory / "list adapters")
     resource_adapters(directory / "resource adapters")
     exported_resources(directory / "exported resources")
+    wrapped_resources(directory / "wrapped resources")
     adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")
 PYTHON

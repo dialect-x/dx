@@ -268,7 +268,31 @@ It also provides a destructor that receives the state once, when the last owner 
 
 Drop any owned resources stored in the state from the destructor.
 Ownership follows the same rules as for imported resources, so a borrowed `self` expires when the method returns.
-A world cannot both import and export an interface that defines a resource, because each side would have its own type.
+
+### Interfaces on both sides of a world
+
+A component can import and export the same interface, for example to add logging around another implementation.
+Each side has its own resource type, so a handle from one side is not valid on the other.
+The generated name of the exported type starts with `export--`.
+
+| WIT type | Imported | Exported |
+| --- | --- | --- |
+| `resource file` | `resource--file` | `resource--export--file` |
+| `record entry { item: file }` | `record--entry` | `record--export--entry` |
+| `record label { text: string }` | `record--label` | `record--label` |
+
+A record or variant has two versions only if it contains such a resource.
+Other types are shared, so the component can pass their values through unchanged.
+Functions exported directly by the world use the imported type.
+
+Declare the state as `export--file` in `wit-state.dx` and keep the imported resource in it.
+
+```lisp
+(struct export--file [(mut inner (option/T wit-type/resource--file))])
+```
+
+To give an imported resource back to its owner, move it out of the state before dropping the exported resource.
+Otherwise the destructor drops it.
 
 ### WASI command
 
