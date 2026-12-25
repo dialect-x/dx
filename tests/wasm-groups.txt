@@ -85,6 +85,7 @@ continuation-link-recovery module
 atomic-recovery module
 simd-recovery module
 callback-entry-recovery module
+callback-subtype-recovery module
 continuation-recovery focused
 gc-recovery focused
 callback-recovery focused

@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkSubtypeBoundaries(compile, assemble, recover, recoverAll)
   checkLocalSubtypes(compile, assemble, recover, recoverAll)
   checkContravariantCalls(compile, assemble, recover)
   checkCovariantCalls(compile, assemble, recover)
@@ -1041,86 +1040,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkSubtypeBoundaries(compile, assemble, recover, recoverAll) {
-  const types = `(type $base (sub (func (param eqref) (result anyref))))
-    (type $child (sub final $base (func (param anyref) (result (ref i31)))))`
-  const provider = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
-    (func $child (export "child") (type $child) i32.const 42 ref.i31)
-    (func (export "base") (type $base) ref.null any)
-    (func (export "supply") (result (ref $child)) ref.func $child))`))).exports
-  const original = assemble(`(module ${types}
-    (import "api" "supply" (func $supply (result (ref $child))))
-    (func (export "run") (param (ref $child)) (result anyref)
-      ref.null eq local.get 0 call_ref $base)
-    (func (export "tail") (param (ref null $child)) (result anyref)
-      ref.null eq local.get 0 return_call_ref $base)
-    (func (export "up") (param (ref $child)) (result (ref $base)) local.get 0)
-    (func (export "maybe") (param (ref null $child)) (result (ref null $base)) local.get 0)
-    (func (export "get") (result (ref $child)) call $supply))`)
-  const client = new WebAssembly.Module(assemble(`(module ${types}
-    (import "dx" "get" (func $get (result (ref $child))))
-    (import "dx" "up" (func $up (param (ref $child)) (result (ref $base))))
-    (import "dx" "run" (func $run (param (ref $child)) (result anyref)))
-    (func (export "invoke") (result anyref) call $get call $run)
-    (func (export "viaParent") (result anyref) ref.null eq call $get call $up call_ref $base))`))
-  const rebuilt = compile(recoverAll(original))
-  for (const [bytes, whole] of [
-    [original, true], [rebuilt, true], [compile(recoverAll(rebuilt)), true],
-    [compile(recover(original, 'run')), false],
-  ]) {
-    const dx = new WebAssembly.Instance(new WebAssembly.Module(bytes), {api: provider}).exports
-    assert.equal(dx.run(provider.child), 42)
-    assert.throws(() => dx.run(provider.base), TypeError)
-    if (!whole) {
-      assert.deepEqual(Object.keys(dx), ['run'])
-      continue
-    }
-    assert.equal(dx.tail(provider.child), 42)
-    assert.throws(() => dx.tail(null), WebAssembly.RuntimeError)
-    assert.equal(dx.up(provider.child), provider.child)
-    assert.equal(dx.maybe(null), null)
-    assert.equal(dx.maybe(provider.child), provider.child)
-    const linked = new WebAssembly.Instance(client, {dx}).exports
-    assert.equal(linked.invoke(), 42)
-    assert.equal(linked.viaParent(), 42)
-  }
-  for (const body of [
-    '(result (ref $child)) local.get 0',
-    '(result (ref i31)) ref.null any local.get 0 call_ref $child',
-    '(result (ref i31)) ref.null any local.get 0 return_call_ref $child',
-  ]) {
-    const bad = assemble(`(module ${types} (func (export "bad") (param (ref $base)) ${body}))`)
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'bad'), 'invalid')
-  }
-  // Matching child signatures are interchangeable only when the parents also match.
-  const duplicate = input => assemble(`(module ${types}
-    (type $other (sub (func (param ${input}) (result anyref))))
-    (type $copy (sub final $other (func (param anyref) (result (ref i31)))))
-    (func (export "run") (param (ref $child)) (result (ref i31))
-      ref.null any local.get 0 call_ref $copy))`)
-  const copy = duplicate('eqref')
-  const source = recover(copy, 'run')
-  assert.equal(source.split(':wasm/parent ').length - 1, 1)
-  for (const bytes of [copy, compile(source)]) {
-    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.equal(run(provider.child), 42)
-  }
-  const unrelated = duplicate('i31ref')
-  assert.equal(WebAssembly.validate(unrelated), false)
-  assert.equal(recover(unrelated, 'run'), 'invalid')
-  // The child signature alone hides a nominal record in its parent.
-  const hidden = `(type $record (struct (field i32)))
-    (type $base (sub (func (param (ref null $record)))))
-    (type $child (sub final $base (func (param anyref))))`
-  for (const signature of ['(type $child)', '(param (ref $child))']) {
-    const raw = assemble(`(module ${hidden}
-      (import "api" "use" (func $use ${signature})) (export "use" (func $use)))`)
-    assert.equal(WebAssembly.validate(raw), true)
-    assert.equal(recover(raw, 'use'), 'signature')
-  }
 }
 
 function checkLocalSubtypes(compile, assemble, recover, recoverAll) {

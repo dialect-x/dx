@@ -1,0 +1,38 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+; Returning a different child with the same behavior would pass a call through the parent.
+(fn/private forwards [(bytes byte-array/T) (exports (list/T wasm/Export)) (name text/T)] bool/T
+  (let/* [
+    (index (match (list/find exports (lambda [item] (text/= (get item name) name)))
+      ((Some {kind (Function) index i}) i)
+      (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))]
+    (match (wasm/body-instructions bytes (array/get bodies (- index 1)))
+      ((Ok (Link (LocalGet i) (Link (End) (Empty)))) (= i 0))
+      (_ false))))
+
+(fn/private check [(file text/T) (selected bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (ok (if selected
+      (match exports
+        ((Link {kind (Function) name n} (Empty)) (text/= n "run"))
+        (_ false))
+      (match (wasm/imports bytes)
+        ((Ok (Link {descriptor (Function _)} (Empty)))
+          (and (forwards bytes exports "up") (forwards bytes exports "maybe")))
+        (_ false))))]
+    (if ok () (do (cli/eprintln (text/format "Unexpected callback boundary in " file)) (cli/exit 1)))))
+
+; Checks function identity across upcasts and the selected export list.
+(fn main [] unit/T
+  (do
+    (check "subject.wasm" false)
+    (check "subject-all.wasm" false)
+    (check "subject-again.wasm" false)
+    (check "selected.wasm" true)))

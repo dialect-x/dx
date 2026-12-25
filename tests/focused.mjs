@@ -17,7 +17,7 @@ async function checkInterface(work, compile) {
   delete checks['gc-recovery']
   const selection = adapter ? ['--adapter', adapter] : ['--compiler', selected]
   const child = (name, ...groups) => [name, process.execPath, '--disable-warning=ExperimentalWarning',
-    'tests/focused.mjs', ...selection, ...groups]
+    'tests/focused.mjs', '--interface-worker', ...selection, ...groups]
   const tasks = [child('gc', 'gc-recovery')]
   if (jobs > 2) tasks.push(child('other', ...Object.keys(checks)))
   const pending = runChecks(tasks, jobs - 1, {
@@ -31,8 +31,10 @@ async function checkInterface(work, compile) {
 }
 
 let recoveryFixture
+// The parent owns the shared drivers even when a child runs the callback reader.
+const interfaceWorker = process.argv[2] === '--interface-worker'
 // GC continuation execution still needs V8, so keep this driver outside the shared inventory.
-const drivers = [...sharedGroups(), 'continuation-recovery']
+const drivers = interfaceWorker ? [] : [...sharedGroups(), 'continuation-recovery']
 const groups = {
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [
     name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
@@ -46,13 +48,13 @@ const groups = {
   },
 }
 
-const names = process.argv.slice(2)
+const names = process.argv.slice(interfaceWorker ? 3 : 2)
 const selected = takeCompiler(names)
 const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
 const requested = names[0] === '--jobs' ? names.splice(0, 2)[1] : undefined
 // These groups only need the module compiler and never launch the command themselves.
-const available = adapter
-  ? [...drivers, ...Object.keys(groups).filter(name => name !== 'wasm-sections')]
+const available = interfaceWorker ? Object.keys(interfaceChecks)
+  : adapter ? [...drivers, ...Object.keys(groups).filter(name => name !== 'wasm-sections')]
   : [...drivers, ...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
@@ -70,7 +72,7 @@ if (names.length === 1 && names[0] === '--list') {
     }
     const fullInterface = names.includes('wasm-interface')
     // Keep the raw decoder and round trips in their original focused selections.
-    for (const [selection, shared] of Object.entries(interfaceDrivers)) {
+    for (const [selection, shared] of Object.entries(interfaceWorker ? {} : interfaceDrivers)) {
       if (!fullInterface && !names.includes(selection)) continue
       for (const name of shared) if (!names.includes(name)) names.push(name)
     }

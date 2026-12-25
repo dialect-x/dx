@@ -183,9 +183,11 @@ try {
   // The parallel runtime checks split the interface suite once and share the private compiler copy.
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler(args) { return args.splice(0, 2)[1] }', {flag: 'wx'})
-  writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'bytes module\natomic-recovery module\nsimd-recovery module\ncallback-entry-recovery module\nsecond focused\nthird command\n', {flag: 'wx'})
+  const modules = ['bytes', 'atomic-recovery', 'simd-recovery', 'callback-entry-recovery', 'callback-subtype-recovery']
+  const inventory = modules.map(name => name + ' module\n').join('')
+  writeFileSync(join(cwd, 'tests/wasm-groups.txt'), inventory + 'second focused\nthird command\n', {flag: 'wx'})
   // The dispatch check catches a second run of any driver owned by wasm-interface.
-  for (const group of ['bytes', 'atomic-recovery', 'simd-recovery', 'callback-entry-recovery']) {
+  for (const group of modules) {
     mkdirSync(join(cwd, 'tests/wasm', group), {recursive: true})
     for (const file of ['check.dx', 'run.sh']) writeFileSync(join(cwd, 'tests/wasm', group, file), '', {flag: 'wx'})
   }
@@ -221,10 +223,27 @@ try {
   const adapterArgs = ['--adapter', compiler]
   env.NO_SEED = '1'
   assert.deepEqual(JSON.parse(wasm('--runtime', ...adapterArgs).stdout), [...adapterArgs])
-  assert.equal(wasm('--shared', '--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\ncallback-entry-recovery\n')
-  assert.equal(wasm('--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\ncallback-entry-recovery\nsecond\nthird\n')
-  assert.equal(wasm(...adapterArgs, '--list').stdout, 'bytes\natomic-recovery\nsimd-recovery\ncallback-entry-recovery\nsecond\n')
+  const sharedList = modules.join('\n') + '\n'
+  assert.equal(wasm('--shared', '--list').stdout, sharedList)
+  assert.equal(wasm('--list').stdout, sharedList + 'second\nthird\n')
+  assert.equal(wasm(...adapterArgs, '--list').stdout, sharedList + 'second\n')
   assert.equal(wasm('text').status, 1)
+  // Run the real nested scheduler against empty fixtures and count shared driver invocations.
+  copyFileSync(new URL('focused.mjs', import.meta.url), join(cwd, 'tests/focused.mjs'))
+  writeFileSync(join(cwd, 'tests/fixture.mjs'), 'export function moduleCompiler() {} export function memoryFixtures() {}', {flag: 'wx'})
+  writeFileSync(join(cwd, 'tests/binary-emission.mjs'), 'export function checkBinaryEmission() {}', {flag: 'wx'})
+  writeFileSync(join(cwd, 'tests/wasm-sections.mjs'), `
+    export const interfaceChecks = {'gc-recovery'() {}, 'callback-recovery'() {}}
+    export function interfaceFixture() {}
+    export function checkFunctionInterface() {}
+    export function checkFunctionSections() {}
+    export function checkTypeSection() {}
+    export function checkWasmSections() {}`, {flag: 'wx'})
+  writeFileSync(join(cwd, 'tests/wasm/group.sh'), 'echo "driver $1"\n')
+  const nested = wasm(...selected, '--jobs', '3', 'wasm-interface', 'callback-recovery', 'callback-entry-recovery')
+  assert.equal(nested.status, 0, nested.stderr)
+  const dispatched = nested.stdout.split('\n').filter(line => line.startsWith('driver '))
+  assert.deepEqual(dispatched.sort(), modules.slice(1).map(name => 'driver ' + name).sort())
   assert.equal(run('--list').stdout, listing.stdout)
   assert.match(run('environment').stderr, /tools\/seed\.sh/)
   delete env.NO_SEED

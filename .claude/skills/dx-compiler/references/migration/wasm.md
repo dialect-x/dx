@@ -27,7 +27,8 @@ When all requested groups have dX drivers, the shell runner starts one worker pe
 It reports results in request order and finishes the other groups after a failure.
 Use `tests/run-wasm.sh --jobs 1 bytes loops` for a serial trace or `tests/run-wasm.sh --jobs 2 bytes loops` to overlap the groups without Node.
 With two workers `wasm-interface` runs GC recovery separately.
-A third worker can run callback, atomic and SIMD recovery together.
+A third worker can run the remaining JavaScript callback checks separately.
+The parent runs the shared callback, atomic and SIMD drivers once even when you also request them explicitly.
 Each worker builds its own reader, so use `--jobs 1 wasm-interface` for a single ordered trace or when other builds occupy the host.
 The full run only assigns extra workers when every other fixture has a slot.
 
@@ -115,7 +116,9 @@ The [cast observer](../../../../../tests/wasm/callback-entry-recovery/cast.wast)
 The [branch observer](../../../../../tests/wasm/callback-entry-recovery/branch.wast) distinguishes both returned functions by signature after the checker excludes additional functions.
 The [recursive callback checks](../../../../../tests/wasm/callback-entry-recovery/cycle.sh) link the original provider to whole and selected clients across two recovery passes.
 Check the tail call operand in the emitted body because calling a local function of the same type can pass a runtime signature test.
-Use `callback-entry-recovery` for entries, casts and recursive calls or `callback-recovery` to include the remaining typed function reference cases.
+Use `callback-entry-recovery` for entries, casts and recursive calls.
+Use `callback-subtype-recovery` for [callback subtyping](../../../../../tests/wasm/callback-subtype-recovery/run.sh) across module boundaries.
+The broader `callback-recovery` group includes both shared drivers and the remaining typed function reference cases.
 Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading, diagnostics and indirect dispatch without Node.
 When an open and a final function type have identical slots, name both types explicitly in the [WAST client](../../../../../tests/wasm/cli-indirect-recovery/open.wast).
 An abbreviated parameter and result list can resolve to the open type.
