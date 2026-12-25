@@ -106,7 +106,7 @@ If the world offers only a different version, update the WIT declaration or the 
 Each word starts with a letter and may contain digits.
 Keep each package in regular `.wit` files in its own directory.
 For a world that includes another package, declare it inside `world` with `(depend NAME)` or `(depend (path "..."))`.
-A nickname selects the `wit/` directory of a direct editable dependency.
+A nickname selects the `wit/` directory of a direct editable or pinned dependency.
 For example, this declaration reads the preview world from `wit/` and its motion package from `../simulation/wit/`.
 
 ```lisp
@@ -116,6 +116,10 @@ For example, this declaration reads the preview world from `wit/` and its motion
     (world "dx:replay/preview@0.1.0"
       (depend motion))))
 ```
+
+To use a pinned revision instead, change only the library dependency to `(depend motion (git "../simulation" "0123456789abcdef0123456789abcdef01234567"))` with the full commit ID.
+Run [`dx fetch`](dependencies.md#fetching-pinned-git-libraries) and leave `(depend motion)` inside the world unchanged.
+Subsequent checks and builds use only the WIT files in the verified snapshot and work offline.
 
 Use an explicit path for a directory that contains WIT alone.
 Include transitive packages in the same list.

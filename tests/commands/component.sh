@@ -50,17 +50,7 @@ def matches(pattern, text):
     assert re.search(pattern, text, re.ASCII), text
 
 
-def targets(directory, wit, world, component):
-    root = directory / "workspace"
-    app = root / "app"
-    api = root / "local wit"
-    manifest = app / "lib.dx"
-    source = app / "motion.dx"
-    contract = api / "simulation.wit"
-    output = app / "motion.component.wasm"
-    flags = ("--workspace", "..", "--target", "motion")
-    run = launcher(app, os.environ)
-
+def warm_launcher(directory, app):
     # Allows target discovery and WIT validation while guarding against recompilation.
     warm = directory / "warm"
     warm.mkdir()
@@ -73,11 +63,24 @@ for arg do
 done
 PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
 """, 0o755)
-    hit = launcher(app, {
+    return launcher(app, {
         **os.environ,
         "PATH": f"{warm}:{os.environ['PATH']}",
         "DX_ORIGINAL_PATH": os.environ["PATH"],
     })
+
+
+def targets(directory, wit, world, component):
+    root = directory / "workspace"
+    app = root / "app"
+    api = root / "local wit"
+    manifest = app / "lib.dx"
+    source = app / "motion.dx"
+    contract = api / "simulation.wit"
+    output = app / "motion.component.wasm"
+    flags = ("--workspace", "..", "--target", "motion")
+    run = launcher(app, os.environ)
+    hit = warm_launcher(directory, app)
     app.mkdir(parents=True)
     api.mkdir()
     config = Path("app/motion/lib.dx").read_bytes().replace(
@@ -260,7 +263,7 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     shared.unlink()
     matches(r"No .wit files in .*middle/wit", hit(1, "check", *flags))
     manifest.write_bytes(named.replace(b"(depend movement)", b"(depend missing)", 1))
-    matches(r"editable dependency named 'missing'", run(1, "check", *flags))
+    matches(r"dependency named 'missing'", run(1, "check", *flags))
     manifest.write_bytes(named.replace(b"../local wit", b"../middle/wit", 1))
     matches(r"duplicate WIT directory", run(1, "deps", "--workspace", ".."))
 
@@ -322,6 +325,83 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     assert output.read_bytes() == composed, output
 
 
+def pinned_target(directory, wit, world, component):
+    app = directory / "app"
+    provider = directory / "provider"
+    (app / "wit").mkdir(parents=True)
+    (provider / "wit").mkdir(parents=True)
+    put(provider / "lib.dx", b'(library "provider")\n')
+    package, _, simulation = (wit / "simulation.wit").read_bytes().partition(b"\n")
+    put(provider / "wit" / "package 🌱.wit", package + b"\n")
+    put(provider / "wit" / "simulation.wit", simulation)
+    git = (
+        "git", "-C", provider, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+        "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false",
+    )
+    exec_checked(*git, "init", "-q", "--template=", "--object-format=sha1")
+    exec_checked(*git, "add", ".")
+    exec_checked(*git, "commit", "-qm", "Snapshot")
+    commit = exec_checked(*git, "rev-parse", "HEAD").decode("ascii").strip()
+    target = "dx:pinned/selected@0.1.0"
+    put(app / "wit" / "selected.wit",
+        f"package dx:pinned@0.1.0;\nworld selected {{ include {world}; }}\n".encode())
+    put(app / "motion.dx", Path("app/motion/motion.dx").read_bytes())
+    put(app / "lib.dx", f"""(library "motion"
+  (target motion (component "motion.dx")
+    (world "{target}" (depend movement)))
+  (depend movement (git "../provider" "{commit}")))
+""".encode())
+    run = launcher(app, os.environ)
+    hit = warm_launcher(directory, app)
+    run(0, "check", "lib.dx")
+    matches(r"missing dx.lock", run(1, "check", "--target", "motion"))
+    run(0, "fetch")
+    pin = json.loads((app / "dx.lock").read_bytes())["libraries"]["provider"]
+    cached = Path("_build/dx-deps") / pin["digest"] / "wit"
+    assert pin["files"] == ["lib.dx", "wit/package 🌱.wit", "wit/simulation.wit"], pin
+    provider.rename(directory / "offline")
+
+    graph = json.loads(run(0, "deps", "--json"))
+    motion, pinned = graph["libraries"]
+    assert graph["root"] == "motion" and motion["dependencies"] == {"movement": "provider"}, graph
+    assert pinned["name"] == "provider", graph
+    assert pinned["git"] == dict(repository=pin["repository"], commit=commit, digest=pin["digest"]), graph
+    assert motion["targets"] == [{
+        "name": "motion", "component": "motion.dx", "world": target, "path": "wit",
+        "witDependencies": [cached.as_posix()],
+    }], graph
+
+    flags = ("--target", "motion")
+    output = app / "motion.component.wasm"
+    run(0, "build", *flags)
+    good = component.read_bytes()
+    assert output.read_bytes() == good, output
+
+    # An explicit path cannot repeat the package selected by nickname.
+    declaration = (app / "lib.dx").read_bytes()
+    (app / "lib.dx").write_bytes(declaration.replace(
+        b"(depend movement)", f'(depend movement) (depend (path "{cached.as_posix()}"))'.encode()))
+    matches(r"duplicate WIT directory", run(1, "deps", "--json"))
+    matches(r"duplicate WIT directory", run(1, "check", *flags))
+    (app / "lib.dx").write_bytes(declaration)
+
+    # Warm builds stage only files listed in the lock.
+    put(app / cached / "unlisted.wit", b"invalid")
+    assert json.loads(hit(0, "deps", "--json")) == graph
+    assert json.loads(hit(0, "deps", "--json", *flags)) == {
+        "target": "motion", "world": target, "entry": "motion.dx", "imports": [],
+    }
+    hit(0, "check", *flags)
+    hit(0, "build", *flags)
+    assert output.read_bytes() == good, output
+
+    # A valid WIT edit still invalidates the pin on a warm build.
+    (app / cached / "simulation.wit").write_bytes(simulation + b"\n// Changed after fetch.\n")
+    for args in (("deps", "--json"), ("deps", "--json", *flags), ("check", *flags), ("build", *flags)):
+        matches(r"differs from dx.lock", hit(1, *args))
+    assert output.read_bytes() == good, output
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit = Path("wit/motion/0.1.0")
@@ -333,4 +413,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     exec_checked("wasm-tools", "component", "new", "-", "-o", component, input=embedded)
     exec_checked("wasm-tools", "validate", component)
     targets(directory, wit, world, component)
+    pinned_target(directory / "pinned", wit, world, component)
 PYTHON

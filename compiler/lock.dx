@@ -29,7 +29,7 @@
 (struct Snapshot [(entry Entry) (manifest manifest/T) (sources (map/T text/T text/T))])
 
 ; Resolves Git edges to cached directories before the ordinary namespace walk.
-(struct Plan [(root manifest/T) (snapshots (map/T text/T Snapshot))])
+(struct Plan [(directory text/T) (root manifest/T) (snapshots (map/T text/T Snapshot))])
 
 (fn/private hash [(text text/T)] (result/T text/T text/T)
   (let data (try/result (utf8/encode text) :map-error (lambda [at] (text/format "invalid Unicode at offset " at)))
@@ -42,6 +42,29 @@
 
 ; Lists staged files in lock order with the digest of their UTF-8 inventory.
 (struct Inventory [(files (array/T text/T)) (digest text/T)] :derive [json/Encode])
+
+; Encodes the verified WIT filenames and their digests for a single launcher argument.
+; Snapshot paths exclude colons and line breaks.
+(fn wit-package [(plan Plan) (dep manifest/WitDependency)] (result/T text/T text/T)
+  (match dep
+    ((Local dir) (variant _ Ok dir))
+    ((Pinned name)
+      (let/* [
+        (dir (wit-path (get plan root) dep))
+        (base (path/resolve (get plan directory) (path/parent dir)))
+        (snapshot (match (map/get (get plan snapshots) base)
+          ((Some item) item)
+          (_ (raise (text/format "Missing locked WIT dependency '" name "'")))))
+        (files (array/filter (get (get snapshot entry) files) (lambda [file] (text/ends-with file ".wit"))))
+        (_ (if (= (array/length files) 0) (raise (text/format "No locked WIT files for dependency '" name "'")) ()))
+        (items (try/result (array/try-map files (lambda [(file text/T)] (result/T text/T text/T)
+          (let/* [
+            (source (match (map/get (get snapshot sources) (path/join base file))
+              ((Some value) value)
+              (_ (trap))))
+            (leaf (match (path/file-name file) ((Some part) part) (_ (trap))))]
+            (variant _ Ok (text/format (try/result (hash source)) ":" leaf)))))))]
+        (variant _ Ok (text/format ":pin:" dir ":" (text/join items ":")))))))
 
 (fn/private fingerprint [(dir text/T) (files (array/T text/T)) (load source/Loader)
   (sources (option/T (map/T text/T text/T)))] (result/T text/T text/T)
@@ -115,6 +138,29 @@
         (variant _ Ok (list/prepend item stack))
         (raise (text/format (get state file) ": multiple pins for Git repository " repo))))))
 
+; Returns a package directory relative to a manifest whose Git edges have been bound.
+(fn wit-path [(data manifest/T) (dep manifest/WitDependency)] text/T
+  (match dep
+    ((Local dir) dir)
+    ((Pinned name)
+      (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) name)))
+        ((Some edge) (path/join (get edge directory) "wit"))
+        (_ (trap))))))
+
+; Different nicknames or a literal path can select the same locked package.
+(fn/private distinct-wit [(data manifest/T) (file text/T) (workspace text/T)] (result/T unit/T text/T)
+  (let base (path/resolve workspace (path/parent file))
+    (array/try-for-each (get data targets) (lambda [(target manifest/Target)] (result/T unit/T text/T)
+      (match (get target world)
+        ((None) (variant _ Ok ()))
+        ((Some world)
+          (let seen ((set/create text/T))
+            (do
+              (set/insert seen (path/resolve base (get world directory)))
+              (if (array/all (get world dependencies) (lambda [dep] (set/insert seen (path/resolve base (wit-path data dep)))))
+                (variant _ Ok ())
+                (raise (text/format file ": duplicate WIT directory")))))))))))
+
 (fn/private bind [(state State) (file text/T) (data manifest/T) (edges (map/T text/T text/T))
   (root bool/T) (pending (list/T Pending))] (result/T Bound text/T)
   (let/* [
@@ -129,7 +175,10 @@
           (dir (path/join (if root "_build/dx-deps" "..") (get (get item entry) digest)))]
           (do (vector/push out (new manifest/Dependency (get pin nickname) dir))
             (enqueue state item stack)))))))]
-    (variant _ Ok (new Bound (with data {dependencies (array/of-vector out)}) next))))
+    (let bound (with data {dependencies (array/of-vector out)})
+      (do
+        (try/result (distinct-wit bound file (get state workspace)))
+        (variant _ Ok (new Bound bound next))))))
 
 (fn/private visit [(state State) (pending (list/T Pending))] (result/T unit/T text/T)
   (match pending
@@ -166,7 +215,7 @@
     (pins (get root git))
     (snapshots ((map/create text/T Snapshot)))
     (raw (match input
-      ((None) :when (= (array/length pins) 0) (return (variant _ Ok (new Plan root snapshots))))
+      ((None) :when (= (array/length pins) 0) (return (variant _ Ok (new Plan dir root snapshots))))
       ((None) (raise (text/format file ": missing dx.lock, run dx fetch")))
       ((Some _) :when (= (array/length pins) 0)
         (raise (text/format file ": remove stale dx.lock after removing the last Git dependency")))
@@ -178,4 +227,4 @@
       (get doc libraries) allowed (set/create) (set/create) snapshots))
     (bound (try/result (bind state (path/join dir "lib.dx") root (get doc roots) true (list/empty))))
     (_ (try/result (visit state (get bound pending))))]
-    (variant _ Ok (new Plan (get bound data) snapshots))))
+    (variant _ Ok (new Plan dir (get bound data) snapshots))))

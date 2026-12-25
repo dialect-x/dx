@@ -380,18 +380,7 @@
         (let/* [
           (_ (if (and (= (array/length names) 1) (match owner ((None) true) (_ false))) ()
             (raise "target expects one name")))
-          (target (try/result (resolve-target (array/get names 0) manifest-root)))
-          (entry (get target entry))
-          (lines (match (get target world)
-            ((None) (array/literal text/T entry))
-            ((Some world)
-              (let deps (get world dependencies)
-                (array/init (+ 3 (array/length deps)) (lambda [i]
-                  (match i
-                    (0 entry)
-                    (1 (get world id))
-                    (2 (get world directory))
-                    (_ (array/get deps (- i 3))))))))))]
+          (lines (try/result (library-input/target-lines (array/get names 0) manifest-root)))]
           (return (variant _ Ok (variant _ Lines lines)))))
       ((FetchBlobs)
         (let/* [

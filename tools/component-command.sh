@@ -1,6 +1,8 @@
 # Stage only declared packages and remember their files for output alias checks.
 component_package() {
-  local dir=$1 dest=$2 parent file count=0
+  local dir=$1 dest=$2 parent file name sum count=0
+  local -a files=() digests=()
+  shift 2
   if [[ $dir != "$root" && $dir != "${root%/}/"* ]]; then
     echo 'WIT directory outside the granted workspace' >&2
     return 1
@@ -14,17 +16,34 @@ component_package() {
     parent=${parent%/*}
     parent=${parent:-/}
   done
-  if [[ -e $dir/deps || -L $dir/deps ]]; then
-    echo "Declare WIT dependencies in lib.dx instead of using $dir/deps" >&2
-    return 1
+  if (( $# )); then
+    while (( $# )); do
+      digests+=("$1")
+      files+=("$dir/$2")
+      shift 2
+    done
+  else
+    if [[ -e $dir/deps || -L $dir/deps ]]; then
+      echo "Declare WIT dependencies in lib.dx instead of using $dir/deps" >&2
+      return 1
+    fi
+    files=("$dir"/*.wit)
   fi
   mkdir -- "$dest"
-  for file in "$dir"/*.wit; do
+  for file in "${files[@]}"; do
     if [[ -L $file || ! -f $file ]]; then
       echo "Expected a regular WIT file: $file" >&2
       return 1
     fi
+    name=${file##*/}
     cp -- "$file" "$dest/"
+    if (( ${#digests[@]} )); then
+      sum=$(sha256sum <"$dest/$name")
+      if [[ ${sum%% *} != "${digests[count]}" ]]; then
+        echo "Git dependency content differs from dx.lock: $file" >&2
+        return 1
+      fi
+    fi
     sources+=("$file")
     (( ++count ))
   done
@@ -144,7 +163,7 @@ component_command() (
   shopt -s nullglob dotglob
   local compiler=$1 root entry=${3##*/} output=$4 artifact=$5 target=$6 world resolved dest path
   local work stage= run_module decoder hosts bundle=
-  local -a original=("$@") selection=() packages=() sources=()
+  local -a original=("$@") selection=() packages=() sources=() locked=()
   if ! type -P wasm-tools >/dev/null; then echo 'Component targets require wasm-tools on PATH.' >&2; exit 1; fi
   cd -P -- .
   root=$(cd -P -- "${2:-.}" && pwd -P)
@@ -160,6 +179,12 @@ component_command() (
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
   for path in "$@"; do
+    locked=()
+    if [[ $path == :pin:* ]]; then
+      IFS=: read -r -a locked <<<"${path#:pin:}"
+      path=${locked[0]}
+      locked=("${locked[@]:1}")
+    fi
     lexical_source "$path"
     if (( ${#packages[@]} )); then
       dest=$work/wit/deps/$(( ${#packages[@]} - 1 ))
@@ -167,7 +192,7 @@ component_command() (
     else
       dest=$work/wit
     fi
-    component_package "$resolved" "$dest"
+    component_package "$resolved" "$dest" "${locked[@]}"
     packages+=("$resolved")
   done
   prepare_stream_tool component-input || { echo 'Cannot prepare component input decoder.' >&2; exit 1; }

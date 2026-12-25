@@ -99,7 +99,7 @@
     ((Ok {world (Some {directory "wit" dependencies (:array)})}) true)
     (_ false))
     (match (manifest/target (local-world "(depend (path \"../time\"))") "step")
-      ((Ok {world (Some {directory "wit" dependencies (:array "../time")})}) true)
+      ((Ok {world (Some {directory "wit" dependencies (:array (Local "../time"))})}) true)
       (_ false))))
 
 (test "the default world directory participates in duplicate and ordering checks"
@@ -120,17 +120,25 @@
 
 (test "worlds resolve later library nicknames together with explicit directories"
   (match (manifest/target (named-package "(depend clock) (depend (path \"../size\"))") "step")
-    ((Ok {world (Some {directory "wit" dependencies (:array "../time/wit" "../size")})}) true)
+    ((Ok {world (Some {directory "wit" dependencies (:array (Local "../time/wit") (Local "../size"))})}) true)
     (_ false)))
 
+(test "a world can name a Git dependency before fetching its lock"
+  (let declaration (text/format "(library \"demo\" (target step (component \"step.dx\")"
+    " (world \"dx:motion/step@1.0.0\" (depend clock)))"
+    " (depend clock (git \"../time\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
+    (match (manifest/target declaration "step")
+      ((Ok {world (Some {dependencies (:array (Pinned "clock"))})}) true)
+      (_ false))))
+
 (test "world nicknames require distinct declared dependency directories"
-  (and (rejects (named-package "(depend missing)") "editable dependency named 'missing'")
+  (and (rejects (named-package "(depend missing)") "dependency named 'missing'")
     (rejects (named-package "(depend clock) (depend clock)") "duplicate WIT directory")
     (rejects (named-package "(depend (path \"../time/wit\")) (depend clock)") "duplicate WIT directory")))
 
 (test "local WIT dependencies keep declaration order and use normalized paths"
   (match (manifest/target (with-packages "(depend (path \"../time/lib/../\")) (depend (path \"../position data\"))") "step")
-    ((Ok {world (Some {directory "../motion" dependencies (:array "../time" "../position data")})}) true)
+    ((Ok {world (Some {directory "../motion" dependencies (:array (Local "../time") (Local "../position data"))})}) true)
     (_ false)))
 
 (test "local WIT paths must be distinct from one another and the selected package"

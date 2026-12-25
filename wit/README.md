@@ -103,7 +103,8 @@ Add this target beside `motion` in [app/motion/lib.dx](../app/motion/lib.dx).
 Run `../../dx check --workspace ../.. --target preview` from `app/motion`.
 The selected world must come from the explicit package directory or from the default `wit/` when the path is omitted.
 Each `depend` contributes one additional local package to the WIT resolver.
-Write the package names and exact versions in WIT and list every dependency path here, including the transitive ones.
+Write the package names and exact versions in WIT and list every dependency here, including the transitive ones.
+Use [`(depend NAME)`](../.claude/skills/dx/references/commands/targets.md#named-components) for the `wit/` package of a direct library dependency, whether editable or pinned.
 All paths are relative to this `lib.dx` and must stay inside the granted workspace.
 Use a separate `-o` path when building several targets from the same dX file.
 

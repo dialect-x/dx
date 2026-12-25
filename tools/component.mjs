@@ -4,20 +4,27 @@ import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout, toolModule} from './standalone.mjs'
+import {hash} from './artifact.mjs'
 import {transfer} from './transfer.mjs'
 
 const [compiler, workspace, entry, output, requested, target, ...args] = process.argv.slice(2)
 const bundle = requested === 'bundle'
 const artifact = bundle ? 'deps-json' : requested
 const boundary = args.indexOf('--')
-const [world, directory, ...dependencies] = args.slice(boundary + 1)
+const world = args[boundary + 1]
+const [rootPackage, ...dependencies] = args.slice(boundary + 2).map(value => {
+  const [path, ...pairs] = value.startsWith(':pin:') ? value.slice(5).split(':') : [value]
+  const locked = pairs.length ? new Map() : undefined
+  for (let i = 0; i < pairs.length; i += 2) locked.set(pairs[i + 1], pairs[i])
+  return {dir: resolve(path), locked}
+})
 
 function tool(args, input) {
   return execFileSync('wasm-tools', args, {input, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
 }
 
 // Give wasm-tools a private package containing only the selected local WIT files.
-function snapshot(root, dir, dest) {
+function snapshot(root, {dir, locked}, dest) {
   const path = relative(root, dir)
   if (path === '..' || path.startsWith('../')) throw new Error('WIT directory outside the granted workspace')
   let current = root
@@ -26,12 +33,16 @@ function snapshot(root, dir, dest) {
     if (!lstatSync(current).isDirectory()) throw new Error('Expected a local WIT directory without symlinks')
   }
   const files = []
-  for (const name of readdirSync(dir)) {
+  for (const name of locked ? locked.keys() : readdirSync(dir)) {
     if (name === 'deps') throw new Error('Declare WIT dependencies in lib.dx instead of using ' + join(dir, name))
     if (!name.endsWith('.wit')) continue
     const file = join(dir, name)
     if (!lstatSync(file).isFile()) throw new Error('Expected a regular WIT file: ' + file)
-    copyFileSync(file, join(dest, name))
+    const staged = join(dest, name)
+    copyFileSync(file, staged)
+    if (locked && hash(readFileSync(staged)) !== locked.get(name)) {
+      throw new Error('Git dependency content differs from dx.lock: ' + file)
+    }
     files.push(file)
   }
   if (!files.length) throw new Error('No .wit files in ' + dir)
@@ -43,7 +54,7 @@ function checkRoot(work) {
   const header = tool(['component', 'wit', '--no-docs', '--color', 'never', work]).toString().split('\n', 1)[0]
   const expected = world.slice(0, world.indexOf('/')) + world.slice(world.indexOf('@'))
   if (header.replaceAll('%', '') !== 'package ' + expected + ';') {
-    throw new Error('Expected WIT package ' + expected + ' in ' + resolve(directory))
+    throw new Error('Expected WIT package ' + expected + ' in ' + rootPackage.dir)
   }
 }
 
@@ -99,14 +110,13 @@ const work = mkdtempSync(join(tmpdir(), 'dx-wit-'))
 let layout
 try {
   layout = sourceLayout(entry, workspace)
-  const files = snapshot(layout.root, resolve(directory), work)
+  const files = snapshot(layout.root, rootPackage, work)
   if (dependencies.length) {
     mkdirSync(join(work, 'deps'))
     for (const [index, dependency] of dependencies.entries()) {
       const dest = join(work, 'deps', String(index))
-      const dir = resolve(dependency)
       mkdirSync(dest)
-      for (const file of snapshot(layout.root, dir, dest)) files.push(file)
+      for (const file of snapshot(layout.root, dependency, dest)) files.push(file)
     }
     checkRoot(work)
   }
@@ -151,7 +161,7 @@ try {
   // Match the whole index so dependency 1 never consumes the prefix of 10.
   const staged = new RegExp(RegExp.escape(work) + '(?:/deps/(\\d+))?', 'g')
   message = message.replaceAll('failed to parse dependency directory: ' + join(work, 'deps') + ': ', '')
-    .replace(staged, (_, index) => resolve(dependencies[index] ?? directory))
+    .replace(staged, (_, index) => (dependencies[index] ?? rootPackage).dir)
   console.error(layout ? sourceDiagnostic(message, layout) : message)
   process.exitCode = 1
 } finally {

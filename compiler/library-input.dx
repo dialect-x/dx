@@ -1,4 +1,7 @@
 (import library)
+(import lock)
+(import manifest)
+(import std/array)
 (import std/cli)
 (import std/option)
 (import std/path)
@@ -32,6 +35,30 @@
     (library/discover-root dir (lambda [(path text/T)] (result/T text/T text/T)
       (let data (try/result (read path))
         (do (apply record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
+
+; Computes target arguments without opening the lock for ordinary commands and local WIT paths.
+(fn target-lines [(name text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (input (try/result (read "lib.dx") :map-error (lambda [why] (text/format "lib.dx: " why))))
+    (data (try/result (manifest/read input :directory workspace)))
+    (target (try/result (manifest/select-target data input name)))
+    (entry (get target entry))]
+    (match (get target world)
+      ((None) (variant _ Ok (array/literal text/T entry)))
+      ((Some world)
+        (let/* [
+          (deps (get world dependencies))
+          (pinned (array/any deps (lambda [dep] (match dep ((Pinned _) true) (_ false)))))
+          (packages (if pinned
+            (let plan (try/result (lock/resolve "." data (try/result (lockfile "dx.lock")) read workspace))
+              (try/result (array/try-map deps (lambda [dep] (lock/wit-package plan dep)))))
+            (array/map deps (lambda [dep] (lock/wit-path data dep)))))]
+          (variant _ Ok (array/init (+ 3 (array/length packages)) (lambda [i]
+            (match i
+              (0 entry)
+              (1 (get world id))
+              (2 (get world directory))
+              (_ (array/get packages (- i 3))))))))))))
 
 ; Describes the current dependency graph in either supported output format.
 (fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)

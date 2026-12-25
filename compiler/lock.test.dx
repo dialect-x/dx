@@ -1,5 +1,6 @@
 (import library)
 (import lock)
+(import manifest)
 (import source)
 (import std/array)
 (import std/map)
@@ -28,6 +29,22 @@
           (_ (raise "unlisted read"))))))
     (graph (try/result (library/resolve "." load (variant _ Some (document missing-data)))))]
     (result/map-error (source/load-library "main.dx" load false (variant _ None) (library/resolver graph)) source/format-error)))
+
+(test "a lock with no WIT files cannot supply an unlisted package"
+  (let/* [
+    (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/ends-with path "/lib.dx") (variant _ Ok "(library \"lib\" (expose api other))")
+        (if (text/ends-with path "/api.dx") (variant _ Ok "(fn version [] i32/T 7)\n") (raise "unlisted read")))))]
+    (match (manifest/read input)
+      ((Ok data)
+        (match (lock/resolve "app" data (variant _ Some (document false)) load)
+          ((Ok plan)
+            (match (lock/wit-package plan (variant _ Pinned "dep"))
+              ((Err why) (text/= why "No locked WIT files for dependency 'dep'"))
+              (_ false)))
+          (_ false)))
+      (_ false))))
 
 (test "a pinned namespace uses the bytes verified before interpreting its manifest"
   (let reads ((vector/create text/T))

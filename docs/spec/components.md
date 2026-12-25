@@ -11,10 +11,14 @@ An unused function import in a dependency adds no provider requirement.
 A plain `dx build --module ENTRY.dx` preserves the declared imports for raw Wasm consumers.
 Component checks and builds reuse the same adapted core module while the compiler and dX inputs remain unchanged.
 Each invocation still resolves the target and validates the current WIT packages before publishing any output.
-Inside `world`, use `(depend NAME)` for the `wit/` directory of an editable library dependency or `(depend (path "..."))` for an explicit directory.
-The compiler resolves nicknames against the declaring library’s direct path dependencies after reading all fields.
+Inside `world`, use `(depend NAME)` for the `wit/` directory of a direct library dependency or `(depend (path "..."))` for an explicit directory.
+The compiler resolves nicknames against the declaring library’s direct path and Git dependencies after reading all fields.
 Each nickname selects `wit/` beside the dependency’s `lib.dx` regardless of its dX source root.
 The same normalized directory cannot appear twice, including through a mix of names and paths.
+For a [pinned Git library](dependencies.md), checking the manifest alone needs no lockfile.
+Target resolution verifies the locked snapshot and names each WIT file with its digest.
+The launcher copies only these files and checks the copies before giving them to wasm-tools.
+An empty WIT inventory fails even if the cache contains extra files.
 The [component checks](../../tests/commands/component.sh) revisit a transitive include after edits even on a core cache hit.
 
 ## Component output directories

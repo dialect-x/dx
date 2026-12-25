@@ -17,8 +17,11 @@
 ; Binds a dependency nickname to an exact Git revision.
 (struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
 
-; Selects a versioned WIT world and its local package directories.
-(struct World [(id text/T) (directory text/T) (dependencies (array/T text/T))])
+; Distinguishes a local WIT directory from a Git nickname awaiting lock resolution.
+(enum WitDependency (Local text/T) (Pinned text/T))
+
+; Selects a versioned WIT world and its additional packages.
+(struct World [(id text/T) (directory text/T) (dependencies (array/T WitDependency))])
 
 ; Names a sibling source file and its optional component interface.
 (struct Target [(name text/T) (entry text/T) (world (option/T World))])
@@ -108,14 +111,20 @@
       (wit-path fields seen raw pos))
     (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected a local WIT (path ...)")))))
 
-(fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
+(fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitDependency text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name) start pos}))
       (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
-        ((Some edge) (wit-path fields seen (path/join (get edge directory) "wit") pos))
+        ((Some edge)
+          (variant _ Ok (variant _ Local (try/result (wit-path fields seen (path/join (get edge directory) "wit") pos)))))
+        (_ :when (vector/any (get fields git) (lambda [pin] (text/= (get pin nickname) name)))
+          (if (set/insert seen (text/format "git:" name))
+            (variant _ Ok (variant _ Pinned name))
+            (raise (reader/diagnostic "lib.dx" (get fields input) pos "duplicate WIT directory"))))
         (_ (raise (reader/diagnostic "lib.dx" (get fields input) pos
-          (text/format "expected an editable dependency named '" name "'"))))))
-    ((Group 40 (:array {value (Symbol "depend")} path)) (wit-directory fields seen path))
+          (text/format "expected a dependency named '" name "'"))))))
+    ((Group 40 (:array {value (Symbol "depend")} path))
+      (variant _ Ok (variant _ Local (try/result (wit-directory fields seen path)))))
     (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (depend NAME) or (depend (path ...))")))))
 
 (fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
@@ -226,10 +235,13 @@
 
 ; Resolves a target without reading its source or interface.
 (fn target [(input text/T) (name text/T) (directory text/T :default ".")] (result/T Target text/T)
-  (let data (try/result (read input :directory directory))
-    (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
-      ((Some item) (variant _ Ok item))
-      (_ (raise (reader/diagnostic "lib.dx" input 0 (text/format "unknown target '" name "'")))))))
+  (select-target (try/result (read input :directory directory)) input name))
+
+; Finds a target in an already parsed declaration.
+(fn select-target [(data T) (input text/T) (name text/T)] (result/T Target text/T)
+  (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
+    ((Some item) (variant _ Ok item))
+    (_ (raise (reader/diagnostic "lib.dx" input 0 (text/format "unknown target '" name "'"))))))
 
 ; Describes the repositories and local paths needed by the Git host adapter.
 (fn fetch-plan [(data T) (files (array/T text/T))] text/T
