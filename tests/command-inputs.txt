@@ -119,9 +119,11 @@ tests/fixtures/select-output.dx select-output
 tests/fixtures/select-patch.dx select-patch
 tests/fixtures/select-resident.dx select-resident
 tests/fixtures/select-session.dx select-session
+tests/fixtures/select-session.txt select-session
 tests/fixtures/select-table.dx select-patch
 tests/fixtures/select-tree.dx select-tree
 tests/fixtures/select-view.dx select-session
+tests/fixtures/selector-child.dx select-session
 tests/fixtures/selector-reply.dx select-data select-resident
 tests/fixtures/type-reports.dx type-reports
 tests/fixtures/range-errors.json range-values span-corpus

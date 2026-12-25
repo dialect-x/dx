@@ -121,6 +121,8 @@ It can list files from metadata alone and filters unrelated names before sorting
 The [cache](../../tools/selector-cache.dx) compares complete byte snapshots and drops missing entries only after a successful source scan in their scope.
 The [cache tests](../../tools/selector-cache.test.dx) check that two queries reuse the same prepared JSON document and that later revisions recover from parse errors.
 Run `tests/commands.sh select-session` to check both document identity and the [resident command output](../../tests/commands/select-session.sh).
+On Linux amd64 with the native write host, a [dX driver](../../tests/fixtures/selector-child.dx) waits for each complete reply before applying the next edit.
+It checks the same [session steps](../../tests/fixtures/select-session.txt) as the portable runner and rejects extra output at EOF.
 When any argument names a file, the [launcher](../../tools/stream.sh) reserves descriptor 3 for a private snapshot directory.
 Explicit directory grants then start at descriptor 4.
 The selector requests metadata or contents by argument index over a control pipe and labels each result with the original path.

@@ -1,0 +1,55 @@
+start	mixed	code.dx
+ask	atoms	(atom x)
+ask	at	(at 3)
+preview	preview	(replace (atom x) longer)
+edit	before
+ask	split	(atom λ)
+edit	after
+ask	both	(form)
+edit	bad
+exact	invalid	(atom absent)
+edit	short
+ask	one	(form)
+edit	after
+ask	both	(form)
+stop
+start	first-json	value.json
+ask	first-number	(form number)
+ask	first-field	(form field)
+edit	second-json
+ask	second-number	(form number)
+edit	broken-json
+exact	json-syntax	(atom missing)
+reject	value.json: invalid JSON at UTF-16 offset 6	(any (form bool) (form nil))
+edit	deep-json
+reject	value.json: tree too deep	(any (form bool) (form nil))
+exact	json-depth	(any (form bool) (form nil))
+edit	valid-json
+ask	boolean	(any (form bool) (form nil))
+ask	boolean	(form bool)
+stop
+start	guide	handbook.md
+ask	original-fence	(inside (form heading "Read this 🍋") (form fence "dx"))
+ask	empty	(form trap)
+reject	Markdown views are read-only	(remove (form fence))	--write
+reject	Markdown views are read-only	(remove (form fence))	--source
+reject	Markdown views are read-only	(remove (form fence))	--check
+edit	edited
+ask	edited-fence	(inside (form heading "Read this 🍋") (form fence "dx"))
+edit	sibling
+ask	empty	(inside (form heading "Read this 🍋") (form fence "dx"))
+edit	guide
+ask	original-fence	(inside (form heading "Read this 🍋") (form fence "dx"))
+stop
+start	table	values.csv
+ask	cell	(column (where (rows csv) id "0012") name)
+ask	row	(form row "0012")
+reject	CSV views are read-only	(remove (form row))	--write
+edit	malformed
+exact	syntax	(atom missing)
+edit	single
+ask	recovered	(form row "0021")
+exact	missing	(column (where (rows csv) id "0012") name)
+edit	reordered
+ask	changed	(column (where (rows csv) id "0012") name)
+stop

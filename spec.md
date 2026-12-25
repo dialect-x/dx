@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use [interactive children](.claude/skills/dx/references/commands/processes.md#interactive-children) to exchange bytes with a running executable under a combined output budget and deadline.
-Run `tests/commands.sh --native process-host` to exercise the Linux host, including cleanup after traps and host termination.
+Run `tests/commands.sh select-session` to check [resident selector edits](docs/spec/selector.md) with one process per file.
+With the native Linux write host the [dX driver](tests/fixtures/selector-child.dx) checks every reply before the next edit and verifies the final exit status.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Use `process/with-child` to drive a resident selector from dX.
-Verify each reply before editing the next input and keep the byte and exit checks from the current shell fixture.
+Use `process/with-child` in the [installed session driver](verify/stdio.dx) to require a reply before sending the next request.
+Keep the one MiB output bound and verify the installed checker and test runner with Node blocked.
 
 ## Bootstrap details
 
