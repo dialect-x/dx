@@ -79,6 +79,7 @@ Each ID belongs to its declaring package, so separate dependencies can both decl
 For a pinned dependency, the compiler checks the lock before indexing the selected manifest bytes and WIT files from its verified snapshot.
 The report adds a `git` object with the repository, full commit and inventory digest.
 Refresh older locks with `dx fetch` if their inventories predate provider manifests.
+The index also stages the dependency's [declared WIT dependencies](components.md#declaring-wit-dependencies).
 Indexing leaves builders and artifacts untouched.
 
 ## Checking an application

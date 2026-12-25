@@ -81,6 +81,7 @@ A missing manifest, a dependency cycle or a name conflict fails with a diagnosti
 
 Use [`dx deps --json --package-index`](../../../../../docs/spec/dependencies.md#indexing-packages-offline) to check every package in a library graph.
 The report joins the dependency graph with versioned WIT contracts and full checked provider declarations for editable and pinned packages.
+Use [`(wit (depend NAME))`](../../../../../docs/spec/components.md#declaring-wit-dependencies) in `lib.dx` to let the root WIT package reference another library's package.
 
 ## WIT package index
 

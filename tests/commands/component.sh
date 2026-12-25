@@ -455,6 +455,130 @@ def pinned_target(directory, wit, world, component):
     assert output.read_bytes() == good, output
 
 
+def package_wit_dependencies(root):
+    root.mkdir()
+    base = root / "base"
+    left = root / "left"
+    right = root / "right"
+    app = root / "app"
+    for package in (base, left, right, app):
+        (package / "wit").mkdir(parents=True)
+    put(base / "lib.dx", b'(library "base")')
+    put(base / "wit/types.wit", b"package demo:base@1.0.0; interface types { type width = s32; }")
+    for package in (left, right):
+        put(package / "lib.dx", f'(library "{package.name}" (wit (depend base)) (depend base (path "../base")))'.encode())
+        function = "read: func() -> width;" if package == left else ""
+        world = "world provide { export types; }" if package == left else ""
+        put(package / "wit/types.wit",
+            (f"package demo:{package.name}@1.0.0; "
+             f"interface types {{ use demo:base/types@1.0.0.{{width}}; {function} }} {world}").encode())
+    stage = root / "stage"
+    stage.mkdir()
+    provider_wit = stage / "wit"
+    (provider_wit / "deps").mkdir(parents=True)
+    put(provider_wit / "types.wit", (left / "wit/types.wit").read_bytes())
+    put(provider_wit / "deps/base.wit", (base / "wit/types.wit").read_bytes())
+    core = exec_checked("wasm-tools", "parse", "-",
+                        input=b'(module (func (export "demo:left/types@1.0.0#read") (result i32) i32.const 9))')
+    embedded = exec_checked("wasm-tools", "component", "embed", "--world", "provide", provider_wit, "-", input=core)
+    put(stage / "types.wasm", exec_checked("wasm-tools", "component", "new", "-", input=embedded))
+    triple = "wasm32-unknown-unknown"
+    inventory = stage / "artifacts.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1", "provider": {"target": "provide", "triple": triple,
+                                                 "profile": "release", "id": "reference"},
+        "files": [{"role": "component", "path": "types.wasm"}],
+    }).encode())
+    (left / "host/reference").mkdir(parents=True)
+    put(left / "host/reference/provider.json", json.dumps({
+        "id": "reference", "platform": "browser", "abi": "core", "features": [],
+        "module": "demo:left/types@1.0.0",
+        "functions": [{"name": "read", "grant": "read",
+                       "signature": "() -> type width = type demo:base/types@1.0.0#width = s32"}],
+    }).encode())
+    put(app / "wit/api.wit", b"""package demo:app@1.0.0;
+world api {
+  use demo:left/types@1.0.0.{width};
+  use demo:right/types@1.0.0.{width as limit};
+  export answer: func(value: width) -> limit;
+}
+""")
+    put(app / "answer.dx", b"(fn answer [(value i32/T)] i32/T (+ value 1))")
+    declaration = '(library "app" (wit (depend left) (depend right)) ' \
+        '(target api (component "answer.dx") (world "demo:app/api@1.0.0")) '
+    manifest = app / "lib.dx"
+    put(manifest, (declaration + '(depend left (path "../left")) (depend right (path "../right")))').encode())
+    editable_manifest = manifest.read_text()
+    run = launcher(app, os.environ)
+    scope = ("--workspace", "..")
+    index = (*scope, "--json", "--package-index")
+    providers = (*scope, "--json", "--wit", "--provider-dependency", "left")
+    target = (*scope, "--target", "api")
+    run(0, "check", "lib.dx")
+    editable = json.loads(run(0, "deps", *index))
+    assert list(editable["packages"]) == ["app", "base", "left", "right"]
+    assert editable["graph"]["libraries"][0]["witDependencies"] == ["left", "right"]
+    assert editable["packages"]["app"]["worlds"] == ["demo:app/api@1.0.0"]
+    assert editable["packages"]["left"]["interfaces"] == ["demo:left/types@1.0.0"]
+    assert json.loads(run(0, "deps", *providers))["providers"] == ["reference"]
+    assert json.loads(run(0, "deps", *scope, "--json", "--wit"))["worlds"] == ["demo:app/api@1.0.0"]
+    output = app / "answer.component.wasm"
+    run(0, "check", *target)
+    run(0, "build", *target)
+    original = output.read_bytes()
+    assert exec_checked("wasmtime", "run", "--invoke", "answer(41)", output).strip() == b"42"
+    manifest.write_text(editable_manifest.replace("(depend right))", "(depend left))"))
+    matches(r"duplicate WIT dependency 'left'", run(1, "check", "lib.dx"))
+    manifest.write_text(editable_manifest.replace("(depend right))", "(depend unknown))"))
+    matches(r"expected a dependency named 'unknown'", run(1, "check", "lib.dx"))
+    manifest.write_text(editable_manifest.replace(" (depend right))", ")"))
+    matches(r"demo:right", run(1, "deps", *index))
+    matches(r"demo:right", run(1, "build", *target))
+    assert output.read_bytes() == original
+
+    def pin(package):
+        args = ("git", "-C", package, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+                "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false")
+        exec_checked(*args, "init", "-q", "--template=")
+        exec_checked(*args, "add", ".")
+        exec_checked(*args, "commit", "-qm", "Contract")
+        return exec_checked(*args, "rev-parse", "HEAD").decode("ascii").strip()
+
+    base_commit = pin(base)
+    deps = []
+    for package in (left, right):
+        (package / "lib.dx").write_text(
+            f'(library "{package.name}" (wit (depend base)) (depend base (git "../base" "{base_commit}")))')
+        deps.append(f'(depend {package.name} (git "../{package.name}" "{pin(package)}"))')
+    manifest.write_text(declaration + '(allow-git "../base") ' + " ".join(deps) + ")")
+    run(0, "fetch", *scope)
+    for package in (base, left, right):
+        package.rename(package.with_name(package.name + " offline"))
+    locked = json.loads(run(0, "deps", *index))
+    assert locked["packages"] == editable["packages"]
+    locked_provider = json.loads(run(0, "deps", *providers))
+    assert locked_provider["providers"] == ["reference"]
+    pin = locked_provider["git"]
+    assert pin["commit"] == next(node["git"]["commit"] for node in locked["graph"]["libraries"] if node["name"] == "left")
+    run(0, "build", *scope, "--publish-pinned-provider", "left", "provide", triple, "release", "reference", inventory)
+    key = hashlib.sha256("\0".join(pin[name] for name in ("repository", "commit", "digest")).encode()).hexdigest()
+    published = app / "_build/dx-provider-artifacts" / key / "out/provide" / triple / "release/reference"
+    saved = json.loads((published / "artifacts.json").read_bytes())
+    assert saved["git"] == pin
+    assert (published / saved["files"][0]["path"]).read_bytes() == (stage / "types.wasm").read_bytes()
+    assert json.loads(run(0, "deps", *scope, "--json", "--wit"))["worlds"] == ["demo:app/api@1.0.0"]
+    assert [entry["name"] for entry in locked["graph"]["libraries"] if "git" in entry] == ["base", "left", "right"]
+    run(0, "check", *target)
+    run(0, "build", *target)
+    assert output.read_bytes() == original
+    files = json.loads((app / "dx.lock").read_bytes())["libraries"]
+    cached = app / "_build/dx-deps" / files["base"]["digest"] / "wit/types.wit"
+    cached.write_bytes(cached.read_bytes() + b"\n")
+    matches(r"differs from dx.lock", run(1, "deps", *index))
+    matches(r"differs from dx.lock", run(1, "build", *target))
+    assert output.read_bytes() == original
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit_index(directory)
@@ -468,4 +592,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     exec_checked("wasm-tools", "validate", component)
     targets(directory, wit, world, component)
     pinned_target(directory / "pinned", wit, world, component)
+    package_wit_dependencies(directory / "package WIT dependencies")
 PYTHON

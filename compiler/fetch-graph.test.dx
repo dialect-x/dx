@@ -13,7 +13,7 @@
 
 (fn/private library [(name text/T) (git (array/T manifest/Pin))] manifest/T
   (new manifest/T name "." (array/literal text/T) (array/literal manifest/Dependency) git
-    (array/literal text/T) (array/literal manifest/Target)))
+    (array/literal text/T) (array/literal manifest/Target) (array/literal text/T)))
 
 (fn/private root [] manifest/T
   (with (library "app" (array/literal manifest/Pin (pin "z" "right") (pin "a" "left")))

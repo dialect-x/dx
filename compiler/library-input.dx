@@ -2,6 +2,7 @@
 (import library)
 (import lock)
 (import manifest)
+(import source)
 (import std/array)
 (import std/base64)
 (import std/cli)
@@ -9,6 +10,7 @@
 (import std/map)
 (import std/option)
 (import std/path)
+(import std/reader)
 (import std/result)
 (import std/text)
 (import std/utf8)
@@ -41,11 +43,55 @@
       (let data (try/result (read path))
         (do (apply record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
-; Computes target arguments without opening the lock for ordinary commands and local WIT paths.
-(fn target-lines [(name text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+(fn/private report-graph [(dir text/T) (workspace text/T) (load (-> text/T (result/T text/T text/T)))]
+  (result/T library/Graph text/T)
+  (library/resolve dir load (try/result (lockfile (path/resolve dir "dx.lock"))) workspace))
+
+(fn/private read-local [(file text/T)] (result/T text/T text/T)
+  (result/map-error (cli/read-file-text file :follow false) read-error))
+
+(fn/private wit-arguments [(graph library/Graph) (dir text/T) (roots (array/T text/T))]
+  (result/T (array/T text/T) text/T)
+  (let relative (path/relative-from dir)
+    (array/try-map (library/wit-paths graph roots) (lambda [file] (result/T text/T text/T)
+      (let/* [
+        (owner (path/parent file))
+        (location (try/result (result/of-option (apply relative file) "cannot resolve WIT path")))
+        (_ (if (or (text/contains location "\n") (text/contains location "\r"))
+          (raise "expected a single-line WIT path") ()))]
+        (match (library/snapshot graph owner)
+          ((Some snapshot) :when (text/= (path/join owner "wit") file)
+            (lock/snapshot-wit snapshot owner location (get (get snapshot manifest) name)))
+          (_ (variant _ Ok location))))))))
+
+; Describes the root WIT directory and its explicit dependencies when the directory owns a library.
+(fn root-wit-lines [(dir text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
   (let/* [
-    (input (try/result (read "lib.dx") :map-error (lambda [why] (text/format "lib.dx: " why))))
-    (data (try/result (manifest/read input :directory workspace)))
+    (file (path/resolve dir "lib.dx"))
+    (input (try/result (read-local file) :map-error (lambda [why] (text/format file ": " why))))
+    (doc (try/result (reader/read input) :map-error (lambda [err] (reader/format-error file input err))))]
+    (if (source/declaration file doc)
+      (let data (try/result (manifest/from-document input doc :directory (path/resolve workspace dir)))
+        (if (> (array/length (get data wit-dependencies)) 0)
+          (let graph (try/result (report-graph dir workspace read-local))
+            (wit-arguments graph dir (array/literal text/T (path/join dir "wit"))))
+          (variant _ Ok (array/literal text/T "wit"))))
+      (variant _ Ok (array/literal text/T "wit")))))
+
+(fn/private package-world [(data manifest/T) (dep manifest/WitPackage)] bool/T
+  (match dep
+    ((Pinned _) true)
+    ((Local wit)
+      (or (and (text/= wit "wit") (> (array/length (get data wit-dependencies)) 0))
+        (array/any (get data dependencies) (lambda [edge]
+          (text/= wit (path/resolve (get edge directory) "wit"))))))))
+
+; Computes target arguments and resolves package WIT edges within the granted workspace.
+(fn target-lines [(name text/T) (workspace text/T) (dir text/T :default ".")] (result/T (array/T text/T) text/T)
+  (let/* [
+    (file (path/resolve dir "lib.dx"))
+    (input (try/result (read file) :map-error (lambda [why] (text/format file ": " why))))
+    (data (try/result (manifest/read input :directory (path/resolve workspace dir))))
     (target (try/result (manifest/select-target data input name)))
     (entry (get target entry))]
     (match (get target world)
@@ -53,10 +99,12 @@
       ((Some world)
         (let/* [
           (deps (get world packages))
-          (pinned (array/any deps (lambda [dep] (match dep ((Pinned _) true) (_ false)))))
-          (packages (if pinned
-            (let plan (try/result (lock/resolve "." data (try/result (lockfile "dx.lock")) read workspace))
-              (try/result (array/try-map deps (lambda [dep] (lock/wit-package plan dep)))))
+          (packages (if (array/any deps (lambda [dep] (package-world data dep)))
+            (let/* [
+              (graph (try/result (report-graph dir workspace read-local)))
+              (bound (library/root-manifest graph))
+              (roots (array/map deps (lambda [dep] (path/resolve dir (lock/wit-path bound dep)))))]
+              (try/result (wit-arguments graph dir roots)))
             (array/map deps (lambda [dep] (lock/wit-path data dep)))))]
           (variant _ Ok (array/init (+ 2 (array/length packages)) (lambda [i]
             (match i
@@ -92,12 +140,14 @@
 
 (struct/private LockedProvider [(directory text/T) (snapshot lock/Snapshot)])
 
+(fn/private pinned-directory [(root manifest/T) (dir text/T) (nickname text/T)] text/T
+  (match (array/find (get root dependencies) (lambda [edge] (text/= (get edge nickname) nickname)))
+    ((Some edge) (path/resolve dir (get edge directory)))
+    (_ (trap))))
+
 (fn/private pinned-provider [(plan lock/Plan) (nickname text/T)] LockedProvider
   (let/* [
-    (edge (match (array/find (get (get plan root) dependencies) (lambda [item] (text/= (get item nickname) nickname)))
-      ((Some item) item)
-      (_ (trap))))
-    (base (path/resolve (get plan directory) (get edge directory)))
+    (base (pinned-directory (get plan root) (get plan directory) nickname))
     (snapshot (match (map/get (get plan snapshots) base)
       ((Some item) item)
       (_ (trap))))]
@@ -122,15 +172,15 @@
   (let root (try/result (provider-root dir workspace))
     (if (has-provider-pin root nickname)
       (let/* [
-        (owner (pinned-provider (try/result (provider-lock root dir workspace)) nickname))
-        (snapshot (get owner snapshot))
-        (base (get owner directory))
+        (graph (try/result (report-graph dir workspace read-local)))
+        (base (pinned-directory (library/root-manifest graph) dir nickname))
+        (snapshot (match (library/snapshot graph base) ((Some snapshot) snapshot) (_ (trap))))
         (pin (get snapshot entry))
-        (wit (try/result (lock/snapshot-wit snapshot base "wit" nickname)))
-        (rows (try/result (locked-provider-rows owner nickname)))
+        (wit (try/result (wit-arguments graph base (array/literal text/T (path/join base "wit")))))
+        (rows (try/result (locked-provider-rows (new LockedProvider base snapshot) nickname)))
         (header (array/literal text/T "git" (get (get snapshot manifest) name) base
-          (get pin repository) (get pin commit) (get pin digest) wit))]
-        (match (array/concat (array/literal _ header rows))
+          (get pin repository) (get pin commit) (get pin digest) (text/of (array/length wit))))]
+        (match (array/concat (array/literal _ header wit rows))
           ((Some lines) (variant _ Ok lines))
           (_ (raise "Too many locked provider manifests"))))
       (let fields (try/result (editable-provider root dir nickname workspace))
@@ -162,27 +212,20 @@
       ((Some lines) (variant _ Ok lines))
       (_ (raise "Too many dependency provider manifests")))))
 
-(fn/private report-graph [(dir text/T) (workspace text/T) (load (-> text/T (result/T text/T text/T)))]
-  (result/T library/Graph text/T)
-  (library/resolve dir load (try/result (lockfile (path/resolve dir "dx.lock"))) workspace))
-
 ; Frames the graph and each package's WIT location and verified provider inputs for the index launcher.
 (fn package-index-frame [(dir text/T) (workspace text/T)] (result/T text/T text/T)
   (let/* [
-    (graph (try/result (report-graph dir workspace (lambda [file]
-      (result/map-error (cli/read-file-text file :follow false) read-error)))))
+    (graph (try/result (report-graph dir workspace read-local)))
     (rows (try/result (array/try-map (library/packages graph) (lambda [package] (result/T text/T text/T)
       (let/* [
         (name (get package name))
         (base (get package directory))
-        (inputs (match (get package snapshot)
+        (wit (try/result (wit-arguments graph base (array/literal text/T (path/join base "wit")))))
+        (manifests (match (get package snapshot)
           ((Some snapshot)
-            (let/* [
-              (wit (try/result (lock/snapshot-wit snapshot base "wit" name)))
-              (rows (try/result (locked-provider-rows (new LockedProvider base snapshot) name :required false)))]
-              (array/literal text/T wit (text/join rows "\n"))))
-          (_ (array/literal text/T "wit" ""))))]
-        (variant _ Ok (text/format (json/quote name) "\u0000" base "\u0000" (array/get inputs 0) "\u0000" (array/get inputs 1) "\u0000")))))))]
+            (text/join (try/result (locked-provider-rows (new LockedProvider base snapshot) name :required false)) "\n"))
+          (_ "")))]
+        (variant _ Ok (text/format (json/quote name) "\u0000" base "\u0000" (text/join wit "\n") "\u0000" manifests "\u0000")))))))]
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
 ; Describes the current dependency graph in either supported output format.

@@ -380,7 +380,8 @@
         (let/* [
           (_ (if (and (= (array/length names) 1) (match owner ((None) true) (_ false))) ()
             (raise "target expects one name")))
-          (lines (try/result (library-input/target-lines (array/get names 0) manifest-root)))]
+          (dir (match (get request entry) ((Some file) (path/parent file)) (_ ".")))
+          (lines (try/result (library-input/target-lines (array/get names 0) manifest-root :dir dir)))]
           (return (variant _ Ok (variant _ Lines lines)))))
       ((FetchBlobs)
         (let/* [

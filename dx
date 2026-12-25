@@ -1439,15 +1439,23 @@ command_entry() (
   "${wasm_runner[@]}" --dir .::. "$run_module" "$PWD" "$2" </dev/null
 )
 resolve_target() {
-  local plan field
-  local -a fields
+  local plan field grant directory relative
+  local -a fields target_entry=()
   target_name=$2
   if [[ $compiler_choice != default || ( $mode != run && $mode != build && $mode != check ) ||
         $OSTYPE != linux* || $HOSTTYPE != x86_64 || ! -f lib.dx || -L lib.dx ]] ||
      ! plan=$(command_entry "$1" "$2" 2>/dev/null) || [[ $plan != *.dx || $plan == *$'\n'* ]]; then
-    # Compare WIT directories against the physical manifest location without changing the preopen.
-    plan=$(cd -P -- . && "${plain_compiler[@]}" \
-      --dir .::. "$1" target -- --manifest-root "$PWD" "$2" </dev/null)
+    directory=$(pwd -P)
+    grant=$(cd -P -- "${4-${workspace:-.}}" && pwd -P)
+    if [[ $grant == *::* || ( $directory != "$grant" && $directory != "${grant%/}/"* ) ]]; then
+      echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+      exit 1
+    fi
+    if [[ $directory != "$grant" ]]; then
+      relative=${directory#"${grant%/}/"}
+      target_entry=(--entry "$relative/lib.dx")
+    fi
+    plan=$("${plain_compiler[@]}" --dir "$grant::." "$1" "${target_entry[@]}" target -- --manifest-root "$grant" "$2" </dev/null)
   fi
   # The compiler rejects line breaks in every field, including local WIT paths.
   fields=()
@@ -1566,7 +1574,8 @@ append_provider_dependencies() {
 
 # Assembles one report after the compiler and every package index succeed.
 package_index_command() (
-  local compiler=$1 root=$2 dir=$3 graph library directory wit manifests destination manifest_fd index separator=
+  local compiler=$1 root=$2 dir=$3 graph library directory wit manifests destination manifest_fd index path separator=
+  local -a packages
   local work
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
@@ -1579,16 +1588,18 @@ package_index_command() (
       IFS= read -r -d '' wit
       IFS= read -r -d '' manifests
       destination=$(provider_dependency_directory "$root" "$directory")
-      if [[ $wit == :pin:* ]]; then
+      packages=()
+      while IFS= read -r path; do packages+=("$path"); done <<<"$wit"
+      if [[ ${packages[0]} == :pin:* ]]; then
         # The component adapter adds the blank line between the manifest rows and the WIT graph.
         if [[ -n $manifests ]]; then exec {manifest_fd}<<<"$manifests"
         else exec {manifest_fd}</dev/null
         fi
         index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" \
-          --index-pinned-package "$manifest_fd" -- "" "$wit")
+          --index-pinned-package "$manifest_fd" -- "" "${packages[@]}")
         exec {manifest_fd}<&-
       else
-        index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" --index-package -- "" "$wit")
+        index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" --index-package -- "" "${packages[@]}")
       fi
       printf '%s%s:%s' "$separator" "$library" "$index"
       separator=,
@@ -1601,7 +1612,8 @@ package_index_command() (
 # Indexes the selected dependency or publishes a stage against an exact Git pin.
 provider_index_command() (
   local compiler=$1 root=$2 dir=$3 nickname=$4 dependency library directory destination kind
-  local repository commit digest wit provider_index_fd inventory
+  local repository commit digest wit count i path provider_index_fd inventory plan relative
+  local -a packages=() rebased=()
   shift 4
   dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname")
   exec {provider_index_fd}<<<"$dependency"
@@ -1616,28 +1628,40 @@ provider_index_command() (
       IFS= read -r repository
       IFS= read -r commit
       IFS= read -r digest
-      IFS= read -r wit
+      IFS= read -r count
+      for (( i=0; i<count; ++i )); do
+        IFS= read -r wit
+        packages+=("$wit")
+      done
     } <&"$provider_index_fd"
     if (( $# )); then
       inventory=$5
       [[ $inventory == /* ]] || inventory=$dir/$inventory
+      relative=${destination#"${dir%/}/"}
+      for path in "${packages[@]}"; do
+        if [[ $path == :pin:* ]]; then rebased+=(":pin:$relative/${path#:pin:}")
+        else rebased+=("$relative/$path")
+        fi
+      done
       cd -P -- "$dir"
       component_target "$compiler" "$root" "" "" wit-json "" \
         --publish-pinned-provider "$provider_index_fd" "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
-        -- "" ":pin:$destination/wit:${wit#:pin:wit:}"
+        -- "" "${rebased[@]}"
     else
       cd -P -- "$destination"
       component_target "$compiler" "$root" "" "" wit-json "" \
         --pinned-provider-dependency "$provider_index_fd" "$nickname" "$library" "$directory" \
-        "$repository" "$commit" "$digest" -- "" "$wit"
+        "$repository" "$commit" "$digest" -- "" "${packages[@]}"
     fi
   elif (( $# )); then
     echo "Expected a direct Git dependency named $nickname" >&2
     return 1
   else
+    plan=$(provider_dependency_query "$compiler" "$root" "$destination" --root-wit)
+    while IFS= read -r path; do packages+=("$path"); done <<<"$plan"
     cd -P -- "$destination"
     component_target "$compiler" "$root" "" "" wit-json "" \
-      --provider-dependency "$nickname" "$library" "$directory" -- "" wit
+      --provider-dependency "$nickname" "$library" "$directory" -- "" "${packages[@]}"
   fi
 )
 
@@ -1801,8 +1825,15 @@ dependencies() {
     exit
   fi
   if [[ $query == wit* && -z $name ]]; then
+    local wit_plan path
+    local -a packages=(wit)
+    if [[ -f $dir/lib.dx && ! -L $dir/lib.dx ]]; then
+      wit_plan=$(provider_dependency_query "$compiler" "$root" "$dir" --root-wit)
+      packages=()
+      while IFS= read -r path; do packages+=("$path"); done <<<"$wit_plan"
+    fi
     cd -P -- "$dir"
-    component_target "$compiler" "$root" "" "" "$query" "" "${selection[@]}" "" wit
+    component_target "$compiler" "$root" "" "" "$query" "" "${selection[@]}" "" "${packages[@]}"
     exit
   fi
   if [[ -n $name ]]; then
@@ -1811,7 +1842,7 @@ dependencies() {
       selection+=(--)
     fi
     cd -P -- "$dir"
-    resolve_target "$compiler" "$name" "$query"
+    resolve_target "$compiler" "$name" "$query" "$root"
     component_target "$compiler" "$root" "$entry" "" "$query" "$name" "${selection[@]}" "${component[@]}"
     exit
   fi

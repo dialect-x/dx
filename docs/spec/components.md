@@ -21,9 +21,32 @@ The launcher copies only these files and checks the copies before giving them to
 An empty WIT inventory fails even if the cache contains extra files.
 The [component checks](../../tests/commands/component.sh) revisit a transitive include after edits even on a core cache hit.
 
+## Declaring WIT dependencies
+
+Use a `wit` field in `lib.dx` when the package's root `wit/` refers to another library's WIT package.
+
+```dx
+(library "viewport"
+  (wit (depend geometry))
+  (depend geometry (path "../geometry"))
+  (target widget (component "widget.dx") (world "example:viewport/widget@1.0.0")))
+```
+
+Each `(depend NAME)` inside `wit` names an existing direct path or Git dependency of that library.
+Declare each nickname once.
+Targets that select the library's root `wit/` inherit these edges, including when a target uses `(from NAME)` to select another library's root.
+A target can still supply extra WIT directories in its world declaration.
+Paths that do not select a library's root WIT directory use only the dependencies listed for that target.
+
+The launcher stages the selected packages and follows their declared WIT edges transitively.
+It stages a shared dependency once per build or index and reports conflicting definitions of the same WIT package.
+Use a [workspace grant](dependencies.md#resolving-dependencies) to include editable libraries outside the current package and a verified lock to include Git snapshots.
+Only the files listed in the lock can contribute WIT definitions from a pinned library.
+
 ## Indexing a WIT package
 
 The [WIT index](../../.claude/skills/dx/references/commands/dependencies.md#wit-package-index) reads regular `.wit` files in `DIR/wit/` with `dx deps --wit [DIR]`.
+For a directory with a library declaration, it also stages the root package's declared WIT dependencies.
 With `--target NAME`, it uses the selected world’s package and declared dependencies, including pinned snapshots.
 Both forms stage the WIT files once and invoke wasm-tools on that copy without compiling the guest or executing package code.
 The [index reader](../../tools/wit.dx) matches the exact package name in the canonical WIT header against the resolution graph.

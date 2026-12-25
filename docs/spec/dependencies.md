@@ -80,7 +80,9 @@ Run `dx fetch` first if the graph has Git dependencies without a verified lock a
 The `format` field is `dx-package-index-v1`.
 The `graph` field is the output of `dx deps --json`, including the root library name, edges from nicknames to library names and Git pin identities.
 The `packages` object is keyed by those library names and includes the root and every reachable dependency once.
-Every indexed library needs a versioned root package in `wit/` that can be read independently.
+Every indexed library needs a versioned root package in `wit/`.
+Library-level `witDependencies` lists the declared dependency nicknames in order.
+Each package is checked with the transitive closure of its [declared WIT dependencies](components.md#declaring-wit-dependencies).
 Each entry lists the WIT package name, interfaces, worlds and full provider declarations in provider ID order.
 A library with no implementations has an empty `providers` array.
 Provider IDs are local to their library.

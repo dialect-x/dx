@@ -13,6 +13,7 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/vector)
 
 ; Associates a validated manifest with its directory inside the workspace.
 (struct T [(directory text/T) (file text/T) (manifest manifest/T) (chain (list/T text/T))])
@@ -30,6 +31,38 @@
     (let owner (lookup (get graph names) name)
       (let directory (get owner directory)
         (new Package name directory (map/get (get graph snapshots) directory)))))))
+
+; Returns the root manifest with resolved Git dependency directories.
+(fn root-manifest [(graph Graph)] manifest/T
+  (get (get graph root) manifest))
+
+; Finds the verified snapshot of a library at its workspace-relative directory.
+(fn snapshot [(graph Graph) (directory text/T)] (option/T lock/Snapshot)
+  (map/get (get graph snapshots) directory))
+
+(fn/private add-wit [(graph Graph) (dir text/T) (seen (set/T text/T)) (paths (vector/T text/T))] unit/T
+  (if (set/insert seen dir)
+    (do
+      (vector/push paths dir)
+      (let owner (path/parent dir)
+        (match (map/get (get graph directories) owner)
+          ((Some lib) :when (text/= (path/join owner "wit") dir)
+            (let data (get lib manifest)
+              (array/for-each (get data wit-dependencies) (lambda [name]
+                (match (array/find (get data dependencies) (lambda [edge] (text/= name (get edge nickname))))
+                  ((Some edge) (add-wit graph (path/join (path/resolve owner (get edge directory)) "wit") seen paths))
+                  (_ (trap)))))))
+          (_ ()))))
+    ()))
+
+; Lists selected WIT paths and their declared transitive dependencies with each directory appearing once.
+(fn wit-paths [(graph Graph) (roots (array/T text/T))] (array/T text/T)
+  (let/* [
+    (seen ((set/create text/T)))
+    (paths ((vector/create text/T)))]
+    (do
+      (array/for-each roots (lambda [dir] (add-wit graph dir seen paths)))
+      (array/of-vector paths))))
 
 (struct/private Frame [(owner T) (index i32/T) (seen (set/T text/T))])
 
@@ -297,6 +330,10 @@
     (file (quote-path (get lib file)))
     (source (quote-path (path/join (get lib directory) (get data source))))
     (pin (pin-info graph (get lib directory) json))
+    (wit (array/map (get data wit-dependencies) json/quote))
+    (wit-info (if (= (array/length wit) 0) ""
+      (if json (text/format ",\"witDependencies\":[" (text/join wit ",") "]")
+        (text/format "\n    (wit " (text/join wit " ") ")"))))
     (targets (target-info lib quote-path json))
     (exports (array/map (get data exposed) json/quote))
     (edges (array/sorted-by (get data dependencies) (lambda [edge] (get edge nickname))))
@@ -308,10 +345,10 @@
         (if json (text/format key ":" target) (text/format "\n    (depend " key " " target ")"))))))]
     (if json
       (text/format "{\"name\":" (json/quote name) ",\"manifest\":" file ",\"source\":" source
-        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}" pin targets "}")
+        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}" pin wit-info targets "}")
       (text/format "\n  (library " (json/quote name) "\n    (manifest " file ")\n    (source " source ")" pin
         (if (= (array/length exports) 0) "" (text/format "\n    (expose " (text/join exports " ") ")"))
-        targets (text/join dependencies "") ")"))))
+        wit-info targets (text/join dependencies "") ")"))))
 
 ; Prints the complete graph with paths relative to the root library.
 (fn report [(graph Graph) (json bool/T)] text/T
