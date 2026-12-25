@@ -151,6 +151,41 @@ component_manifest() {
   printf '\n'
 }
 
+# The dX checker supplies one validated relative artifact path per line after the JSON.
+component_artifacts() (
+  local inventory=$1 stage output path parent file magic
+  stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
+  inventory="${stage%/}/${inventory##*/}"
+  IFS= read -r output
+  while IFS= read -r path; do
+    file="${stage%/}/$path"
+    parent=${file%/*}
+    while [[ $parent != "${stage%/}" ]]; do
+      if [[ -L $parent || ! -d $parent ]]; then
+        echo "Expected a local provider artifact directory: $parent" >&2
+        return 1
+      fi
+      parent=${parent%/*}
+    done
+    if [[ $file == "$inventory" || -L $file || ! -f $file || ! -r $file ]]; then
+      echo "Expected a readable regular provider artifact: $file" >&2
+      return 1
+    fi
+    if [[ $path == *.wasm ]]; then
+      magic=$(od -An -N4 -tx1 <"$file")
+      if [[ ${magic//[[:space:]]/} != 0061736d ]]; then
+        echo "Expected a binary Wasm artifact: $file" >&2
+        return 1
+      fi
+      if ! wasm-tools validate "$file"; then
+        echo "Invalid Wasm artifact: $file" >&2
+        return 1
+      fi
+    fi
+  done
+  printf '%s\n' "$output"
+) <"$2"
+
 # The package author owns DIR/host even when a target uses a dependency's WIT.
 component_discover() {
   local dir LC_ALL=C
@@ -256,7 +291,13 @@ component_command() (
       for path in "${selection[@]}"; do component_manifest "$path"; done
       component_tool component wit --no-docs --json "$work/wit"
     } >"$work/graph"
-    "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"
+    if [[ -n $candidate ]]; then
+      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" \
+        <"$work/graph" >"$work/report"
+      component_artifacts "$candidate" "$work/report"
+    else
+      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"
+    fi
     exit
   fi
   if (( ${#packages[@]} > 1 )); then

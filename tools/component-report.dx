@@ -207,8 +207,9 @@
           (raise (text/format "Unknown planned provider " (json/quote id)))))
         (data (try/result (check-inventory (new ProviderIdentity target triple profile id) (get candidate source))
           :map-error (lambda [why] (text/format path ": " why))))
-        (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))]
-        (variant _ Ok (new provider-report/Reply true output))))
+        (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
+        (paths (array/map (get data files) (lambda [file] (get file path))))]
+        (variant _ Ok (new provider-report/Reply true (text/format output "\n" (text/join paths "\n"))))))
     ((:array artifact target world entry :rest flags)
       (let/* [
         (input (iter/of-array (text/split source "\n")))

@@ -95,6 +95,6 @@
     (check (lambda [(data text/T)] (component-report/process args
       (text/format (inventory-line data) "\n" (inventory-line provider) "\n" contract))))]
     (and
-      (match (check source) ((Ok {ready true :output}) (text/= output source)) (_ false))
+      (match (check source) ((Ok {ready true :output}) (text/= output (text/format source "\ncanvas.wasm\naux/math.wasm"))) (_ false))
       (result/is-err (check (text/replace source "\"release\"" "\"debug\"")))
       (result/is-err (check (text/replace source "aux/math.wasm" "canvas.wasm"))))))

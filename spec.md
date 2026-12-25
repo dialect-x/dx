@@ -121,7 +121,7 @@ Run [`dx deps --json --wit`](docs/spec/components.md#indexing-a-wit-package) to 
 Use [`--discover-providers`](docs/spec/providers.md#discovering-implementations) to check every `host/<id>/provider.json` against the versioned interfaces without building a guest.
 Repeat `--provider FILE` instead to check a subset.
 Use `--plan-providers TRIPLE PROFILE` with `--json --wit --target NAME` to list [package-relative output destinations](docs/spec/components.md#component-output-directories).
-Use `--check-provider-artifacts TRIPLE PROFILE ID FILE` to validate a candidate inventory against one destination.
+Use `--check-provider-artifacts TRIPLE PROFILE ID FILE` to validate a staged inventory and its files against one destination.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -141,8 +141,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Check that the files named in a provider inventory exist beneath the staging directory and validate Wasm payloads.
-Reuse the inventory checker and keep the stage suitable for later publication of a complete build.
+Publish a validated provider stage to its planned destination and replace the inventory atomically.
+Preserve relative paths within a build and keep files reachable from earlier inventories available to their readers.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

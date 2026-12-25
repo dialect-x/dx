@@ -62,6 +62,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
           'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
           'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
+          'Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files.' \
           'Use --target NAME to report declared and retained host functions of a component.' \
           'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' ;;
       esac
@@ -340,7 +341,7 @@ describe deps 'List dependencies.' \
 'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.
 The index excludes dependency packages and does not require the guest source.
 Use --wit with --provider FILE or --discover-providers to check complete implementations.
-Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory against a plan.
+Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files.
 Use --target NAME to check a component and report declared and retained host functions.
 With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.
 Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.

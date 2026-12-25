@@ -79,8 +79,14 @@ dx deps --json --wit --target widget \
 ```
 
 The checker takes an explicit candidate file relative to the caller's directory and prints the validated JSON.
-It checks the inventory document against the provider plan and leaves the referenced artifact files untouched.
-Builder execution, artifact content checks and publication remain planned.
+The inventory file's parent directory is the stage.
+Keep the stage unchanged during the check.
+Every listed path must name a readable regular file in the stage.
+Symbolic links below the stage and references to the candidate inventory itself are rejected.
+Files ending in `.wasm` must be valid binary WebAssembly modules or components.
+Other files receive the regular-file and readability checks.
+The command prints the inventory only after all checks pass.
+Builder execution and publication remain planned.
 
 Read the inventory once and use its paths because the directory can also contain files from earlier builds.
 An unchanged build reuses identical files and a failed build leaves the previous inventory usable.

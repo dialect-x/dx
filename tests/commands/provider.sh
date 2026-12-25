@@ -105,7 +105,16 @@ def check_providers(root):
     assert 'Invalid provider build target triple' in run(1, *plan, '../linux', 'release', package, invalid=True)
     assert 'Invalid provider build profile' in run(1, *plan, triple, '../../other', package, invalid=True)
 
-    inventory = package / 'staged inventory.json'
+    stage = root / 'stage with spaces'
+    stage.mkdir()
+    inventory = stage / 'candidate.json'
+    core = stage / 'runtime.wasm'
+    core.write_bytes(b'\x00asm\x01\x00\x00\x00')
+    lib = stage / 'lib'
+    lib.mkdir()
+    component = lib / 'math.wasm'
+    component.write_bytes(b'\x00asm\x0d\x00\x01\x00')
+    (stage / 'config.json').write_text('{}')
     check = ['deps', '--json', '--wit', '--target', 'widget', '--check-provider-artifacts',
              triple, 'release', 'alternate', inventory, package]
     identity = {'target': 'widget', 'triple': triple, 'profile': 'release', 'id': 'alternate'}
@@ -116,10 +125,32 @@ def check_providers(root):
         inventory.write_text(json.dumps(data))
         return data
 
-    for rows in (files[:1], files):
+    for rows in (files[:1], files, [*files, {'role': 'config', 'path': 'config.json'}]):
         expected = write_inventory(rows)
         assert json.loads(run(0, *check)) == expected
     assert not (package / 'out').exists()
+    write_inventory(files)
+    write_inventory([{'role': 'config', 'path': inventory.name}])
+    assert 'Expected a readable regular provider artifact' in run(1, *check, invalid=True)
+    write_inventory(files)
+    saved = component.read_bytes()
+    component.unlink()
+    assert 'Expected a readable regular provider artifact' in run(1, *check, invalid=True)
+    component.symlink_to(core)
+    assert 'Expected a readable regular provider artifact' in run(1, *check, invalid=True)
+    component.unlink()
+    component.write_bytes(b'(module)')
+    assert 'Expected a binary Wasm artifact' in run(1, *check, invalid=True)
+    component.write_bytes(saved + b'\xff')
+    assert 'Invalid Wasm artifact' in run(1, *check, invalid=True)
+    component.write_bytes(saved)
+    actual_lib = root / 'separate lib'
+    lib.rename(actual_lib)
+    lib.symlink_to(actual_lib, target_is_directory=True)
+    assert 'Expected a local provider artifact directory' in run(1, *check, invalid=True)
+    lib.unlink()
+    actual_lib.rename(lib)
+    assert json.loads(run(0, *check))['files'] == files
     unknown = [*check[:8], 'unknown', *check[9:]]
     assert 'Unknown planned provider' in run(1, *unknown, invalid=True)
     write_inventory(files, {**identity, 'id': 'viewport-browser'})
