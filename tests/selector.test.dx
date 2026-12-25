@@ -152,6 +152,24 @@
       (= 0 (array/length (spans-of query (read ""))))
       (= 0 (array/length (spans-of query (read "; (f)\n\"(f)\"")))))))
 
+(test "a selector document keeps the exact source for its matches after a preview"
+  (let/* [
+    (original "; 🌱\r\n(f \"\\n\")  ; keep this comment\r\n")
+    (doc (read original))
+    (query (parse "(form f)"))]
+    (and
+      (text/= (selector/source (read "")) "")
+      (match (reader/read original)
+        ((Ok parsed) (text/= (selector/source (selector/of-document "other.dx" original parsed)) original))
+        (_ false))
+      (match (selector/try-replace query doc "(g)")
+        ((Ok preview) (text/= (get preview source) "; 🌱\r\n(g)  ; keep this comment\r\n"))
+        (_ false))
+      (text/= (selector/source doc) original)
+      (match (spans-of query doc)
+        ((:array {:start :end}) (text/= (text/slice-code-units (selector/source doc) start end) "(f \"\\n\")"))
+        (_ false)))))
+
 (test "alternatives match each written span once in source order"
   (let doc (read "(fn a x) (fn/private b y) (fn c x)")
     (and

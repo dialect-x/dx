@@ -475,6 +475,9 @@
       (index-forms forms parents (- (array/length forms) 1))
       (new Document label source forms parents (get doc roots) (variant _ Fresh)))))
 
+; Returns the exact source text addressed by the document's UTF-16 offsets.
+(fn source [(doc Document)] text/T (get doc source))
+
 ; The first form ending after the offset either covers it or follows a gap.
 ; In a gap only its ancestors can cover the point.
 (fn/private covering [(doc Document) (offset i32/T) (i i32/T)] i32/T
