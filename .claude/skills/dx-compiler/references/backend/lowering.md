@@ -179,7 +179,7 @@ For labeled exits, check tail position at the destination and handler protection
 Keep at least one reachable `leave` in the fixture so simplification cannot remove the block before emission.
 For protected tail calls, make an argument and the target throw the same exception in separate runs.
 Only the argument reaches the handler in the calling function.
-Compare the original and rebuilt modules with the [recovery checks](../../../../../tests/cli-recovery.mjs).
+Compare the original and rebuilt modules with the [recovery checks](../../../../../tests/wasm/values-recovery/protected.wast).
 Run `tests/run-wasm.sh block-tails block-tail-command` to check scalar exits and native result vectors through direct, table and reference calls.
 Use `tests/commands.sh --compiler dx.wasm command-exports` for the broader standalone group.
 

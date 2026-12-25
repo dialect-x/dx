@@ -8,7 +8,7 @@ The [Wasm reader](../../std/wasm.dx) uses `ref/values` for imported functions wi
 [Wasm recovery](../../std/wasm.dx) recognizes corresponding callback and record types across copies of a recursion group.
 The callback and its position contribute to group identity even when no field references it.
 Repeated references inside a group share one resolved callback signature.
-The [linker](../../tests/cli-recovery.mjs) and [runtime tests](../../tests/gc-recovery.mjs) check mismatched groups at import and indirect call boundaries.
+The [linker](../../tests/wasm/cli-callback-recovery/siblings.sh) and [runtime tests](../../tests/gc-recovery.mjs) check mismatched groups at import and indirect call boundaries.
 
 [Wasm recovery](../../std/wasm.dx) retains open and derived function types within ordered recursion groups.
 An internal parent keeps its slot and an external parent keeps its identity even when a sibling has an identical signature.
@@ -72,7 +72,7 @@ The reader preserves standalone open and derived function declarations for local
 The [callback tests](../../tests/callback-recovery.mjs) cover nullable locals, explicit widening at assignment and ordinary and tail calls through a parent.
 The reader checks the declared edges and charges ancestor signatures against the callback expansion limits.
 Whole-module recovery retains unreferenced open functions while selected recovery only names reachable declarations.
-The [CLI tests](../../tests/cli-recovery.mjs) link a re-exported open import to its original provider.
+The [CLI tests](../../tests/wasm/cli-callback-recovery/reexports.sh) link a re-exported open import to its original provider.
 
 For a dynamic `nullfuncref` operand of `call_ref` or `return_call_ref`, recovery widens the reference to the nullable callback type before requiring a non-null callee.
 The [null reference fixture](../../tests/wasm/cli-null-recovery/function.wast) checks that the argument has run once when the call traps on null.

@@ -58,6 +58,8 @@ const groups = {
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
 const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
+// The parent scheduler reports elapsed time for each worker.
+const worker = names[0] === '--worker' && names.shift()
 const requested = names[0] === '--jobs' ? names.splice(0, 2)[1] : undefined
 // These groups only need the module compiler and never launch the command themselves.
 const available = adapter
@@ -97,7 +99,7 @@ if (names.length === 1 && names[0] === '--list') {
         }
         await groups[name](work, compile)
       }
-      console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
+      if (!worker) console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))
     if (cli.length) await runFixtures(join(work, 'cli'), cli, selected, requested)

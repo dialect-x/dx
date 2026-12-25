@@ -36,7 +36,7 @@ The adapter shares one compiler instance and standard library across the suite a
 
 The self-hosting check runs CLI imports, diagnostics and Wasm recovery separately.
 All focused groups in `tests/run-wasm.sh --list` accept `--compiler FILE.wasm`.
-Use `wasm-interface` for cross-module calls and `cli-recovery` for file and command round trips.
+Use `wasm-interface` for cross-module calls and `cli-recovery-pipeline` for file and command round trips.
 Text literals and earlier immutable text globals can initialize wider reference types.
 An early exit during `text/format` preserves preceding display effects and skips later arguments.
 

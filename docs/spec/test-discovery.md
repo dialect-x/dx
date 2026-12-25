@@ -74,7 +74,7 @@ Library suites also track the granted workspace, each manifest, the presence and
 For `--list` it returns test names and source ranges without generating Wasm.
 The runner filters after checking all test bodies and reports locations in Unicode scalar columns.
 
-[File-based CLI checks](../../bench/tests.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
+[File-based CLI checks](../../bench/tests.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery-pipeline`.
 Diagnostics share one compiler build across four isolated projects.
 
 The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `bench/effect.sh --ignored`.

@@ -3,24 +3,24 @@
 [Specification](../../spec.md) · [Wasm types and recovery](index.md#wasm-types-and-recovery) · [Glossary](../glossary.md)
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader.md) recovers legacy `try` with ordered `catch` and `catch_all` handlers as ordinary dX exception handling.
-The [execution checks](../../tests/cli-recovery.mjs) cover block arguments, tag payloads and exceptions that escape a handler.
+The [execution checks](../../tests/wasm/catch-recovery/legacy.sh) cover block arguments, tag payloads and exceptions that escape a handler.
 Legacy `delegate` and `rethrow` remain unsupported.
 
 Wasm recovery preserves a [continuation switch](../../tests/continuation-recovery.mjs) even when its reply is empty.
 Folding a null test keeps the producer of the reference and any traps from computing it.
 Dropping an operand above a live reference preserves its type and the order of evaluation.
-[Round trips](../../tests/cli-recovery.mjs) compare these results, traps and reference identities with the original module.
+[Round trips](../../tests/wasm/cli-null-recovery/any.wast) compare these results, traps and reference identities with the original module.
 
 [Wasm recovery](../../std/wasm.dx) evaluates tail-call arguments and dynamic targets under the original handlers.
 A labeled block passes them to a call outside the handlers.
-The [recovery tests](../../tests/cli-recovery.mjs) check exception identity, ordinary returns and 100,000 recursive calls.
+The [recovery tests](../../tests/wasm/values-recovery/protected.wast) check escaping tags and payloads, ordinary returns and 100,000 recursive calls.
 
 [Exception recovery](../../std/wasm.dx) checks every `try_table` clause and emits handlers through the first catch-all in their original order.
 An export selection omits tag imports used only by the skipped handlers.
-The [execution tests](../../tests/cli-recovery.mjs) cover repeated tags, foreign exceptions and rethrow identity.
+The [execution tests](../../tests/wasm/catch-recovery/ordered.wast) cover repeated tags and verify the tags and payloads of rethrown exceptions.
 
 [Tag recovery](../../.claude/skills/dx/references/wasm-reader/functions.md) preserves the selected function type of an exception or suspension tag.
-The [link tests](../../tests/cli-recovery.mjs) exchange original and rebuilt providers and clients in both directions.
+The [link tests](../../tests/wasm/cli-callback-recovery/tags.sh) exchange original and rebuilt providers and clients in both directions.
 A [suspension test](../../tests/continuation-recovery.mjs) resumes the handler’s reply with the same named tag signature.
 
 Multi-value tail calls check every result slot against its destination.

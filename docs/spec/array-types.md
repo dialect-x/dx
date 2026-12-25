@@ -42,7 +42,7 @@ Ordinary type aliases still reject cycles.
 The self-hosted compiler represents immutable WasmGC arrays with `(immutable-array/T Element)`.
 Slot mutability is part of the type and does not affect objects referenced by those slots.
 [Constructors and accessors](../../.claude/skills/dx/references/standard-library/arrays.md) support fixed literals, repeated values, default initialization, passive segments and copying into a mutable destination.
-The [recovery tests](../../tests/cli-recovery.mjs) exchange arrays between original and rebuilt modules, including recursive groups that contain both layouts for the same element type.
+The [recovery tests](../../tests/wasm/cli-array-recovery/immutable.wast) exchange arrays between original and rebuilt modules, including recursive groups that contain both layouts for the same element type.
 
 [Recursive arrays](../../tests/recursive-array.test.dx) support immutable slots and required self references.
 [Independent consumers](../../tests/reference-array-recovery.mjs) link to original and rebuilt producers for each of the four layouts and reject every mismatched pairing.

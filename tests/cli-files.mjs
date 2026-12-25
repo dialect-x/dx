@@ -38,7 +38,7 @@ export async function runFixtures(work, groups, compiler, requested) {
   const extra = fixtures.includes('runtime-interface') ? Math.min(2, Math.max(0, jobs - fixtures.length)) : 0
   const checks = fixtures.map(group => {
     const entry = join(work, group)
-    if (group.startsWith('cli-') && group !== 'cli-recovery') {
+    if (group.startsWith('cli-')) {
       return [group, 'bash', 'tests/wasm/group.sh', group, '--compiler', driver]
     }
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
@@ -50,8 +50,11 @@ export async function runFixtures(work, groups, compiler, requested) {
       const part = group === 'runtime-core' ? ['--core'] : []
       return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/runtime.mjs', entry, '--compiler', driver, ...part]
     }
-    const flags = group === 'cli-recovery' ? ['--disable-warning=ExperimentalWarning'] : []
-    return [group, process.execPath, ...flags, `tests/${group}.mjs`, entry, driver]
+    if (group === 'continuation-recovery' || group === 'float-recovery') {
+      return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs',
+        '--compiler', driver, '--worker', group]
+    }
+    throw new Error('Unknown Wasm fixture ' + group)
   })
   for (const name of drivers) checks.push([name, 'bash', 'tests/wasm/group.sh', name, '--compiler', driver])
   const cwd = fileURLToPath(new URL('../', import.meta.url))
@@ -64,5 +67,6 @@ if (import.meta.main) {
   if (!compiler || !work || args.length > 2 || (args.length && args[0] !== '--full')) {
     throw new Error('Usage: node tests/cli-files.mjs WORK --compiler FILE.wasm [--full [JOBS]]')
   }
-  await runFixtures(work, args.length ? ['runtime', 'abi', ...cliGroups] : cliGroups, compiler, args[1])
+  const groups = ['continuation-recovery', 'float-recovery', ...cliGroups]
+  await runFixtures(work, args.length ? ['runtime', 'abi', ...groups] : groups, compiler, args[1])
 }

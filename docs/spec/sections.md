@@ -45,7 +45,7 @@ For example, `dx build --module counter.dx -o - | dx recover - increment` recove
 Use `dx recover --wat -` to read text from stdin.
 Only WAT input needs `wasm-tools parse`.
 Both inputs use the same dX reader and export selection.
-The [recovery tests](../../tests/cli-recovery.mjs) rebuild whole modules and selected exports and compare their results.
+The [recovery tests](../../tests/commands/recover-format.sh) rebuild whole modules and selected exports and compare their results.
 
 [Producer metadata](../../.claude/skills/dx/references/wasm-reader/metadata.md#producer-metadata) is optional.
 `wasm/producers` reads ordered fields from all matching sections and `wasm/encode-producers` writes one complete custom section.
@@ -71,7 +71,7 @@ A record field or array element containing an [abstract GC reference](record-typ
 An immutable record field can reference the record itself or any sibling record in the same [structural group](recursive-types.md).
 It can also reference a [supported numeric array or anonymous native callback](record-types.md).
 The reader preserves the callback signature, array element type and mutability, nullability and exactness.
-[Branch tests](../../tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
+[Branch tests](../../tests/wasm/cli-null-recovery/downcast.wast) distinguish a final record from its open parent and a separate root with the same fields.
 
 [Wasm record and array names](../../.claude/skills/dx/references/wasm-reader/aggregates.md) survive recovery for singleton groups.
 GC slot equality and recursive array checks use typed references independently of their source names.

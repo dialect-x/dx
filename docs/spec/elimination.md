@@ -49,7 +49,7 @@ The standalone compiler emits the fields of positional `new pair/T` and `pair/ma
 An existing pair is evaluated once before the compiler reads its fields.
 The self-hosted compiler can destructure a conditional directly and return a different set of results from the binding body.
 Guarded matches and dense integer dispatch can return multiple values while preserving pattern order and guard effects.
-[Recovery tests](../../tests/cli-recovery.mjs) verify that compiling a recovered two-result conditional twice produces identical bytes.
+[Recovery tests](../../tests/wasm/cli-callback-recovery/vectors.sh) verify that compiling a recovered two-result conditional twice produces identical bytes.
 Conditions run once and preserve branch hints.
 Direct and indirect tail calls forward all results without extra field reads.
 [Command checks](../../tests/wasm/aggregates/run.sh) cover reference identity, traps, effects and early returns.

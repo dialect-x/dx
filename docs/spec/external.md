@@ -48,7 +48,7 @@ Wide tables use `i64/T` for slots, sizes, growth and active element offsets.
 
 Wasm recovery carries each table’s address type through active segments, indirect calls and bulk operations.
 [Reader tests](../../tests/standalone/wasm.test.dx) preserve the full unsigned range.
-[Linked modules](../../tests/cli-recovery.mjs) share updates between original and rebuilt code and trap on out-of-range indices.
+[Linked modules](../../tests/wasm/cli-callback-recovery/wide.wast) share updates between original and rebuilt code and trap on out-of-range indices.
 
 Active element segments accept an optional reference type between the offset and the entries.
 The compiler validates the entries against that type and the segment against the table before emitting the declared segment type.

@@ -90,7 +90,7 @@ Functions, global initializers, table defaults and element segments can cross th
 The self-hosted compiler and reader support [general internal references](../../.claude/skills/dx/references/types/nullable.md#general-internal-references).
 `any/of-ref` widens equality references without changing identity or nullability.
 A value of type `any/T` requires narrowing before comparison.
-The [CLI tests](../../tests/cli-recovery.mjs) exchange both host objects and WasmGC values across independently compiled modules.
+The [CLI tests](../../tests/wasm/cli-null-recovery/any.wast) exchange both host objects and WasmGC values across independently compiled modules.
 
 The compiler and reader support [immutable packed arrays](../../.claude/skills/dx/references/standard-library/packed.md#immutable-packed-arrays) at both widths.
 Copies can read immutable storage and require a writable destination with matching slot width.
@@ -98,7 +98,7 @@ The reader checks those conditions even for empty copies.
 
 The self-hosted compiler and Wasm reader support [mutable 16-bit arrays](../../.claude/skills/dx/references/standard-library/packed.md#packed-16-bit-arrays).
 The checker distinguishes `u16-array/T` from `text/T` while both use the same WasmGC heap type.
-The [recovery tests](../../tests/cli-recovery.mjs) exchange arrays between original and rebuilt modules in both directions.
+The [recovery tests](../../tests/wasm/cli-array-recovery/run.sh) exchange arrays between original and rebuilt modules in both directions.
 
 The self-hosted compiler now builds and recovers immutable arrays with unpacked elements.
 Mutable and immutable arrays can coexist in one recursive group and the reader rejects instructions that would write to immutable slots.

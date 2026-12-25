@@ -35,7 +35,7 @@ Measure an individual group separately from the full suite because the runner ov
 
 Use `tests/run-wasm.sh cli-diagnostics` for name, trait, call, pattern and type alias diagnostics.
 Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` to check the same cases with a standalone compiler.
-Add `cli-imports` or `cli-recovery` to exercise more of the CLI with the same build.
+Add `cli-imports` or `cli-recovery-pipeline` to exercise more of the CLI with the same build.
 Each fixture uses a private scratch directory and the same read-only compiler snapshot.
 The [import checker](../tests/wasm/cli-imports/check.dx) runs compiled projects through Wasmtime.
 Use `tests/run-wasm.sh cli-imports cli-diagnostics` to check project loading and all four diagnostic families without Node.

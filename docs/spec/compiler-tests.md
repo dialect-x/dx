@@ -90,13 +90,12 @@ With the command compiler, an edit to `tests/wasm/scalar-memory/check.dx` select
 With `--adapter FILE.wasm` the same edit selects only `scalar-memory`.
 Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.
-A standalone `tests/cli-*.mjs` entry selects its matching command group from the [Wasm inventory](../../tests/wasm-groups.txt).
-For example, changing `tests/cli-recovery.mjs` alongside a fixture under `tests/wasm/cli-indirect-recovery/` selects both groups.
+For example, changing `tests/wasm/cli-recovery-input/run.sh` alongside a fixture under `tests/wasm/cli-indirect-recovery/` selects both groups from the [Wasm inventory](../../tests/wasm-groups.txt).
 A shared helper such as `tests/recovery-fixtures.mjs` still triggers the full suite.
 Run `tests/run-wasm.sh cli-recovery-pipeline` to check the [launcher pipelines](../../tests/wasm/cli-recovery-pipeline/run.sh) and [custom descriptor options](../../tests/wasm/cli-recovery-pipeline/casts.sh) without Node.
 A dX group needs both `check.dx` and `run.sh` so edits to its build steps and assertions select the same checks.
 The runner also selects every consumer of a [shared fixture](../../tests/wasm/inputs.txt).
-Editing `tests/wasm/recovery.sh` selects the array, callback and indirect recovery groups.
+Editing `tests/wasm/recovery.sh` selects all groups that use the shared recovery helper.
 For example, editing `tests/wasm/wasi.wast` selects `directory`, `scoped-file` and `stdin`.
 An edit to the input list itself, an unknown path or a missing entry point selects the full Wasm suite or the full runtime suite with `--adapter`.
 Changes confined to the main guides, specification, skill Markdown or documentation pages do not start a compiler.

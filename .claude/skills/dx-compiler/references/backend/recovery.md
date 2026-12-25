@@ -24,7 +24,7 @@ After changing a public reader enum, search for an existing variant in `tests/` 
 For a new `wasm/Instruction`, update the [instruction reporter](../../../../../tests/wasm-sections.mjs) and run `tests/run-wasm.sh wasm-bodies` with a positive decode case.
 For `wasm/ExpressionError`, run both `wasm-bodies` and `wasm-interface` because each compiles its own reader client.
 The focused runner shares the recovery fixture and skips duplicate groups when both are requested.
-When adding support for a formerly rejected layout, check [CLI fixtures](../../../../../tests/cli-recovery.mjs) and [raw byte fixtures](../../../../../tests/wasm-sections.mjs) for the old rejection.
+When adding support for a formerly rejected layout, check [CLI fixtures](../../../../../tests/wasm-groups.txt) and [raw byte fixtures](../../../../../tests/wasm-sections.mjs) for the old rejection.
 Search for the numeric type code as well as its text spelling.
 Convert it to an executable round trip and keep diagnostic coverage with a still unsupported layout.
 Compile the recovered source for both one selected export and the full module.
@@ -47,7 +47,7 @@ The compiler may introduce typed locals or block results absent from the origina
 Exercise calls after both passes.
 To isolate a nested signature mismatch, keep the outer import signature fixed and vary just one callback slot in its record.
 For a dX byte fixture, derive the section lengths and payloads with `wasm-tools parse FILE.wat | wasm-tools strip --all | od -An -tu1` when custom sections are irrelevant.
-When adding support for a nested type, check the rejection cases in [Wasm interfaces](../../../../../tests/wasm-sections.mjs), [callback recovery](../../../../../tests/callback-recovery.mjs), [GC recovery](../../../../../tests/gc-recovery.mjs) and [CLI recovery](../../../../../tests/cli-recovery.mjs).
+When adding support for a nested type, check the rejection cases in [Wasm interfaces](../../../../../tests/wasm-sections.mjs), [callback recovery](../../../../../tests/callback-recovery.mjs), [GC recovery](../../../../../tests/gc-recovery.mjs) and [CLI recovery](../../../../../tests/wasm/cli-recovery-session/groups.sh).
 For a recursive visitor, give the positive WAT fixture an explicit `(type $visit)` on the function.
 Repeat the signature inline in a negative case and check that recovery rejects the distinct singleton type.
 Test a callback as the only path to the concrete type so a direct parameter cannot hide a missing declaration or cause an unrelated import rejection.

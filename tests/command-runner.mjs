@@ -182,7 +182,7 @@ try {
   assert.equal(wasm('--abi', ...selected, '--optimized', 'extra').status, 2)
   // The parallel runtime checks split the interface suite once and share the private compiler copy.
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
-  writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler() {}', {flag: 'wx'})
+  writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler(args) { return args.splice(0, 2)[1] }', {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/wasm-groups.txt'), 'bytes module\nsecond focused\nthird command\n', {flag: 'wx'})
   mkdirSync(join(cwd, 'tests/wasm/bytes'), {recursive: true})
   for (const file of ['check.dx', 'run.sh']) writeFileSync(join(cwd, 'tests/wasm/bytes', file), '', {flag: 'wx'})
@@ -202,6 +202,16 @@ try {
     assert.equal(result.status, 0, result.stderr)
     const calls = result.stdout.split('\n').filter(line => line.startsWith('[')).map(line => JSON.parse(line))
     assert.deepEqual(calls, parts.map(part => ['--compiler', join(work, 'cli-driver.wasm'), ...part]))
+  }
+  {
+    // Both remaining recovery groups must run even with no standalone CLI fixtures.
+    const recovery = join(cwd, 'recovery checks')
+    const scheduled = spawnSync(process.execPath, ['tests/cli-files.mjs', recovery, ...selected],
+      {cwd, env, encoding: 'utf8'})
+    assert.equal(scheduled.status, 0, scheduled.stderr)
+    const requests = scheduled.stdout.split('\n').filter(line => line.startsWith('[')).map(line => JSON.parse(line))
+    assert.deepEqual(requests, ['continuation-recovery', 'float-recovery'].map(group =>
+      ['--compiler', join(recovery, 'cli-driver.wasm'), '--worker', group]))
   }
   const adapterArgs = ['--adapter', compiler]
   env.NO_SEED = '1'

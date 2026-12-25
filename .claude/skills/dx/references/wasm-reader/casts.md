@@ -140,7 +140,8 @@ Preserve member order, packed widths, finality and each parent even when consecu
 A record field can reference `immutable-byte-array/T` or `immutable-u16-array/T`.
 Any other reference slot, mutable slot or function type in these groups rules out this layout.
 A layout check alone does not make a declaration eligible for an imported function or a multiple result signature.
-[Branch tests](../../../../../tests/cli-recovery.mjs) check single evaluation, identity, both null paths and unsupported downcasts.
+The [upcast](../../../../../tests/wasm/cli-null-recovery/upcast.wast) and [downcast](../../../../../tests/wasm/cli-null-recovery/downcast.wast) checks cover single evaluation, identity and both null paths.
+The [branch fixtures](../../../../../tests/wasm/cli-null-recovery/branches.sh) also exercise unsupported downcasts.
 [Packed record and array tests](../../../../../tests/gc-recovery.mjs) exchange values between original, rebuilt and twice recovered modules.
 
 The decoded `ArrayLen` instruction recovers as `array/length`, checking a nullable operand for null before reading its length.

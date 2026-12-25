@@ -36,7 +36,7 @@ Use `match-command fresh-command block-tail-command` with the same runner for co
 Run `tests/run-wasm.sh native-bindings native-binding-command host-bindings host-binding-command` for callbacks, table calls and named imports.
 Return noncanonical boolean values from a raw Wasm provider and check the exact integers received by a host import.
 A branch on a nonzero value alone cannot detect missing normalization.
-Check the second recovery pass with `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" cli-recovery`.
+Check the second recovery pass with `tests/run-wasm.sh cli-callback-recovery`.
 A temporary pair created by the emitter can introduce a nominal type absent from the input module.
 For a recovered conditional, compare bytes after the first and second rebuilds.
 

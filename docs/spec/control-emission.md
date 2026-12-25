@@ -51,7 +51,7 @@ The tests check the following paths after independent Wasm validation.
 
 Calls inside a protected expression retain the handler.
 A call supplying a block with work left after it returns normally.
-[Branch recovery tests](../../tests/cli-recovery.mjs) also exercise conditional branches and table dispatch with mixed-width values.
+[Branch recovery tests](../../tests/wasm/cli-callback-recovery/wide-block.sh) exercise conditional branches and [table dispatch](../../tests/wasm/catch-recovery/catching.wast) with mixed-width values.
 
 ## Dense matches and guarded bindings
 

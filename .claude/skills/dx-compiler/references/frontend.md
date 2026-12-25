@@ -75,7 +75,7 @@ Pair each newly valid case with a nearby invalid use.
 Scope independent fixture groups in long JavaScript verifiers inside a block or named function.
 Run `node --check` before starting the suite to catch duplicate declarations.
 
-Run `tests/run-wasm.sh cli-diagnostics` for source locations, `cli-imports` for project loading and launcher checks or `cli-recovery` for Wasm round trips.
+Run `tests/run-wasm.sh cli-diagnostics` for source locations, `cli-imports` for project loading and launcher checks or `cli-recovery-pipeline` for Wasm round trips.
 Pass several groups together to share one CLI build.
 The diagnostics group runs name resolution, traits, calls and patterns as separate [dX projects](../../../../tests/wasm/cli-diagnostics/check.dx).
 Use `tests/run-wasm.sh --jobs 1 cli-diagnostics` to replay the four projects serially.

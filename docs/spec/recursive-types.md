@@ -19,7 +19,7 @@ The reader compares references by group position, nullability and exactness and 
 The [callback tests](../../tests/callback-recovery.mjs) link independently compiled providers and consumers and reject groups that refer to a different sibling with the same layout.
 
 A [mixed Wasm recursion group](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) can refer to records and arrays in earlier groups through signatures, fields, elements and parent links.
-A [local tag](../../tests/cli-recovery.mjs) can use a stable signature even when a sibling requires a package identity.
+A [local tag](../../tests/wasm/cli-callback-recovery/tags.sh) can use a stable signature even when a sibling requires a package identity.
 Imports and exports of the tag still check the whole group.
 
 A group of [structural records and arrays](../../.claude/skills/dx/references/types/subtyping.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
@@ -32,7 +32,7 @@ Declared [immutable arrays of numbers and abstract GC references](../../.claude/
 
 [Mixed recursion groups](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can pair a record with an open or derived native callback whose signature uses earlier types.
 [Independent clients](../../tests/callback-recovery.mjs) check that equivalent parent groups share a declaration and a different companion field prevents linking.
-The [command checks](../../tests/cli-recovery.mjs) keep the open group during whole-module recovery and omit it when selecting an unrelated function.
+The [command checks](../../tests/wasm/cli-recovery-session/groups.sh) keep the open group during whole-module recovery and omit it when selecting an unrelated function.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) recovers a mutually recursive pair of a function and a continuation.
 It preserves their order and open flags and distinguishes a grouped function from a standalone callback with the same slots.

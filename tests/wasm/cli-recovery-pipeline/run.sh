@@ -1,5 +1,6 @@
 # Exercise both explicit compiler selection and inherited selection across a pipe.
 build_checker
+bash tests/commands/recover-format.sh --compiler "$selected"
 printf '\n  (fn/private scale [(x i32/T)] i32/T (* x 5))\n  (fn answer [] i32/T (- (scale 9) 3))' >"$work/inline.dx"
 compile_fixture inline.dx >"$work/inline.wasm"
 (

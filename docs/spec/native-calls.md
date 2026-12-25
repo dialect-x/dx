@@ -97,4 +97,4 @@ A matching `ref/values` entry returns both fields of a pair on the Wasm stack.
 Applying it or resuming its continuation produces a right-nested pair in dX.
 When a positional pattern immediately consumes every native result of `apply`, the self-hosted compiler binds or drops each stack value without constructing a temporary pair.
 Keeping a pair suffix as one value still uses the ordinary pair representation.
-The [recovery check](../../tests/cli-recovery.mjs) rebuilds a callback returning an integer, a nullable array and a wide integer twice.
+The [recovery check](../../tests/wasm/cli-callback-recovery/vectors.sh) rebuilds a callback returning an integer, a nullable array and a wide integer twice.

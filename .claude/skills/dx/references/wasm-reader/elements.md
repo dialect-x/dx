@@ -90,7 +90,7 @@ A new global initialized with `global.get` copies the value into its own storage
 
 Active and passive function element segments can read immutable local or imported globals.
 When selecting a table alone, verify that its active segment brings in the seed and the function behind it.
-Use `tests/run-wasm.sh gc-recovery cli-recovery` for table entries, global exports and partial selection errors.
+Use `tests/run-wasm.sh gc-recovery global-recovery cli-recovery-input` for table entries, global exports and partial selection errors.
 
 Selecting a typed or erased function global by export name retains its initializer, including earlier immutable globals and any function named by `ref.func`.
 A re-exported import retains the host callback.

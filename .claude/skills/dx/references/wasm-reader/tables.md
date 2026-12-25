@@ -72,7 +72,7 @@ A segment may also reference immutable local globals.
 Selecting a table by its export name retains the globals needed by its initializer and active segments.
 
 See [packed integer tables](../wasm-interop/reference-tables.md#packed-integer-tables) for dX syntax.
-Run `tests/run-wasm.sh gc-recovery cli-recovery` to compare original and reconstructed providers and clients.
+Run `tests/run-wasm.sh gc-recovery cli-null-recovery` to compare original and reconstructed providers and clients.
 Check the same passive segment in a table and an array when changing element widening.
 
 ## External reference tables
@@ -90,7 +90,7 @@ A nullable segment may contain `ref.null extern` or `ref.null noextern`.
 The reader rejects indirect calls through external tables and transfers between external and function tables.
 
 See [external reference tables](../wasm-interop/reference-tables.md#external-reference-tables) for dX syntax.
-Run `tests/run-wasm.sh gc-recovery cli-recovery` for runtime checks and cross-module linking.
+Run `tests/run-wasm.sh gc-recovery cli-null-recovery` for runtime checks and cross-module linking.
 
 ## Active segment offsets
 

@@ -65,7 +65,7 @@ For an open, derived, self-recursive or grouped function it preserves the [named
 A local tag can use a stable signature even if another function in its group mentions a record without a package identity.
 Importing or exporting the tag still requires stable signatures throughout the group.
 Two functions with the same parameters and results occupy distinct positions within a group.
-The [link tests](../../../../../tests/cli-recovery.mjs) verify that selecting the wrong position still fails to link.
+The [link tests](../../../../../tests/wasm/cli-callback-recovery/tags.sh) verify that selecting the wrong position still fails to link.
 `TagSection` reports a malformed descriptor at a byte offset and `UnsupportedTag` identifies an unsupported tag index or type.
 Any of these can be selected on its own.
 An exported table retains its supported initializer, active elements and limits.

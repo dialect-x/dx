@@ -89,7 +89,7 @@ Execution requires the same experimental runtime support as exact function impor
 Use [`any/T`](../types/nullable.md#general-internal-references) for a non-null Wasm internal reference and `(Nullable any/T)` for `anyref`.
 A host can pass an object through an `anyref` import or export without giving it an equality type.
 The compiler keeps `extern/T` in a separate hierarchy and rejects direct casts between them.
-The [recovery tests](../../../../../tests/cli-recovery.mjs) pass values through an imported function, a record and a table.
+The [recovery tests](../../../../../tests/wasm/cli-null-recovery/any.wast) pass values through an imported function, a record and a table.
 
 ## Converting host references
 

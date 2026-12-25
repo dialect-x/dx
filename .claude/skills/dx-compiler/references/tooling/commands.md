@@ -70,7 +70,7 @@ Test a real pipeline under `set -o pipefail` and check both exit status and fina
 When checking help under `pipefail`, capture the complete output before using `grep -q` so an early match cannot give the launcher SIGPIPE.
 A stream has no persistent entry path, so bypass the file cache and keep stdin separate from the resident session protocol.
 
-For recovery launcher changes, run `node tests/cli-recovery.mjs "$work" FILE.wasm` with an absolute compiler path and a private temporary directory.
+For recovery launcher changes, run `tests/commands.sh --compiler FILE.wasm recover-format`.
 This compares WAT and binary recovery for whole modules and selected exports.
 Use the `launcher` command group to verify that binary recovery still works without `wasm-tools`.
 

@@ -234,7 +234,10 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli
   : >tests/after.mjs
   printf '%s\n' 'tests/after.mjs after' >>tests/command-inputs.txt
   : >one.dx
-  : >tests/cli-sample.mjs
+  mkdir tests/wasm/cli-sample
+  : >tests/wasm/cli-sample/check.dx
+  : >tests/wasm/cli-sample/run.sh
+  : >tests/wasm/cli-sample/input.wat
   printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
   git add -f .
@@ -437,17 +440,17 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli
   [[ ! -s ../empty-wasm ]]
   bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
   # A staged deletion and an untracked replacement must select the group once.
-  git rm --cached -q tests/cli-sample.mjs
+  git rm --cached -q tests/wasm/cli-sample/input.wat
   bash "$wasm" --list --changed | grep -qx cli-sample
   bash "$wasm" --adapter "$candidate" --list --changed 2> ../why-cli | grep -qx '@runtime'
   : > tests/wasm/wasi.wast
   bash "$wasm" --list --changed > ../mixed-plan
   printf '%s\n' cli-sample bytes export-bytes new-group | cmp - ../mixed-plan
-  status=0
-  calls="$work/mixed-selected" bash "$wasm" --compiler "$candidate" --changed > ../mixed-output || status=$?
-  [[ $status == 39 && ! -s ../mixed-output ]]
-  printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --compiler "$candidate" cli-sample bytes export-bytes new-group | cmp - ../mixed-selected
-  git restore --staged tests/cli-sample.mjs
+  bash "$wasm" --compiler "$candidate" --changed > ../mixed-output
+  sed 's/ passed$//' ../mixed-output | cmp - ../mixed-plan
+  printf 'export-bytes\n' | cmp - export-calls
+  rm export-calls
+  git restore --staged tests/wasm/cli-sample/input.wat
   : > tests/cli-helper.mjs
   bash "$wasm" --list --changed 2> ../why-helper | grep -qx '@full'
   rm tests/cli-helper.mjs

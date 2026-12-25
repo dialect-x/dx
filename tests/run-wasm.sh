@@ -50,7 +50,6 @@ companions=()
 read_inventory() {
   local name scope companion item seen=' '
   inventory=()
-  cli_entries=()
   while read -r name scope companion || [[ -n $name ]]; do
     for item in "$name" ${companion:+"$companion"}; do
       if [[ ! $item =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || $seen == *" $item "* ]]; then
@@ -66,11 +65,7 @@ read_inventory() {
     case $scope in
       module) ;;
       focused) if [[ $mode != full ]]; then continue; fi ;;
-      command)
-        if [[ $mode != full || ${selection[0]-} == --adapter ]]; then continue; fi
-        if [[ $name == cli-* && -f tests/$name.mjs ]] && ! has_checker "$name"; then
-          cli_entries+=("$name")
-        fi ;;
+      command) if [[ $mode != full || ${selection[0]-} == --adapter ]]; then continue; fi ;;
       *) echo "Unknown Wasm group scope for $name" >&2; exit 1 ;;
     esac
     if [[ $mode == exports && -z $companion ]]; then continue; fi
@@ -129,16 +124,6 @@ if [[ ${1-} == --changed ]]; then
   while IFS= read -r -d '' path; do
     consumers=()
     case $path in
-      tests/cli-*.mjs)
-        for name in "${cli_entries[@]}"; do
-          if [[ $path == "tests/$name.mjs" ]]; then
-            # Let the mixed runner schedule this entry alongside any selected dX groups.
-            checked=no
-            case " $* " in *" $name "*) continue 2 ;; esac
-            set -- "$@" "$name"
-            continue 2
-          fi
-        done ;;
       tests/wasm/*/*)
         group=${path#tests/wasm/}
         group=${group%%/*}

@@ -50,7 +50,7 @@ The [Wasm reader](../../std/wasm.dx) preserves declared arrays of immutable numb
 [Recovery tests](../../tests/gc-recovery.mjs) check packed fields, parent groups and mismatched siblings across a call boundary.
 
 The [reader](../../std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group meets the [structural storage rules](../../.claude/skills/dx/references/types/subtyping.md).
-[Link tests](../../tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](../../tests/cli-recovery.mjs) distinguish equal-looking siblings.
+[Link tests](../../tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](../../tests/wasm/cli-indirect-recovery/records.sh) distinguish equal-looking siblings.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) recovers cycles between records, arrays and native callbacks.
 The [linking tests](../../tests/callback-recovery.mjs) check calls across modules and reject a different sibling order or nullability.
@@ -60,8 +60,8 @@ The [Wasm reader](../../std/wasm.dx) recovers tests, casts and conditional branc
 
 Wasm recovery uses the operand’s declared ancestry to reconstruct casts to a known record or array parent.
 On a failed cast branch the value has the instruction’s source type and excludes null if the target accepts it.
-[Recovery checks](../../tests/cli-recovery.mjs) verify both branch directions, reference identity across modules and single evaluation of the operand.
+[Recovery checks](../../tests/wasm/cli-null-recovery/upcast.wast) verify both branch directions, reference identity across modules and single evaluation of the operand.
 
 The [Wasm reader](../../std/wasm.dx) recovers `br_on_non_null` with external, GC, function, exception and continuation references.
 A known null still requires every preceding branch operand to match the destination.
-The [execution checks](../../tests/cli-recovery.mjs) compare host object identity, reference widening and exception propagation.
+The [execution checks](../../tests/wasm/cli-callback-recovery/non-null.wast) compare host object identity, reference widening and exception propagation.
