@@ -4,6 +4,7 @@
 (import std/map)
 (import std/option)
 (import std/pair)
+(import std/reader)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -196,7 +197,7 @@
       (_ (raise "Expected a WIT interface map")))))]
     (variant _ Ok (array/of-vector rows))))
 
-(struct/private ScalarImport [(module text/T) (prefix text/T) (label text/T)
+(struct/private ScalarFunction [(module text/T) (prefix text/T) (label text/T)
   (params (array/T text/T)) (result text/T)])
 
 (fn/private scalar-type [(graph Graph) (value json/T) (depth i32/T)] (result/T text/T text/T)
@@ -216,12 +217,12 @@
     (_ (raise "invalid scalar WIT type"))))
 
 (fn/private scalar-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T)]
-  (result/T ScalarImport text/T)
+  (result/T ScalarFunction text/T)
   (let/* [
     (_ (match (field item "kind")
       ((String "freestanding") ())
       (_ (raise "expected a freestanding scalar WIT function"))))
-    (_ (if (and (wit-id/is-identifier prefix) (wit-id/is-identifier label)) () (raise "invalid WIT import name")))
+    (_ (if (and (wit-id/is-identifier prefix) (wit-id/is-identifier label)) () (raise "invalid WIT function name")))
     (params (match (field item "params")
       ((Array rows) (try/result (array/try-map rows (lambda [row] (scalar-type graph (field row "type") 0)))))
       (_ (raise "expected WIT parameters"))))
@@ -229,9 +230,9 @@
     (result (match output
       ((Null) "unit/T")
       (_ (try/result (scalar-type graph output 0)))))]
-    (variant _ Ok (new ScalarImport module prefix label params result))))
+    (variant _ Ok (new ScalarFunction module prefix label params result))))
 
-(fn/private add-scalar [(graph Graph) (rows (vector/T ScalarImport)) (module text/T) (prefix text/T) (item json/T)]
+(fn/private add-scalar [(graph Graph) (rows (vector/T ScalarFunction)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
   (let/* [
     (label (try/result (name item)))
@@ -240,7 +241,7 @@
     (variant _ Ok (vector/push rows entry))))
 
 (enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function))
-  (ScalarImports (vector/T ScalarImport)))
+  (ScalarFunctions (vector/T ScalarFunction)))
 
 (fn/private visit [(graph Graph) (out Collect) (entry json/Member)] (result/T unit/T text/T)
   (match (get entry value)
@@ -248,7 +249,7 @@
       (match out
         ((Interfaces _) (variant _ Ok ()))
         ((Functions rows) (add graph rows "$root" item))
-        ((ScalarImports rows) (add-scalar graph rows "$root" "root" item))))
+        ((ScalarFunctions rows) (add-scalar graph rows "$root" "root" item))))
     ((Object (:array {key "type"})) (variant _ Ok ()))
     ((Object (:array {key "interface" value ref}))
       (let/* [
@@ -258,7 +259,7 @@
           ((Interfaces names) (variant _ Ok (vector/push names module)))
           ((Functions rows)
             (add-interface graph rows module item))
-          ((ScalarImports rows)
+          ((ScalarFunctions rows)
             (let prefix (match (field item "name") ((String value) value) (_ (get entry key)))
               (match (field item "functions")
                 ((Object members) (array/try-for-each members (lambda [row] (add-scalar graph rows module prefix (get row value)))))
@@ -383,48 +384,93 @@
       ((:array world) (collect-world doc world out))
       (_ (raise "expected one component world")))))
 
-(fn/private collect-world [(doc Graph) (world json/T) (out Collect)] (result/T unit/T text/T)
-  (match (field world "imports")
+(fn/private collect-world [(doc Graph) (world json/T) (out Collect) (side text/T :default "imports")]
+  (result/T unit/T text/T)
+  (match (field world side)
     ((Object fields) (array/try-for-each fields (lambda [row] (visit doc out row))))
-    (_ (raise "expected WIT imports"))))
+    (_ (raise (text/format "expected WIT " side)))))
 
-(fn/private local-import [(item ScalarImport)] text/T
+(fn/private local-name [(item ScalarFunction)] text/T
   (text/format (get item prefix) "--" (get item label)))
 
-(fn/private render-imports [(world text/T) (items (array/T ScalarImport))] text/T
+(fn/private visit-scalars [(items (array/T ScalarFunction)) (write (-> ScalarFunction text/T unit/T))] unit/T
   (let/* [
-    (out (text/builder))
     (counts ((map/create text/T i32/T)))
     (ordinals ((map/create text/T i32/T)))
     (sorted (array/sorted-by items (lambda [item] (text/format (get item module) "\u0000" (get item label)))))]
     (do
       (array/for-each sorted (lambda [item]
-        (let label (local-import item)
+        (let label (local-name item)
           (map/put counts label (+ 1 (option/value-or (map/get counts label) 0))))))
-      (text/append out (text/format "; @module\n; Declares scalar imports for `" world "`.\n"))
       (array/for-each sorted (lambda [item]
         (let/* [
-          (base (local-import item))
+          (base (local-name item))
           (label (if (> (option/value-or (map/get counts base) 0) 1)
             (let ordinal (+ 1 (option/value-or (map/get ordinals base) 0))
               (do (map/put ordinals base ordinal) (text/format base "--" ordinal)))
-            base))
-          (module (get item module))
-          (field (get item label))]
-          (text/append out (text/format "\n; Imports `" module "#" field "`.\n(import/fn " label " "
-            (json/quote module) " " (json/quote field) " [" (text/join (get item params) " ") "] " (get item result) ")\n")))))
-      (text/of-builder out))))
+            base))]
+          (write item label)))))))
+
+(fn/private scalar-functions [(graph json/T) (world text/T) (side text/T)] (result/T (array/T ScalarFunction) text/T)
+  (let/* [
+    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (selected (try/option (try/result (named-member doc (get doc worlds) world 0))
+      :error (text/format "Expected WIT world " world)))
+    (rows ((vector/create ScalarFunction)))
+    (_ (try/result (collect-world doc selected (variant _ ScalarFunctions rows) :side side)))]
+    (variant _ Ok (array/of-vector rows))))
 
 ; Generates dX scalar host import declarations for one named WIT world.
 ; Preserves canonical core module and field names and returns an error for unsupported WIT types.
 (fn scalar-imports [(graph json/T) (world text/T)] (result/T text/T text/T)
   (let/* [
-    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
-    (selected (try/option (try/result (named-member doc (get doc worlds) world 0))
-      :error (text/format "Expected WIT world " world)))
-    (rows ((vector/create ScalarImport)))
-    (_ (try/result (collect-world doc selected (variant _ ScalarImports rows))))]
-    (variant _ Ok (render-imports world (array/of-vector rows)))))
+    (items (try/result (scalar-functions graph world "imports")))
+    (out (text/builder))]
+    (do
+      (text/append out (text/format "; @module\n; Declares scalar imports for `" world "`.\n"))
+      (visit-scalars items (lambda [item label]
+        (let/* [
+          (module (get item module))
+          (field (get item label))]
+          (text/append out (text/format "\n; Imports `" module "#" field "`.\n(import/fn " label " "
+            (json/quote module) " " (json/quote field) " [" (text/join (get item params) " ") "] " (get item result) ")\n")))))
+      (variant _ Ok (text/of-builder out)))))
+
+(fn/private write-export [(out text/Builder) (item ScalarFunction) (label text/T)] unit/T
+  (let/* [
+    (module (get item module))
+    (field (get item label))
+    (external (if (text/= module "$root") field (text/format module "#" field)))
+    (result (get item result))
+    (directive (if (text/= result "unit/T") "export/values" "export"))
+    (params (get item params))
+    (arguments (array/init (array/length params) (lambda [at] (text/format "argument-" at))))
+    (bindings (array/init (array/length params) (lambda [at]
+      (text/format "(" (array/get arguments at) " " (array/get params at) ")"))))
+    (call (text/join (array/prepend (text/format "wit-implementation/" label) arguments) " "))]
+    (text/append out (text/format "\n; Adapts the WIT export `" external "`.\n(fn/private " label
+      " [" (text/join bindings " ") "] " result "\n  (as " result " (" call ")))\n("
+      directive " " (json/quote external) " " label ")\n"))))
+
+(fn/private implementation-module [(source text/T)] bool/T
+  (and (reader/is-symbol source) (= (reader/atom-end source 0) (text/code-unit-length source))
+    (! (text/contains source ":")) (! (text/contains source "\\")) (! (text/contains source "\u0000"))
+    (array/all (text/split source "/") (lambda [part] (match part ((:or "" "." "..") false) (_ true))))))
+
+; Generates an explicitly exported component entry that forwards scalar calls to a dX module.
+; The wrapper signatures check the implementation's arguments and results.
+(fn scalar-exports [(graph json/T) (world text/T) (implementation text/T)] (result/T text/T text/T)
+  (let/* [
+    (_ (if (implementation-module implementation) () (raise "Expected a dX implementation module name")))
+    (items (try/result (scalar-functions graph world "exports")))
+    (out (text/builder))]
+    (do
+      (text/append out (text/format "; @module\n; Adapts scalar exports for `" world "`.\n\n(module/exports explicit)\n"))
+      (if (> (array/length items) 0)
+        (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
+        ())
+      (visit-scalars items (lambda [item label] (write-export out item label)))
+      (variant _ Ok (text/of-builder out)))))
 
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)

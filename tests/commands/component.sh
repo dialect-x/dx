@@ -743,6 +743,71 @@ def scalar_import_declarations(root):
     assert "local" in imports and "tick" in imports, imports
 
 
+def scalar_export_adapters(root):
+    (root / "wit").mkdir(parents=True)
+    (root / "impl").mkdir()
+    put(root / "lib.dx", b'''(library "adapter"
+      (target guest (component "adapter.dx") (world "demo:adapter/guest@1.2.3"))
+      (target complex (component "complex.dx") (world "demo:adapter/complex@1.2.3")))''')
+    put(root / "wit/api.wit", b'''package demo:adapter@1.2.3;
+      interface metrics {
+        twice: func(value: f64) -> f64;
+      }
+      world guest {
+        export metrics;
+        export answer: func(value: bool, limit: u64) -> bool;
+        export signal: func(value: bool);
+      }
+      world complex {
+        export show: func(value: string);
+      }''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    flags = ("--wit", "--target", "guest", "--export-adapters", "impl/logic")
+    source = run(0, "deps", *flags)
+    assert run(0, "deps", *flags) == source
+    assert '(module/exports explicit)' in source
+    assert '(import impl/logic :as wit-implementation)' in source
+    assert '(export "answer" root--answer)' in source
+    assert '(export/values "signal" root--signal)' in source
+    assert '(export "demo:adapter/metrics@1.2.3#twice" metrics--twice)' in source
+    assert '(import impl/logic-2 :as wit-implementation)' in run(0, "deps", *flags[:-1], "impl/logic-2")
+    assert 'Expected a dX implementation module name' in run(
+        1, "deps", *flags[:-1], "impl/(logic)")
+    assert 'Expected a dX implementation module name' in run(1, "deps", *flags[:-1], "../logic")
+    assert '$root#show: unsupported scalar WIT type string' in run(
+        1, "deps", "--wit", "--target", "complex", "--export-adapters", "impl/logic")
+    run(2, "deps", *flags[:-1])
+    put(root / "adapter.dx", source.encode())
+    run(0, "fmt", "--check", "adapter.dx")
+    logic = root / "impl/logic.dx"
+    implementation = b'''(fn root--answer [(value bool/T) (limit i64/T)] bool/T
+  (and value (i64/< (i64/from-i32 0) limit)))
+(fn root--signal [(value bool/T)] unit/T (if value (trap) ()))
+(fn metrics--twice [(value f64/T)] f64/T (f64/+ value value))'''
+    put(logic, implementation)
+    binary = root / "guest.wasm"
+    run(0, "build", "--target", "guest", "-o", binary)
+    graph = json.loads(exec_checked("wasm-tools", "component", "wit", "--json", binary))
+    exports = graph["worlds"][0]["exports"]
+    named, = [graph["interfaces"][entry["interface"]["id"]] for entry in exports.values() if "interface" in entry]
+    assert named["name"] == "metrics" and graph["packages"][named["package"]]["name"] == "demo:adapter@1.2.3"
+    twice = named["functions"]["twice"]
+    assert twice["params"] == [{"name": "value", "type": "f64"}] and twice["result"] == "f64"
+    assert exec_checked("wasmtime", "run", "--invoke", "answer(true, 4294967296)", binary).strip() == b"true"
+    assert exec_checked("wasmtime", "run", "--invoke", "answer(false, 4294967296)", binary).strip() == b"false"
+    assert exec_checked("wasmtime", "run", "--invoke", "signal(false)", binary).strip() == b"()"
+    original = binary.read_bytes()
+    logic.write_bytes(implementation.replace(
+        b"[(value bool/T) (limit i64/T)] bool/T\n  (and value",
+        b"[(value i32/T) (limit i64/T)] bool/T\n  (and (= value 1)"))
+    mismatch = run(1, "build", "--target", "guest", "-o", binary)
+    assert "i32/T" in mismatch and "bool/T" in mismatch, mismatch
+    logic.write_bytes(implementation.replace(b"unit/T (if value (trap) ())", b"i32/T (if value 1 0)"))
+    mismatch = run(1, "build", "--target", "guest", "-o", binary)
+    assert "unit/T" in mismatch and "i32/T" in mismatch, mismatch
+    assert binary.read_bytes() == original
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit_index(directory)
@@ -759,4 +824,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     package_wit_dependencies(directory / "package WIT dependencies")
     pinned_wit_directories(directory / "pinned WIT directories")
     scalar_import_declarations(directory / "scalar imports")
+    scalar_export_adapters(directory / "scalar exports")
 PYTHON

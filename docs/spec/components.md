@@ -74,6 +74,22 @@ Integers up to 32 bits and characters use `i32/T`, 64-bit integers use `i64/T` a
 A function without a result uses `unit/T`.
 An unsupported function or type fails the command before it writes declarations.
 
+## Generating scalar export adapters
+
+Run `dx deps --wit --target NAME --export-adapters MODULE [DIR]` to print a component entry backed by an implementation module.
+Use a dX module path for `MODULE`.
+Set the component target's entry to the generated file.
+
+```sh
+dx deps --wit --target guest --export-adapters impl/logic > adapter.dx
+```
+
+Define public functions in `impl/logic.dx` using the same local naming rules as the [import generator](#generating-scalar-import-declarations).
+For example, implement a world-level `answer` as `root--answer` and an interface's `read` function as `metrics--read` when the interface is named `metrics`.
+The generated entry exports each function under its canonical Wasm name and checks the implementation against the scalar dX parameter and result types.
+It uses `export/values` for functions with no result.
+The command reads the selected WIT contract before either source module is needed.
+
 ## Component output directories
 
 `dx build --target NAME --out-dir DIR` creates a directory for one named component build.

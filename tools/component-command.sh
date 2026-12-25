@@ -624,6 +624,10 @@ component_command() (
     if [[ ${selection[0]-} == --import-declarations ]]; then
       action=--import-declarations
       selection=()
+    elif [[ ${selection[0]-} == --export-adapters ]]; then
+      action=--export-adapters
+      plan=("${selection[1]}")
+      selection=()
     elif [[ ${selection[0]-} == --publish-pinned-provider ]]; then
       action=--check-pinned-provider-artifacts
       index_fd=${selection[1]}
