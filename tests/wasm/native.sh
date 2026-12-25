@@ -8,5 +8,5 @@ build_native() {
   else
     libs=("$sdk/lib/libwasmtime.a" -ldl -lm -lpthread)
   fi
-  "${CC:-cc}" -std=c11 -Wall -Wextra -I"$sdk/include" "-I$work" "$fixtures/$name.c" "${libs[@]}" -o "$work/$name"
+  "${CC:-cc}" -std=c11 -Wall -Wextra -I"$sdk/include" "-I$work" "${2:-$fixtures/$name.c}" "${libs[@]}" -o "$work/$name"
 }

@@ -125,7 +125,7 @@ WAST
 wasmtime wast -W gc=y,function-references=y "$work/host.wast"
 source "$work/native.sh"
 if [[ -f $sdk/include/wasmtime.h ]]; then
-  build_native opaque
+  build_native opaque "$work/opaque.c"
   "$work/opaque" get "$work"/nested{,-get,-all}.wasm
   "$work/opaque" run "$work"/converted{,-run,-all}.wasm
 fi

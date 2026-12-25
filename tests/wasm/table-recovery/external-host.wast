@@ -1,0 +1,11 @@
+(module $host
+  (type $box (struct))
+  (global $seed (export "seed") (ref extern) (extern.convert_any (struct.new $box)))
+  (table (export "slots") 2 4 externref)
+  (func (export "set") (param externref) i32.const 0 local.get 0 table.set 0)
+  (func (export "get") (result externref) i32.const 0 table.get 0)
+  (func (export "same") (param externref) (result i32)
+    local.get 0 any.convert_extern ref.cast (ref eq)
+    global.get $seed any.convert_extern ref.cast (ref eq)
+    ref.eq))
+(register "host")

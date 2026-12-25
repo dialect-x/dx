@@ -68,3 +68,4 @@ WAST
 wasmtime wast -W gc=y,function-references=y "$work/check.wast"
 
 source "$fixtures/i31.sh"
+source "$fixtures/external.sh"

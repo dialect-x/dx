@@ -1,5 +1,8 @@
 (import std/cli)
+(import std/list)
+(import std/pair)
 (import std/text)
+(import std/wasm)
 
 (fn/private reject [(name text/T) (tables text/T) (body text/T) (error text/T)] unit/T
   (cli/println (text/format name "|" error "|(module (type (func)) " tables " (func (export \"bad\") " body "))")))
@@ -17,9 +20,24 @@
       (reject (text/format heap "-copy") (text/format "(table 1 i31ref) (table 1 " source "ref)")
         "i32.const 0 i32.const 0 i32.const 1 table.copy 0 1" "unsupported table at index 0"))))
 
-; Emits invalid table modules and the exact diagnostic expected from recovery.
-(fn main [] unit/T
+(fn/private shared [(file text/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (imports (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (tables (list/filter imports (lambda [item] (match (get item descriptor) ((Table _ _) true) (_ false)))))]
+    (match (pair/make tables (list/find exports (lambda [item] (text/= (get item name) "shared"))))
+      ([(Link {module "host" name "slots"} (Empty)) (Some {kind (Table) index 0})] ())
+      (_ (do (cli/eprintln file) (cli/exit 1))))))
+
+(fn/private invalid-tables [] unit/T
   (do
+    (reject "extern-call" "(table 1 externref)" "i32.const 0 call_indirect (type 0)"
+      "unsupported call target or signature at index 0")
+    (reject "extern-tail" "(table 1 externref)" "i32.const 0 return_call_indirect (type 0)"
+      "unsupported call target or signature at index 0")
+    (reject "extern-set" "(table 1 externref)" "i32.const 0 ref.null func table.set 0"
+      "unsupported operand type at instruction 2")
     (operations "eq" "eq")
     ; An eqref destination accepts both values but the declared segment rejects them.
     (invalid "struct-segment" "(table 1 eqref) (elem (i32.const 0) structref (ref.null array))")
@@ -31,3 +49,10 @@
     (operations "i31" "extern")
     (invalid "i31-extern" "(table 1 i31ref (ref.null extern))")
     (invalid "i31-required" "(table 1 (ref i31) (ref.null i31))")))
+
+; Checks table re-exports or emits invalid modules and the expected diagnostics.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (invalid-tables))
+    ((:array file) (shared file))
+    (_ (trap))))

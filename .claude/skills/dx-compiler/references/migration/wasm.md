@@ -156,10 +156,11 @@ Use `record-recovery` for [shared global fields](../../../../../tests/wasm/recor
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
 Use `table-recovery` for [equality reference identity](../../../../../tests/wasm/table-recovery/identity.wast), [signed packed integers](../../../../../tests/wasm/table-recovery/i31-client.wast) and [invalid table operations](../../../../../tests/wasm/table-recovery/check.dx).
+[External table checks](../../../../../tests/wasm/table-recovery/external.wast) exchange opaque tokens with the host and check that the exported table is the original import.
 Use `aggregate-recovery` for [record and array identity across conversions](../../../../../tests/wasm/aggregate-recovery/identity.wast).
 The [global checks](../../../../../tests/wasm/aggregate-recovery/global.sh) pair each provider and client build with a fresh instance and compare the original, saved and replacement references after a table write.
 The [table checks](../../../../../tests/wasm/aggregate-recovery/table.sh) reuse each provider for all three consumer variants and verify that the second read traps after a passive segment clears the slot.
-The group checks null and externalized records on every run and uses the Wasmtime C SDK when installed to [supply an opaque host reference](../../../../../tests/wasm/aggregate-recovery/opaque.c) to an immutable global.
+The group checks null and externalized records on every run and uses the Wasmtime C SDK when installed to [supply an opaque host reference](../../../../../tests/wasm/opaque.c) to an immutable global.
 Use `callback-field-recovery` for [callbacks stored in arrays and records](../../../../../tests/wasm/callback-field-recovery/check.dx).
 The [mutation checks](../../../../../tests/wasm/callback-field-recovery/mutation.wast) keep one object alive while an independent client clears the callback and the provider restores it.
 The [record field limits](../../../../../tests/wasm/callback-limit-recovery/record-field.dx) show where records stop inline expansion and where repeated references count separately.
