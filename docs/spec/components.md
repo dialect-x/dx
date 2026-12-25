@@ -92,7 +92,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when generated adapters use WIT records, enums, flags or exported strings.
+Generate the companion module when generated adapters use WIT records, enums, flags or strings.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -156,12 +156,15 @@ The record can contain supported scalars, enums, flags and nested records.
 
 ### Strings
 
-An exported WIT `string` maps to `text/T` in the dX implementation.
-The adapter decodes UTF-8 inputs and returns its own UTF-8 bytes in a canonical pointer and byte-length descriptor.
-Exported strings can appear on their own or as fields in records, including records passed through an indirect parameter block.
-The input bytes are available until the adapter lifts the arguments, and result bytes are available to the caller until canonical post-return.
-The adapter traps on invalid UTF-8 input and on output text that cannot be encoded as UTF-8.
-String imports can use hand-written canonical adapters.
+A WIT `string` maps to `text/T` in generated import and export adapters.
+Strings can appear on their own or as fields in records, including records passed through an indirect parameter block.
+The export adapter decodes incoming UTF-8 and returns its own UTF-8 bytes in a canonical pointer and byte-length descriptor.
+Exported result bytes remain available to the caller until canonical post-return.
+
+The import adapter encodes its arguments in caller-owned memory and decodes the returned UTF-8 into dX text before returning to the implementation.
+The generated component entry uses its canonical allocator for both incoming export arguments and results reaching it from imports.
+Each import frame releases its temporary allocations after the call.
+The adapters trap on invalid UTF-8 and on dX text that cannot be encoded as UTF-8.
 
 ## Component output directories
 

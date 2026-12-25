@@ -141,6 +141,26 @@
             (_ false))))
       (_ false))))
 
+(test "string imports encode before claiming canonical memory and make realloc available"
+  (let source (text/format "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"exports\":{},"
+    "\"imports\":{\"echo\":{\"function\":{\"name\":\"echo\",\"kind\":\"freestanding\","
+    "\"params\":[{\"name\":\"value\",\"type\":\"string\"}],\"result\":\"string\"}}}}],"
+    "\"interfaces\":[],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"types\":[]}")
+    (match (json/read source)
+      ((Ok graph)
+        (let world "demo:fixture/guest@1.0.0"
+          (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
+            (wit/export-adapters graph world "implementation"))
+            ((:array (Ok types) (Ok imports) (Ok exports))
+              (and (text/contains types "(memory abi-memory 1)")
+                (text/contains imports "(import/fn raw--root--echo \"$root\" \"echo\" [i32/T i32/T i32/T] unit/T)")
+                (text/contains imports "(utf8--argument-0 (wit-types/encode-text argument-0))\n    (mark (wit-types/area-mark))")
+                (text/contains imports "(wit-types/end-import)\n      (wit-types/restore-areas mark)\n      (wit-types/read-text")
+                (text/contains exports "(export \"memory\" (memory wit-types/abi-memory))")
+                (text/contains exports "(export \"cabi_realloc\" wit-realloc)")))
+            (_ false))))
+      (_ false))))
+
 (fn/private read [(imports text/T) (interfaces text/T :default "") (packages text/T :default "")
   (types text/T :default "")] (result/T (array/T wit/Function) text/T)
   (let source (text/format "{\"worlds\":[{\"imports\":{" imports "}}],\"interfaces\":[" interfaces

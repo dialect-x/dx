@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate WIT import adapters for strings backed by dX text.
-Use caller-owned UTF-8 memory for arguments and results, and verify its lifetime when a component imports and exports strings.
+Generate WIT `list<u8>` adapters backed by dX byte arrays.
+Verify empty lists, arbitrary bytes and nested fields across a composed component boundary.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -190,6 +190,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Exported record results](docs/spec/components.md#record-results) use a direct core value or an aligned result buffer that is released by the canonical post-return hook.
 [Imported record results](docs/spec/components.md#record-results) use caller-owned return areas in the same canonical memory as exports.
 [Exported strings](docs/spec/components.md#strings) use dX text with checked UTF-8 conversion and canonical post-return storage.
+[Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.

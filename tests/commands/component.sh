@@ -706,7 +706,7 @@ def scalar_import_declarations(root):
       }
       world unsupported {
         include guest;
-        import non-scalar: func(value: string);
+        import non-scalar: func(value: list<u8>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--import-declarations")
@@ -719,7 +719,7 @@ def scalar_import_declarations(root):
         '(import/fn local--echo "local" "echo" [i32/T] i32/T)',
     ], generated
     assert run(0, "deps", *flags) == generated
-    assert '$root#non-scalar: unsupported scalar WIT type string' in run(
+    assert '$root#non-scalar: unsupported scalar WIT type list' in run(
         1, "deps", "--wit", "--target", "unsupported", "--import-declarations")
     run(2, "deps", "--json", *flags)
     put(root / "import.dx", generated.encode())
@@ -1355,14 +1355,23 @@ def record_result_adapters(root):
 def string_export_adapters(root):
     (root / "wit").mkdir(parents=True)
     (root / "host/text").mkdir(parents=True)
+    (root / "host/relay").mkdir()
     (root / "stage").mkdir()
     put(root / "lib.dx", b'''(library "strings"
       (target direct (component "direct.dx") (world "demo:strings/direct@1.0.0"))
-      (target guest (component "guest.dx") (world "demo:strings/guest@1.0.0"))
-      (target provider (component "service.dx") (world "demo:strings/provider@1.0.0")))''')
+      (target guest (component "guest.dx") (world "demo:strings/guest@1.0.0")))''')
     extra = ", ".join(f"extra-a{index}: u32" for index in range(11))
+    wide = ", ".join(f"extra-a{index}: u32" for index in range(14))
     put(root / "wit/api.wit", f'''package demo:strings@1.0.0;
-      interface text-api {{ join: func(first: string, second: string) -> string; }}
+      interface text-api {{
+        record message {{ value: string, code: u32, note: string }}
+        join: func(first: string, second: string) -> string;
+        identity: func(value: string) -> string;
+        measure: func(value: string) -> u32;
+        mirror: func(value: message) -> message;
+        bulk: func(value: message, {wide}) -> message;
+      }}
+      interface relay {{ echo: func(value: string) -> string; invalid: func() -> u32; }}
       world direct {{
         type label = string;
         record envelope {{ label: label, sequence: u64, note: string, active: bool }}
@@ -1373,22 +1382,19 @@ def string_export_adapters(root):
         export broken: func() -> envelope;
         export bulk: func(value: envelope, {extra}) -> envelope;
       }}
-      world guest {{ import text-api; export check: func() -> u32; }}
+      world guest {{ import text-api; import relay; export check: func() -> u32; }}
+      world bridge {{ import text-api; export relay; }}
       world provider {{ export text-api; }}'''.encode())
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     direct = ("--wit", "--target", "direct")
-    provider = ("--wit", "--target", "provider")
     put(root / "wit-type.dx", run(0, "deps", *direct, "--type-declarations").encode())
     put(root / "direct.dx", run(0, "deps", *direct, "--export-adapters", "logic").encode())
-    put(root / "service.dx", run(0, "deps", *provider, "--export-adapters", "logic").encode())
-    run(0, "fmt", "--check", "wit-type.dx", "direct.dx", "service.dx")
-    assert "unsupported scalar WIT type string" in run(1, "deps", "--wit", "--target", "guest", "--import-declarations")
+    run(0, "fmt", "--check", "wit-type.dx", "direct.dx")
     parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(11))
     put(root / "logic.dx", f'''(import std/text)
 (import wit-type)
 (fn root--join [(first text/T) (second text/T)] text/T (text/format second "/" first))
 (fn root--identity [(value text/T)] text/T value)
-(fn text-api--join [(first text/T) (second text/T)] text/T (root--join first second))
 (fn root--measure [(value text/T)] i32/T (text/code-unit-length value))
 (fn root--mirror [(value wit-type/record--envelope)] wit-type/record--envelope
   (new wit-type/record--envelope (get value note) (get value sequence) (get value label) (get value active)))
@@ -1410,16 +1416,29 @@ def string_export_adapters(root):
         assert result.replace(" ", "") == f'{{label:"é🧪",sequence:{sequence},note:"東京",active:true}}', result
 
     module = "demo:strings/text-api@1.0.0"
+    relay = "demo:strings/relay@1.0.0"
     triple = "wasm32-unknown-unknown"
+    record_signature = "record message { value: string, code: u32, note: string }"
     put(root / "host/text/provider.json", json.dumps({
         "id": "text", "module": module, "platform": "linux-x86-64", "abi": "component", "features": [],
-        "functions": [{"name": "join", "signature": "(first: string, second: string) -> string", "grant": "text"}],
+        "functions": [{"name": name, "signature": sig, "grant": "text"} for name, sig in [
+            ("join", "(first: string, second: string) -> string"), ("identity", "(value: string) -> string"),
+            ("measure", "(value: string) -> u32"), ("mirror", f"(value: {record_signature}) -> {record_signature}"),
+            ("bulk", f"(value: {record_signature}, {wide}) -> {record_signature}"),
+        ]],
     }).encode())
+    put(root / "host/relay/provider.json", json.dumps({
+        "id": "relay", "module": relay, "platform": "linux-x86-64", "abi": "component", "features": [],
+        "functions": [{"name": name, "signature": sig, "grant": "relay"}
+                      for name, sig in [("echo", "(value: string) -> string"), ("invalid", "() -> u32")]],
+    }).encode())
+    nul_text = int.from_bytes(b"a\x00\xc3\xa9", "little", signed=True)
     put(root / "guest.dx", f'''(module/exports explicit)
 (memory page 1 1)
 (export "memory" (memory page))
 (global/private (mut cursor) i32/T 128)
 (import/fn join "{module}" "join" [i32/T i32/T i32/T i32/T i32/T] unit/T)
+(import/fn echo "{relay}" "echo" [i32/T i32/T i32/T] unit/T)
 (fn/private allocate [(old i32/T) (old-size i32/T) (alignment i32/T) (length i32/T)] i32/T
   (let start (global/get cursor)
     (if (and (= old 0) (= old-size 0) (= alignment 1) (<= length (- 65536 start)))
@@ -1432,23 +1451,90 @@ def string_export_adapters(root):
     (memory/store-i32 page 16 -1431855120)
     (join 0 2 16 4 64)
     (join 0 0 0 2 72)
+    (memory/store-i32 page 32 {nul_text})
+    (echo 32 4 80)
+    (echo 0 0 88)
     (if (and (= (memory/load-i32 page 68) 7) (= (memory/load-i32 page 76) 3)
+             (= (memory/load-i32 page 84) 9) (= (memory/load-i32 page 92) 5)
              (= (memory/load-i32 page (memory/load-i32 page 64)) -1431855120)
              (= (memory/load-u16 page (+ (memory/load-i32 page 64) 5)) 43459)
-             (= (memory/load-byte page (+ (memory/load-i32 page 72) 2)) 47))
+             (= (memory/load-byte page (+ (memory/load-i32 page 72) 2)) 47)
+             (= (memory/load-i32 page (+ (memory/load-i32 page 80) 5)) {nul_text})
+             (= (memory/load-byte page (+ (memory/load-i32 page 88) 4)) 47))
       73 (trap))))
 (export "check" check)'''.encode())
-    inventory = root / "stage/artifacts.json"
-    put(inventory, json.dumps({
-        "format": "dx-artifacts-v1",
-        "provider": {"target": "guest", "triple": triple, "profile": "release", "id": "text"},
-        "files": [{"role": "component", "path": "text.wasm"}],
-    }).encode())
-    run(0, "build", "--target", "provider", "-o", root / "stage/text.wasm")
-    run(0, "build", "--target", "guest", "--publish-provider", triple, "release", "text", inventory)
+    packages = {}
+    for target in ("provider", "bridge"):
+        folder = root / target
+        (folder / "wit").mkdir(parents=True)
+        put(folder / "wit/api.wit", (root / "wit/api.wit").read_bytes())
+        put(folder / "lib.dx", f'''(library "strings-{target}"
+          (target entry (component "adapter.dx") (world "demo:strings/{target}@1.0.0")))'''.encode())
+        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(folder / "cache")})
+        contract = ("--wit", "--target", "entry")
+        put(folder / "wit-type.dx", generate(0, "deps", *contract, "--type-declarations").encode())
+        put(folder / "adapter.dx", generate(0, "deps", *contract, "--export-adapters", "logic").encode())
+        packages[target] = (folder, generate)
+
+    provider, serve = packages["provider"]
+    params = " ".join(f"(extra-a{index} i32/T)" for index in range(14))
+    put(provider / "logic.dx", f'''(import std/text)
+(import wit-type)
+(fn text-api--join [(first text/T) (second text/T)] text/T (text/format second "/" first))
+(fn text-api--identity [(value text/T)] text/T value)
+(fn text-api--measure [(value text/T)] i32/T (text/code-unit-length value))
+(fn text-api--mirror [(value wit-type/record--message)] wit-type/record--message value)
+(fn text-api--bulk [(value wit-type/record--message) {params}] wit-type/record--message
+  (new wit-type/record--message (get value value) (+ (get value code) (+ extra-a0 extra-a13)) (get value note)))'''.encode())
+    bridge, generate = packages["bridge"]
+    put(bridge / "incoming.dx", generate(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    extra_values = " ".join(str(index + 1) for index in range(14))
+    put(bridge / "logic.dx", f'''(import std/text)
+(import incoming)
+(import wit-type)
+(fn relay--echo [(value text/T)] text/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (joined (incoming/text-api--join value "🧪"))
+    (length (incoming/text-api--measure value))
+    (mirrored (incoming/text-api--mirror (new wit-type/record--message joined length "東京")))
+    (wide (incoming/text-api--bulk mirrored {extra_values}))]
+    (if (and (text/= (get wide value) joined) (= (get wide code) (+ length 15)) (text/= (get wide note) "東京")
+             (text/= (incoming/text-api--identity "") "") (= (wit-type/area-mark) mark))
+      (get wide value)
+      (trap))))
+(fn relay--invalid [] i32/T
+  (text/code-unit-length (incoming/text-api--join "first payload" (text/slice-code-units "🧪" 0 1))))'''.encode())
+    generate(0, "fmt", "--check", "incoming.dx", "adapter.dx", "wit-type.dx")
+    serve(0, "build", "--target", "entry", "-o", root / "stage/text.wasm")
+    generate(0, "build", "--target", "entry", "-o", root / "stage/relay.wasm")
+    for identifier in ("text", "relay"):
+        inventory = root / f"stage/{identifier}.json"
+        put(inventory, json.dumps({
+            "format": "dx-artifacts-v1",
+            "provider": {"target": "guest", "triple": triple, "profile": "release", "id": identifier},
+            "files": [{"role": "component", "path": f"{identifier}.wasm"}],
+        }).encode())
+        run(0, "build", "--target", "guest", "--publish-provider", triple, "release", identifier, inventory)
     binary = root / "composed.wasm"
-    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release", "--grant", "text", "-o", binary)
+    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release", "--grant", "text", "--grant", "relay", "-o", binary)
     assert exec_checked("wasmtime", "run", "--invoke", "check()", binary).strip() == b"73"
+
+    generate(0, "build", "--module", "--target", "entry")
+    bridge_image = "".join(f"\\{byte:02x}" for byte in (bridge / "adapter.core.wasm").read_bytes())
+    bridge_wast = root / "utf8-import-ownership.wast"
+    put(bridge_wast, f'''(module $text
+  (func (export "join") (param i32 i32 i32 i32 i32) unreachable)
+  (func (export "identity") (param i32 i32 i32) unreachable)
+  (func (export "measure") (param i32 i32) (result i32) unreachable)
+  (func (export "mirror") (param i32 i32 i32 i32 i32 i32) unreachable)
+  (func (export "bulk") (param i32 i32) unreachable))
+(register "{module}" $text)
+(module binary "{bridge_image}")
+(assert_trap (invoke "{relay}#invalid") "unreachable")
+(assert_return (invoke "cabi_realloc" (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 1)) (i32.const 8))
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", bridge_wast)
 
     run(0, "build", "--module", "--target", "direct")
     image = "".join(f"\\{byte:02x}" for byte in (root / "direct.core.wasm").read_bytes())

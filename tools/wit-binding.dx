@@ -77,7 +77,8 @@
   (match value ((Nominal _) true) (_ false)))
 
 (fn/private adapted [(item Function)] bool/T
-  (or (nominal (get item result)) (array/any (get item params) nominal) (indirect-parameters (get item params))))
+  (or (nominal (get item result)) (array/any (get item params) nominal) (indirect-parameters (get item params))
+    (has-string (get item result)) (array/any (get item params) has-string)))
 
 (fn/private type-import [(out text/Builder) (items (array/T Function))] unit/T
   (if (array/any items adapted) (text/append out "\n(import wit-type :as wit-types)\n") ()))
@@ -184,15 +185,18 @@
     ((Primitive "f32") "f32") ((Primitive "f64") "f64")
     (_ (match (scalar-size value) (1 "byte") (2 "i16") (4 "i32") (_ "i64")))))
 
-(fn/private write-stores [(out text/Builder) (layout Layout) (source text/T) (base text/T) (offset i32/T) (indent text/T)] unit/T
+(fn/private write-stores [(out text/Builder) (layout Layout) (source text/T) (base text/T) (offset i32/T) (indent text/T)
+  (prepared text/T :default "")] unit/T
   (let value (get layout value)
     (match value
       ((Nominal {kind (Record _)})
-        (array/for-each (get layout fields) (lambda [item]
-          (write-stores out (get item layout) (text/format "(get " source " " (get item name) ")") base (+ offset (get item offset)) indent))))
+        (iter/for-each (iter/enumerate (iter/of-array (get layout fields))) (lambda [[at item]]
+          (write-stores out (get item layout) (text/format "(get " source " " (get item name) ")") base (+ offset (get item offset)) indent
+            :prepared (if (text/= prepared "") "" (field-slot prepared at))))))
       ((Primitive "string")
         (let address (if (text/= base "0") (text/of offset) (text/format "(+ " base " " offset ")"))
-          (text/append out (text/format "\n" indent "(wit-types/write-text " address " " source ")"))))
+          (text/append out (if (text/= prepared "") (text/format "\n" indent "(wit-types/write-text " address " " source ")")
+            (text/format "\n" indent "(wit-types/write-utf8 " address " utf8--" prepared ")")))))
       (_
         (let/* [
           (lower (convert value source true))
@@ -231,8 +235,8 @@
         (flatten out (field-slot slot at) (text/format "(get " source " " (get field name) ")") (get field value)))))
     ((Primitive "string")
       (do
-        (vector/push out (new FlatArgument (field-slot slot 0) source (variant _ Primitive "u32")))
-        (vector/push out (new FlatArgument (field-slot slot 1) source (variant _ Primitive "u32")))))
+        (vector/push out (new FlatArgument (field-slot slot 0) (text/format "(get lowered--" slot " start)") (variant _ Primitive "u32")))
+        (vector/push out (new FlatArgument (field-slot slot 1) (text/format "(get lowered--" slot " size)") (variant _ Primitive "u32")))))
     (_ (vector/push out (new FlatArgument slot source value)))))
 
 (fn/private flat-arguments [(params (array/T Value))] (array/T FlatArgument)
@@ -258,6 +262,23 @@
   (let count (array/length items)
     (array/init (+ count 1) (lambda [at] (if (= at count) last (array/get items at))))))
 
+(struct/private TextArgument [(slot text/T) (source text/T)])
+
+(fn/private collect-text-arguments [(out (vector/T TextArgument)) (value Value) (slot text/T) (source text/T)] unit/T
+  (match value
+    ((Nominal {kind (Record fields)})
+      (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
+        (collect-text-arguments out (get field value) (field-slot slot at) (text/format "(get " source " " (get field name) ")")))))
+    ((Primitive "string") (vector/push out (new TextArgument slot source)))
+    (_ ())))
+
+(fn/private text-arguments [(params (array/T Value))] (array/T TextArgument)
+  (let out ((vector/create TextArgument))
+    (do
+      (iter/for-each (iter/enumerate (iter/of-array params)) (lambda [[at value]]
+        (let slot (argument at) (collect-text-arguments out value slot slot))))
+      (array/of-vector out))))
+
 (fn/private write-import-area [(out text/Builder) (params (array/T Value)) (result Value) (raw text/T)
   (arguments (array/T text/T)) (indirect-params bool/T) (indirect-return bool/T)] unit/T
   (let/* [
@@ -265,17 +286,29 @@
     (result-offset (align (get parameters size) 8))
     (result-layout (memory-layout result))
     (size (frame-size (get parameters size) (if indirect-return (get result-layout size) 0)))
-    (release (text/format "(wit-types/release-area area " size ")"))]
+    (strings (text-arguments params))
+    (result-allocates (has-string result))
+    (dynamic (or result-allocates (> (array/length strings) 0)))
+    (release (if dynamic "(wit-types/restore-areas mark)" (text/format "(wit-types/release-area area " size ")")))]
     (do
-      (text/append out (text/format "  (let/* [\n    (area (wit-types/acquire-area " size "))"))
+      (text/append out "  (let/* [")
+      (array/for-each strings (lambda [item]
+        (text/append out (text/format "\n    (utf8--" (get item slot) " (wit-types/encode-text " (get item source) "))"))))
+      (if dynamic (text/append out "\n    (mark (wit-types/area-mark))") ())
+      (if (> size 0) (text/append out (text/format "\n    (area (wit-types/acquire-area " size "))")) ())
       (if indirect-return (text/append out (text/format "\n    (address (+ area " result-offset "))")) ())
+      (if indirect-params ()
+        (array/for-each strings (lambda [item]
+          (let slot (get item slot)
+            (text/append out (text/format "\n    (lowered--" slot " (wit-types/lower-utf8 utf8--" slot "))"))))))
       (text/append out "]\n    (do")
       (array/for-each (get parameters fields) (lambda [item]
-        (write-stores out (get item layout) (get item name) "area" (get item offset) "      ")))
+        (write-stores out (get item layout) (get item name) "area" (get item offset) "      " :prepared (get item name))))
       (if indirect-return
         ; Reclaim the frame before decoding the local result so an invalid value cannot retain it.
-        (text/append out (text/format "\n      " (call raw (append-slot arguments "address")) "\n      " release
-          "\n      " (load-result result-layout 0)))
+        (text/append out (text/format (if result-allocates "\n      (wit-types/begin-import)" "")
+          "\n      " (call raw (append-slot arguments "address"))
+          (if result-allocates "\n      (wit-types/end-import)" "") "\n      " release "\n      " (load-result result-layout 0)))
         (text/append out (text/format "\n      (let value " (call raw arguments) "\n        (do\n          " release
           "\n          " (lift-result result "value") "))")))
       (text/append out ")))\n"))))
@@ -303,7 +336,7 @@
         (do
           (text/append out (text/format "\n; Calls `" module "#" field "` with typed values.\n(fn " label
             " [" (bindings params) "] " (typed-type result) "\n"))
-          (if (or indirect-params indirect)
+          (if (or indirect-params indirect (array/any params has-string))
             (write-import-area out params result raw arguments indirect-params indirect)
             (text/append out (text/format "  " (lift-result result (call raw arguments)) ")\n"))))
         ()))))
@@ -410,6 +443,12 @@
 
 (fn/private write-text-support [(out text/Builder) (base i32/T)] unit/T
   (text/append out (text/format
+    "\n(global/private (mut import-depth) i32/T 0)\n"
+    "\n; Marks a lowered import that can allocate a UTF-8 result.\n(fn begin-import [] unit/T\n"
+    "  (global/set import-depth (+ (global/get import-depth) 1)))\n"
+    "\n; Leaves the current lowered import.\n(fn end-import [] unit/T\n"
+    "  (let depth (global/get import-depth)\n    (if (> depth 0) (global/set import-depth (- depth 1)) (trap))))\n"
+    "\n; Tests whether canonical realloc serves an imported result.\n(fn import-active [] bool/T (> (global/get import-depth) 0))\n"
     "\n; Saves the current canonical allocation position.\n(fn area-mark [] i32/T (global/get area-cursor))\n"
     "\n; Releases all canonical areas allocated since the saved position.\n(fn restore-areas [(mark i32/T)] unit/T\n"
     "  (if (and (>= mark " base ") (<= mark (global/get area-cursor)) (= (i32/& mark 7) 0))\n"
@@ -428,17 +467,25 @@
     "    (_ (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap)))\n"
     "    (bytes (byte-array/repeat 0 size))]\n    (do\n      (copy-text-in start bytes 0)\n"
     "      (match (utf8/decode bytes) ((Ok value) value) (_ (trap))))))\n"
-    "\n; Lowers text into a canonical UTF-8 descriptor and payload.\n(fn write-text [(descriptor i32/T) (value text/T)] unit/T\n"
-    "  (let/* [\n    (bytes (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))\n"
-    "    (size (byte-array/length bytes))\n    (_ (if (<= size 2147483640) () (trap)))\n"
+    "\n; Encodes dX text as UTF-8 and traps on invalid text.\n(fn encode-text [(value text/T)] byte-array/T\n"
+    "  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))\n"
+    "\n; Holds the canonical address and byte length of a lowered string.\n(struct Utf8Slice [(start i32/T) (size i32/T)])\n"
+    "\n; Copies UTF-8 bytes into canonical memory.\n(fn lower-utf8 [(bytes byte-array/T)] Utf8Slice\n"
+    "  (let/* [\n    (size (byte-array/length bytes))\n    (_ (if (<= size 2147483640) () (trap)))\n"
     "    (start (if (= size 0) 0 (acquire-area (i32/& (+ size 7) -8))))]\n"
-    "    (do\n      (copy-text-out start bytes 0)\n      (memory/store-i32 abi-memory descriptor start)\n"
-    "      (memory/store-i32 abi-memory :offset 4 descriptor size))))\n")))
+    "    (do\n      (copy-text-out start bytes 0)\n      (new Utf8Slice start size))))\n"
+    "\n; Stores a canonical descriptor for an encoded string.\n(fn write-utf8 [(descriptor i32/T) (bytes byte-array/T)] unit/T\n"
+    "  (let value (lower-utf8 bytes)\n    (do\n      (memory/store-i32 abi-memory descriptor (get value start))\n"
+    "      (memory/store-i32 abi-memory :offset 4 descriptor (get value size)))))\n"
+    "\n; Lowers text into a canonical UTF-8 descriptor and payload.\n(fn write-text [(descriptor i32/T) (value text/T)] unit/T\n"
+    "  (write-utf8 descriptor (encode-text value)))\n")))
 
-(fn/private parameter-allocation [(out text/Builder) (track-inputs bool/T) (guard-result bool/T)] unit/T
+(fn/private parameter-allocation [(out text/Builder) (track-inputs bool/T) (guard-result bool/T) (import-results bool/T)] unit/T
   (let allocate (if track-inputs
-    (text/format "(let address (wit-types/acquire-area (i32/& (+ size 7) -8))\n        (do\n"
-      "          (if (< (global/get wit-input-area) 0) (global/set wit-input-area address) ())\n          address))")
+    (let starts-input (if import-results "(and (< (global/get wit-input-area) 0) (! (wit-types/import-active)))"
+      "(< (global/get wit-input-area) 0)")
+      (text/format "(let address (wit-types/acquire-area (i32/& (+ size 7) -8))\n        (do\n"
+        "          (if " starts-input " (global/set wit-input-area address) ())\n          address))"))
     "(wit-types/acquire-area (i32/& (+ size 7) -8))")
     (do
       (if track-inputs (text/append out (text/format "\n(global/private (mut wit-input-area) i32/T -1)\n"
@@ -448,7 +495,8 @@
         "(fn/private wit-realloc [(old i32/T) (old-size i32/T) (alignment i32/T) (size i32/T)] i32/T\n"
         "  (if (and (= old 0) (= old-size 0) (>= size 0) (<= size 2147483640)\n"
         "    (or (= alignment 1) (= alignment 2) (= alignment 4) (= alignment 8)))\n"
-        "    (do\n" (if guard-result "      (wit-result-ready)\n" "")
+        "    (do\n" (if guard-result
+          (if import-results "      (if (wit-types/import-active) () (wit-result-ready))\n" "      (wit-result-ready)\n") "")
         "      (if (= size 0) alignment " allocate "))\n    (trap)))\n"
         "(export \"cabi_realloc\" wit-realloc)\n")))))
 
@@ -459,7 +507,8 @@
     (array/all (text/split source "/") (lambda [part] (match part ((:or "" "." "..") false) (_ true))))))
 
 ; Prints the explicit component entry and its typed export adapters.
-(fn exports [(world text/T) (implementation text/T) (items (array/T Function)) (incoming bool/T)] (result/T text/T text/T)
+(fn exports [(world text/T) (implementation text/T) (items (array/T Function)) (incoming bool/T) (import-results bool/T)]
+  (result/T text/T text/T)
   (let/* [
     (out (text/builder))
     (output (new ExportOutput out 0))
@@ -481,7 +530,8 @@
           (text/append out "\n(export \"memory\" (memory wit-types/abi-memory))\n"))
         ())
       (if indirect (result-ownership out string-results) ())
-      (if parameters (parameter-allocation out string-parameters (or string-results (and string-parameters indirect))) ())
+      (if (or parameters import-results)
+        (parameter-allocation out string-parameters (or string-results (and string-parameters indirect)) import-results) ())
       (variant _ Ok (text/of-builder out)))))
 
 (fn/private write-enum [(out text/Builder) (item NominalType) (cases (array/T text/T))] unit/T

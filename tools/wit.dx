@@ -244,7 +244,7 @@
 
 (fn/private scalar-type [(graph Graph) (value json/T)] (result/T wit-binding/Value text/T)
   (match (try/result (resolve-alias graph value 0))
-    ((String (:as (:or "s8" "u8" "s16" "u16" "s32" "u32" "s64" "u64" "char" "f32" "f64" "bool") tag))
+    ((String (:as (:or "s8" "u8" "s16" "u16" "s32" "u32" "s64" "u64" "char" "f32" "f64" "bool" "string") tag))
       (variant _ Ok (variant _ Primitive tag)))
     ((:as (Number id) index)
       (let item (try/result (lookup (get graph types) index))
@@ -256,19 +256,15 @@
     ((String tag) (raise (text/format "unsupported scalar WIT type " tag)))
     (_ (raise "invalid scalar WIT type"))))
 
-(struct/private FlatBudget [(mut slots i32/T) (error text/T) (strings bool/T)])
+(struct/private FlatBudget [(mut slots i32/T) (error text/T)])
 
-(fn/private record-budget [(strings bool/T)] FlatBudget
-  (new FlatBudget 65536 "WIT value expansion exceeds 65536 scalar fields" strings))
+(fn/private record-budget [] FlatBudget
+  (new FlatBudget 65536 "WIT value expansion exceeds 65536 scalar fields"))
 
 (fn/private scalar-slot [(graph Graph) (budget FlatBudget) (value json/T)] (result/T wit-binding/Value text/T)
   (let slots (get budget slots)
     (if (= slots 0) (raise (get budget error))
-      (do
-        (set budget slots (- slots 1))
-        (match value
-          ((String "string") :when (get budget strings) (variant _ Ok (variant _ Primitive "string")))
-          (_ (scalar-type graph value)))))))
+      (do (set budget slots (- slots 1)) (scalar-type graph value)))))
 
 (fn/private named-record [(graph Graph) (budget FlatBudget) (id text/T) (item json/T) (body json/T) (depth i32/T)]
   (result/T wit-binding/NominalType text/T)
@@ -295,34 +291,33 @@
           (_ (scalar-slot graph budget index)))))
     ((:as _ leaf) (scalar-slot graph budget leaf))))
 
-(fn/private adapter-parameters [(graph Graph) (item json/T) (strings bool/T)] (result/T (array/T wit-binding/Value) text/T)
-  (let budget (record-budget strings)
+(fn/private adapter-parameters [(graph Graph) (item json/T)] (result/T (array/T wit-binding/Value) text/T)
+  (let budget (record-budget)
     (match (field item "params")
       ((Array rows) (array/try-map rows (lambda [row] (adapter-value graph budget (field row "type") 0))))
       (_ (raise "expected WIT parameters")))))
 
-(fn/private adapter-result [(graph Graph) (item json/T) (strings bool/T)] (result/T wit-binding/Value text/T)
+(fn/private adapter-result [(graph Graph) (item json/T)] (result/T wit-binding/Value text/T)
   (match (field item "result")
     ((Null) (variant _ Ok (variant _ Primitive "unit")))
-    ((:as _ value) (adapter-value graph (record-budget strings) value 0))))
+    ((:as _ value) (adapter-value graph (record-budget) value 0))))
 
-(fn/private adapter-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T) (strings bool/T)]
+(fn/private adapter-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T)]
   (result/T wit-binding/Function text/T)
   (let/* [
     (_ (match (field item "kind")
       ((String "freestanding") ())
       (_ (raise "expected a freestanding WIT function"))))
     (_ (if (and (wit-id/is-identifier prefix) (wit-id/is-identifier label)) () (raise "invalid WIT function name")))
-    (params (try/result (adapter-parameters graph item strings)))
-    (result (try/result (adapter-result graph item strings)))]
+    (params (try/result (adapter-parameters graph item)))
+    (result (try/result (adapter-result graph item)))]
     (variant _ Ok (new wit-binding/Function module prefix label params result))))
 
-(fn/private add-adapter [(graph Graph) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T)
-  (item json/T) (strings bool/T)]
+(fn/private add-adapter [(graph Graph) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
   (let/* [
     (label (try/result (name item)))
-    (entry (try/result (adapter-declaration graph module prefix label item strings)
+    (entry (try/result (adapter-declaration graph module prefix label item)
       :map-error (lambda [why] (text/format module "#" label ": " why))))]
     (variant _ Ok (vector/push rows entry))))
 
@@ -345,28 +340,29 @@
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
           ((Object (:array {key "record" value body}))
-            (variant _ Ok (remember-type items (try/result (named-record graph (record-budget true) id item body 0)))))
+            (variant _ Ok (remember-type items (try/result (named-record graph (record-budget) id item body 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
-(struct/private AbiArea [(allow-strings bool/T) (mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut strings bool/T)])
+(struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut strings bool/T) (mut string-result bool/T)])
 
 (fn/private size-abi-area [(graph Graph) (item json/T) (area AbiArea)] unit/T
   (let/* [
-    (allow (get area allow-strings))
-    (params (result/value-or (adapter-parameters graph item allow) (array/literal _)))
-    (value (result/value-or (adapter-result graph item allow) (variant wit-binding/Value Primitive "unit")))
+    (params (result/value-or (adapter-parameters graph item) (array/literal _)))
+    (value (result/value-or (adapter-result graph item) (variant wit-binding/Value Primitive "unit")))
+    (string-result (wit-binding/has-string value))
     (parameters (wit-binding/parameter-size params))
     (result (wit-binding/result-size value))
     (frame (wit-binding/frame-size parameters result))]
     (do
       (if (> frame (get area frame)) (set area frame frame) ())
       (if (> parameters (get area parameters)) (set area parameters parameters) ())
-      (if (or (wit-binding/has-string value) (array/any params wit-binding/has-string)) (set area strings true) ())
+      (if (or string-result (array/any params wit-binding/has-string)) (set area strings true) ())
+      (if string-result (set area string-result true) ())
       (if (> result (get area result)) (set area result result) ()))))
 
 (enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function))
-  (AdapterFunctions (vector/T wit-binding/Function) bool/T) (NominalTypes (map/T text/T wit-binding/NominalType))
+  (AdapterFunctions (vector/T wit-binding/Function)) (NominalTypes (map/T text/T wit-binding/NominalType))
   (AbiMemory AbiArea))
 
 (fn/private visit-function [(graph Graph) (out Collect) (module text/T) (prefix text/T) (item json/T)]
@@ -374,7 +370,7 @@
   (match out
     ((Interfaces _) (variant _ Ok ()))
     ((Functions rows) (add graph rows module item))
-    ((AdapterFunctions rows strings) (add-adapter graph rows module prefix item strings))
+    ((AdapterFunctions rows) (add-adapter graph rows module prefix item))
     ((AbiMemory area) (variant _ Ok (size-abi-area graph item area)))
     ((NominalTypes items)
       (do
@@ -535,7 +531,7 @@
     (doc (try/result ((json/decode Graph) graph) :map-error text/of))
     (selected (try/result (binding-world doc world)))
     (rows ((vector/create wit-binding/Function)))
-    (_ (try/result (collect-world doc selected (variant _ AdapterFunctions rows (text/= side "exports")) :side side)))]
+    (_ (try/result (collect-world doc selected (variant _ AdapterFunctions rows) :side side)))]
     (variant _ Ok (array/of-vector rows))))
 
 ; Generates dX host imports for the supported ABI values of a named WIT world.
@@ -550,11 +546,11 @@
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
       (incoming (try/result (abi-area doc selected "imports")))]
-      (wit-binding/exports world implementation items (> (get incoming frame) 0)))
+      (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming strings)) (get incoming string-result)))
     (raise "Expected a dX implementation module name")))
 
 (fn/private abi-area [(doc Graph) (world json/T) (side text/T)] (result/T AbiArea text/T)
-  (let area (new AbiArea (text/= side "exports") 0 0 0 false)
+  (let area (new AbiArea 0 0 0 false false)
     (do
       (try/result (collect-world doc world (variant _ AbiMemory area) :side side))
       (variant _ Ok area))))
@@ -573,7 +569,7 @@
     (caller (get incoming frame))
     (callee (get outgoing parameters))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
-      (if (> caller callee) caller callee) (get outgoing result) (get outgoing strings)))))
+      (if (> caller callee) caller callee) (get outgoing result) (or (get incoming strings) (get outgoing strings))))))
 
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)
