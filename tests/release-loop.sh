@@ -1503,6 +1503,11 @@ SH
 
   cp "$source/app/viewport/build-metrics.sh" .
   cp -R "$source/app/viewport/host/compact" host/
+  mkdir ../../consumer
+  printf '%s\n' '(library "consumer" (depend display (path "../app/viewport")))' > ../../consumer/lib.dx
+  dx deps --workspace ../.. --json --wit --provider-dependency display ../../consumer > dependency-providers.json
+  grep -Fq '"dependency":{"nickname":"display","library":"viewport","directory":"app/viewport"}' dependency-providers.json
+  grep -Fq '"providers":["compact","viewport-wasmtime"]' dependency-providers.json
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     dx deps --json --target widget --resolve linux-x86-64 component --discover-providers \
       --feature wasmtime-48 --feature component-model --grant width --select-provider compact > discovered.json

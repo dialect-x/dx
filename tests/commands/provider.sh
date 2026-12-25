@@ -550,6 +550,51 @@ def check_package(package, root):
             assert int(guest_result.strip()) == offset, (id, size, guest_result)
 
 
+def check_dependency_index(root):
+    workspace = root / 'dependency ownership'
+    workspace.mkdir()
+    app = workspace / 'app'
+    app.mkdir()
+    for name, directory in [('small-package', 'small package'), ('large-package', 'large-package')]:
+        package = workspace / directory
+        package.mkdir()
+        (package / 'lib.dx').write_text(f'(library "{name}")')
+        (package / 'wit').mkdir()
+        (package / 'wit/metrics.wit').write_text(
+            'package dx:viewport@0.1.0; interface metrics { width: func() -> s32; }')
+        host = package / 'host/default'
+        host.mkdir(parents=True)
+        (host / 'provider.json').write_text(Path(native).read_text().replace('viewport-wasmtime', 'default'))
+        # Indexing must leave the local recipe untouched.
+        (host / 'build.json').write_text('invalid recipe')
+    (app / 'lib.dx').write_text("""(library "consumer"
+      (depend narrow (path "../small package"))
+      (depend linked (path "../linked"))
+      (depend wide (path "../large-package"))
+      (depend pinned (git "../unused" "0000000000000000000000000000000000000000")))""")
+    (workspace / 'linked').symlink_to('small package', target_is_directory=True)
+    query = ['deps', '--workspace', workspace, '--json', '--wit', '--provider-dependency']
+    for nickname, name, directory in [('narrow', 'small-package', 'small package'),
+                                      ('wide', 'large-package', 'large-package')]:
+        public = json.loads(run(0, *query, nickname, app))
+        assert public == {
+            'dependency': {'nickname': nickname, 'library': name, 'directory': directory},
+            'package': 'dx:viewport@0.1.0',
+            'interfaces': ['dx:viewport/metrics@0.1.0'],
+            'worlds': [], 'providers': ['default'],
+        }
+    assert not (workspace / 'app/out').exists()
+    for missing in ('pinned', 'unknown'):
+        assert 'Expected a direct editable dependency' in run(1, *query, missing, app, invalid=True)
+    assert 'without symlinks' in run(1, *query, 'linked', app, invalid=True)
+    outside = ['deps', '--workspace', app, '--json', '--wit', '--provider-dependency', 'narrow', app]
+    assert 'inside the workspace' in run(1, *outside, invalid=True)
+    manifest = workspace / 'small package/host/default/provider.json'
+    manifest.write_text(manifest.read_text().replace('viewport/metrics@0.1.0', 'viewport/metrics@0.1.1'))
+    assert 'no interface dx:viewport/metrics@0.1.1' in run(1, *query, 'narrow', app, invalid=True)
+    assert json.loads(run(0, *query, 'wide', app))['providers'] == ['default']
+
+
 def check_two_bindings(root):
     package = root / 'two providers'
     wit = package / 'wit'
@@ -607,4 +652,5 @@ with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
     root = Path(directory)
     check_providers(root)
     check_two_bindings(root)
+    check_dependency_index(root)
 PY

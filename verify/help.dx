@@ -289,6 +289,7 @@
       (direct "deps" (array/literal text/T
         "List the libraries and dependency names resolved from DIR/lib.dx (default current directory)."
         "Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME."
+        "Use --json --wit --provider-dependency NAME to index providers owned by an editable dependency."
         "Use --wit with --provider FILE or --discover-providers to check complete implementations."
         "With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths."
         "Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it."

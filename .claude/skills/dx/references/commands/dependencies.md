@@ -86,6 +86,7 @@ The guest source can be absent.
 Repeat [`--provider FILE`](../../../../../docs/spec/providers.md#checking-a-provider) after the optional target to check complete manifests against the indexed interfaces.
 Use [`--discover-providers`](../../../../../docs/spec/providers.md#discovering-implementations) in place of explicit files to check every `DIR/host/<id>/provider.json`.
 Both checks add the sorted provider IDs to the index.
+Use [`--json --wit --provider-dependency NAME`](../../../../../docs/spec/providers.md#indexing-an-editable-dependency) to index providers owned by a direct editable dependency.
 Use `--json --wit --target NAME --plan-providers TRIPLE PROFILE` to discover implementations and report package-relative destinations without building them.
 Use `--plan-provider-build TRIPLE PROFILE ID` to read a specific implementation's [builder declaration](../../../../../docs/spec/components.md#planning-a-provider-builder).
 Use `--check-provider-artifacts TRIPLE PROFILE ID FILE` in place of `--plan-providers` to check a candidate inventory and the staged files for a planned implementation.

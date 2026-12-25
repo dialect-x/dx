@@ -1526,7 +1526,7 @@ dependencies() {
     shift
   fi
   if [[ -n $local_seed ]]; then
-    if [[ $query == wit* && ${1-} != --target ]]; then
+    if [[ $query == wit* && ${1-} != --target && ${1-} != --provider-dependency ]]; then
       compiler=$local_seed
     elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
       compiler=$(manifest_compiler)
@@ -1542,8 +1542,13 @@ dependencies() {
     name=$2
     shift 2
   fi
+  local provider_dependency=
   local -a selection=(--)
-  if [[ $query == wit-json && -n $name && ${1-} == --check-provider-artifacts ]]; then
+  if [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
+    [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+    provider_dependency=$2
+    shift 2
+  elif [[ $query == wit-json && -n $name && ${1-} == --check-provider-artifacts ]]; then
     [[ $# -ge 5 && -n $2 && -n $3 && -n $4 && -n $5 && $5 != -* ]] || { usage; exit 2; }
     local inventory=$5
     [[ $inventory == /* ]] || inventory=$PWD/$inventory
@@ -1617,6 +1622,29 @@ dependencies() {
   if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
     echo 'Expected a library inside the granted workspace without :: in its path.' >&2
     exit 1
+  fi
+  if [[ -n $provider_dependency ]]; then
+    local run_module dependency entry_relative library directory destination
+    entry_relative=.
+    if [[ $dir != "$root" ]]; then entry_relative=${dir#"${root%/}/"}; fi
+    # Cache the checkout helper even when the caller supplies the compiler explicitly.
+    compiler_choice=default prepare_manifest_tool "$compiler" dependency-report || { echo 'Cannot prepare dependency reporter.' >&2; exit 1; }
+    dependency=$("${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" \
+      --editable-provider "$provider_dependency")
+    library=${dependency%%$'\n'*}
+    directory=${dependency#*$'\n'}
+    lexical_source "${root%/}/$directory"
+    destination=$resolved
+    if [[ ( $destination != "$root" && $destination != "${root%/}/"* ) ||
+          ! -f $destination/lib.dx || -L $destination/lib.dx ]] ||
+       [[ $(cd -P -- "$destination" && pwd -P) != "$destination" ]]; then
+      echo 'Expected an editable provider library inside the workspace without symlinks.' >&2
+      exit 1
+    fi
+    cd -P -- "$destination"
+    component_target "$compiler" "$root" "" "" "$query" "" \
+      --provider-dependency "$provider_dependency" "$library" "$directory" -- "" wit
+    exit
   fi
   if [[ $query == wit* && -z $name ]]; then
     cd -P -- "$dir"

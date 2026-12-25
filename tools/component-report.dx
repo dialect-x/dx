@@ -74,20 +74,31 @@
       (raise (text/format "Expected WIT world " world " in " root))))]
     (variant _ Ok (new Indexed graph info))))
 
-; Formats an index of the root package declared by wasm-tools and checks any selected world.
-(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
-  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
+(struct/private DependencyOwner [(nickname text/T) (library text/T) (directory text/T)] :derive [json/Encode])
+(struct/private DependencyIndex [(dependency DependencyOwner) (package text/T) (interfaces (array/T text/T))
+  (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
+
+(fn/private index-report [(header text/T) (world text/T) (source text/T) (structured bool/T)
+  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)
+  (owner (option/T DependencyOwner) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     ({:graph :info} (try/result (read-index header world source)))
     (root (get info package))
     (ids (if (= (array/length files) 0) (array/literal text/T) (try/result (provider/validate graph info files :discovered discovered))))
     (plain (= (array/length ids) 0))]
     (if structured
-      (result/map-error (if plain (json/write info)
-        (json/write (new Checked root (get info interfaces) (get info worlds) ids))) (lambda [_] "Invalid WIT index"))
+      (result/map-error (match owner
+        ((Some dependency) (json/write (new DependencyIndex dependency root (get info interfaces) (get info worlds) ids)))
+        (_ (if plain (json/write info)
+          (json/write (new Checked root (get info interfaces) (get info worlds) ids))))) (lambda [_] "Invalid WIT index"))
       (variant _ Ok (text/format "(package " (json/quote root)
         (group "interfaces" (get info interfaces)) (group "worlds" (get info worlds))
         (if plain "" (group "providers" ids)) ")")))))
+
+; Formats an index of the root package declared by wasm-tools and checks any selected world.
+(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
+  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
+  (index-report header world source structured :files files :discovered discovered))
 
 (struct/private Checked [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
   (providers (array/T text/T))] :derive [json/Encode])
@@ -323,6 +334,14 @@
         (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
         (output (try/result (json/write build) :map-error (lambda [_] "Invalid provider build plan")))]
+        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--index-dependency" "wit-json" header "" nickname library directory :rest paths)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
+        (owner (variant option/T Some (new DependencyOwner nickname library directory)))
+        (output (try/result (index-report header "" (text/join-iter input "\n") true
+          :files files :discovered true :owner owner)))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--check-provider-artifacts" "wit-json" header world target triple profile id path :rest paths)
       (let/* [

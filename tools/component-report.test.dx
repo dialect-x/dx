@@ -128,6 +128,9 @@
     (binary (base64/encode (byte-array/literal 0 97 115 109 13 0 1 0 11 24 1 0 18
       100 120 58 118 105 101 119 47 115 105 122 101 64 49 46 48 46 48
       5 0 0)))
+    (owner (component-report/process (array/literal _ "--index-dependency" "wit-json"
+      "package dx:view@1.0.0;" "" "sizes" "view" "editable/view" "host/web/provider.json")
+      (text/format (encoded-line provider) "\n" contract)))
     (check-exports (lambda [(data text/T)] (component-report/process
       (array/literal _ "--check-provider-component" "built.wasm")
       (text/format (encoded-line provider) "\n" binary "\n" data))))
@@ -149,6 +152,10 @@
       (result/is-err (check (text/replace source "aux/math.wasm" "canvas.wasm")))
       (match (check-exports exports)
         ((Ok {ready true output ""}) true)
+        (_ false))
+      (match owner
+        ((Ok {ready true :output}) (text/contains output
+          "\"dependency\":{\"nickname\":\"sizes\",\"library\":\"view\",\"directory\":\"editable/view\"}"))
         (_ false))
       (match unimplemented
         ((Err "types.wasm: no exact exported WIT interface dx:view/size@1.0.0") true)

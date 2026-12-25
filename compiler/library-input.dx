@@ -59,6 +59,24 @@
               (1 (get world id))
               (_ (array/get packages (- i 2))))))))))))
 
+; Locates a direct editable dependency and reads its library name within the workspace preopen.
+(fn editable-provider-lines [(dir text/T) (nickname text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (file (path/join dir "lib.dx"))
+    (input (try/result (read file) :map-error (lambda [why] (text/format file ": " why))))
+    (data (try/result (manifest/read input :directory workspace)))
+    (edge (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) nickname)))
+      ((Some edge) edge)
+      (_ (raise (text/format "Expected a direct editable dependency named " nickname)))))
+    (owner (path/resolve dir (get edge directory)))
+    (_ (if (or (text/= owner "..") (text/starts-with owner "../") (text/starts-with owner "/")
+      (text/contains owner "\n") (text/contains owner "\r"))
+      (raise "Expected an editable provider dependency inside the workspace") ()))
+    (manifest (path/join owner "lib.dx"))
+    (source (try/result (read manifest) :map-error (lambda [why] (text/format manifest ": " why))))
+    (provider (try/result (manifest/read source :directory workspace)))]
+    (variant _ Ok (array/literal text/T (get provider name) owner))))
+
 ; Describes the current dependency graph in either supported output format.
 (fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)
   (let/* [

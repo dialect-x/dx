@@ -65,6 +65,18 @@ With `--target NAME`, discovery still starts at `DIR/host` when the selected WIT
 Plain `--wit` leaves the host tree untouched.
 Neither form selects an implementation or grants runtime permissions.
 
+## Indexing an editable dependency
+
+From the caller's package directory, use `dx deps --json --wit --provider-dependency NAME` to index the providers owned by a direct path dependency.
+`NAME` is the dependency nickname from the caller's `lib.dx`.
+Use `--workspace DIR` before `--json` when the dependency is a sibling inside the granted workspace.
+
+The launcher reads the dependency's root `wit/` and its `host/<id>/provider.json` files.
+The response includes the dependency's `nickname`, declared `library` name and workspace-relative `directory` alongside the WIT package and sorted provider IDs.
+Each ID belongs to its declaring package, so separate dependencies can both declare an implementation called `default`.
+The command reads only the selected dependency's declarations and leaves its builders and artifacts untouched.
+Git pins and transitive dependencies are outside this query.
+
 ## Checking an application
 
 Run from the checkout root with wasm-tools on `PATH`.

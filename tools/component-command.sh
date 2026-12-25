@@ -455,7 +455,11 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --discover-providers ]]; then
+    if [[ ${selection[0]-} == --provider-dependency ]]; then
+      action=--index-dependency
+      plan=("${selection[@]:1}")
+      component_discover
+    elif [[ ${selection[0]-} == --discover-providers ]]; then
       action=--discover-providers
       component_discover
     fi

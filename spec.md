@@ -134,6 +134,7 @@ Use `dx run --target NAME --compose-providers ... --invoke CALL` to [invoke a co
 The [component export reader](docs/spec/sections.md) checks the exact instance name in provider binaries before validating WIT signatures.
 The same [binary section reader](docs/spec/sections.md) now checks provider and composed guest imports directly.
 The [component composer](docs/spec/providers.md#composing-a-guest) now writes its binary wrapper in dX for exact selected providers.
+Use `dx deps --json --wit --provider-dependency NAME` to [index providers owned by an editable dependency](docs/spec/providers.md#indexing-an-editable-dependency).
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -153,8 +154,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Index the provider manifests owned by an explicitly selected editable package dependency.
-Keep package ownership in the report and verify that the same local implementation ID can appear in separate packages.
+Resolve providers from explicitly selected editable dependencies alongside package-local candidates.
+Use package-qualified choices so equal local provider IDs remain distinct and preserve exact version and grant checks.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

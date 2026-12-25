@@ -5,6 +5,10 @@
 ; Prints a library graph using only the caller's workspace preopen.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array root dir "--editable-provider" nickname)
+      (match (library-input/editable-provider-lines dir nickname root)
+        ((Ok fields) (cli/println (text/join fields "\n")))
+        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
     ((:array root dir (:as (:or "deps" "deps-json") query))
       (match (library-input/report dir root (text/= query "deps-json"))
         ((Ok report) (cli/println report))
