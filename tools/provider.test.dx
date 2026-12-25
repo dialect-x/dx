@@ -5,7 +5,7 @@
 (import std/text)
 
 (fn/private target [(grants (array/T text/T) :default (array/literal _))] provider/Target
-  (new provider/Target "browser" "core" (array/literal _ "function-references") grants))
+  (new provider/Target "browser" "core" (array/literal _ "function-references") grants (array/literal _)))
 
 (fn/private offer [(name text/T) (grant text/T) (signature text/T :default "() -> s32")] text/T
   (text/format "{\"name\":" (json/quote name) ",\"signature\":" (json/quote signature) ",\"grant\":" (json/quote grant) "}"))
@@ -61,6 +61,39 @@
           (match (json/write plan) ((Ok data) data) (_ (trap))))
         (_ (trap)))))]
     (text/= (report (array/literal _ a b)) (report (array/literal _ b a)))))
+
+(test "an explicit provider preserves alternatives and cannot bypass a grant or incompatibility"
+  (let/* [
+    (files (array/literal _ (file "a" (offer "width" "one")) (file "b" (offer "width" "two"))
+      (file "c" (offer "width" "one" "() -> u32"))))
+    (items (array/literal _ (required "width")))
+    (choose (lambda [(id text/T)]
+      (provider/resolve (with (target (array/literal _ "one")) {choices (array/literal _ id)}) files items)))]
+    (and
+      (match (choose "a")
+        ((Ok {ready true bindings (:array {selected (Some "a") candidates (:array {id "a"} {id "b"} {id "c"})})}) true)
+        (_ false))
+      (match (choose "b")
+        ((Ok {ready false bindings (:array {status (Ungranted) selected (Some "b")})}) true)
+        (_ false))
+      (match (choose "c")
+        ((Ok {ready false bindings (:array {status (Incompatible) selected (None)})}) true)
+        (_ false)))))
+
+(test "provider choices apply independently to each retained interface"
+  (let/* [
+    (theme "dx:style/theme@1.0.0")
+    (files (array/literal _ (file "plain" (offer "width" "read")) (file "small" (offer "width" "read"))
+      (file "dark" (offer "size" "read") theme) (file "light" (offer "size" "read") theme)))
+    (items (array/literal _ (required "width") (new wit/Function theme "size" "() -> s32")))
+    (env (with (target (array/literal _ "read")) {choices (array/literal _ "small" "dark" "small")}))]
+    (and
+      (match (provider/resolve env files items)
+        ((Ok {ready true bindings (:array {selected (Some "dark")} {selected (Some "small")})}) true)
+        (_ false))
+      (match (provider/resolve env files (array/literal _ (required "width")))
+        ((Err message) (text/contains message "unused interface"))
+        (_ false)))))
 
 (test "an unversioned import cannot be resolved by adding a versioned provider"
   (match (provider/resolve (target) (array/literal _) (array/literal _ (new wit/Function "$root" "read" "()")))

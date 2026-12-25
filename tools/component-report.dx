@@ -31,14 +31,17 @@
       (let/* [
         (features ((vector/create text/T)))
         (grants ((vector/create text/T)))
+        (choices ((vector/create text/T)))
         (_ (try/result (iter/try-for-each (iter/chunks (iter/of-array flags) 2)
           (lambda [pair] (result/T unit/T text/T)
             (variant _ Ok (match pair
               ((:array "--feature" name) (vector/push features name))
               ((:array "--grant" name) (vector/push grants name))
+              ((:array "--select-provider" id) (vector/push choices id))
               ((:array "--provider" path) (vector/push files (try/result (manifest path input))))
               (_ (raise "Invalid provider option"))))))))]
-        (variant _ Ok (variant _ Some (new provider/Target platform abi (array/of-vector features) (array/of-vector grants))))))
+        (variant _ Ok (variant _ Some (new provider/Target platform abi
+          (array/of-vector features) (array/of-vector grants) (array/of-vector choices))))))
     (_ (raise "Invalid provider target"))))
 
 ; Reads one imports array and one Base64 line per selected manifest before the component WIT graph.

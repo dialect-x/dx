@@ -40,8 +40,8 @@ Match a binding's `module` and function `name` to the retained imports to find t
 | --- | --- |
 | `unsupported` | The function does not belong to a versioned interface that a manifest can describe. |
 | `missing` | No listed provider offers the requested interface path. |
-| `incompatible` | Every candidate fails a version, signature, platform, ABI or feature check. |
-| `ambiguous` | More than one candidate matches before grants are considered. |
+| `incompatible` | The chosen provider or all available candidates fail a version, signature, platform, ABI or feature check. |
+| `ambiguous` | More than one candidate matches and no implementation was chosen. |
 | `ungranted` | The selected provider needs a permission absent from the request. |
 | `ready` | The selected provider matches and all required permissions appear in the request. |
 
@@ -50,6 +50,34 @@ Each candidate lists incompatibilities, required grants and missing grants.
 A complete plan exits with status 0 if all bindings are ready, including when there are no imports.
 A plan with unresolved bindings goes to stdout with status 1.
 Invalid input produces a diagnostic on stderr and no partial report.
+
+## Choosing an implementation
+
+Several providers can implement the same WIT interface on the same target, even in the same language.
+Give each a distinct ID and pass all their manifests with `--provider FILE`.
+A unique compatible provider is selected automatically.
+When several match, use `--select-provider ID` to choose one without removing the other candidates from the report.
+The following example copies the browser manifest under a second ID to demonstrate selection without installing another host.
+
+```sh
+(
+  work=$(mktemp -d) || exit 1
+  trap 'rm -r -- "$work"' EXIT
+  export DX_CACHE_DIR="$work/cache"
+  sed 's/viewport-browser/compact/' host/viewport-browser.json >"$work/compact.json"
+  ./dx deps --workspace . --target widget --resolve browser core \
+    --feature function-references --provider host/viewport-browser.json \
+    --provider "$work/compact.json" --select-provider compact --grant width app/viewport
+)
+```
+
+Each ID identifies one exact versioned interface through its manifest.
+Repeat the flag to choose providers for different interfaces.
+The resolver rejects unknown IDs, choices for unused interfaces and conflicting choices for the same interface.
+Repeating the same ID has no effect.
+A choice cannot override a signature, platform, feature or grant requirement.
+If the chosen provider fails a check, the plan stays unresolved even when another provider would work.
+JSON reports record explicit IDs in `resolution.target.choices` and the binding decision in `selected`.
 
 ## Provider files
 

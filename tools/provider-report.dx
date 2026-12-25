@@ -61,9 +61,14 @@
     (do
       (put (text/format "\n  (resolution " (json/quote (get target platform)) " " (json/quote (get target abi))
         " (ready " (if (get value ready) "true" "false") ")"))
+      (array/for-each (get target choices) (lambda [id]
+        (put (text/format "\n    (select-provider " (json/quote id) ")"))))
       (array/for-each (get value bindings) (lambda [binding]
         (do
           (put (text/format "\n    (interface " (json/quote (get binding module)) " " (get binding status)))
+          (match (get binding status)
+            ((Ambiguous) (put "\n      (hint \"choose an implementation with --select-provider ID\")"))
+            (_ ()))
           (array/for-each (get binding functions) (lambda [func]
             (put (text/format "\n      (function " (json/quote (get func name)) " " (json/quote (get func signature)) ")"))))
           (array/for-each (get binding candidates) (lambda [candidate]

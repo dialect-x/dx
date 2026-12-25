@@ -113,8 +113,9 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [transfer checks](tests/wasm/transfer-recovery/run.sh) verify inherited global aliases, reference fields and transfers through tables and arrays without Node.
-They check shared mutations across two recovery passes and require mutable imports to match their declared types.
+Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implementation) with `--resolve` to choose among implementations of the same interface.
+The report retains all candidates and checks the chosen provider against the target and grants.
+The [viewport package](wit/viewport/0.1.0) defines its interface and world in separate WIT files.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.

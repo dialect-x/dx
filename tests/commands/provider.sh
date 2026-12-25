@@ -85,6 +85,24 @@ def check_providers(root):
         json.dump(manifest, file, separators=(',', ':'), ensure_ascii=False)
     ambiguous = widget('ambiguous', *web, *providers, *extra, *grant)
     assert widget('ambiguous', *web, *extra, *providers, *grant) == ambiguous
+    shown = run(1, *(arg for arg in command if arg != '--json'), *web, *providers, *extra, *grant, viewport)
+    assert '--select-provider ID' in shown and '(provider "another")' in shown
+    for choice in ('another', 'viewport-browser'):
+        select = ['--select-provider', choice]
+        chosen = widget('ready', *web, *providers, *extra, *select, *grant)
+        assert chosen['selected'] == choice and chosen['candidates'] == ambiguous['candidates']
+        assert widget('ready', *web, *select, *extra, *providers, *grant) == chosen
+        assert widget('ungranted', *web, *providers, *extra, *select)['selected'] == choice
+    invalid = widget('incompatible', *web, *providers, '--select-provider', 'viewport-wasmtime', *grant)
+    assert invalid['selected'] is None
+    error = run(1, *command, *web, *providers, '--select-provider', 'absent', viewport, invalid=True)
+    assert 'unknown provider absent' in error, error
+    error = run(1, *command, *web, *providers, *extra, '--select-provider', 'another',
+                '--select-provider', 'viewport-browser', viewport, invalid=True)
+    assert 'conflicting providers another and viewport-browser' in error, error
+    shown = run(0, *(arg for arg in command if arg != '--json'), *web, *providers, *extra,
+                '--select-provider', 'another', *grant, viewport)
+    assert '(select-provider "another")' in shown
     manifest['module'] = 'dx:viewport/metrics@0.1.1'
     second.write_text(json.dumps(manifest, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     reason = widget('incompatible', *web, *extra)['candidates'][0]['reasons'][0]

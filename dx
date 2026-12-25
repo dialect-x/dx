@@ -1536,7 +1536,7 @@ dependencies() {
     [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
     selection=("$2" "$3")
     shift 3
-    while [[ ${1-} == --feature || ${1-} == --provider || ${1-} == --grant ]]; do
+    while [[ ${1-} == --feature || ${1-} == --provider || ${1-} == --select-provider || ${1-} == --grant ]]; do
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
       if [[ $1 == --provider && $2 != /* ]]; then selection+=("$1" "$PWD/$2")
       else selection+=("$1" "$2")

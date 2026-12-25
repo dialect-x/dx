@@ -100,6 +100,8 @@ It does not enumerate type declarations or grant permissions.
 
 Add [`--resolve PLATFORM ABI`](../../../../../docs/spec/providers.md) after `--target NAME` to check an explicit selection of local providers.
 Pass each `--feature NAME`, `--provider FILE` and `--grant NAME` before the library directory.
+When multiple implementations match, [choose one by ID](../../../../../docs/spec/providers.md#choosing-an-implementation) with `--select-provider ID`.
+Repeat the flag for different interfaces.
 The check still writes a report if a requirement cannot be met.
 Only the host can grant access at runtime.
 

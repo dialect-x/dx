@@ -50,11 +50,13 @@ function checkImports(bytes, imports) {
   const [platform, abi] = args
   const features = []
   const grants = []
+  const choices = []
   const files = []
   for (let i = 2; i < boundary; i += 2) {
     const value = args[i + 1]
     if (args[i] === '--feature') features.push(value)
     else if (args[i] === '--grant') grants.push(value)
+    else if (args[i] === '--select-provider') choices.push(value)
     else if (args[i] === '--provider') {
       if (!lstatSync(value).isFile()) throw new Error('Expected a regular provider file: ' + value)
       files.push({path: value, source: new TextDecoder('utf-8', {fatal: true}).decode(readFileSync(value))})
@@ -64,7 +66,7 @@ function checkImports(bytes, imports) {
   const source = fileURLToPath(new URL('./provider-report.dx', import.meta.url))
   const api = new WebAssembly.Instance(toolModule(compiler, source)).exports
   const {inputText, readText} = transfer(api)
-  const target = boundary ? {platform, abi, features, grants} : null
+  const target = boundary ? {platform, abi, features, grants, choices} : null
   const request = {target, files, imports, graph}
   const plan = JSON.parse(readText(api.resolve(inputText(JSON.stringify(request)), artifact === 'deps-json')))
   if (plan?.error) throw new Error(plan.error)

@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json)
+(import std/map)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -10,7 +11,8 @@
 (import wit)
 
 ; Describes the target and the permissions proposed by the operator.
-(struct Target [(platform text/T) (abi text/T) (features (array/T text/T)) (grants (array/T text/T))]
+(struct Target [(platform text/T) (abi text/T) (features (array/T text/T)) (grants (array/T text/T))
+  (choices (array/T text/T))]
   :derive [json/Decode json/Encode])
 
 ; Keeps each selected manifest's origin for diagnostics.
@@ -131,9 +133,28 @@
     ((Some [prefix _]) prefix)
     (_ module)))
 
+; Resolves explicit choices once and rejects mistakes before constructing a partial plan.
+(fn/private selections [(ids (array/T text/T)) (providers (array/T Manifest)) (modules (set/T text/T))]
+  (result/T (map/T text/T text/T) text/T)
+  (let/* [
+    (choices ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each ids (lambda [(id text/T)] (result/T unit/T text/T)
+      (let/* [
+        (data (match (array/find providers (lambda [item] (text/= (get item id) id)))
+          ((Some found) found)
+          (_ (raise (text/format "unknown provider " id)))))
+        (module (get data module))]
+        (do
+          (if (set/contains modules module) ()
+            (raise (text/format "provider " id " implements an unused interface " module)))
+          (match (map/get choices module)
+            ((Some other) (raise (text/format "conflicting providers " other " and " id " for " module)))
+            (_ (variant _ Ok (map/put choices module id))))))))))]
+    (variant _ Ok choices)))
+
 ; Decide compatibility before consulting grants so granting access can never select a provider.
 (fn/private bind [(target Target) (module text/T) (items (array/T wit/Function))
-  (providers (array/T Manifest))] Binding
+  (providers (array/T Manifest)) (choice (option/T text/T))] Binding
   (let/* [
     (functions (array/filter-map items (lambda [item]
       (if (text/= (get item module) module)
@@ -144,7 +165,9 @@
     (candidates (array/filter-map providers (lambda [data]
       (if (text/= (path (get data module)) prefix)
         (variant option/T Some (compare target module functions data)) (variant _ None)))))
-    (matches (array/filter candidates (lambda [item] (= (array/length (get item reasons)) 0))))]
+    (matches (array/filter candidates (lambda [item]
+      (and (= (array/length (get item reasons)) 0)
+        (match choice ((Some id) (text/= (get item id) id)) ((None) true))))))]
     (match matches
       ((:array)
         (new Binding module functions
@@ -160,11 +183,13 @@
 ; A provider must cover every imported function on its interface with an exact signature.
 (fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))] (result/T Plan text/T)
   (let/* [
-    (target (with requested {features (unique (get requested features)) grants (unique (get requested grants))}))
+    (target (with requested {features (unique (get requested features)) grants (unique (get requested grants))
+      choices (unique (get requested choices))}))
     (_ (try/result (check-target (get target platform) (get target abi))))
     (providers (try/result (load files)))
     (modules ((set/create text/T)))
     (_ (array/for-each items (lambda [item] (do (set/insert modules (get item module)) ()))))
-    (bindings (array/map (set/values modules) (lambda [module] (bind target module items providers))))
+    (choices (try/result (selections (get target choices) providers modules)))
+    (bindings (array/map (set/values modules) (lambda [module] (bind target module items providers (map/get choices module)))))
     (ready (array/all bindings (lambda [item] (match (get item status) ((Ready) true) (_ false)))))]
     (variant _ Ok (new Plan target ready bindings))))
