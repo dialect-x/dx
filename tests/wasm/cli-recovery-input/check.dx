@@ -1,3 +1,4 @@
+(import std/byte-array)
 (import std/cli)
 (import std/text)
 (import std/utf8)
@@ -26,10 +27,45 @@
       (match (cli/write-file (text/format name "-bad.wasm") bytes) ((Ok _) ()) (_ (trap)))
       (save (text/format name ".err") (text/format message " at byte " offset "\n")))))
 
-; Prepares invalid instructions and a multibyte label crossing the 64 KiB boundary.
+(fn/private save-module [(name text/T) (chunks (array/T byte-array/T))] unit/T
+  (match (byte-array/concat chunks)
+    ((Some bytes) (match (cli/write-file (text/format name ".wasm") bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Builds the same module with a different start section payload.
+; Function zero traps and function one exports read with an i32 result.
+(fn/private start-module [(name text/T) (payload byte-array/T)] unit/T
+  (save-module name (array/literal byte-array/T
+    (byte-array/literal 0 97 115 109 1 0 0 0)
+    (byte-array/literal 1 8 2 96 0 0 96 0 1 127)
+    (byte-array/literal 3 3 2 0 1)
+    (byte-array/literal 7 8 1 4 114 101 97 100 0 1)
+    (byte-array/literal 8 (byte-array/length payload))
+    payload
+    (byte-array/literal 10 10 2 3 0 0 11 4 0 65 42 11))))
+
+; Exports the first tag as x after a malformed tag section.
+(fn/private tag-module [(name text/T) (payload byte-array/T)] unit/T
+  (save-module name (array/literal byte-array/T
+    (byte-array/literal 0 97 115 109 1 0 0 0)
+    (byte-array/literal 1 4 1 96 0 0)
+    (byte-array/literal 13 (byte-array/length payload))
+    payload
+    (byte-array/literal 7 5 1 1 120 4 0))))
+
+; Prepares tag and start sections, invalid instructions and a multibyte label crossing the 64 KiB boundary.
 (fn main [] unit/T
   (let label (text/format "λx" (text/repeat "🙂" 16384))
     (do
+      (tag-module "attribute-tag" (byte-array/literal 1 1 0))
+      (tag-module "short-tag" (byte-array/literal 1 0 128))
+      (tag-module "extra-tag" (byte-array/literal 0 0))
+      (start-module "empty-start" (byte-array/literal))
+      (start-module "short-start" (byte-array/literal 128))
+      (start-module "extra-start" (byte-array/literal 0 0))
+      (start-module "missing-start" (byte-array/literal 2))
+      (start-module "result-start" (byte-array/literal 1))
+      (start-module "trap-start" (byte-array/literal 0))
       (corrupt "lane" (byte-array/literal 253 22 15) 16 "invalid SIMD lane index")
       (corrupt "fence" (byte-array/literal 254 3 0) 1 "invalid atomic fence flags")
       (save "labels.wat" (text/format "(module (func (export \"\") (export \"" label "\") (result i32) i32.const 42))"))

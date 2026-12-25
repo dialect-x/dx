@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {checkValuesRecovery, recoveryFixtures, checkFloatRecovery} from './recovery-fixtures.mjs'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
-import {dirname, join, relative, resolve} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {moduleCompiler} from './fixture.mjs'
 import {compilerArgs} from '../tools/standalone.mjs'
@@ -18,27 +18,17 @@ function file(name, source) {
   return path
 }
 
-function compileFile(entry) {
-  const result = spawnSync('wasmtime', compilerArgs(compiler, {root, file: relative(root, entry)}, 'module'))
-  if (result.error) throw result.error
-  assert.equal(result.status, 0, result.stderr.toString())
-  file('out.wasm', result.stdout)
-  return result.stdout
-}
-
 mkdirSync(root, {recursive: true})
 const binaryPath = join(root, 'out.wasm')
 execFileSync('bash', [fileURLToPath(new URL('./commands/recover-format.sh', import.meta.url)), '--compiler', compiler])
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
 
 // Each edit of the same recovered file can use one Wasmtime compiler session.
-// Keep distinct entry files and the launcher round trips on their one-shot paths.
 const privateEntry = 'private-functions.dx'
 const session = compilerSession(compilerArgs(compiler, {root, file: privateEntry}, 'session', [], {builder: true}))
 await using builds = {request: session.request, [Symbol.asyncDispose]: session.finish}
-async function buildRecovered(source, path = privateEntry) {
-  const entry = file(path, source)
-  if (path !== privateEntry) return new WebAssembly.Module(compileFile(entry))
+async function buildRecovered(source) {
+  file(privateEntry, source)
   const reply = await builds.request('module')
   assert.equal(reply.ok, true, reply.diagnostic)
   const bytes = Buffer.from(reply.wasm, 'base64')
@@ -51,49 +41,6 @@ checkContinuations()
 const opaqueRecord = `(type $prior (func))
   (rec (type (array (ref null $prior))) (type $open (sub (func))))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
-// A host start runs once per instantiation, including when it traps.
-execFileSync('wasm-tools', ['parse', file('host-start.wat', `(module
-  (func $boot (import "env" "boot")) (start $boot)
-  (func (export "read") (result i32) i32.const 42))`), '-o', binaryPath])
-const hostStart = new WebAssembly.Module(readFileSync(binaryPath))
-const recoveredStart = reverse('read')
-assert.equal(recoveredStart.status, 0, recoveredStart.stderr)
-for (const module of [hostStart, await buildRecovered(recoveredStart.stdout, 'host-start.dx')]) {
-  let calls = 0
-  const error = new Error('startup failed')
-  const env = {boot() { if (++calls === 2) throw error }}
-  assert.equal(new WebAssembly.Instance(module, {env}).exports.read(), 42)
-  assert.equal(calls, 1)
-  assert.throws(() => new WebAssembly.Instance(module, {env}), e => e === error)
-  assert.equal(calls, 2)
-}
-// Both functions are local.
-// Function 0 traps and function 1 exports read.
-const section = (id, payload) => [id, payload.length, ...payload]
-const startModule = payload => Buffer.from([
-  0, 97, 115, 109, 1, 0, 0, 0,
-  ...section(1, [2, 96, 0, 0, 96, 0, 1, 127]),
-  ...section(3, [2, 0, 1]),
-  ...section(7, [1, 4, ...Buffer.from('read'), 0, 1]),
-  ...section(8, payload),
-  ...section(10, [2, 3, 0, 0, 11, 4, 0, 65, 42, 11]),
-])
-for (const payload of [[], [128], [0, 0], [2], [1]]) {
-  const invalid = startModule(payload)
-  assert.equal(WebAssembly.validate(invalid), false)
-  writeFileSync(binaryPath, invalid)
-  const result = reverse('read')
-  assert.equal(result.status, 1)
-  assert.equal(result.stdout, '')
-  assert.match(result.stderr, /invalid Wasm start function at byte/)
-}
-const trapStart = startModule([0])
-writeFileSync(binaryPath, trapStart)
-const trapSource = reverse('read')
-assert.equal(trapSource.status, 0, trapSource.stderr)
-for (const module of [new WebAssembly.Module(trapStart), await buildRecovered(trapSource.stdout, 'trap-start.dx')]) {
-  assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
-}
 checkFloatRecovery(root, recoveredModules, compile)
 
 const localNames = `(module (func (export "f") (result i32) (local i32) (local $x i32)
@@ -627,18 +574,6 @@ for (const module of recoveredModules(tagsWat, ['local', 'notify', 'again'])) {
 const tagSource = readFileSync(join(root, 'selected.dx'), 'utf8')
 for (const fragment of ['(import/tag host ', '(tag local ', '(export "again" (tag local))']) {
   assert.ok(tagSource.includes(fragment), tagSource)
-}
-for (const payload of [[1, 1, 0], [1, 0, 128], [0, 0]]) {
-  writeFileSync(binaryPath, Buffer.from([
-    0, 97, 115, 109, 1, 0, 0, 0,
-    ...section(1, [1, 96, 0, 0]),
-    ...section(13, payload),
-    ...section(7, [1, 1, 120, 4, 0]),
-  ]))
-  const failed = reverse('x')
-  assert.equal(failed.status, 1)
-  assert.equal(failed.stdout, '')
-  assert.match(failed.stderr, /invalid Wasm tag section at byte/)
 }
 const throwingWat = `(module
   (import "host" "seen" (func $seen (param i32) (result i32)))

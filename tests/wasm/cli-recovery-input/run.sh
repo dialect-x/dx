@@ -10,6 +10,11 @@ wasm-tools parse - -o "$work/fence.wasm" <<'WAT'
 WAT
 build_checker
 label=$("${engine[@]}" --dir "$work::." "$work/check.wasm")
+source "$fixtures/start.sh"
+for tag in attribute-tag:17 short-tag:18 extra-tag:17; do
+  reject_recovery "${tag%:*}" x
+  echo "invalid Wasm tag section at byte ${tag#*:}" | cmp - "$work/${tag%:*}.err"
+done
 wasm-tools parse "$work/labels.wat" -o "$work/labels.wasm"
 check_input() {
   local input=$1 expected=$2 out=$3 err=$4 status=0
