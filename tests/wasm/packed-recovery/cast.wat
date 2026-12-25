@@ -1,0 +1,10 @@
+(module
+  (type $s (struct (field i8)))
+  (type $t (struct (field i16)))
+  (type $alias (struct (field i8)))
+  (func (export "make") (param i32) (result (ref $s)) local.get 0 struct.new $s)
+  (func (export "half") (result (ref $t)) struct.new_default $t)
+  (func (export "is") (param eqref) (result i32) local.get 0 ref.test (ref $alias))
+  (func (export "known") (param (ref $s)) (result (ref $s)) local.get 0 ref.cast (ref $alias))
+  (func (export "maybe") (param anyref) (result (ref null $s)) local.get 0 ref.cast (ref null $s))
+  (func (export "read") (param eqref) (result i32) local.get 0 ref.cast (ref $s) struct.get_s $s 0))

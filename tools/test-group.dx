@@ -105,6 +105,7 @@
       (new Row "concrete-recovery" (variant Area Wasm) "Record and array callbacks across module boundaries")
       (new Row "signature-recovery" (variant Area Wasm) "Numeric, vector and reference callback parameters and results")
       (new Row "dependency-recovery" (variant Area Wasm) "Recursive callback dependencies, result arity and nullability")
+      (new Row "packed-recovery" (variant Area Wasm) "Packed record fields, casts and module boundaries")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "callback-entry-recovery" (variant Area Wasm) "Callback identity, casts and recursive calls")
       (new Row "callback-group-recovery" (variant Area Wasm) "Recursive callback groups, records and arrays")

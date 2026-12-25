@@ -164,6 +164,10 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `packed-recovery` for [signed and unsigned reads](../../../../../tests/wasm/packed-recovery/check.dx), truncating writes and [cross-module casts](../../../../../tests/wasm/packed-recovery/cast.wast).
+The [field client](../../../../../tests/wasm/packed-recovery/fields.wast) reads the original record after each edit.
+Keep the JavaScript argument checks in `gc-recovery` for the `TypeError` raised when a wider record reaches a narrower parameter.
+
 Use `dependency-recovery` for [recursive records and arrays](../../../../../tests/wasm/dependency-recovery/check.dx) that appear in callback signatures.
 The [link checks](../../../../../tests/wasm/dependency-recovery/run.sh) vary one record’s finality or the width of a field in an earlier group.
 The [result checks](../../../../../tests/wasm/dependency-recovery/result.sh) exchange callbacks between original and rebuilt providers and distinguish nullable fields, parameters and results.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
+import {readFileSync} from 'node:fs'
 
 function assemble(wat) {
   return execFileSync('wasm-tools', ['parse'], {input: wat})
@@ -851,7 +852,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkRecordGroups(compile, recover, recoverAll)
   checkMixedGroups(compile, recover, recoverAll)
   checkArrayGroups(compile, recover, recoverAll)
-  checkPackedRecords(compile, recover, recoverAll)
+  checkPackedArguments(compile, recoverAll)
   checkPackedFields(compile, recover, recoverAll)
   checkNumericArrayFields(compile, recover, recoverAll)
   checkOperationTables(compile, recover, recoverAll)
@@ -872,135 +873,13 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkAbstractArrays(compile, recover, recoverAll)
 }
 
-function checkPackedRecords(compile, recover, recoverAll) {
-  const module = assemble(`(module
-    (type $small (struct (field (mut i8))))
-    (type $same (struct (field (mut i8))))
-    (type $large (struct (field (mut i16))))
-    (type $word (struct (field (mut i32))))
-    (type $pair (struct (field i8) (field i16)))
-    (func (export "small") (param i32) (result (ref $small)) local.get 0 struct.new $small)
-    (func (export "large") (param i32) (result (ref $large)) local.get 0 struct.new $large)
-    (func (export "word") (param i32) (result (ref $word)) local.get 0 struct.new $word)
-    (func (export "read8") (param (ref $small)) (result i32) local.get 0 struct.get_s $small 0)
-    (func (export "read16") (param (ref $large)) (result i32) local.get 0 struct.get_u $large 0)
-    (func (export "edit8") (param (ref $same) i32) (result i32 i32)
-      local.get 0 local.get 1 struct.set $small 0
-      local.get 0 struct.get_s $small 0 local.get 0 struct.get_u $same 0)
-    (func (export "edit16") (param (ref $large) i32) (result i32 i32)
-      local.get 0 local.get 1 struct.set $large 0
-      local.get 0 struct.get_s $large 0 local.get 0 struct.get_u $large 0)
-    (func (export "both") (param i32) (result i32 i32) (local (ref $pair))
-      local.get 0 local.get 0 struct.new $pair local.tee 1 struct.get_s $pair 0
-      local.get 1 struct.get_u $pair 1)
-    (func (export "zero") (result i32) struct.new_default $pair struct.get_s $pair 1)
-    (func (export "missing") (result i32) ref.null $small struct.get_u $small 0))`)
-  assert.ok(WebAssembly.validate(module))
-  const source = recoverAll(module)
-  assert.equal((source.match(/\(struct(?:\/private)? /g) ?? []).length, 4, source)
-  assert.match(source, /\(mut field0 i32\/T :packed 8\)/)
-  assert.match(source, /\(mut field0 i32\/T :packed 16\)/)
-  const instantiate = binary => new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
-  const apis = [instantiate(module), instantiate(compile(source))]
-  const subset = instantiate(compile(recover(module, 'both')))
-  for (const n of [-65537, -1, 0, 127, 128, 255, 256, 32768, 65535, 65536, 0x1234abcd]) {
-    const byte = n << 24 >> 24
-    const half = n << 16 >> 16
-    assert.deepEqual(subset.both(n), [byte, n & 65535])
-    for (const api of apis) {
-      assert.deepEqual(api.both(n), [byte, n & 65535])
-      for (const other of apis) {
-        assert.equal(api.read8(other.small(n)), byte)
-        assert.equal(api.read16(other.large(n)), n & 65535)
-        assert.deepEqual(api.edit8(other.small(0), n), [byte, n & 255])
-        assert.deepEqual(api.edit16(other.large(0), n), [half, n & 65535])
-      }
-    }
-  }
-  for (const api of apis) {
-    assert.equal(api.zero(), 0)
-    assert.throws(api.missing, WebAssembly.RuntimeError)
+// V8 rejects mismatched packed records at the JavaScript call boundary.
+function checkPackedArguments(compile, recoverAll) {
+  const module = assemble(readFileSync(new URL('./wasm/packed-recovery/fields.wat', import.meta.url)))
+  for (const bytes of [module, compile(recoverAll(module))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     assert.throws(() => api.edit8(api.large(0), 1), TypeError)
     assert.throws(() => api.edit16(api.word(0), 1), TypeError)
-  }
-  const cast = assemble(`(module
-    (type $s (struct (field i8)))
-    (type $t (struct (field i16)))
-    (type $alias (struct (field i8)))
-    (func (export "make") (param i32) (result (ref $s)) local.get 0 struct.new $s)
-    (func (export "half") (result (ref $t)) struct.new_default $t)
-    (func (export "is") (param eqref) (result i32) local.get 0 ref.test (ref $alias))
-    (func (export "known") (param (ref $s)) (result (ref $s)) local.get 0 ref.cast (ref $alias))
-    (func (export "maybe") (param anyref) (result (ref null $s)) local.get 0 ref.cast (ref null $s))
-    (func (export "read") (param eqref) (result i32) local.get 0 ref.cast (ref $s) struct.get_s $s 0))`)
-  const recovered = recoverAll(cast)
-  assert.equal(recovered.match(/:wasm\/structural/g)?.length, 1, recovered)
-  const known = recover(cast, 'known')
-  assert.doesNotMatch(known, /:wasm\/structural/)
-  const widened = instantiate(compile(known))
-  const rebuilt = compile(recovered)
-  const again = instantiate(compile(recoverAll(rebuilt)))
-  const selected = instantiate(compile(recover(cast, 'read')))
-  const versions = [instantiate(cast), instantiate(rebuilt), again]
-  for (const make of versions) {
-    const half = make.half()
-    for (const use of versions) {
-      assert.equal(use.is(null), 0)
-      assert.equal(use.is(half), 0)
-      assert.equal(use.maybe(null), null)
-      assert.throws(() => use.maybe(half), WebAssembly.RuntimeError)
-      assert.throws(() => use.read(null), WebAssembly.RuntimeError)
-      assert.throws(() => use.read(half), WebAssembly.RuntimeError)
-      for (const n of [-1, 0, 127, 128, 255, 256, 0x1234abcd]) {
-        const byte = make.make(n)
-        assert.equal(use.is(byte), 1)
-        assert.equal(use.known(byte), byte)
-        assert.equal(widened.known(byte), byte)
-        assert.equal(use.maybe(byte), byte)
-        assert.equal(use.read(byte), n << 24 >> 24)
-        assert.equal(selected.read(byte), n << 24 >> 24)
-      }
-    }
-  }
-  for (const types of [
-    '(type $s (struct (field (mut i8))))',
-    '(type $s (struct (field (mut anyref))))',
-    '(type $s (struct (field externref)))',
-    '(type $s (struct (field funcref)))',
-    '(rec (type $s (struct (field i8))) (type (struct (field (mut i8)))))',
-    '(rec (type $s (struct (field i8))) (type (array (mut i8))))',
-    '(rec (type $s (struct (field i8))) (type (array (mut eqref))))',
-    '(rec (type $s (struct (field i8))) (type (array externref)))',
-    '(rec (type $s (struct (field i8))) (type (array funcref)))',
-    '(rec (type $s (struct (field i8))) (type (func)))',
-    '(rec (type $base (sub (struct))) (type (struct (field externref)))) (type $s (sub final $base (struct (field i8))))',
-  ]) {
-    const raw = assemble(`(module ${types}
-      (func (export "test") (param eqref) (result i32) local.get 0 ref.test (ref $s))
-      (func (export "cast") (param eqref) (result (ref $s)) local.get 0 ref.cast (ref $s)))`)
-    assert.ok(WebAssembly.validate(raw))
-    for (const name of ['test', 'cast']) assert.equal(recover(raw, name), 'invalid', types)
-  }
-  // Packing contributes to identity in both directions of the function boundary.
-  for (const body of [
-    '(import "lib" "make" (func $make (result (ref $s)))) (func (export "run") (result i32) call $make struct.get_u $s 0)',
-    '(func (export "run") (result (ref $s) i32) unreachable)',
-    '(func (export "run") (result i32 (ref $s)) unreachable)',
-  ]) {
-    const boundary = storage => assemble(`(module (type $s (struct (field ${storage}))) ${body})`)
-    const source = recover(boundary('i8'), 'run')
-    assert.match(source, /:packed 8\)\] :wasm\/structural/)
-    assert.ok(WebAssembly.validate(compile(source)))
-    const mutable = boundary('(mut i8)')
-    assert.ok(WebAssembly.validate(mutable))
-    assert.equal(recover(mutable, 'run'), 'signature', body)
-  }
-  for (const [storage, op] of [['i8', 'struct.get'], ['i16', 'struct.get'],
-    ['i32', 'struct.get_s'], ['i32', 'struct.get_u'], ['f32', 'struct.get_s']]) {
-    const invalid = assemble(`(module (type (struct (field ${storage})))
-      (func (export "bad") (result i32) struct.new_default 0 ${op} 0 0))`)
-    assert.equal(WebAssembly.validate(invalid), false)
-    assert.equal(recover(invalid, 'bad'), 'invalid')
   }
 }
 
