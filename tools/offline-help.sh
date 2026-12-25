@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduces the checkout help commands with the pinned release compiler.
+# Reproduces the checkout help commands with a compiler built from the pinned release.
 set -euCo pipefail
 unset CDPATH
 if [[ $# != 2 || ( $1 != --check && $1 != --write ) ]]; then
@@ -18,11 +18,12 @@ if [[ ${sum%% *} != "$expected" ]]; then
   echo "Expected the pinned $version command from tools/seed.sh" >&2
   exit 2
 fi
+tools/bootstrap.sh --command "$work/compiler.wasm" "$work/seed.wasm"
 build() {
   local root=$1 entry=$2
   shift 2
   wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
-    --dir "$root::." --dir std::std "$work/seed.wasm" --std-preopen --entry "$entry.dx" "$@" build \
+    --dir "$root::." --dir std::std "$work/compiler.wasm" --std-preopen --entry "$entry.dx" "$@" build \
     </dev/null > "$work/$entry.wasm"
 }
 build pkg help --library

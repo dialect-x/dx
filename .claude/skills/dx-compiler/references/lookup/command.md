@@ -61,6 +61,7 @@ When adding a direct help alias, reuse `command_forms` and check both flags agai
 Keep the dispatch limited to commands that accept help flags so `dx search --help` remains a literal search.
 When a change affects [the checkout reader](../../../../../pkg/help.dx) or the example generator, use `tools/seed.sh PINNED.wasm` in a private directory to obtain the pinned release.
 Run `tools/offline-help.sh --write PINNED.wasm` to refresh the checkout snapshots, then `tools/offline-help.sh --check PINNED.wasm` to compare both outputs.
+The snapshot builder uses a compiler rebuilt from the pinned seed so the reader can use the current package conventions.
 Verify the full catalog with `bash tests/offline-help.sh` before publishing.
 Check selection for a caller with its own `lib/dx.wasm`.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.

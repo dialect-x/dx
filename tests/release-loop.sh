@@ -1424,7 +1424,7 @@ check_git_fetch() (
   grep -Fq '"providers":["viewport-wasmtime"]' pinned-providers.json
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     cp "$source/app/viewport/widget.dx" app/
-    printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")) (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from p))))\n' "$commit" > app/lib.dx
+    printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")) (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from p))))\n' "$commit" >| app/lib.dx
     dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
       --provider-dependency p --feature wasmtime-48 --feature component-model \
       --grant width --select-provider p/viewport-wasmtime app > pinned-resolution.json
