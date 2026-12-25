@@ -99,38 +99,6 @@ function checkCache(limits) {
   }
 }
 
-function checkViewCache() {
-  const file = join(dir, 'budget.json')
-  const source = '{"k":"🙂"}'
-  const view = '(object (field "k" "🙂"))\n'
-  const units = view.length + source.length
-  const reads = []
-  const reader = {...session, document(...args) {
-    const item = session.document(...args)
-    reads.push(item && [item.units, !!item.skip])
-    return item
-  }}
-  writeFileSync(file, source, {flag: 'wx'})
-  try {
-    for (const maxUnits of [units - 1, units]) {
-      const select = selectionSession(reader, [file], {maxUnits})
-      assert.deepEqual(select('(form absent)'), [])
-      const [field] = select('(form field "k")')
-      assert.equal(field.path, file + '#sexp')
-      assert.equal(field.text, view.slice(field.start, field.end))
-      assert.equal(field.text, '(field "k" "🙂")')
-      assert.deepEqual(reads.splice(0), maxUnits === units ? [[units, true]] : [null, [-1, false]])
-      writeFileSync(file, '{"k":')
-      assert.throws(() => select('(form absent)'), /budget\.json: invalid JSON/)
-      writeFileSync(file, source)
-      assert.deepEqual(select('(form field "k")'), [field])
-      assert.deepEqual(reads.splice(0), [[maxUnits === units ? units : -1, false]])
-    }
-  } finally {
-    rmSync(file)
-  }
-}
-
 // Give each directory its own descriptor and keep one reply atomic across all grants.
 // The staged reader must see same-length edits without gaining access to sibling files.
 async function checkFileSession() {
@@ -388,7 +356,6 @@ async function checkSession() {
 try {
   checkCache({maxFiles: 2})
   checkCache({maxUnits: 6})
-  checkViewCache()
   await checkSession()
   await checkFileSession()
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')

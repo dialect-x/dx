@@ -144,3 +144,43 @@
       (match (revision state alternatives last)
         ((Ok (Some doc)) (reused state "(form bool)" last doc))
         (_ false)))))
+
+(fn/private field-match [(hit (option/T input/T)) (expr text/T)] bool/T
+  (match hit
+    ((Some doc)
+      (let query (match (selector/try-parse expr) ((Ok q) q) (_ (trap)))
+        (and (text/= (input/label doc) "budget.json#sexp")
+          (match (input/try-select-forms doc query)
+            ((Ok (:array {:start :end}))
+              (and (= start 8) (= end 24)
+                (text/= (text/slice-code-units (input/source doc) start end) "(field \"k\" \"🙂\")")))
+            (_ false)))))
+    (_ false)))
+
+(fn/private view-budget [(room i32/T) (retained bool/T)] bool/T
+  (let/* [
+    (state (cache/create :max-units room))
+    (label "budget.json")
+    (file (snapshot "{\"k\":\"🙂\"}"))
+    (absent "(form absent)")
+    (field "(form field \"k\")")
+    (scan (begin-scan state absent))
+    (miss (fresh scan label file))
+    (_ (cache/finish scan))
+    (next (begin-scan state field))
+    (hit (if retained (again next label file) (fresh next label file)))
+    (_ (cache/finish next))
+    (failed (cache/try-input (begin-scan state absent) label
+      (lambda [saved]
+        (if (and retained (ref/same saved (get file saved))) (variant _ Ok false) (trap)))
+      (lambda [] (variant _ Ok (snapshot "{\"k\":")))))
+    (restored (begin-scan state field))
+    (after (fresh restored label file))
+    (_ (cache/finish restored))]
+    (and (option/is-none miss)
+      (field-match hit field)
+      (match failed ((Err "budget.json: invalid JSON at UTF-16 offset 5") true) (_ false))
+      (field-match after field))))
+
+(test "a skipped JSON view needs exactly the raw and rendered units plus a newline"
+  (and (view-budget 35 false) (view-budget 36 true)))

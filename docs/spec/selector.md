@@ -128,6 +128,8 @@ The launcher checks that the index names an explicit file, stages a copy without
 A missing or invalid file fails the current request and the following request checks the path again.
 The selector receives no grant for the parent of an individual file.
 All session modes retain the validated text of skipped files up to the same limits.
+A projected document costs the UTF-16 units in the original and rendered text plus one for the host newline.
+The [reader checks](../../tests/fixtures/span/range.dx) exercise a skipped JSON view at that exact limit and one unit below it.
 [`reader/try-validate`](../../std/reader.dx) keeps the UTF-16 offsets of open delimiters on a reusable stack.
 A run of matching closers stops at the first mismatch, leaving its original offset available for the diagnostic.
 A bare colon always needs a name, while only keywords directly inside braces can be field shorthand.

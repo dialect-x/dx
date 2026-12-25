@@ -132,3 +132,26 @@
       (= start 1032) (= end (+ start 513)) (= offset (text/code-unit-length expected))
       (text/= (text/slice-code-units source start end) c)
       (session/same-text chunk expected))))
+
+(fn/private prepared [(original extern/T) (room i32/T) (expr text/T) (miss bool/T)] bool/T
+  (let/* [
+    (source "{\"k\":\"🙂\"}")
+    (groups (get (get (query-info (request expr)) second) first))
+    ([doc [view [units skip]]] (session/document (client/field source) (client/field "budget.json")
+      original (ref/nullable groups) room 67108864))]
+    (and
+      (= (session/units (session/document-error doc)) 0)
+      (if miss skip (! skip))
+      (= units (if (= room 36) 36 -1))
+      (session/same-text (ref/require-non-null view) "(object (field \"k\" \"🙂\"))")
+      (or (and skip (< units 0))
+        (let [count row] (session/rows (session/spans (request "(form field \"k\")") doc) 0 true)
+          (and (= count 1) (session/same-text row "(span \"budget.json#sexp\" 8 24)")))))))
+
+; Counts ten source units, twenty-five rendered units and the host newline.
+(fn budget [(original extern/T)] bool/T
+  (and
+    (prepared original 35 "(form absent)" true)
+    (prepared original 35 "(form field \"k\")" false)
+    (prepared original 36 "(form absent)" true)
+    (prepared original 36 "(form field \"k\")" false)))

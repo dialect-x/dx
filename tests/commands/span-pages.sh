@@ -46,6 +46,7 @@ WAST
   binary_module range
   cat <<'WAST'
 (assert_return (invoke "nested") (i32.const 1))
+(assert_return (invoke "budget" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "split" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "slices" (ref.extern 1)) (i32.const 1))
 WAST
