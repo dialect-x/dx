@@ -258,7 +258,8 @@ Run both groups with the optional host built locally to check that tests of the 
 Use `general` or `generalArgs` in `tests/dx-test.mjs` before inspecting `dx-tests-v4` records because the native workspace runner can use `dx-resident-v1`.
 Use `tests/commands.sh test-stdin` for [anonymous stdin tests](../../../../../tests/commands/test-stdin.sh) with and without a workspace.
 Use `tests/commands.sh test-session test-replay` for [escaped filters](../../../../../tests/commands/test-session.sh), [seed boundaries and shrinking replays](../../../../../tests/commands/test-replay.sh).
-The [test runner checks](../../../../../tests/dx-test.mjs) warm the engine on virtual file tests before starting suite discovery alongside session and batch tests.
+Use `tests/commands.sh test-buffer` to check [named buffers](../../../../../tests/commands/test-buffer.sh) independently of the general runner.
+The [test runner checks](../../../../../tests/dx-test.mjs) compare a saved library with the general runner before starting suite discovery alongside session and batch tests.
 Keep batch files outside the discovery workspace.
 When a worker fails, wait for its exit and the other check to finish before removing either copy.
 Use `node --test tests/bootstrap-worker.test.mjs` to check failure order and cleanup.

@@ -158,9 +158,8 @@ async function checkCachedSession(compiler, entry) {
   assert.deepEqual(readArtifact(path).bytes, bytes)
 }
 
-function checkVirtualInput() {
+function prepareSessionLibrary() {
   mkdirSync(join(cwd, '.input'))
-  // A virtual entry keeps the same library and workspace boundaries as a saved test.
   mkdirSync(join(cwd, '.input/app'))
   mkdirSync(join(cwd, '.input/provider'))
   write('.input/provider/dx.lib', '(library "numbers" (expose math))')
@@ -168,27 +167,12 @@ function checkVirtualInput() {
   write('.input/app/dx.lib', '(library "app" (depend n (path "../provider")))')
   write('.input/app/local.dx', '(fn three [] i32/T 3)')
   const path = '.input/app/probe.test.dx'
-  const args = ['--workspace', '.input', '--stdin-file', path]
-  const probe = '(import local)\n(import n/math)\n(test "sum" (= (+ (math/two) (local/three)) 5))'
-  assert.match(runInput(1, probe, '--stdin-file', path).stderr, /outside the granted directory/)
-  assert.match(runInput(1, probe, '--workspace', '.input/provider', '--stdin-file', path).stderr, /inside the granted workspace/)
-  assert.match(runInput(0, probe, ...args).stdout, /ok \.input\/app\/probe\.test\.dx · sum/)
-  assert.equal(statSync(join(cwd, path), {throwIfNoEntry: false}), undefined)
-  assert.equal(statSync(cache(path), {throwIfNoEntry: false}), undefined)
-  const saved = '(test "saved" true)'
-  write(path, saved)
+  write(path, '(test "saved" true)')
   const savedRun = general(0, '--workspace', '.input', path)
   assert.match(savedRun.stdout, /· saved/)
   assert.equal(run(0, '--workspace', '.input', path).stdout, savedRun.stdout)
-  utimesSync(cache(path), 100, 100)
-  assert.equal(runInput(0, probe, ...args, '--list').stdout, path + ':3:13 sum\n')
-  assert.match(runInput(1, probe.replace(' 5)', ' 6)'), ...args).stderr, /:3:13: FAIL sum .*expected: 6\n    actual: 5/s)
-  const invalid = runInput(1, probe.replace('math/two', 'math/absent'), ...args)
-  assert.ok(invalid.stderr.startsWith(join(cwd, path) + ':3:20: unbound name'), invalid.stderr)
-  assert.equal(readFileSync(join(cwd, path), 'utf8'), saved)
-  assert.equal(statSync(cache(path)).mtimeMs, 100000)
 }
-// Reuse the saved library from checkVirtualInput with a separate cache for the session.
+// Compare the general runner with a session that has its own cache.
 async function checkSession() {
   const file = '.input/app/probe.test.dx'
   const helper = '.input/provider/math.dx'
@@ -984,7 +968,7 @@ try {
   else {
     assert.match(run(1).stderr, /No tests found/)
     assert.match(run(2, '--filter').stderr, /Usage: dx test/)
-    checkVirtualInput()
+    prepareSessionLibrary()
     if (bootstrapJobs() === 1) {
       await checkSession()
       checkSuites()

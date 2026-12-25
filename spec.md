@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh test-replay` for [seed boundaries and reduced counterexamples](docs/spec/tests.md) without the general JavaScript suite.
-The focused group checks full failure diagnostics against single-case replays.
+Run `tests/commands.sh test-buffer` for [named editor buffers](docs/spec/tests.md#unsaved-native-tests) without Node.
+The focused group checks library imports, diagnostics and preservation of the saved file and listing cache.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move named `dx test --stdin-file` library examples into a focused command group without Node.
-Verify listing positions, dependency errors and preservation of the saved suite and its cache.
+Run `tests/changed.sh` in a seed-only checkout without installing the native test host or invoking Node.
+Check a cold selection, warm reuse and a transitive dependency edit with both compiler selections.
 
 ## Bootstrap details
 

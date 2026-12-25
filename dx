@@ -995,10 +995,10 @@ inspection_file() {
   fi
   if [[ ${2-} != --defer-heap ]]; then inspection_heap "${2-}"; fi
 }
-# An outside entry is a final diagnostic for one-shot checks and test listings.
-require_workspace_entry() {
-  inspection_file "$workspace" "$1" || {
-    [[ $? == 3 ]] || exit 2
+# Report an outside entry immediately and let the caller handle unsupported layouts.
+workspace_entry() {
+  inspection_file "$workspace" "$1" 2>/dev/null || {
+    [[ $? == 3 ]] || return 2
     printf '%sExpected an entry inside the granted workspace\n' "${2-}" >&2
     exit 1
   }
@@ -1847,7 +1847,7 @@ check_file() (
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $entry != */-* && ! -L $repo/std &&
      ( $standalone == /* || -n $local_seed ) ]] &&
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" || exit 2
-  require_workspace_entry --skip-size
+  workspace_entry --skip-size || exit 2
   if [[ -n $local_seed && -z $target_name ]]; then session_image=; session_compiler; fi
   if [[ ${#source[@]} == 3 && $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
       digest=$(sha256sum <"$session_image") && key=$(printf '%s\0%s' "$dir" "$entry" | sha256sum); then

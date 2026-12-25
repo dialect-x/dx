@@ -240,7 +240,8 @@ run_input_test() (
   local -a source=()
   [[ ! -d /dev/stdin && ! -L $repo/std && ! -L $repo/tools ]] || exit 2
   if [[ $unsaved == block ]]; then
-    inspection_file "$test_workspace" --test-block 2>/dev/null || exit 2
+    local workspace=$test_workspace
+    workspace_entry --test-block || exit 2
     source+=(--test-block)
     test_workspace=$dir
   fi
@@ -553,7 +554,7 @@ list_workspace() (
   local -a source=()
   [[ ! -L $repo/std && ! -L $repo/tools && ! -L $repo/tools/test.mjs ]] &&
     stream_arguments "$workspace" "$label" "$filter" "$repo" "$compiler" || exit 2
-  require_workspace_entry --saved-test "$label: "
+  workspace_entry --saved-test "$label: " || exit 2
   stream_work || exit 2
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
@@ -587,7 +588,7 @@ list_input() {
   local work root probe compiler=$test_compiler status=0 dir entry
   local -a source=()
   if [[ $listing == block ]]; then
-    stream_arguments "$workspace" && inspection_file "$workspace" --test-block 2>/dev/null || return 0
+    stream_arguments "$workspace" && workspace_entry --test-block || return 0
     source+=(--test-block)
     workspace=$dir
   fi
