@@ -1117,6 +1117,120 @@ def record_adapters(root):
     assert "$root#total: WIT parameters exceed 16 flat ABI slots" in diagnostic, diagnostic
 
 
+def record_result_adapters(root):
+    (root / "wit").mkdir(parents=True)
+    (root / "host/output").mkdir(parents=True)
+    (root / "stage").mkdir()
+    put(root / "lib.dx", b'''(library "records"
+      (target direct (component "direct.dx") (world "demo:records/direct@1.0.0"))
+      (target guest (component "guest.dx") (world "demo:records/guest@1.0.0"))
+      (target provider (component "service.dx") (world "demo:records/provider@1.0.0")))''')
+    put(root / "wit/api.wit", b'''package demo:records@1.0.0;
+      interface output {
+        enum mode { idle, ready }
+        flags access { first, second, third, fourth, fifth, sixth, seventh, eighth, ninth }
+        record stamp { wide: u64, active: bool }
+        record packet { marker: u8, mode: mode, access: access, stamp: stamp,
+                        code: u16, fraction: f32, ratio: f64, delta: s8 }
+        many: func(marker: u8) -> packet;
+        again: func(marker: u8) -> packet;
+      }
+      world direct {
+        record tiny { number: u16 }
+        record leaf { code: tiny }
+        export one: func() -> leaf;
+      }
+      world guest { import output; export check: func() -> u32; }
+      world provider { export output; }''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    direct = ("--wit", "--target", "direct")
+    provider = ("--wit", "--target", "provider")
+    incoming = ("--wit", "--target", "guest")
+    assert "unsupported scalar WIT type record" in run(1, "deps", *incoming, "--import-declarations")
+    # Each world emits the declarations used by its own entry, so merge the disjoint direct type definitions.
+    one_types = run(0, "deps", *direct, "--type-declarations")
+    shared = run(0, "deps", *provider, "--type-declarations")
+    put(root / "wit-type.dx", (shared + one_types.split("\n\n", 1)[1]).encode())
+    put(root / "direct.dx", run(0, "deps", *direct, "--export-adapters", "logic").encode())
+    put(root / "service.dx", run(0, "deps", *provider, "--export-adapters", "logic").encode())
+    run(0, "fmt", "--check", "wit-type.dx", "direct.dx", "service.dx")
+    direct_source = (root / "direct.dx").read_text()
+    assert '(export "memory"' not in direct_source and "cabi_post_" not in direct_source, direct_source
+    put(root / "logic.dx", b'''(import wit-type)
+(fn root--one [] wit-type/record--leaf
+  (new wit-type/record--leaf (new wit-type/record--tiny 50000)))
+(fn output--many [(marker i32/T)] wit-type/record--packet
+  (new wit-type/record--packet marker (variant _ case-ready)
+    (wit-type/union--access (wit-type/singleton--access (variant _ flag-first))
+      (wit-type/singleton--access (variant _ flag-ninth)))
+    (new wit-type/record--stamp (i64/literal "4294967299") true)
+    50001 (f32/literal "1.25") (f64/literal -2.5) -7))
+(fn output--again [(marker i32/T)] wit-type/record--packet (output--many marker))''')
+    direct_binary = root / "direct.wasm"
+    run(0, "build", "--target", "direct", "-o", direct_binary)
+    assert exec_checked("wasmtime", "run", "--invoke", "one()", direct_binary).strip().replace(b" ", b"") == b"{code:{number:50000}}"
+
+    module = "demo:records/output@1.0.0"
+    triple = "wasm32-unknown-unknown"
+    signature = ("(marker: u8) -> record packet { marker: u8, mode: enum mode { idle, ready }, "
+                 "access: flags access { first, second, third, fourth, fifth, sixth, seventh, eighth, ninth }, "
+                 "stamp: record stamp { wide: u64, active: bool }, code: u16, fraction: f32, ratio: f64, delta: s8 }")
+    put(root / "host/output/provider.json", json.dumps({
+        "id": "output", "module": module, "platform": "linux-x86-64", "abi": "component", "features": [],
+        "functions": [{"name": name, "signature": signature, "grant": "output"} for name in ("many", "again")],
+    }).encode())
+    put(root / "guest.dx", f'''(module/exports explicit)
+(memory page 1 1)
+(export "memory" (memory page))
+(import/fn many "{module}" "many" [i32/T i32/T] unit/T)
+(import/fn again "{module}" "again" [i32/T i32/T] unit/T)
+(fn/private valid [(base i32/T)] bool/T
+  (and (= (memory/load-byte page (+ base 1)) 1)
+       (= (memory/load-u16 page (+ base 2)) 257)
+       (i64/= (memory/load-i64 page (+ base 8)) (i64/literal "4294967299"))
+       (= (memory/load-byte page (+ base 16)) 1)
+       (= (memory/load-u16 page (+ base 24)) 50001)
+       (f32/= (memory/load-f32 page (+ base 28)) (f32/literal "1.25"))
+       (f64/= (memory/load-f64 page (+ base 32)) (f64/literal -2.5))
+       (= (memory/load-byte page (+ base 40)) 249)))
+(fn/private check [] i32/T
+  (do
+    (many 9 64)
+    (again 21 128)
+    (many 4 192)
+    (if (and (valid 64) (valid 128) (valid 192))
+      (+ (* 1000 (memory/load-byte page 64))
+        (+ (* 10 (memory/load-byte page 128)) (memory/load-byte page 192)))
+      (trap))))
+(export "check" check)'''.encode())
+    inventory = root / "stage/artifacts.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "guest", "triple": triple, "profile": "release", "id": "output"},
+        "files": [{"role": "component", "path": "output.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "provider", "-o", root / "stage/output.wasm")
+    run(0, "build", "--target", "guest", "--publish-provider", triple, "release", "output", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release", "--grant", "output", "-o", binary)
+    assert exec_checked("wasmtime", "run", "--invoke", "check()", binary).strip() == b"9214"
+
+    run(0, "build", "--module", "--target", "provider")
+    image = "".join(f"\\{byte:02x}" for byte in (root / "service.core.wasm").read_bytes())
+    wast = root / "record-result-ownership.wast"
+    put(wast, f'''(module binary "{image}")
+(assert_return (invoke "{module}#many" (i32.const 9)) (i32.const 0))
+(assert_trap (invoke "{module}#again" (i32.const 21)) "unreachable")
+(assert_trap (invoke "cabi_post_{module}#again" (i32.const 0)) "unreachable")
+(assert_trap (invoke "cabi_post_{module}#many" (i32.const 4)) "unreachable")
+(assert_return (invoke "cabi_post_{module}#many" (i32.const 0)))
+(assert_trap (invoke "cabi_post_{module}#many" (i32.const 0)) "unreachable")
+(assert_return (invoke "{module}#again" (i32.const 21)) (i32.const 0))
+(assert_return (invoke "cabi_post_{module}#again" (i32.const 0)))
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit_index(directory)
@@ -1137,4 +1251,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     enum_adapters(directory / "enum adapters")
     flags_adapters(directory / "flags adapters")
     record_adapters(directory / "record adapters")
+    record_result_adapters(directory / "record result adapters")
 PYTHON

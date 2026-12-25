@@ -161,8 +161,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Support WIT record results in generated export adapters.
-Verify single-slot results and indirectly returned mixed-width records through the Component Model's canonical memory layout.
+Support WIT record results in generated import adapters.
+Use caller-owned memory for indirect results and verify that a component can call imports and export records through the same canonical memory.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -186,6 +186,7 @@ The [import generator](docs/spec/components.md#generating-import-declarations) e
 The [export generator](docs/spec/components.md#generating-export-adapters) checks the dX implementation's parameter and result types through generated wrappers.
 WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-between-adapters) share nominal types and check ordinals and bit masks in both directions.
 [Record parameters](docs/spec/components.md#record-parameters) use the same nominal dX declaration across aliases and flatten every field in WIT order within the 16-slot parameter limit.
+[Exported record results](docs/spec/components.md#record-results) use a direct core value or an aligned result buffer that is released by the canonical post-return hook.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.

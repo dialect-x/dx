@@ -92,7 +92,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when functions in the selected world take a WIT record or take or return a WIT enum or flags type.
+Generate the companion module when generated adapters use WIT records, enums or flags.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -138,7 +138,15 @@ Distinct records with the same name receive separate suffixes in the WIT graph.
 Record fields can use the supported scalars, enums, flags and other records.
 The import wrapper passes every field in WIT declaration order and the export wrapper reconstructs the nested dX values in that order.
 The whole function can use up to 16 flat parameter slots, including parameters outside records.
-Use a supported scalar, enum or flags type for the result, or omit it.
+
+### Record results
+
+The export adapter accepts a dX implementation that returns the generated record type.
+It returns a single flattened field directly, including when that field is nested inside another record.
+For a result with more than one flat field, it writes each field at its canonical aligned offset in linear memory and returns the address.
+The component calls the generated post-return hook after reading the result so the adapter can reuse its memory on the next call.
+The record can contain supported scalars, enums, flags and nested records.
+Import adapters currently accept scalar, enum and flags results.
 
 ## Component output directories
 
