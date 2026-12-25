@@ -459,13 +459,6 @@ export function checkContinuations(path, reverse, compile) {
     }
   }
 
-  const types = `
-    (type $binary (func (param i32 i32) (result i32)))
-    (type $unary (func (param i32) (result i32)))
-    (type $empty (func (result i32)))
-    (type $two (cont $binary)) (type $one (cont $unary)) (type $zero (cont $empty))
-    (func $digits (type $binary) local.get 0 i32.const 10 i32.mul local.get 1 i32.add)
-    (elem declare func $digits)`
   const tasks = `(global (mut total) i32/T 0)
     (fn/private record [(n i32/T)] unit/T
       (global/set total (+ (global/get total) n)))
@@ -550,95 +543,6 @@ export function checkContinuations(path, reverse, compile) {
     const result = reverse('run')
     assert.equal(result.status, 0, result.stderr)
     assemble(compile(result.stdout))
-  }
-
-  const globals = `(module ${types}
-    (global $initial (ref null $two) (ref.null nocont))
-    (global $slot (export "slot") (mut (ref null $two)) (global.get $initial))
-    (func $save ref.func $digits cont.new $two global.set $slot)
-    (func $load (result (ref null $two)) global.get $slot)
-    (func (export "before") (type $empty)
-      i32.const 4 i32.const 2 call $load resume $two)
-    (func (export "after") (type $empty)
-      call $save i32.const 4 i32.const 2 call $load resume $two)
-    (func (export "overwrite") (type $empty)
-      call $save i32.const 4 i32.const 2 global.get $slot
-      ref.null $two global.set $slot resume $two)
-    (func (export "again") (type $empty)
-      call $save i32.const 4 i32.const 2 call $load resume $two drop
-      i32.const 1 i32.const 2 global.get $slot resume $two))`
-  function checkGlobals() {
-    validate()
-    checkTrap('before', /wasm trap: null reference/)
-    assert.equal(run('after'), '42')
-    assert.equal(run('overwrite'), '42')
-    checkTrap('again', /continuation already consumed/)
-  }
-  assemble(globals)
-  checkGlobals()
-  for (const names of [['before', 'after', 'overwrite', 'again'], []]) {
-    assemble(globals)
-    const result = reverse(...names)
-    assert.equal(result.status, 0, result.stderr)
-    assemble(compile(result.stdout))
-    checkGlobals()
-  }
-
-  for (const [decl, index] of [
-    ['(global (export "bad") (ref $two) (ref.null $two))', 0],
-    ['(global (export "bad") (ref null $two) (ref.null $binary))', 0],
-    ['(global (export "bad") (ref null $two) (ref.null $one))', 0],
-    ['(global (export "bad") (ref null $two) (ref.func $digits))', 0],
-    ['(global (export "bad") (ref null $two) (global.get 0))', 0],
-    ['(global (mut (ref null $two)) (ref.null $two)) (global (export "bad") (ref null $two) (global.get 0))', 1],
-  ]) {
-    assemble(`(module ${types} ${decl})`)
-    for (const names of [['bad'], []]) {
-      assert.deepEqual(reverse(...names), {status: 1, stdout: '',
-        stderr: 'unsupported global type at index ' + index + '\n'}, decl)
-    }
-  }
-  for (const [decl, body, error] of [
-    ['(ref null $two)', 'ref.null $two global.set 0', 'cannot write an immutable global'],
-    ['(mut (ref null $two))', 'ref.null $one global.set 0', 'unsupported operand type at instruction 1'],
-  ]) {
-    assemble(`(module ${types} (global ${decl} (ref.null $two))
-      (func (export "bad") (type $empty) ${body} i32.const 0))`)
-    assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
-  }
-
-  // A continuation consumed inside its defining block needs no mutable storage.
-  assemble(`(module ${types}
-    (func (export "scoped") (type $empty) (local $k (ref null $two))
-      block (result i32)
-        ref.func $digits cont.new $two local.set $k
-        i32.const 4 i32.const 2 local.get $k resume $two
-      end))`)
-  for (let round = 0; round <= 2; round++) {
-    validate()
-    assert.equal(run('scoped'), '42')
-    if (round === 2) break
-    const scoped = reverse('scoped')
-    assert.equal(scoped.status, 0, scoped.stderr)
-    assert.doesNotMatch(scoped.stdout, /array\/literal/)
-    assemble(compile(scoped.stdout))
-  }
-
-  // A write that outlives its arm still needs a cell.
-  assemble(`(module ${types}
-    (func (export "nested") (type $empty) (local $k (ref null $two))
-      i32.const 1 if ref.func $digits cont.new $two local.set $k end
-      i32.const 4 i32.const 2 local.get $k resume $two))`)
-  for (let round = 0; round <= 2; round++) {
-    validate()
-    assert.equal(run('nested'), '42')
-    if (round === 2) break
-    const nested = reverse('nested')
-    assert.equal(nested.status, 0, nested.stderr)
-    assert.match(nested.stdout, /array\/literal \(Nullable \(cont\/T /)
-    const rebuilt = compile(nested.stdout)
-    assert.doesNotMatch(inspect(rebuilt), /\(array\s|\barray\./)
-    assemble(rebuilt)
   }
 
   // Keep the handler independent of the reader.
@@ -1122,27 +1026,5 @@ export function checkContinuations(path, reverse, compile) {
           ref.func $s cont.new $k resume $k (on $t ${depth}) return
         end drop i32.const 0))`)
     assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
-  }
-
-  for (const [body, error] of [
-    ['ref.null $two call $take', 'unsupported operand type at instruction 1'],
-    ['ref.func $digits cont.new $two call $wrong', 'unsupported operand type at instruction 2'],
-    ['(local (ref $zero)) local.get 0 resume $zero', 'read of uninitialized local 0'],
-    ['(local (ref $zero)) ref.null $zero local.set 0 i32.const 0', 'unsupported operand type at instruction 1'],
-    ['(local (ref null $zero)) ref.null $empty local.set 0 i32.const 0', 'unsupported operand type at instruction 1'],
-    ['(local (ref $one)) ref.func $digits cont.new $two local.set 0 i32.const 0', 'unsupported operand type at instruction 2'],
-    ['ref.func $digits cont.new 99', 'unsupported control flow at instruction 1'],
-    ['ref.func $digits cont.new $one', 'unsupported operand type at instruction 1'],
-    ['ref.func $digits cont.new $two resume $one', 'unsupported operand type at instruction 2'],
-    ['ref.func $digits cont.new $two resume $two', 'missing operand at instruction 2'],
-    ['ref.func $digits cont.new $two cont.bind $two $bad', 'unsupported operand type at instruction 2'],
-    ['i64.const 1 i32.const 2 ref.func $digits cont.new $two resume $two', 'unsupported operand type at instruction 4'],
-  ]) {
-    assemble(`(module ${types}
-      (type $mismatch (func (param i64) (result i32))) (type $bad (cont $mismatch))
-      (func $take (param (ref $two)) (result i32) i32.const 0)
-      (func $wrong (param (ref $bad)) (result i32) i32.const 0)
-      (func (export "bad") (type $empty) ${body}))`)
-    assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'}, body)
   }
 }

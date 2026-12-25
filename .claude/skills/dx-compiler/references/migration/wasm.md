@@ -86,6 +86,7 @@ Use `tests/run-wasm.sh continuation-link-recovery` for [cross-module continuatio
 Execute all four combinations of original and rebuilt providers and clients with fresh instances so matching signature changes on both sides cannot hide a regression.
 The [callback diagnostics](../../../../../tests/wasm/continuation-link-recovery/callbacks.sh) cover whole-module and selected exports separately.
 Pass export names explicitly to `expect_failure` and omit them to recover the whole module.
+The [continuation global checks](../../../../../tests/wasm/continuation-bind-recovery/globals.sh) distinguish a consumed slot from a cleared one and check that a local cell disappears from rebuilt Wasm.
 The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

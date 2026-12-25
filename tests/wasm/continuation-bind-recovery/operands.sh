@@ -1,4 +1,4 @@
-for name in order locals helpers; do
+for name in order locals helpers globals scoped nested; do
   {
     echo '(module'
     cat "$fixtures/continuation-types.wat" "$fixtures/$name-body.wat"
@@ -12,8 +12,20 @@ for name in null nofunc; do
   "${validate_recovery[@]}" "$work/$name.wasm"
 done
 
-recover_module order selected direct
-recover_module order all
+# The first generation of each fixture is independent.
+recover_source order selected direct
+recover_source order all
+recover_source null null-1 null
+recover_source nofunc nofunc-1
+recover_source locals locals-rebuilt
+recover_source helpers helpers-selected via absent reuse
+recover_source helpers helpers-rebuilt
+recover_source globals globals-selected before after overwrite again
+recover_source globals globals-rebuilt
+recover_source scoped scoped-1 scoped
+recover_source nested nested-1 nested
+compile_recovered selected all null-1 nofunc-1 locals-rebuilt helpers-selected helpers-rebuilt \
+  globals-selected globals-rebuilt scoped-1 nested-1
 for name in selected all; do
   grep -Fq '(cont/new ' "$work/$name.dx"
   grep -Fq '(cont/resume ' "$work/$name.dx"
@@ -36,8 +48,6 @@ for name in order selected all; do
   echo '(assert_return (invoke "direct") (i32.const 34))'
 done >>"$work/check.wast"
 
-recover_module null null-1 null
-recover_module nofunc nofunc-1
 wasm-tools print "$work/nofunc-1.wasm" >"$work/nofunc-1.wat"
 test "$(grep -ow 'table\.get' "$work/nofunc-1.wat" | wc -l)" -eq 1
 for suffix in '' -1; do

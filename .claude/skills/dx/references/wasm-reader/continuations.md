@@ -166,7 +166,7 @@ Resuming a copy consumes the same continuation still held by any other alias.
 
 A continuation assigned once and consumed inside the same block needs no mutable cell.
 A continuation read after the arm that assigned it still uses a cell.
-The [execution tests](../../../../../tests/continuation-recovery.mjs) resume both forms in Wasmtime and check that the rebuilt functions need no GC array.
+The [execution tests](../../../../../tests/wasm/continuation-bind-recovery/globals.sh) resume both forms in Wasmtime and check that the rebuilt functions need no GC array.
 
 Run `tests/run-wasm.sh continuation-bind-recovery` for [selected and whole-module round trips](../../../../../tests/wasm/continuation-bind-recovery/operands.sh).
 Add `continuation-link-recovery` for [linked providers and consumers](../../../../../tests/wasm/continuation-link-recovery/run.sh).

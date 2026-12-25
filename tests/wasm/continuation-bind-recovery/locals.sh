@@ -1,4 +1,3 @@
-recover_module locals locals-rebuilt
 grep -Fq '(ref/null (cont/T i32/T))' "$work/locals-rebuilt.dx"
 if grep -Fq 'array/literal' "$work/locals-rebuilt.dx"; then
   echo 'An array literal replaced a continuation local' >&2
@@ -20,8 +19,6 @@ for name in locals locals-rebuilt; do
 WAST
 done >>"$work/check.wast"
 
-recover_module helpers helpers-selected via absent reuse
-recover_module helpers helpers-rebuilt
 for name in helpers helpers-selected helpers-rebuilt; do
   binary_module "$name"
   cat <<'WAST'

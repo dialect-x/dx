@@ -50,12 +50,7 @@ link_pair deep apply
 source "$fixtures/limits.sh"
 source "$fixtures/callbacks.sh"
 
-if [[ $kind == --adapter ]]; then
-  for name in "${pending[@]}"; do compile_provider "$name" std/*.dx; done
-else
-  compile_batch "${pending[@]}"
-fi
-for name in "${pending[@]}"; do "${validate_recovery[@]}" "$work/$name.wasm"; done
+compile_recovered "${pending[@]}"
 
 # Use fresh instances and all four combinations so the same recovery mistake cannot cancel out.
 for ((i = 0; i < ${#pairs[@]}; i += 2)); do

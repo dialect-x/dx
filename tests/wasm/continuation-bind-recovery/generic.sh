@@ -1,11 +1,6 @@
 cases=(direct specialize slots immediate prefix handlers)
 for name in "${cases[@]}"; do cp "$fixtures/$name.dx" "$work/"; done
-if [[ $kind == --adapter ]]; then
-  for name in "${cases[@]}"; do compile_provider "$name" std/*.dx; done
-else
-  compile_batch "${cases[@]}"
-fi
-for name in "${cases[@]}"; do "${validate_recovery[@]}" "$work/$name.wasm"; done
+compile_recovered "${cases[@]}"
 
 {
   binary_module direct

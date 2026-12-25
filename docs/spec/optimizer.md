@@ -83,4 +83,4 @@ The [emission tests](../../tests/signatures.mjs) exercise both the signed length
 The [emitter](../../compiler/emit.dx) stores an ordinary single-element array literal in a Wasm local when every live use directly reads or writes index zero in the same function.
 The slot takes the declared element type so later writes can store null after a non-null initializer.
 [Singleton tests](../../tests/array-literals.test.dx) and [trap checks](../../tests/wasm/literal-arrays/reads.wast) cover evaluation order, shared captures and bounds.
-[Recovered continuation code](../../tests/continuation-recovery.mjs) can update a local through a branch and still run where stack switching cannot use GC.
+[Recovered continuation code](../../tests/wasm/continuation-bind-recovery/globals.sh) can update a local through a branch and still run where stack switching cannot use GC.
