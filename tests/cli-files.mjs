@@ -14,7 +14,7 @@ export const cliGroups = readFileSync(new URL('wasm-groups.txt', import.meta.url
 /** Maps each focused selection to the shared drivers also run by wasm-interface. */
 export const interfaceDrivers = {
   'wasm-bodies': ['atomic-recovery', 'simd-recovery'],
-  'callback-recovery': ['callback-entry-recovery', 'callback-subtype-recovery'],
+  'callback-recovery': ['callback-entry-recovery', 'callback-subtype-recovery', 'callback-tail-recovery'],
 }
 const interfaceGroups = Object.values(interfaceDrivers).flat()
 

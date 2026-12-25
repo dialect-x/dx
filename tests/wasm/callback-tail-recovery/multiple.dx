@@ -1,0 +1,94 @@
+(import fixture)
+(import std/text)
+
+(fn/private mismatch [(result text/T)] text/T
+  (text/format
+    "(module\n"
+    "  (type $slot (func (result i32)))\n"
+    "  (type $call (func (result i32 eqref)))\n"
+    "  (table 1 (ref null $slot))\n"
+    "  (func (export \"run\") (result " result ")\n"
+    "    i32.const 0 return_call_indirect (type $call)))"))
+
+(fn/private source [(actual text/T) (result text/T) (body text/T) (instruction text/T)] text/T
+  (text/format
+    "(module\n"
+    "  (type $get (func (result " actual ")))\n"
+    "  (func $get (export \"get\") (type $get) " body ")\n"
+    "  (table 1 funcref)\n"
+    "  (elem (i32.const 0) func $get)\n"
+    "  (func (export \"run\") (param (ref null $get)) (result " result ") " instruction "))"))
+
+(fn/private observer [(actual text/T) (result text/T) (triple bool/T) (dynamic bool/T)] text/T
+  (let/* [
+    (other (if triple "i32.const 5 ref.i31 i32.const 6 ref.i31 i64.const 10" "i32.const 5 i32.const 37 ref.i31"))
+    (alternate (if triple "(i32.const 5) (i32.const 0) (i64.const 10)" "(i32.const 5) (i32.const 37)"))
+    (outputs (if triple "i32 i32 i64" "i32 i32"))
+    (locals (if triple " (local i64 i32)" ""))
+    (decode (if triple
+      "local.set 0 ref.is_null local.set 1 ref.cast (ref i31) i31.get_s local.get 1 local.get 0"
+      "ref.cast (ref i31) i31.get_s"))
+    (values (if triple "(i32.const 4) (i32.const 1) (i64.const 9)" "(i32.const 1) (i32.const 12)"))]
+    (text/format
+      "(module\n"
+      "  (type $get (func (result " actual ")))\n"
+      "  (import \"provider\" \"get\" (func $get (type $get)))\n"
+      "  (import \"subject\" \"run\" (func $run (param (ref null $get)) (result " result ")))\n"
+      "  (func $other (type $get) " other ")\n"
+      "  (elem declare func $get $other)\n"
+      "  (func (export \"get\") (result " outputs ")" locals " call $get " decode ")\n"
+      "  (func (export \"run\") (result " outputs ")" locals " ref.func $get call $run " decode ")\n"
+      "  (func (export \"other\") (result " outputs ")" locals " ref.func $other call $run " decode ")\n"
+      (if dynamic
+        (text/format "  (func (export \"null\") (result " result ") ref.null $get call $run)\n")
+        "")
+      ")\n"
+      "(assert_return (invoke \"get\") " values ")\n"
+      "(assert_return (invoke \"run\") " values ")\n"
+      "(assert_return (invoke \"other\") " (if dynamic alternate values) ")\n"
+      (if dynamic "(assert_trap (invoke \"null\") \"null function reference\")\n" ""))))
+
+(fn/private invalid-results [(name text/T) (actual text/T) (result text/T) (body text/T)] unit/T
+  (let/* [
+    (emit (lambda [(kind text/T) (instruction text/T)]
+      (fixture/emit (text/format name kind) (source actual result body instruction) "invalid" "" "")))]
+    (do
+      (emit "direct" "return_call $get")
+      (emit "local" "local.get 0 return_call_ref $get")
+      (emit "null" "ref.null $get return_call_ref $get")
+      (emit "indirect" "i32.const 0 return_call_indirect (type $get)"))))
+
+(fn/private calls [(name text/T) (actual text/T) (result text/T) (narrowed text/T) (body text/T) (triple bool/T)] unit/T
+  (let/* [
+    (emit (lambda [(kind text/T) (instruction text/T) (op text/T)]
+      (fixture/emit (text/format name kind) (source actual result body instruction) op "struct"
+        (observer actual result triple (text/= op "return_call_ref")))))]
+    (do
+      (emit "direct" "return_call $get" "return_call")
+      (emit "indirect" "i32.const 0 return_call_indirect (type $get)" "return_call_indirect")
+      (emit "reference" "ref.func $get return_call_ref $get" "return_call")
+      (emit "local" "local.get 0 return_call_ref $get" "return_call_ref")
+      (emit "block" "block local.get 0 return_call_ref $get end unreachable" "return_call_ref")
+      (invalid-results (text/format name "arity-") actual "i32" body)
+      (invalid-results (text/format name "narrow-") actual narrowed body))))
+
+; Emits multiple-result tail call fixtures and their independent Wasm observers.
+(fn generate [] unit/T
+  (do
+    (fixture/emit "multi-table-extern" (mismatch "i32 externref") "invalid" "" "")
+    (fixture/emit "multi-table-arity" (mismatch "i32") "invalid" "" "")
+    (fixture/emit "multi-reference-narrow" (text/format
+      "(module\n"
+      "  (type $get (func (result i32 anyref)))\n"
+      "  (func (export \"run\") (param (ref $get)) (result i32 eqref)\n"
+      "    local.get 0 return_call_ref $get))") "invalid" "" "")
+    (fixture/emit "multi-table-trap" (mismatch "i32 anyref") "" ""
+      (text/format
+        "(module\n"
+        "  (import \"subject\" \"run\" (func $run (result i32 anyref)))\n"
+        "  (func (export \"run\") call $run drop drop))\n"
+        "(assert_trap (invoke \"run\") \"uninitialized element\")\n"))
+    (calls "multi-pair-" "i32 eqref" "i32 anyref" "i32 (ref i31)"
+      "i32.const 1 i32.const 12 ref.i31" false)
+    (calls "multi-triple-" "(ref i31) eqref i64" "eqref anyref i64" "eqref (ref i31) i64"
+      "i32.const 4 ref.i31 ref.null eq i64.const 9" true)))

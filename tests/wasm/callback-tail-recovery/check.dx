@@ -1,0 +1,6 @@
+(import multiple)
+(import single)
+
+; Generates the callback tail call cases for both compiler interfaces.
+(fn main [] unit/T
+  (do (single/generate) (multiple/generate)))

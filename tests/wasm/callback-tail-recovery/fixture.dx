@@ -1,0 +1,19 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(path text/T) (source text/T)] unit/T
+  (let bytes (match (utf8/encode source) ((Ok data) data) (_ (trap)))
+    (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+      ((Ok _) ())
+      (_ (do (cli/eprintln (text/format "Cannot create " path)) (cli/exit 1))))))
+
+; Writes the input, observer and one manifest row for a tail call case.
+; An invalid case requires a signature diagnostic and has no observer.
+(fn emit [(name text/T) (wat text/T) (opcode text/T) (forbidden text/T) (observer text/T)] unit/T
+  (do
+    (save (text/format name ".wat") wat)
+    (if (text/= opcode "invalid") ()
+      (save (text/format name ".wast") (text/format observer "\n")))
+    (cli/println (text/format name " " (if (text/= opcode "") "-" opcode)
+      " " (if (text/= forbidden "") "-" forbidden)))))
