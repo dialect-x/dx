@@ -21,7 +21,12 @@ recover_source row row-all
 wasm-tools parse "$fixtures/packed.wat" -o "$work/packed.wasm"
 recover_source packed packed-all
 recover_source packed packed-read read
-compile_recovered fixed-last words-size bytes-size row-run row-all packed-all packed-read
+wasm-tools parse "$fixtures/hooks.wat" -o "$work/hooks.wasm"
+recover_source hooks hooks-run run
+recover_source hooks hooks-alias alias
+recover_source hooks hooks-all
+compile_recovered fixed-last words-size bytes-size row-run row-all packed-all packed-read hooks-run hooks-alias hooks-all
+"${engine[@]}" --dir "$work::." "$work/check.wasm" hooks
 
 {
   for module in fixed fixed-last; do
@@ -50,6 +55,19 @@ WAST
     echo '(assert_return (invoke "read") (i32.const 42))'
     if [[ $module != packed-read ]]; then cat "$fixtures/packed.wast"; fi
   done
+  cat <<'WAST'
+(module
+  (global $offset (mut i32) (i32.const 1))
+  (func (export "bump") (param i32) (result i32) local.get 0 global.get $offset i32.add)
+  (func (export "set") (param i32) local.get 0 global.set $offset))
+(register "env")
+WAST
+  for module in hooks hooks-run hooks-alias hooks-all; do
+    binary_module "$module" '$subject'
+    echo '(register "subject")'
+    if [[ $module != hooks-alias ]]; then echo '(assert_return (invoke "run") (i32.const 42))'; fi
+    if [[ $module != hooks-run ]]; then cat "$fixtures/hooks.wast"; fi
+  done
 } >"$work/check.wast"
 wasmtime wast -W gc=y,function-references=y "$work/check.wast"
 
@@ -67,3 +85,11 @@ extra|i32.const 1 array.new_fixed $a 0
 wide|i64.const 1 array.new_default $a
 mutable|i32.const 0 global.get 0 array.new $a
 WAT
+
+wasm-tools parse - -o "$work/wrong-hook.wasm" <<'WAT'
+(module (type $f (func (result i32))) (type $a (array (ref $f)))
+  (func $wrong (result i64) i64.const 0)
+  (global (export "bad") (ref $a) ref.func $wrong array.new_fixed $a 1))
+WAT
+reject_recovery wrong-hook bad
+echo 'unsupported global type at index 0' | cmp - "$work/wrong-hook.err"

@@ -1,0 +1,15 @@
+(module
+  (type $step (func (param i32) (result i32)))
+  (type $list (array (ref $step)))
+  (type $box (struct (field (ref $step))))
+  (import "env" "bump" (func $bump (type $step)))
+  (global $boxCell (ref $box) ref.func $bump struct.new $box)
+  (global $hooks (ref $list) ref.func $inc ref.func $inc array.new_fixed $list 2)
+  (global $alias (export "alias") (ref $list) global.get $hooks)
+  (global $unused (ref $list) ref.func $other i32.const 1 array.new $list)
+  (func $other (type $step) i32.const -1)
+  (func $inc (type $step)
+    local.get 0 global.get $alias array.len i32.add
+    global.get $boxCell struct.get $box 0 call_ref $step)
+  (func (export "run") (result i32)
+    i32.const 39 global.get $alias i32.const 1 array.get $list call_ref $step))

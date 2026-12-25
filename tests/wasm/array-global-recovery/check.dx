@@ -1,9 +1,30 @@
+(import std/array)
 (import std/cli)
+(import std/list)
 (import std/text)
+(import std/wasm)
 
-; Emits a global initializer at the literal limit or one element above it.
+(fn/private selected [(name text/T)] unit/T
+  (let/* [
+    (file (text/format "hooks-" name))
+    (source (match (cli/read-file-text (text/format file ".dx")) ((Ok data) data) (_ (trap))))
+    (bytes (match (cli/read-file-bytes (text/format file ".wasm") 1048576) ((Ok data) data) (_ (trap))))
+    (count (if (text/= name "run") 2 1))]
+    (if (and
+      (! (text/contains source "other"))
+      (! (text/contains source "unused"))
+      (= (array/length (text/split source "(fn/private inc ")) 2)
+      (match (wasm/exports bytes)
+        ((Ok (Link {name actual} (Empty))) (text/= actual name))
+        (_ false))
+      (match (wasm/code-bodies bytes) ((Ok bodies) (= (array/length bodies) count)) (_ false))
+      (match (wasm/defined-globals bytes) ((Ok items) (= (list/length items) 3)) (_ false)))
+      () (do (cli/eprintln file) (cli/exit 1)))))
+
+; Emits boundary literals or checks the callback dependencies of a selected export.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "hooks") (do (selected "run") (selected "alias")))
     ((:array family size)
       (let/* [
         (bytes (match family ("bytes" true) ("words" false) (_ (trap))))

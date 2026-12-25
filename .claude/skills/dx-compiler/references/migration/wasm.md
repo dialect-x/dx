@@ -154,6 +154,7 @@ Use `callback-tail-recovery` for [single](../../../../../tests/wasm/callback-tai
 The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all cases in one generator invocation and tests an alternate provider to distinguish dynamic calls from static targets.
 Use `record-recovery` for [shared global fields](../../../../../tests/wasm/record-recovery/cell.dx), [nested defaults and float bits](../../../../../tests/wasm/record-recovery/nested.wast) and removal of unused callbacks.
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
+The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
 Use `callback-field-recovery` for [callbacks stored in arrays and records](../../../../../tests/wasm/callback-field-recovery/check.dx).
 The [mutation checks](../../../../../tests/wasm/callback-field-recovery/mutation.wast) keep one object alive while an independent client clears the callback and the provider restores it.
 The [record field limits](../../../../../tests/wasm/callback-limit-recovery/record-field.dx) show where records stop inline expansion and where repeated references count separately.

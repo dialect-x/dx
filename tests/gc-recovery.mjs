@@ -13,40 +13,6 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
-function checkInitializerCallbacks(compile, recover, recoverAll) {
-  const raw = assemble(`(module
-    (type $step (func (param i32) (result i32)))
-    (type $list (array (ref $step)))
-    (type $box (struct (field (ref $step))))
-    (import "env" "bump" (func $bump (type $step)))
-    (global $boxCell (ref $box) ref.func $bump struct.new $box)
-    (global $hooks (ref $list) ref.func $inc ref.func $inc array.new_fixed $list 2)
-    (global $alias (export "alias") (ref $list) global.get $hooks)
-    (global $unused (ref $list) ref.func $other i32.const 1 array.new $list)
-    (func $other (type $step) i32.const -1)
-    (func $inc (type $step)
-      local.get 0 global.get $alias array.len i32.add
-      global.get $boxCell struct.get $box 0 call_ref $step)
-    (func (export "run") (result i32)
-      i32.const 39 global.get $alias i32.const 1 array.get $list call_ref $step))`)
-  for (const name of ['run', 'alias']) {
-    const source = recover(raw, name)
-    assert.doesNotMatch(source, /other|unused/)
-    assert.equal(source.match(/\(fn\/private inc /g)?.length, 1, source)
-    const exports = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {env: {bump: n => n + 1}}).exports
-    if (name === 'run') assert.equal(exports.run(), 42)
-    else assert.notEqual(exports.alias.value, null)
-  }
-  for (const bytes of [raw, compile(recoverAll(raw))]) {
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {bump: n => n + 1}}).exports.run(), 42)
-  }
-  const bad = assemble(`(module (type $f (func (result i32))) (type $a (array (ref $f)))
-    (func $wrong (result i64) i64.const 0)
-    (global (export "bad") (ref $a) ref.func $wrong array.new_fixed $a 1))`)
-  assert.equal(WebAssembly.validate(bad), false)
-  assert.equal(recover(bad, 'bad'), 'unsupported global type')
-}
-
 function checkConvertedAllocations(compile, recover, recoverAll) {
   for (const [shape, make] of [
     ['(struct (field i32))', '(struct.new $box (i32.const 42))'],
@@ -120,7 +86,6 @@ function checkConvertedAllocations(compile, recover, recoverAll) {
 
 function checkAggregateGlobals(compile, recover, recoverAll) {
   checkConvertedAllocations(compile, recover, recoverAll)
-  checkInitializerCallbacks(compile, recover, recoverAll)
   for (const [layout, make, read, write] of [
     ['(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'i32.const 42 struct.set $box 0'],
     ['(array (mut i32))', 'i32.const 1 array.new $box', 'i32.const 0 array.get $box', 'i32.const 0 i32.const 42 array.set $box'],
