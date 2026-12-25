@@ -26,7 +26,7 @@
     (_ (raise "missing WIT name"))))
 
 ; Lists the fully qualified interfaces and worlds declared by one package.
-(struct Index [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))] :derive [json/Encode])
+(struct Index [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))] :derive [json/Decode json/Encode])
 
 (fn/private package-members [(id wit-id/Package) (owner i32/T) (table json/T) (items (array/T json/T))]
   (result/T (array/T text/T) text/T)

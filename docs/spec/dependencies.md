@@ -89,6 +89,12 @@ Each entry lists the WIT package name, interfaces, worlds and full provider decl
 A library with no implementations has an empty `providers` array.
 Provider IDs are local to their library.
 
+An entry with component targets also has a `targets` object keyed by target name.
+Each target lists its selected `world` and a `contract` with the WIT package name, interfaces and worlds in the selected root directory.
+Contract resolution includes the target's declared WIT dependencies and requires the selected world to belong to its root WIT package.
+The target entries use fully qualified contract names and work with the same manifests and WIT files in editable and locked dependencies.
+Command targets still appear in the library graph.
+
 The index reads editable inputs from disk and checks pinned inputs against the same lock used by the compiler.
 It validates the complete declarations of discovered providers against the WIT interfaces.
 An invalid input fails the command before it prints any report.

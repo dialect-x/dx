@@ -133,6 +133,27 @@
 (struct/private IndexedPackage [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
   (providers (array/T provider/Manifest))] :derive [json/Encode])
 
+(struct/private IndexedTarget [(world text/T) (contract wit/Index)] :derive [json/Encode])
+
+(fn/private index-targets [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (lines (iter/of-array (text/lines source)))
+    (package (try/result (json/read (try/result (line lines))) :map-error text/of))
+    (members (match package ((Object items) items) (_ (raise "Expected a package index"))))
+    (targets (try/result (array/try-map (array/of-iter lines) (lambda [row] (result/T json/Member text/T)
+      (match (text/split row "\t")
+        ((:array label world index)
+          (let/* [
+            (name (try/result ((json/read-as text/T) label) :map-error text/of))
+            (contract (try/result ((json/read-as wit/Index) index) :map-error text/of))
+            (_ (if (array/any (get contract worlds) (lambda [id] (text/= id world))) ()
+              (raise (text/format "Target " name ": expected WIT world " world " in " (get contract package)))))]
+            (variant _ Ok (new json/Member name (json/of (new IndexedTarget world contract))))))
+        (_ (raise "Invalid target contract row")))))))]
+    (result/map-error (json/write (variant json/T Object
+      (array/prepend (new json/Member "targets" (variant json/T Object targets)) members)))
+      (lambda [_] "Cannot encode package target contracts"))))
+
 (struct/private Destination [(id text/T) (directory text/T) (inventory text/T)] :derive [json/Encode])
 (struct/private Plan [(target text/T) (triple text/T) (profile text/T) (providers (array/T Destination))]
   :derive [json/Encode])
@@ -662,6 +683,8 @@
         (output (try/result (json/write (new IndexedPackage (get info package) (get info interfaces) (get info worlds) providers))
           :map-error (lambda [_] "Invalid WIT index")))]
         (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--index-targets")
+      (result/map (index-targets source) (lambda [output] (new provider-report/Reply true output))))
     ((:array "--plan-providers" "wit-json" header world target triple profile :rest paths)
       (let/* [
         (input (iter/of-array (text/split source "\n")))

@@ -117,6 +117,11 @@
         (array/any (get data dependencies) (lambda [edge]
           (text/= wit (path/resolve (get edge directory) "wit"))))))))
 
+(fn/private world-wit-arguments [(graph library/Graph) (dir text/T) (bound manifest/T) (world manifest/World)]
+  (result/T (array/T text/T) text/T)
+  (wit-arguments graph dir (array/map (get world packages)
+    (lambda [dep] (path/resolve dir (lock/wit-path bound dep))))))
+
 ; Computes target arguments and resolves package WIT edges within the granted workspace.
 (fn target-lines [(name text/T) (workspace text/T) (dir text/T :default ".")] (result/T (array/T text/T) text/T)
   (let/* [
@@ -131,11 +136,8 @@
         (let/* [
           (deps (get world packages))
           (packages (if (array/any deps (lambda [dep] (package-world data dep)))
-            (let/* [
-              (graph (try/result (report-graph dir workspace read-local)))
-              (bound (library/root-manifest graph))
-              (roots (array/map deps (lambda [dep] (path/resolve dir (lock/wit-path bound dep)))))]
-              (try/result (wit-arguments graph dir roots)))
+            (let graph (try/result (report-graph dir workspace read-local))
+              (try/result (world-wit-arguments graph dir (library/root-manifest graph) world)))
             (array/map deps (lambda [dep] (lock/wit-path data dep)))))]
           (variant _ Ok (array/init (+ 2 (array/length packages)) (lambda [i]
             (match i
@@ -243,7 +245,20 @@
       ((Some lines) (variant _ Ok lines))
       (_ (raise "Too many dependency provider manifests")))))
 
-; Frames the graph and each package's WIT location and verified provider inputs for the index launcher.
+(fn/private package-target-frame [(graph library/Graph) (package library/Package)] (result/T text/T text/T)
+  (let/* [
+    (data (get package manifest))
+    (targets (array/sorted-by (get data targets) (lambda [target] (get target name))))
+    (rows (try/result (array/try-map targets (lambda [target] (result/T text/T text/T)
+      (match (get target world)
+        ((Some world)
+          (let wit (try/result (world-wit-arguments graph (get package directory) data world))
+            (variant _ Ok (text/format (json/quote (get target name)) "\u0000" (get world id) "\u0000"
+              (text/join wit "\n") "\u0000"))))
+        (_ (variant _ Ok "")))))))]
+    (variant _ Ok (text/format (text/join rows "") "\u0000"))))
+
+; Frames the graph, root and target WIT locations and verified provider inputs for the index launcher.
 (fn package-index-frame [(dir text/T) (workspace text/T)] (result/T text/T text/T)
   (let/* [
     (graph (try/result (report-graph dir workspace read-local)))
@@ -255,8 +270,9 @@
         (manifests (match (get package snapshot)
           ((Some snapshot)
             (text/join (try/result (locked-provider-rows (new LockedProvider base snapshot) name :required false)) "\n"))
-          (_ "")))]
-        (variant _ Ok (text/format (json/quote name) "\u0000" base "\u0000" (text/join wit "\n") "\u0000" manifests "\u0000")))))))]
+          (_ "")))
+        (targets (try/result (package-target-frame graph package)))]
+        (variant _ Ok (text/format (json/quote name) "\u0000" base "\u0000" (text/join wit "\n") "\u0000" manifests "\u0000" targets)))))))]
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
 ; Describes the current dependency graph in either supported output format.

@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Extend the offline package index to report the WIT contracts selected by package targets.
-Compare editable and locked indexes for libraries that declare more than one WIT directory.
+Allow a Git pin to select a package subdirectory and resolve sibling dependencies within the same pinned tree.
+Record package directories and resolved edges in the lock and check shared nominal types with the Git origin absent.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -172,6 +172,7 @@ Checks and tests can [find the enclosing library](docs/spec/commands.md#finding-
 [Named command and component targets](docs/spec/components.md#named-commands) can use nested entry files with the declaring package's import context and their own source locations.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
+The index includes the verified WIT contract and selected world for each component target.
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
 [Manifest-selected WIT directories](docs/spec/components.md#named-commands) inside pinned packages are captured and verified by the lock before offline builds.
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.

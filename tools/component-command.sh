@@ -478,6 +478,18 @@ component_closure() {
   done
 }
 
+# Prepares the component reader against the checkout or the packaged toolchain.
+prepare_component_reader() {
+  local tool=$1 compiler=$2
+  if [[ $tool == component-report && $OSTYPE != linux* && -f $repo/tools/bootstrap.sh ]]; then
+    run_module=$work/$tool.wasm
+    "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$compiler" \
+      --std-preopen --entry "$tool.dx" build </dev/null >"$run_module"
+  else
+    prepare_stream_tool "$tool" || { echo "Cannot prepare $tool." >&2; return 1; }
+  fi
+}
+
 component_command() (
   set -eo pipefail
   unset GLOBIGNORE
@@ -560,14 +572,8 @@ component_command() (
   done
   local tool=component-input
   if [[ $artifact == wit* ]]; then tool=component-report; fi
-  if [[ $artifact == wit* && $OSTYPE != linux* && -f $repo/tools/bootstrap.sh ]]; then
-    decoder=$work/$tool.wasm
-    "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$compiler" \
-      --std-preopen --entry "$tool.dx" build </dev/null >"$decoder"
-  else
-    prepare_stream_tool "$tool" || { echo "Cannot prepare $tool." >&2; exit 1; }
-    decoder=$run_module
-  fi
+  prepare_component_reader "$tool" "$compiler"
+  decoder=$run_module
   if [[ $artifact == wit* ]]; then
     local header action=--index candidate= publish= builder= id= build_dir= index_fd=
     local -a plan=() pin=()

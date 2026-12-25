@@ -582,9 +582,11 @@ world api {
 def pinned_wit_directories(root):
     app = root / "app"
     provider = root / "provider"
-    app.mkdir(parents=True)
-    for directory in ("interfaces/api", "interfaces/types", "interfaces/api/unused"):
+    (app / "wit").mkdir(parents=True)
+    for directory in ("wit", "interfaces/api", "interfaces/types", "interfaces/api/unused"):
         (provider / directory).mkdir(parents=True)
+    put(app / "wit/root.wit", b"package demo:app@1.0.0; world root {}")
+    put(provider / "wit/root.wit", b"package demo:contracts@1.0.0; world root {}")
     source = b"(fn answer [(value i32/T)] i32/T (+ value 1))"
     put(provider / "answer.dx", source)
     put(app / "answer.dx", source)
@@ -610,8 +612,16 @@ world guest {
     scope = ("--workspace", "..")
     target = (*scope, "--target", "run")
     inspect = (*scope, "--json", "--wit", "--target", "run")
+    index = (*scope, "--json", "--package-index")
     output = app / "answer.component.wasm"
     editable = run(0, "deps", *inspect)
+    editable_index = json.loads(run(0, "deps", *index))["packages"]
+    expected_target = {"world": "demo:api/guest@1.0.0", "contract": {
+        "package": "demo:api@1.0.0", "interfaces": [], "worlds": ["demo:api/guest@1.0.0"],
+    }}
+    assert editable_index["app"]["targets"] == {"run": expected_target}
+    assert editable_index["contracts"]["targets"] == {"schema": expected_target}
+    assert editable_index["contracts"]["package"] == "demo:contracts@1.0.0"
     run(0, "build", *target)
     binary = output.read_bytes()
     git = ("git", "-C", provider, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
@@ -625,13 +635,14 @@ world guest {
     lockfile = app / "dx.lock"
     original_lock = lockfile.read_bytes()
     pin = json.loads(original_lock)["libraries"]["contracts"]
-    assert pin["files"] == ["answer.dx", "interfaces/api/world.wit", "interfaces/types/world.wit", "lib.dx"]
+    assert pin["files"] == ["answer.dx", "interfaces/api/world.wit", "interfaces/types/world.wit", "lib.dx", "wit/root.wit"]
     run(0, "fetch", *scope, "--locked")
     assert lockfile.read_bytes() == original_lock
     provider.rename(root / "offline")
     cache = app / "_build/dx-deps" / pin["digest"]
     put(cache / "interfaces/api/extra.wit", b"not part of the lock")
     assert run(0, "deps", *inspect) == editable
+    assert json.loads(run(0, "deps", *index))["packages"] == editable_index
     run(0, "check", *target)
     run(0, "build", *target)
     assert output.read_bytes() == binary
@@ -639,12 +650,22 @@ world guest {
     (cache / "interfaces/api/unused").mkdir()
     put(cache / "interfaces/api/unused/world.wit", (cache / "interfaces/api/world.wit").read_bytes())
     locked_manifest = manifest.read_text()
+    manifest.write_text(locked_manifest.replace(
+        '(depend contracts (git',
+        '(target second (component "answer.dx") '
+        '(world "demo:api/guest@1.0.0" (from contracts (path "interfaces/api")))) '
+        '(depend contracts (git'))
+    matches(r"demo:types", run(1, "deps", *index))
+    manifest.write_text(locked_manifest.replace("demo:api/guest@1.0.0", "demo:api/missing@1.0.0"))
+    matches(r"Target run: expected WIT world demo:api/missing@1.0.0", run(1, "deps", *index))
     manifest.write_text(locked_manifest.replace('(path "interfaces/api")', '(path "interfaces/api/unused")'))
     matches(r"No locked WIT files", run(1, "deps", *inspect))
+    matches(r"No locked WIT files", run(1, "deps", *index))
     manifest.write_text(locked_manifest)
     cached = cache / "interfaces/types/world.wit"
     cached.write_bytes(cached.read_bytes() + b"\n")
     matches(r"differs from dx.lock", run(1, "deps", *inspect))
+    matches(r"differs from dx.lock", run(1, "deps", *index))
     matches(r"differs from dx.lock", run(1, "build", *target))
     assert output.read_bytes() == binary
 

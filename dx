@@ -1598,11 +1598,14 @@ append_provider_dependencies() {
 # Assembles one report after the compiler and every package index succeed.
 package_index_command() (
   local compiler=$1 root=$2 dir=$3 graph library directory wit manifests destination manifest_fd index path separator=
+  local target world target_wit contract run_module=
   local -a packages
+  local -A contracts=()
   local work
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
   provider_dependency_query "$compiler" "$root" "$dir" --package-index >"$work/frame"
+  source "$repo/tools/component-command.sh"
   {
     IFS= read -r -d '' graph
     printf '{"format":"dx-package-index-v1","graph":%s,"packages":{' "$graph"
@@ -1623,6 +1626,29 @@ package_index_command() (
         exec {manifest_fd}<&-
       else
         index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" --index-package -- "" "${packages[@]}")
+      fi
+      IFS= read -r -d '' target
+      if [[ -n $target ]]; then
+        contracts=()
+        contracts["$wit"]=$index
+        {
+          printf '%s\n' "$index"
+          while [[ -n $target ]]; do
+            IFS= read -r -d '' world
+            IFS= read -r -d '' target_wit
+            contract=${contracts[$target_wit]-}
+            if [[ -z $contract ]]; then
+              packages=()
+              while IFS= read -r path; do packages+=("$path"); done <<<"$target_wit"
+              contract=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" -- "" "${packages[@]}")
+              contracts["$target_wit"]=$contract
+            fi
+            printf '%s\t%s\t%s\n' "$target" "$world" "$contract"
+            IFS= read -r -d '' target
+          done
+        } >|"$work/targets"
+        if [[ -z $run_module ]]; then prepare_component_reader component-report "$compiler"; fi
+        index=$("${wasm_runner[@]}" "$run_module" --index-targets <"$work/targets")
       fi
       printf '%s%s:%s' "$separator" "$library" "$index"
       separator=,
