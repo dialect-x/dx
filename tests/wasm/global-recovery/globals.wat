@@ -1,0 +1,12 @@
+(module
+  (import "env" "seed" (global $seed i32))
+  (import "env" "wide" (global $wide (mut i64)))
+  (global $local (mut i32) (global.get $seed))
+  (global $fixed i32 (i32.const -2147483648))
+  (global $large i64 (i64.const -9007199254740993))
+  (export "counter" (global $local)) (export "alias" (global $local))
+  (export "seed" (global $seed)) (export "wide" (global $wide))
+  (export "fixed" (global $fixed)) (export "large" (global $large))
+  (func (export "add") (param i32) (result i32)
+    (global.set $local (i32.add (global.get $local) (local.get 0)))
+    (global.get $local)))

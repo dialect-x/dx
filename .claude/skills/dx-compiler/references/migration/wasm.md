@@ -93,6 +93,8 @@ A wrapper can reproduce every [host observation](../../../../../tests/wasm/cli-c
 For [recursive callbacks](../../../../../tests/wasm/cli-callback-recovery/siblings.sh), link both relay versions against both provider versions and repeat with reordered siblings.
 For [recursive tags](../../../../../tests/wasm/cli-callback-recovery/tags.sh), reject the wrong slot at link time and catch the expected tag to inspect its payload.
 For [tag aliases](../../../../../tests/wasm/cli-callback-recovery/tag-alias.wast), instantiate twice and catch the other local tag first to detect accidental sharing.
+Run `global-recovery` for [host globals and mutable aliases](../../../../../tests/wasm/global-recovery/globals.wast), identifier collisions and shared memory exports.
+Check the [import index](../../../../../tests/wasm/global-recovery/check.dx) for an immutable global because a local copy can report the same value.
 Use `catch-recovery` for [handler order and rethrows](../../../../../tests/wasm/catch-recovery/ordered.wast) with either compiler interface.
 Compare the full import set with selected recovery to check that tags referenced only after a catch-all disappear.
 For [protected tail calls](../../../../../tests/wasm/values-recovery/protected.wast), give the function reference and table entry distinct results.

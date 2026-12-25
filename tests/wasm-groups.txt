@@ -79,6 +79,7 @@ random module
 continuation-recovery focused
 values-recovery module
 catch-recovery module
+global-recovery module
 float-recovery focused
 gc-recovery focused
 callback-recovery focused

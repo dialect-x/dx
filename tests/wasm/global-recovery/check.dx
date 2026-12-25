@@ -1,0 +1,30 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(fn/private linked [(item wasm/Export) (imports (array/T wasm/Import))] bool/T
+  (let/* [
+    (index (get item index))
+    (name (get item name))]
+    (if (or (text/= name "seed") (text/= name "wide"))
+      (and (match (get item kind) ((Global) true) (_ false))
+        (< index (array/length imports))
+        (text/= (get (array/get imports index) name) name))
+      true)))
+
+; Verifies export order and distinguishes imported globals from local copies.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array file :rest names)
+      (let/* [
+        (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+        (items (match (wasm/exports bytes) ((Ok values) values) (_ (trap))))
+        (imports (match (wasm/imports bytes) ((Ok values) values) (_ (trap))))
+        (globals (array/of-list (list/filter imports (lambda [item]
+          (match (get item descriptor) ((:or (Global _ _) (ReferenceGlobal _ _) (VectorGlobal _)) true) (_ false))))))
+        (matches (list/zip-with items (list/of-array names) (lambda [item name]
+          (and (text/= (get item name) name) (linked item globals)))))]
+        (if (and (= (list/length items) (array/length names)) (list/all matches (lambda [ok] ok)))
+          () (do (cli/eprintln file) (cli/exit 1)))))
+    (_ (trap))))
