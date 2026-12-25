@@ -284,6 +284,19 @@ A `last-operation-failed` error owns a resource, so drop it after reading its me
 The `line-count` command group checks the program and compares the committed adapters with fresh output.
 See the [size measurement](../../bench/size.md#generated-wasi-adapters) for the cost of the adapters.
 
+### Chunked streams
+
+WASI limits a flushed write to 4,096 bytes and returns input in chunks of any size.
+The [`stream/chunk`](../../pkg/stream/chunk.dx) library handles both through functions that wrap the generated calls.
+
+```lisp
+(chunk/write-all bytes 4096 (lambda [part]
+  (result/map-error (incoming/streams--output-stream--blocking-write-and-flush out part) stream-message)))
+```
+
+Use `chunk/fold` with a function that returns `None` once the stream closes.
+The library contains no WASI types because each component generates its own.
+
 ### WASI HTTP service
 
 The [echo service](../../app/web-echo/main.dx) exports `wasi:http/incoming-handler` and runs under `wasmtime serve`.

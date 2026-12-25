@@ -18,6 +18,7 @@ Pass their shared parent to `--workspace` when using a standalone compiler.
 - [Technical analysis](technical-analysis) groups one-minute price and volume bars into larger intervals and computes paired moving averages and relative strength indices using SIMD.
 - [Physics](physics/motion.dx) advances independent points under gravity with a floor and fixed time steps.
 - [Frame](frame/rectangle.dx) packs RGBA colors and [encodes a rectangle list](frame/batch.dx) for the scene world.
+- [Stream](stream/chunk.dx) splits writes at a host's size limit and folds over reads until a stream ends.
 - [HTML](html) builds escaped fragments, local links and standalone documents.
 - [Documentation](documentation) identifies Markdown fences, tags and runnable examples in dX source.
 

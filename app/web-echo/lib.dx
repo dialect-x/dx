@@ -1,5 +1,6 @@
 ; Greets clients and echoes request bodies as a standalone WASI HTTP component.
 (library "web-echo"
+  (depend stream (path "../../pkg/stream"))
   (target service (component "adapter.dx")
     (world "dx:web-echo/service@0.1.0" (path "wit")
       (depend (path "../../wit/wasi/0.2.6/io"))

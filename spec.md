@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Share generated WASI types and stream helpers between components through a library.
-The [WASI examples](docs/spec/components.md#wasi-command) each define the same resource types and repeat the functions that write bytes and describe stream errors.
+Generate adapters for a world that imports and exports the same resource interface.
+Give each side its own dX types and test the result with a component that wraps another implementation of the interface.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

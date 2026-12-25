@@ -3,6 +3,7 @@
 
 (import incoming)
 (import wit-type)
+(import stream/chunk)
 (import std/array)
 (import std/byte-array)
 (import std/option)
@@ -63,17 +64,21 @@
   (result/T unit/T text/T)
   (let body (try/result (respond out status headers))
     (write-body body (lambda [stream]
-      (result/map-error (incoming/streams--output-stream--blocking-write-and-flush stream (encoded message)) stream-message)))))
+      (write-bytes stream (encoded message))))))
+
+; Returns the next chunk or `None` when the stream has closed.
+(fn/private read-chunk [(stream wit-type/resource--input-stream)] (result/T (option/T byte-array/T) text/T)
+  (match (incoming/streams--input-stream--blocking-read stream (i64/from-i32 65536))
+    ((Ok bytes) (variant _ Ok (variant _ Some bytes)))
+    ((Err (case-closed)) (variant _ Ok (variant _ None)))
+    ((Err why) (raise (stream-message why)))))
+
+(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T)] (result/T unit/T text/T)
+  (chunk/write-all bytes (global/get write-limit) (lambda [part]
+    (result/map-error (incoming/streams--output-stream--blocking-write-and-flush out part) stream-message))))
 
 (fn/private copy [(source wit-type/resource--input-stream) (target wit-type/resource--output-stream)] (result/T unit/T text/T)
-  (match (incoming/streams--input-stream--blocking-read source (i64/from-i32 (global/get write-limit)))
-    ((Err (case-closed)) (variant _ Ok ()))
-    ((Err why) (raise (stream-message why)))
-    ((Ok bytes)
-      (do
-        (if (= (byte-array/length bytes) 0) ()
-          (try/result (incoming/streams--output-stream--blocking-write-and-flush target bytes) :map-error stream-message))
-        (copy source target)))))
+  (chunk/fold () (lambda [] (read-chunk source)) (lambda [_ bytes] (write-bytes target bytes))))
 
 ; Returns the request's content type or a binary default.
 (fn/private content-type [(request wit-type/resource--incoming-request)] text/T

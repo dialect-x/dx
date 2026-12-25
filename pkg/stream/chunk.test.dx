@@ -1,0 +1,75 @@
+(import chunk)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/result)
+(import std/vector)
+
+(fn/private sequence [(length i32/T)] byte-array/T
+  (byte-array/of-array (array/init length (lambda [at] (i32/& at 255)))))
+
+(fn/private sizes [(length i32/T) (limit i32/T)] (array/T i32/T)
+  (let/* [
+    (bytes (sequence length))
+    (seen ((vector/create i32/T)))
+    (next (array/literal _ 0))
+    (done (chunk/write-all bytes limit (lambda [part]
+      (do
+        ; Every byte must continue from the last chunk.
+        (array/for-each (array/init (byte-array/length part) (lambda [at] (byte-array/get part at))) (lambda [byte]
+          (do (if (= byte (i32/& (array/get next 0) 255)) () (trap)) (array/set next 0 (+ (array/get next 0) 1)))))
+        (vector/push seen (byte-array/length part))
+        (variant (result/T unit/T text/T) Ok ())))))]
+    (if (and (result/is-ok done) (= (array/get next 0) length)) (array/of-vector seen) (trap))))
+
+(fn/private same [(left (array/T i32/T)) (right (array/T i32/T))] bool/T
+  (and (= (array/length left) (array/length right))
+    (array/all (array/init (array/length left) (lambda [at] at)) (lambda [at] (= (array/get left at) (array/get right at))))))
+
+(test "writes stay within the limit and cover every byte in order"
+  (and
+    (same (sizes 0 4) (array/literal i32/T))
+    (same (sizes 3 4) (array/literal _ 3))
+    (same (sizes 4 4) (array/literal _ 4))
+    (same (sizes 5 4) (array/literal _ 4 1))
+    (same (sizes 600 256) (array/literal _ 256 256 88))
+    (same (sizes 3 1) (array/literal _ 1 1 1))))
+
+(test "a failed write stops before the next chunk"
+  (let/* [
+    (calls (array/literal _ 0))
+    (done (chunk/write-all (sequence 10) 3 (lambda [_]
+      (do
+        (array/set calls 0 (+ (array/get calls 0) 1))
+        (if (= (array/get calls 0) 2) (variant (result/T unit/T text/T) Err "full") (variant _ Ok ()))))))]
+    (and (= (array/get calls 0) 2) (match done ((Err "full") true) (_ false)))))
+
+; Replays rows as reads and counts the calls.
+(fn/private reader [(rows (array/T (result/T (option/T byte-array/T) text/T))) (calls (array/T i32/T))]
+  (-> (result/T (option/T byte-array/T) text/T))
+  (lambda []
+    (let at (array/get calls 0)
+      (do (array/set calls 0 (+ at 1)) (array/get rows at)))))
+
+(fn/private row [(length i32/T)] (result/T (option/T byte-array/T) text/T)
+  (variant _ Ok (variant _ Some (sequence length))))
+
+(test "reading skips empty chunks and ends at None"
+  (let/* [
+    (calls (array/literal _ 0))
+    (rows (array/literal _ (row 2) (row 0) (row 3) (variant _ Ok (variant _ None)) (row 9)))
+    (steps (array/literal _ 0))
+    (total (chunk/fold 0 (reader rows calls) (lambda [sum bytes]
+      (do (array/set steps 0 (+ (array/get steps 0) 1)) (variant (result/T i32/T text/T) Ok (+ sum (byte-array/length bytes)))))))]
+    (and (match total ((Ok 5) true) (_ false)) (= (array/get calls 0) 4) (= (array/get steps 0) 2))))
+
+(test "read and step errors both stop the stream"
+  (let/* [
+    (read-calls (array/literal _ 0))
+    (step-calls (array/literal _ 0))
+    (count (lambda [(sum i32/T) (bytes byte-array/T)] (variant (result/T i32/T text/T) Ok (+ sum (byte-array/length bytes)))))
+    (reading (chunk/fold 0 (reader (array/literal _ (row 1) (variant _ Err "reset") (row 1)) read-calls) count))
+    (stepping (chunk/fold 0 (reader (array/literal _ (row 1) (row 1)) step-calls)
+      (lambda [(sum i32/T) (bytes byte-array/T)] (variant (result/T i32/T text/T) Err "full"))))]
+    (and (match reading ((Err "reset") true) (_ false)) (= (array/get read-calls 0) 2)
+      (match stepping ((Err "full") true) (_ false)) (= (array/get step-calls 0) 1))))

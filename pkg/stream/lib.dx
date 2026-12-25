@@ -1,0 +1,3 @@
+; Moves byte chunks between hosts that limit the size of each read or write.
+(library "stream"
+  (expose chunk))

@@ -3,6 +3,7 @@
 
 (import incoming)
 (import wit-type)
+(import stream/chunk)
 (import std/array)
 (import std/byte-array)
 (import std/option)
@@ -14,19 +15,13 @@
 ; WASI accepts at most this many bytes in one flushed write.
 (global/private write-limit i32/T 4096)
 
-(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T) (start i32/T)] (result/T unit/T text/T)
-  (let left (- (byte-array/length bytes) start)
-    (if (= left 0) (variant _ Ok ())
-      (let/* [
-        (limit (global/get write-limit))
-        (end (+ start (if (> left limit) limit left)))
-        (chunk (try/option (byte-array/slice bytes start end) :error "invalid output range"))
-        (_ (try/result (incoming/streams--output-stream--blocking-write-and-flush out chunk) :map-error stream-message))]
-        (write-bytes out bytes end)))))
+(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T)] (result/T unit/T text/T)
+  (chunk/write-all bytes (global/get write-limit) (lambda [part]
+    (result/map-error (incoming/streams--output-stream--blocking-write-and-flush out part) stream-message))))
 
 (fn/private write-line [(out wit-type/resource--output-stream) (line text/T)] (result/T unit/T text/T)
   (match (utf8/encode (text/format line "\n"))
-    ((Ok bytes) (write-bytes out bytes 0))
+    ((Ok bytes) (write-bytes out bytes))
     (_ (raise "invalid Unicode output"))))
 
 ; Consumes the resource inside a stream failure.
@@ -41,15 +36,17 @@
   (if (= index (byte-array/length bytes)) count
     (line-feeds bytes (+ index 1) (if (= (byte-array/get bytes index) 10) (+ count 1) count))))
 
-(fn/private count-stream [(stream wit-type/resource--input-stream) (count i64/T)] (result/T i64/T text/T)
+; Returns the next chunk or `None` when the stream has closed.
+(fn/private read-chunk [(stream wit-type/resource--input-stream)] (result/T (option/T byte-array/T) text/T)
   (match (incoming/streams--input-stream--blocking-read stream (i64/from-i32 65536))
-    ((Ok bytes) (count-stream stream (i64/+ count (i64/from-i32 (line-feeds bytes 0 0)))))
-    ((Err (case-closed)) (variant _ Ok count))
+    ((Ok bytes) (variant _ Ok (variant _ Some bytes)))
+    ((Err (case-closed)) (variant _ Ok (variant _ None)))
     ((Err why) (raise (stream-message why)))))
 
 ; Drops the stream whether or not reading succeeds.
 (fn/private count-owned [(stream wit-type/resource--input-stream)] (result/T i64/T text/T)
-  (let total (count-stream stream (i64/from-i32 0))
+  (let total (chunk/fold (i64/from-i32 0) (lambda [] (read-chunk stream))
+    (lambda [count bytes] (variant _ Ok (i64/+ count (i64/from-i32 (line-feeds bytes 0 0))))))
     (do (wit-type/drop--input-stream stream) total)))
 
 (fn/private error-message [(code wit-type/enum--error-code)] text/T

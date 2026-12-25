@@ -82,6 +82,8 @@ pkg/flow-source.test.dx lint
 pkg/flow-tag.dx lint
 pkg/manual.dx manual
 pkg/section.dx manual
+pkg/stream/chunk.dx line-count web-echo web-fetch
+pkg/stream/lib.dx line-count web-echo web-fetch
 plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples
 releases/v0.5.0.md lint

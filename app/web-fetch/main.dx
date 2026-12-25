@@ -3,6 +3,7 @@
 
 (import incoming)
 (import wit-type)
+(import stream/chunk)
 (import std/array)
 (import std/byte-array)
 (import std/option)
@@ -81,24 +82,19 @@
       ((Some (Err _)) (raise "response already taken"))
       ((None) (raise "response not ready")))))
 
-(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T) (start i32/T)] (result/T unit/T text/T)
-  (let left (- (byte-array/length bytes) start)
-    (if (= left 0) (variant _ Ok ())
-      (let/* [
-        (limit (global/get write-limit))
-        (end (+ start (if (> left limit) limit left)))
-        (chunk (try/option (byte-array/slice bytes start end) :error "invalid output range"))
-        (_ (try/result (incoming/streams--output-stream--blocking-write-and-flush out chunk) :map-error stream-message))]
-        (write-bytes out bytes end)))))
+(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T)] (result/T unit/T text/T)
+  (chunk/write-all bytes (global/get write-limit) (lambda [part]
+    (result/map-error (incoming/streams--output-stream--blocking-write-and-flush out part) stream-message))))
+
+; Returns the next chunk or `None` when the stream has closed.
+(fn/private read-chunk [(stream wit-type/resource--input-stream)] (result/T (option/T byte-array/T) text/T)
+  (match (incoming/streams--input-stream--blocking-read stream (i64/from-i32 65536))
+    ((Ok bytes) (variant _ Ok (variant _ Some bytes)))
+    ((Err (case-closed)) (variant _ Ok (variant _ None)))
+    ((Err why) (raise (stream-message why)))))
 
 (fn/private copy [(source wit-type/resource--input-stream) (target wit-type/resource--output-stream)] (result/T unit/T text/T)
-  (match (incoming/streams--input-stream--blocking-read source (i64/from-i32 65536))
-    ((Err (case-closed)) (variant _ Ok ()))
-    ((Err why) (raise (stream-message why)))
-    ((Ok bytes)
-      (do
-        (try/result (write-bytes target bytes 0))
-        (copy source target)))))
+  (chunk/fold () (lambda [] (read-chunk source)) (lambda [_ bytes] (write-bytes target bytes))))
 
 ; Copies the body and drops its stream and body whether or not reading succeeds.
 (fn/private write-response [(response wit-type/resource--incoming-response) (out wit-type/resource--output-stream)] (result/T unit/T text/T)
@@ -135,6 +131,6 @@
       ((Err why)
         (let/* [
           (errors (incoming/stderr--get-stderr))
-          (_ (match (utf8/encode (text/format "web-fetch: " why "\n")) ((Ok bytes) (write-bytes errors bytes 0)) (_ (variant _ Ok ()))))
+          (_ (match (utf8/encode (text/format "web-fetch: " why "\n")) ((Ok bytes) (write-bytes errors bytes)) (_ (variant _ Ok ()))))
           (_ (wit-type/drop--output-stream errors))]
           (variant _ Err ()))))))

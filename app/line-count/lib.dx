@@ -1,5 +1,6 @@
 ; Counts lines through WASI streams and files as a standalone component.
 (library "line-count"
+  (depend stream (path "../../pkg/stream"))
   (target command (component "adapter.dx")
     (world "dx:line-count/command@0.1.0" (path "wit")
       (depend (path "../../wit/wasi/0.2.6/io"))

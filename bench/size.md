@@ -86,14 +86,14 @@ Add `--source-map` to a build of `adapter.dx` to include function names.
 
 On December 25, 2026, sizes in bytes before and after shortening the generated enum and flag conversions were:
 
-| Measurement | `388e82d7` | Current |
+| Measurement | `388e82d7` | `30ee6073` |
 | --- | ---: | ---: |
 | Component | 19,473 | 18,940 |
 | Core module | 12,611 | 12,078 |
 | Core module after Binaryen `-Oz` | 10,016 | 9,406 |
 | Code in the named build | 8,607 | 8,032 |
 
-The current named build has 147 functions.
+The named build at `30ee6073` has 147 functions.
 
 | Source | Functions | Bytes |
 | --- | ---: | ---: |
@@ -104,6 +104,20 @@ The current named build has 147 functions.
 
 The remaining code belongs to the program, export adapter, derived methods, compiler helpers and other library functions.
 The build omits the generated helpers for lowering lists, tracking borrowed parameters and combining flags because the program never calls them.
+
+### Shared chunk functions
+
+The three WASI examples use [`stream/chunk`](../pkg/stream/chunk.dx) for the loops that read and write chunks.
+Replacing a loop in each program with the generic functions and their callbacks increased the core modules.
+
+| Core module | Own loops | `stream/chunk` |
+| --- | ---: | ---: |
+| `line-count` | 12,078 | 12,612 |
+| `web-echo` | 17,732 | 18,530 |
+| `web-fetch` | 17,729 | 18,328 |
+
+Both versions of the line counter took between 0.15 and 0.17 seconds in four runs over a 93-megabyte file.
+The `web-echo` figures also include splitting writes, which its own loop avoided by reading smaller chunks.
 
 ### Enum conversion
 
