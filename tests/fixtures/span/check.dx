@@ -52,6 +52,36 @@
     (empty (format-file (client/field " \t") (client/field "input.dx")) false)
     (empty (repair-edits (client/field "(x)") (client/field "input.dx")) false)))
 
+(fn/private changed [(edit client/Edit) (expected text/T)] bool/T
+  (and (= (session/units (client/edit-error edit)) 0)
+    (session/same-text (ref/require-non-null (client/edit-source edit)) expected)))
+
+(fn/private proposal [(source text/T)] client/Edit
+  (repair (client/field source) (client/field "code.dx")))
+
+(fn/private rejected [(source text/T) (message text/T)] bool/T
+  (session/same-text (client/edit-error (proposal source)) message))
+
+; Checks insertion positions and repaired text across comments and CRLF boundaries.
+(fn repairs [] bool/T
+  (let broken "(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T \"🙂;)\""
+    (and
+      (changed (repair-edits (client/field broken) (client/field "code.dx"))
+        "code.dx:2:9: insert '))'\ncode.dx:4:22: insert ')'\n")
+      (changed (proposal broken)
+        "(fn f [] i32/T\r\n  (+ 1 2)) ; ))\r\n; gap\r\n(fn g [] text/T \"🙂;)\")")
+      (changed (proposal "(f [{x 1") "(f [{x 1}])")
+      (rejected "(f\n x" "code.dx:2:2: ambiguous indentation")
+      (rejected "(f\n(x)" "code.dx:2:1: unclear declaration boundary")
+      (rejected "(f [x)" "code.dx:1:6: expected ']', found ')'")
+      (changed (proposal "(let/* [(x \"a ] b\"] x)") "(let/* [(x \"a ] b\")] x)")
+      (rejected "(f [(x 1] x)" "code.dx:1:9: expected ')', found ']'")
+      (rejected "(let/* [(x] x)" "code.dx:1:11: expected ')', found ']'")
+      (rejected "(let/* [(x 1 2] x)" "code.dx:1:15: expected ')', found ']'")
+      (rejected "(let/* [(x (+ 1 2] x)" "code.dx:1:18: expected ')', found ']'")
+      (rejected "(f \"open" "code.dx:1:4: unterminated string")
+      (rejected "#!dx\r\n(🙂]" "code.dx:2:3: expected ')', found ']'"))))
+
 ; Counts all offsets checked so far in pairs.
 (global (mut received) i32/T 0)
 ; Specifies the total number of forms in the current input.

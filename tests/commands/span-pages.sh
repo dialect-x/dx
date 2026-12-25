@@ -28,6 +28,7 @@ cd "$work"
 (assert_trap (invoke "overwrite" (i32.const 1)) "unreachable")
 (assert_return (invoke "fixed") (i32.const 1))
 (assert_return (invoke "edits") (i32.const 1))
+(assert_return (invoke "repairs") (i32.const 1))
 (assert_return (invoke "pages" (i32.const 0)) (i32.const 1))
 (assert_return (invoke "pages" (i32.const 8191)) (i32.const 1))
 (assert_return (invoke "pages" (i32.const 8192)) (i32.const 1))

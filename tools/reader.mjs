@@ -30,6 +30,7 @@ export function standaloneReader(compiler) {
       contains(source, word) {
         return source.includes(decoded.getOrInsertComputed(word, decode))
       },
+      // Form-only matches return offset pairs through the shared page.
       ranges(count) {
         for (let i = 0; i < count * 8; i += 8) {
           hits.push([page.getInt32(i, true), page.getInt32(i + 4, true)])
@@ -79,17 +80,9 @@ export function standaloneReader(compiler) {
   }
   return {
     compiler,
-    form_ranges(label, source) {
-      hits = []
-      check(api['edit-error'](api.ranges(load(source), load(label))))
-      return hits
-    },
     format(label, source) {
       if (!api['format-file']) throw new Error('The source reader cannot format named files. Update the dX tools.')
       return edit(api['format-file'], label, source)
-    },
-    repair(label, source, edits = false) {
-      return edit(edits ? api['repair-edits'] : api.repair, label, source)
     },
     compileRequest(source) {
       return request(api.query(load(source)))

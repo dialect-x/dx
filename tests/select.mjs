@@ -14,7 +14,6 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const path = join(dir, 'code.dx')
 const flags = process.argv.slice(2)
 const session = standaloneReader(flags[1])
-const repair = source => session.repair('code.dx', source)
 const read = () => readFileSync(path, 'utf8')
 function command(...args) {
   if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)
@@ -478,25 +477,6 @@ try {
   assert.throws(() => query('--write', '(replace (form b) x)'), /merge/)
   assert.equal(read(), '(a(b)c)')
 
-  const broken = '(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T "🙂;)"'
-  const fixed = broken.replace('2 ;', '2)) ;') + ')'
-  const edits = "code.dx:2:9: insert '))'\ncode.dx:4:22: insert ')'\n"
-  assert.equal(session.repair('code.dx', broken, true), edits)
-  assert.equal(repair(broken), fixed)
-  writeFileSync(path, fixed)
-  assert.equal(query('(form fn g)').length, 1)
-  assert.equal(query('--write', '(replace (child (form fn f) (form +)) (+ 1 3))')[0].text, '(+ 1 2)')
-  assert.equal(read(), fixed.replace('1 2', '1 3'))
-  assert.equal(repair('(f [{x 1'), '(f [{x 1}])')
-  assert.throws(() => repair('(f\n x'), /ambiguous/)
-  assert.throws(() => repair('(f\n(x)'), /unclear/)
-  assert.throws(() => repair('(f [x)'), /expected/)
-  assert.equal(repair('(let/* [(x "a ] b"] x)'), '(let/* [(x "a ] b")] x)')
-  for (const ambiguous of ['(f [(x 1] x)', '(let/* [(x] x)', '(let/* [(x 1 2] x)', '(let/* [(x (+ 1 2] x)']) {
-    assert.throws(() => repair(ambiguous), /expected/)
-  }
-  assert.throws(() => repair('(f "open'), /unterminated/)
-  assert.throws(() => repair('#!dx\r\n(🙂]'), /code\.dx:2:3: expected/)
   checkReplacementPermissions()
 } finally {
   rmSync(dir, {recursive: true, force: true})

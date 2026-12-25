@@ -16,7 +16,7 @@ Verify both source diagnostics and raw compiler errors.
 
 Use [field shorthand](types/fields.md#field-shorthand) for same-name fields in `new`, `with` and record patterns.
 For syntax shared across patterns, test that record-only forms are rejected in positional pair patterns.
-When expanding syntax in the reader, test both diagnostic locations and `form_ranges` so selectors see each written token once.
+When expanding syntax in the reader, test both diagnostic locations and the `written` field of `reader/Document` so selectors see each written token once.
 
 Use [partial type arguments](types/generic.md#partial-type-arguments) when a direct call or constructor leaves some parameters unconstrained.
 Test nested holes with two different inferred types, an incompatible fixed component and an absent payload.
