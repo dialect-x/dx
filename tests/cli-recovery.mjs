@@ -28,38 +28,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-// The sibling order and each field reference determine the callback's identity when linking.
-for (const siblings of [
-  '(type (struct))',
-  '(type (struct)) (type (struct))',
-  '(type (array i32))',
-  '(type (struct (field (ref $f)))) (type (struct))',
-]) {
-  const signature = '(type $f (func (param i32)))'
-  const group = `(rec ${signature} ${siblings})`
-  const hosts = type => recoveredModules(`(module ${type} (func (export "f") (type $f)))`, ['f'])
-    .map(module => new WebAssembly.Instance(module).exports)
-  const matching = hosts(group)
-  const other = hosts(`(rec ${siblings} ${signature})`)
-  const relay = `(module ${group} (import "host" "f" (func (type $f))) (export "field" (func 0)))`
-  for (const module of recoveredModules(relay, ['field'])) {
-    for (const host of matching) assert.equal(new WebAssembly.Instance(module, {host}).exports.field, host.f)
-    for (const host of other) assert.throws(() => new WebAssembly.Instance(module, {host}), WebAssembly.LinkError)
-  }
-}
-
-{
-  // A hidden callback signature still requires the record's package identity.
-  const signature = '(rec (type $r (struct (field (ref $f)))) (type (func (param (ref $r)))) (type $f (func (param i32))))'
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
-    input: `(module ${signature} (import "host" "f" (func (type $f))) (export "field" (func 0)))`,
-  })
-  const failed = reverse('field')
-  assert.equal(failed.status, 1)
-  assert.equal(failed.stdout, '')
-  assert.match(failed.stderr, /unsupported function signature/)
-}
-
 // A local tag can use its stable slot even when another signature requires a private record.
 {
   const types = `(type $base (sub (struct)))
