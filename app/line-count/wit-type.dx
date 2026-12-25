@@ -6,108 +6,35 @@
 
 (import std/array)
 
+(import std/enum)
+
+(import std/equal)
+(import std/hash)
+
 (import std/pair)
 
 ; Represents WIT enum `error-code` in case order.
-(enum enum--error-code (case-access) (case-would-block) (case-already) (case-bad-descriptor) (case-busy) (case-deadlock) (case-quota) (case-exist) (case-file-too-large) (case-illegal-byte-sequence) (case-in-progress) (case-interrupted) (case-invalid) (case-io) (case-is-directory) (case-loop) (case-too-many-links) (case-message-size) (case-name-too-long) (case-no-device) (case-no-entry) (case-no-lock) (case-insufficient-memory) (case-insufficient-space) (case-not-directory) (case-not-empty) (case-not-recoverable) (case-unsupported) (case-no-tty) (case-no-such-device) (case-overflow) (case-not-permitted) (case-pipe) (case-read-only) (case-invalid-seek) (case-text-file-busy) (case-cross-device))
+(enum enum--error-code (case-access) (case-would-block) (case-already) (case-bad-descriptor) (case-busy) (case-deadlock) (case-quota) (case-exist) (case-file-too-large) (case-illegal-byte-sequence) (case-in-progress) (case-interrupted) (case-invalid) (case-io) (case-is-directory) (case-loop) (case-too-many-links) (case-message-size) (case-name-too-long) (case-no-device) (case-no-entry) (case-no-lock) (case-insufficient-memory) (case-insufficient-space) (case-not-directory) (case-not-empty) (case-not-recoverable) (case-unsupported) (case-no-tty) (case-no-such-device) (case-overflow) (case-not-permitted) (case-pipe) (case-read-only) (case-invalid-seek) (case-text-file-busy) (case-cross-device) :derive [enum/Values equal/Eq hash/Hash])
 
-; Returns the canonical ordinal.
-(fn ordinal--error-code [(value enum--error-code)] i32/T
-  (match value
-    ((case-access) 0)
-    ((case-would-block) 1)
-    ((case-already) 2)
-    ((case-bad-descriptor) 3)
-    ((case-busy) 4)
-    ((case-deadlock) 5)
-    ((case-quota) 6)
-    ((case-exist) 7)
-    ((case-file-too-large) 8)
-    ((case-illegal-byte-sequence) 9)
-    ((case-in-progress) 10)
-    ((case-interrupted) 11)
-    ((case-invalid) 12)
-    ((case-io) 13)
-    ((case-is-directory) 14)
-    ((case-loop) 15)
-    ((case-too-many-links) 16)
-    ((case-message-size) 17)
-    ((case-name-too-long) 18)
-    ((case-no-device) 19)
-    ((case-no-entry) 20)
-    ((case-no-lock) 21)
-    ((case-insufficient-memory) 22)
-    ((case-insufficient-space) 23)
-    ((case-not-directory) 24)
-    ((case-not-empty) 25)
-    ((case-not-recoverable) 26)
-    ((case-unsupported) 27)
-    ((case-no-tty) 28)
-    ((case-no-such-device) 29)
-    ((case-overflow) 30)
-    ((case-not-permitted) 31)
-    ((case-pipe) 32)
-    ((case-read-only) 33)
-    ((case-invalid-seek) 34)
-    ((case-text-file-busy) 35)
-    ((case-cross-device) 36)))
+; Returns the canonical ordinal, which is the hash of a case without a payload.
+(fn ordinal--error-code [(value enum--error-code)] i32/T (hash/of value))
+
+; Holds every case in ordinal order after the first decode.
+(global/private (mut cases--error-code) (array/T enum--error-code) (array/literal enum--error-code))
 
 ; Decodes a canonical ordinal and traps on an invalid value.
 (fn of-ordinal--error-code [(ordinal i32/T)] enum--error-code
-  (match ordinal
-    (0 (variant enum--error-code case-access))
-    (1 (variant enum--error-code case-would-block))
-    (2 (variant enum--error-code case-already))
-    (3 (variant enum--error-code case-bad-descriptor))
-    (4 (variant enum--error-code case-busy))
-    (5 (variant enum--error-code case-deadlock))
-    (6 (variant enum--error-code case-quota))
-    (7 (variant enum--error-code case-exist))
-    (8 (variant enum--error-code case-file-too-large))
-    (9 (variant enum--error-code case-illegal-byte-sequence))
-    (10 (variant enum--error-code case-in-progress))
-    (11 (variant enum--error-code case-interrupted))
-    (12 (variant enum--error-code case-invalid))
-    (13 (variant enum--error-code case-io))
-    (14 (variant enum--error-code case-is-directory))
-    (15 (variant enum--error-code case-loop))
-    (16 (variant enum--error-code case-too-many-links))
-    (17 (variant enum--error-code case-message-size))
-    (18 (variant enum--error-code case-name-too-long))
-    (19 (variant enum--error-code case-no-device))
-    (20 (variant enum--error-code case-no-entry))
-    (21 (variant enum--error-code case-no-lock))
-    (22 (variant enum--error-code case-insufficient-memory))
-    (23 (variant enum--error-code case-insufficient-space))
-    (24 (variant enum--error-code case-not-directory))
-    (25 (variant enum--error-code case-not-empty))
-    (26 (variant enum--error-code case-not-recoverable))
-    (27 (variant enum--error-code case-unsupported))
-    (28 (variant enum--error-code case-no-tty))
-    (29 (variant enum--error-code case-no-such-device))
-    (30 (variant enum--error-code case-overflow))
-    (31 (variant enum--error-code case-not-permitted))
-    (32 (variant enum--error-code case-pipe))
-    (33 (variant enum--error-code case-read-only))
-    (34 (variant enum--error-code case-invalid-seek))
-    (35 (variant enum--error-code case-text-file-busy))
-    (36 (variant enum--error-code case-cross-device))
-    (_ (trap))))
+  (do
+    (if (= (array/length (global/get cases--error-code)) 0) (global/set cases--error-code ((enum/values enum--error-code))) ())
+    (array/get (global/get cases--error-code) ordinal)))
 
 ; Identifies a single `descriptor-flags` flag.
-(enum flag--descriptor-flags (flag-read) (flag-write) (flag-file-integrity-sync) (flag-data-integrity-sync) (flag-requested-write-sync) (flag-mutate-directory))
+(enum flag--descriptor-flags (flag-read) (flag-write) (flag-file-integrity-sync) (flag-data-integrity-sync) (flag-requested-write-sync) (flag-mutate-directory) :derive [equal/Eq hash/Hash])
 
 ; Represents a set of `descriptor-flags` flags.
 (struct/opaque flags--descriptor-flags [(bits i32/T)])
 
-(fn/private flag-bit--descriptor-flags [(flag flag--descriptor-flags)] i32/T
-  (match flag
-    ((flag-read) 1)
-    ((flag-write) 2)
-    ((flag-file-integrity-sync) 4)
-    ((flag-data-integrity-sync) 8)
-    ((flag-requested-write-sync) 16)
-    ((flag-mutate-directory) 32)))
+(fn/private flag-bit--descriptor-flags [(flag flag--descriptor-flags)] i32/T (i32/<< 1 (hash/of flag)))
 
 ; Returns the canonical bit mask.
 (fn bits--descriptor-flags [(value flags--descriptor-flags)] i32/T
@@ -134,17 +61,12 @@
   (new flags--descriptor-flags (i32/| (get left bits) (get right bits))))
 
 ; Identifies a single `open-flags` flag.
-(enum flag--open-flags (flag-create) (flag-directory) (flag-exclusive) (flag-truncate))
+(enum flag--open-flags (flag-create) (flag-directory) (flag-exclusive) (flag-truncate) :derive [equal/Eq hash/Hash])
 
 ; Represents a set of `open-flags` flags.
 (struct/opaque flags--open-flags [(bits i32/T)])
 
-(fn/private flag-bit--open-flags [(flag flag--open-flags)] i32/T
-  (match flag
-    ((flag-create) 1)
-    ((flag-directory) 2)
-    ((flag-exclusive) 4)
-    ((flag-truncate) 8)))
+(fn/private flag-bit--open-flags [(flag flag--open-flags)] i32/T (i32/<< 1 (hash/of flag)))
 
 ; Returns the canonical bit mask.
 (fn bits--open-flags [(value flags--open-flags)] i32/T
@@ -171,14 +93,12 @@
   (new flags--open-flags (i32/| (get left bits) (get right bits))))
 
 ; Identifies a single `path-flags` flag.
-(enum flag--path-flags (flag-symlink-follow))
+(enum flag--path-flags (flag-symlink-follow) :derive [equal/Eq hash/Hash])
 
 ; Represents a set of `path-flags` flags.
 (struct/opaque flags--path-flags [(bits i32/T)])
 
-(fn/private flag-bit--path-flags [(flag flag--path-flags)] i32/T
-  (match flag
-    ((flag-symlink-follow) 1)))
+(fn/private flag-bit--path-flags [(flag flag--path-flags)] i32/T (i32/<< 1 (hash/of flag)))
 
 ; Returns the canonical bit mask.
 (fn bits--path-flags [(value flags--path-flags)] i32/T

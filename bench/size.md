@@ -84,17 +84,34 @@ Add `--source-map` to a build of `adapter.dx` to include function names.
 ../../dx size --functions "$work/named.wasm"
 ```
 
-On December 25, 2026, the component was 19,473 bytes and its core module was 12,611 bytes.
-Binaryen reduced the core module to 10,016 bytes with `-Oz`.
-The named build had 139 functions with 8,607 bytes of code.
+On December 25, 2026, sizes in bytes before and after shortening the generated enum and flag conversions were:
+
+| Measurement | `388e82d7` | Current |
+| --- | ---: | ---: |
+| Component | 19,473 | 18,940 |
+| Core module | 12,611 | 12,078 |
+| Core module after Binaryen `-Oz` | 10,016 | 9,406 |
+| Code in the named build | 8,607 | 8,032 |
+
+The current named build has 147 functions.
 
 | Source | Functions | Bytes |
 | --- | ---: | ---: |
-| Generated types, `wit-type.dx` | 42 | 1,741 |
+| Generated types, `wit-type.dx` | 44 | 1,143 |
 | Generated imports, `incoming.dx` | 10 | 680 |
 | `std/utf8` | 18 | 1,723 |
-| `std/text` | 13 | 1,117 |
+| `std/text` | 14 | 1,123 |
 
-The remaining code belongs to the program, export adapter, compiler helpers and other library functions.
+The remaining code belongs to the program, export adapter, derived methods, compiler helpers and other library functions.
 The build omits the generated helpers for lowering lists, tracking borrowed parameters and combining flags because the program never calls them.
-Converting the 37 file error codes to and from ordinals takes 653 bytes, which is the largest cost in the generated types.
+
+### Enum conversion
+
+The adapters derive `hash/Hash` and use the hash of a case as its ordinal.
+Enums with nine or more cases derive `enum/Values`, keep the resulting list after the first decode and index it by ordinal.
+Smaller enums decode with a match because it takes fewer bytes.
+Together, the functions that convert the 37 file error codes shrank from 653 to 101 bytes.
+
+In a loop of 50 million round trips through a 37-case enum, two matches took 0.75 seconds and the shared list took 0.25 seconds.
+Building a fresh list for each decode took 5.25 seconds.
+Each figure is one Wasmtime 48 run on linux.local, including startup.

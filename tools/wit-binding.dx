@@ -988,6 +988,9 @@
         (parameter-allocation out payload-parameters (or payload-results (and payload-parameters indirect)) import-results) ())
       (variant _ Ok (text/of-builder out)))))
 
+; A shared list of cases is smaller than a branch for each case from nine cases onward.
+(fn/private lists-cases [(cases (array/T text/T))] bool/T (>= (array/length cases) 9))
+
 (fn/private write-enum [(out text/Builder) (item NominalType) (cases (array/T text/T))] unit/T
   (let/* [
     (name (get item name))
@@ -997,14 +1000,21 @@
     (do
       (text/append out (text/format "\n; Represents WIT enum `" name "` in case order.\n(enum " type))
       (array/for-each constructors (lambda [label] (text/append out (text/format " (" label ")"))))
-      (text/append out (text/format ")\n\n; Returns the canonical ordinal.\n(fn ordinal--" name " [(value " type ")] i32/T\n  (match value"))
-      (array/for-each indices (lambda [at]
-        (text/append out (text/format "\n    ((" (array/get constructors at) ") " at ")"))))
-      (text/append out (text/format "))\n\n; Decodes a canonical ordinal and traps on an invalid value.\n(fn of-ordinal--"
-        name " [(ordinal i32/T)] " type "\n  (match ordinal"))
-      (array/for-each indices (lambda [at]
-        (text/append out (text/format "\n    (" at " (variant " type " " (array/get constructors at) "))"))))
-      (text/append out "\n    (_ (trap))))\n"))))
+      (text/append out (text/format (if (lists-cases cases) " :derive [enum/Values equal/Eq hash/Hash]" " :derive [equal/Eq hash/Hash]")
+        ")\n\n; Returns the canonical ordinal, which is the hash of a case without a payload.\n(fn ordinal--"
+        name " [(value " type ")] i32/T (hash/of value))\n"))
+      (if (lists-cases cases)
+        (text/append out (text/format "\n; Holds every case in ordinal order after the first decode.\n"
+          "(global/private (mut cases--" name ") (array/T " type ") (array/literal " type "))\n"
+          "\n; Decodes a canonical ordinal and traps on an invalid value.\n(fn of-ordinal--" name " [(ordinal i32/T)] " type "\n  (do\n"
+          "    (if (= (array/length (global/get cases--" name ")) 0) (global/set cases--" name " ((enum/values " type "))) ())\n"
+          "    (array/get (global/get cases--" name ") ordinal)))\n"))
+        (do
+          (text/append out (text/format "\n; Decodes a canonical ordinal and traps on an invalid value.\n(fn of-ordinal--"
+            name " [(ordinal i32/T)] " type "\n  (match ordinal"))
+          (array/for-each indices (lambda [at]
+            (text/append out (text/format "\n    (" at " (variant " type " " (array/get constructors at) "))"))))
+          (text/append out "\n    (_ (trap))))\n"))))))
 
 (fn/private write-flags [(out text/Builder) (item NominalType) (members (array/T text/T))] unit/T
   (let/* [
@@ -1015,11 +1025,9 @@
     (do
       (text/append out (text/format "\n; Identifies a single `" name "` flag.\n(enum " flag))
       (array/for-each members (lambda [label] (text/append out (text/format " (flag-" label ")"))))
-      (text/append out (text/format ")\n\n; Represents a set of `" name "` flags.\n(struct/opaque " flags " [(bits i32/T)])\n"
-        "\n(fn/private flag-bit--" name " [(flag " flag ")] i32/T\n  (match flag"))
-      (array/for-each (array/init (array/length members) (lambda [at] at)) (lambda [at]
-        (text/append out (text/format "\n    ((flag-" (array/get members at) ") " (i32/<< 1 at) ")"))))
-      (text/append out (text/format "))\n\n; Returns the canonical bit mask.\n(fn bits--" name
+      (text/append out (text/format " :derive [equal/Eq hash/Hash])\n\n; Represents a set of `" name "` flags.\n(struct/opaque " flags " [(bits i32/T)])\n"
+        "\n(fn/private flag-bit--" name " [(flag " flag ")] i32/T (i32/<< 1 (hash/of flag)))\n"
+        "\n; Returns the canonical bit mask.\n(fn bits--" name
         " [(value " flags ")] i32/T\n  (get value bits))\n\n; Decodes a canonical mask and traps on undeclared bits.\n(fn of-bits--"
         name " [(bits i32/T)] " flags "\n  (if (= (i32/& bits " allowed ") bits) (new " flags " bits) (trap)))\n"
         "\n; Returns an empty set of flags.\n(fn empty--" name " [] " flags "\n  (new " flags " 0))\n"
@@ -1157,16 +1165,20 @@
     (lists (array/filter (map/entries-unsorted elements) (lambda [[key _]] (! (text/= key "u8")))))
     (states (array/any items (lambda [item]
       (match (get item kind) ((Resource module _) (set/contains defined module)) (_ false)))))
+    (enumerated (array/any items (lambda [item] (match (get item kind) ((:or (Enumeration _) (Flags _)) true) (_ false)))))
+    (listed (array/any items (lambda [item] (match (get item kind) ((Enumeration cases) (lists-cases cases)) (_ false)))))
     (used (lambda [(check (-> Value bool/T))]
       (or (array/any items (lambda [item] (any-member item check))) (array/any lists (lambda [[_ value]] (check value))))))]
     (do
       (text/append out (text/format "; @module\n; Defines the WIT types used by `" world "`.\n"))
       (if bytes (text/append out "\n(import std/byte-array)\n") ())
       (if strings (text/append out "(import std/utf8)\n") ())
-      (if (or states (> (array/length lists) 0)) (text/append out "\n(import std/array)\n") ())
+      (if (or states listed (> (array/length lists) 0)) (text/append out "\n(import std/array)\n") ())
       (if (used has-sum)
         (text/append out "\n(import std/option)\n(import std/result)\n")
         (if states (text/append out "\n(import std/option)\n") ()))
+      (if listed (text/append out "\n(import std/enum)\n") ())
+      (if enumerated (text/append out "\n(import std/equal)\n(import std/hash)\n") ())
       (if states (text/append out "\n(import wit-state)\n") ())
       (if (used has-pair) (text/append out "\n(import std/pair)\n") ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]

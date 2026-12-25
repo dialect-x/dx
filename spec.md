@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Reduce the code that generated WIT enum adapters use to convert ordinals.
-Compare the [line counter](bench/size.md#generated-wasi-adapters) before and after the change and keep the trap for an unknown ordinal.
+Serve HTTP requests from a dX component through the WASI `incoming-handler` interface with generated adapters.
+Check the response, headers and error paths under `wasmtime serve`.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

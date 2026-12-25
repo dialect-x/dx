@@ -836,7 +836,7 @@ def enum_adapters(root):
     provider = ("--wit", "--target", "provider")
     types = run(0, "deps", *guest, "--type-declarations")
     assert run(0, "deps", *provider, "--type-declarations").split("\n\n", 1)[1] in types
-    assert types.count("(enum enum--mode (case-idle) (case-ready) (case-done))") == 1, types
+    assert types.count("(enum enum--mode (case-idle) (case-ready) (case-done) :derive [equal/Eq hash/Hash])") == 1, types
     put(root / "wit-type.dx", types.encode())
     put(root / "incoming.dx", run(0, "deps", *guest, "--import-declarations").encode())
     put(root / "adapter.dx", run(0, "deps", *guest, "--export-adapters", "logic").encode())
@@ -934,6 +934,41 @@ def enum_adapters(root):
     generate(0, "build", "--target", "guest", "-o", local_binary)
     for before, after in (("idle", "ready"), ("ready", "done"), ("done", "idle")):
         assert exec_checked("wasmtime", "run", "--invoke", f"answer({before})", local_binary).strip() == after.encode()
+    enum_sizes(root / "sizes")
+
+
+# Enums decode with a match up to eight cases and with a shared list from nine onward.
+def enum_sizes(root):
+    (root / "wit").mkdir(parents=True)
+    sizes = (1, 8, 9, 40)
+    put(root / "lib.dx", b'''(library "sizes" (target guest (component "adapter.dx") (world "demo:sizes/guest@1.0.0")))''')
+    put(root / "wit/api.wit", ("package demo:sizes@1.0.0;\nworld guest {\n" + "".join(
+        f"enum size{n} {{ {', '.join(f'c{at}' for at in range(n))} }}\n"
+        f"export pass{n}: func(value: size{n}) -> size{n};\nexport last{n}: func(value: size{n}) -> bool;\n"
+        for n in sizes) + "}").encode())
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    guest = ("deps", "--wit", "--target", "guest")
+    types = run(0, *guest, "--type-declarations")
+    assert [n for n in sizes if f"cases--size{n} " in types] == [9, 40], types
+    put(root / "wit-type.dx", types.encode())
+    put(root / "adapter.dx", run(0, *guest, "--export-adapters", "logic").encode())
+    run(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
+    put(root / "logic.dx", ("(import wit-type)\n" + "".join(
+        f"(fn root--pass{n} [(value wit-type/enum--size{n})] wit-type/enum--size{n} value)\n"
+        f"(fn root--last{n} [(value wit-type/enum--size{n})] bool/T\n"
+        f"  (match value ((case-c{n - 1}) true){' (_ false)' if n > 1 else ''}))\n" for n in sizes)).encode())
+    run(0, "build", "--module", "--target", "guest")
+    image = "".join(f"\\{byte:02x}" for byte in (root / "adapter.core.wasm").read_bytes())
+    lines = [f'(module binary "{image}")']
+    for n in sizes:
+        for at in range(n):
+            lines.append(f'(assert_return (invoke "pass{n}" (i32.const {at})) (i32.const {at}))')
+            lines.append(f'(assert_return (invoke "last{n}" (i32.const {at})) (i32.const {int(at == n - 1)}))')
+        reason = "unreachable" if n < 9 else "out of bounds array access"
+        for bad in (n, -1, -2147483648):
+            lines.append(f'(assert_trap (invoke "pass{n}" (i32.const {bad})) "{reason}")')
+    put(root / "sizes.wast", "\n".join(lines).encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", root / "sizes.wast")
 
 
 def flags_adapters(root):
