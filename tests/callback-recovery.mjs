@@ -4,8 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkContravariantCalls(compile, assemble, recover)
-  checkCovariantCalls(compile, assemble, recover)
   checkTailResults(compile, assemble, recover)
   checkMultipleTailResults(compile, assemble, recover)
   checkGroupLimits(assemble, recover)
@@ -1039,129 +1037,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkContravariantCalls(compile, assemble, recover) {
-  const make = (op, callee, operand) => assemble(`(module
-    (type $base (sub (func (param eqref (ref i31)) (result anyref))))
-    (type $middle (sub $base (func (param eqref eqref) (result eqref))))
-    (type $child (sub final $middle (func (param anyref anyref) (result (ref i31)))))
-    (import "env" "observe" (func $observe (param i32) (result i32)))
-    (func $child (type $child)
-      local.get 0 ref.is_null if (result (ref i31))
-        local.get 1 ref.cast (ref i31)
-      else
-        local.get 0 ref.cast (ref i31)
-      end)
-    (elem declare func $child)
-    (func (export "run") (result anyref)
-      ${operand}
-      i32.const 17 call $observe ref.i31
-      ${callee} ${op} $base))`)
-  for (const op of ['call_ref', 'return_call_ref']) {
-    for (const callee of ['ref.func $child', 'ref.null $child']) {
-      for (const [input, expected, trace] of [
-        ['i32.const 9 call $observe ref.i31', 9, [9, 17]],
-        ['ref.null eq', 17, [17]],
-      ]) {
-        const original = make(op, callee, input)
-        const rebuilt = compile(recover(original, 'run'))
-        if (op === 'return_call_ref' && callee === 'ref.func $child') {
-          assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /\breturn_call /)
-        }
-        for (const binary of [original, rebuilt]) {
-          const seen = []
-          const {run} = new WebAssembly.Instance(new WebAssembly.Module(binary), {
-            env: {observe(n) { seen.push(n); return n }},
-          }).exports
-          if (callee === 'ref.func $child') assert.equal(run(), expected)
-          else assert.throws(() => run(), WebAssembly.RuntimeError)
-          assert.deepEqual(seen, trace)
-        }
-      }
-      // The child accepts anyref, but the declared call requires eqref.
-      const bad = make(op, callee, 'ref.null any')
-      assert.equal(WebAssembly.validate(bad), false)
-      assert.equal(recover(bad, 'run'), 'invalid')
-    }
-  }
-  for (const [parent, child] of [['anyref', 'eqref'], ['eqref', '(ref eq)'], ['eqref', 'externref']]) {
-    const bad = assemble(`(module
-      (type $base (sub (func (param ${parent}))))
-      (type $child (sub final $base (func (param ${child}))))
-      (func $child (type $child))
-      (elem declare func $child)
-      (func (export "run") i32.const 1 ref.i31 ref.func $child call_ref $base))`)
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'run'), 'invalid')
-  }
-}
-
-function checkCovariantCalls(compile, assemble, recover) {
-  const make = (types, body, result, call) => assemble(`(module
-    ${types}
-    (func $provide (type $child) ${body})
-    (elem declare func $provide)
-    (func (export "run") (result ${result}) ref.func $provide ${call}))`)
-  const base = '(type $base (sub (func (result anyref))))'
-  const child = '(type $child (sub final $base (func (result eqref))))'
-  const payload = 'i32.const 12 ref.i31'
-  for (const [types, body, result, expected] of [
-    [base + child, payload, 'anyref', 12],
-    [base + child, 'ref.null eq', 'anyref', null],
-    [base + '(type $middle (sub $base (func (result eqref))))' +
-      '(type $child (sub final $middle (func (result (ref i31)))))', payload, 'anyref', 12],
-    ['(type $base (sub (func (result i32 eqref))))' +
-      '(type $child (sub final $base (func (result i32 (ref i31)))))',
-      'i32.const 7 ' + payload, 'i32 eqref', [7, 12]],
-    ['(type $base (sub (func (result i32 eqref))))' +
-      '(type $child (sub final $base (func (result i32 (ref i31)))))',
-      'i32.const 7 ' + payload, 'i32 anyref', [7, 12]],
-  ]) {
-    for (const op of ['call_ref', 'return_call_ref']) {
-      const original = make(types, body, result, op + ' $base')
-      const rebuilt = compile(recover(original, 'run'))
-      const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
-      if (op === 'return_call_ref') assert.match(wat, /\breturn_call /)
-      for (const binary of [original, rebuilt]) {
-        assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.run(), expected)
-      }
-    }
-  }
-  for (const op of ['call_ref', 'return_call_ref']) {
-    const typedNull = result => assemble(`(module ${base} ${child}
-      (func (export "run") (result ${result}) ref.null $child ${op} $base))`)
-    const original = typedNull('anyref')
-    for (const binary of [original, compile(recover(original, 'run'))]) {
-      const {run} = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
-      assert.throws(() => run(), WebAssembly.RuntimeError)
-    }
-    if (op === 'return_call_ref') {
-      const invalid = typedNull('eqref')
-      assert.equal(WebAssembly.validate(invalid), false)
-      assert.equal(recover(invalid, 'run'), 'signature')
-    }
-  }
-  // The child can produce eqref, but the caller only knows the parent's anyref.
-  for (const op of ['call_ref', 'return_call_ref']) {
-    const bad = make(base + child, payload, 'eqref', op + ' $base')
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'run'), op === 'call_ref' ? 'invalid' : 'signature')
-  }
-  for (const types of [
-    base + '(type $child (sub (func (result eqref))))',
-    '(type $base (func (result anyref)))' + child,
-    '(type $base (sub (func (result (ref eq)))))' + child,
-    '(type $base (sub (func (result eqref))))' +
-      '(type $middle (sub $base (func (result anyref))))' +
-      '(type $child (sub final $middle (func (result eqref))))',
-    base + '(type $middle (sub $base (func (result i31ref))))' +
-      '(type $child (sub final $middle (func (result eqref))))',
-  ]) {
-    const bad = make(types, payload, 'anyref', 'call_ref $base')
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'run'), 'invalid')
-  }
 }
 
 function checkMultipleTailResults(compile, assemble, recover) {

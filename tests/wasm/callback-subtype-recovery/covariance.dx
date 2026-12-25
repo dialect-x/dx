@@ -1,0 +1,58 @@
+(import std/cli)
+(import std/text)
+
+(fn/private call [(op text/T) (types text/T) (body text/T) (result text/T)] unit/T
+  (cli/println (text/format
+    "(module\n"
+    types "\n"
+    "  (func $provide (type $child) " body ")\n"
+    "  (elem declare func $provide)\n"
+    "  (func (export \"run\") (result " result ") ref.func $provide " op " $base))")))
+
+; Emits a callback subtype fixture that calls through the parent's result signature.
+(fn generate [(op text/T) (kind text/T)] unit/T
+  (let/* [
+    (base "  (type $base (sub (func (result anyref))))\n")
+    (child "  (type $child (sub final $base (func (result eqref))))")
+    (types (text/format base child))
+    (payload "i32.const 12 ref.i31")]
+    (match kind
+      ("value" (call op types payload "anyref"))
+      ("null" (call op types "ref.null eq" "anyref"))
+      ("deep" (call op (text/format
+        base
+        "  (type $middle (sub $base (func (result eqref))))\n"
+        "  (type $child (sub final $middle (func (result (ref i31)))))")
+        payload "anyref"))
+      ((:or "pair-eq" "pair-any") (call op
+        (text/format
+          "  (type $base (sub (func (result i32 eqref))))\n"
+          "  (type $child (sub final $base (func (result i32 (ref i31)))))")
+        (text/format "i32.const 7 " payload)
+        (if (text/= kind "pair-eq") "i32 eqref" "i32 anyref")))
+      ((:or "empty" "empty-narrow") (cli/println (text/format
+        "(module\n"
+        types "\n"
+        "  (func (export \"run\") (result " (if (text/= kind "empty") "anyref" "eqref") ")"
+        " ref.null $child " op " $base))")))
+      ("narrow" (call op types payload "eqref"))
+      ("unrelated" (call op
+        (text/format base "  (type $child (sub (func (result eqref))))")
+        payload "anyref"))
+      ("final" (call op
+        (text/format "  (type $base (func (result anyref)))\n" child)
+        payload "anyref"))
+      ("nullable" (call op
+        (text/format "  (type $base (sub (func (result (ref eq)))))\n" child)
+        payload "anyref"))
+      ("wide-middle" (call op (text/format
+        "  (type $base (sub (func (result eqref))))\n"
+        "  (type $middle (sub $base (func (result anyref))))\n"
+        "  (type $child (sub final $middle (func (result eqref))))")
+        payload "anyref"))
+      ("wide-child" (call op (text/format
+        base
+        "  (type $middle (sub $base (func (result i31ref))))\n"
+        "  (type $child (sub final $middle (func (result eqref))))")
+        payload "anyref"))
+      (_ (trap)))))

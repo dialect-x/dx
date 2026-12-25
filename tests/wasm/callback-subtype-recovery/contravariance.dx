@@ -1,0 +1,39 @@
+(import std/cli)
+(import std/text)
+
+(fn/private invalid [(parent text/T) (child text/T)] unit/T
+  (cli/println (text/format
+    "(module\n"
+    "  (type $base (sub (func (param " parent "))))\n"
+    "  (type $child (sub final $base (func (param " child "))))\n"
+    "  (func $child (type $child))\n"
+    "  (elem declare func $child)\n"
+    "  (func (export \"run\") i32.const 1 ref.i31 ref.func $child call_ref $base))")))
+
+; Emits calls whose declared parent requires narrower arguments than the child.
+(fn generate [(op text/T) (kind text/T)] unit/T
+  (match kind
+    ("narrow-eq" (invalid "anyref" "eqref"))
+    ("narrow-null" (invalid "eqref" "(ref eq)"))
+    ("narrow-extern" (invalid "eqref" "externref"))
+    (_ (let/* [
+      (callee (if (text/starts-with kind "empty-") "ref.null" "ref.func"))
+      (operand (match kind
+        ((:or "value" "empty-value") "i32.const 9 call $observe ref.i31")
+        ((:or "null" "empty-null") "ref.null eq")
+        ((:or "bad" "empty-bad") "ref.null any")
+        (_ (trap))))]
+      (cli/println (text/format
+        "(module\n"
+        "  (type $base (sub (func (param eqref (ref i31)) (result anyref))))\n"
+        "  (type $middle (sub $base (func (param eqref eqref) (result eqref))))\n"
+        "  (type $child (sub final $middle (func (param anyref anyref) (result (ref i31)))))\n"
+        "  (import \"env\" \"observe\" (func $observe (param i32) (result i32)))\n"
+        "  (func $child (type $child)\n"
+        "    local.get 0 ref.is_null if (result (ref i31))\n"
+        "      local.get 1 ref.cast (ref i31)\n"
+        "    else local.get 0 ref.cast (ref i31) end)\n"
+        "  (elem declare func $child)\n"
+        "  (func (export \"run\") (result anyref)\n"
+        "    " operand " i32.const 17 call $observe ref.i31\n"
+        "    " callee " $child " op " $base))"))))))

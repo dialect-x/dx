@@ -118,6 +118,7 @@ The [recursive callback checks](../../../../../tests/wasm/callback-entry-recover
 Check the tail call operand in the emitted body because calling a local function of the same type can pass a runtime signature test.
 Use `callback-entry-recovery` for entries, casts and recursive calls.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
+The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.
 Check both the emitted opcode and its result because a normal call can return the same result as a tail call.
 The broader `callback-recovery` group includes both shared drivers and the remaining typed function reference cases.
 Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading, diagnostics and indirect dispatch without Node.

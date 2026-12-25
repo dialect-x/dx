@@ -79,16 +79,19 @@ recover_source subject subject-all
 recover_source subject selected run
 recover_source copy copy-all run
 test "$(grep -o ':wasm/parent ' "$work/copy-all.dx" | wc -l)" -eq 1
-build_checker local-type.dx
+build_checker local-type.dx contravariance.dx covariance.dx
+source "$fixtures/variance.sh"
 source "$fixtures/local.sh"
 pending=(subject-all selected copy-all)
 prepare_locals
+prepare_variance
 compile_recovered "${pending[@]}"
 recover_module subject-all subject-again
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 
 {
   check_locals
+  check_variance
   binary_module provider
   echo '(register "api")'
   for name in subject subject-all subject-again selected copy copy-all; do

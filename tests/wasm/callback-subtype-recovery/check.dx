@@ -1,3 +1,5 @@
+(import contravariance)
+(import covariance)
 (import local-type)
 (import std/array)
 (import std/cli)
@@ -41,5 +43,7 @@
 (fn main [] unit/T
   (match (cli/args)
     ((:array) (boundaries))
+    ((:array "argument" op kind) (contravariance/generate op kind))
+    ((:array "result" op kind) (covariance/generate op kind))
     ((:array op kind) (local-type/generate op kind))
     (_ (cli/exit 2))))
