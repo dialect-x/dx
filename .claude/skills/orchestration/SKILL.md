@@ -13,7 +13,7 @@ The primary agent owns design decisions, review, integration and publication.
 
 | Task | Model | Reasoning effort | Verification |
 | --- | --- | --- | --- |
-| Find references or inventory straightforward cases | `gpt-6-luna` | `medium` | Search tracked files and verify counts and indices mechanically. Exclude inferred signatures from the inventory. |
+| Locate callers or list explicit fixture cases | `gpt-6-luna` | `medium` | Check tracked references and indices mechanically. Exclude inferred signatures and execution counts. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
 | Audit a bounded test migration against the original | `gpt-6.2-sol` | `medium` | Replay the old and new sequences and verify reported gaps independently. |
 | Port interacting fixtures with traps and shared state | `gpt-6.2-sol` | `high` | Check every observable effect, trap and byte comparison. |
@@ -32,6 +32,8 @@ Use the [test migration checklist](references/test-migrations.md) for checkout i
 Have workers return their changes, verification results and unresolved assumptions to the primary agent.
 
 Review each change against the original behavior and correct omissions before integration.
+For generated test matrices, trace assertion calls by kind in the original runner before assigning a port.
+Check side effects separately from return values, including memory that must remain untouched.
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
 For host imports, verify the parameter order and count against the interface and link a real call with the target runtime.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
