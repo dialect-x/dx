@@ -4,7 +4,16 @@ build_checker
 for file in "$work/"*.wat "$fixtures/"*.wat; do
   name=${file##*/}
   wasm-tools parse "$file" -o "$work/${name%.wat}.wasm"
-  wasm-tools validate "$work/${name%.wat}.wasm"
+  case $name in
+    invalid-*.wat)
+      status=0
+      wasm-tools validate "$work/${name%.wat}.wasm" 2>"$work/$name.err" || status=$?
+      if [[ $status != 1 || ! -s $work/$name.err ]]; then
+        echo "Expected validation failure for $name" >&2
+        exit 1
+      fi ;;
+    *) wasm-tools validate "$work/${name%.wat}.wasm" ;;
+  esac
 done
 
 recover_source links local-only local
@@ -16,9 +25,14 @@ recover_source links rows rows
 recover_source twins twins-all
 orders=(reverse inner outer first required)
 for name in "${orders[@]}"; do recover_source "$name" "$name-run" run; done
-compile_recovered local-only links-all rows twins-all "${orders[@]/%/-run}"
+source "$fixtures/groups.sh"
+prepare_groups
+compile_recovered self-loop self-all required-links-all {strict,optional,pair}-cycle larger-empty masks-wrap pair-left \
+  {strict,optional,open,separate,larger,masks,pair,different,ring}-all \
+  local-only links-all rows twins-all "${orders[@]/%/-run}"
 
 {
+  check_groups
   binary_module local-only
   echo '(assert_return (invoke "local") (i32.const 1))'
   binary_module rows

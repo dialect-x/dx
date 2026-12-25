@@ -848,10 +848,7 @@ export function checkGcRecovery(compile, recover, recoverAll) {
 }
 
 export function checkNumericRecords(compile, {recover, recoverAll}) {
-  checkRecursiveRecords(compile, recover, recoverAll)
-  checkRecordGroups(compile, recover, recoverAll)
-  checkMixedGroups(compile, recover, recoverAll)
-  checkRecursiveArrayArguments(compile, recoverAll)
+  checkRecursiveArguments(compile, recoverAll)
   checkPackedArguments(compile, recoverAll)
   checkPacketArguments(compile, recoverAll)
   checkBoxArguments(compile, recoverAll)
@@ -917,8 +914,8 @@ function checkBoxArguments(compile, recoverAll) {
   }
 }
 
-// JavaScript callers can supply arrays whose element types or nullability differ.
-function checkRecursiveArrayArguments(compile, recoverAll) {
+// JavaScript callers can supply incompatible arrays and records across module boundaries.
+function checkRecursiveArguments(compile, recoverAll) {
   const versions = name => {
     const original = assemble(readFileSync(new URL('./wasm/recursive-recovery/' + name + '.wat', import.meta.url)))
     return [original, compile(recoverAll(original))].map(bytes =>
@@ -938,165 +935,35 @@ function checkRecursiveArrayArguments(compile, recoverAll) {
   const right = rebuilt.right()
   rebuilt.put(left, right)
   assert.throws(() => original.put(right, left), TypeError)
-}
 
-function checkMixedGroups(compile, recover, recoverAll) {
-  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const group = (node, edges, nullable) => `(rec
-    (type ${node} (struct (field (mut (ref null ${edges})))))
-    (type ${edges} (array (mut (ref ${nullable ? 'null ' : ''}${node})))))`
-  const providers = []
-  for (const nullable of [false, true]) {
-    const binary = assemble(`(module
-      ${group('$node', '$edges', nullable)}
-      ${group('$copy', '$links', nullable)}
-      (func (export "new") (result (ref $node)) struct.new_default $node)
-      (func (export "edges") (param (ref $copy)) (result (ref $links))
-        local.get 0 i32.const 2 array.new $edges)
-      (func (export "set") (param (ref $edges) (ref ${nullable ? 'null ' : ''}$copy))
-        local.get 0 i32.const 1 local.get 1 array.set $links)
-      (func (export "get") (param (ref $links)) (result (ref ${nullable ? 'null ' : ''}$node))
-        local.get 0 i32.const 1 array.get $edges)
-      (func (export "attach") (param (ref $node) (ref $edges))
-        local.get 0 local.get 1 struct.set $copy 0)
-      (func (export "read") (param (ref $copy)) (result (ref null $links))
-        local.get 0 struct.get $node 0)
-      (func (export "cycle") (result i32) (local (ref $edges)) (local (ref $node))
-        struct.new_default $copy local.tee 1 i32.const 1 array.new $edges local.set 0
-        local.get 1 local.get 0 struct.set $node 0
-        local.get 1 struct.get $copy 0 i32.const 0 array.get $links local.get 1 ref.eq))`)
-    assert.ok(WebAssembly.validate(binary))
-    const selected = recover(binary, 'cycle')
-    assert.equal((selected.match(/\(struct\/private /g) ?? []).length, 1, selected)
-    assert.equal((selected.match(/\(type\/alias\/private /g) ?? []).length, 1, selected)
-    assert.equal(instance(compile(selected)).cycle(), 1)
-    const source = recoverAll(binary)
-    assert.equal((source.match(/\(struct /g) ?? []).length, 1, source)
-    assert.equal((source.match(/\(type\/alias /g) ?? []).length, 1, source)
-    assert.doesNotMatch(source, /@[0-9]/)
-    const modules = [instance(binary), instance(compile(source))]
-    providers.push(modules)
-    for (const producer of modules) for (const consumer of modules) {
-      const node = producer.new()
-      assert.equal(consumer.read(node), null)
-      const edges = consumer.edges(node)
-      producer.attach(node, edges)
-      assert.equal(consumer.read(node), edges)
-      assert.equal(producer.get(edges), node)
-      const other = consumer.new()
-      producer.set(edges, other)
-      assert.equal(consumer.get(edges), other)
-      if (nullable) {
-        consumer.set(edges, null)
-        assert.equal(producer.get(edges), null)
-      } else assert.throws(() => consumer.set(edges, null), TypeError)
-    }
+  const strict = versions('strict')
+  const optional = versions('optional')
+  for (const make of strict) for (const use of strict) {
+    const node = make.new()
+    const edges = use.edges(node)
+    make.attach(node, edges)
+    make.set(edges, use.new())
+    assert.throws(() => use.set(edges, null), TypeError)
   }
-  for (const strict of providers[0]) for (const optional of providers[1]) {
-    assert.throws(() => strict.read(optional.new()), TypeError)
-    assert.throws(() => optional.get(strict.edges(strict.new())), TypeError)
+  for (const required of strict) for (const nullable of optional) {
+    const node = nullable.new()
+    const edges = required.edges(required.new())
+    assert.throws(() => required.read(node), TypeError)
+    assert.throws(() => nullable.get(edges), TypeError)
   }
 
-  const open = assemble(`(module
-    (rec (type $node (sub (struct (field (ref null $edges)))))
-         (type $edges (array (mut (ref $node)))))
-    (func (export "new") (result (ref $node)) struct.new_default $node)
-    (func (export "wrap") (param (ref $node)) (result (ref $edges))
-      local.get 0 i32.const 1 array.new $edges)
-    (func (export "get") (param (ref $edges)) (result (ref $node))
-      local.get 0 i32.const 0 array.get $edges))`)
-  const before = instance(open)
-  const after = instance(compile(recoverAll(open)))
-  for (const [a, b] of [[before, after], [after, before]]) {
-    const item = a.new()
-    assert.equal(a.get(b.wrap(item)), item)
+  const separate = versions('separate')
+  for (const [make, use] of [separate, separate.toReversed()]) {
+    const member = make.member()
+    assert.throws(() => use.length(member), TypeError)
   }
 
-  // Start from the array member, crossing a decimal boundary among records.
-  const larger = assemble(`(module
-    ${'(type (struct)) '.repeat(9)}
-    (rec (type $node (struct (field (ref null $edges))))
-         (type $link (struct (field (ref $node))))
-         (type $edges (array (mut (ref null $link)))))
-    (func (export "empty") (result (ref $edges)) i32.const 1 array.new_default $edges)
-    (func (export "node") (param (ref $edges)) (result (ref $node))
-      local.get 0 struct.new $node)
-    (func (export "put") (param (ref $edges) (ref $node))
-      local.get 0 i32.const 0 local.get 1 struct.new $link array.set $edges)
-    (func (export "read") (param (ref $node)) (result (ref $node))
-      local.get 0 struct.get $node 0 i32.const 0 array.get $edges struct.get $link 0))`)
-  assert.ok(WebAssembly.validate(larger))
-  const empty = recover(larger, 'empty')
-  assert.equal((empty.match(/\(struct /g) ?? []).length, 2, empty)
-  const original = instance(larger)
-  const recovered = instance(compile(recoverAll(larger)))
-  const edges = instance(compile(empty)).empty()
-  const node = original.node(edges)
-  assert.throws(() => recovered.read(node), WebAssembly.RuntimeError)
-  recovered.put(edges, node)
-  assert.equal(original.read(node), node)
-  const other = recovered.node(edges)
-  original.put(edges, other)
-  assert.equal(recovered.read(node), other)
-
-  // A standalone record lacks the package identity required by these uses.
-  for (const [body, error] of [
-    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.test (ref $a))', 'invalid'],
-    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.cast (ref $a) array.len)', 'invalid'],
-    ['(import "m" "make" (func $make (result (ref $a)))) (func (export "run") call $make drop)', 'signature'],
-    ['(func (export "run") (result (ref $a) i32) unreachable)', 'signature'],
-    ['(func (export "run") (result i32 (ref null $a)) unreachable)', 'signature'],
-  ]) {
-    const unsupported = assemble(`(module ${group('$n', '$a', true)} ${body})`)
-    assert.ok(WebAssembly.validate(unsupported))
-    assert.equal(recover(unsupported, 'run'), error, body)
-  }
-
-  // A standalone array with the same element and mutability is distinct in Wasm.
-  const separate = assemble(`(module ${group('$n', '$a', true)}
-    (type $other (array (mut (ref null $n))))
-    (func (export "member") (result (ref $a)) i32.const 1 array.new_default $a)
-    (func (export "other") (result (ref $other)) i32.const 2 array.new_default $other)
-    (func (export "length") (param (ref $other)) (result i32) local.get 0 array.len))`)
-  const pair = [instance(separate), instance(compile(recoverAll(separate)))]
-  for (const [make, use] of [pair, pair.toReversed()]) {
-    assert.equal(use.length(make.other()), 2)
-    assert.throws(() => use.length(make.member()), TypeError)
-  }
-}
-
-function checkOpenRecordGroups(compile, recover, recoverAll) {
-  // All four groups have identical fields, including the reference to the second member.
+  const records = versions('masks')
   const masks = [0, 1, 2, 3]
-  const member = (fields, open) => open ? `(sub (struct ${fields}))` : `(struct ${fields})`
-  const group = (name, mask) => `(rec
-    (type $a${name} ${member(`(field (ref null $b${name}))`, mask & 1)})
-    (type $b${name} ${member(`(field (ref null $a${name}))`, mask & 2)}))`
-  const raw = assemble(`(module
-    ${'(type (struct)) '.repeat(9)}
-    ${masks.map(mask => group(mask, mask)).join('\n')}
-    ${group('copy', 2)}
-    ${masks.map(mask => `
-      (func (export "make${mask}") (result (ref $a${mask})) struct.new_default $a${mask})
-      (func (export "wrap${mask}") (param (ref $a${mask})) (result (ref $b${mask}))
-        local.get 0 struct.new $b${mask})
-      (func (export "get${mask}") (param (ref $b${mask})) (result (ref null $a${mask}))
-        local.get 0 struct.get $b${mask} 0)`).join('\n')}
-    (func (export "copy") (param (ref $acopy)) (result (ref $acopy)) local.get 0))`)
-  const source = recoverAll(raw)
-  assert.equal(source.match(/\(struct /g)?.length, 8, source)
-  assert.equal(source.match(/:wasm\/open/g)?.length, 4, source)
-  const rebuilt = compile(source)
-  execFileSync('wasm-tools', ['validate'], {input: rebuilt})
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const original = load(raw)
-  const restored = load(rebuilt)
-  for (const [a, b] of [[original, restored], [restored, original]]) {
-    assert.doesNotThrow(() => a.copy(b.make2()))
+  for (const [a, b] of [records, records.toReversed()]) {
     for (const mask of masks) {
       const item = a['make' + mask]()
       const wrapped = b['wrap' + mask](item)
-      assert.equal(a['get' + mask](wrapped), item)
       for (const other of masks) {
         if (other === mask) continue
         assert.throws(() => b['wrap' + other](item), TypeError)
@@ -1104,169 +971,21 @@ function checkOpenRecordGroups(compile, recover, recoverAll) {
       }
     }
   }
-  const selected = load(compile(recover(raw, 'wrap2')))
-  const item = original.make2()
-  assert.equal(original.get2(selected.wrap2(item)), item)
-}
+  const [, different] = versions('different')
+  const item = different.new()
+  assert.throws(() => different.read(item), TypeError)
+  const [before, after] = versions('ring')
+  const first = before.a()
+  assert.throws(() => after.read(first), TypeError)
 
-function checkRecordGroups(compile, recover, recoverAll) {
-  checkOpenRecordGroups(compile, recover, recoverAll)
-  // Lexicographic order must agree with Wasm member order at indices 9 and 10.
-  const pair = (a, b) => `(rec
-    (type ${a} (struct (field i32) (field (mut (ref null ${b})))))
-    (type ${b} (struct (field (ref ${a})))))`
-  const binary = assemble(`(module
-    ${'(type (struct)) '.repeat(9)}
-    ${pair('$a', '$b')} ${pair('$sameA', '$sameB')}
-    (func (export "left") (param i32) (result (ref $a))
-      local.get 0 ref.null $b struct.new $a)
-    (func (export "right") (param (ref $sameA)) (result (ref $sameB))
-      local.get 0 struct.new $b)
-    (func (export "connect") (param (ref $a) (ref null $sameB))
-      local.get 0 local.get 1 struct.set $sameA 1)
-    (func (export "next") (param (ref $sameA)) (result (ref null $b))
-      local.get 0 struct.get $a 1)
-    (func (export "back") (param (ref $b)) (result (ref $sameA))
-      local.get 0 struct.get $sameB 0)
-    (func (export "read") (param (ref $sameB)) (result i32)
-      local.get 0 struct.get $b 0 struct.get $a 0)
-    (func (export "cycle") (result i32) (local (ref $sameA))
-      struct.new_default $sameA local.tee 0 local.get 0 struct.new $b struct.set $a 1
-      local.get 0 struct.get $sameA 1 struct.get $b 0 local.get 0 ref.eq))`)
-  assert.ok(WebAssembly.validate(binary))
-  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const privateSource = recover(binary, 'cycle')
-  assert.equal((privateSource.match(/\(struct\/private /g) ?? []).length, 2, privateSource)
-  assert.equal(instance(compile(privateSource)).cycle(), 1)
-  const one = recover(binary, 'left')
-  assert.equal((one.match(/\(struct /g) ?? []).length, 2, one)
-  const original = instance(binary)
-  assert.equal(original.next(instance(compile(one)).left(5)), null)
-  const source = recoverAll(binary)
-  assert.equal((source.match(/\(struct /g) ?? []).length, 2, source)
-  const modules = [original, instance(compile(source))]
-  for (const producer of modules) {
-    for (const consumer of modules) {
-      const left = producer.left(42)
-      const right = consumer.right(left)
-      assert.equal(producer.back(right), left)
-      assert.equal(producer.read(right), 42)
-      consumer.connect(left, right)
-      assert.equal(producer.next(left), right)
-      producer.connect(left, null)
-      assert.equal(consumer.next(left), null)
-    }
+  const nodes = versions('self')
+  for (const make of nodes) for (const use of nodes) {
+    const head = make.head(make.new(7))
+    assert.throws(() => use.next(head), TypeError)
   }
-
-  // The first members match, but the second group changes field nullability.
-  const different = assemble(`(module
-    ${pair('$a', '$b')}
-    (rec (type $x (struct (field i32) (field (mut (ref null $y)))))
-         (type $y (struct (field (ref null $x)))))
-    (func (export "new") (result (ref $a)) struct.new_default $a)
-    (func (export "other") (result (ref $x)) struct.new_default $x)
-    (func (export "read") (param (ref $x)) (result i32) local.get 0 struct.get $x 0))`)
-  assert.ok(WebAssembly.validate(different))
-  const distinct = recoverAll(different)
-  assert.equal((distinct.match(/\(struct /g) ?? []).length, 4, distinct)
-  const separate = instance(compile(distinct))
-  assert.equal(separate.read(instance(different).other()), 0)
-  assert.throws(() => separate.read(separate.new()), TypeError)
-
-  // Equal-looking fields in different positions still have distinct identities.
-  const ring = assemble(`(module
-    (rec (type $a (struct (field (ref null $b))))
-         (type $b (struct (field (ref null $c))))
-         (type $c (struct (field (ref null $a)))))
-    (func (export "a") (result (ref $a)) struct.new_default $a)
-    (func (export "b") (param (ref $a)) (result (ref $b))
-      local.get 0 struct.new $c struct.new $b)
-    (func (export "read") (param (ref $b)) (result (ref null $a))
-      local.get 0 struct.get $b 0 struct.get $c 0))`)
-  assert.ok(WebAssembly.validate(ring))
-  const generated = recoverAll(ring)
-  assert.equal((generated.match(/\(struct /g) ?? []).length, 3, generated)
-  const before = instance(ring)
-  const after = instance(compile(generated))
-  const a = before.a()
-  assert.equal(before.read(after.b(a)), a)
-  assert.equal(after.read(before.b(a)), a)
-  assert.throws(() => after.read(a), TypeError)
-}
-
-function checkRecursiveRecords(compile, recover, recoverAll) {
-  const original = assemble(`(module
-    (type $node (struct (field i32) (field (mut (ref null $node)))))
-    (rec (type $same (struct (field i32) (field (mut (ref null $same))))))
-    (type $head (struct (field i32) (field (mut (ref null $node)))))
-    (func (export "new") (param i32) (result (ref $node))
-      local.get 0 ref.null $node struct.new $node)
-    (func (export "next") (param (ref $same)) (result (ref null $same))
-      local.get 0 struct.get $node 1)
-    (func (export "link") (param (ref $node) (ref null $same))
-      local.get 0 local.get 1 struct.set $same 1)
-    (func (export "value") (param (ref null $same)) (result i32)
-      local.get 0 struct.get $node 0)
-    (func (export "head") (param (ref $node)) (result (ref $head))
-      i32.const 0 local.get 0 struct.new $head)
-    (func (export "first") (param (ref $head)) (result (ref null $node))
-      local.get 0 struct.get $head 1)
-    (func (export "loop") (result i32) (local (ref $same))
-      struct.new_default $same local.tee 0 local.get 0 struct.set $node 1
-      local.get 0 struct.get $same 1 local.get 0 ref.eq))`)
-  assert.ok(WebAssembly.validate(original))
-  const selected = recover(original, 'loop')
-  assert.equal((selected.match(/\(struct\/private /g) ?? []).length, 1, selected)
-  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  assert.equal(instance(compile(selected)).loop(), 1)
-  const source = recoverAll(original)
-  assert.equal((source.match(/\(struct /g) ?? []).length, 2, source)
-  assert.doesNotMatch(source, /@self/)
-  const modules = [instance(original), instance(compile(source))]
-  for (const producer of modules) {
-    assert.equal(producer.loop(), 1)
-    for (const consumer of modules) {
-      const a = producer.new(7)
-      const b = consumer.new(42)
-      assert.equal(consumer.next(a), null)
-      assert.throws(() => consumer.value(null), WebAssembly.RuntimeError)
-      consumer.link(a, b)
-      assert.equal(producer.next(a), b)
-      assert.equal(producer.value(consumer.next(a)), 42)
-      producer.link(b, a)
-      assert.equal(consumer.next(consumer.next(a)), a)
-      producer.link(a, null)
-      assert.equal(consumer.next(a), null)
-      const head = producer.head(a)
-      assert.equal(consumer.first(head), a)
-      assert.throws(() => consumer.next(head), TypeError)
-    }
-  }
-  // Required self links cannot be defaulted.
-  // Their type is still usable through a nullable parameter, including in records with several links.
-  const links = assemble(`(module
-    (type $required (struct (field (ref $required)) (field (ref null $required))))
-    (type $optional (struct (field (ref null $optional)) (field (ref null $optional))))
-    (func (export "required") (param (ref null $required)) (result i32) local.get 0 ref.is_null)
-    (func (export "empty") (result (ref $optional)) struct.new_default $optional)
-    (func (export "right") (param (ref $optional)) (result (ref null $optional))
-      local.get 0 struct.get $optional 1))`)
-  assert.ok(WebAssembly.validate(links))
-  const both = recoverAll(links)
-  assert.equal((both.match(/\(struct /g) ?? []).length, 2, both)
-  const rebuilt = instance(compile(both))
-  assert.equal(rebuilt.required(null), 1)
-  assert.equal(rebuilt.right(instance(links).empty()), null)
-  assert.throws(() => rebuilt.required(rebuilt.empty()), TypeError)
-  const invalidDefault = assemble(`(module (type (struct (field (ref 0))))
-    (func (export "bad") (result i32) struct.new_default 0 ref.is_null))`)
-  assert.equal(WebAssembly.validate(invalidDefault), false)
-  assert.equal(recover(invalidDefault, 'bad'), 'invalid')
-  const forward = assemble(`(module
-    (type (struct (field (ref null 1)))) (type (struct))
-    (func (export "bad") (result i32) struct.new_default 0 ref.is_null))`)
-  assert.equal(WebAssembly.validate(forward), false)
-  assert.equal(recover(forward, 'bad'), 'invalid')
+  const [, links] = versions('required-links')
+  const empty = links.empty()
+  assert.throws(() => links.required(empty), TypeError)
 }
 
 export function checkNumericArrays(compile, {recover, recoverAll}) {

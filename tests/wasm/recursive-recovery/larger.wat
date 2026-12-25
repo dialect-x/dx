@@ -1,0 +1,12 @@
+(module
+  (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct))
+  (rec (type $node (struct (field (ref null $edges))))
+    (type $link (struct (field (ref $node))))
+    (type $edges (array (mut (ref null $link)))))
+  (func (export "empty") (result (ref $edges)) i32.const 1 array.new_default $edges)
+  (func (export "node") (param (ref $edges)) (result (ref $node))
+    local.get 0 struct.new $node)
+  (func (export "put") (param (ref $edges) (ref $node))
+    local.get 0 i32.const 0 local.get 1 struct.new $link array.set $edges)
+  (func (export "read") (param (ref $node)) (result (ref $node))
+    local.get 0 struct.get $node 0 i32.const 0 array.get $edges struct.get $link 0))

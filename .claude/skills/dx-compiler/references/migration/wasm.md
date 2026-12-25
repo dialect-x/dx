@@ -166,7 +166,8 @@ The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) coun
 
 Use `recursive-recovery` for [array member order](../../../../../tests/wasm/recursive-recovery/check.dx) and [updates through nested arrays](../../../../../tests/wasm/recursive-recovery/links.wast).
 The [sibling arrays](../../../../../tests/wasm/recursive-recovery/twins.wat) cross the boundary between single-digit and double-digit type indices.
-Keep `gc-recovery` for JavaScript calls with swapped array arguments.
+The [mixed groups](../../../../../tests/wasm/recursive-recovery/groups.sh) exercise recursive arrays and records with independent clients for all four combinations of open and final record members.
+Keep `gc-recovery` for JavaScript calls with incompatible arrays, records and null arguments using the same fixtures.
 
 Use `layout-recovery` for [private and structural casts](../../../../../tests/wasm/layout-recovery/run.sh), [list sharing](../../../../../tests/wasm/layout-recovery/joined.dx) and [equivalent parents](../../../../../tests/wasm/layout-recovery/parents.wast).
 The [array clients](../../../../../tests/wasm/layout-recovery/arrays.sh) distinguish sibling arrays, check signed 31-bit values and reject imports whose returned array has a different type.

@@ -1,0 +1,38 @@
+(module
+  (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct)) (type (struct))
+  (rec
+    (type $a0 (struct (field (ref null $b0))))
+    (type $b0 (struct (field (ref null $a0)))))
+  (rec
+    (type $a1 (sub (struct (field (ref null $b1)))))
+    (type $b1 (struct (field (ref null $a1)))))
+  (rec
+    (type $a2 (struct (field (ref null $b2))))
+    (type $b2 (sub (struct (field (ref null $a2))))))
+  (rec
+    (type $a3 (sub (struct (field (ref null $b3)))))
+    (type $b3 (sub (struct (field (ref null $a3))))))
+  (rec
+    (type $acopy (struct (field (ref null $bcopy))))
+    (type $bcopy (sub (struct (field (ref null $acopy))))))
+  (func (export "make0") (result (ref $a0)) struct.new_default $a0)
+  (func (export "wrap0") (param (ref $a0)) (result (ref $b0))
+    local.get 0 struct.new $b0)
+  (func (export "get0") (param (ref $b0)) (result (ref null $a0))
+    local.get 0 struct.get $b0 0)
+  (func (export "make1") (result (ref $a1)) struct.new_default $a1)
+  (func (export "wrap1") (param (ref $a1)) (result (ref $b1))
+    local.get 0 struct.new $b1)
+  (func (export "get1") (param (ref $b1)) (result (ref null $a1))
+    local.get 0 struct.get $b1 0)
+  (func (export "make2") (result (ref $a2)) struct.new_default $a2)
+  (func (export "wrap2") (param (ref $a2)) (result (ref $b2))
+    local.get 0 struct.new $b2)
+  (func (export "get2") (param (ref $b2)) (result (ref null $a2))
+    local.get 0 struct.get $b2 0)
+  (func (export "make3") (result (ref $a3)) struct.new_default $a3)
+  (func (export "wrap3") (param (ref $a3)) (result (ref $b3))
+    local.get 0 struct.new $b3)
+  (func (export "get3") (param (ref $b3)) (result (ref null $a3))
+    local.get 0 struct.get $b3 0)
+  (func (export "copy") (param (ref $acopy)) (result (ref $acopy)) local.get 0))
