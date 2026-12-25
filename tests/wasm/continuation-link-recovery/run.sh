@@ -37,7 +37,18 @@ link_pair padded receive
 # Bind across equivalent groups, then widen a fresh child before resuming it.
 link_pair bound bind
 link_pair widening bind
+# The handler returns a continuation through a nullable reply or resumes a typed query.
+link_pair spawn spawn
+link_pair ask ask
+# The declared slot type must survive a record parameter and a child-typed initializer.
+link_pair point slot
+link_pair stored slot
+# Pass a continuation through a callback, an equivalent global type and a second continuation.
+link_pair invoke invoke
+link_pair callback callback
+link_pair deep apply
 source "$fixtures/limits.sh"
+source "$fixtures/callbacks.sh"
 
 if [[ $kind == --adapter ]]; then
   for name in "${pending[@]}"; do compile_provider "$name" std/*.dx; done
@@ -60,6 +71,10 @@ for ((i = 0; i < ${#pairs[@]}; i += 2)); do
         echo '(register "host")'
         binary_module "$client"
         echo '(assert_return (invoke "run") (i32.const 42))'
+        if [[ $name == invoke ]]; then
+          echo '(assert_trap (invoke "absent") "null reference")'
+          echo '(assert_trap (invoke "reuse") "continuation already consumed")'
+        fi
       } >>"$work/$name.wast"
     done
   done

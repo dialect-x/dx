@@ -89,7 +89,7 @@ An active `elements` segment keeps its narrower type when it initializes a paren
 The reader checks the source against the segment and the segment against the table independently.
 A read-only record or array field can narrow its continuation type to a declared child.
 A mutable field must keep its original type.
-The [continuation suite](../../../../../tests/continuation-recovery.mjs) links original and recovered providers and consumers in both directions.
+The [continuation suite](../../../../../tests/wasm/continuation-link-recovery/run.sh) links original and recovered providers and consumers in both directions.
 
 Recover [`switch`](../wasm-interop/suspension.md#switching-between-continuations) as `cont/switch`.
 The peer’s final parameter is the outgoing continuation, supplied by Wasm.
@@ -157,7 +157,7 @@ Reads of uninitialized non-null locals report `UninitializedLocal`.
 Global declarations preserve continuation type, nullability and mutability.
 A continuation held in a global or table can take a record or return a mutable array declared in an earlier singleton group.
 For example, selecting a global of type `(Nullable (cont/T Point i32/T))` retains the declaration of `Point` even when no function is selected.
-The [linking tests](../../../../../tests/continuation-recovery.mjs) exchange a mutable global between original and rebuilt modules and resume its continuation with a record.
+The [linking tests](../../../../../tests/wasm/continuation-link-recovery/run.sh) exchange a mutable global between original and rebuilt modules and resume its continuation with a record.
 A local initializer may read an earlier immutable global of a compatible type or supply a matching typed null for a nullable global.
 A selected export pulls in its initializer dependencies.
 A read of a mutable global captures the reference before any later store.
@@ -169,6 +169,6 @@ A continuation read after the arm that assigned it still uses a cell.
 The [execution tests](../../../../../tests/continuation-recovery.mjs) resume both forms in Wasmtime and check that the rebuilt functions need no GC array.
 
 Run `tests/run-wasm.sh continuation-bind-recovery` for [selected and whole-module round trips](../../../../../tests/wasm/continuation-bind-recovery/operands.sh).
-Add `continuation-recovery` for [linked providers and consumers](../../../../../tests/continuation-recovery.mjs).
+Add `continuation-link-recovery` for [linked providers and consumers](../../../../../tests/wasm/continuation-link-recovery/run.sh).
 The fixture validates the original and rebuilt binaries with wasm-tools and compares results and traps in Wasmtime with stack switching enabled.
 Use `wasm-bodies` for instruction decoding.

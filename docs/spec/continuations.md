@@ -4,7 +4,7 @@
 
 [Wasm recovery](../../std/wasm.dx) preserves typed continuation references in tag parameters and replies.
 The tag, continuation and underlying function must each be a final root in a singleton recursion group.
-The [continuation tests](../../tests/continuation-recovery.mjs) link original and rebuilt modules in both directions and check payload and reply nullability separately.
+The [continuation tests](../../tests/wasm/continuation-link-recovery/run.sh) link original and rebuilt modules in both directions and check payload and reply nullability separately.
 
 [Continuation binding](../../.claude/skills/dx/references/wasm-interop/continuations.md#continuation-argument-inference) can now name a compatible destination through an expected type.
 The checker shares parameter and result variance rules with declared native callbacks.

@@ -51,7 +51,7 @@ The tests call selected and complete providers from an independent client, check
 [Typed function globals](../../tests/callback-recovery.mjs) preserve record arguments across module boundaries.
 The tests link original and rebuilt clients against selected and complete providers, replace a named or null callback and reject incompatible record layouts.
 
-[Continuation globals](../../tests/continuation-recovery.mjs) retain record parameters across imports, exports and typed null initializers.
+[Continuation globals](../../tests/wasm/continuation-link-recovery/run.sh) retain record parameters across imports, exports and typed null initializers.
 The linking tests pair each original and rebuilt provider with both clients.
 The standalone reader also preserves an array result when a continuation moves from a mutable global into a table before resumption.
 

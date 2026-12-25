@@ -8,7 +8,7 @@ The [Wasm reader](../../std/wasm.dx) validates a selected callback global throug
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/continuations.md) accepts a child-typed null for a global, table or element declared at a nullable parent continuation type.
 Read-only fields may narrow along the same parent chain.
-A [link test](../../tests/continuation-recovery.mjs) checks that a mutable global retains its declared parent type when a separate client writes and resumes a child.
+A [link test](../../tests/wasm/continuation-link-recovery/run.sh) checks that a mutable global retains its declared parent type when a separate client writes and resumes a child.
 
 [Active segment offsets](../../.claude/skills/dx/references/wasm-reader/tables.md#active-segment-offsets) can use immutable local or imported globals and constant addition, subtraction and multiplication.
 Wasm recovery preserves instance-specific placement, segment order and bounds traps for tables, Wasm32 memory and Memory64.

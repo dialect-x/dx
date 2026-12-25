@@ -81,7 +81,7 @@ The outer callback, relay and step use three levels.
 ```
 
 Run `tests/run-wasm.sh callback-recovery` for [nested parameters, results and null traps](../../../../../tests/callback-recovery.mjs).
-Add `continuation-recovery` for [mixed signatures across modules](../../../../../tests/continuation-recovery.mjs).
+Add `continuation-link-recovery` for [mixed signatures across modules](../../../../../tests/wasm/continuation-link-recovery/run.sh).
 
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.

@@ -22,11 +22,15 @@ recover_module() {
 }
 
 expect_failure() {
-  local name=$1 message=$2 entry=${3-run} status=0
-  "${engine[@]}" "$work/recover.wasm" "$entry" <"$work/$name.wasm" >"$work/$name.out" 2>"$work/$name.err" || status=$?
-  if [[ $status != 1 || -s $work/$name.out ]] || ! printf '%s\n' "$message" | cmp - "$work/$name.err"; then
+  local name=$1 message=$2 status=0 output
+  shift 2
+  output=$(mktemp -d "$work/$name.XXXXXX")
+  {
+    "${engine[@]}" "$work/recover.wasm" "$@" || status=$?
+  } <"$work/$name.wasm" >"$output/stdout" 2>"$output/stderr"
+  if [[ $status != 1 || -s $output/stdout ]] || ! printf '%s\n' "$message" | cmp - "$output/stderr"; then
     echo "Unexpected recovery result for $name (exit $status)" >&2
-    cat "$work/$name.err" >&2
+    cat "$output/stderr" >&2
     exit 1
   fi
 }
@@ -34,10 +38,14 @@ expect_failure() {
 reject_recovery() {
   local before=$1 status=0
   shift
-  "${validate_recovery[@]}" "$work/$before.wasm" 2>"$work/$before.validation" || status=$?
+  {
+    "${validate_recovery[@]}" "$work/$before.wasm" || status=$?
+  } 2>"$work/$before.validation"
   if [[ $status != 1 ]]; then echo "Expected validation failure for $before" >&2; exit 1; fi
   status=0
-  "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$before.wasm" >"$work/$before.out" 2>"$work/$before.err" || status=$?
+  {
+    "${engine[@]}" "$work/recover.wasm" "$@" || status=$?
+  } <"$work/$before.wasm" >"$work/$before.out" 2>"$work/$before.err"
   if [[ $status != 1 || -s $work/$before.out || ! -s $work/$before.err ]]; then
     echo "Expected recovery failure for $before" >&2
     cat "$work/$before.err" >&2

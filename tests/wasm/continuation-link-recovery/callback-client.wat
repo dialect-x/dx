@@ -1,0 +1,11 @@
+(module
+  (type $fn (func (param i32) (result i32)))
+  (type $k (cont $fn))
+  (type $cb (func (param (ref null $k)) (result (ref null $k))))
+  (type $alias (cont $fn))
+  (type $equivalent (func (param (ref null $alias)) (result (ref null $alias))))
+  (import "host" "callback" (global $callback (ref $equivalent)))
+  (func $id (type $fn) local.get 0)
+  (elem declare func $id)
+  (func (export "run") (result i32)
+    i32.const 42 ref.func $id cont.new $k global.get $callback call_ref $cb resume $k))

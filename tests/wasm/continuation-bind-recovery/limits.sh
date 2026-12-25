@@ -11,7 +11,7 @@ for width in 509 510; do
   "${validate_recovery[@]}" "$work/limit-$width.wasm"
 done
 recover_module limit-509 limit-509-1 run
-expect_failure limit-510 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots'
+expect_failure limit-510 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots' run
 
 # Valid Wasm can refer outside the group or use a subtype that the reader cannot represent.
 wasm-tools parse - -o "$work/outside.wasm" <<'WAT'
@@ -29,7 +29,7 @@ WAT
 unsupported='unsupported function signature or mismatched tail call results'
 for name in outside subtype; do
   "${validate_recovery[@]}" "$work/$name.wasm"
-  expect_failure "$name" "$unsupported"
+  expect_failure "$name" "$unsupported" run
 done
 
 # A continuation cannot serve as the parent of a function.
