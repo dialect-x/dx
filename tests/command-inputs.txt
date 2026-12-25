@@ -60,9 +60,9 @@ tests/commands/callback-fixture.sh callback-results callback-fields callback-par
 tests/commands/depth-fixture.sh expression-depth constructor-depth
 tests/commands/edit-fixture.sh fix select-calls select-output select-patch select-source select-tree select-typed
 tests/commands/git-fixture.sh git-graph git-libraries
-tests/commands/query-fixture.sh checkout-check checkout-session local-definitions position-queries repository-queries select-data select-directory select-resident select-session type-query type-reports
+tests/commands/query-fixture.sh checkout-build checkout-check checkout-session local-definitions position-queries repository-queries select-data select-directory select-resident select-session type-query type-reports
 tests/commands/select-fixture.sh select-data select-resident
-tests/commands/tool-checkout.sh cold-tools search-reuse checkout-stdin checkout-suite checkout-batch checkout-markdown checkout-workspace checkout-session checkout-check
+tests/commands/tool-checkout.sh cold-tools search-reuse checkout-stdin checkout-suite checkout-batch checkout-markdown checkout-workspace checkout-session checkout-check checkout-build
 tests/commands/type-cli.sh type-query
 tests/comment.test.dx guide-examples
 tests/component-string.c component-string

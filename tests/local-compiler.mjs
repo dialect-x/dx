@@ -319,12 +319,32 @@ function checkExplicit() {
   const fetch = spawnSync(dx, ['fetch', '--compiler', resolve(seed)], manifest)
   assert.equal(fetch.status, 1)
   assert.match(fetch.stderr, /No direct Git dependencies/)
+  // Model the same available memory for the Bash launcher and the JavaScript fallback.
+  const sessionProbe = join(root, 'session-probe')
+  const memory = join(root, 'session-proc')
+  const direct = process.platform === 'linux' && process.arch === 'x64'
+  if (direct) {
+    mkdirSync(join(memory, 'self'), {recursive: true})
+    mkdirSync(join(memory, 'worker'))
+    for (const name of ['memory.high', 'memory.max']) writeFileSync(join(memory, 'worker', name), 'max\n', {flag: 'wx'})
+    writeFileSync(join(memory, 'self/cgroup'), '0::/worker\n', {flag: 'wx'})
+    const script = readFileSync(dx, 'utf8')
+    const paths = 'local proc=/proc cgroups=/sys/fs/cgroup'
+    assert.ok(script.includes(paths))
+    writeFileSync(sessionProbe, script.replace(paths, 'local proc="$repo/session-proc" cgroups="$repo/session-proc"'),
+      {mode: 0o755, flag: 'wx'})
+  }
+  const sessionLauncher = bytes => {
+    if (!direct) return dx
+    writeFileSync(join(memory, 'meminfo'), 'MemAvailable: ' + Math.floor(bytes / 1024) + ' kB\n')
+    return sessionProbe
+  }
   // The public builder selects a project heap only when the worker has at least one GiB.
   for (const [available, mib] of [[2 ** 30 - 1, 32], [2 ** 30, 128]]) {
     const budget = 'data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + available)
-    const result = execFileSync(dx, ['build', '--compiler', resolve(seed), '--stdio', 'app.dx'], {
+    const result = execFileSync(sessionLauncher(available), ['build', '--compiler', resolve(seed), '--stdio', 'app.dx'], {
       cwd: app, input: 'build\n', encoding: 'utf8',
-      env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
+      env: {...env, DX_CACHE_DIR: join(work, 'session heaps'), EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
     })
     assert.deepEqual(JSON.parse(result), {ok: true})
   }
@@ -335,7 +355,7 @@ function checkExplicit() {
     const source = join(root, 'compiler', 'entry-' + size + '.dx')
     writeFileSync(source, '(fn main [] unit/T ())'.padEnd(size), {flag: 'wx'})
     for (const mode of ['check', 'build']) {
-      const result = execFileSync(dx, [mode, '--compiler', resolve(seed), '--stdio', source], {
+      const result = execFileSync(sessionLauncher(available), [mode, '--compiler', resolve(seed), '--stdio', source], {
         cwd: app, input: mode + '\n', encoding: 'utf8',
         env: {...env, DX_CACHE_DIR: join(work, 'session heaps'), EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
       })

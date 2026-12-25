@@ -152,6 +152,7 @@ Restart the session after replacing the compiler binary.
 ## Build sessions
 
 Use `./dx build --stdio FILE [-o OUTPUT] [--format wasm|wat]` for repeated edits to a command.
+The [portable publisher](../../../../../docs/spec/sessions.md) supports a seed-only checkout on Linux amd64 with Bash 5 and procfs.
 For a library or plugin use `./dx build --module --stdio FILE [-o OUTPUT] [--format wasm|wat]`.
 Send `build` followed by a newline and wait for one JSON line before making the next edit.
 The default output is the same as a one-shot build.

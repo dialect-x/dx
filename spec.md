@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-On Linux amd64 with Bash 5 and procfs, a checkout with only the compiler seed in `lib/` can [run resident checker sessions](docs/spec/sessions.md) without Node.
-Run `tests/commands.sh checkout-check` to check dependency diagnostics, positions and unsaved revisions.
+On Linux amd64 with Bash 5 and procfs, a checkout with only the compiler seed in `lib/` can [run resident builds](docs/spec/sessions.md) without Node.
+Run `tests/commands.sh checkout-build` to check Wasm and WAT publication through a failed edit and recovery.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Run `dx build --stdio` from a seed-only checkout without Node.
-Verify published modules and recovery from a failed revision with default and explicit compilers.
+Move the resident test command argument checks and escaped filter cases into a focused group that runs without Node.
+Compare diagnostics and replies with the existing command checks before removing the duplicates.
 
 ## Bootstrap details
 

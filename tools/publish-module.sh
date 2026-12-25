@@ -1,6 +1,6 @@
 # Publishes one validated build reply from the portable compiler session.
 publication_error() {
-  "${wasm_runner[@]}" "$repo/lib/session-line.wasm" error "$1" </dev/null
+  "${wasm_runner[@]}" "$framer" error "$1" </dev/null
 }
 
 # Pin the output directory across staging, input comparisons and the final rename.
@@ -75,7 +75,7 @@ build_reply() {
     printf '%s\n' '{"ok":true}'
   elif [[ $? == 2 ]]; then
     if [[ -s $work/printer ]]; then
-      "${wasm_runner[@]}" "$repo/lib/session-line.wasm" error < "$work/printer"
+      "${wasm_runner[@]}" "$framer" error < "$work/printer"
     else publication_error 'wasm-tools failed'
     fi
   else

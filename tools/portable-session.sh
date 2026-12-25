@@ -18,12 +18,19 @@ same_session() {
   if [[ $library == yes ]]; then [[ -f $manifest ]]; else [[ ! -e $manifest ]]; fi
 }
 
-# Select the checker heap once per worker from the entry and first request.
-checker_heap() {
+# Select the worker heap once from the entry and first request.
+session_heap() {
   local size=0 value=0 heap=67108864
   if [[ -f $entry && ! -L $entry ]]; then size=$(stat -c %s -- "$entry" 2>/dev/null) || size=0; fi
   available_memory 2>/dev/null || value=0
-  if [[ ${entry%/*} -ef $repo/compiler ]]; then
+  if [[ $mode == build ]]; then
+    heap=33554432
+    if (( value >= 1048576 )); then
+      heap=134217728
+      if (( size >= 32768 )); then heap=268435456; fi
+      if (( size >= 65536 && value >= 33554432 )) && [[ ${entry%/*} -ef $repo/compiler ]]; then heap=1610612736; fi
+    fi
+  elif [[ ${entry%/*} -ef $repo/compiler ]]; then
     heap=268435456
     if [[ $entry == *.test.dx ]]; then heap=536870912; fi
     if (( value >= 33554432 )) && [[ $entry == *.test.dx || $size -ge 65536 ]]; then heap=1610612736; fi
@@ -38,7 +45,7 @@ open_session() {
   local -a source=()
   close_session
   inspection_file "$workspace" --skip-size || return 1
-  if [[ $mode == check ]] && (( checkout_session )); then checker_heap; fi
+  if [[ $mode != test ]] && (( checkout_session )); then session_heap; fi
   exec {project}<"$directory" || return 1
   exec {standard}<"$repo/std" || return 1
   if [[ -n $workspace ]]; then exec {grant}<"$workspace" || return 1; fi
@@ -109,8 +116,11 @@ portable_session() {
   fi
   # Leave unsupported layouts to the general launcher before reading the first request.
   inspection_file "$workspace" --skip-size || return 0
+  # Keep the published compiler path for output checks and copy its pinned image.
+  if [[ $mode == build && -n $local_seed ]]; then session_compiler; fi
   stream_work || exit 1
-  if [[ -n $local_seed ]]; then
+  if [[ $mode == build && -n $local_seed ]]; then cp -- "$session_image" "$work/dx.wasm"
+  elif [[ -n $local_seed ]]; then
     if prepare_checkout "$work/dx.wasm" </dev/null; then :
     elif [[ $? == 1 ]]; then exit 1
     else release_stream_tool; return 0
