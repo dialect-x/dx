@@ -95,7 +95,8 @@ test_request() {
         type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
         if [[ -z $unsaved ]]; then
-          [[ -n $label && $test_jobs == 0 ]] && ! test_needs_session || return 1
+          [[ -z $workspace && $resident == 0 ]] || return 1
+          if [[ -n $label ]] && test_needs_session; then return 1; fi
         elif [[ $unsaved != stdin && $unsaved != block ]]; then return 1
         fi
         portable_checkout=1
@@ -118,7 +119,8 @@ test_request() {
   fi
   # Give the dX walker one preopen per directory and explicit files as labels only.
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -L $repo/std && ! -L $repo/tools ]] || return 1
-  if (( list && BASH_VERSINFO >= 5 && ! ${#test_selection[@]} )) &&
+  if (( portable_checkout && ${#test_selection[@]} )); then return 1; fi
+  if (( BASH_VERSINFO >= 5 && ! ${#test_selection[@]} )) &&
      [[ -z $workspace && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
     portable_checkout=1
   else
@@ -268,7 +270,8 @@ run_input_test() (
 # Keep the physical module for edit detection and compile its examples as one private block.
 expand_module_examples() {
   local reader=$repo/lib/test-files.wasm
-  if (( portable_checkout )); then
+  if [[ -n $portable_reader ]]; then reader=$portable_reader
+  elif (( portable_checkout )); then
     local compiler_choice=default run_module
     prepare_compiler_tool "$portable_image" test-files tools </dev/null || return 1
     reader=$run_module
@@ -352,11 +355,9 @@ cached_test() {
 }
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
-  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
+  local cache=${DX_CACHE_DIR:-$repo/_build}/$test_table_dir work= snapshot key base sum dir entry heap
   local standalone=$test_compiler compiler=$test_compiler run_module status=0 record target=${1-} fence=${2-}
   local page_block=$fence page_snapshot=${3-} page_digest=
-  # Share compiler and helper proofs with other checkout commands but keep portable tables separate.
-  if (( portable_checkout )); then cache=${cache%/*}/portable/dx-test-v1; fi
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "${5-$discovery_workspace}" --defer-heap && [[ ${#source[@]} == 2 || -n $target ]] &&
@@ -366,7 +367,7 @@ run_focused_test() (
   stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
-  prepare_test_helpers || exit 2
+  if [[ -z $portable_reader ]]; then prepare_test_helpers || exit 2; fi
   if [[ -z $page_block ]]; then
     if [[ -n $target ]]; then mkdir -p -- "$target" || exit 2; fi
     if ! file_excludes '@example' "$work/source"; then
@@ -502,6 +503,10 @@ session_test() {
 discover=0 listing=run page_stamp= portable_tests=0 portable_checkout=0
 test_args=("$@")
 test_request "$@" || test_fallback
+# Share helper proofs with checkout commands but isolate portable tables from native literal pools.
+test_table_dir=dx-test-v1
+if (( portable_checkout )); then test_table_dir=portable/dx-test-v1; fi
+portable_reader=
 if [[ $listing == run && $discover == 0 && $unsaved != page ]]; then return 0; fi
 # The source and compiler snapshots identify the exact request that produced this listing.
 list_saved() (
@@ -718,6 +723,10 @@ discover_test_files() {
     fi
     prepare_compiler_tool "/proc/self/fd/$fd" test-files tools </dev/null || return 2
     walker=$run_module
+    if [[ $action == --selected ]]; then
+      portable_reader=$walker
+      prepare_test_helpers "/proc/self/fd/$fd" </dev/null || return 2
+    fi
   fi
   "${wasm_runner[@]}" "${test_grants[@]}" "$walker" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
@@ -838,7 +847,7 @@ suite_grant() {
 # A filtered batch needs a matching module even for its first suite.
 # This hint can skip an unlikely attempt, but only the verifier can accept a module.
 try_suite_batch() {
-  local entry=${files[1]} key filter_hint modules=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1
+  local entry=${files[1]} key filter_hint modules=$test_tables
   [[ -n $filter ]] || return 0
   [[ $entry == /* ]] || entry=$PWD/${entry#./}
   [[ ! -e ${entry%/*}/dx.lib ]] || return 0
@@ -1122,7 +1131,7 @@ run_pages() {
 }
 # Share import hashes within each reader and preserve the plan positions across readers.
 restore_suites() {
-  local root modules=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 reader=$repo/lib/test-record.wasm
+  local root modules=$test_tables reader=$repo/lib/test-record.wasm
   local compiler=$test_compiler k entry dir
   local -a slots=() roots=() grants=()
   local -A seen=()
@@ -1244,7 +1253,7 @@ run_plan() {
   local -a sizes=() paths=()
   # A failed bulk reader can still leave individually reusable modules.
   if (( minimum_heap )) && [[ -z $filter && -z $discovery_workspace && -n $digest && $stage != *::* ]] &&
-      { (( restored )) || [[ ! -d ${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 ]]; }; then
+      { (( restored )) || [[ ! -d $test_tables ]]; }; then
     for k in "${missing[@]}"; do paths+=("${items[k]:1}"); done
     mapfile -t sizes < <(stat -c %s -- "${paths[@]}" 2>/dev/null)
     if (( ${#sizes[@]} != ${#missing[@]} )); then sizes=(); fi
@@ -1285,6 +1294,7 @@ list_discovered() (
   local work= i=1 j=0 limit execution_limit=1 size value failed=0 retry=0 dir file verified_ready=0
   local -a files=() group=() pids=() out=() err=() complete=() staged=()
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
+  local test_tables=${DX_CACHE_DIR:-$repo/_build}/$test_table_dir
   local -a listing_grant=()
   stream_work || exit 2
   if [[ -z $local_seed ]]; then

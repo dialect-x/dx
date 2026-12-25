@@ -174,9 +174,11 @@ For a loose module containing `@example`, the compiler expands the examples dire
 Execution builds the [example reader](../../tools/test-files.dx) from checkout sources and verifies its inputs before reuse.
 Both paths preserve the original source positions.
 
-For `dx test --list DIR`, the checkout builds the dX file walker on demand.
+For `dx test DIR` and `dx test --list DIR`, the checkout builds the dX file walker on demand.
 Multiple roots keep their argument order and overlapping roots list each suite once.
-Directory execution, Markdown discovery and workspace batches still need additional helpers in a source checkout.
+A batch shares one compiler snapshot, walker, wrapper and reporter across the selected suites.
+Run `tests/commands.sh checkout-batch` to check [report order, file errors and edits between runs](../../tests/commands/checkout-batch.sh).
+Markdown discovery and workspace batches still need additional helpers in a source checkout.
 
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.

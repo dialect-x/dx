@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-On Linux amd64 with Bash 5, a checkout with only the compiler seed in `lib/` can [list directories of dX tests](docs/spec/tests.md#portable-test-execution) without Node.
-Run `tests/commands.sh checkout-suite` to check overlapping roots, filtering, walker reuse and edits.
+On Linux amd64 with Bash 5, a checkout with only the compiler seed in `lib/` can [run multiple loose test files and directories](docs/spec/tests.md#portable-test-execution) without Node.
+Run `tests/commands.sh checkout-batch` to check report order, failure counts, table reuse and edits.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Run multiple loose test files in a seed-only checkout without Node.
-Verify ordered reports and failure counts across suites with both compiler selections.
+Run saved Markdown examples in a seed-only checkout without Node.
+Check filtered listings and failure locations across multiple fences with both compiler selections.
 
 ## Bootstrap details
 
