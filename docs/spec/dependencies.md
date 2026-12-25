@@ -72,6 +72,8 @@ Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) t
 ## Namespace aliases and binders
 
 The [resolver](../../compiler/symbol.dx) checks the complete suffix after the first slash before resolving an imported member.
+An alias suggestion also recognizes the namespace as written in a direct import, including a library dependency nickname.
+For example, after `(import scale/size :as measure)`, a call to `scale/size/width` can suggest `measure/width` when `width` is public and the choice is unique.
 The [tests](../../compiler/symbol.test.dx) cover slash operators, nested spellings and aliases that name ordinary modules.
 
 An import alias for `std/array`, `std/byte-array` or `std/text` qualifies the type, built-in operations and library functions together.

@@ -1,3 +1,4 @@
+(import library)
 (import signature)
 (import symbol)
 (import source)
@@ -438,6 +439,48 @@
       (text/= (symbol/alias-hint table "" (variant _ Global) "item/value") ". Did you mean 'b/value'?")
       (text/= (symbol/alias-hint table "client" (variant _ Global) "item/value") "")
       (text/= (symbol/alias-hint table "client" (variant _ Global) "right/item/value") ". Did you mean 'other/value'?"))))
+
+(fn/private package-index [(entry text/T)] symbol/T
+  (let load (lambda [(path text/T)] (result/T text/T text/T)
+    (match path
+      ("lib.dx" (variant _ Ok "(library \"app\" (depend sizes (path \"provider\")))"))
+      ("provider/lib.dx" (variant _ Ok "(library \"units\" (expose sheet))"))
+      ("main.dx" (variant _ Ok entry))
+      ("provider/sheet.dx" (variant _ Ok "(fn width [] i32/T 42) (fn/private hidden [] i32/T 0)"))
+      (_ (raise path))))
+    (match (library/resolve "." load)
+      ((Ok graph)
+        (match (source/load-library "main.dx" load false (variant _ None) (library/resolver graph))
+          ((Ok program) (match (collect program) ((Ok table) table) (_ (trap))))
+          (_ (trap))))
+      (_ (trap)))))
+
+(test "alias hints recognize a written local library nickname and the canonical provider"
+  (let/* [
+    (table (package-index "(import sizes/sheet :as s)"))
+    (twice (package-index "(import sizes/sheet :as s) (import sizes/sheet :as s)"))
+    (function (variant symbol/Kind Function))
+    (hint ". Did you mean 's/width'?")]
+    (and
+      (text/= (symbol/alias-hint twice "" function "sizes/sheet/width") hint)
+      (symbol/imports table "" "s/width" "units/sheet" "width")
+      (result/is-ok (symbol/lookup table "" function "s/width"))
+      (text/= (symbol/alias-hint table "" function "units/sheet/width") hint)
+      (text/= (symbol/alias-hint table "" function "sizes/sheet/width") hint))))
+
+(test "local library alias hints respect visibility, category, ambiguity and an owned prefix"
+  (let/* [
+    (table (package-index "(import sizes/sheet :as s)"))
+    (both (package-index "(import sizes/sheet :as s) (import sizes/sheet :as another)"))
+    (shadow (package-index "(import sizes/sheet :as s) (namespace shadow :as sizes (fn other [] i32/T 0))"))
+    (function (variant symbol/Kind Function))]
+    (and
+      (text/= (symbol/alias-hint table "" function "sizes/sheet/hidden") "")
+      (text/= (symbol/alias-hint table "" (variant _ Type) "sizes/sheet/width") "")
+      (symbol/imports both "" "another/width" "units/sheet" "width")
+      (text/= (symbol/alias-hint both "" function "sizes/sheet/width") "")
+      (symbol/imports shadow "" "sizes/other" "app/shadow" "other")
+      (text/= (symbol/alias-hint shadow "" function "sizes/sheet/width") ""))))
 
 (test "trait evidence requires a closed receiver and the same declarations and checking pass"
   (let/* [
