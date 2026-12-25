@@ -1,5 +1,6 @@
 (import contravariance)
 (import covariance)
+(import global)
 (import local-type)
 (import std/array)
 (import std/cli)
@@ -38,12 +39,15 @@
     (check "subject-all.wasm" false)
     (check "subject-again.wasm" false)
     (check "selected.wasm" true)
-    (check "table-run.wasm" true)))
+    (check "table-run.wasm" true)
+    (check "globals-run.wasm" true)
+    (global/check)))
 
 ; Generates local call fixtures or checks identity across module boundaries.
 (fn main [] unit/T
   (match (cli/args)
     ((:array) (boundaries))
+    ((:array "chain") (global/generate))
     ((:array "argument" op kind) (contravariance/generate op kind))
     ((:array "result" op kind) (covariance/generate op kind))
     ((:array op kind) (local-type/generate op kind))

@@ -79,22 +79,29 @@ recover_source subject subject-all
 recover_source subject selected run
 recover_source copy copy-all run
 test "$(grep -o ':wasm/parent ' "$work/copy-all.dx" | wc -l)" -eq 1
-build_checker local-type.dx contravariance.dx covariance.dx
+build_checker global.dx local-type.dx contravariance.dx covariance.dx
 source "$fixtures/variance.sh"
 source "$fixtures/local.sh"
 pending=(subject-all selected copy-all)
 source "$fixtures/table.sh"
 prepare_tables
+source "$fixtures/global.sh"
+prepare_globals
+source "$fixtures/record-global.sh"
+prepare_record_globals
 prepare_locals
 prepare_variance
 compile_recovered "${pending[@]}"
 recover_source subject-all subject-again
 recover_source table-all table-again
-compile_recovered subject-again table-again
+recover_source globals-all globals-again
+compile_recovered subject-again table-again globals-again
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 
 {
   check_tables
+  check_globals
+  check_record_globals
   check_locals
   check_variance
   binary_module provider

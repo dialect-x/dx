@@ -1,0 +1,70 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+; Emits a long chain whose last global is the only selected export.
+(fn generate [] unit/T
+  (let copies (array/init 4096 (lambda [i] (text/format "(global (ref $t) global.get " i ")")))
+    (cli/println (text/format "(module (type $t (func (result i32)))"
+      " (func $answer (type $t) i32.const 42) (global (ref $t) ref.func $answer)\n"
+      (text/join copies "\n")
+      "\n(export \"last\" (global 4096)) (export \"first\" (global 0)))"))))
+
+(fn/private read [(file text/T)] byte-array/T
+  (let bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap)))
+    (match (wasm/imports bytes) ((Ok (Empty)) bytes) (_ (trap)))))
+
+(fn/private index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+  (match (list/find exports (lambda [entry] (text/= (get entry name) name)))
+    ((Some {kind (Global) index i}) i)
+    (_ (trap))))
+
+(fn/private expect [(file text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected global initializer or export in " file)) (cli/exit 1))))
+
+; A shortcut to an earlier link would produce the same result on every call.
+(fn/private chain [(file text/T) (whole bool/T)] unit/T
+  (let/* [
+    (bytes (read file))
+    (exports (match (wasm/exports bytes) ((Ok entries) entries) (_ (trap))))
+    (globals (match (wasm/defined-globals bytes) ((Ok entries) entries) (_ (trap))))
+    (length (list/fold globals 0 (lambda [i entry]
+      (match (get entry initializer)
+        ((Link (RefFunc _) (Link (End) (Empty))) (if (= i 0) 1 -1))
+        ((Link (GlobalGet j) (Link (End) (Empty))) (if (and (> i 0) (= j (- i 1))) (+ i 1) -1))
+        (_ -1)))))]
+    (expect file (and (= length 4097) (= (index exports "last") 4096)
+      (if whole (and (= (list/length exports) 2) (= (index exports "first") 0))
+        (= (list/length exports) 1))))))
+
+(fn/private aliases [(file text/T)] unit/T
+  (let/* [
+    (bytes (read file))
+    (exports (match (wasm/exports bytes) ((Ok entries) entries) (_ (trap))))
+    (globals (match (wasm/defined-globals bytes) ((Ok entries) (array/of-list entries)) (_ (trap))))
+    (target (lambda [(name text/T)] i32/T
+      (match (get (array/get globals (index exports name)) initializer)
+        ((Link (RefFunc i) (Link (End) (Empty))) i)
+        (_ (trap)))))]
+    (expect file (= (target "erased") (target "saved")))))
+
+(fn/private selected [(name text/T) (target text/T)] unit/T
+  (let file (text/format name ".wasm")
+    (expect file (match (wasm/exports (read file))
+      ((Ok (Link {kind (Global) name n} (Empty))) (text/= n target))
+      (_ false)))))
+
+; Verifies callback aliases, selected global exports and every link in both recovered chains.
+(fn check [] unit/T
+  (do
+    (aliases "globals.wasm")
+    (aliases "globals-all.wasm")
+    (aliases "globals-again.wasm")
+    (selected "globals-saved" "saved")
+    (selected "globals-slot" "slot")
+    (selected "record-global-null-slot" "slot")
+    (selected "record-global-function-slot" "slot")
+    (chain "chain-last.wasm" false)
+    (chain "chain-all.wasm" true)))

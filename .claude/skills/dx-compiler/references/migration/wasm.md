@@ -137,6 +137,9 @@ The [visitor checks](../../../../../tests/wasm/callback-group-recovery/visitor.s
 Check the tail call itself because returning the argument directly also preserves its identity.
 Use `callback-group-recovery` for recursive groups with functions, records and arrays.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
+The [global checks](../../../../../tests/wasm/callback-subtype-recovery/global.sh) clear, replace and reset shared callbacks and check that immutable aliases still call the original function.
+The [dX checker](../../../../../tests/wasm/callback-subtype-recovery/global.dx) compares initializer targets and checks every link in the 4096-copy chain.
+The [record callback checks](../../../../../tests/wasm/callback-subtype-recovery/record-global.sh) instantiate a fresh provider before each client overwrites its slot.
 The [table checks](../../../../../tests/wasm/callback-subtype-recovery/table.sh) link a fresh table for each client and inspect active and passive initialization.
 The [observer](../../../../../tests/wasm/callback-subtype-recovery/table.wast) distinguishes type, null and bounds traps and verifies all slots after a rejected write.
 The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.
