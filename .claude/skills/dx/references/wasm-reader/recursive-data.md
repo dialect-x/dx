@@ -84,7 +84,7 @@ The same dependency is visible through `(array/T (FnRef Point i32/T))`.
 Resolve dependencies with an explicit work list.
 Inspect each signature index once per traversal and follow its parameter and result references before emitting the parent.
 A named record ends inline expansion, so a long chain of records connected by callbacks can exceed 16 records.
-The [callback tests](../../../../../tests/callback-recovery.mjs) check that each inline signature still has a depth limit of 16 and an expansion limit of 4,096 units.
+The [callback tests](../../../../../tests/wasm/callback-limit-recovery/record-field.dx) check that each inline signature still has a depth limit of 16 and an expansion limit of 4,096 units.
 Compare parent layouts using the canonical names of their children.
 Equivalent child indices share one declaration.
 Keep the containing storage invariant even when individual entries can widen.

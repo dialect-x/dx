@@ -42,7 +42,7 @@ For imports, indirect calls and dynamic casts to named callbacks, the reader che
 
 Equivalent groups share declarations by position.
 Two slots within one group stay distinct even if their parameters and results match.
-The [callback tests](../../../../../tests/callback-recovery.mjs) link exports recovered together and separately, reject swapped providers and invoke the chosen type through both a function reference and a table.
+The [callback tests](../../../../../tests/wasm/callback-entry-recovery/sibling.sh) link exports recovered together and separately, reject swapped providers and invoke the chosen type through both a function reference and a table.
 
 ## Functions with records and arrays
 
@@ -68,7 +68,7 @@ A function import can still require an unavailable nominal type if a sibling sig
 
 The reader normally names each member and lists the names in binary order in a single `wasm/rec`.
 Even an unused packed field affects whether another module can import a selected function.
-The [linking tests](../../../../../tests/callback-recovery.mjs) change the field width, swap a record and an array or switch a callback to a same-shaped sibling and check that each incompatible import fails.
+The [linking tests](../../../../../tests/wasm/callback-group-recovery/mixed.sh) change the field width, swap a record and an array or switch a callback to a same-shaped sibling and check that each incompatible import fails.
 
 If a cast or a direct external signature requires structural identity, the reader can preserve one trailing [compact identity marker](../types/recursion.md#compact-identity-markers).
 An example is a module that uses `option/T` internally and exports only scalar functions.

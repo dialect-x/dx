@@ -146,6 +146,44 @@
       (_ false)))]
     (if ok () (do (cli/eprintln (text/format "Unexpected keep body in " file)) (cli/exit 1)))))
 
+; The saved factory must be the incoming one and make must return its result unchanged.
+(fn/private nested [(file text/T) (name text/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (body (array/get bodies (function-index exports name)))
+    (ops (match (wasm/body-instructions bytes body) ((Ok items) items) (_ (trap))))
+    (ok (match name
+      ("saved" (match ops
+        ((Link (LocalGet i) (Link (End) (Empty))) (= i 0))
+        ((Link (LocalGet i) (Link (LocalSet j) (Link (LocalGet k) (Link (End) (Empty)))))
+          (and (= i 0) (= j k)))
+        (_ false)))
+      ("make" (match ops
+        ((Link (LocalGet i) (Link (CallRef _ _) rest)) (and (= i 0) (unchanged rest)))
+        (_ false)))
+      ("forward" (match ops
+        ((Link (LocalGet a) (Link (LocalGet b) (Link (LocalGet c) (Link (ReturnCallRef _ _) (Link (End) (Empty))))))
+          (and (= a 1) (= b 2) (= c 0)))
+        ((Link (LocalGet c) (Link (RefAsNonNull) (Link (LocalSet slot)
+          (Link (LocalGet a) (Link (LocalGet b) (Link (LocalGet used)
+            (Link (ReturnCallRef _ _) (Link (End) (Empty)))))))))
+          (and (= c 0) (= a 1) (= b 2) (= slot used) (> slot 2)))
+        (_ false)))
+      (_ false)))]
+    (if ok () (do (cli/eprintln (text/format "Unexpected " name " body in " file)) (cli/exit 1)))))
+
+(fn/private signature [(file text/T) (factory bool/T)] unit/T
+  (let/* [
+    (source (match (cli/read-file-text file) ((Ok data) data) (_ (trap))))
+    (leaf "(Nullable (FnRef i64/T i32/T i64/T))")
+    (inner (text/format "(FnRef " leaf " i32/T " leaf ")"))
+    (expected (if factory (text/format "(FnRef " inner ")") (text/format "(Nullable (FnRef " inner " i32/T))")))]
+    (if (text/contains source expected) ()
+      (do (cli/eprintln (text/format "Unexpected nested signature in " file)) (cli/exit 1)))))
+
 ; Verifies that entries, casts and recursive calls preserve function identity.
 (fn main [] unit/T
   (do
@@ -166,6 +204,14 @@
     (inventory "fail-all.wasm" false)
     (inventory "read.wasm" true)
     (inventory "read-all.wasm" true)
+    (nested "nested.wasm" "forward")
+    (nested "nested-forward.wasm" "forward")
+    (nested "nested.wasm" "saved")
+    (nested "nested-saved.wasm" "saved")
+    (nested "deep.wasm" "make")
+    (nested "deep-make.wasm" "make")
+    (signature "deep-apply.dx" false)
+    (signature "deep-make.dx" true)
     (cycles "self" false)
     (cycles "mutual" true)
     (sibling "forward-all.wasm")

@@ -154,7 +154,9 @@ The [record field limits](../../../../../tests/wasm/callback-limit-recovery/reco
 Use `callback-limit-recovery` for [nested signatures and expansion costs](../../../../../tests/wasm/callback-limit-recovery/expansion.dx) and [recursive groups](../../../../../tests/wasm/callback-limit-recovery/group.dx).
 Record fields, repeated visitors and factories consume the same expansion budget even when they refer to a shared canonical group.
 The [limit checks](../../../../../tests/wasm/callback-limit-recovery/run.sh) validate every input before checking recovery errors because a valid module can exceed the recovery budget.
-The broader `callback-recovery` group includes these shared drivers and the remaining typed function reference cases.
+The [nested callback checks](../../../../../tests/wasm/callback-entry-recovery/nested.sh) call original and individually recovered functions with independent factories and i64 inputs above the exact integer range of a JavaScript number.
+The [observer](../../../../../tests/wasm/callback-entry-recovery/nested.wast) distinguishes returned callbacks by behavior and the [checker](../../../../../tests/wasm/callback-entry-recovery/check.dx) verifies which reference reaches the caller.
+The broader `callback-recovery` group includes the shared drivers and the [exact import and custom descriptor checks](../../../../../tests/callback-recovery.mjs) on V8.
 Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading, diagnostics and indirect dispatch without Node.
 When an open and a final function type have identical slots, name both types explicitly in the [WAST client](../../../../../tests/wasm/cli-indirect-recovery/open.wast).
 An abbreviated parameter and result list can resolve to the open type.

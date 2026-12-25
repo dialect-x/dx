@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Wasm types and recovery](index.md#wasm-types-and-recovery) · [Glossary](../glossary.md)
 
 The [Wasm reader](../../std/wasm.dx) uses `ref/values` for imported functions with zero or multiple Wasm results.
-[Callback tests](../../tests/callback-recovery.mjs) check native signatures and identity after erasure and storage in a typed table.
+[Callback tests](../../tests/wasm/callback-entry-recovery/run.sh) check native signatures and identity after erasure and storage in a typed table.
 
 [Wasm recovery](../../std/wasm.dx) recognizes corresponding callback and record types across copies of a recursion group.
 The callback and its position contribute to group identity even when no field references it.
@@ -12,7 +12,7 @@ The [linker](../../tests/wasm/cli-callback-recovery/siblings.sh) and [runtime te
 
 [Wasm recovery](../../std/wasm.dx) retains open and derived function types within ordered recursion groups.
 An internal parent keeps its slot and an external parent keeps its identity even when a sibling has an identical signature.
-The [callback tests](../../tests/callback-recovery.mjs) link rebuilt children through both declarations, check wider parameters and narrower results and keep null calls trapping at runtime.
+The [callback tests](../../tests/wasm/callback-group-recovery/subtype.sh) link rebuilt children through both declarations, check wider parameters and narrower results and keep null calls trapping at runtime.
 
 [Named native callbacks](../../.claude/skills/dx/references/types/native.md) can take or return themselves and other callbacks in the same cycle.
 The checker follows one layer of a declared signature at a time and still rejects cycles of plain aliases.
@@ -23,7 +23,7 @@ The checker follows one layer of a declared signature at a time and still reject
 Run `tests/run-wasm.sh cli-indirect-recovery` to check [indirect dispatch](../../tests/wasm/cli-indirect-recovery/check.dx) before and after recovering either export or both.
 The fixture checks the export order, ordinary and tail calls and the distinct traps for a wrong signature and a missing table slot.
 A [recursive singleton](../../tests/wasm-recovery.test.dx) stays distinct from a separate callback with the same visible slots.
-The [linking tests](../../tests/callback-recovery.mjs) also cover recursive result references through a table and reject hidden record types at dynamic casts.
+The [linking tests](../../tests/wasm/callback-entry-recovery/cycle.sh) cover recursive result references through a table and the [record checks](../../tests/wasm/callback-group-recovery/record.sh) reject hidden record types at dynamic casts.
 
 The [Wasm reader](../../std/wasm.dx) retains the declared pair type when it removes a block label from a multi-result expression.
 Destructuring can then recover the result slots even when every arm returns, throws or traps.
@@ -31,23 +31,23 @@ The [execution tests](../../tests/wasm-sections.mjs) compare both arms of a cond
 
 [Function reference tests and casts](../../.claude/skills/dx/references/types/casts.md) accept `funcref` and `non-null-funcref` targets without requiring a signature.
 The [Wasm reader](../../std/wasm.dx) preserves nullability when recovering these instructions.
-[Recovery tests](../../tests/callback-recovery.mjs) check that a cast evaluates its operand once and traps on null before the next host call.
+[Recovery tests](../../tests/wasm/callback-entry-recovery/cast.wast) check that a cast evaluates its operand once and traps on null before the next host call.
 
 [Function cast branches](../../.claude/skills/dx/references/wasm-reader.md) can consume a typed callback or a null-only reference when the instruction declares an erased source.
 The reader preserves the declared type and the remaining nullability on a failed cast.
-The [callback checks](../../tests/callback-recovery.mjs) exercise a literal function and a host call through both branch instructions.
+The [callback checks](../../tests/wasm/callback-entry-recovery/branch.wast) exercise a literal function and a host call through both branch instructions.
 
-The [callback field tests](../../tests/callback-recovery.mjs) exercise standalone open and derived functions stored in records and arrays.
+The [callback field tests](../../tests/wasm/callback-field-recovery/run.sh) exercise standalone open and derived functions stored in records and arrays.
 Recovery preserves the declared type across construction, nullable reads and updates by an independent client.
 Immutable fields can narrow to a child callback in a derived layout while mutable fields remain invariant.
 Callbacks in the same recursive group as their record retain separate rules.
 
 Callback globals retain their declared function type when the initializer is a child.
 The reader emits explicit widening for initializers and assignments and keeps reads of open and derived globals at their declared type.
-The [callback global tests](../../tests/callback-recovery.mjs) link original and rebuilt modules, update a shared mutable cell and reject narrowing on initialization, read or write.
+The [callback global tests](../../tests/wasm/callback-subtype-recovery/global.sh) link original and rebuilt modules, update a shared mutable cell and reject narrowing on initialization, read or write.
 
 The reader preserves named callback subtypes in parameters and results, including nested callbacks and multiple results.
-The [boundary tests](../../tests/callback-recovery.mjs) link a separate provider and client before and after two recovery passes.
+The [boundary tests](../../tests/wasm/callback-subtype-recovery/run.sh) link a separate provider and client before and after two recovery passes.
 Equivalent derived types share a declaration only when their parent chains agree.
 An import cannot hide a nominal record in an ancestor by widening its parameter in a child signature.
 
@@ -69,7 +69,7 @@ Ordinary calls keep the parent’s static result types.
 A tail call checks the parent’s results against the caller before forwarding the child’s results in one step.
 
 The reader preserves standalone open and derived function declarations for local callbacks.
-The [callback tests](../../tests/callback-recovery.mjs) cover nullable locals, explicit widening at assignment and ordinary and tail calls through a parent.
+The [callback tests](../../tests/wasm/callback-subtype-recovery/local.sh) cover nullable locals, explicit widening at assignment and ordinary and tail calls through a parent.
 The reader checks the declared edges and charges ancestor signatures against the callback expansion limits.
 Whole-module recovery retains unreferenced open functions while selected recovery only names reachable declarations.
 The [CLI tests](../../tests/wasm/cli-callback-recovery/reexports.sh) link a re-exported open import to its original provider.
@@ -96,7 +96,8 @@ Each nested reference must point to an earlier type.
 The reader allows 4,096 expanded callback nodes and slots per enclosing signature, counting each use of a shared type.
 The reader reports `CallbackDepthLimit` or `CallbackSizeLimit` for an oversized exported signature and the recovery command prints the corresponding limit.
 Handwritten dX types are independent of these recovery limits.
-The [execution tests](../../tests/callback-recovery.mjs) check function identity, null traps, nested type mismatches and both recovery limits.
+The [execution tests](../../tests/wasm/callback-entry-recovery/nested.sh) check function identity, null traps and nested type mismatches.
+The [limit tests](../../tests/wasm/callback-limit-recovery/run.sh) check both recovery limits.
 
 ## Records and arrays in signatures
 

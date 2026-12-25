@@ -45,10 +45,10 @@ It can recover nullable array references in indirect call signatures when their 
 
 ## Stored callback signatures
 
-[Callback fields and array elements](../../tests/callback-recovery.mjs) now retain records referenced only through a stored function signature.
+[Callback fields and array elements](../../tests/wasm/callback-field-recovery/check.dx) now retain records referenced only through a stored function signature.
 The tests call selected and complete providers from an independent client, check 128 successive record boundaries and reject imports that require unavailable package identity.
 
-[Typed function globals](../../tests/callback-recovery.mjs) preserve record arguments across module boundaries.
+[Typed function globals](../../tests/wasm/callback-subtype-recovery/record-global.sh) preserve record arguments across module boundaries.
 The tests link original and rebuilt clients against selected and complete providers, replace a named or null callback and reject incompatible record layouts.
 
 [Continuation globals](../../tests/wasm/continuation-link-recovery/run.sh) retain record parameters across imports, exports and typed null initializers.
@@ -60,7 +60,7 @@ The [continuation tests](../../tests/wasm/continuation-recovery/run.sh) resume v
 A separate test passes a record to the resumed function and checks that selecting only the enclosing record keeps the parameter type visible.
 
 [Recursive record callbacks](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can receive and return earlier standalone typed function references.
-The [linking tests](../../tests/callback-recovery.mjs) preserve function identity and reject differences in inner parameter width or nullability.
+The [linking tests](../../tests/wasm/callback-entry-recovery/nested.sh) preserve function identity and reject differences in inner parameter width or nullability.
 The callback field counts as level one and shares its 4,096 expansion units across nested signatures.
 
 [Recursive record callbacks](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can reference earlier records and arrays including members of recursive aggregate groups.

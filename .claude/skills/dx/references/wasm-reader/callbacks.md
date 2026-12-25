@@ -24,7 +24,7 @@ Reject `call_ref` on such a value even if the last write stored a known function
 Use typed callbacks for a known signature.
 
 For an erased function target, the reader writes `funcref` for `(ref null func)` and `non-null-funcref` for `(ref func)`.
-The [cast tests](../../../../../tests/callback-recovery.mjs) check that the operand runs once and a failing cast traps before the next host call.
+The [cast tests](../../../../../tests/wasm/callback-entry-recovery/cast.wast) check that the operand runs once and a failing cast traps before the next host call.
 
 For a runtime function reference and a supported indexed function target, recover `ref.test` as `ref/test` and `ref.cast` as `ref/cast`.
 The checked result can be called with `call_ref` or `return_call_ref`.
@@ -80,7 +80,7 @@ The outer callback, relay and step use three levels.
 (FnRef (FnRef (Nullable (FnRef i64/T i32/T i64/T)) i32/T (Nullable (FnRef i64/T i32/T i64/T))) i32/T)
 ```
 
-Run `tests/run-wasm.sh callback-recovery` for [nested parameters, results and null traps](../../../../../tests/callback-recovery.mjs).
+Run `tests/run-wasm.sh callback-recovery` for [nested parameters, results and null traps](../../../../../tests/wasm/callback-entry-recovery/nested.sh).
 Add `continuation-link-recovery` for [mixed signatures across modules](../../../../../tests/wasm/continuation-link-recovery/run.sh).
 
 `SignatureScope` controls type lookup.

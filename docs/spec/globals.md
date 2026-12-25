@@ -4,7 +4,7 @@
 
 The [emitter](../../compiler/emit.dx) follows chains of earlier globals on an explicit work list.
 The [pipeline tests](../../compiler/pipeline.test.dx) check the indices of shared dependencies.
-The [Wasm reader](../../std/wasm.dx) validates a selected callback global through its entire initializer chain in tail position and the [execution tests](../../tests/callback-recovery.mjs) check function identity.
+The [Wasm reader](../../std/wasm.dx) validates a selected callback global through its entire initializer chain in tail position and the [execution tests](../../tests/wasm/callback-subtype-recovery/global.dx) check function identity.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/continuations.md) accepts a child-typed null for a global, table or element declared at a nullable parent continuation type.
 Read-only fields may narrow along the same parent chain.

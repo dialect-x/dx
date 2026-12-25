@@ -53,7 +53,7 @@ The [reader](../../std/wasm.dx) recovers direct record slots on imported functio
 [Link tests](../../tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](../../tests/wasm/cli-indirect-recovery/records.sh) distinguish equal-looking siblings.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) recovers cycles between records, arrays and native callbacks.
-The [linking tests](../../tests/callback-recovery.mjs) check calls across modules and reject a different sibling order or nullability.
+The [linking tests](../../tests/wasm/callback-group-recovery/member.sh) check calls across modules and reject a different sibling order or nullability.
 
 The [Wasm reader](../../std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to a structural record or declared array.
 [Execution tests](../../tests/gc-recovery.mjs) exchange packed records between original and recovered modules and check that incompatible layouts still trap.

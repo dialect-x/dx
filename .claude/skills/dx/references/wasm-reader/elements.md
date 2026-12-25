@@ -96,7 +96,7 @@ Selecting a typed or erased function global by export name retains its initializ
 A re-exported import retains the host callback.
 An imported or locally defined global can hold a callback whose signature references an earlier standalone record.
 For example, selecting a cell of type `(Nullable (FnRef Point i32/T))` retains the declaration of `Point` even when the initializer is a typed null.
-The [callback tests](../../../../../tests/callback-recovery.mjs) link the selected cell to an independent client that replaces the function and calls it with a freshly constructed record.
+The [callback tests](../../../../../tests/wasm/callback-subtype-recovery/record-global.sh) link the selected cell to an independent client that replaces the function and calls it with a freshly constructed record.
 Equivalent function indices can share the cell when they refer to the same record type.
 A different field width makes the signatures incompatible.
 Test selection separately from whole-module recovery.

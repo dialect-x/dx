@@ -53,7 +53,7 @@ Wasm recovery carries each table’s address type through active segments, indir
 Active element segments accept an optional reference type between the offset and the entries.
 The compiler validates the entries against that type and the segment against the table before emitting the declared segment type.
 A typed table call can request a related named signature and the runtime checks the selected entry.
-The [callback table tests](../../tests/callback-recovery.mjs) compare original and rebuilt providers and consumers, including shared updates, active and passive initialization, tail calls and traps.
+The [callback table tests](../../tests/wasm/callback-subtype-recovery/table.sh) compare original and rebuilt providers and consumers, including shared updates, active and passive initialization, tail calls and traps.
 
 Use `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` to select a [named callback](../../.claude/skills/dx/references/types/native.md) in an erased function table.
 The annotation also works on `table/call-values`.

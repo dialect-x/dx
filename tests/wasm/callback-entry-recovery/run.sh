@@ -3,6 +3,8 @@ source "$fixtures/cycle.sh"
 prepare_cycles
 source "$fixtures/sibling.sh"
 prepare_siblings
+source "$fixtures/nested.sh"
+prepare_nested
 # Both branches widen the first value, so the fallthrough call needs a cast.
 for name in branch fail; do
   op=br_on_cast
@@ -25,7 +27,7 @@ recover_source cast cast-all
 recover_source read read-all
 cp "$fixtures"/{api,direct}.dx "$work/"
 compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all \
-  self-all mutual-all self-run mutual-run "${sibling_builds[@]}"
+  self-all mutual-all self-run mutual-run "${sibling_builds[@]}" "${nested_builds[@]}"
 recover_source mark-all mark-again
 recover_source direct direct-all
 for name in self mutual; do
@@ -48,6 +50,7 @@ build_checker
 (register "host")
 WAST
   check_siblings
+  check_nested
   binary_module provider '$provider'
   echo '(register "host" $provider)'
   calls=0

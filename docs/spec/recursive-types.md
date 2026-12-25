@@ -11,12 +11,12 @@ The [record checker](../../compiler/record.dx) accepts `:wasm/structural` on con
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) preserves functions grouped with records and arrays in any order.
 Selecting one function keeps every sibling that determines its type, including packed fields and parent links.
-The [linking tests](../../tests/callback-recovery.mjs) pass the recovered function to an independent client and reject a provider that changes a single field width.
+The [linking tests](../../tests/wasm/callback-group-recovery/mixed.sh) pass the recovered function to an independent client and reject a provider that changes a single field width.
 
 A [Wasm recursion group](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) can refer to any sibling function, record or array through signatures, fields and elements.
 Parents still precede their children.
 The reader compares references by group position, nullability and exactness and charges nested callback shapes against the signature limit.
-The [callback tests](../../tests/callback-recovery.mjs) link independently compiled providers and consumers and reject groups that refer to a different sibling with the same layout.
+The [callback tests](../../tests/wasm/callback-group-recovery/earlier.sh) link independently compiled providers and consumers and reject groups that refer to a different sibling with the same layout.
 
 A [mixed Wasm recursion group](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) can refer to records and arrays in earlier groups through signatures, fields, elements and parent links.
 A [local tag](../../tests/wasm/cli-callback-recovery/tags.sh) can use a stable signature even when a sibling requires a package identity.
@@ -31,7 +31,7 @@ Declared [immutable arrays of numbers and abstract GC references](../../.claude/
 [Recovery tests](../../tests/gc-recovery.mjs) exchange arrays across modules and check storage width, parent identity and recursion group position.
 
 [Mixed recursion groups](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can pair a record with an open or derived native callback whose signature uses earlier types.
-[Independent clients](../../tests/callback-recovery.mjs) check that equivalent parent groups share a declaration and a different companion field prevents linking.
+[Independent clients](../../tests/wasm/callback-group-recovery/record.sh) check that equivalent parent groups share a declaration and a different companion field prevents linking.
 The [command checks](../../tests/wasm/cli-recovery-session/groups.sh) keep the open group during whole-module recovery and omit it when selecting an unrelated function.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) recovers a mutually recursive pair of a function and a continuation.
@@ -47,13 +47,13 @@ The [reader](../../std/wasm.dx) checks each continuation's callback ancestry bef
 [Tests](../../tests/wasm/continuation-link-recovery/limits.sh) link the recovered declarations and exercise the signature limits with shared callbacks.
 
 The Wasm reader recovers function imports and indirect calls that take a callback from the same [function group](../../.claude/skills/dx/references/wasm-reader/groups.md).
-The [boundary checks](../../tests/callback-recovery.mjs) link a recovered client to an independent provider and reject private record types nested inside callbacks.
+The [boundary checks](../../tests/wasm/callback-entry-recovery/sibling.sh) link a recovered client to an independent provider and reject private record types nested inside callbacks.
 Cached groups count toward both signature limits, so resolving inner types first cannot bypass either check.
 
 Recovery retains [groups of function types](../../.claude/skills/dx/references/wasm-reader/groups.md) in binary order.
 Members can refer to one another in either order when the references form no cycle.
 Selecting a single export preserves every sibling type while omitting unused bodies.
-The [callback tests](../../tests/callback-recovery.mjs) link independent providers and consumers, reject swapped slots with identical signatures and check that equivalent groups share declarations.
+The [callback tests](../../tests/wasm/callback-group-recovery/group.sh) link independent providers and consumers, reject swapped slots with identical signatures and check that equivalent groups share declarations.
 
 Use `:wasm/type` on [function imports](../../.claude/skills/dx/references/wasm-interop/imports.md) to preserve a named callback's group across modules.
 The annotation works with `import/fn` and `import/values` and retains host effect checks.

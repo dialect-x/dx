@@ -56,7 +56,7 @@ The tests check the exact i64 result and count side effects across direct and in
 
 In a two-member group the callback can be open or extend an earlier open callback if its signature uses neither member of the group.
 Its slots can refer to earlier declared functions.
-The [group checks](../../../../../tests/callback-recovery.mjs) link duplicate parent groups and distinguish callbacks whose companion records differ by one field.
+The [group checks](../../../../../tests/wasm/callback-group-recovery/record.sh) link duplicate parent groups and distinguish callbacks whose companion records differ by one field.
 An immutable field can narrow to the child callback while a mutable field keeps its inherited type.
 A dynamic cast can target the callback when its parameters, results and ancestors preserve identity across modules.
 

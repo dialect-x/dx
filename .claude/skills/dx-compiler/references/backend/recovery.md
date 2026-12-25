@@ -16,7 +16,7 @@ Rebuilding both ends together can hide a shared signature error.
 For tests asserting source positions in call diagnostics, use `marked` in [the diagnostic suite](../../../../../compiler/diagnostic.test.dx) to identify the offending token.
 
 For callback global chains, select the final global itself as well as a function that reads it.
-A function can inline a private initializer and skip the chain validation needed by a [global export](../../../../../tests/callback-recovery.mjs).
+A function can inline a private initializer and skip the chain validation needed by a [global export](../../../../../tests/wasm/callback-subtype-recovery/global.dx).
 
 For changes to recovered GC types, start with `tests/run-wasm.sh gc-recovery` and run `tests/run-wasm.sh wasm-interface` at integration.
 The latter includes GC, callback, atomic and SIMD recovery.
@@ -47,7 +47,7 @@ The compiler may introduce typed locals or block results absent from the origina
 Exercise calls after both passes.
 To isolate a nested signature mismatch, keep the outer import signature fixed and vary just one callback slot in its record.
 For a dX byte fixture, derive the section lengths and payloads with `wasm-tools parse FILE.wat | wasm-tools strip --all | od -An -tu1` when custom sections are irrelevant.
-When adding support for a nested type, check the rejection cases in [Wasm interfaces](../../../../../tests/wasm-sections.mjs), [callback recovery](../../../../../tests/callback-recovery.mjs), [GC recovery](../../../../../tests/gc-recovery.mjs) and [CLI recovery](../../../../../tests/wasm/cli-recovery-session/groups.sh).
+When adding support for a nested type, check the rejection cases in [Wasm interfaces](../../../../../tests/wasm-sections.mjs), [callback recovery](../../../../../tests/wasm/callback-entry-recovery/nested.sh), [GC recovery](../../../../../tests/gc-recovery.mjs) and [CLI recovery](../../../../../tests/wasm/cli-recovery-session/groups.sh).
 For a recursive visitor, give the positive WAT fixture an explicit `(type $visit)` on the function.
 Repeat the signature inline in a negative case and check that recovery rejects the distinct singleton type.
 Test a callback as the only path to the concrete type so a direct parameter cannot hide a missing declaration or cause an unrelated import rejection.

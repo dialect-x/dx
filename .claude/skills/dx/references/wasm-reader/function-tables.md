@@ -47,7 +47,7 @@ If the recovered function is also exported, its `export/values` entry shares tha
 
 For a standalone open or derived callback, recovery writes the active segment’s declared type between the offset and the entries.
 A child segment can initialize a parent table without changing the parent type seen by readers.
-The [callback table tests](../../../../../tests/callback-recovery.mjs) check shared updates, null entries and runtime dispatch after two recovery passes.
+The [callback table tests](../../../../../tests/wasm/callback-subtype-recovery/table.sh) check shared updates, null entries and runtime dispatch after two recovery passes.
 
 A mismatched `call_indirect` signature on a typed table is valid Wasm.
 When the requested signature and the element type are related by inheritance, the reader preserves the requested type so the runtime can check the chosen entry.
