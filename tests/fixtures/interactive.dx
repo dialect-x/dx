@@ -1,0 +1,109 @@
+(import std/cli)
+(import std/process)
+(import std/result)
+
+(type/alias Check (result/T unit/T process/Error)) ; Reports a child operation failure.
+
+(fn/private expect [(ok bool/T)] unit/T
+  (if ok () (trap)))
+
+(fn/private receive [(child process/Child) (n i32/T)] Check
+  (if (= n 0) (variant _ Ok ())
+    (match (try/result (process/read child 1000))
+      ((Stdout bytes)
+        (do (cli/write-bytes bytes)
+          (receive child (- n (byte-array/length bytes)))))
+      (_ (trap)))))
+
+(fn/private echo [(child process/Child) (bytes byte-array/T)] Check
+  (do (try/result (process/write child bytes))
+    (receive child (byte-array/length bytes))))
+
+(fn/private converse [(child process/Child)] Check
+  (do
+    (expect (match (try/result (process/read child 5)) ((Idle) true) (_ false)))
+    (try/result (echo child (byte-array/literal 102 105 114 115 116 10)))
+    ; Force a split inside the UTF-8 encoding of 雪.
+    (try/result (echo child (byte-array/literal 233)))
+    (try/result (echo child (byte-array/literal 155 170 10)))
+    (try/result (process/close-input child))
+    (expect (match (try/result (process/read child 1000)) ((Done (Exited 0)) true) (_ false)))
+    (variant _ Ok ())))
+
+(fn/private drain [(child process/Child) (out i32/T) (err i32/T)] Check
+  (match (try/result (process/read child 2000))
+    ((Stdout bytes) (drain child (- out (byte-array/length bytes)) err))
+    ((Stderr bytes) (drain child out (- err (byte-array/length bytes))))
+    ((Done (Exited 37)) (do (expect (and (= out 0) (= err 0))) (variant _ Ok ())))
+    (_ (trap))))
+
+(fn/private pressure [(child process/Child)] Check
+  (do (try/result (process/write child (byte-array/repeat 0 1048576)))
+    (try/result (process/close-input child))
+    (drain child 1048576 524288)))
+
+(fn/private signal [(child process/Child) (interrupt bool/T)] Check
+  (do (try/result (if interrupt (process/interrupt child) (process/terminate child)))
+    (expect (match (try/result (process/read child 1000))
+      ((Done (Signaled n)) (= n (if interrupt 2 15)))
+      (_ false)))
+    (variant _ Ok ())))
+
+(fn/private cat [(use (-> process/Child Check))] Check
+  (process/with-child "/usr/bin/cat" (array/literal text/T) 10 5000 use))
+
+(fn/private wait [(child process/Child)] Check
+  (do (try/result (process/read child 2000)) (variant _ Ok ())))
+
+; Exercises cleanup across an exception handled outside the callback.
+(tag stop [i32/T])
+
+(fn/private checks [] Check
+  (let/* [
+    (empty (array/literal text/T))
+    (old (try/result (process/with-child "/usr/bin/cat" empty 0 5000
+      (lambda [(child process/Child)] (result/T process/Child process/Error) (variant _ Ok child)))))]
+    (do
+      (expect (= (try (do (cat (lambda [_] (throw stop 41))) 0)
+        (catch stop [n] n)) 41))
+      (try/result (cat (lambda [child]
+        (do
+          (expect (match (process/read old 0) ((Err (InvalidArgument)) true) (_ false)))
+          (expect (match (cat wait) ((Err (InvalidArgument)) true) (_ false)))
+          (signal child true)))))
+      (try/result (cat (lambda [child] (signal child false))))
+      (expect (match (process/with-child "/usr/bin/cat" empty 0 50 wait)
+        ((Err (TimeLimit)) true) (_ false)))
+      (expect (match (process/with-child "/bin/false" empty 0 1000 wait)
+        ((Err (Denied)) true) (_ false)))
+      (expect (match (process/with-child "/missing" empty 0 1000 wait)
+        ((Err (Host 2)) true) (_ false)))
+      (let args (array/literal text/T "-c" "head -c 524288 /dev/zero >&2; cat; exit 37")
+        (do
+          (expect (match (process/with-child "/bin/sh" args 1572863 5000 pressure)
+            ((Err (OutputLimit)) true) (_ false)))
+          (process/with-child "/bin/sh" args 1572864 5000 pressure))))))
+
+(fn/private lifetime [(mode text/T)] Check
+  (process/with-child "/bin/sh" (array/literal text/T "-c" "echo $$; exec /usr/bin/sleep 30")
+    32 (if (text/= mode "watch") 300 10000)
+    (lambda [child]
+      (do
+        (match (try/result (process/read child 1000))
+          ((Stdout bytes) (cli/write-bytes bytes))
+          (_ (trap)))
+        (match mode
+          ("trap" (trap))
+          ("early" (variant _ Ok ()))
+          (_ (do (cli/read-bytes)
+            (expect (match (process/read child 0) ((Err (TimeLimit)) true) (_ false)))
+            (variant _ Ok ()))))))))
+
+; Exercises the public interactive API in the native command and script hosts.
+(fn main [] unit/T
+  (match (match (array/get (cli/args) 0)
+    ("echo" (cat converse))
+    ("checks" (checks))
+    (_ (lifetime (array/get (cli/args) 0))))
+    ((Ok _) ())
+    (_ (trap))))

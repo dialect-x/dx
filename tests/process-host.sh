@@ -216,3 +216,45 @@ cat >repeat.dx <<'DX'
 DX
 "$repo/dx" build --allow-run /bin/sh --allow-run /missing repeat.dx --format native -o repeat
 [[ $(ulimit -n 32; timeout 10 ./repeat) == ok ]]
+
+fixture=$repo/tests/fixtures/interactive.dx
+"$repo/dx" run --allow-run /usr/bin/cat "$fixture" echo >echo.out
+printf 'first\n雪\n' | cmp - echo.out
+"$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/cat --allow-run /missing \
+  "$fixture" --format native -o live
+timeout 12 ./live checks <&-
+pid=$(./live early)
+[[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+if ./live trap >pid 2>failure; then exit 1; fi
+grep -Fq 'wasm trap' failure
+read -r pid <pid
+[[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+
+# Keep the callback blocked outside the process host while the watchdog expires.
+mkfifo control
+exec 9<>control
+for mode in watch death; do
+  ./live "$mode" <&9 >"$mode.pid" &
+  host=$!
+  for ((i=0; i<200; i++)); do
+    [[ ! -s $mode.pid ]] || break
+    sleep 0.01
+  done
+  read -r pid <"$mode.pid"
+  [[ $pid =~ ^[0-9]+$ && -e /proc/$pid ]]
+  if [[ $mode == death ]]; then
+    kill -KILL "$host"
+    wait "$host" 2>/dev/null && exit 1
+  fi
+  for ((i=0; i<200; i++)); do
+    [[ -e /proc/$pid ]] && ! grep -q '^State:.*Z' "/proc/$pid/status" 2>/dev/null || break
+    sleep 0.01
+  done
+  [[ ! -e /proc/$pid ]] || grep -q '^State:.*Z' "/proc/$pid/status"
+  if [[ $mode == watch ]]; then
+    echo resume >&9
+    wait "$host"
+    [[ ! -e /proc/$pid ]]
+  fi
+done
+exec 9>&-

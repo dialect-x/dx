@@ -1,4 +1,4 @@
-// Synchronous process adapter for the Linux command host.
+// Process adapter for the Linux command host.
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -73,15 +73,6 @@ static int stage_input(int fd, const char *bytes, size_t size) {
 
 static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char *input, size_t length,
                       const struct process_grants *grants) {
-  bool allowed = false;
-  for (const char *p = grants->paths; *p; p += strlen(p) + 1) {
-    if (strcmp(argv[0], p) == 0) {
-      allowed = true;
-      break;
-    }
-  }
-  if (!allowed) return -1;
-
   int error = 0, source = -1;
   if (input) {
     source = memfd_create("dx-stdin", MFD_CLOEXEC | MFD_ALLOW_SEALING);
@@ -141,6 +132,40 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
   return -256 - ECHILD;
 }
 
+static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
+  wasmtime_extern_t item;
+  const char name[] = "dx_process_memory";
+  if (!wasmtime_caller_export_get(caller, name, sizeof name - 1, &item)) return NULL;
+  wasmtime_context_t *context = wasmtime_caller_context(caller);
+  char *buffer = NULL;
+  if (item.kind == WASMTIME_EXTERN_MEMORY &&
+      capacity <= wasmtime_memory_data_size(context, &item.of.memory)) {
+    buffer = (char *)wasmtime_memory_data(context, &item.of.memory);
+  }
+  wasmtime_extern_delete(&item);
+  return buffer;
+}
+
+static int32_t process_args(char *buffer, uint32_t size, char **argv,
+                            const struct process_grants *grants) {
+  if (!grants->paths[0]) return -1;
+  if (size > 1048576) return -3;
+  if (!size) return -2;
+  if (!buffer || buffer[0] != '/' || buffer[size - 1] != 0) return -2;
+  size_t count = 0;
+  for (size_t i = 0; i < size; i += strlen(buffer + i) + 1) {
+    if (count == 4096) return -3;
+    argv[count++] = buffer + i;
+  }
+  argv[count] = NULL;
+  for (const char *p = grants->paths; *p; p += strlen(p) + 1) {
+    if (!strcmp(argv[0], p)) return 0;
+  }
+  return -1;
+}
+
+#include "child-host.h"
+
 static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit,
                            int32_t length, int32_t err_limit, const struct process_grants *grants) {
   if (!grants->paths[0]) return -1;
@@ -149,25 +174,11 @@ static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t lim
   size_t capacity = limit < 0 ? 0 : (size_t)limit + 4;
   if (err_limit >= 0) capacity += (size_t)err_limit + 4;
   if (capacity > INT32_MAX) return -2;
-  wasmtime_extern_t item;
-  const char name[] = "dx_process_memory";
-  if (!wasmtime_caller_export_get(caller, name, sizeof name - 1, &item)) return -2;
-  wasmtime_context_t *context = wasmtime_caller_context(caller);
-  char *buffer = NULL;
-  if (item.kind == WASMTIME_EXTERN_MEMORY &&
-      size + (size_t)(length < 0 ? 0 : length) <= wasmtime_memory_data_size(context, &item.of.memory) &&
-      capacity <= wasmtime_memory_data_size(context, &item.of.memory)) {
-    buffer = (char *)wasmtime_memory_data(context, &item.of.memory);
-  }
-  wasmtime_extern_delete(&item);
-  if (!buffer || buffer[0] != '/' || buffer[size - 1] != 0) return -2;
+  size_t request = size + (size_t)(length < 0 ? 0 : length);
+  char *buffer = process_buffer(caller, capacity > request ? capacity : request);
   char *argv[4097];
-  size_t count = 0;
-  for (size_t i = 0; i < size; i += strlen(buffer + i) + 1) {
-    if (count == 4096) return -3;
-    argv[count++] = buffer + i;
-  }
-  argv[count] = NULL;
+  int32_t failure = process_args(buffer, size, argv, grants);
+  if (failure) return failure;
   return launch(argv, limit, err_limit, length < 0 ? NULL : buffer + size, length < 0 ? 0 : length, grants);
 }
 
@@ -203,5 +214,7 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
   type = wasm_functype_new(&inputs, &outputs);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-streams", 15,
     type, process_callback, grants, NULL), NULL);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "child", 5,
+    type, child_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
 }

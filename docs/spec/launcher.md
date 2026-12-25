@@ -338,9 +338,22 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture` and `dx_process_v1.capture-streams`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams` and `dx_process_v1.child`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
-The other two operations inherit stderr.
+The `run` and `capture` operations inherit stderr.
+
+The [interactive host](../../tools/child-host.h) uses a full-duplex socket for input and separate pipes for output on Linux with pidfd and close_range support.
+The [child API](../../.claude/skills/dx/references/commands/processes.md#interactive-children) calls `child(op, id, a, b)` with four i32 arguments and an i32 result.
+Start (0) takes the packed argument size in place of the ID, the combined output limit in a and the lifetime in milliseconds in b.
+It returns a positive ID valid until release.
+Write (1) reads a bytes from offset zero of `dx_process_memory`.
+Close input (2), interrupt (3), terminate (4) and release (5) take just the ID.
+These operations and write return zero on success.
+Read (6) takes the wait in milliseconds in a and returns a packed process status, 512 for idle, 513 for stdout or 514 for stderr.
+Each output event writes a little-endian u32 length at offset zero followed by at most 16384 bytes.
+Pass zero for unused operands.
+Negative results follow the batch convention with -5 for the child lifetime limit.
+
 Run `tests/run-wasm.sh process` to check [argument packing, binary stdin and captured results](../../tests/wasm/process/check.dx) without spawning a child.
 The [test host](../../tests/wasm/process/host.dx) forwards calls through a table so the checker can inspect the provider’s memory after linking.
 The `clock-process-host` runner also links the monotonic clock after the launcher checks `--allow-clock`.

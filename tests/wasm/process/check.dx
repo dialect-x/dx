@@ -51,7 +51,8 @@
     (expect "import list" (match items
       ((:array {module "dx_process_v1" name "run" descriptor (Function _)}
         {module "dx_process_v1" name "capture" descriptor (Function _)}
-        {module "dx_process_v1" name "capture-streams" descriptor (Function _)}) true)
+        {module "dx_process_v1" name "capture-streams" descriptor (Function _)}
+        {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
 
 (fn/private idle [] bool/T (ref/is-null (global/get pending)))

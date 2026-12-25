@@ -18,7 +18,10 @@
 
 ; Recognizes the child process functions provided by the embedded command host.
 (fn process-import [(owner text/T) (name text/T)] bool/T
-  (and (text/= owner "dx_process_v1") (or (text/= name "run") (text/= name "capture") (text/= name "capture-streams"))))
+  (and (text/= owner "dx_process_v1")
+    (match name
+      ((:or "run" "capture" "capture-streams" "child") true)
+      (_ false))))
 
 ; Recognizes the bounded loopback operations supplied by the TCP host.
 (fn tcp-import [(owner text/T) (name text/T)] bool/T

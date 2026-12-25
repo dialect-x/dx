@@ -1153,8 +1153,24 @@ function checkStreamValidation() {
   }
 }
 
+// Verify the standalone import classifier with an isolated process operation.
+function checkStandaloneProcessRouting() {
+  const dir = mkdtempSync(join(work, 'process routing '))
+  const output = join(dir, 'command.wasm')
+  const input = '(import/fn child "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)\n' +
+    '(fn main [] unit/T (do (child 0 0 0 0) ()))'
+  try {
+    const flags = execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'),
+      compiler, '', '', '-', output, 'run'], {cwd: app, input, encoding: 'utf8', env: {...env, PATH: process.env.PATH}})
+    assert.equal(flags, 'false true false\n')
+  } finally {
+    rmSync(dir, {recursive: true})
+  }
+}
+
 // Test a distribution before the Node executable is available.
 function checkDirectBuilds() {
+  checkStandaloneProcessRouting()
   checkStreamValidation()
   const validator = spawnSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'})
   if (focus === '--builds') assert.equal(validator.status, 0, 'Direct build checks require wasm-tools')

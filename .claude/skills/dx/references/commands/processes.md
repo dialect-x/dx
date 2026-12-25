@@ -171,3 +171,44 @@ The `capture-streams(size, stdout-limit, length, stderr-limit)` import uses the 
 The first length and payload start at byte zero.
 The stderr length starts at byte `4 + stdout-limit`, even when stdout is empty.
 Each length is an unsigned little-endian four-byte count followed by that stream’s bytes.
+
+## Interactive children
+
+Use `process/with-child` when the next request depends on the previous reply.
+Pass an absolute executable path, an argument array, a combined output limit in bytes, a positive lifetime in milliseconds and a callback.
+The same executable and environment grants apply as for `process/run`.
+Run the [interactive fixture](../../../../../tests/fixtures/interactive.dx) with just one executable grant.
+
+```sh
+./dx run --allow-run /usr/bin/cat tests/fixtures/interactive.dx echo
+```
+
+The fixture waits for the first reply before it writes any part of the next line.
+It splits the UTF-8 encoding of 雪 across two exchanges, closes stdin and checks for a clean exit.
+
+| Call | Behavior |
+| --- | --- |
+| `(process/write child bytes)` | Sends all bytes while collecting pending stdout and stderr or returns an error after a possible partial write. |
+| `(process/close-input child)` | Delivers EOF after the last write. |
+| `(process/read child wait-ms)` | Returns the next event within a nonnegative wait, with zero for a poll. |
+| `(process/interrupt child)` | Sends SIGINT. |
+| `(process/terminate child)` | Sends SIGTERM. |
+
+Match `Stdout` and `Stderr` on independent byte arrays of 1 to 16384 bytes.
+Preserve framing state for each stream across reads because a chunk can end anywhere in a line or code point.
+`Idle` means the read wait elapsed and the caller can try again.
+`Done` carries the existing `Exited` or `Signaled` status after both streams drain.
+Read through `Done` to verify the exit status and all remaining output.
+
+The host counts both streams together, including bytes buffered during writes.
+Exceeding the inclusive limit returns `OutputLimit`.
+The monotonic lifetime applies even when the callback is busy elsewhere.
+Expiry kills the child and subsequent I/O returns `TimeLimit`.
+The callback itself can keep running.
+
+The Linux amd64 host supports one live scope at a time.
+Nested starts and handles retained after a scope ends return `InvalidArgument`.
+The callback returns a result with `process/Error` and can return early without closing stdin.
+The host kills and reaps an unfinished direct child on scope exit, including errors, exceptions and traps.
+A parent-death signal also stops the direct child if the host is killed.
+Descendants have independent lifetimes.

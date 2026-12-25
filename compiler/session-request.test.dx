@@ -40,6 +40,9 @@
         ((Ok bytes) (apply tag bytes true))
         (_ ""))))
     (empty (byte-array/literal 0 97 115 109 1 0 0 0))
+    (child-operation (utf8/encode (text/format
+      "\u0000asm\u0001\u0000\u0000\u0000\u0001\u0009\u0001\u0060\u0004\u007f\u007f\u007f\u007f\u0001\u007f"
+      "\u0002\u0017\u0001\u000ddx_process_v1\u0005child\u0000\u0000")))
     (foreign (byte-array/literal 0 97 115 109 1 0 0 0 1 4 1 96 0 0 2 7 1 1 109 1 102 0 0))]
     (and (text/= (apply tag empty true) "DXWASI1 ")
       (text/= (apply tag empty false) "DXBUILD1")
@@ -49,9 +52,13 @@
       (session-request/process-import "dx_process_v1" "capture-streams")
       (! (session-request/process-import "other" "capture-streams"))
       (! (session-request/process-import "other" "capture"))
+      (! (session-request/process-import "other" "child"))
       (text/= (apply child "run" false) "DXPROC1 ")
       (text/= (apply child "run" true) "DXCPROC1")
       (text/= (apply child "bad" true) "DXBUILD1")
+      (match child-operation
+        ((Ok bytes) (text/= (apply tag bytes true) "DXPROC1 "))
+        (_ false))
       (text/= (apply tag foreign true) "DXBUILD1")
       (text/= (apply tag (byte-array/literal 0) true) "DXBUILD1"))))
 

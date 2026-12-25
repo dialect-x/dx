@@ -11,6 +11,9 @@
 ; Captures stdout and stderr with separate inclusive byte limits.
 (import/fn exchange-streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
 
+; Dispatches an operation on a scoped child through the process buffer.
+(import/fn child-operation "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)
+
 ; Stages a process request in linear memory.
 ; Reserves space for NUL-terminated arguments and captured output.
 (memory arguments 1)
@@ -24,8 +27,15 @@
 (enum Status (Exited i32/T) (Signaled i32/T))
 
 ; Handles failure to run or capture a child.
-; Distinguishes denied execution, invalid arguments, size limits and host errors.
-(enum Error (Denied) (InvalidArgument) (TooLarge) (OutputLimit) (Host i32/T))
+; Distinguishes denied execution, invalid arguments, byte and time limits and host errors.
+(enum Error (Denied) (InvalidArgument) (TooLarge) (OutputLimit) (TimeLimit) (Host i32/T))
+
+; Identifies a child for the duration of its with-child callback.
+(struct/opaque Child [(id i32/T)])
+
+; Describes the next event from a child’s output streams or termination.
+; Stdout and Stderr carry independent byte snapshots, Idle signals that the read wait elapsed and Done reports termination.
+(enum Event (Stdout byte-array/T) (Stderr byte-array/T) (Idle) (Done Status))
 
 ; Inspects captured output after a child exits.
 ; Keeps raw stdout bytes alongside the termination status.
@@ -65,17 +75,22 @@
     (pack (try/result (push start (array/get args at))) args (+ at 1))
     (variant result/T Ok start)))
 
-(fn/private status [(code i32/T)] (result/T Status Error)
+(fn/private checked [(code i32/T)] (result/T i32/T Error)
   (match code
     (-1 (raise (variant Error Denied)))
     (-2 (raise (variant Error InvalidArgument)))
     (-3 (raise (variant Error TooLarge)))
     (-4 (raise (variant Error OutputLimit)))
-    (_ (if (< code 0)
-      (raise (variant Error Host (- -256 code)))
-      (if (< code 256)
-        (variant result/T Ok (variant Status Exited code))
-        (variant result/T Ok (variant Status Signaled (- code 256))))))))
+    (-5 (raise (variant Error TimeLimit)))
+    (_ (if (< code 0) (raise (variant Error Host (- -256 code)))
+      (variant _ Ok code)))))
+
+(fn/private termination [(code i32/T)] Status
+  (if (< code 256) (variant Status Exited code)
+    (variant Status Signaled (- code 256))))
+
+(fn/private status [(code i32/T)] (result/T Status Error)
+  (variant _ Ok (termination (try/result (checked code)))))
 
 (fn/private direct [(program text/T) (args (array/T text/T))] (result/T i32/T Error)
   (if (or (= (text/code-unit-length program) 0) (!= (text/code-unit-at program 0) 47))
@@ -175,3 +190,68 @@
 ; Passes arguments as positional parameters and bound stdout by the supplied byte limit.
 (fn capture-shell [(script text/T) (args (array/T text/T)) (limit i32/T)] (result/T Output Error)
   (collect (try/result (script-args script args)) limit))
+
+(fn/private child-command [(op i32/T) (child Child) (arg i32/T)] (result/T unit/T Error)
+  (if (= (try/result (checked (child-operation op (get child id) arg 0))) 0)
+    (variant _ Ok ())
+    (raise (variant Error InvalidArgument))))
+
+; Runs an absolute executable with separate arguments and scoped access to its input and output.
+; Releases the child after the callback returns and preserves any callback error.
+; @param output-limit Inclusive combined byte limit for stdout and stderr.
+; @param timeout-ms Positive child lifetime limit in milliseconds.
+(fn (with-child A) [(program text/T) (args (array/T text/T)) (output-limit i32/T)
+  (timeout-ms i32/T) (callback (-> Child (result/T A Error)))] (result/T A Error)
+  (if (or (< output-limit 0) (<= timeout-ms 0)) (raise (variant Error InvalidArgument))
+    (let/* [
+      (size (try/result (direct program args)))
+      (id (try/result (checked (child-operation 0 size output-limit timeout-ms))))]
+      (if (= id 0) (raise (variant Error InvalidArgument))
+        (let/* [
+          (child (new Child id))
+          (outcome (try (callback child)
+            (catch/all [caught] (do (child-command 5 child 0) (rethrow caught)))))
+          (released (child-command 5 child 0))]
+          (match outcome
+            ((Err error) (raise error))
+            ((Ok value)
+              (do (try/result released)
+                (variant _ Ok value)))))))))
+
+; Writes the supplied bytes to the child’s standard input.
+; An empty write leaves the input open.
+(fn write [(child Child) (bytes byte-array/T)] (result/T unit/T Error)
+  (let size (byte-array/length bytes)
+    (do
+      (if (> size 0) (try/result (reserve size)) ())
+      (write-input 0 bytes 0)
+      (child-command 1 child size))))
+
+; Closes the child’s standard input.
+(fn close-input [(child Child)] (result/T unit/T Error)
+  (child-command 2 child 0))
+
+; Sends an interrupt to the child.
+(fn interrupt [(child Child)] (result/T unit/T Error)
+  (child-command 3 child 0))
+
+; Sends a termination request to the child.
+(fn terminate [(child Child)] (result/T unit/T Error)
+  (child-command 4 child 0))
+
+(fn/private event-bytes [] (result/T byte-array/T Error)
+  (let size (memory/load-i32 arguments 0)
+    (if (or (<= size 0) (> size 16384)) (raise (variant Error InvalidArgument))
+      (variant _ Ok (read-output 4 (byte-array/repeat 0 size) 0)))))
+
+; Reads one event from the child, waiting up to the specified number of milliseconds.
+; A wait of zero polls for an event that is already available.
+(fn read [(child Child) (wait-ms i32/T)] (result/T Event Error)
+  (if (< wait-ms 0) (raise (variant Error InvalidArgument))
+    (let code (try/result (checked (child-operation 6 (get child id) wait-ms 0)))
+      (match code
+        (512 (variant _ Ok (variant Event Idle)))
+        (513 (variant _ Ok (variant Event Stdout (try/result (event-bytes)))))
+        (514 (variant _ Ok (variant Event Stderr (try/result (event-bytes)))))
+        (_ (if (< code 512) (variant _ Ok (variant Event Done (termination code)))
+          (raise (variant Error InvalidArgument))))))))

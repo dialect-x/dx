@@ -29,6 +29,7 @@
     ((Err (InvalidArgument)) -2)
     ((Err (TooLarge)) -3)
     ((Err (OutputLimit)) -4)
+    ((Err (TimeLimit)) -5)
     ((Err (Host n)) (- 0 (+ 1000 n)))))
 
 ; Requests a direct invocation with empty and non-ASCII arguments.

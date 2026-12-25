@@ -113,12 +113,12 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use `tests/commands.sh recover-format` to check [recovered source formatting](tests/commands/recover-format.sh) without Node.
-The full `cli-recovery` group also runs the focused check for both export selections.
+Use [interactive children](.claude/skills/dx/references/commands/processes.md#interactive-children) to exchange bytes with a running executable under a combined output budget and deadline.
+Run `tests/commands.sh --native process-host` to exercise the Linux host, including cleanup after traps and host termination.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
-Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
+Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Support bounded interactive children in [std/process](std/process.dx) on the native Linux host.
-Use the existing program grants and status types, preserve separate byte streams and check two round trips before stdin EOF, timeout, cancellation and cleanup.
+Use `process/with-child` to drive a resident selector from dX.
+Verify each reply before editing the next input and keep the byte and exit checks from the current shell fixture.
 
 ## Bootstrap details
 

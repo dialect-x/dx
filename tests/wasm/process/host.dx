@@ -14,3 +14,7 @@
 ; Forwards binary input and separate limits for stdout and stderr.
 (fn capture-streams [(size i32/T) (stdout-limit i32/T) (length i32/T) (stderr-limit i32/T)] i32/T
   (table/call calls 2 [i32/T i32/T i32/T i32/T] i32/T size stdout-limit length stderr-limit))
+
+; Satisfies the interactive child import in the provider module.
+(fn child [(_ i32/T) (_ i32/T) (_ i32/T) (_ i32/T)] i32/T
+  (trap))
