@@ -1807,9 +1807,10 @@ dependencies() {
   elif [[ $query == wit && -n $name && ${1-} == --type-declarations ]]; then
     selection=(--type-declarations --)
     shift
-  elif [[ $query == wit && -n $name && ${1-} == --export-adapters ]]; then
+  elif [[ $query == wit && -n $name &&
+      ( ${1-} == --export-adapters || ${1-} == --write-adapters || ${1-} == --check-adapters ) ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-    selection=(--export-adapters "$2" --)
+    selection=("$1" "$2" --)
     shift 2
   elif [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }

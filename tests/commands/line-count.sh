@@ -6,13 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx lines XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
 cd "$repo/app/line-count"
-generate() {
-  "$repo/dx" deps --workspace "$repo" --wit --target command "${@:2}" >"$work/$1"
-  cmp "$work/$1" "$1"
-}
-generate wit-type.dx --type-declarations
-generate incoming.dx --import-declarations
-generate adapter.dx --export-adapters main
+"$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
 guest=$work/line-count.wasm
 "$repo/dx" build --workspace "$repo" --target command -o "$guest"
 

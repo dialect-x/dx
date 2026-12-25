@@ -2169,6 +2169,83 @@ def exported_resources(root):
             1, "deps", "--wit", "--target", "entry", *flags)
 
 
+def adapter_files(root):
+    app = root / "app"
+    (app / "wit").mkdir(parents=True)
+    (app / "src").mkdir()
+    put(app / "lib.dx", b'''(library "files"
+      (target guest (component "src/entry.dx") (world "demo:files/guest@1.0.0"))
+      (target plain (component "src/entry.dx") (world "demo:files/plain@1.0.0"))
+      (target clash (component "src/incoming.dx") (world "demo:files/guest@1.0.0")))''')
+    contract = b'''package demo:files@1.0.0;
+      world guest { import read: func() -> string; export answer: func() -> string; }
+      world plain { export answer: func(value: u32) -> u32; }'''
+    put(app / "wit/api.wit", contract)
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    source = app / "src"
+
+    def adapters(status, action, target="guest", module="logic"):
+        return run(status, "deps", "--workspace", ".", "--wit", "--target", target, action, module, "app")
+
+    def listing():
+        return {path.name: path.read_bytes() for path in source.iterdir()}
+
+    names = ("wit-type.dx", "incoming.dx", "entry.dx")
+    missing = adapters(1, "--check-adapters")
+    assert all(f"Missing generated module: {source / name}" in missing for name in names), missing
+    assert listing() == {}
+    assert adapters(0, "--write-adapters").splitlines() == [str(source / name) for name in names]
+    written = listing()
+    flags = ("deps", "--workspace", ".", "--wit", "--target", "guest")
+    for name, options in zip(names, (("--type-declarations",), ("--import-declarations",), ("--export-adapters", "logic"))):
+        assert written[name].decode() == run(0, *flags, *options, "app")
+    put(source / "logic.dx", b"(import incoming)\n(fn root--answer [] text/T (incoming/root--read))")
+    run(0, "check", "--workspace", ".", source / "entry.dx")
+    times = {name: (source / name).stat().st_mtime_ns for name in names}
+    assert adapters(0, "--write-adapters") == "" == adapters(0, "--check-adapters")
+    assert times == {name: (source / name).stat().st_mtime_ns for name in names}
+
+    # A new world version updates its generated files.
+    (app / "wit/api.wit").write_bytes(contract.replace(b"@1.0.0", b"@1.1.0"))
+    manifest = app / "lib.dx"
+    manifest.write_bytes(manifest.read_bytes().replace(b"@1.0.0", b"@1.1.0"))
+    outdated = adapters(1, "--check-adapters")
+    assert all(f"Outdated generated module: {source / name}" in outdated for name in names), outdated
+    assert {name: listing()[name] for name in names} == written
+    adapters(0, "--write-adapters")
+    adapters(0, "--check-adapters")
+
+    # One refused destination leaves every other file alone.
+    for name in names:
+        kept = (source / name).read_bytes()
+        for replacement in (b"", b"(fn main [] unit/T ())\n", b"; @module\n; Handles requests.\n"):
+            (source / name).write_bytes(replacement)
+            for other in names:
+                if other != name:
+                    (source / other).write_bytes(written[other])
+            before = listing()
+            assert "Refusing to replace a file that dX did not generate" in adapters(1, "--write-adapters")
+            assert listing() == before
+        (source / name).write_bytes(kept)
+    entry = source / "entry.dx"
+    target = root / "elsewhere.dx"
+    saved = entry.read_bytes()
+    target.write_bytes(saved)
+    entry.unlink()
+    entry.symlink_to(target)
+    assert "Expected a readable regular file" in adapters(1, "--write-adapters")
+    assert entry.is_symlink() and target.read_bytes() == saved
+    entry.unlink()
+
+    for path in source.iterdir():
+        path.unlink()
+    assert adapters(0, "--write-adapters", "plain").splitlines() == [str(entry)]
+    for module in ("entry", "incoming", "wit-type"):
+        assert "that file is generated" in adapters(1, "--write-adapters", module=module)
+    assert "reserved for a generated module" in adapters(1, "--write-adapters", "clash")
+    assert set(listing()) == {"entry.dx"}
+
+
 def wasi_resources(root):
     """Writes through a host-owned stream and waits on a list of borrowed timers."""
     version = "0.2.6"
@@ -2735,5 +2812,6 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     list_adapters(directory / "list adapters")
     resource_adapters(directory / "resource adapters")
     exported_resources(directory / "exported resources")
+    adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")
 PYTHON

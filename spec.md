@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate all adapter modules of a component target with one command and check committed copies against fresh output.
-Use it for the [WASI examples](docs/spec/components.md#wasi-command) in place of three separate redirections.
+Send an HTTP request from a dX component through the WASI `outgoing-handler` interface.
+Wait for the response with a pollable and check the error result for a refused connection.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -194,6 +194,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Options and results](docs/spec/components.md#options-and-results) use dX sum types and copy the active payload.
 [Tuples](docs/spec/components.md#tuples) use `pair/T` or a generic struct for each other size and share the record field layout.
 [Resources](docs/spec/components.md#resources) use opaque dX values that track ownership and trap after a drop or transfer.
+One command [writes or checks all generated adapter modules](docs/spec/components.md#generating-all-adapter-modules) of a component target.
 The [WASI line counter](docs/spec/components.md#wasi-command) uses generated adapters for streams, files and arguments.
 The [WASI HTTP service](docs/spec/components.md#wasi-http-service) implements `incoming-handler` and streams request bodies back.
 [Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.

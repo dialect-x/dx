@@ -762,6 +762,28 @@
       (if (> caller callee) caller callee) (get outgoing result)
       (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings)) elements defined))))
 
+; Generates every module that a component entry needs, with the file name of each module.
+; Omits the import module without imported functions and the type module when neither adapter uses it.
+; @param entry names the target's entry file, which the other modules sit beside.
+(fn adapters [(graph json/T) (world text/T) (entry text/T) (implementation text/T)] (result/T (array/T (pair/T text/T text/T)) text/T)
+  (let/* [
+    (reserved (array/literal _ "wit-type.dx" "incoming.dx"))
+    (_ (if (array/any reserved (lambda [name] (text/= name entry)))
+      (raise (text/format "The component entry cannot be " entry " because that name is reserved for a generated module")) ()))
+    (_ (if (or (text/= (text/format implementation ".dx") entry)
+      (array/any reserved (lambda [name] (text/= (text/format implementation ".dx") name))))
+      (raise (text/format "The implementation module cannot be " implementation " because that file is generated")) ()))
+    (exports (try/result (export-adapters graph world implementation)))
+    (functions (try/result (adapter-functions graph world "imports")))
+    (imports (wit-binding/imports world functions))
+    (shared (lambda [source] (text/contains source "(import wit-type :as wit-types)")))
+    (types (try/result (type-declarations graph world)))
+    (rows (array/literal _
+      (pair/make (or (shared imports) (shared exports)) (pair/make "wit-type.dx" types))
+      (pair/make (> (array/length functions) 0) (pair/make "incoming.dx" imports))
+      (pair/make true (pair/make entry exports))))]
+    (variant _ Ok (array/filter-map rows (lambda [[needed row]] (if needed (variant _ Some row) (variant _ None)))))))
+
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)
   (let out ((vector/create text/T))

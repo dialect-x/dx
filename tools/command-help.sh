@@ -10,6 +10,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--write-adapters | --check-adapters) MODULE [DIR]'
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
@@ -82,6 +83,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
           'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
           'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
+          'Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.' \
+          'Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.' \
           'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
           'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
           'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
@@ -388,6 +391,8 @@ The --wit report lists the selected WIT package and does not require the guest s
 Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.
 Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.
 Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
+Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.
+Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.
 Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.
 Use --wit with --provider FILE or --discover-providers to check complete implementations.
 Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.

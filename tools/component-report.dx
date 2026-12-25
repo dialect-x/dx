@@ -729,6 +729,12 @@
         ({:graph} (try/result (read-index header world source)))
         (output (try/result (wit/export-adapters graph world implementation)))]
         (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--adapters" "wit" header world entry implementation)
+      (let/* [
+        ({:graph} (try/result (read-index header world source)))
+        (rows (try/result (wit/adapters graph world entry implementation)))]
+        (variant _ Ok (new provider-report/Reply true
+          (text/join (array/map rows (lambda [[name module]] (text/format name "\u0000" module "\u0000"))) "")))))
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
@@ -867,7 +873,7 @@
         ((Ok {:ready :output})
           (do
             (match args
-              ((:array (:or "--provider-build-frame" "--import-declarations" "--export-adapters" "--type-declarations") :rest _)
+              ((:array (:or "--provider-build-frame" "--adapters" "--import-declarations" "--export-adapters" "--type-declarations") :rest _)
                 (cli/print output))
               (_ (if (text/= output "") () (cli/println output))))
             (if ready () (cli/exit 1))))

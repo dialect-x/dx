@@ -295,6 +295,8 @@
         "Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions."
         "Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module."
         "Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters."
+        "Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry."
+        "Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing."
         "Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency."
         "Use --wit with --provider FILE or --discover-providers to check complete implementations."
         "With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths."

@@ -242,6 +242,59 @@ component_artifacts() (
   printf '%s\n' "$output"
 ) <"$2"
 
+# Compare or publish generated modules as name and content pairs beside the component entry.
+# Every destination is checked before the first one changes.
+component_adapters() {
+  local action=$1 frame=$2 dir=$3 name content current line heading i stale=0
+  local -a names=() headings=()
+  if [[ ! -d $dir || $(cd -P -- "$dir" && pwd -P) != "$dir" ]]; then
+    echo "Expected a local directory for the component entry: $dir" >&2
+    return 1
+  fi
+  if [[ $action == --write-adapters ]]; then stage=$(mktemp -d -- "$dir/.dx-adapters-XXXXXXXX")
+  else stage=$(mktemp -d)
+  fi
+  while IFS= read -r -d '' name && IFS= read -r -d '' content; do
+    printf '%s' "$content" >"$stage/$name"
+    names+=("$name")
+    # The second line names the module kind and then the world, which may have changed.
+    { IFS= read -r line; IFS= read -r heading; } <"$stage/$name"
+    headings+=("${heading%%\`*}")
+  done <"$frame"
+  for i in "${!names[@]}"; do
+    name=${names[i]}
+    if [[ ! -e $dir/$name && ! -L $dir/$name ]]; then
+      if [[ $action == --check-adapters ]]; then echo "Missing generated module: $dir/$name" >&2; stale=1; fi
+      continue
+    fi
+    if [[ -L $dir/$name || ! -f $dir/$name || ! -r $dir/$name ]]; then
+      echo "Expected a readable regular file: $dir/$name" >&2
+      return 1
+    fi
+    if cmp -s -- "$stage/$name" "$dir/$name"; then
+      rm -- "$stage/$name"
+      continue
+    fi
+    if [[ $action == --check-adapters ]]; then
+      echo "Outdated generated module: $dir/$name" >&2
+      stale=1
+      continue
+    fi
+    { IFS= read -r line; IFS= read -r current; } <"$dir/$name" || :
+    if [[ ${line-} != '; @module' || ${current-} != "${headings[i]}"* ]]; then
+      echo "Refusing to replace a file that dX did not generate: $dir/$name" >&2
+      return 1
+    fi
+  done
+  if [[ $action == --check-adapters ]]; then return "$stale"; fi
+  for name in "${names[@]}"; do
+    if [[ -f $stage/$name ]]; then
+      mv -f -- "$stage/$name" "$dir/$name"
+      printf '%s\n' "$dir/$name"
+    fi
+  done
+}
+
 component_output_directory() {
   local dir name
   local -a folders
@@ -595,7 +648,7 @@ component_command() (
   prepare_component_reader "$tool" "$compiler"
   decoder=$run_module
   if [[ $artifact == wit* ]]; then
-    local header action=--index candidate= publish= builder= id= build_dir= index_fd=
+    local header action=--index adapters= candidate= publish= builder= id= build_dir= index_fd=
     local -a plan=() pin=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -635,6 +688,11 @@ component_command() (
     elif [[ ${selection[0]-} == --export-adapters ]]; then
       action=--export-adapters
       plan=("${selection[1]}")
+      selection=()
+    elif [[ ${selection[0]-} == --write-adapters || ${selection[0]-} == --check-adapters ]]; then
+      adapters=${selection[0]}
+      action=--adapters
+      plan=("${entry##*/}" "${selection[1]}")
       selection=()
     elif [[ ${selection[0]-} == --publish-pinned-provider ]]; then
       action=--check-pinned-provider-artifacts
@@ -691,6 +749,10 @@ component_command() (
       else
         component_artifacts "$candidate" "$work/report" "$decoder" "" "" "" "$work/contract-frame"
       fi
+    elif [[ -n $adapters ]]; then
+      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" <"$work/graph" >"$work/adapters"
+      path=${root%/}/$entry
+      component_adapters "$adapters" "$work/adapters" "${path%/*}"
     else
       "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"
     fi

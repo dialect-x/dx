@@ -6,13 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx echo XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
 cd "$repo/app/web-echo"
-generate() {
-  "$repo/dx" deps --workspace "$repo" --wit --target service "${@:2}" >"$work/$1"
-  cmp "$work/$1" "$1"
-}
-generate wit-type.dx --type-declarations
-generate incoming.dx --import-declarations
-generate adapter.dx --export-adapters main
+"$repo/dx" deps --workspace "$repo" --wit --target service --check-adapters main
 "$repo/dx" build --workspace "$repo" --target service -o "$work/service.wasm"
 
 python3 -I - "$work/service.wasm" <<'PYTHON'

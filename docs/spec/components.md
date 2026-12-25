@@ -57,6 +57,30 @@ The target form additionally requires the selected world to occur in the root li
 
 Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
 
+## Generating all adapter modules
+
+Run `dx deps --wit --target NAME --write-adapters MODULE [DIR]` to write every generated module for a component target.
+`MODULE` names the dX module that implements the exports.
+
+```sh
+dx deps --wit --target guest --write-adapters logic
+```
+
+The command writes the target's entry file and places two modules beside it.
+It writes `wit-type.dx` when the adapters need shared types and `incoming.dx` when the world imports functions.
+It prints the path of each file it changes and leaves current files untouched.
+Neither the entry nor the implementation can use the name of another generated file.
+
+Before writing, the command checks every destination.
+If one is a symbolic link or a file that dX did not generate, it reports the path and changes nothing.
+Files generated for another world or version are replaced.
+The command does not delete a module that the world no longer needs.
+
+Use `--check-adapters MODULE` in the same position to verify checked-in files, for example in a test.
+It reports each missing or outdated file, exits with status 1 and writes nothing.
+
+The next sections describe the individual modules and the options that print them.
+
 ## Generating import declarations
 
 Run `dx deps --wit --target NAME --import-declarations [DIR]` to print a dX module for the selected world's function imports.
@@ -249,12 +273,10 @@ A world cannot both import and export an interface that defines a resource, beca
 ### WASI command
 
 The [line counter](../../app/line-count/main.dx) uses generated adapters for WASI streams, files and arguments.
-Run these commands in `app/line-count` to regenerate its adapters after editing the world.
+Run this command from the checkout root to regenerate its adapters after editing the world.
 
 ```sh
-../../dx deps --workspace ../.. --wit --target command --type-declarations > wit-type.dx
-../../dx deps --workspace ../.. --wit --target command --import-declarations > incoming.dx
-../../dx deps --workspace ../.. --wit --target command --export-adapters main > adapter.dx
+./dx deps --workspace . --wit --target command --write-adapters main app/line-count
 ```
 
 A stream opened from a file is a child of its descriptor, so drop the stream first.
@@ -265,7 +287,7 @@ See the [size measurement](../../bench/size.md#generated-wasi-adapters) for the 
 ### WASI HTTP service
 
 The [echo service](../../app/web-echo/main.dx) exports `wasi:http/incoming-handler` and runs under `wasmtime serve`.
-Generate its adapters with the same commands in `app/web-echo`, using `--target service`.
+Generate its adapters with `--target service` and `app/web-echo` in the same command.
 
 WIT names can contain uppercase words, such as `DNS-error`, and the generated dX names keep them, as in `case-DNS-error`.
 Declare every case of an imported variant because component types must match exactly.
