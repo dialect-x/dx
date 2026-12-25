@@ -1,0 +1,79 @@
+; @module Generates the positive atomic recovery fixtures for each address width.
+
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Describes an atomic operation's value size and memory access width in bits.
+(struct Field [(bits i32/T) (width i32/T)])
+
+; Lists the field pairs in the order used by the Wasm atomic encodings.
+(fn fields [] (array/T Field)
+  (array/literal Field
+    (new Field 32 32)
+    (new Field 64 64)
+    (new Field 32 8)
+    (new Field 32 16)
+    (new Field 64 8)
+    (new Field 64 16)
+    (new Field 64 32)))
+
+; Lists the operations for each atomic field.
+(fn operations [] (array/T text/T)
+  (array/literal text/T "load" "store" "add" "sub" "and" "or" "xor" "xchg" "cmpxchg"))
+
+(fn/private mnemonic [(op text/T) (field Field)] text/T
+  (let/* [
+    (bits (get field bits))
+    (width (get field width))
+    (packed (!= bits width))
+    (size (if packed (text/format width) ""))
+    (suffix (if (and packed (! (text/= op "store"))) "_u" ""))
+    (operation (match op
+      ((:or "load" "store") (text/format op size))
+      (_ (text/format "rmw" size "." op))))]
+    (text/format "i" bits ".atomic." operation suffix)))
+
+(fn/private emit-operation [(address text/T) (field Field) (op text/T)] unit/T
+  (let/* [
+    (bits (get field bits))
+    (width (get field width))
+    (value (text/format "i" bits))
+    (params (match op
+      ("load" "")
+      ("cmpxchg" (text/format " " value " " value))
+      (_ (text/format " " value))))
+    (operands (match op
+      ("load" "")
+      ("cmpxchg" " local.get 1 local.get 2")
+      (_ " local.get 1")))
+    (result (if (text/= op "store") "" (text/format " (result " value ")")))]
+    (cli/println (text/format "  (func (export \"" op "_" bits "_" width "\") (param " address params ")" result "\n"
+      "    local.get 0" operands "\n"
+      "    " (mnemonic op field) " $heap offset=8)"))))
+
+; Prints the main fixture as WAT for an i32 or i64 memory address.
+(fn generate [(address text/T)] unit/T
+  (let/* [
+    (limits (match address
+      ("i32" "1 1 shared")
+      ("i64" "i64 1 1 shared")
+      (_ (trap))))
+    (ops (operations))]
+    (do
+      (cli/println "(module")
+      (cli/println "  (import \"env\" \"other\" (memory 1))")
+      (cli/println (text/format "  (import \"env\" \"heap\" (memory $heap " limits "))"))
+      (array/for-each (fields) (lambda [field]
+        (array/for-each ops (lambda [op] (emit-operation address field op)))))
+      (cli/println (text/format
+        "  (func (export \"before\") (result i32)\n"
+        "    " address ".const 0 i32.atomic.load $heap offset=8\n"
+        "    atomic.fence\n"
+        "    " address ".const 0 i32.const 42 i32.atomic.store $heap offset=8)\n"
+        "  (func (export \"notify\") (result i32)\n"
+        "    " address ".const 0 i32.const 1 memory.atomic.notify $heap offset=8)\n"
+        "  (func (export \"wait32\") (param i32) (result i32)\n"
+        "    " address ".const 0 local.get 0 i64.const 0 memory.atomic.wait32 $heap offset=8)\n"
+        "  (func (export \"wait64\") (param i64) (result i32)\n"
+        "    " address ".const 0 local.get 0 i64.const 0 memory.atomic.wait64 $heap offset=8))")))))

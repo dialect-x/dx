@@ -69,6 +69,10 @@ if (names.length === 1 && names[0] === '--list') {
       for (const name of ['integer-data', 'scalar-memory', 'bulk-memory']) if (!names.includes(name)) names.push(name)
     }
     const fullInterface = names.includes('wasm-interface')
+    // Keep the raw decoder and round trips in their original focused selections.
+    if ((fullInterface || names.includes('wasm-bodies')) && !names.includes('atomic-recovery')) {
+      names.push('atomic-recovery')
+    }
     const precompile = fullInterface ||
       names.includes('callback-recovery') || names.includes('gc-recovery') ||
       names.includes('wasm-bodies') || names.includes('wasm-sections')

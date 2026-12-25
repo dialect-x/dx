@@ -113,9 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [GC continuation driver](tests/wasm/continuation-recovery/run.sh) builds and validates every generation with dX and wasm-tools.
-[Runtime checks](tests/continuation-recovery.mjs) use one V8 process for independent array calls and all sixteen inherited record exchanges while Wasmtime lacks support for these operations with stack switching.
-
+The [atomic recovery group](tests/wasm/atomic-recovery/run.sh) checks memory32 and memory64 round trips without Node.
+The [dX decoder checks](tests/wasm/atomic-recovery/encoding.dx) cover 804 inputs including truncated bodies and malformed immediates.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -127,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move atomic instruction recovery from `tests/atomic-recovery.mjs` to the shared Wasm runner.
-Preserve the full operation and width matrix, memory effects and rejection diagnostics.
+Reduce repeated helper builds across shared Wasm recovery groups.
+Measure setup costs first, keep command and adapter builds isolated and verify that failed builds cannot leave usable partial outputs.
 
 ## Bootstrap details
 

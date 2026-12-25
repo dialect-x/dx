@@ -24,7 +24,7 @@ Stores and fences have no stack result.
 Wait and notify return i32.
 A wait timeout is always i64.
 
-Run `tests/run-wasm.sh atomic-recovery` for executable comparisons with memory32 and memory64 and `wasm-bodies` for the raw encodings.
+Run `tests/run-wasm.sh atomic-recovery` for [raw encodings](../../../../../tests/wasm/atomic-recovery/encoding.dx) and [memory32 and memory64 comparisons](../../../../../tests/wasm/atomic-recovery/run.sh) without Node.
 Compare the printed atomic opcodes too.
 A single-threaded value test can miss an ordinary load substituted for an atomic one.
 Use a zero timeout for deterministic wait tests without a worker.

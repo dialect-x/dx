@@ -82,10 +82,10 @@ global-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module
+atomic-recovery module
 continuation-recovery focused
 gc-recovery focused
 callback-recovery focused
-atomic-recovery focused
 simd-recovery focused
 wasm-bodies focused
 wasm-interface focused

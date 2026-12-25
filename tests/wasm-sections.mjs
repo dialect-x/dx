@@ -7,7 +7,6 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {checkGcRecovery, checkNumericRecords, checkNumericArrays, checkByteArrays, checkFunctionArrays, checkTypedArrays, checkArrayBoundary} from './gc-recovery.mjs'
-import {checkAtomicEncodings, checkAtomicRecovery} from './atomic-recovery.mjs'
 import {checkLaneEncodings, checkSimdRecovery} from './simd-recovery.mjs'
 import {checkRecoveredWide} from './wide.mjs'
 
@@ -1831,7 +1830,6 @@ export function checkFunctionSections(compile) {
         [[op, 1], [0, 19], [op, 0], [253, lane], [11, 0]])
       for (const lane of [limit, 255]) instructions([...prefix, lane, 11], [], [15, prefix.length + 1])
     }
-    checkAtomicEncodings(instructions)
     checkLaneEncodings(instructions)
     const counts = [16, 16, 16, 8, 8, 8, 4, 4, 2, 2, 4, 4, 2, 2]
     for (const [index, count] of counts.entries()) {
@@ -3632,7 +3630,6 @@ function checkGc(compile, fixture) {
 export const interfaceChecks = {
   'gc-recovery': checkGc,
   'callback-recovery': checkCallbackRecovery,
-  'atomic-recovery': checkAtomicRecovery,
   'simd-recovery': checkSimdRecovery,
 }
 

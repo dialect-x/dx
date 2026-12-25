@@ -1,0 +1,75 @@
+(import encoding)
+(import input)
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private constant [(bits i32/T) (value i64/T)] text/T
+  (if (= bits 32) (text/format "(i32.const " (i64/low-bits value) ")")
+    (text/format "(i64.const " value ")")))
+
+; Retains the sentinel bytes on both sides of the addressed field.
+(fn/private snapshot [(mask i64/T) (value i64/T)] unit/T
+  (let/* [
+    (sentinel (i64/literal "0x5555555555555555"))
+    (outside (i64/& sentinel (i64/^ mask (i64/from-i32 -1))))
+    (middle (i64/| outside (i64/& value mask)))]
+    (cli/println (text/format "(assert_return (invoke $env \"snapshot\") "
+      (constant 64 sentinel) " " (constant 64 middle) " " (constant 64 sentinel) ")"))))
+
+(fn/private updated [(op text/T) (old i64/T) (operand i64/T) (expected i64/T)] i64/T
+  (match op
+    ("load" old)
+    ("store" operand)
+    ("add" (i64/+ old operand))
+    ("sub" (i64/- old operand))
+    ("and" (i64/& old operand))
+    ("or" (i64/| old operand))
+    ("xor" (i64/^ old operand))
+    ("xchg" operand)
+    ("cmpxchg" (if (i64/= old expected) operand old))
+    (_ (trap))))
+
+(fn/private exercise [(address text/T) (field input/Field) (op text/T)] unit/T
+  (let/* [
+    (bits (get field bits))
+    (width (get field width))
+    (name (text/format op "_" bits "_" width))
+    (mask (if (= width 64) (i64/from-i32 -1)
+      (i64/- (i64/<< (i64/from-i32 1) (i64/from-i32 width)) (i64/from-i32 1))))
+    (compare (text/= op "cmpxchg"))
+    (call (lambda [(at i32/T) (expected i64/T) (operand i64/T)] text/T
+      (text/format "(invoke $test \"" name "\" (" address ".const " at ")"
+        (if compare (text/format " " (constant bits expected)) "")
+        (if (text/= op "load") "" (text/format " " (constant bits operand))) ")")))
+    (first (if compare (i64/from-i32 7) (i64/literal "0x13579b")))
+    (check (lambda [(expected i64/T) (operand i64/T)] unit/T
+      (array/for-each (array/literal i32/T 255 53)
+        (lambda [initial]
+          (let old (if (= initial 255) mask (i64/& mask (i64/literal "0x3535353535353535")))
+            (do
+              (cli/println (text/format "(invoke $env \"init\" (i32.const " initial ") (" address ".const " (i32// width 8) "))"))
+              (cli/println (text/format "(assert_return " (call 0 expected operand)
+                (if (text/= op "store") "" (text/format " " (constant bits old))) ")"))
+              (snapshot mask (updated op old operand expected))))))))
+    (last (i64/& mask (i64/literal "0x3535353535353535")))
+    (bad (lambda [(at i32/T) (reason text/T)] unit/T
+      (do
+        (cli/println (text/format "(assert_trap " (call at mask first) " \"" reason "\")"))
+        (snapshot mask (if compare last (updated op last first mask))))))]
+    (do
+      (check mask first)
+      (if compare (check (i64/from-i32 3) (i64/from-i32 9)) ())
+      (if (> width 8) (bad 1 "unaligned atomic") ())
+      (bad 65528 "out of bounds memory access"))))
+
+; Emits the input module or checks each operation against its expected result and memory bytes.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "encoding") (encoding/check))
+    ((:array "input" address) (input/generate address))
+    ((:array "checks" address)
+      (array/for-each (input/fields)
+        (lambda [field]
+          (array/for-each (input/operations) (lambda [op] (exercise address field op))))))
+    (_ (cli/exit 2))))

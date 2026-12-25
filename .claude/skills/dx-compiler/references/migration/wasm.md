@@ -100,6 +100,8 @@ Use disassembly for structural checks and allow numeric indices where debug name
 Start with `./dx test tests/standalone/wasm.test.dx` for decoded operands, section spans and error offsets from fixed bytes.
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
+The [atomic checks](../../../../../tests/wasm/atomic-recovery/check.dx) predict every result and compare 24 bytes after each successful access and trap.
+Both `wasm-bodies` and `wasm-interface` select this shared driver and the parallel scheduler runs it once.
 The runtime and recovery suites share compiled code for trusted test compilers and start each module query in a fresh Node WASI instance.
 Close both preopens after each invocation and run `(ulimit -n 64 && tests/run-wasm.sh --compiler dx.wasm gc-recovery)` after changing the host.
 Run the depth and CLI checks on Wasmtime to retain its stack limits and process diagnostics.

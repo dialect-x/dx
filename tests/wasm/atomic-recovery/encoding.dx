@@ -1,0 +1,81 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+(fn/private require [(ok bool/T) (code i32/T) (size i32/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Unexpected atomic decoding for opcode " code " at body length " size))
+    (cli/exit 1))))
+
+; Places a valid end byte just outside the declared span to detect reads past the body.
+(fn/private decode [(bytes byte-array/T)] (result/T (list/T wasm/Instruction) wasm/InstructionError)
+  (wasm/body-instructions bytes (new wasm/CodeBody 1 (- (byte-array/length bytes) 2))))
+
+(fn/private operation [(op wasm/AtomicOp)] i32/T
+  (match op
+    ((Load) 0) ((Store) 1) ((Add) 2) ((Sub) 3) ((And) 4) ((Or) 5)
+    ((Xor) 6) ((Exchange) 7) ((CompareExchange) 8) ((Notify) 9) ((Wait) 10)))
+
+(fn/private field [(value wasm/AtomicField)] i32/T
+  (match value
+    ((I32) 0) ((I64) 1) ((I32Byte) 2) ((I32Half) 3)
+    ((I64Byte) 4) ((I64Half) 5) ((I64Word) 6)))
+
+(fn/private check-memory [(code i32/T) (kind i32/T) (index i32/T) (alignment i32/T)] unit/T
+  (let bytes (byte-array/literal 99 0 254 128 0 64 129 1 131 128 128 128 16 11 11)
+    (do
+      (byte-array/set bytes 3 (+ code 128))
+      (byte-array/set bytes 5 (+ alignment 64))
+      (array/for-each (array/init 11 (lambda [i] (+ 2 i)))
+        (lambda [length]
+          (let cut (byte-array/repeat 11 (+ length 2))
+            (do
+              (byte-array/copy cut 0 bytes 0 (+ length 1))
+              (require (match (decode cut)
+                ((Err (Read (UnexpectedEnd at))) (= at (+ length 1)))
+                (_ false)) code length)))))
+      (require (match (decode bytes)
+        ((Ok (Link (Atomic op value {memory 129 alignment-log2 align offset n}) (Link (End) (Empty))))
+          (and (= (operation op) kind) (= (field value) index) (= align alignment)
+            (i64/= n (i64/literal "4294967299"))))
+        (_ false)) code 13))))
+
+(fn/private fence [(bytes byte-array/T)] unit/T
+  (require (match (decode bytes) ((Ok (Link (AtomicFence) (Link (End) (Empty)))) true) (_ false))
+    3 (- (byte-array/length bytes) 2)))
+
+; Checks padded atomic subopcodes, every truncated immediate and error offsets in the enclosing buffer.
+(fn check [] unit/T
+  (do
+    (check-memory 0 9 0 2)
+    (check-memory 1 10 0 2)
+    (check-memory 2 10 1 3)
+    (array/for-each (array/init 9 (lambda [i] i))
+      (lambda [kind]
+        (array/for-each (array/init 7 (lambda [i] i))
+          (lambda [index]
+            (check-memory (+ 16 (+ (* kind 7) index)) kind index
+              (array/get (array/literal i32/T 2 3 0 1 0 1 2) index))))))
+    (fence (byte-array/literal 99 0 254 3 0 11 11))
+    (fence (byte-array/literal 99 0 254 131 0 0 11 11))
+    (require (match (decode (byte-array/literal 99 0 254 3 11))
+      ((Err (Read (UnexpectedEnd 4))) true) (_ false)) 3 3)
+    (array/for-each (array/literal i32/T 1 128 255)
+      (lambda [flags]
+        (let bytes (byte-array/literal 99 0 254 3 0 11 11)
+          (do
+            (byte-array/set bytes 4 flags)
+            (require (match (decode bytes) ((Err (InvalidFenceFlags 4)) true) (_ false)) 3 5)))))
+    (array/for-each (array/literal i32/T 4 15 79 127)
+      (lambda [code]
+        (let bytes (byte-array/literal 99 0 254 0 11 11)
+          (do
+            (byte-array/set bytes 3 code)
+            (require (match (decode bytes) ((Err (UnsupportedOpcode 2)) true) (_ false)) code 4)))))
+    (require (match (decode (byte-array/literal 99 0 254 16 128 1 0 11 11))
+      ((Err (InvalidMemoryFlags 4)) true) (_ false)) 16 7)
+    (require (match (decode (byte-array/literal 99 0 254 128 128 128 128 16 11))
+      ((Err (Read (LengthOverflow 7))) true) (_ false)) 128 7)))
