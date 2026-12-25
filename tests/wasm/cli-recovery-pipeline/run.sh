@@ -16,6 +16,25 @@ compile_fixture inline.dx >"$work/inline.wasm"
   [[ $status == 1 && ! -s missing.out ]]
   printf 'unknown export missing\n' | cmp - missing.err
   recover "$PWD/inline.wasm" answer >recovered.dx
+  recover --exports-json '["answer","answer"]' - <inline.wasm | cmp - recovered.dx
+  case_id=0
+  for invalid in '[]' '["answer",null]' '{"name":"answer"}' '['; do
+    case_id=$((case_id+1))
+    status=0
+    recover --exports-json "$invalid" inline.wasm >"invalid-$case_id.out" 2>"invalid-$case_id.err" || status=$?
+    [[ $status == 1 && ! -s "invalid-$case_id.out" ]]
+    echo 'Expected a nonempty JSON array of export names.' | cmp - "invalid-$case_id.err"
+  done
+  for suffix in mixed duplicate; do
+    options=(--exports-json '["answer"]')
+    if [[ $suffix == mixed ]]; then options+=(inline.wasm answer)
+    else options+=(--exports-json '["answer"]' inline.wasm)
+    fi
+    status=0
+    recover "${options[@]}" >"names-$suffix.out" 2>"names-$suffix.err" || status=$?
+    [[ $status == 2 && ! -s "names-$suffix.out" ]]
+    grep -Fq 'Usage: dx recover ' "names-$suffix.err"
+  done
   source "$fixtures/casts.sh"
 
   export DX_COMPILER=$compiler

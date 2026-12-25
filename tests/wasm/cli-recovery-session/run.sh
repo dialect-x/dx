@@ -2,9 +2,13 @@
 source "$work/recovery.sh"
 build_checker
 recover_edit() {
-  local name=$1 reply
+  local name=$1
   shift
   "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$name.wasm" >"$work/$name.dx"
+  compile_edit "$name"
+}
+compile_edit() {
+  local name=$1 reply
   cp "$work/$name.dx" "$work/private-functions.dx"
   printf 'module\n' >&3
   IFS= read -r -t 30 reply <&4

@@ -274,7 +274,7 @@ prepare_query_command() {
 }
 # Build before consuming stdin and keep a failed assembly away from the binary reader.
 recover_source() {
-  local selected= work= run_module binary wat= cast=--
+  local selected= work= run_module binary wat= cast=-- json_names= encoded=
   if [[ ${1-} == --compiler ]]; then
     [[ -n ${2-} ]] || { echo '--compiler requires FILE.wasm' >&2; exit 2; }
     selected=$2
@@ -287,18 +287,22 @@ recover_source() {
   while (( $# )); do
     case $1 in
       --wat) [[ -z $wat ]] || break; wat=1 ;;
+      --exports-json)
+        [[ -z $json_names && $# -ge 2 ]] || break
+        json_names=1 encoded=$2
+        shift ;;
       --custom-descriptors) [[ $cast == -- ]] || break; cast=$1 ;;
       *) break ;;
     esac
     shift
   done
   binary=${1-}
-  if [[ -z $binary || ( $binary == -* && $binary != - ) ]]; then
+  if [[ -z $binary || ( $binary == -* && $binary != - ) || ( -n $json_names && $# != 1 ) ]]; then
     source "$repo/tools/command-help.sh" synopsis recover >&2
     exit 2
   fi
   shift
-  stream_arguments "$@" || { echo 'Expected UTF-8 export names.' >&2; exit 2; }
+  stream_arguments "$encoded" "$@" || { echo 'Expected UTF-8 export names.' >&2; exit 2; }
   if [[ -n $selected && ( ! -f $selected || ! -r $selected ) ]]; then
     echo "Cannot open compiler: $selected" >&2
     exit 1
@@ -325,8 +329,11 @@ recover_source() {
   elif [[ $binary != - ]]; then
     exec < "$binary"
   fi
-  # Pass the cast mode separately so option-like export names stay names.
-  "${plain_compiler[@]}" "$run_module" "$cast" "$@" || exit 1
+  # Put the mode first for positional exports so option-like names stay names.
+  if [[ -n $json_names ]]; then set -- --exports-json "$encoded" "$cast"
+  else set -- "$cast" "$@"
+  fi
+  "${plain_compiler[@]}" "$run_module" "$@" || exit 1
   exit 0
 }
 # Preserve the original stdin across named files and stop at the first unreadable input.

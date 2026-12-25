@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [open function group tests](tests/wasm/cli-callback-recovery/open.sh) exchange records through tables for every original and recovered module pairing in Wasmtime.
-They distinguish six supported type groups from two valid modules with unsupported references to earlier groups.
+The [recovery command](.claude/skills/dx/references/commands/wasm.md) accepts `--exports-json` with a nonempty JSON array of names, including names containing a null byte.
+The Node-free tests check the escaped export in a resident session and verify that aliases share mutable state across calls.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move escaped export selection and shared mutable state in `tests/cli-recovery.mjs` to the Node-free recovery tests.
-Preserve the embedded null in the selected name, the order of aliases and the effects of calls through them.
+Move the imported and local start function cases from `tests/cli-recovery.mjs` to Wasmtime.
+Verify one call per instantiation, propagation of the host failure and traps during initialization.
 
 ## Bootstrap details
 

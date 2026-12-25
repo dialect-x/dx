@@ -3,6 +3,8 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Run `./dx recover module.wasm > module.dx` for a whole module or `./dx recover module.wasm first second` to select exports by name.
+Use `./dx recover --exports-json '["a\u0000b","other"]' module.wasm` when a name contains a null byte.
+Supply a nonempty array of strings and omit positional names.
 Use `./dx recover module.wat first second` for WebAssembly text.
 Use `./dx recover -` to read binary stdin or `./dx recover --wat -` to read text stdin.
 The `--wat` flag also selects text for a file without the `.wat` extension.

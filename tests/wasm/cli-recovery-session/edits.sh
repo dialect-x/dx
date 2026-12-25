@@ -1,8 +1,20 @@
+# A null byte cannot travel in a positional argument.
+wasm-tools parse - -o "$work/escaped.wasm" <<'WAT'
+(module (func (export "🙂\22\5c\00\1f\7fend") (result i32) i32.const 42))
+WAT
+./dx recover --compiler "$selected" --exports-json '["🙂\"\\\u0000\u001f\u007fend"]' "$work/escaped.wasm" >"$work/escaped.dx"
+grep -Fq '"🙂\u0022\u005c\u0000\u001f\u007fend"' "$work/escaped.dx"
+compile_edit escaped
+binary_module escaped-rebuilt >"$work/check.wast"
+cat >>"$work/check.wast" <<'WAST'
+(assert_return (invoke "🙂\22\5c\00\1f\7fend") (i32.const 42))
+WAST
+
 wasm-tools parse - -o "$work/record.wasm" <<'WAT'
 (module (type $s (struct (field i32))) (func (export "run") (result i32) i32.const 42 struct.new $s struct.get $s 0))
 WAT
 recover_edit record run
-binary_module record-rebuilt >"$work/check.wast"
+binary_module record-rebuilt >>"$work/check.wast"
 echo '(assert_return (invoke "run") (i32.const 42))' >>"$work/check.wast"
 
 wasm-tools parse - -o "$work/vector.wasm" <<'WAT'

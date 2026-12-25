@@ -8,7 +8,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE]... [--grant NAME]...]] [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
-    'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
+    'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
     'dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]'
@@ -54,6 +54,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
         recover) printf '%s\n' \
           'Write dX source for the whole module or selected exports to stdout.' \
           'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).' \
+          'Use --exports-json with a nonempty JSON array of names instead of positional exports.' \
           'Use --custom-descriptors for cast branches between types in the same reference hierarchy.' ;;
         deps) printf '%s\n' \
           'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).' \

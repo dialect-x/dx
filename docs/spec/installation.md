@@ -54,12 +54,15 @@ The [launcher checks](../../tests/local-compiler.mjs) count host starts and exer
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
 If the seed is missing, commands that need a compiler stop with setup instructions.
 
-`dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]` writes [recovered dX source](../../.claude/skills/dx/references/wasm-reader.md) to standard output.
+`dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]` writes [recovered dX source](../../.claude/skills/dx/references/wasm-reader.md) to standard output.
 It uses the launcher’s compiler selection to build the reader and treats the input module as data.
 The `--wat` flag selects WAT for stdin and files regardless of their names.
 Pass `--custom-descriptors` before the input to allow ordinary cast branches between types in the same reference hierarchy.
 The default rule requires the target to be a subtype of the source.
 The default stdin format is binary, including when the header is malformed.
+Use `--exports-json '["a\u0000b","run"]'` before the input to select names that include an embedded null.
+The argument must be a nonempty JSON array of strings and cannot be combined with positional names.
+Both forms preserve the first occurrence of each selected export.
 A failed selection reports a diagnostic without emitting partial source.
 Each WAT request runs the assembler at most once and discards partial output on failure.
 WAT syntax diagnostics retain the input file name and source location.

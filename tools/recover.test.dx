@@ -1,0 +1,12 @@
+(import recover)
+
+(test "export selections retain embedded nulls, empty names and duplicates in order"
+  (match (recover/export-names "[\"a\\u0000b\",\"\",\"a\\u0000b\"]")
+    ((Some (:array "a\u0000b" "" "a\u0000b")) true)
+    (_ false)))
+
+(test "an empty or malformed export selection cannot expand to the entire module"
+  (and
+    (match (recover/export-names "[]") ((None) true) (_ false))
+    (match (recover/export-names "[\"first\",null]") ((None) true) (_ false))
+    (match (recover/export-names "[") ((None) true) (_ false))))

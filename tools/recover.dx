@@ -1,9 +1,17 @@
 (import recovery)
 (import std/cli)
+(import std/json)
+(import std/option)
 (import std/pair)
 
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
+
+; Decodes a nonempty export selection so an empty array cannot request the entire module.
+(fn export-names [(input text/T)] (option/T (array/T text/T))
+  (match ((json/read-as (array/T text/T)) input)
+    ((Ok names) :when (> (array/length names) 0) (variant _ Some names))
+    (_ (variant _ None))))
 
 ; Recovers binary stdin and accepts a cast mode before the export names.
 (fn main [] unit/T
@@ -12,6 +20,10 @@
     ((Err (Io _)) (fail "Cannot read Wasm input"))
     ((Ok bytes)
       (let [status message] (match (cli/args)
+        ((:array "--exports-json" input mode)
+          (match (export-names input)
+            ((Some names) (recovery/source bytes names (text/= mode "--custom-descriptors")))
+            ((None) (pair/make 1 "Expected a nonempty JSON array of export names."))))
         ((:array "--custom-descriptors" :rest names) (recovery/source bytes names true))
         ((:array "--" :rest names) (recovery/source bytes names false))
         ((:array :rest names) (recovery/source bytes names false)))

@@ -54,6 +54,9 @@
 ; Verifies ordered exports, direct calls and callback identities.
 (fn main [] unit/T
   (let ok (match (cli/args)
+    ((:array "aliases" file)
+      (let items (exports (read file))
+        (= (get (find items "one") index) (get (find items "uno") index))))
     ((:array "direct" file) (direct (read file)))
     ((:array "identity" file name)
       (let bytes (read file) (identity bytes (exports bytes) name false)))

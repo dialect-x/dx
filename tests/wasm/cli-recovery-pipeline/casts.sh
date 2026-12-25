@@ -22,6 +22,7 @@ recover "$flag" "$PWD/casts.wasm" >casts.dx
 recover --wat "$flag" "$PWD/casts.txt" | cmp - casts.dx
 recover "$flag" --wat "$PWD/casts.txt" | cmp - casts.dx
 recover "$flag" "$PWD/casts.wasm" "$flag" >selected.dx
+recover --exports-json '["--custom-descriptors"]' "$flag" "$PWD/casts.wasm" | cmp - selected.dx
 grep -Fq '(export "--custom-descriptors" ' selected.dx
 if grep -Fq '(export "fail" ' selected.dx; then exit 1; fi
 status=0

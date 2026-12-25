@@ -26,15 +26,7 @@ function compileFile(entry) {
   return result.stdout
 }
 
-const shared = file('shared.wat', `(module
-  (global $count (mut i32) (i32.const 5))
-  (func $bump (param i32) (result i32)
-    (global.set $count (i32.add (global.get $count) (local.get 0)))
-    (global.get $count))
-  (func $one (export "one") (export "uno") (result i32) (call $bump (i32.const 1)))
-  (func (export "two") (result i32) (call $bump (i32.const 2)))
-  (func $init (drop (call $bump (i32.const 3)))) (start $init)
-  (func (export "unused") unreachable))`)
+mkdirSync(root, {recursive: true})
 const binaryPath = join(root, 'out.wasm')
 execFileSync('bash', [fileURLToPath(new URL('./commands/recover-format.sh', import.meta.url)), '--compiler', compiler])
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
@@ -59,31 +51,6 @@ checkContinuations()
 const opaqueRecord = `(type $prior (func))
   (rec (type (array (ref null $prior))) (type $open (sub (func))))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
-const escapedLabel = '🙂"\\\x00\x1f\x7fend'
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
-  String.raw`(module (func (export "🙂\22\5c\00\1f\7fend") (result i32) i32.const 42))`})
-const escapedExport = reverse(escapedLabel)
-assert.equal(escapedExport.status, 0, escapedExport.stderr)
-assert.ok(escapedExport.stdout.includes(String.raw`"🙂\u0022\u005c\u0000\u001f\u007fend"`))
-assert.equal(new WebAssembly.Instance(await buildRecovered(escapedExport.stdout)).exports[escapedLabel](), 42)
-execFileSync('wasm-tools', ['parse', shared, '-o', binaryPath])
-const original = new WebAssembly.Module(readFileSync(binaryPath))
-const missingSelection = reverse('two', 'absent')
-assert.equal(missingSelection.status, 1)
-assert.equal(missingSelection.stdout, '')
-assert.match(missingSelection.stderr, /unknown export absent/)
-const selection = reverse('two', 'uno', 'one', 'two')
-assert.equal(selection.status, 0, selection.stderr)
-assert.equal((selection.stdout.match(/\(fn\/private /g) ?? []).length, 4)
-assert.equal((selection.stdout.match(/\(global \(mut /g) ?? []).length, 1)
-const rebuilt = await buildRecovered(selection.stdout, 'shared.dx')
-assert.deepEqual(WebAssembly.Module.exports(rebuilt).map(e => e.name), ['two', 'uno', 'one'])
-for (const module of [original, rebuilt]) {
-  const api = new WebAssembly.Instance(module).exports
-  assert.equal(api.one, api.uno)
-  assert.deepEqual([api.two(), api.uno(), api.one(), api.two()], [10, 11, 12, 14])
-}
-
 // A host start runs once per instantiation, including when it traps.
 execFileSync('wasm-tools', ['parse', file('host-start.wat', `(module
   (func $boot (import "env" "boot")) (start $boot)
