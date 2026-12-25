@@ -115,3 +115,5 @@ inside|anyref (any.convert_extern (struct.new $s))
 twice|externref (extern.convert_any (extern.convert_any (struct.new $s)))
 outside|anyref (extern.convert_any (struct.new $s))
 WAT
+
+source "$fixtures/global.sh"
