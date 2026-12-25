@@ -27,6 +27,9 @@ cmp original tree/資料/λ
 
 mkdir -p other/empty
 touch tree/file other/file
+printf 'héllö' >tree/notes
+wasmtime run --dir tree::. --dir other::other entries.wasm metadata
+[[ tree/notes -ef other/λ && -L tree/second && ! -e tree/alias ]]
 wasmtime run --dir tree::. --dir other::other entries.wasm second
 [[ -f tree/file && -d tree/empty && ! -L tree/alias ]]
 [[ ! -e other/file && ! -e other/empty && $(readlink other/alias) == λ ]]

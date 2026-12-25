@@ -42,6 +42,22 @@ A relative target is interpreted from the link’s parent when the link is follo
 Creating a link fails if the link path already exists.
 Neither removal operation walks a directory tree.
 
+## File identity and hard links
+
+Use `(cli/inspect "notes")` or `(cli/inspect-at fd "notes")` for a snapshot of type `(result/T cli/FileInfo i32/T)`.
+Pass `:follow true` to inspect the target of a final symlink.
+The `kind` field uses `directory/Kind`.
+Read `device`, `id`, `links` and byte `size` as unsigned 64-bit values.
+The `accessed`, `modified` and `changed` fields preserve the host’s nanoseconds since the Unix epoch as `i64/T`.
+The last field records a status change, including a change to the link count.
+
+Use `(cli/same-file a b)` to compare the device and file identifiers of two observations in one runtime.
+A runtime may virtualize identifiers and a filesystem may reuse an identifier after deletion.
+Use `(cli/hardlink "notes" "alias")` or `(cli/hardlink-at source-fd "notes" target-fd "alias")` to add a name for the same entry.
+A final source symlink is linked directly.
+The destination must be unused and both directories must permit the operation on the same filesystem.
+The result is `(result/T unit/T i32/T)` with the host error number on failure.
+
 ## Listing directories
 
 `(cli/read-directory path)` returns `(result/T (array/T directory/Entry) directory/Error)`.

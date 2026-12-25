@@ -3953,6 +3953,7 @@ ${types}
     path_create_directory() { throw new Error("unexpected directory creation") },
     path_rename() { throw new Error("unexpected file rename") },
     path_remove_directory() { throw new Error("unexpected directory removal") },
+    path_link() { throw new Error("unexpected hard link creation") },
     path_symlink() { throw new Error("unexpected symbolic link creation") },
     path_unlink_file() { throw new Error("unexpected file removal") },
     fd_close() { throw new Error("unexpected file close") },

@@ -13,3 +13,18 @@
       ((Ok (Symlink)) 3)
       ((Ok (Other code)) (+ 4 code))
       ((Err code) (- 0 code)))))
+
+; Checks every 64-bit field against a distinct host value with the high bit set.
+(fn details [] bool/T
+  (match (cli/inspect-at 7 "sub/🙂" :follow true)
+    ((Err _) false)
+    ((Ok data)
+      (and
+        (match (get data kind) ((File) true) (_ false))
+        (i64/= (get data device) (i64/literal "-9223372036854775807"))
+        (i64/= (get data id) (i64/literal "-9223372036854775806"))
+        (i64/= (get data links) (i64/literal "-9223372036854775805"))
+        (i64/= (get data size) (i64/literal "-9223372036854775804"))
+        (i64/= (get data accessed) (i64/literal "-9223372036854775803"))
+        (i64/= (get data modified) (i64/literal "-9223372036854775802"))
+        (i64/= (get data changed) (i64/literal "-9223372036854775801"))))))

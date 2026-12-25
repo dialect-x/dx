@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/directory)
 (import std/result)
 (import std/text)
 
@@ -14,6 +15,7 @@
 (fn/private denied [] unit/T
   (do
     (expect "read" (contents "資料/λ"))
+    (expect "read-only hardlink" (failed (cli/hardlink "資料/λ" "資料/alias")))
     (expect "read-only unlink" (failed (cli/unlink "資料/λ")))
     (expect "read-only remove" (failed (cli/remove-directory "empty")))
     (expect "read-only symlink" (failed (cli/symlink "λ" "資料/alias")))))
@@ -42,9 +44,41 @@
     (expect "remove empty" (! (failed (cli/remove-directory "資料"))))
     (expect "missing directory" (failed (cli/remove-directory "資料")))))
 
+(fn/private info [(value (result/T cli/FileInfo i32/T))] cli/FileInfo
+  (match value ((Ok data) data) ((Err _) (trap))))
+
+(fn/private metadata [] unit/T
+  (let before (info (cli/inspect "notes"))
+    (do
+      (expect "regular file" (match (get before kind) ((File) true) (_ false)))
+      (expect "byte size" (i64/= (get before size) (i64/literal "7")))
+      (expect "one name" (i64/= (get before links) (i64/literal "1")))
+      (expect "missing" (match (cli/inspect "missing") ((Err 44) true) (_ false)))
+      (expect "NUL inspection" (match (cli/inspect "notes\u0000x") ((Err _) true) (_ false)))
+      (expect "NUL source" (failed (cli/hardlink "notes\u0000x" "alias")))
+      (expect "NUL destination" (failed (cli/hardlink "notes" "alias\u0000x")))
+      (expect "hard link" (! (failed (cli/hardlink "notes" "alias"))))
+      (expect "existing" (match (cli/hardlink "notes" "alias") ((Err 20) true) (_ false)))
+      (let after (info (cli/inspect "alias"))
+        (expect "two names" (and (cli/same-file before after)
+          (i64/= (get after links) (i64/literal "2")))))
+      (expect "unlink alias" (! (failed (cli/unlink "alias"))))
+      (expect "one again" (i64/= (get (info (cli/inspect "notes")) links) (i64/literal "1")))
+      (expect "symlink" (! (failed (cli/symlink "notes" "ref"))))
+      (let link (info (cli/inspect "ref"))
+        (do
+          (expect "link kind" (match (get link kind) ((Symlink) true) (_ false)))
+          (expect "distinct" (! (cli/same-file before link)))
+          (expect "follow" (cli/same-file before (info (cli/inspect "ref" :follow true))))
+          (expect "link itself" (! (failed (cli/hardlink "ref" "second"))))
+          (expect "same symlink" (cli/same-file link (info (cli/inspect "second"))))))
+      (expect "between grants" (! (failed (cli/hardlink-at 3 "notes" 4 "λ"))))
+      (expect "second grant" (cli/same-file before (info (cli/inspect-at 4 "λ")))))))
+
 ; Exercises the first grant, a read-only descriptor and a second writable descriptor.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "metadata") (metadata))
     ((:array "read") (denied))
     ((:array "create") (create))
     ((:array "remove") (remove))

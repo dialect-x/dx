@@ -1,5 +1,7 @@
 (import std/cli)
 
-; Checks only the file kind.
+; Inspects metadata without importing any mutation operations.
 (fn main [] unit/T
-  (match (cli/path-kind-at 3 "input") ((Ok (File)) ()) (_ (trap))))
+  (do
+    (match (cli/path-kind-at 3 "input") ((Ok (File)) ()) (_ (trap)))
+    (match (cli/inspect "input") ((Ok data) (match (get data kind) ((File) ()) (_ (trap)))) (_ (trap)))))

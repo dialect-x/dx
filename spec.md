@@ -113,10 +113,10 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/changed.sh --explain --list` for [affected suites](docs/spec/tests.md#native-test-discovery) with just the checkout seed on Linux amd64.
-The selector builds its discovery helpers on demand and reuses verified listings after a focused run.
+Use [`cli/inspect` and `cli/same-file`](.claude/skills/dx/references/commands/directories.md#file-identity-and-hard-links) to compare file identities within one runtime.
+`cli/hardlink-at` adds a name across directory grants without following a final source symlink.
 
-Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
+Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Expose WASI file metadata and hard links in `std/cli`.
-Check exact timestamps, identity, link counts, independent directory descriptors and final symlink behavior.
+Move the host filter checks from `tests/dx-test.mjs` into a focused command group.
+Verify the selected names and diagnostics with the optional native host and the checkout seed.
 
 ## Bootstrap details
 

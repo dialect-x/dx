@@ -7,6 +7,9 @@
 ; Requests a path lookup from the provider.
 (import/fn lookup "provider" "run" [i32/T] i32/T)
 
+; Reads the entire record through the public inspection API.
+(import/fn details "provider" "details" [] bool/T)
+
 ; Selects the expected descriptor and path.
 (global (mut mode) i32/T 0)
 ; Selects the file type returned by the host.
@@ -26,6 +29,13 @@
       (expect (= (i32/rem out 8) 0))
       ; Write the complete record before reading the path to expose any overlap.
       (memory/fill scratch out 255 64)
+      (memory/store-i64 scratch (+ out 0) (i64/literal "-9223372036854775807"))
+      (memory/store-i64 scratch (+ out 8) (i64/literal "-9223372036854775806"))
+      (memory/store-i64 scratch (+ out 24) (i64/literal "-9223372036854775805"))
+      (memory/store-i64 scratch (+ out 32) (i64/literal "-9223372036854775804"))
+      (memory/store-i64 scratch (+ out 40) (i64/literal "-9223372036854775803"))
+      (memory/store-i64 scratch (+ out 48) (i64/literal "-9223372036854775802"))
+      (memory/store-i64 scratch (+ out 56) (i64/literal "-9223372036854775801"))
       (memory/store-byte scratch (+ out 16) (global/get kind))
       (expect (= length (if (= test 2) 70000 (byte-array/length short))))
       (expect (iter/all (iter/range 0 length) (lambda [i]
@@ -45,9 +55,10 @@
     (global/set kind 4)
     (global/set mode 1)
     (expect (= (lookup 1) 2))
+    (expect (details))
     (global/set mode 2)
     (expect (= (lookup 2) 2))
     (global/set mode 3)
     (expect (= (lookup 0) -44))
     (expect (= (lookup 3) -25))
-    (= (global/get calls) 259)))
+    (= (global/get calls) 260)))

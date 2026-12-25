@@ -32,9 +32,9 @@ build procedure --module
 } >procedure.wast
 wasmtime wast -W "$features" procedure.wast
 
-for name in unlink remove-directory symlink; do
+for name in unlink remove-directory symlink hardlink; do
   args='"file"'
-  if [[ $name == symlink ]]; then args='"target" "link"'; fi
+  if [[ $name == symlink || $name == hardlink ]]; then args='"target" "link"'; fi
   printf '(import std/cli)\n(fn main [] unit/T (match (cli/%s %s) ((Ok _) ()) (_ (trap))))\n' "$name" "$args" >"$name.dx"
   build "$name"
 done

@@ -57,6 +57,9 @@
 ; Removes an empty directory relative to a directory descriptor.
 (import/fn path-remove-directory "wasi_snapshot_preview1" "path_remove_directory" [i32/T i32/T i32/T] i32/T)
 
+; Links an existing entry into another directory without copying it.
+(import/fn path-link "wasi_snapshot_preview1" "path_link" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
+
 ; Creates a symbolic link with separate target and link path buffers.
 (import/fn path-symlink "wasi_snapshot_preview1" "path_symlink" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 
@@ -207,16 +210,52 @@
     (if (!= error 0) (variant _ Err error)
       (variant _ Ok (new File (memory/load-i32 scratch 8))))))
 
-; Reports the kind of a path under a directory grant without opening its contents.
-; Returns the WASI error number when the lookup fails.
-; @param follow Follows the final symlink when true and reports the link itself by default.
-(fn path-kind-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T directory/Kind i32/T)
-  ; Preview 1 writes a 64-byte filestat with its file type byte at offset 16.
+; Describes one WASI file observation with unsigned 64-bit fields and nanosecond timestamps since the Unix epoch.
+; The change time records metadata changes, including link count changes.
+(struct FileInfo [
+  (device i64/T)
+  (id i64/T)
+  (kind directory/Kind)
+  (links i64/T)
+  (size i64/T)
+  (accessed i64/T)
+  (modified i64/T)
+  (changed i64/T)])
+
+; Compares device and file identifiers within one runtime where both identities are still valid.
+(fn same-file [(a FileInfo) (b FileInfo)] bool/T
+  (and (i64/= (get a device) (get b device)) (i64/= (get a id) (get b id))))
+
+; Leaves the 64-byte Preview 1 filestat at the start of scratch for immediate use.
+(fn/private read-stat [(directory i32/T) (path text/T) (follow bool/T)] (result/T directory/Kind i32/T)
   (let/* [
     (n (try/result (path-argument path 64)))
     (error (path-filestat-get directory (if follow 1 0) 64 n 0))]
     (if (= error 0) (variant _ Ok (directory/kind (memory/load-byte scratch 16)))
       (variant _ Err error))))
+
+; Inspects a path under a directory descriptor and follows a final symlink only with `:follow true`.
+(fn inspect-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T FileInfo i32/T)
+  (let kind (try/result (read-stat directory path follow))
+    (variant _ Ok (new FileInfo
+      (memory/load-i64 scratch 0)
+      (memory/load-i64 scratch 8)
+      kind
+      (memory/load-i64 scratch 24)
+      (memory/load-i64 scratch 32)
+      (memory/load-i64 scratch 40)
+      (memory/load-i64 scratch 48)
+      (memory/load-i64 scratch 56)))))
+
+; Inspects a path under the first grant and reports the final symlink itself unless `:follow true`.
+(fn inspect [(path text/T) (follow bool/T :default false)] (result/T FileInfo i32/T)
+  (inspect-at 3 path :follow follow))
+
+; Reports the kind of a path under a directory grant without opening its contents.
+; Returns the WASI error number when the lookup fails.
+; @param follow Follows the final symlink when true and reports the link itself by default.
+(fn path-kind-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T directory/Kind i32/T)
+  (read-stat directory path follow))
 
 ; Creates one directory under the given descriptor and reports the WASI error if it already exists.
 (fn create-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
@@ -294,6 +333,19 @@
 ; Removes one empty directory under the first grant.
 (fn remove-directory [(path text/T)] (result/T unit/T i32/T)
   (remove-directory-at 3 path))
+
+; Creates a hard link between directory grants without following a final source symlink.
+(fn hardlink-at [(from i32/T) (source text/T) (into i32/T) (destination text/T)] (result/T unit/T i32/T)
+  (let/* [
+    (n (try/result (path-argument source 16)))
+    (offset (+ 16 n))
+    (m (try/result (path-argument destination offset)))
+    (error (path-link from 0 16 n into offset m))]
+    (if (= error 0) (variant _ Ok ()) (raise error))))
+
+; Adds another name for an entry under the first grant without replacing an existing destination.
+(fn hardlink [(source text/T) (destination text/T)] (result/T unit/T i32/T)
+  (hardlink-at 3 source 3 destination))
 
 ; Creates a symbolic link at `path` relative to a granted directory.
 ; Stores `target` as supplied, even when it names a missing entry.

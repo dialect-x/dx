@@ -19,7 +19,7 @@
         (match (get item name)
           ((:or "proc_exit" "fd_read" "environ_sizes_get" "environ_get" "fd_close" "fd_readdir"
             "path_open" "path_filestat_get" "path_create_directory" "path_rename" "path_unlink_file"
-            "path_remove_directory" "path_symlink") true)
+            "path_remove_directory" "path_link" "path_symlink") true)
           (_ false)))))
     (_ false)))
 
