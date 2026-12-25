@@ -17,6 +17,8 @@ For command test migrations, capture each invocation’s arguments, input bytes,
 Compare the number and order of invocations as well as their contents.
 When a launcher can retry an entire batch, include a supported file followed by one that needs the fallback.
 Check the [compiler invocation trace](../../../../tests/local-compiler.mjs) for duplicate work even when the output matches.
+When a dX helper replaces JavaScript, count its build, its execution and the compiler requests separately.
+Check each count and compare heap settings across compiler calls under the same worker budget.
 For [affected test selection](../../../../docs/spec/compiler-tests.md), commit the candidate runner in a disposable checkout before replaying a real change.
 Compare the exact group list and run it because editing the runner itself triggers full coverage.
 

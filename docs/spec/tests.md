@@ -125,6 +125,7 @@ The host checks every module before scheduling any tests.
 A rejected suite keeps its position in the report while later suites run.
 A single pool of workers claims individual tests across the prepared suites within the job limit.
 Each worker tries the seeds of one property in order until the first failure or the case limit.
+Run `tests/commands.sh test-replay` to check [signed seed wraparound, generator failures and shrinking](../../tests/commands/test-replay.sh) against single-case replays.
 A worker can move to the next suite while earlier tests finish.
 The host sends two lines per compiled suite through an in-memory stdin stream.
 The first contains the JSON test list and the second contains the corresponding array of results.

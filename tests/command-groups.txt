@@ -148,6 +148,7 @@ all offline-help script tests/offline-help.sh
 all completion script tests/completion.bash
 all test-stdin script tests/commands/test-stdin.sh --compiler
 all test-session script tests/commands/test-session.sh --compiler
+all test-replay script tests/commands/test-replay.sh --compiler
 all checkout-stdin script tests/commands/checkout-stdin.sh --compiler
 all checkout-suite script tests/commands/checkout-suite.sh --compiler
 all checkout-batch script tests/commands/checkout-batch.sh --compiler
