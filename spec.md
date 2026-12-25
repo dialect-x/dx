@@ -162,9 +162,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate adapters that receive WIT futures.
-Return the value once it is ready and check the result with the streams of the WASI 0.3 command line interface.
-Then start asynchronous imports without waiting for them so that a component can create and write a stream.
+Let a component create and write WIT byte streams.
+Handle partial writes and a reader that stops early, then check the result by writing generated text to standard output through WASI 0.3.
+Then start asynchronous imports without waiting for them so that a component can write a stream while its callee reads it.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
@@ -204,6 +204,7 @@ The [WASI fetch command](docs/spec/components.md#wasi-http-client) sends request
 A component can [import and export the same interface](docs/spec/components.md#interfaces-on-both-sides-of-a-world) to wrap another implementation.
 Generated adapters [call and export asynchronous functions](docs/spec/components.md#asynchronous-functions) one at a time.
 A component can [read a byte stream](docs/spec/components.md#byte-streams) from another component or pass it on.
+It can also [wait for a future](docs/spec/components.md#futures), which is enough to filter standard streams through WASI 0.3.
 [Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.
 [Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.

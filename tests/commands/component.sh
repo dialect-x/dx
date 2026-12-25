@@ -2501,6 +2501,188 @@ def byte_streams(root):
     assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
 
 
+def received_futures(root):
+    record = "record label { text: string, ids: list<u32> }"
+    functions = [
+        ("status", "status: func(fail: bool) -> tuple<future<result<_, code>>, stream<u8>>;",
+         "(fail: bool) -> tuple<future<result<_, enum code { slow, broken }>>, stream<u8>>"),
+        ("later", "later: async func() -> future<label>;", f"async () -> future<{record}>"),
+        ("signal", "signal: func() -> future;", "() -> future"),
+        ("relay", "relay: async func(value: option<future<label>>) -> string;", f"async (value: option<future<{record}>>) -> string"),
+    ]
+    contract = f'''package demo:promise@1.0.0;
+      interface wire {{
+        enum code {{ slow, broken }}
+        {record}
+        {" ".join(source for _, source, _ in functions)}
+      }}
+      world peer {{ export wire; }}
+      world wrapper {{ import wire; export wire; }}
+      world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
+    packages = adapter_pair(root, "promise", contract, ("wrapper", "bridge"))
+    wire = "demo:promise/wire@1.0.0"
+    # A started write stays pending after a function returns, and `later` yields before it writes.
+    core = exec_checked("wasm-tools", "parse", "-", input=f'''(module
+  (import "[export]{wire}" "[future-new-0]status" (func $new-status (result i64)))
+  (import "[export]{wire}" "[async-lower][future-write-0]status" (func $write-status (param i32 i32) (result i32)))
+  (import "[export]{wire}" "[stream-new-1]status" (func $new-stream (result i64)))
+  (import "[export]{wire}" "[async-lower][stream-write-1]status" (func $write-stream (param i32 i32 i32) (result i32)))
+  (import "[export]{wire}" "[future-new-0]later" (func $new-later (result i64)))
+  (import "[export]{wire}" "[async-lower][future-write-0]later" (func $write-later (param i32 i32) (result i32)))
+  (import "[export]{wire}" "[task-return]later" (func $return-later (param i32)))
+  (import "[export]{wire}" "[future-new-0]signal" (func $new-signal (result i64)))
+  (import "[export]{wire}" "[async-lower][future-write-0]signal" (func $write-signal (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 64) "\\80\\00\\00\\00\\05\\00\\00\\00\\88\\00\\00\\00\\02\\00\\00\\00")
+  (data (i32.const 128) "ready\\00\\00\\00\\04\\00\\00\\00\\05\\00\\00\\00")
+  (global $end (mut i32) (i32.const 0))
+  (global $turns (mut i32) (i32.const 0))
+  (func $writable (param i64) (result i32) (i32.wrap_i64 (i64.shr_u (local.get 0) (i64.const 32))))
+  (func (export "{wire}#status") (param $fail i32) (result i32) (local $future i64) (local $stream i64)
+    (local.set $future (call $new-status))
+    (local.set $stream (call $new-stream))
+    (i32.store8 (i32.const 16) (local.get $fail))
+    (i32.store8 offset=1 (i32.const 16) (local.get $fail))
+    (drop (call $write-status (call $writable (local.get $future)) (i32.const 16)))
+    (drop (call $write-stream (call $writable (local.get $stream)) (i32.const 128) (i32.const 5)))
+    (i32.store (i32.const 24) (i32.wrap_i64 (local.get $future)))
+    (i32.store (i32.const 28) (i32.wrap_i64 (local.get $stream)))
+    (i32.const 24))
+  (func (export "[async-lift]{wire}#later") (result i32) (local $ends i64)
+    (local.set $ends (call $new-later))
+    (global.set $end (call $writable (local.get $ends)))
+    (global.set $turns (i32.const 5))
+    (call $return-later (i32.wrap_i64 (local.get $ends)))
+    (i32.const 1))
+  (func (export "[callback][async-lift]{wire}#later") (param i32 i32 i32) (result i32)
+    (global.set $turns (i32.sub (global.get $turns) (i32.const 1)))
+    (if (global.get $turns) (then (return (i32.const 1))))
+    (drop (call $write-later (global.get $end) (i32.const 64)))
+    (i32.const 0))
+  (func (export "{wire}#signal") (result i32) (local $ends i64)
+    (local.set $ends (call $new-signal))
+    (drop (call $write-signal (call $writable (local.get $ends)) (i32.const 0)))
+    (i32.wrap_i64 (local.get $ends)))
+  (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) unreachable)
+  (func (export "{wire}#relay") (param i32 i32) (result i32) unreachable))'''.encode())
+    stage = root / "stage"
+    stage.mkdir()
+    put(stage / "peer.wit", contract)
+    put(stage / "peer.core.wasm", core)
+    exec_checked("wasm-tools", "component", "embed", stage / "peer.wit", stage / "peer.core.wasm", "--world", "peer",
+                 "-o", stage / "peer.embedded.wasm")
+    exec_checked("wasm-tools", "component", "new", stage / "peer.embedded.wasm", "-o", stage / "peer.wasm")
+
+    wrapper, wrap = packages["wrapper"]
+    status, label = "wit-type/future--result--unit--enum--code", "wit-type/future--record--label"
+    put(wrapper / "logic.dx", f'''(import std/array)
+(import std/option)
+(import std/pair)
+(import std/text)
+(import incoming)
+(import wit-type)
+(fn wire--status [(fail bool/T)] (pair/T {status} wit-type/stream--u8) (incoming/wire--status fail))
+(fn wire--later [] {label} (incoming/wire--later))
+(fn wire--signal [] wit-type/future--unit (incoming/wire--signal))
+(fn wire--relay [(value (option/T {label}))] text/T
+  (match value
+    ((Some future)
+      (let {{:text :ids}} (wit-type/await--future--record--label future)
+        (text/format text ":" (text/join (array/map ids text/of) ","))))
+    (_ "none")))'''.encode())
+    bridge, run = packages["bridge"]
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/result)
+(import std/text)
+(import incoming)
+(import wit-type)
+(fn/private failed [(expected bool/T)] bool/T
+  (let/* [
+    ([status stream] (incoming/wire--status expected))
+    (size (match (wit-type/read--stream--u8 stream 9) ((Some bytes) (byte-array/length bytes)) (_ 0)))
+    (_ (wit-type/drop--stream--u8 stream))]
+    (and (= size 5) (match (wit-type/await--future--result--unit--enum--code status)
+      ((Ok _) (! expected))
+      ((Err (case-broken)) expected)
+      (_ false)))))
+(fn/private repeated [(count i32/T)] unit/T
+  (if (= count 0) ()
+    (let {:text :ids} (wit-type/await--future--record--label (incoming/wire--later))
+      (if (and (text/= text "ready") (= (array/length ids) 2) (= (array/get ids 1) 5)) (repeated (- count 1)) (trap)))))
+(fn root--check [(mode i32/T)] i32/T
+  (match mode
+    (0 (if (and (failed true) (failed false)) 73 (trap)))
+    (1 (do (repeated 200) 74))
+    (2 (if (and (text/= (incoming/wire--relay (variant _ Some (incoming/wire--later))) "ready:4,5")
+      (text/= (incoming/wire--relay (variant _ None)) "none")) 75 (trap)))
+    (3 (do (wit-type/await--future--unit (incoming/wire--signal)) 76))
+    (_ (let signal (incoming/wire--signal)
+      (do (wit-type/await--future--unit signal) (wit-type/await--future--unit signal) 77)))))''')
+    for package, build in (packages["wrapper"], packages["bridge"]):
+        put(package / "incoming.dx", build(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+        build(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
+    # The operations of the stream are numbered after those of the future.
+    assert '"[async-lower][stream-read-1]status"' in (bridge / "wit-type.dx").read_text()
+    signatures = [(name, signature) for name, _, signature in functions]
+    publish_component(wrapper, wrap, stage / "peer.wasm", "wire", wire, signatures)
+    (stage / "outer.wasm").write_bytes(compose_bridge(root, wrap).read_bytes())
+    (root / "composed.wasm").unlink()
+    publish_component(bridge, run, stage / "outer.wasm", "wire", wire, signatures)
+    binary = compose_bridge(root, run)
+    check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75"), ("check(3)", "76")))
+    # A future gives its value once.
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(4)", binary), capture_output=True)
+    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+
+
+def wasi_streams(root):
+    # These declarations are the subset of WASI 0.3.0 that a filter needs.
+    result = "future<result<_, error-code>>"
+    contract = f'''package wasi:cli@0.3.0;
+      interface types {{ enum error-code {{ io, illegal-byte-sequence, pipe }} }}
+      interface stdin {{ use types.{{error-code}}; read-via-stream: func() -> tuple<stream<u8>, {result}>; }}
+      interface stdout {{ use types.{{error-code}}; write-via-stream: func(data: stream<u8>) -> {result}; }}
+      interface run {{ run: async func() -> result; }}
+      world filter {{ import stdin; import stdout; export run; }}'''.encode()
+    (root / "wit").mkdir(parents=True)
+    put(root / "wit/cli.wit", contract)
+    put(root / "lib.dx", b'''(library "filter"
+  (target filter (component "adapter.dx")
+    (world "wasi:cli/filter@0.3.0" (path "wit"))))''')
+    put(root / "main.dx", b'''(import std/byte-array)
+(import std/option)
+(import std/result)
+(import incoming)
+(import wit-type)
+; Skips one line of at most 64 bytes and copies the rest.
+(fn/private skip-line [(stream wit-type/stream--u8) (left i32/T)] bool/T
+  (if (= left 0) false
+    (match (wit-type/read--stream--u8 stream 1)
+      ((Some bytes) (or (= (byte-array/get bytes 0) 10) (skip-line stream (- left 1))))
+      (_ false))))
+(fn run--run [] (result/T unit/T unit/T)
+  (let [stream finished] (incoming/stdin--read-via-stream)
+    (if (skip-line stream 64)
+      (let written (incoming/stdout--write-via-stream stream)
+        (do
+          (try/result (wit-type/await--future--result--unit--enum--error-code written) :map-error (lambda [_] ()))
+          (result/map-error (wit-type/await--future--result--unit--enum--error-code finished) (lambda [_] ()))))
+      (variant _ Err ()))))''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    run(0, "deps", "--wit", "--target", "filter", "--write-adapters", "main")
+    binary = root / "filter.wasm"
+    run(0, "build", "--target", "filter", "-o", binary)
+    command = ("wasmtime", "run", "-S", "p3", "-W", "gc=y,tail-call=y,function-references=y", binary)
+    body = bytes(range(256)) * 4096
+    copied = subprocess.run(command, input=b"heading\n" + body, capture_output=True)
+    assert copied.returncode == 0 and copied.stdout == body and not copied.stderr, (copied.returncode, len(copied.stdout), copied.stderr)
+    for source in (b"", b"no line ending", b"x" * 100 + b"\n"):
+        failed = subprocess.run(command, input=source, capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout, failed
+
+
 def adapter_files(root):
     app = root / "app"
     (app / "wit").mkdir(parents=True)
@@ -3147,6 +3329,8 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     wrapped_resources(directory / "wrapped resources")
     async_functions(directory / "async functions")
     byte_streams(directory / "byte streams")
+    received_futures(directory / "received futures")
+    wasi_streams(directory / "wasi streams")
     adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")
 PYTHON

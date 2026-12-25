@@ -15,7 +15,8 @@
 ; Keeps the ordered members of each supported nominal WIT type.
 ; A resource names its interface and WIT label and is either imported or defined by this component.
 (enum NominalKind (Enumeration (array/T text/T)) (Flags (array/T text/T)) (Record (array/T RecordField))
-  (Variant (array/T ChoiceCase)) (Tuple i32/T) (Resource text/T text/T) (Defined text/T text/T) (ByteStream text/T text/T))
+  (Variant (array/T ChoiceCase)) (Tuple i32/T) (Resource text/T text/T) (Defined text/T text/T) (ByteStream text/T text/T)
+  (Future Value text/T text/T))
 
 ; Records a defining WIT type's local name and shape.
 (struct NominalType [(kind NominalKind) (name text/T)])
@@ -108,7 +109,7 @@
 ; Returns the distinct dX type name for a resolved WIT declaration.
 (fn type-name [(item NominalType)] text/T
   (text/format (match (get item kind) ((Enumeration _) "enum--") ((Flags _) "flags--") ((Record _) "record--") ((Variant _) "variant--")
-    ((Tuple _) "tuple--") ((:or (Resource _ _) (Defined _ _)) "resource--") ((ByteStream _ _) ""))
+    ((Tuple _) "tuple--") ((:or (Resource _ _) (Defined _ _)) "resource--") ((:or (ByteStream _ _) (Future _ _ _)) ""))
     (get item name)))
 
 ; Names the helpers for a list by the complete shape of its elements.
@@ -175,14 +176,36 @@
     ((Product _ fields) (array/any fields (lambda [item] (has-borrow (get item value)))))
     (_ false)))
 
-; Tests whether a value holds the readable end of a byte stream.
-(fn has-stream [(value Value)] bool/T
+; Adds the streams and futures in a value in the order that numbers their canonical operations.
+; Every occurrence counts, and the type inside a future comes before the future.
+(fn collect-asynchronous [(items (vector/T NominalType)) (value Value)] unit/T
   (match value
-    ((Handle _ {kind (ByteStream _ _)}) true)
-    ((List element) (has-stream element))
-    ((Choice _ cases) (any-payload cases has-stream))
-    ((Product _ fields) (array/any fields (lambda [item] (has-stream (get item value)))))
-    (_ false)))
+    ((Handle _ type)
+      (match (get type kind)
+        ((ByteStream _ _) (vector/push items type))
+        ((Future payload _ _) (do (collect-asynchronous items payload) (vector/push items type)))
+        (_ ())))
+    ((List element) (collect-asynchronous items element))
+    ((Choice _ cases) (array/for-each cases (lambda [item] (collect-asynchronous items (case-payload item)))))
+    ((Product _ fields) (array/for-each fields (lambda [item] (collect-asynchronous items (get item value)))))
+    (_ ())))
+
+; Tests whether a value holds the readable end of a stream or future.
+(fn has-asynchronous [(value Value)] bool/T
+  (let items ((vector/create NominalType))
+    (do (collect-asynchronous items value) (> (vector/length items) 0))))
+
+; Tests whether reading a future in the value can allocate a variable-length payload.
+(fn awaits-payload [(value Value)] bool/T
+  (let items ((vector/create NominalType))
+    (do
+      (collect-asynchronous items value)
+      (array/any (array/of-vector items) (lambda [item]
+        (match (get item kind) ((Future payload _ _) (has-payload payload)) (_ false)))))))
+
+; Names a future after its payload. The operations are named when its type is collected.
+(fn future [(payload Value)] Value
+  (variant _ Handle (variant _ Own) (new NominalType (variant _ Future payload "" "") (text/format "future--" (value-key payload)))))
 
 (fn/private uses [(item Function) (check (-> Value bool/T))] bool/T
   (or (check (get item result)) (array/any (get item params) check)))
@@ -213,6 +236,7 @@
   (match value
     ((List element) (has-string element))
     ((Primitive "string") true)
+    ((Handle _ {kind (Future payload _ _)}) (has-string payload))
     ((Choice _ cases) (any-payload cases has-string))
     ((Product _ fields) (array/any fields (lambda [item] (has-string (get item value)))))
     (_ false)))
@@ -229,6 +253,7 @@
 (fn collect-list-elements [(items (map/T text/T Value)) (value Value)] unit/T
   (match value
     ((List element) (do (map/put items (value-key element) element) (collect-list-elements items element)))
+    ((Handle _ {kind (Future payload _ _)}) (collect-list-elements items payload))
     ((Choice _ cases) (array/for-each cases (lambda [item] (collect-list-elements items (case-payload item)))))
     ((Product _ fields)
       (array/for-each fields (lambda [item] (collect-list-elements items (get item value)))))
@@ -973,11 +998,12 @@
   (let/* [
     (out (text/builder))
     (output (new ExportOutput out 0))
+    (import-results (or import-results (array/any items (lambda [item] (uses item awaits-payload)))))
     (indirect (array/any items (lambda [item] (indirect-result (get item result)))))
     (payload-results (array/any items (lambda [item] (has-payload (get item result)))))
     (payload-parameters (array/any items (lambda [item] (array/any (get item params) has-payload))))
     (parameters (or payload-parameters (array/any items (lambda [item] (indirect-parameters (get item params))))))
-    (memory (or incoming indirect parameters (array/any items (lambda [item] (uses item has-stream)))))]
+    (memory (or incoming indirect parameters (array/any items (lambda [item] (uses item has-asynchronous)))))]
     (do
       (text/append out (text/format "; @module\n; Adapts exports for `" world "`.\n\n; Limits the component to its canonical ABI exports.\n(module/exports explicit)\n"))
       (if (> (array/length items) 0)
@@ -1090,28 +1116,33 @@
       "\n; Drops an owned handle and traps if it was already released or is only lent.\n(fn drop--" name " [(value " type ")] unit/T\n"
       "  (release-handle--" name " (take--" name " value)))\n"))))
 
-; The type of a stream belongs to a function, so its operations are named after the first function that uses it.
-(fn/private write-byte-stream [(out text/Builder) (item NominalType) (module text/T) (field text/T)] unit/T
-  (let/* [
-    (name (get item name))
-    (operation (lambda [(label text/T) (prefix text/T) (params text/T) (result text/T)]
-      (text/format "(import/fn " label " " (json/quote module) " " (json/quote (text/format prefix "-0]" field)) " [" params "] " result ")\n")))
-    (waitable (lambda [(label text/T) (operation text/T) (params text/T) (result text/T)]
-      (text/format "(import/fn " label " \"$root\" \"[" operation "]\" [" params "] " result ")\n")))]
+(fn/private write-waiting [(out text/Builder)] unit/T
+  (let waitable (lambda [(label text/T) (operation text/T) (params text/T) (result text/T)]
+    (text/format "(import/fn " label " \"$root\" \"[" operation "]\" [" params "] " result ")\n"))
     (text/append out (text/format
-      "\n; Holds the readable end of a WIT `stream<u8>` until it is dropped or transferred.\n"
-      "(struct/opaque " name " [(mut handle i32/T) (mut ended bool/T)])\n"
-      "\n; Drops a raw readable end.\n" (operation (text/format "release-handle--" name) "[stream-drop-readable" "i32/T" "unit/T")
-      "\n; Starts a read into canonical memory and returns -1 if it has to wait.\n"
-      (operation (text/format "start-read--" name) "[async-lower][stream-read" "i32/T i32/T i32/T" "i32/T")
       "\n; Creates an empty set of handles to wait for.\n" (waitable "create-waitable-set" "waitable-set-new" "" "i32/T")
       "\n; Moves a handle into a set, or out of its set if the set is zero.\n" (waitable "join-waitable-set" "waitable-join" "i32/T i32/T" "unit/T")
       "\n; Waits for the next event and stores its handle and status.\n" (waitable "wait-waitable-set" "waitable-set-wait" "i32/T i32/T" "i32/T")
       "\n; Drops an empty set.\n" (waitable "drop-waitable-set" "waitable-set-drop" "i32/T" "unit/T")
-      "\n(fn/private wait-for [(handle i32/T) (area i32/T)] i32/T\n"
-      "  (let set (create-waitable-set)\n    (do\n      (join-waitable-set handle set)\n"
-      "      (wait-waitable-set set area)\n      (join-waitable-set handle 0)\n      (drop-waitable-set set)\n"
-      "      (memory/load-i32 abi-memory :offset 4 area))))\n"
+      "\n; Returns the status of a read and waits for it if it has only started.\n"
+      "(fn/private finish-read [(handle i32/T) (status i32/T) (area i32/T)] i32/T\n"
+      "  (if (= status -1)\n    (let set (create-waitable-set)\n      (do\n        (join-waitable-set handle set)\n"
+      "        (wait-waitable-set set area)\n        (join-waitable-set handle 0)\n        (drop-waitable-set set)\n"
+      "        (memory/load-i32 abi-memory :offset 4 area)))\n    status))\n"))))
+
+; Declares an operation on a stream or future, whose type is named by a function and its position there.
+(fn/private asynchronous-import [(label text/T) (operation text/T) (item NominalType) (module text/T) (position text/T) (params text/T) (result text/T)] text/T
+  (text/format "(import/fn " label "--" (get item name) " " (json/quote module) " " (json/quote (text/format operation "-" position))
+    " [" params "] " result ")\n"))
+
+(fn/private write-byte-stream [(out text/Builder) (item NominalType) (module text/T) (position text/T)] unit/T
+  (let name (get item name)
+    (text/append out (text/format
+      "\n; Holds the readable end of a WIT `stream<u8>` until it is dropped or transferred.\n"
+      "(struct/opaque " name " [(mut handle i32/T) (mut ended bool/T)])\n"
+      "\n; Drops a raw readable end.\n" (asynchronous-import "release-handle" "[stream-drop-readable" item module position "i32/T" "unit/T")
+      "\n; Starts a read into canonical memory and returns -1 if it has to wait.\n"
+      (asynchronous-import "start-read" "[async-lower][stream-read" item module position "i32/T i32/T i32/T" "i32/T")
       "\n; Wraps a readable end received through the canonical ABI.\n(fn of-own--" name " [(handle i32/T)] " name "\n"
       "  (new " name " handle false))\n"
       "\n; Gives up a readable end and traps if it was already released or has ended.\n(fn take--" name " [(value " name ")] i32/T\n"
@@ -1124,11 +1155,36 @@
       "    (_ (if (or (= handle 0) (<= limit 0) (> limit 268435455)) (trap) ()))\n"
       "    (_ (if (get value ended) (return (variant _ None)) ()))\n"
       "    (size (+ 8 (i32/& (+ limit 7) -8)))\n    (area (acquire-area size))\n"
-      "    (started (start-read--" name " handle (+ area 8) limit))\n"
-      "    (status (if (= started -1) (wait-for handle area) started))\n"
+      "    (status (finish-read handle (start-read--" name " handle (+ area 8) limit) area))\n"
       "    (count (i32/>>> status 4))\n    (bytes (read-bytes (+ area 8) count))]\n    (do\n"
       "      (release-area area size)\n      (if (= (i32/& status 15) 0) () (set value ended true))\n"
       "      (if (> count 0) (variant _ Some bytes) (read--" name " value limit)))))\n"))))
+
+(fn/private write-future [(out text/Builder) (item NominalType) (payload Value) (module text/T) (position text/T)] unit/T
+  (let/* [
+    (name (get item name))
+    (layout (memory-layout payload))
+    (allocates (has-payload payload))]
+    (text/append out (text/format
+      "\n; Holds the readable end of a WIT future until its value is read or it is dropped or transferred.\n"
+      "(struct/opaque " name " [(mut handle i32/T)])\n"
+      "\n; Drops a raw readable end.\n" (asynchronous-import "release-handle" "[future-drop-readable" item module position "i32/T" "unit/T")
+      "\n; Starts to read the value into canonical memory and returns -1 if it has to wait.\n"
+      (asynchronous-import "start-read" "[async-lower][future-read" item module position "i32/T i32/T" "i32/T")
+      "\n; Wraps a readable end received through the canonical ABI.\n(fn of-own--" name " [(handle i32/T)] " name "\n"
+      "  (new " name " handle))\n"
+      "\n; Gives up a readable end and traps if it was already released.\n(fn take--" name " [(value " name ")] i32/T\n"
+      "  (let handle (get value handle) (if (= handle 0) (trap) (do (set value handle 0) handle))))\n"
+      "\n; Drops a future without reading its value and traps if it was already released.\n(fn drop--" name " [(value " name ")] unit/T\n"
+      "  (release-handle--" name " (take--" name " value)))\n"
+      "\n; Waits for the value, returns it and releases the future.\n(fn await--" name " [(value " name ")] " (typed-type payload :prefix "") "\n"
+      "  (let/* [\n    (handle (take--" name " value))\n    (mark (area-mark))\n"
+      "    (area (acquire-area " (+ 8 (align (get layout size) 8)) "))\n    (address (+ area 8))\n"
+      (if allocates "    (_ (begin-import))\n" "")
+      "    (status (finish-read handle (start-read--" name " handle address) area))\n"
+      (if allocates "    (_ (end-import))\n" "")
+      "    (_ (if (= (i32/& status 15) 0) () (trap)))\n    (item " (load-result layout 0 :prefix "") ")]\n    (do\n"
+      "      (restore-areas mark)\n      (release-handle--" name " handle)\n      item)))\n"))))
 
 (fn/private write-slots [(out text/Builder)] unit/T
   (text/append out (text/format
@@ -1190,6 +1246,7 @@
   (match (get item kind)
     ((Record fields) (array/any fields (lambda [field] (check (get field value)))))
     ((Variant cases) (any-payload cases check))
+    ((Future payload _ _) (check payload))
     (_ false)))
 
 (fn/private write-record [(out text/Builder) (item NominalType) (fields (array/T RecordField))] unit/T
@@ -1211,6 +1268,7 @@
   (let/* [
     (out (text/builder))
     (streams (array/any items (lambda [item] (match (get item kind) ((ByteStream _ _) true) (_ false)))))
+    (futures (array/any items (lambda [item] (match (get item kind) ((Future _ _ _) true) (_ false)))))
     (bytes (or strings streams (option/is-some (map/get elements "u8"))))
     (lists (array/filter (map/entries-unsorted elements) (lambda [[key _]] (! (text/= key "u8")))))
     (states (array/any items (lambda [item]
@@ -1240,7 +1298,9 @@
           ((Tuple count) (write-tuple out item count))
           ((Resource module field) (write-resource out item module field))
           ((Defined module field) (write-defined-resource out item module field))
-          ((ByteStream module field) (write-byte-stream out item module field)))))
+          ((ByteStream module position) (write-byte-stream out item module position))
+          ((Future payload module position) (write-future out item payload module position)))))
+      (if (or streams futures) (write-waiting out) ())
       (if (array/any items resource) (write-borrows out) ())
       (if states (write-slots out) ())
       (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads) ())

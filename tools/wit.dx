@@ -185,16 +185,16 @@
                   (if (> at 0) (try/result (emit scope ", ")) ())
                   (render scope element next)))))
               (emit scope ">")))
-          ((Object (:array {key "stream" value inner}))
+          ((Object (:array {key (:as (:or "stream" "future") tag) value inner}))
             (do
               (match (field item "name")
                 ((Null) ())
                 (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
               (match inner
-                ((Null) (emit scope "stream"))
+                ((Null) (emit scope tag))
                 (_
                   (do
-                    (try/result (emit scope "stream<"))
+                    (try/result (emit scope (text/format tag "<")))
                     (try/result (render scope inner next))
                     (emit scope ">"))))))
           ((String "resource") (emit scope (text/format "resource " (try/result (type-name scope item)))))
@@ -325,6 +325,7 @@
 
 (fn/private holds-exported [(value wit-binding/Value)] bool/T
   (match value
+    ((Handle _ {kind (Future payload _ _)}) (holds-exported payload))
     ((Handle _ {:name}) (text/starts-with name "export--"))
     ((List element) (holds-exported element))
     ((Product _ fields) (array/any fields (lambda [field] (holds-exported (get field value)))))
@@ -441,6 +442,10 @@
                   ; The function that names the stream operations is filled in when the type is collected.
                   (variant _ Ok (variant _ Handle (variant _ Own) (new wit-binding/NominalType (variant _ ByteStream "" "") "stream--u8")))))
               (_ (raise "unsupported WIT stream element"))))
+          ((Object (:array {key "future" value body}))
+            (do
+              (try/result (take-slot budget))
+              (variant _ Ok (wit-binding/future (try/result (optional-payload graph budget body (+ depth 1)))))))
           ((Object (:array {key "variant" value body})) (named-variant graph budget id item body depth))
           (_ (scalar-slot graph budget index)))))
     ((:as _ leaf) (scalar-slot graph budget leaf))))
@@ -502,6 +507,7 @@
 
 (fn/private remember-value [(items (map/T text/T wit-binding/NominalType)) (value wit-binding/Value)] unit/T
   (match value
+    ((Handle _ (:as {kind (Future payload _ _)} type)) (do (remember-value items payload) (remember-type items type)))
     ((:or (Nominal type) (Handle _ type)) (remember-type items type))
     ((List element) (remember-value items element))
     ((Product (Named label) fields) (remember-type items (new wit-binding/NominalType (variant _ Record fields) label)))
@@ -522,7 +528,7 @@
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
-          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list" "handle" "stream")}))
+          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list" "handle" "stream" "future")}))
             (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget defined) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
@@ -542,10 +548,10 @@
       (array/for-each params (lambda [param] (wit-binding/collect-list-elements (get area elements) param)))
       (if (> frame (get area frame)) (set area frame frame) ())
       (if (> parameters (get area parameters)) (set area parameters parameters) ())
-      (if (or payload-result (wit-binding/has-stream value) (array/any params wit-binding/has-payload) (array/any params wit-binding/has-stream))
+      (if (or payload-result (wit-binding/has-asynchronous value) (array/any params wit-binding/has-payload) (array/any params wit-binding/has-asynchronous))
         (set area payloads true)
         ())
-      (if payload-result (set area payload-result true) ())
+      (if (or payload-result (wit-binding/awaits-payload value) (array/any params wit-binding/awaits-payload)) (set area payload-result true) ())
       (if (or (wit-binding/has-string value) (array/any params wit-binding/has-string)) (set area strings true) ())
       (if (> result (get area result)) (set area result result) ()))))
 
@@ -553,13 +559,25 @@
   (AdapterFunctions (vector/T wit-binding/Function)) (NominalTypes (map/T text/T wit-binding/NominalType))
   (AbiMemory AbiArea))
 
-; Names the operations of a byte stream after the function just visited if it is the first to use one.
-(fn/private name-stream [(items (map/T text/T wit-binding/NominalType)) (module text/T) (item json/T)] (result/T unit/T text/T)
-  (match (map/get items "stream--u8")
-    ((Some {kind (ByteStream "" _)})
-      (variant _ Ok (map/put items "stream--u8"
-        (new wit-binding/NominalType (variant _ ByteStream module (try/result (name item))) "stream--u8"))))
-    (_ (variant _ Ok ()))))
+; Names the operations of each stream or future after the first function that uses its type.
+(fn/private name-asynchronous [(graph Graph) (defined Defined) (items (map/T text/T wit-binding/NominalType)) (module text/T) (item json/T)]
+  (result/T unit/T text/T)
+  (let/* [
+    (label (try/result (name item)))
+    (ends ((vector/create wit-binding/NominalType)))]
+    (do
+      (array/for-each (try/result (adapter-parameters graph defined item)) (lambda [value] (wit-binding/collect-asynchronous ends value)))
+      (wit-binding/collect-asynchronous ends (try/result (adapter-result graph defined item)))
+      (variant _ Ok (iter/for-each (iter/enumerate (iter/of-array (array/of-vector ends))) (lambda [[at end]]
+        (let/* [
+          (key (wit-binding/type-name end))
+          (position (text/format at "]" label))]
+          (match (map/get items key)
+            ((Some {kind (ByteStream "" _)})
+              (map/put items key (new wit-binding/NominalType (variant _ ByteStream module position) key)))
+            ((Some {kind (Future payload "" _)})
+              (map/put items key (new wit-binding/NominalType (variant _ Future payload module position) key)))
+            (_ ())))))))))
 
 (fn/private visit-function [(graph Graph) (defined Defined) (out Collect) (module text/T) (prefix text/T) (item json/T) (exported bool/T)]
   (result/T unit/T text/T)
@@ -574,7 +592,7 @@
           ((Array rows) (array/try-for-each rows (lambda [row] (collect-type graph defined items (field row "type")))))
           (_ (raise "expected WIT parameters"))))
         (try/result (collect-type graph defined items (field item "result")))
-        (name-stream items (if exported (text/format "[export]" module) module) item)))))
+        (name-asynchronous graph defined items (if exported (text/format "[export]" module) module) item)))))
 
 (fn/private owned-resources [(graph Graph) (defined Defined) (interface json/T)] (result/T (array/T wit-binding/NominalType) text/T)
   (match (field interface "types")

@@ -21,13 +21,13 @@
 (struct/private Request [(target (option/T provider/Target)) (files (array/T provider/File))
   (imports (array/T Declaration)) (graph json/T)] :derive [json/Decode])
 
-; Recognizes operations on a received stream, which grant no access of their own.
-; A component can only use a stream that one of its functions received, and the encoder checks each name against the world.
-; The named function supplies the stream type and does not have to be imported.
+; Recognizes operations on a received stream or future, which grant no access of their own.
+; A component can only use one that one of its functions received, and the encoder checks each name against the world.
+; The named function supplies the type and does not have to be imported.
 (fn/private stream-operation [(item Declaration)] bool/T
   (match (text/split-once (get item name) "]")
-    ((Some ["[stream-drop-readable-0" _]) true)
-    ((Some ["[async-lower" path]) (text/starts-with path "[stream-read-0]"))
+    ((Some ["[async-lower" path]) (or (text/starts-with path "[stream-read-") (text/starts-with path "[future-read-")))
+    ((Some [operation _]) :when (or (text/starts-with operation "[stream-drop-readable-") (text/starts-with operation "[future-drop-readable-")) true)
     ((Some [(:or "[waitable-set-new" "[waitable-join" "[waitable-set-wait" "[waitable-set-drop") ""])
       (text/= (get item module) "$root"))
     (_ false)))

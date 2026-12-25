@@ -341,6 +341,36 @@ Using a released stream traps.
 Only an [asynchronous export](#asynchronous-functions) can wait for bytes.
 A component cannot create a stream yet, and only `u8` elements are supported.
 
+### Futures
+
+A future that a component receives gives one value later.
+Its dX type is named after the value, so `future<u32>` becomes `wit-type/future--u32` and a future without a value becomes `wit-type/future--unit`.
+The value can have any type that the adapters support, including text, lists, records and resources.
+
+| Function | Purpose |
+| --- | --- |
+| `(await--future--u32 future)` | Waits for the value, returns it and releases the future |
+| `(drop--future--u32 future)` | Releases the future without reading its value |
+
+You can also pass a future to an import or return it from an export.
+Using a released future traps.
+As with streams, only an [asynchronous export](#asynchronous-functions) can wait and a component cannot create a future yet.
+
+WASI 0.3 pairs a stream with a future that reports whether the transfer succeeded.
+This program copies standard input to standard output and fails if either side does.
+
+```lisp
+(fn run--run [] (result/T unit/T unit/T)
+  (let/* [
+    ([stream finished] (incoming/stdin--read-via-stream))
+    (written (incoming/stdout--write-via-stream stream))]
+    (do
+      (try/result (wit-type/await--future--result--unit--enum--error-code written) :map-error (lambda [_] ()))
+      (result/map-error (wit-type/await--future--result--unit--enum--error-code finished) (lambda [_] ())))))
+```
+
+Wasmtime 48 needs `-S p3` to provide WASI 0.3.
+
 ### WASI command
 
 The [line counter](../../app/line-count/main.dx) uses generated adapters for WASI streams, files and arguments.
