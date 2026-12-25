@@ -1,0 +1,9 @@
+(import std/byte-array)
+(import std/utf16)
+
+; Reads the first encoded byte for the selected UTF-16 byte order.
+(fn first [(n i32/T)] i32/T
+  (let order (if (< n 0) (variant utf16/Order Little) (variant utf16/Order Big))
+    (match (utf16/encode-bytes "😀" order)
+      ((Ok bytes) (byte-array/get bytes 0))
+      (_ -1))))

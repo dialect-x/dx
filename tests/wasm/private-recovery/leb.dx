@@ -1,0 +1,9 @@
+(import std/byte-array)
+(import std/leb128)
+
+; Round-trips the unsigned bits through LEB128 using a result with two type markers.
+(fn read [(n i32/T)] i32/T
+  (let data (leb128/encode-u32 n)
+    (match (leb128/read-u32 data 0 (byte-array/length data))
+      ((Ok item) (get item value))
+      (_ -7))))

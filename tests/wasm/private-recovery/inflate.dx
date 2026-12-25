@@ -1,0 +1,10 @@
+(import std/byte-array)
+(import std/deflate)
+
+; Reads the last byte of a fixed Huffman stream or reports the output limit.
+(fn inflate [(limit i32/T)] i32/T
+  (let data (byte-array/literal 75 76 74 78 28 69 196 33 0)
+    (match (deflate/decode data limit)
+      ((Ok bytes) (byte-array/get bytes 299))
+      ((Err (OutputLimit)) -1)
+      (_ -7))))

@@ -1,0 +1,20 @@
+(import std/byte-array)
+(import std/text)
+(import std/utf8)
+
+; Decodes a split scalar after the caller overwrites the original input.
+(fn probe [(n i32/T)] i32/T
+  (let/* [
+    (d (utf8/decoder))
+    (alias d)
+    (head (byte-array/literal 65 240 159))
+    (first (utf8/decode-chunk d head))
+    (tail (byte-array/literal 152 (if (< n 0) 48 128)))]
+    (do
+      (byte-array/set head 1 32)
+      (match first
+        ((Ok prefix)
+          (match (utf8/decode-chunk alias tail)
+            ((Ok rest) (+ (text/code-unit-length prefix) (text/code-unit-at rest 1)))
+            ((Err e) (- 0 (i64/low-bits (get e offset))))))
+        (_ -7)))))

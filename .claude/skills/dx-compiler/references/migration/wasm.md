@@ -164,6 +164,10 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `private-recovery` for [decoder state, aliases and private type markers](../../../../../tests/wasm/private-recovery/run.sh).
+The [UTF-8 fixture](../../../../../tests/wasm/private-recovery/check.dx) overwrites its input before decoding the next chunk.
+The [byte array client](../../../../../tests/wasm/private-recovery/shared.wast) passes one array from a separate instance to both echo functions and checks identity.
+
 Use `boxed-recovery` for [shared numeric arrays](../../../../../tests/wasm/boxed-recovery/mutation.wast), [operation tables](../../../../../tests/wasm/boxed-recovery/operations.wast) and [enum identity](../../../../../tests/wasm/boxed-recovery/markers.sh).
 The operation table client checks the byte after each of six writes to one item through original and recovered writers.
 Keep the JavaScript argument checks for incompatible array layouts in `gc-recovery`.

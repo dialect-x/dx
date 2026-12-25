@@ -91,6 +91,7 @@ signature-recovery module
 dependency-recovery module
 packed-recovery module
 boxed-recovery module
+private-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module

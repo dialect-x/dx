@@ -1,0 +1,18 @@
+(import std/base64)
+(import std/byte-array)
+
+; Completes split Base64 padding through a decoder alias.
+(fn probe [(n i32/T)] i32/T
+  (let/* [
+    (d (base64/decoder))
+    (alias d)
+    (first (base64/decode-chunk d "Zg="))]
+    (match first
+      ((Ok prefix)
+        (match (base64/decode-chunk alias (if (< n 0) "!" "="))
+          ((Ok data) (+ (byte-array/length prefix) (byte-array/get data 0)))
+          ((Err e)
+            (match (get e error)
+              ((InvalidPadding at) (- -1 (i64/low-bits at)))
+              (_ -8)))))
+      (_ -7))))

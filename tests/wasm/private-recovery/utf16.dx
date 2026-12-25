@@ -1,0 +1,17 @@
+(import std/byte-array)
+(import std/text)
+(import std/utf16)
+
+; Finishes a split UTF-16 surrogate pair through a decoder alias.
+(fn probe [(n i32/T)] i32/T
+  (let/* [
+    (d (utf16/decoder (variant utf16/Order Little)))
+    (alias d)
+    (chunk (byte-array/literal 61 216 0))
+    (tail (byte-array/literal (if (< n 0) 0 222)))]
+    (match (utf16/decode-chunk d chunk)
+      ((Ok first)
+        (match (utf16/decode-chunk alias tail)
+          ((Ok rest) (+ (text/code-unit-length first) (text/code-unit-length rest)))
+          ((Err e) (- 0 (+ 1 (i64/low-bits (get e offset)))))))
+      (_ -7))))
