@@ -157,10 +157,25 @@
                   (try/result (emit scope "list<"))
                   (try/result (render scope inner next))
                   (emit scope ">")))))
+          ((Object (:array {key (:as (:or "option" "result") tag) value inner}))
+            (do
+              (match (field item "name")
+                ((Null) ())
+                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (try/result (emit scope (text/format tag "<")))
+              (if (text/= tag "option") (try/result (render scope inner next))
+                (do
+                  (try/result (render-optional scope (field inner "ok") next))
+                  (try/result (emit scope ", "))
+                  (try/result (render-optional scope (field inner "err") next))))
+              (emit scope ">")))
           ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported WIT type " tag)))
           (_ (raise "invalid WIT type")))))
     ((String tag) (raise (text/format "unsupported WIT type " tag)))
     (_ (raise "invalid WIT type"))))
+
+(fn/private render-optional [(scope Scope) (value json/T) (depth i32/T)] (result/T unit/T text/T)
+  (match value ((Null) (emit scope "_")) (_ (render scope value depth))))
 
 (fn/private signature [(scope Scope) (item json/T)] (result/T text/T text/T)
   (do
@@ -266,10 +281,13 @@
 (fn/private record-budget [] FlatBudget
   (new FlatBudget 65536 "WIT value expansion exceeds 65536 scalar fields"))
 
-(fn/private scalar-slot [(graph Graph) (budget FlatBudget) (value json/T)] (result/T wit-binding/Value text/T)
+(fn/private take-slot [(budget FlatBudget)] (result/T unit/T text/T)
   (let slots (get budget slots)
     (if (= slots 0) (raise (get budget error))
-      (do (set budget slots (- slots 1)) (scalar-type graph value)))))
+      (variant _ Ok (set budget slots (- slots 1))))))
+
+(fn/private scalar-slot [(graph Graph) (budget FlatBudget) (value json/T)] (result/T wit-binding/Value text/T)
+  (do (try/result (take-slot budget)) (scalar-type graph value)))
 
 (fn/private named-record [(graph Graph) (budget FlatBudget) (id text/T) (item json/T) (body json/T) (depth i32/T)]
   (result/T wit-binding/NominalType text/T)
@@ -286,6 +304,11 @@
       (_ (raise "expected nonempty WIT record fields"))))]
     (variant _ Ok (new wit-binding/NominalType (variant _ Record fields) label))))
 
+(fn/private optional-payload [(graph Graph) (budget FlatBudget) (value json/T) (depth i32/T)] (result/T wit-binding/Value text/T)
+  (match value
+    ((Null) (variant _ Ok (variant _ Primitive "unit")))
+    (_ (adapter-value graph budget value depth))))
+
 (fn/private adapter-value [(graph Graph) (budget FlatBudget) (value json/T) (depth i32/T)] (result/T wit-binding/Value text/T)
   (match (try/result (resolve-alias graph value depth))
     ((:as (Number id) index)
@@ -293,6 +316,17 @@
         (match (field item "kind")
           ((Object (:array {key "record" value body}))
             (variant _ Ok (variant _ Nominal (try/result (named-record graph budget id item body depth)))))
+          ((Object (:array {key "option" value body}))
+            (do
+              (try/result (take-slot budget))
+              (variant _ Ok (variant _ Choice (variant wit-binding/ChoiceKind Optional)
+                (variant wit-binding/Value Primitive "unit") (try/result (adapter-value graph budget body (+ depth 1)))))))
+          ((Object (:array {key "result" value body}))
+            (let/* [
+              (_ (try/result (take-slot budget)))
+              (ok (try/result (optional-payload graph budget (field body "ok") (+ depth 1))))
+              (err (try/result (optional-payload graph budget (field body "err") (+ depth 1))))]
+              (variant _ Ok (variant _ Choice (variant wit-binding/ChoiceKind Outcome) ok err))))
           (_ (scalar-slot graph budget index)))))
     ((:as _ leaf) (scalar-slot graph budget leaf))))
 
@@ -333,8 +367,14 @@
         (map/put items key item)
         (match (get item kind)
           ((Record fields) (array/for-each fields (lambda [field]
-            (match (get field value) ((Nominal type) (remember-type items type)) (_ ())))))
+            (remember-value items (get field value)))))
           (_ ()))))))
+
+(fn/private remember-value [(items (map/T text/T wit-binding/NominalType)) (value wit-binding/Value)] unit/T
+  (match value
+    ((Nominal type) (remember-type items type))
+    ((Choice _ first second) (do (remember-value items first) (remember-value items second)))
+    (_ ())))
 
 (fn/private collect-type [(graph Graph) (items (map/T text/T wit-binding/NominalType)) (value json/T)]
   (result/T unit/T text/T)
@@ -346,6 +386,8 @@
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
           ((Object (:array {key "record" value body}))
             (variant _ Ok (remember-type items (try/result (named-record graph (record-budget) id item body 0)))))
+          ((Object (:array {key (:or "option" "result")}))
+            (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 

@@ -181,6 +181,16 @@ The descriptor length counts elements, and the payload uses each scalar's canoni
 Adapters check the alignment, byte limit and memory range before lifting a list.
 Character lists trap on invalid Unicode scalar values, and floating-point lists use the canonical NaN representation.
 
+### Options and results
+
+WIT `option<T>` maps to `option/T`, and WIT `result<T, E>` maps to `result/T`.
+A missing result payload uses `unit/T`.
+The adapters accept supported payloads, including records, scalar lists, strings and nested options and results.
+For flat parameters, the discriminant is followed by the joined payload slots, with unused slots zeroed.
+In memory, a one-byte discriminant precedes the aligned payload area.
+Adapters trap on invalid discriminants and copy only the active payload.
+The canonical post-return hook releases storage for indirect exported results.
+
 ## Component output directories
 
 `dx build --target NAME --out-dir DIR` creates a directory for one named component build.

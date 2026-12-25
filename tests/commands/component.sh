@@ -1352,6 +1352,152 @@ def record_result_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
+def choice_adapters(root):
+    pairs = 14
+    wide_wit = ", ".join(f"extra-a{index}: u32" for index in range(pairs))
+    declarations = [
+        ("turn", "value: result<f32, u64>", "result<f32, u64>"),
+        ("choose", "value: option<string>", "option<string>"),
+        ("report", "value: result<_, u32>", "result<_, u32>"),
+        ("empty-result", "value: result", "result"),
+        ("merge-values", "value: result<f64, f32>", "result<f64, f32>"),
+        ("merge-bool", "value: result<bool, f32>", "result<bool, f32>"),
+        ("flat-nested", "value: option<result<option<string>, u64>>", "option<result<option<string>, u64>>"),
+    ]
+    interface = "\n".join(f"{name}: func({params}) -> {result};" for name, params, result in declarations)
+    exports = "\n".join(f"export {line}" for line in interface.splitlines())
+    contract = f'''package demo:choice@1.0.0;
+      interface wire {{
+        {interface}
+        record number {{ high: u64 }}
+        record packet {{ left: u32, inner: option<result<number, list<s16>>>, right: u32 }}
+        wide: func(value: packet, {wide_wit}) -> packet;
+      }}
+      world provider {{ export wire; }}
+      world bridge {{
+        import wire;
+        {exports}
+        export check: func() -> u32;
+      }}'''.encode()
+    packages = {}
+    for target in ("provider", "bridge"):
+        folder = root / target
+        (folder / "wit").mkdir(parents=True)
+        put(folder / "wit/api.wit", contract)
+        put(folder / "lib.dx", f'''(library "choices-{target}"
+          (target entry (component "adapter.dx") (world "demo:choice/{target}@1.0.0")))'''.encode())
+        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(folder / "cache")})
+        command = ("deps", "--wit", "--target", "entry")
+        put(folder / "wit-type.dx", generate(0, *command, "--type-declarations").encode())
+        put(folder / "adapter.dx", generate(0, *command, "--export-adapters", "logic").encode())
+        packages[target] = (folder, generate)
+
+    provider, serve = packages["provider"]
+    abi_types = {
+        "choose": "(option/T text/T)",
+        "report": "(result/T unit/T i32/T)",
+        "empty-result": "(result/T unit/T unit/T)",
+        "merge-values": "(result/T f64/T f32/T)",
+        "merge-bool": "(result/T bool/T f32/T)",
+        "flat-nested": "(option/T (result/T (option/T text/T) i64/T))",
+    }
+    identities = "\n".join(f"(fn wire--{name} [(value {typ})] {typ} value)" for name, typ in abi_types.items())
+    parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(pairs))
+    put(provider / "logic.dx", f'''(import std/option)
+(import std/result)
+(import wit-type)
+{identities}
+(fn wire--turn [(value (result/T f32/T i64/T))] (result/T f32/T i64/T)
+  (match value
+    ((Ok number) (variant _ Err (i64/| (i64/literal "4294967296")
+      (i64/from-i32-unsigned (i32/reinterpret-f32 number)))))
+    ((Err number) (variant _ Ok (f32/from-bits (i64/low-bits number))))))
+(fn wire--wide [(value wit-type/record--packet) {parameters}] wit-type/record--packet
+  (new wit-type/record--packet (+ (get value right) extra-a0) (get value inner) (+ (get value left) extra-a13)))'''.encode())
+    bridge, run = packages["bridge"]
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    delegates = "\n".join(
+        f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
+        for name, typ in {"turn": "(result/T f32/T i64/T)", **abi_types}.items())
+    wide_values = " ".join(str(index + 1) for index in range(pairs))
+    put(bridge / "logic.dx", f'''(import std/option)
+(import std/result)
+(import incoming)
+(import wit-type)
+{delegates}
+(fn root--check [] i32/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (payload (array/literal i32/T -32768 32767))
+    (first (incoming/wire--wide (new wit-type/record--packet 7 (variant _ Some (variant _ Err payload)) 9) {wide_values}))
+    (_ (array/set payload 0 -257))
+    (second (incoming/wire--wide (new wit-type/record--packet 7 (variant _ Some (variant _ Ok
+      (new wit-type/record--number (i64/literal "-1")))) 9) {wide_values}))
+    (third (incoming/wire--wide (new wit-type/record--packet 7 (variant _ None) 9) {wide_values}))]
+    (if (and (= mark (wit-type/area-mark)) (= (get first left) 10) (= (get third right) 21)
+          (match (get first inner)
+            ((Some (Err items)) (and (= (array/get items 0) -32768) (= (array/get items 1) 32767)))
+            (_ false))
+          (match (get second inner)
+            ((Some (Ok number)) (i64/= (get number high) (i64/literal "-1")))
+            (_ false))
+          (match (get third inner) ((None) true) (_ false)))
+      73 (trap))))'''.encode())
+    serve(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
+    run(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
+    stage = root / "stage"
+    stage.mkdir()
+    serve(0, "build", "--target", "entry", "-o", stage / "wire.wasm")
+    (bridge / "host/wire").mkdir(parents=True)
+    packet = "record packet { left: u32, inner: option<result<record number { high: u64 }, list<s16>>>, right: u32 }"
+    signatures = [(name, "(value: result<_, _>) -> result<_, _>" if result == "result" else f"({params}) -> {result}")
+                  for name, params, result in declarations]
+    signatures.append(("wide", f"(value: {packet}, {wide_wit}) -> {packet}"))
+    put(bridge / "host/wire/provider.json", json.dumps({
+        "id": "wire", "module": "demo:choice/wire@1.0.0", "platform": "linux-x86-64",
+        "abi": "component", "features": [],
+        "functions": [{"name": name, "signature": sig, "grant": "wire"} for name, sig in signatures],
+    }).encode())
+    triple = "wasm32-unknown-unknown"
+    inventory = stage / "wire.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "entry", "triple": triple, "profile": "release", "id": "wire"},
+        "files": [{"role": "component", "path": "wire.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "entry", "--publish-provider", triple, "release", "wire", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", triple, "release",
+        "--grant", "wire", "-o", binary)
+    for invocation, expected in (
+        ("check()", "73"), ("turn(ok(-1.5))", "err(7511998464)"),
+        ("turn(err(18446744072631615488))", "ok(-1.5)"),
+        ('choose(some("é🧪"))', 'some("é🧪")'), ('choose(some(""))', 'some("")'), ("choose(none)", "none"),
+        ("report(ok)", "ok"), ("report(err(4294967295))", "err(4294967295)"),
+        ("empty-result(ok)", "ok"), ("empty-result(err)", "err"),
+        ("merge-values(ok(-2.5))", "ok(-2.5)"), ("merge-values(err(-1.5))", "err(-1.5)"),
+        ("merge-bool(ok(true))", "ok(true)"), ("merge-bool(err(-1.5))", "err(-1.5)"),
+        ('flat-nested(some(ok(some("東京"))))', 'some(ok(some("東京")))'),
+        ("flat-nested(some(ok(none)))", "some(ok(none))"),
+        ("flat-nested(some(err(18446744073709551615)))", "some(err(18446744073709551615))"),
+        ("flat-nested(none)", "none"),
+    ):
+        output = exec_checked("wasmtime", "run", "--invoke", invocation, binary)
+        assert output.decode().strip() == expected, (invocation, output, expected)
+
+    serve(0, "build", "--module", "--target", "entry")
+    image = "".join(f"\\{byte:02x}" for byte in (provider / "adapter.core.wasm").read_bytes())
+    wast = root / "choice-layout.wast"
+    put(wast, f'''(module binary "{image}")
+(assert_trap (invoke "demo:choice/wire@1.0.0#choose" (i32.const 2) (i32.const 0) (i32.const 0)) "unreachable")
+(assert_return (invoke "demo:choice/wire@1.0.0#choose" (i32.const 0) (i32.const -1) (i32.const -1)) (i32.const 0))
+(assert_return (invoke "cabi_post_demo:choice/wire@1.0.0#choose" (i32.const 0)))
+(assert_trap (invoke "demo:choice/wire@1.0.0#empty-result" (i32.const -1)) "unreachable")
+(assert_return (invoke "demo:choice/wire@1.0.0#empty-result" (i32.const 1)) (i32.const 1))
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
+
+
 def scalar_list_adapters(root):
     cases = {
         "s8": ("i32", "[-128, 127, -1, 0]", "[0,-1,127,-128]"),
@@ -1851,4 +1997,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     string_export_adapters(directory / "string export adapters")
     byte_list_adapters(directory / "byte list adapters")
     scalar_list_adapters(directory / "scalar list adapters")
+    choice_adapters(directory / "choice adapters")
 PYTHON

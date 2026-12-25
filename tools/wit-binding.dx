@@ -6,6 +6,7 @@
 (import std/json)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/reader)
 (import std/result)
 (import std/text)
@@ -17,8 +18,11 @@
 ; Records a defining WIT type's local name and shape.
 (struct NominalType [(kind NominalKind) (name text/T)])
 
-; Describes a primitive, scalar list or resolved nominal WIT value.
-(enum Value (Primitive text/T) (List text/T) (Nominal NominalType))
+; Describes a primitive, scalar list, option, result or resolved nominal WIT value.
+(enum Value (Primitive text/T) (List text/T) (Choice ChoiceKind Value Value) (Nominal NominalType))
+
+; Distinguishes WIT options from results.
+(enum ChoiceKind (Optional) (Outcome))
 
 ; Describes a named field in a WIT record.
 (struct RecordField [(name text/T) (value Value)])
@@ -63,18 +67,46 @@
 (fn/private list-type [(tag text/T)] text/T
   (text/format "(array/T " (raw-type (variant Value Primitive tag)) ")"))
 
-(fn/private typed-type [(value Value)] text/T
+(fn/private typed-type [(value Value) (prefix text/T :default "wit-types/")] text/T
   (match value
     ((Primitive "string") "text/T")
     ((List "u8") "byte-array/T")
     ((List tag) (list-type tag))
     ((Primitive _) (raw-type value))
-    ((Nominal data) (text/format "wit-types/" (type-name data)))))
+    ((Choice (Optional) _ some) (text/format "(option/T " (typed-type some :prefix prefix) ")"))
+    ((Choice (Outcome) ok err) (text/format "(result/T " (typed-type ok :prefix prefix) " " (typed-type err :prefix prefix) ")"))
+    ((Nominal data) (text/format prefix (type-name data)))))
+
+(fn/private unit-value [(value Value)] bool/T
+  (match value ((Primitive "unit") true) (_ false)))
+
+(fn/private has-choice [(value Value)] bool/T
+  (match value
+    ((Choice _ _ _) true)
+    ((Nominal {kind (Record fields)}) (array/any fields (lambda [item] (has-choice (get item value)))))
+    (_ false)))
+
+(fn/private choice-case [(kind ChoiceKind) (index i32/T)] text/T
+  (match kind
+    ((Optional) (if (= index 0) "None" "Some"))
+    ((Outcome) (if (= index 0) "Ok" "Err"))))
+
+(fn/private choice-pattern [(kind ChoiceKind) (index i32/T)] text/T
+  (text/format "(" (choice-case kind index) (match kind ((Optional) (if (= index 0) "" " case-value")) (_ " case-value")) ")"))
+
+(fn/private choice-constructor [(value Value) (kind ChoiceKind) (index i32/T) (payload text/T)] text/T
+  (text/format "(variant " (typed-type value) " " (choice-case kind index)
+    (match kind ((Optional) (if (= index 0) "" (text/format " " payload))) (_ (text/format " " payload))) ")"))
+
+(fn/private lift-choice [(value Value) (kind ChoiceKind) (tag text/T) (first text/T) (second text/T)] text/T
+  (text/format "(match " tag " (0 " (choice-constructor value kind 0 first)
+    ") (1 " (choice-constructor value kind 1 second) ") (_ (trap)))"))
 
 ; Tests whether a value needs UTF-8 storage in canonical memory.
 (fn has-string [(value Value)] bool/T
   (match value
     ((Primitive "string") true)
+    ((Choice _ first second) (or (has-string first) (has-string second)))
     ((Nominal {kind (Record fields)}) (array/any fields (lambda [item] (has-string (get item value)))))
     (_ false)))
 
@@ -82,6 +114,7 @@
 (fn has-payload [(value Value)] bool/T
   (match value
     ((:or (Primitive "string") (List _)) true)
+    ((Choice _ first second) (or (has-payload first) (has-payload second)))
     ((Nominal {kind (Record fields)}) (array/any fields (lambda [item] (has-payload (get item value)))))
     (_ false)))
 
@@ -89,6 +122,7 @@
 (fn collect-list-elements [(items (map/T text/T bool/T)) (value Value)] unit/T
   (match value
     ((List tag) (map/put items tag true))
+    ((Choice _ first second) (do (collect-list-elements items first) (collect-list-elements items second)))
     ((Nominal {kind (Record fields)})
       (array/for-each fields (lambda [item] (collect-list-elements items (get item value)))))
     (_ ())))
@@ -98,7 +132,13 @@
 
 (fn/private adapted [(item Function)] bool/T
   (or (nominal (get item result)) (array/any (get item params) nominal) (indirect-parameters (get item params))
+    (has-choice (get item result)) (array/any (get item params) has-choice)
     (has-payload (get item result)) (array/any (get item params) has-payload)))
+
+(fn/private choice-imports [(out text/Builder) (items (array/T Function))] unit/T
+  (if (array/any items (lambda [item] (or (has-choice (get item result)) (array/any (get item params) has-choice))))
+    (text/append out "\n(import std/option)\n(import std/result)\n")
+    ()))
 
 (fn/private type-import [(out text/Builder) (items (array/T Function))] unit/T
   (if (array/any items adapted) (text/append out "\n(import wit-type :as wit-types)\n") ()))
@@ -120,6 +160,7 @@
 (fn/private indirect-result [(value Value)] bool/T
   (match value
     ((:or (Primitive "string") (List _)) true)
+    ((Choice _ first second) (or (> (flat-count first) 0) (> (flat-count second) 0)))
     ((Nominal {kind (Record (:array field))}) (indirect-result (get field value)))
     ((Nominal {kind (Record _)}) true)
     (_ false)))
@@ -128,12 +169,15 @@
   (match value
     ((Nominal {kind (Record (:array field))})
       (lower-result (get field value) (text/format "(get " source " " (get field name) ")")))
+    ((Choice kind _ _)
+      (text/format "(match " source " (" (choice-pattern kind 0) " 0) (" (choice-pattern kind 1) " 1))"))
     (_ (convert value source true))))
 
 (fn/private lift-result [(value Value) (source text/T)] text/T
   (match value
     ((Nominal (:as {kind (Record (:array field))} item))
       (text/format "(new wit-types/" (type-name item) " " (lift-result (get field value) source) ")"))
+    ((Choice kind _ _) (lift-choice value kind source "()" "()"))
     (_ (convert value source false))))
 
 (fn/private scalar-size [(value Value)] i32/T
@@ -168,16 +212,31 @@
             (vector/push (get cursor fields) (new FieldLayout (get field name) offset child))))))
       (new Layout (align (get cursor size) (get cursor alignment)) (get cursor alignment) value (array/of-vector (get cursor fields))))))
 
+(fn/private maximum [(a i32/T) (b i32/T)] i32/T
+  (if (> a b) a b))
+
 (fn/private memory-layout [(value Value)] Layout
   (match value
+    ((Primitive "unit") (new Layout 0 1 value (array/literal _)))
     ((:or (Primitive "string") (List _)) (new Layout 8 4 value (array/literal _)))
+    ((Choice _ first second)
+      (let/* [
+        (left (memory-layout first))
+        (right (memory-layout second))
+        (alignment (maximum (get left alignment) (get right alignment)))
+        (offset (align 1 alignment))
+        (size (align (+ offset (maximum (get left size) (get right size))) alignment))]
+        (new Layout size alignment value (array/literal _
+          (new FieldLayout "" offset left) (new FieldLayout "" offset right)))))
     ((Nominal {kind (Record fields)}) (fields-layout value fields))
     (_ (let size (scalar-size value)
       (new Layout size size value (array/literal _))))))
 
 (fn/private flat-count [(value Value)] i32/T
   (match value
+    ((Primitive "unit") 0)
     ((:or (Primitive "string") (List _)) 2)
+    ((Choice _ first second) (+ 1 (maximum (flat-count first) (flat-count second))))
     ((Nominal {kind (Record fields)})
       (array/fold fields 0 (lambda [count field] (+ count (flat-count (get field value))))))
     (_ 1)))
@@ -222,6 +281,18 @@
   (prepared text/T :default "")] unit/T
   (let value (get layout value)
     (match value
+      ((Primitive "unit") ())
+      ((Choice kind _ _)
+        (let address (if (text/= base "0") (text/of offset) (text/format ":offset " offset " " base))
+          (do
+            (text/append out (text/format "\n" indent "(match " source))
+            (iter/for-each (iter/enumerate (iter/of-array (get layout fields))) (lambda [[index item]]
+              (do
+                (text/append out (text/format "\n" indent "  (" (choice-pattern kind index) "\n" indent "    (do"
+                  "\n" indent "      (memory/store-byte wit-types/abi-memory " address " " index ")"))
+                (write-stores out (get item layout) "case-value" base (+ offset (get item offset)) (text/format indent "      "))
+                (text/append out "))"))))
+            (text/append out ")"))))
       ((Nominal {kind (Record _)})
         (iter/for-each (iter/enumerate (iter/of-array (get layout fields))) (lambda [[at item]]
           (write-stores out (get item layout) (text/format "(get " source " " (get item name) ")") base (+ offset (get item offset)) indent
@@ -245,6 +316,11 @@
 (fn/private load-result [(layout Layout) (offset i32/T)] text/T
   (let value (get layout value)
     (match value
+      ((Primitive "unit") "()")
+      ((Choice kind _ _)
+        (let arms (array/map (get layout fields) (lambda [item] (load-result (get item layout) (+ offset (get item offset)))))
+          (lift-choice value kind (text/format "(memory/load-byte wit-types/abi-memory :offset " offset " address)")
+            (array/get arms 0) (array/get arms 1))))
       ((Nominal (:as {kind (Record _)} item))
         (text/format "(new wit-types/" (type-name item) " " (text/join (array/map (get layout fields) (lambda [field]
           (load-result (get field layout) (+ offset (get field offset))))) " ") ")"))
@@ -264,6 +340,11 @@
 
 (fn/private flatten [(out (vector/T FlatArgument)) (slot text/T) (source text/T) (value Value)] unit/T
   (match value
+    ((Primitive "unit") ())
+    ((Choice _ first second)
+      (iter/for-each (iter/enumerate (iter/of-array (choice-slots first second))) (lambda [[index raw]]
+        (let name (field-slot slot index)
+          (vector/push out (new FlatArgument name (text/format "flat--" name) raw))))))
     ((Nominal {kind (Record fields)})
       (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
         (flatten out (field-slot slot at) (text/format "(get " source " " (get field name) ")") (get field value)))))
@@ -281,8 +362,68 @@
           (flatten out slot slot value))))
       (array/of-vector out))))
 
+(fn/private flat-value [(value Value) (slot text/T) (source text/T)] (array/T FlatArgument)
+  (let items ((vector/create FlatArgument))
+    (do (flatten items slot source value) (array/of-vector items))))
+
+(fn/private core-type [(value Value)] text/T
+  (let type (raw-type value) (if (text/= type "bool/T") "i32/T" type)))
+
+(fn/private join-type [(a text/T) (b text/T)] text/T
+  (if (text/= a b) a
+    (if (or (and (text/= a "i32/T") (text/= b "f32/T"))
+      (and (text/= a "f32/T") (text/= b "i32/T"))) "i32/T" "i64/T")))
+
+(fn/private slot-type [(type text/T)] Value
+  (variant _ Primitive (match type ("i32/T" "u32") ("i64/T" "u64") ("f32/T" "f32") (_ "f64"))))
+
+(fn/private choice-slots [(first Value) (second Value)] (array/T Value)
+  (let/* [
+    (left (flat-value first "" ""))
+    (right (flat-value second "" ""))
+    (a (array/length left))
+    (b (array/length right))]
+    (array/prepend (variant Value Primitive "u32")
+      (array/init (maximum a b) (lambda [index]
+        (slot-type (if (>= index a) (core-type (get (array/get right index) value))
+          (if (>= index b) (core-type (get (array/get left index) value))
+            (join-type (core-type (get (array/get left index) value)) (core-type (get (array/get right index) value)))))))))))
+
+(fn/private slot-call [(operation text/T) (source text/T)] text/T
+  (text/format "(" operation " " source ")"))
+
+(fn/private coerce-slot [(source text/T) (have text/T) (want text/T)] text/T
+  (if (text/= have want) source
+    (match (pair/make have want)
+      (["bool/T" "i32/T"] (text/format "(if " source " 1 0)"))
+      (["bool/T" "i64/T"] (coerce-slot (coerce-slot source have "i32/T") "i32/T" want))
+      (["i32/T" "bool/T"] (text/format "(! (= " source " 0))"))
+      (["i64/T" "bool/T"] (coerce-slot (coerce-slot source have "i32/T") "i32/T" want))
+      (["f32/T" "i32/T"] (slot-call "i32/reinterpret-f32" source))
+      (["i32/T" "f32/T"] (slot-call "f32/from-bits" source))
+      (["i32/T" "i64/T"] (slot-call "i64/from-i32-unsigned" source))
+      (["i64/T" "i32/T"] (slot-call "i64/low-bits" source))
+      (["f32/T" "i64/T"] (coerce-slot (coerce-slot source have "i32/T") "i32/T" want))
+      (["i64/T" "f32/T"] (coerce-slot (coerce-slot source have "i32/T") "i32/T" want))
+      (["f64/T" "i64/T"] (slot-call "i64/reinterpret-f64" source))
+      (["i64/T" "f64/T"] (slot-call "f64/reinterpret-i64" source))
+      (_ (trap)))))
+
+(fn/private lift-choice-arm [(value Value) (slot text/T) (types (array/T Value)) (branch i32/T)] text/T
+  (if (unit-value value) "()"
+    (let/* [
+      (child (text/format slot "--case-" branch))
+      (args (flat-value value child ""))
+      (rows (array/map-indexed args (lambda [at arg]
+        (let raw (raw-type (array/get types (+ at 1)))
+          (text/format "(let " (get arg slot) " " (coerce-slot (field-slot slot (+ at 1)) raw (raw-type (get arg value))) " ")))))]
+      (text/format (text/join rows "") (lift value child) (text/repeat ")" (array/length rows))))))
+
 (fn/private lift [(value Value) (slot text/T)] text/T
   (match value
+    ((Choice kind first second)
+      (let types (choice-slots first second)
+        (lift-choice value kind (field-slot slot 0) (lift-choice-arm first slot types 0) (lift-choice-arm second slot types 1))))
     ((Nominal (:as {kind (Record fields)} data))
       (text/format "(new wit-types/" (type-name data) " "
         (text/join (array/map-indexed fields (lambda [at field] (lift (get field value) (field-slot slot at)))) " ") ")"))
@@ -296,15 +437,15 @@
   (let count (array/length items)
     (array/init (+ count 1) (lambda [at] (if (= at count) last (array/get items at))))))
 
-(struct/private PayloadArgument [(slot text/T) (source text/T) (kind text/T)])
+(struct/private PayloadArgument [(slot text/T) (source text/T)])
 
 (fn/private collect-payload-arguments [(out (vector/T PayloadArgument)) (value Value) (slot text/T) (source text/T)] unit/T
   (match value
     ((Nominal {kind (Record fields)})
       (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
         (collect-payload-arguments out (get field value) (field-slot slot at) (text/format "(get " source " " (get field name) ")")))))
-    ((Primitive "string") (vector/push out (new PayloadArgument slot (text/format "(wit-types/encode-text " source ")") "bytes")))
-    ((List _) (vector/push out (new PayloadArgument slot source (payload-kind value true))))
+    ((Primitive "string") (vector/push out (new PayloadArgument slot (text/format "(wit-types/encode-text " source ")"))))
+    ((List _) (vector/push out (new PayloadArgument slot source)))
     (_ ())))
 
 (fn/private payload-arguments [(params (array/T Value))] (array/T PayloadArgument)
@@ -313,6 +454,64 @@
       (iter/for-each (iter/enumerate (iter/of-array params)) (lambda [[at value]]
         (let slot (argument at) (collect-payload-arguments out value slot slot))))
       (array/of-vector out))))
+
+(fn/private pair-form [(items (array/T text/T)) (at i32/T)] text/T
+  (let item (array/get items at)
+    (if (= (+ at 1) (array/length items)) item
+      (text/format "(pair/make " item " " (pair-form items (+ at 1)) ")"))))
+
+(fn/private pair-pattern [(items (array/T text/T)) (at i32/T)] text/T
+  (let item (array/get items at)
+    (if (= (+ at 1) (array/length items)) item
+      (text/format "[" item " " (pair-pattern items (+ at 1)) "]"))))
+
+(fn/private zero-slot [(type text/T)] text/T
+  (match type
+    ("i64/T" "(i64/from-i32 0)")
+    ("f32/T" "(f32/from-bits 0)")
+    ("f64/T" "(f64/from-bits 0 0)")
+    (_ "0")))
+
+(fn/private write-flat-bindings [(out text/Builder) (value Value) (slot text/T) (source text/T) (indent text/T) (in-choice bool/T)] unit/T
+  (match value
+    ((Nominal {kind (Record fields)})
+      (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
+        (write-flat-bindings out (get field value) (field-slot slot at)
+          (text/format "(get " source " " (get field name) ")") indent in-choice))))
+    ((Choice kind first second)
+      (let/* [
+        (types (choice-slots first second))
+        (names (array/init (array/length types) (lambda [at] (text/format "flat--" (field-slot slot at)))))]
+        (do
+          (text/append out (text/format "\n" indent "(" (pair-pattern names 0) " (match " source))
+          (write-flat-arm out kind first slot types 0 (text/format indent "  "))
+          (write-flat-arm out kind second slot types 1 (text/format indent "  "))
+          (text/append out "))"))))
+    ((:or (Primitive "string") (List _))
+      (let payload (if in-choice
+        (match value ((Primitive "string") (text/format "(wit-types/encode-text " source ")")) (_ source))
+        (text/format "payload--" slot))
+        (text/append out (text/format "\n" indent "(lowered--" slot " (wit-types/lower-" (payload-kind value true) " " payload "))"))))
+    (_ ())))
+
+(fn/private write-flat-arm [(out text/Builder) (kind ChoiceKind) (value Value) (slot text/T) (types (array/T Value))
+  (branch i32/T) (indent text/T)] unit/T
+  (let/* [
+    (child (text/format slot "--case-" branch))
+    (items (flat-value value child "case-value"))
+    (slots (array/init (array/length types) (lambda [at]
+      (if (= at 0) (text/of branch)
+        (let expected (raw-type (array/get types at))
+          (if (> at (array/length items)) (zero-slot expected)
+            (let arg (array/get items (- at 1))
+              (coerce-slot (convert (get arg value) (get arg source) true) (raw-type (get arg value)) expected))))))))
+    (bindings (text/builder))]
+    (do
+      (write-flat-bindings bindings value child "case-value" (text/format indent "  ") true)
+      (let source (text/of-builder bindings)
+        (text/append out (text/format "\n" indent "(" (choice-pattern kind branch) " "
+          (if (text/= source "") "" (text/format "(let/* [" source "]\n" indent "  "))
+          (pair-form slots 0) (if (text/= source "") ")" "))")))))))
 
 (fn/private write-import-area [(out text/Builder) (params (array/T Value)) (result Value) (raw text/T)
   (arguments (array/T text/T)) (indirect-params bool/T) (indirect-return bool/T)] unit/T
@@ -323,8 +522,9 @@
     (size (frame-size (get parameters size) (if indirect-return (get result-layout size) 0)))
     (payloads (payload-arguments params))
     (result-allocates (has-payload result))
-    (dynamic (or result-allocates (> (array/length payloads) 0)))
-    (release (if dynamic "(wit-types/restore-areas mark)" (text/format "(wit-types/release-area area " size ")")))]
+    (dynamic (or result-allocates (array/any params has-payload)))
+    (release (if dynamic "(wit-types/restore-areas mark)"
+      (if (> size 0) (text/format "(wit-types/release-area area " size ")") "()")))]
     (do
       (text/append out "  (let/* [")
       (array/for-each payloads (lambda [item]
@@ -333,9 +533,8 @@
       (if (> size 0) (text/append out (text/format "\n    (area (wit-types/acquire-area " size "))")) ())
       (if indirect-return (text/append out (text/format "\n    (address (+ area " result-offset "))")) ())
       (if indirect-params ()
-        (array/for-each payloads (lambda [item]
-          (let slot (get item slot)
-            (text/append out (text/format "\n    (lowered--" slot " (wit-types/lower-" (get item kind) " payload--" slot "))"))))))
+        (iter/for-each (iter/enumerate (iter/of-array params)) (lambda [[at value]]
+          (let slot (argument at) (write-flat-bindings out value slot slot "    " false)))))
       (text/append out "]\n    (do")
       (array/for-each (get parameters fields) (lambda [item]
         (write-stores out (get item layout) (get item name) "area" (get item offset) "      " :prepared (get item name))))
@@ -371,7 +570,7 @@
         (do
           (text/append out (text/format "\n; Calls `" module "#" field "` with typed values.\n(fn " label
             " [" (bindings params) "] " (typed-type result) "\n"))
-          (if (or indirect-params indirect (array/any params has-payload))
+          (if (or indirect-params indirect (array/any params has-payload) (array/any params has-choice))
             (write-import-area out params result raw arguments indirect-params indirect)
             (text/append out (text/format "  " (lift-result result (call raw arguments)) ")\n"))))
         ()))))
@@ -381,7 +580,11 @@
   (let out (text/builder)
     (do
       (text/append out (text/format "; @module\n; Declares imports for `" world "`.\n"))
+      (choice-imports out items)
       (type-import out items)
+      (if (array/any items (lambda [item] (array/any (get item params) has-choice)))
+        (text/append out "(import std/pair)\n")
+        ())
       (visit-functions items (lambda [item label] (write-import out item label)))
       (text/of-builder out))))
 
@@ -611,6 +814,7 @@
       (if (> (array/length items) 0)
         (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
         ())
+      (choice-imports out items)
       (if (or memory (array/any items adapted)) (text/append out "\n(import wit-type :as wit-types)\n") ())
       (visit-functions items (lambda [item label] (write-export output item label payload-parameters)))
       (if memory
@@ -669,7 +873,7 @@
   (text/append out (text/format "\n; Represents WIT record `" (get item name) "` in field order.\n(struct " (type-name item) " ["
     (text/join (array/map fields (lambda [field]
       (let value (get field value)
-        (text/format "(" (get field name) " " (match value ((Nominal data) (type-name data)) (_ (typed-type value))) ")")))) " ")
+        (text/format "(" (get field name) " " (typed-type value :prefix "") ")")))) " ")
     "])\n")))
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
@@ -683,6 +887,9 @@
       (if bytes (text/append out "\n(import std/byte-array)\n") ())
       (if strings (text/append out "(import std/utf8)\n") ())
       (if (> (array/length lists) 0) (text/append out "\n(import std/array)\n") ())
+      (if (array/any items (lambda [item] (has-choice (variant Value Nominal item))))
+        (text/append out "\n(import std/option)\n(import std/result)\n")
+        ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]
         (match (get item kind)
           ((Enumeration cases) (write-enum out item cases))
