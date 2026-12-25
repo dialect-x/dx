@@ -184,10 +184,12 @@ verify/compiler.sh ascii-law utf16-law search-window pointer-law hex-law bit-ord
 verify/editor-boundary.dx editor-boundary
 verify/editor-boundary.test.dx editor-boundary
 verify/format-parts.test.dx text-format
+verify/help.dx offline-help
 verify/hex-law.dx hex-law
 verify/hex.test.dx hex-law
 verify/list-law.dx list-law
 verify/option-law.dx list-law
+verify/path-law.dx paths
 verify/pointer-law.dx pointer-law
 verify/pointer-law.test.dx pointer-law
 verify/result-law.dx list-law
@@ -196,6 +198,7 @@ verify/search-window.test.dx search-window
 verify/text-change.test.dx editor-boundary
 verify/text-format.dx text-format
 verify/text-pool.dx text-pool
+verify/text-prefix.dx list-law
 verify/text-size.dx text-pool
 verify/utf16-law.dx utf16-law
 verify/utf16.test.dx utf16-law

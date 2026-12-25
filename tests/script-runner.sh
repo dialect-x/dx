@@ -309,6 +309,18 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli
     expect_broad_inventory
   done
   rm tests/commands/added.sh
+  # A verifier and its tests can share an existing consumer.
+  mkdir -p verify
+  : >verify/answer.dx
+  : >verify/answer.test.dx
+  printf '%s\n' 'verify/answer.dx first second' 'verify/answer.test.dx second' >>tests/command-inputs.txt
+  bash "$runner" --list --changed | cmp - <(printf 'script-runner\nfirst\nsecond\n')
+  : >verify/answer.sh
+  echo 'verify/answer.sh first' >>tests/command-inputs.txt
+  bash "$runner" --list --changed 2>../unlisted-verifier | cmp - ../portable
+  grep -Fq 'Changed command mapping' ../unlisted-verifier
+  git restore tests/command-inputs.txt
+  rm verify/answer.dx verify/answer.test.dx verify/answer.sh
   # Adding a new fixture mapping runs the inventory check and each consumer once.
   printf '%s\n' 'tests/fixtures/existing.dx second first' >>tests/command-inputs.txt
   git add tests/command-inputs.txt

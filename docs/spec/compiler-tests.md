@@ -18,6 +18,7 @@ For a standalone Node or WASI test, list the entry point only after verifying th
 For example, editing `tests/dx-test.mjs` selects `dx-test`.
 The launcher sends the entire selection to the mixed runner once if it includes such a group.
 Unlisted JavaScript files still select the full suite.
+An edit to `verify/help.dx` selects `offline-help` so expected output changes can be checked independently.
 Edits to `verify/array-law.dx` select `array-law` and edits to `verify/option-law.dx` select `list-law`.
 For example, editing `pkg/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
 Editing `app/median.dx` or `tests/median.dx` selects `median`.
@@ -45,8 +46,9 @@ The command runner includes staged, unstaged and untracked paths and skips the p
 Adding a script group selects `script-runner` and the new group.
 Use a unique name and a regular file directly under `tests/commands/`, as in `all motion script tests/commands/motion.sh`.
 The optional flag can be `--compiler`, `--native` or `--check`.
-Adding a fixture under `tests/fixtures/` or a shell helper directly under `tests/commands/` to the input inventory selects `script-runner` and every newly listed consumer.
-You can insert consumers into an existing mapping for either kind of input.
+Adding a fixture under `tests/fixtures/`, a shell helper directly under `tests/commands/` or a dX source directly under `verify/` to the input inventory selects `script-runner` and every newly listed consumer.
+This includes `.test.dx` suites in `verify/`.
+You can insert consumers into an existing mapping for any of these inputs.
 If the file itself changes, the runner selects all its consumers.
 For example, adding a group to the `binary.sh` mapping selects that group and `script-runner`.
 Editing `binary.sh` also selects every existing group that embeds Wasm in a WAST script.

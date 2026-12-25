@@ -132,7 +132,8 @@ select_inventory_changes() {
       consumers=$key
     else
       read -r input consumers <<< "$row"
-      [[ $input == tests/fixtures/* || $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ ]] || return 1
+      [[ $input == tests/fixtures/* || $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ ||
+         $input =~ ^verify/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]] || return 1
       [[ $input != *..* && -n $consumers ]] || return 1
       key=$input
       if [[ $keys == *" $key "* ]]; then

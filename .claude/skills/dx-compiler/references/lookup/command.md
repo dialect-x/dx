@@ -54,7 +54,7 @@ Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to check installed
 
 Write built-in help as [example modules](../../../../../tools/builtin) with one direct qualified call per public function.
 The reader derives each signature from the typed parameters, result and call.
-Use `tests/commands.sh offline-help` for the plain command pages and help aliases.
+When editing [command help](../../../../../tools/command-help.sh), update the expected direct output in [the verifier](../../../../../verify/help.dx) and run `tests/commands.sh offline-help` for the plain command pages and help aliases.
 The [capture script](../../../../../tests/offline-help.sh) blocks Node and supplies invalid compiler and cache paths to each invocation.
 The [dX verifier](../../../../../verify/help.dx) checks the captured streams and exit statuses using the selected compiler.
 When adding a direct help alias, reuse `command_forms` and check both flags against the topic page.
