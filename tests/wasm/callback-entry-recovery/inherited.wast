@@ -1,0 +1,15 @@
+(register "rebuilt")
+(module
+  (rec
+    (type $base (sub (func (result i32))))
+    (type $child (sub final $base (func (result i32))))
+    (type $box (sub (struct (field (ref null $base)))))
+    (type $derived (sub final $box (struct (field (ref $child))))))
+  (import "source" "make" (func $make (result (ref $derived))))
+  (import "source" "run" (func $run (param (ref $box)) (result i32)))
+  (import "rebuilt" "make" (func $create (result (ref $derived))))
+  (import "rebuilt" "run" (func $read (param (ref $box)) (result i32)))
+  (func (export "forward") (result i32) call $make call $read)
+  (func (export "backward") (result i32) call $create call $run))
+(assert_return (invoke "forward") (i32.const 42))
+(assert_return (invoke "backward") (i32.const 42))

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [recursive member checks](tests/wasm/callback-entry-recovery/member.sh) exchange records containing callbacks between original and recovered functions without Node.
-They reject reordered members, changed field targets and a write of a callback with the wrong type.
+The [earlier member checks](tests/wasm/callback-entry-recovery/earlier.sh) exchange callbacks through records and arrays without Node and distinguish changes to a single parameter or field target.
+The [storage checks](tests/wasm/callback-entry-recovery/storage.sh) verify narrowed fields across modules after recovery merges duplicate groups.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move earlier member checks from `tests/callback-recovery.mjs` to the shared Wasm runner.
-Distinguish changes to parameter and field references in otherwise matching recursive groups.
+Move function group subtype checks from `tests/callback-recovery.mjs` to the shared Wasm runner.
+Exercise open and final subtypes, references to later members and indirect calls through a parent type.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
