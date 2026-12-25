@@ -81,6 +81,15 @@
       (try/result (signal inner false))
       (round-trip-byte outer 66)))))
 
+; Closing the outer input must deliver EOF while the inner process is still alive.
+(fn/private nested-eof [(outer process/Child)] Check
+  (cat (lambda [inner]
+    (do
+      (try/result (round-trip-byte inner 70))
+      (try/result (process/close-input outer))
+      (expect (match (try/result (process/read outer 1000)) ((Done (Exited 0)) true) (_ false)))
+      (round-trip-byte inner 71)))))
+
 (fn/private isolation [(outer process/Child)] Check
   (let empty (array/literal text/T)
     (do
@@ -132,6 +141,7 @@
           (try/result (isolation child))
           (signal child true)))))
       (try/result (cat (lambda [child] (signal child false))))
+      (try/result (cat nested-eof))
       (try/result (capacity 16))
       (try/result (cat (lambda [child] (round-trip-byte child 255))))
       (expect (match (process/with-child "/usr/bin/cat" empty 0 50 wait)
