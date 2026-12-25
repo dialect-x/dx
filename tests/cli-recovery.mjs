@@ -55,48 +55,10 @@ async function buildRecovered(source, path = privateEntry) {
 }
 
 checkContinuations()
-for (const types of [
-  '(type $open (sub (func)))',
-  '(rec (type $open (sub (func))) (type (func)))',
-  '(rec (type $open (sub (func))) (type (sub final $open (func))))',
-  '(rec (type $open (sub (func))) (type (array i32)))',
-  '(rec (type $open (sub (func))) (type (array (ref null $open))))',
-  '(rec (type (array (ref null $open))) (type $open (sub (func))))',
-]) {
-  const instances = recoveredModules(`(module ${types}
-    (type $root (sub (struct)))
-    (type $box (sub final $root (struct (field (ref null $open)))))
-    (global (export "empty") (ref null $box) (ref.null $box))
-    (table (export "boxes") 1 (ref null $box))
-    (func (export "id") (param (ref null $box)) (result (ref null $box)) local.get 0)
-    (func (export "make") (result (ref $box)) ref.null $open struct.new $box))`)
-    .map(module => new WebAssembly.Instance(module).exports)
-  for (const {empty, boxes, id} of instances) {
-    assert.equal(empty.value, null)
-    for (const {make} of instances) {
-      const box = make()
-      boxes.set(0, box)
-      assert.equal(id(boxes.get(0)), box)
-    }
-  }
-}
-
 // A callback reference from a mixed group to an earlier group still prevents recovery.
 const opaqueRecord = `(type $prior (func))
   (rec (type (array (ref null $prior))) (type $open (sub (func))))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
-for (const [type, body, opcode, position] of [
-  ['(type $prior (func)) (rec (type (func (param (ref $prior)))) (type $a (sub (array i8))))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
-  [opaqueRecord, 'ref.null $open struct.new $opaque ref.is_null', 'struct.new', 1],
-]) {
-  const binary = execFileSync('wasm-tools', ['parse'], {input:
-    `(module ${type} (func (export "run") (result i32) ${body}))`})
-  assert.ok(WebAssembly.validate(binary))
-  writeFileSync(binaryPath, binary)
-  assert.deepEqual(reverse('run'), {
-    status: 1, stdout: '', stderr: `unsupported source recovery for ${opcode} at instruction ${position}\n`,
-  })
-}
 const escapedLabel = '🙂"\\\x00\x1f\x7fend'
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
   String.raw`(module (func (export "🙂\22\5c\00\1f\7fend") (result i32) i32.const 42))`})

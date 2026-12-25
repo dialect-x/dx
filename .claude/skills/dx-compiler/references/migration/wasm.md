@@ -86,6 +86,7 @@ An abbreviated parameter and result list can resolve to the open type.
 Check that the matching imports link and substituting the final function for the open one fails.
 Use `cli-indirect-recovery` for [equivalent recursive record groups and distinct sibling slots](../../../../../tests/wasm/cli-indirect-recovery/records.sh).
 Use `cli-callback-recovery` for grouped exports, record fields and [multi-result branches and callbacks](../../../../../tests/wasm/cli-callback-recovery/vectors.sh) before and after recovery.
+The [open function groups](../../../../../tests/wasm/cli-callback-recovery/open.sh) pass records through both consumers’ tables and check the exact diagnostics for unsupported references to earlier groups.
 The [two-pass fixtures](../../../../../tests/wasm/cli-callback-recovery/bindings.sh) check direct import calls, uninitialized table traps and unboxed results.
 Use `cli-recovery-pipeline` for [Wasm and WAT pipes, export selection and launcher failures](../../../../../tests/wasm/cli-recovery-pipeline/run.sh).
 Use `cli-recovery-session` for [successive edits of a recovered module](../../../../../tests/wasm/cli-recovery-session/run.sh) and [typed callbacks, tables and arrays](../../../../../tests/wasm/cli-recovery-session/edits.sh).
