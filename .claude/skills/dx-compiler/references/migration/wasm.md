@@ -81,6 +81,9 @@ When testing an exact index, assemble a fixed input and check the execution of t
 Tree shaking can remove earlier entries without changing the result.
 Run `wasm-interface` for all four recovery groups plus deep tail calls across modules.
 Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading, diagnostics and indirect dispatch without Node.
+When an open and a final function type have identical slots, name both types explicitly in the [WAST client](../../../../../tests/wasm/cli-indirect-recovery/open.wast).
+An abbreviated parameter and result list can resolve to the open type.
+Check that the matching imports link and substituting the final function for the open one fails.
 Add `cli-recovery cli-array-recovery` to cover the remaining file-based recovery checks.
 For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.

@@ -1,0 +1,13 @@
+; Declares a child before its parent to exercise dependency ordering.
+(fn/type Child (FnRef (Nullable any/T) (Nullable eq/T)) :wasm/parent Parent)
+; Accepts a narrower input and permits any reference result.
+(fn/type Parent (FnRef (Nullable eq/T) (Nullable any/T)) :wasm/open)
+
+; Accepts a wider input and returns a narrower reference.
+(fn child [(x (Nullable any/T))] (Nullable eq/T) :wasm/type Child (ref/null eq/T))
+
+; Widens the typed reference to its parent.
+(fn up [] Parent (as Parent (ref/func child)))
+
+; Invokes the child through its parent signature.
+(fn call [(x (Nullable eq/T))] (Nullable any/T) (apply (up) x))

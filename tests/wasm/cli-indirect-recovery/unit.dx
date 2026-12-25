@@ -1,0 +1,20 @@
+; Declares a callback without native results.
+(fn/type Notify (FnRef []))
+; Declares a callback with one native unit result.
+(fn/type Single (FnRef unit/T))
+(wasm/rec [Notify Single])
+
+; Returns no Wasm values.
+(fn notify [] unit/T :wasm/type Notify ())
+; Returns one Wasm i32.
+(fn single [] unit/T :wasm/type Single ())
+
+(table slots funcref 2)
+(elements slots 0 [(ref/values notify) single])
+
+; Dispatches through the empty result signature.
+(fn no-result [(i i32/T)] unit/T (table/call slots i [] unit/T :wasm/type Notify))
+; Dispatches through the single result signature.
+(fn one-result [(i i32/T)] unit/T (table/call slots i [] unit/T :wasm/type Single))
+; Supplies a unit value after the native call.
+(fn boxed [] unit/T (notify))

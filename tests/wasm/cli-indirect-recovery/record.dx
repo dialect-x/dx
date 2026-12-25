@@ -1,0 +1,14 @@
+(import alpha)
+(import beta)
+
+(fn/private read [(x alpha/Value)] i32/T (get x n))
+(table slots (Nullable (FnRef alpha/Value i32/T)) 1)
+(elements slots 0 [read])
+
+; Dispatches with the type that owns the table entry.
+(fn same [] i32/T
+  (table/call slots 0 [alpha/Value] i32/T :wasm/type (FnRef alpha/Value i32/T) (new alpha/Value 42)))
+
+; Dispatches with the same record layout from a different module.
+(fn different [] i32/T
+  (table/call slots 0 [beta/Value] i32/T :wasm/type (FnRef beta/Value i32/T) (new beta/Value 42)))

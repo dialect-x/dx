@@ -1,0 +1,11 @@
+; Declares a non-final signature with a single i32 argument.
+(fn/type Step (FnRef i32/T i32/T) :wasm/open)
+
+; Implements the open signature.
+(fn step [(x i32/T)] i32/T :wasm/type Step (+ x 1))
+
+; Supplies a reference to the open function.
+(fn callback [] Step (ref/func step))
+
+; Uses the final signature with the same slots.
+(fn plain [(x i32/T)] i32/T x)

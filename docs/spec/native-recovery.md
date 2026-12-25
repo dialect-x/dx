@@ -55,11 +55,11 @@ Named function types support `:wasm/parent Base` and `:wasm/open :wasm/parent Ba
 The checker resolves ancestors in their declaring namespaces and checks parameter contravariance and result covariance across the native slot lists.
 Use `(as Base child)` to widen a typed reference explicitly.
 The emitter orders parents before children and rejects the reverse order in explicit recursion groups.
-The [independent Wasm client](../../tests/cli-array-recovery.mjs) imports a child as its parent and exercises direct and indirect calls.
+The [independent Wasm client](../../tests/wasm/cli-indirect-recovery/parent.wast) imports a child as its parent and exercises direct and indirect calls.
 
 Named function types accept a trailing `:wasm/open` on both public and private declarations.
 Functions annotated with `:wasm/type` and their typed references retain the non-final root.
-The [linking test](../../tests/cli-array-recovery.mjs) calls both through an independent Wasm client and rejects a final function with the same signature in the open import.
+The [linking test](../../tests/wasm/cli-indirect-recovery/open.wast) calls both through an independent Wasm client and rejects a final function with the same signature in the open import.
 
 Known function references and typed nulls can call a parent signature through declared subtypes with wider reference parameters and narrower reference results.
 Recovery checks each edge for parameter and result compatibility, equal arity and a non-final parent.
