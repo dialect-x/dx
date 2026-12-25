@@ -65,8 +65,43 @@
           (_ false)))))]
     (expect name (and (identity "up") (identity "cast")))))
 
+; Dispatch forwards both arguments and tail calls the callback stored in the first field.
+; Recovery can save the field in a local before pushing the arguments.
+(fn/private dispatch [(ops (list/T wasm/Instruction))] bool/T
+  (match ops
+    ((Link (LocalGet a) (Link (LocalGet b) (Link (LocalGet c) (Link (StructGet _ field)
+      (Link (ReturnCallRef _ _) (Link (End) (Empty)))))))
+      (and (= a 0) (= b 1) (= c 0) (= field 0)))
+    ((Link (LocalGet c) (Link (StructGet _ field) (Link (LocalSet saved)
+      (Link (LocalGet a) (Link (LocalGet b) (Link (LocalGet used)
+        (Link (ReturnCallRef _ _) (Link (End) (Empty)))))))))
+      (and (= a 0) (= b 1) (= c 0) (= field 0) (= saved used) (> saved 1)))
+    (_ false)))
+
+(fn/private visitor [(name text/T) (target text/T) (keep bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes (text/format name ".wasm") 1048576) ((Ok data) data) (_ (trap))))
+    (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
+    (items (match (wasm/exports bytes) ((Ok entries) entries) (_ (trap))))
+    (index (get (exported items target) index))
+    (bodies (match (wasm/code-bodies bytes) ((Ok entries) entries) (_ (trap))))
+    (ops (match (wasm/body-instructions bytes (array/get bodies index)) ((Ok code) code) (_ (trap))))]
+    (expect name
+      (if keep
+        (match ops
+          ((Link (LocalGet i) (Link (End) (Empty))) (= i 1))
+          (_ false))
+        (dispatch ops)))))
+
 (fn/private check [] unit/T
   (do
+    (count "visitor-all" "(struct " 3)
+    (array/for-each (array/literal text/T "required" "optional")
+      (lambda [name]
+        (do
+          (visitor (text/format "keep-" name) (text/format "keep_" name) true)
+          (array/for-each (array/literal text/T "visitor" "visitor-all" "visitor-again")
+            (lambda [file] (visitor file (text/format "dispatch_" name) false))))))
     (count "parents-ok" ":wasm/parent " 15)
     (count "width-ok" ":wasm/parent " 2)
     (count "subtype-all" "(wasm/rec " 3)

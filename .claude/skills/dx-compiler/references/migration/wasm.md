@@ -133,6 +133,8 @@ The [record checks](../../../../../tests/wasm/callback-group-recovery/record.sh)
 The [dX checker](../../../../../tests/wasm/callback-group-recovery/check.dx) verifies global initializers, cast results and the exports retained by selected recovery.
 The [variance generator](../../../../../tests/wasm/callback-group-recovery/variance.dx) exercises the same callback through its parent with a concrete argument and through its child with a null argument.
 The [parent checks](../../../../../tests/wasm/callback-group-recovery/variance.sh) distinguish invalid inheritance from valid Wasm that exceeds the recovery depth or expansion limit.
+The [visitor checks](../../../../../tests/wasm/callback-group-recovery/visitor.sh) exchange callbacks through recursive records and reject a nullable parameter at a required boundary.
+Check the tail call itself because returning the argument directly also preserves its identity.
 Use `callback-group-recovery` for recursive groups with functions, records and arrays.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
 The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.
@@ -140,6 +142,7 @@ Check both the emitted opcode and its result because a normal call can return th
 Use `callback-tail-recovery` for [single](../../../../../tests/wasm/callback-tail-recovery/single.dx) and [multiple](../../../../../tests/wasm/callback-tail-recovery/multiple.dx) widened tail results.
 The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all cases in one generator invocation and tests an alternate provider to distinguish dynamic calls from static targets.
 Use `callback-limit-recovery` for [nested signatures and expansion costs](../../../../../tests/wasm/callback-limit-recovery/expansion.dx) and [recursive groups](../../../../../tests/wasm/callback-limit-recovery/group.dx).
+Record fields, repeated visitors and factories consume the same expansion budget even when they refer to a shared canonical group.
 The [limit checks](../../../../../tests/wasm/callback-limit-recovery/run.sh) validate every input before checking recovery errors because a valid module can exceed the recovery budget.
 The broader `callback-recovery` group includes these shared drivers and the remaining typed function reference cases.
 Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading, diagnostics and indirect dispatch without Node.

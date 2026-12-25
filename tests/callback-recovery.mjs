@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkRecursiveSignatures(compile, assemble, recover, recoverAll)
   checkSubtypeTables(compile, assemble, recover, recoverAll)
   checkSubtypeGlobals(compile, assemble, recover, recoverAll)
   checkCallbackGlobals(compile, assemble, recover, recoverAll)
@@ -1022,84 +1021,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkRecursiveSignatures(compile, assemble, recover, recoverAll) {
-  const group = (name, slot) => `(rec
-    (type $node_${name} (struct (field (ref $visit_${name}))))
-    (type $visit_${name} (func (param (ref $node_${name}) ${slot}) (result ${slot}))))`
-  const step = '(type $step (func (param i32) (result i32)))'
-  const cases = [['required', '(ref $step)'], ['optional', '(ref null $step)'], ['wide', '(ref $wide)']]
-  const original = assemble(`(module ${step} (type $wide (func (param i64) (result i32)))
-    ${cases.map(args => group(...args)).join(' ')}
-    ${cases.map(([name]) => `
-      (func (export "keep_${name}") (type $visit_${name}) local.get 1)
-      (func (export "dispatch_${name}") (type $visit_${name})
-        local.get 0 local.get 1 local.get 0 struct.get $node_${name} 0 return_call_ref $visit_${name})`).join(' ')})`)
-  const source = recoverAll(original)
-  assert.equal(source.match(/\(struct /g)?.length, 3, source)
-  const rebuilt = compile(source)
-  const providers = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
-    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-  for (const [name, slot] of cases.slice(0, 2)) {
-    const client = new WebAssembly.Module(assemble(`(module ${step} ${group(name, slot)}
-      (import "lib" "keep" (func $keep (type $visit_${name})))
-      (import "lib" "dispatch" (func $dispatch (type $visit_${name})))
-      (elem declare func $keep)
-      (func (export "inc") (type $step) local.get 0 i32.const 1 i32.add)
-      (func (export "run") (param ${slot}) (result ${slot})
-        ref.func $keep struct.new $node_${name} local.get 0 call $dispatch))`))
-    const selected = compile(recover(original, 'keep_' + name))
-    const keep = new WebAssembly.Instance(new WebAssembly.Module(selected)).exports['keep_' + name]
-    for (const provider of providers) {
-      const dispatch = provider['dispatch_' + name]
-      const api = new WebAssembly.Instance(client, {lib: {keep, dispatch}}).exports
-      assert.equal(api.run(api.inc), api.inc)
-      assert.equal(api.run(api.inc)(41), 42)
-      if (name === 'optional') assert.equal(api.run(null), null)
-      else assert.throws(() => api.run(null), TypeError)
-      for (const [other] of cases) {
-        if (other === name) continue
-        const lib = {keep: provider['keep_' + other], dispatch}
-        assert.throws(() => new WebAssembly.Instance(client, {lib}), WebAssembly.LinkError)
-      }
-    }
-  }
-
-  // The field contributes one level and all nested uses share its expansion allowance.
-  const record = (prefix, extra) => assemble(`(module ${prefix}
-    (rec (type $node (struct (field (ref $cb))))
-         (type $cb (func (param (ref $node) ${extra}))))
-    (func (export "run") (param (ref $node)) (result i32) i32.const 1))`)
-  const chain = Array.from({length: 16}, (_, i) =>
-    `(type $t${i} (func (result ${i ? '(ref $t' + (i - 1) + ')' : 'i32'})))`).join(' ')
-  const boundary = recover(record(chain, '(ref $t14)'), 'run')
-  assert.ok(boundary.includes('(FnRef '.repeat(15) + 'i32/T' + ')'.repeat(15)), boundary)
-  assert.ok(WebAssembly.validate(compile(boundary)))
-  assert.equal(recover(record(chain, '(ref $t15)'), 'run'), 'depth 16')
-  // Eleven units for the field plus five expansions of 817 units each.
-  const wide = '(type $wide (func (param ' + 'i32 '.repeat(816) + ')))'
-  const inputs = '(ref $wide) '.repeat(5) + 'i32 '.repeat(4)
-  assert.equal(recover(record(wide, inputs), 'run').match(/i32\/T/g)?.length, 4085)
-  assert.equal(recover(record(wide, inputs + 'i32'), 'run'), 'size 4096')
-
-  // Each visitor uses 512 units even when several positions share its canonical group.
-  const visitors = extra => assemble(`(module
-    (rec (type $node (struct (field (ref $visit))))
-         (type $visit (func (param (ref $node) ${'i32 '.repeat(510)}))))
-    (type $empty (func))
-    (func (export "run") (param ${'(ref $visit) '.repeat(8)} ${extra}) i32.const 0 drop))`)
-  assert.equal(recover(visitors(''), 'run').match(/i32\/T/g)?.length, 9 * 510)
-  assert.equal(recover(visitors('(ref $empty)'), 'run'), 'size 4096')
-
-  // The factory and the visitor each consume one level before the inner chain.
-  const factory = inner => assemble(`(module ${chain}
-    (rec (type $node (struct (field (ref $visit))))
-         (type $visit (func (param (ref $node) (ref ${inner})))))
-    (type $make (func (result (ref $visit))))
-    (func (export "run") (param (ref $make)) (result i32) i32.const 1))`)
-  assert.ok(WebAssembly.validate(compile(recover(factory('$t13'), 'run'))))
-  assert.equal(recover(factory('$t14'), 'run'), 'depth 16')
 }
 
 function checkSubtypeTables(compile, assemble, recover, recoverAll) {

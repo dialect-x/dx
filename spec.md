@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [group variance checks](tests/wasm/callback-group-recovery/variance.dx) generate ten recursive layouts in dX and call each provider through parent and child signatures without Node.
-The [parent checks](tests/wasm/callback-group-recovery/variance.sh) cover invalid inheritance, cycles and the depth and expansion limits.
+The [recursive visitor checks](tests/wasm/callback-group-recovery/visitor.sh) test required and nullable callback parameters and verify that dispatch calls the function stored in the record without Node.
+The [expansion fixtures](tests/wasm/callback-limit-recovery/expansion.dx) cover recursive fields, repeated visitors and factories at both limits.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move recursive signature checks from `tests/callback-recovery.mjs` to `callback-group-recovery`.
-Check required, nullable and wider callback parameters and results across recursive records.
+Move callback subtype table checks from `tests/callback-recovery.mjs` to the shared Wasm runner.
+Check indirect calls and table operations across parent and child signatures.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

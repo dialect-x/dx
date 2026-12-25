@@ -43,10 +43,44 @@
 (fn nested [(depth i32/T)] text/T
   (text/format (text/repeat "(FnRef " depth) "i32/T" (text/repeat ")" depth)))
 
+(fn/private record [(types text/T) (inputs text/T)] text/T
+  (text/format "(module " types
+    " (rec (type $node (struct (field (ref $cb)))) (type $cb (func (param (ref $node) " inputs "))))"
+    " (func (export \"run\") (param (ref $node)) (result i32) i32.const 1))"))
+
+; The factory and visitor each consume a level before reaching the inner chain.
+(fn/private factory [(index i32/T)] text/T
+  (text/format "(module " (chain 16)
+    " (rec (type $node (struct (field (ref $visit)))) (type $visit (func (param (ref $node) (ref $t" index ")))))"
+    " (type $make (func (result (ref $visit))))"
+    " (func (export \"run\") (param (ref $make)) (result i32) i32.const 1))"))
+
+; All eight uses cost 512 units each even though they share one canonical group.
+(fn/private visitors [(extra bool/T)] text/T
+  (text/format "(module (rec (type $node (struct (field (ref $visit))))"
+    " (type $visit (func (param (ref $node) " (text/repeat "i32 " 510) "))))"
+    " (type $empty (func)) (func (export \"run\") (param " (text/repeat "(ref $visit) " 8)
+    (if extra "(ref $empty)" "") ") i32.const 0 drop))"))
+
+(fn/private signatures [] unit/T
+  (let/* [
+    (leaf (text/format "(type $wide (func (param " (text/repeat "i32 " 816) ")))"))
+    (inputs (text/format (text/repeat "(ref $wide) " 5) (text/repeat "i32 " 4)))]
+    (do
+      (fixture/save "record-depth" (record (chain 16) "(ref $t14)"))
+      (fixture/save "record-deep" (record (chain 16) "(ref $t15)"))
+      (fixture/save "record-size" (record leaf inputs))
+      (fixture/save "record-large" (record leaf (text/format inputs "i32")))
+      (fixture/save "visitors" (visitors false))
+      (fixture/save "visitors-extra" (visitors true))
+      (fixture/save "factory" (factory 13))
+      (fixture/save "factory-deep" (factory 14)))))
+
 ; Generates both sides of the nesting and expansion limits.
 (fn generate [] unit/T
   (let type (nested 17)
     (do
+      (signatures)
       (fixture/save "provider" (provider))
       (fixture/save "chain-16" (consumer 16))
       (fixture/save "chain-17" (consumer 17))

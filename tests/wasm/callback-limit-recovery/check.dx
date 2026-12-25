@@ -28,6 +28,9 @@
 
 (fn/private check [] unit/T
   (do
+    (expect "record-depth" (text/contains (source "record-depth-run") (expansion/nested 15)))
+    (count "record-size" "i32/T" 4085)
+    (count "visitors" "i32/T" (* 9 510))
     (expect "identity" (identity))
     (expect "chain-16" (text/contains (source "rebuilt") (expansion/nested 16)))
     (expect "exact" (text/contains (source "expanded") (text/format (text/repeat "(FnRef " 11) "[])")))

@@ -17,13 +17,15 @@ source "$fixtures/subtype.sh"
 prepare_subtypes
 source "$fixtures/record.sh"
 prepare_records
+source "$fixtures/visitor.sh"
+prepare_visitors
 compile_recovered "${group_builds[@]}" "${mixed_builds[@]}" "${member_builds[@]}" \
   "${earlier_builds[@]}" outside-f storage-all storage-run "${subtype_builds[@]}" \
-  records-all records-client-all plain-is "${variance_builds[@]}"
-for name in earlier member mixed storage subtype records; do
+  visitor-all keep-required keep-optional records-all records-client-all plain-is "${variance_builds[@]}"
+for name in earlier member mixed storage subtype records visitor; do
   recover_source "$name-all" "$name-again"
 done
-compile_recovered earlier-again member-again mixed-again storage-again subtype-again records-again
+compile_recovered earlier-again member-again mixed-again storage-again subtype-again records-again visitor-again
 
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 
@@ -36,5 +38,6 @@ compile_recovered earlier-again member-again mixed-again storage-again subtype-a
   check_subtypes
   check_records
   check_variance
+  check_visitors
 } >"$work/check.wast"
 wasmtime wast "$work/check.wast"

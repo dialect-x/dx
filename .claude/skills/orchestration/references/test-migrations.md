@@ -48,6 +48,10 @@ When [two dispatch paths](../../../../tests/wasm/values-recovery/protected.wast)
 Redirect one path to the other in a private build and verify that the new case fails.
 When successful and exceptional paths return the same number, keep the original inputs and add [distinct payloads](../../../../tests/wasm/catch-recovery/legacy.wast).
 Replace a payload with the original constant in a private build to check that the new assertion distinguishes them.
+When splitting a Wasm group, compare the moved WAST directives and all generated binaries with the original group on both compiler interfaces.
+Run the public entry point with Node blocked and verify that a single fixture edit selects only its new group with `--list --changed`.
+For [visitor dispatch](../../../../tests/wasm/callback-group-recovery/visitor.sh), replace the tail call with a direct return of its argument.
+The [body check](../../../../tests/wasm/callback-group-recovery/check.dx) must reject this shortcut even though the returned callback is identical.
 For function identity, substitute a different function with the same body and verify that the [identity check](../../../../tests/wasm/cli-recovery-session/check.dx) still rejects it.
 For [imported aliases](../../../../tests/wasm/cli-callback-recovery/reexports.sh), try a forwarding wrapper that passes every call and observation.
 Verify that the identity check rejects the wrapper even with a non-function import between functions.
