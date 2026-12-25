@@ -18,6 +18,7 @@ for choice in all named ordinary; do
     if [[ $choice != named ]]; then assert_slot ordinary 1; fi
   done >>"$work/check.wast"
 done
+source "$fixtures/records.sh"
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"
 

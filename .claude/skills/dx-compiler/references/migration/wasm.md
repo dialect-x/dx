@@ -84,7 +84,8 @@ Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading
 When an open and a final function type have identical slots, name both types explicitly in the [WAST client](../../../../../tests/wasm/cli-indirect-recovery/open.wast).
 An abbreviated parameter and result list can resolve to the open type.
 Check that the matching imports link and substituting the final function for the open one fails.
-Use `cli-callback-recovery` for grouped exports, record fields and multi-result callbacks before and after recovery.
+Use `cli-indirect-recovery` for [equivalent recursive record groups and distinct sibling slots](../../../../../tests/wasm/cli-indirect-recovery/records.sh).
+Use `cli-callback-recovery` for grouped exports, record fields and [multi-result branches and callbacks](../../../../../tests/wasm/cli-callback-recovery/vectors.sh) before and after recovery.
 The [two-pass fixtures](../../../../../tests/wasm/cli-callback-recovery/bindings.sh) check direct import calls, uninitialized table traps and unboxed results.
 Use `cli-recovery-pipeline` for [Wasm and WAT pipes, export selection and launcher failures](../../../../../tests/wasm/cli-recovery-pipeline/run.sh).
 Use `cli-recovery-input` for [long UTF-8 labels, empty export names and exact byte offsets](../../../../../tests/wasm/cli-recovery-input/run.sh).

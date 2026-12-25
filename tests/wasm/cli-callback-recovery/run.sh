@@ -11,6 +11,16 @@ recover() {
   inspect "$original.wasm" "$rebuilt.wasm" "$@"
 }
 
+check_unboxed() {
+  local pattern='struct\.new'
+  if [[ ${2-} == strict ]]; then pattern='\(struct([^[:alnum:]_]|$)|struct\.(new|get)'; fi
+  wasm-tools print "$work/$1.wasm" >"$work/$1.wat"
+  if grep -Eq "$pattern" "$work/$1.wat"; then
+    echo "Unexpected boxed result in $1" >&2
+    exit 1
+  fi
+}
+
 cp "$fixtures/split.dx" "$work/"
 compile_fixture split.dx >"$work/split.wasm"
 wasm-tools validate "$work/split.wasm"
@@ -24,4 +34,5 @@ source "$fixtures/results.sh"
 source "$fixtures/imports.sh"
 source "$fixtures/order.sh"
 source "$fixtures/bindings.sh"
+source "$fixtures/vectors.sh"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"

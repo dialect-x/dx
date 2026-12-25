@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/run-wasm.sh cli-callback-recovery` to check [multi-value imports and indirect calls](tests/wasm/cli-callback-recovery/bindings.sh) through two recovery passes without Node.
-The checks verify a single direct call, traps before table initialization and unboxed integer and array results.
+Run `tests/run-wasm.sh cli-indirect-recovery cli-callback-recovery` to check [recursive record signatures](tests/wasm/cli-indirect-recovery/records.sh) and [native result vectors](tests/wasm/cli-callback-recovery/vectors.sh) without Node.
+Equivalent recursion groups share corresponding slots while distinct siblings trap at indirect calls.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the equivalent recursive record groups in `tests/cli-recovery.mjs` to the focused indirect recovery fixture.
-Check that equivalent groups link, distinct sibling slots trap and unsupported mutable record signatures retain their diagnostic.
+Move the invalid SIMD lane and atomic fence cases in `tests/cli-recovery.mjs` into `cli-recovery-input`.
+Check exact byte offsets and confirm that selecting an unaffected function still succeeds.
 
 ## Bootstrap details
 

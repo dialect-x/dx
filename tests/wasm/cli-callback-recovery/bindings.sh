@@ -1,11 +1,4 @@
 # Recover twice to detect boxing or signature changes introduced by the first rebuild.
-check_unboxed() {
-  wasm-tools print "$work/$1.wasm" >"$work/$1.wat"
-  if grep -Fq struct.new "$work/$1.wat"; then
-    echo "Unexpected boxed result in $1" >&2
-    exit 1
-  fi
-}
 wasm-tools parse - -o "$work/import-0.wasm" <<'WAT'
 (module
   (import "host" "supply" (func $supply (result i32 i64)))
