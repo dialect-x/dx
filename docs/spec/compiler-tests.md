@@ -15,13 +15,15 @@ For edits to [command scripts](../../tests/command-groups.txt), preview the sele
 Put options such as `--native` or `--compiler FILE.wasm` before `--changed` and an optional base commit after it.
 The [command input list](../../tests/command-inputs.txt) maps an exact repository path to the groups that use it.
 For a standalone Node or WASI test, list the entry point only after verifying that no other group imports or runs it.
-For example, editing `tests/type-query.mjs` selects `type-query`.
+For example, editing `tests/dx-test.mjs` selects `dx-test`.
 The launcher sends the entire selection to the mixed runner once if it includes such a group.
 Unlisted JavaScript files still select the full suite.
 Edits to `verify/array-law.dx` select `array-law` and edits to `verify/option-law.dx` select `list-law`.
 For example, editing `pkg/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
 Editing `app/median.dx` or `tests/median.dx` selects `median`.
 The runner schedules each group once even when several paths match.
+Run `tests/commands.sh type-query` to compare [resident type and definition queries](../../tests/commands/type-query.sh) with [expected positions](../../tests/fixtures/type-query.dx) across entry and dependency edits.
+The group runs the standalone compiler through Wasmtime and compares the initial project probes with the embedded hosts when installed.
 For example, `app/shared/csv-input.dx` selects both `formats` and `csv-json`.
 The projection in `app/json-csv.dx` also serves `locate` and `size`.
 Run `tests/commands.sh offline-help completion packaging` to exercise the help catalog, Bash completions and packaged command output without Node.

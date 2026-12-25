@@ -1,0 +1,33 @@
+(import std/cli)
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+(fn/private target [(root text/T) (id text/T) (location text/T)] unit/T
+  (do (file/line id location)
+    (file/line (text/format id ".json") (json/quote (text/format root "/project/" location)))))
+
+; Writes the same-path revisions and expected answers for resident and standalone lookups.
+(fn main [] unit/T
+  (let/* [
+    (root (array/get (cli/args) 0))
+    (body " (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))")]
+    (do
+      (file/save "sample.dx" (file/sample))
+      (file/save "consumer.dx" (text/format "(import std/map :as m)\n"
+        "(fn read [(x (m/T i32/T bool/T))] bool/T (match (m/get x 0) ((Some y) y) (_ false)))"))
+      (file/line "map-type" (json/quote "(-> (m/T i32/T bool/T) i32/T (option/T bool/T))"))
+      (file/save "project/src/leaf.dx" "; 😀\r\n  (fn (id A) [(v A)] A v)\r\n(fn/private secret [] i32/T 3)")
+      (file/save "project/src/pkg/branch.dx" "(import leaf :as l) (fn go [] i32/T (l/id 42))")
+      (file/save "project/src/other.dx" "(fn (id A) [(v A)] A v)")
+      (file/save "project/src/app.dx" (text/format "(import leaf :as x)" body))
+      (file/save "private" "(import leaf :as x)\n(fn use [] i32/T (x/secret))")
+      (file/save "rebound" (text/format "(import other :as x)" body))
+      (file/save "cycle" "(import pkg/branch) (fn (id A) [(v A)] A v)")
+      (file/save "namespace" "(import leaf)\n(namespace n (fn inside [] i32/T 7))")
+      (file/save "missing" "(import leaf)\n(import absent)")
+      (file/save "broken" "(import leaf)\n(")
+      (file/save-bytes "invalid" (byte-array/literal 255))
+      (target root "leaf" "src/leaf.dx:2:8")
+      (target root "branch" "src/pkg/branch.dx:1:25")
+      (target root "other" "src/other.dx:1:6"))))

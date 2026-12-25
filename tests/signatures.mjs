@@ -4306,7 +4306,7 @@ function checkCore() {
 }
 
 // The editor adds inferred effect rows to unannotated callback types.
-// Compare the declared shape here and check the rows separately in type-query.mjs.
+// Compare the declared shape here and check the rows separately in the editor query groups.
 function editorShape(type) {
   return type.replace(/ :effects \[(?:\(row (?:\d+|\(get \d+ [^() ]+\))\) *)*\]/g, '')
 }

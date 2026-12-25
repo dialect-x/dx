@@ -108,7 +108,7 @@ const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
 const queue = names.map((_, i) => i)
 if (jobs > 1 && values.native) {
   const longest = new Set(['local-compiler', 'test-host', 'launcher', 'build-session'])
-  const heavy = new Set(['effect-model', 'type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines',
+  const heavy = new Set(['effect-model', 'command-exports', 'files', 'proposals', 'process-host', 'lines',
     'dx-test', 'listener', 'check-session', 'formats', 'component'])
   const priority = name => longest.has(name) ? 2 : Number(heavy.has(name))
   queue.sort((a, b) => priority(names[b]) - priority(names[a]))
