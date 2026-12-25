@@ -246,9 +246,12 @@
         (or (set/contains paths dir) (ancestor-file paths (text/format dir "/") rest))))
     (_ false)))
 
+(fn/private sha256-digest [(digest text/T)] bool/T
+  (and (= (text/code-unit-length digest) 64) (iter/all (iter/range 0 64) (lambda [i]
+    (match (text/code-unit-at digest i) ((:or (:range 48 57) (:range 97 102)) true) (_ false))))))
+
 (fn/private artifact-digest [(digest text/T)] (result/T text/T text/T)
-  (if (and (= (text/code-unit-length digest) 64) (iter/all (iter/range 0 64) (lambda [i]
-    (match (text/code-unit-at digest i) ((:or (:range 48 57) (:range 97 102)) true) (_ false)))))
+  (if (sha256-digest digest)
     (variant _ Ok digest)
     (raise "Expected a lowercase SHA-256 digest for the pinned provider artifact")))
 
@@ -443,9 +446,11 @@
 (struct/private Deployment [(resolution ReadyResolution) (artifacts (array/T PublishedArtifacts))] :derive [json/Decode])
 (struct/private CompositionInput [(module text/T) (id text/T) (path text/T) (artifact text/T)])
 (struct/private CompositionEdge [(consumer (option/T text/T)) (interface text/T)
-  (provider text/T) (artifact text/T)] :derive [json/Encode])
+  (provider text/T) (artifact text/T)] :derive [json/Decode json/Encode])
 (struct/private CompositionPlan [(format text/T) (guestSha256 text/T) (providerSha256 (map/T text/T text/T))
-  (instantiationOrder (array/T text/T)) (edges (array/T CompositionEdge))] :derive [json/Encode])
+  (composedSha256 text/T) (instantiationOrder (array/T text/T)) (edges (array/T CompositionEdge))] :derive [json/Decode json/Encode])
+
+(fn/private plan-format [] text/T "dx-composition-plan-v3")
 
 (fn/private describe-composition [(inputs (array/T CompositionInput)) (result component-compose/Composition)
   (guest byte-array/T) (providers (array/T component-compose/Provider))] CompositionPlan
@@ -463,7 +468,7 @@
     (do
       (iter/for-each (iter/zip (iter/of-array inputs) (iter/of-array providers))
         (lambda [[input provider]] (map/put digests (get input id) (sha256/hex (get provider bytes)))))
-      (new CompositionPlan "dx-composition-plan-v2" (sha256/hex guest) digests order edges))))
+      (new CompositionPlan (plan-format) (sha256/hex guest) digests (sha256/hex (get result bytes)) order edges))))
 
 (fn/private same-plan [(expected json/T) (actual json/T)] bool/T
   (match (pair/make expected actual)
@@ -575,6 +580,53 @@
   (match (try/result (wasm/component-imports bytes) :map-error (lambda [_] "Cannot read component imports"))
     ((Empty) (variant _ Ok ()))
     ((Link first _) (raise (text/format "Component still imports " (get first name))))))
+
+(struct/private BundleInventory [(format text/T) (files (array/T Artifact))] :derive [json/Decode])
+
+(fn/private bundle-file [(path text/T) (limit i32/T)] (result/T byte-array/T text/T)
+  (match (cli/path-kind-at 3 path)
+    ((Ok (File)) (result/map-error (cli/read-file-bytes path limit :follow false)
+      (lambda [_] (text/format "Cannot read bundle file: " path))))
+    (_ (raise (text/format "Expected a regular bundle file: " path)))))
+
+(fn/private bundle-json [(path text/T) (bytes byte-array/T)] (result/T json/T text/T)
+  (let text (try/result (utf8/decode bytes) :map-error (lambda [_] (text/format "Invalid UTF-8 in bundle file: " path)))
+    (result/map-error (json/read text) (lambda [_] (text/format "Invalid JSON in bundle file: " path)))))
+
+(fn/private bundle-artifact [(file Artifact) (role text/T) (suffix text/T)] (result/T (pair/T byte-array/T text/T) text/T)
+  (let/* [
+    (path (get file path))
+    (start (+ 1 (text/code-unit-length role)))
+    (end (+ start 64))
+    (_ (if (and (text/= (get file role) role) (text/starts-with path (text/format role "-"))
+      (text/ends-with path suffix) (= (text/code-unit-length path) (+ end (text/code-unit-length suffix))))
+      () (raise (text/format "Invalid bundle artifact path for " role))))
+    (digest (text/slice path start end))
+    (_ (if (sha256-digest digest) () (raise (text/format "Invalid bundle artifact path for " role))))
+    (bytes (try/result (bundle-file path 2147483647)))]
+    (if (text/= (sha256/hex bytes) digest) (variant _ Ok (pair/make bytes digest))
+      (raise (text/format "Bundle artifact digest differs: " role)))))
+
+(fn/private bundle-component [] (result/T byte-array/T text/T)
+  (let/* [
+    (inventory (try/result (bundle-file "artifacts.json" 1048576)))
+    (document (try/result (bundle-json "artifacts.json" inventory)))
+    (decoded (try/result ((json/decode BundleInventory) document) :map-error text/of))
+    (_ (if (text/= (get decoded format) "dx-artifacts-v1") () (raise "Expected bundle inventory format dx-artifacts-v1")))
+    ([component plan] (match (get decoded files)
+      ((:array first second)
+        (if (text/= (get first role) "composition-plan") (pair/make second first) (pair/make first second)))
+      (_ (raise "Expected a component and composition plan in the bundle inventory"))))
+    ([bytes digest] (try/result (bundle-artifact component "component" ".wasm")))
+    ([plan-bytes _] (try/result (bundle-artifact plan "composition-plan" ".json")))
+    (report (try/result (bundle-json (get plan path) plan-bytes)))
+    (entry (try/result (result/of-option (json/field report "composition") "Expected a bundled composition plan")))
+    (_ (if (text/= (option/value-or (text-field entry "format") "") (plan-format)) ()
+      (raise (text/format "Expected composition plan format " (plan-format)))))
+    (data (try/result ((json/decode CompositionPlan) entry) :map-error text/of))
+    (_ (if (text/= (get data composedSha256) digest) () (raise "Composition plan does not describe the bundled component")))
+    (_ (try/result (check-closed bytes)))]
+    (variant _ Ok bytes)))
 
 ; Reads one report frame and dispatches the requested component or package operation.
 (fn process [(args (array/T text/T)) (source text/T)
@@ -757,4 +809,8 @@
             ((Ok _) ())
             ((Err message) (fail message))))
           (_ (fail "Cannot read composed component"))))
+      ((:array "--bundle-component")
+        (match (bundle-component)
+          ((Ok bytes) (cli/write-bytes bytes))
+          ((Err message) (fail message))))
       (_ (main-report args)))))

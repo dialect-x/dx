@@ -31,6 +31,7 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --out-dir DIR'
     'dx run [--compiler FILE.wasm [--workspace DIR]] --target NAME --compose-providers PLATFORM TRIPLE PROFILE [--feature NAME]... [--discover-providers] [--provider-dependency NAME]... [--provider-target NAME TARGET]... [--select-provider ID]... [--grant NAME]... [--verify-plan FILE] --invoke CALL'
+    'dx run --bundle DIR --invoke CALL'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --compose-providers PLATFORM TRIPLE PROFILE [--feature NAME]... [--discover-providers] [--provider-dependency NAME]... [--provider-target NAME TARGET]... [--select-provider ID]... [--grant NAME]... [--verify-plan FILE] (-o OUTPUT | --out-dir DIR)'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --build-provider TRIPLE PROFILE ID'
@@ -318,6 +319,7 @@ describe run 'Run a script, build target or Wasm command.' \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.
 Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE with --invoke CALL to run a composed component export.
+Use --bundle DIR --invoke CALL to verify and run a published composed bundle.
 Use --verify-plan FILE to check the staged components against a recorded composition plan before running.
 Use --provider-dependency NAME and --provider-target NAME TARGET to use a published dependency provider.'
 describe build 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).' \

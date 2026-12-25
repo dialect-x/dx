@@ -147,6 +147,7 @@ Use `--out-dir DIR` in place of `-o OUTPUT` to [publish the composed component a
 Pass `--provider-dependency NAME --provider-target NAME TARGET` to compose with a dependency's published build.
 Use [`dx build --publish-pinned-provider`](../../../../../docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish a stage for a verified Git pin from its consumer.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.
+Use [`dx run --bundle DIR --invoke CALL`](../../../../../docs/spec/providers.md#running-a-published-bundle) to run a published bundle without the original sources and provider builds.
 For example, from `app/viewport` run `../../dx build --workspace ../.. --target widget --out-dir out/widget`.
 Read [the inventory](../../../../../docs/spec/components.md#component-output-directories) at `out/widget/artifacts.json` to find the current files by role.
 Give each target or host implementation its own directory when you want to keep several builds side by side.

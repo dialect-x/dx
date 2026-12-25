@@ -1955,6 +1955,14 @@ if [[ $mode == check ]]; then
     [[ $# == 2 ]] || { usage; exit 2; }
   elif [[ $# != 1 || $1 == --* ]]; then usage; exit 2; fi
 fi
+if [[ $mode == run && ${1-} == --bundle ]]; then
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
+    { echo 'Running a component bundle requires the native Linux amd64 launcher.' >&2; exit 2; }
+  [[ $# == 4 && -n $2 && $3 == --invoke && -n $4 && -z $workspace ]] || { usage; exit 2; }
+  source "$repo/tools/component-command.sh"
+  run_component_bundle "$2" "$4"
+  exit
+fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.
 if [[ $mode == inspect || $prebuilt == 1 ]]; then
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The restricted linker currently supports Linux x86-64.' >&2; exit 2; }

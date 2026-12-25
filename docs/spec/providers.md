@@ -277,9 +277,10 @@ dx deps --json --target widget --resolve linux-x86-64 component \
 ```
 
 The report includes the guest entry, the resolution for every required interface and the inventories and files of all selected providers.
-It adds a `composition` object with format `dx-composition-plan-v2`, an `instantiationOrder` array of provider IDs and an `edges` array.
+It adds a `composition` object with format `dx-composition-plan-v3`, an `instantiationOrder` array of provider IDs and an `edges` array.
 The plan also records `guestSha256` and a `providerSha256` object keyed by provider ID.
 These are SHA-256 digests of the exact guest and provider components passed to the linker, including editable artifacts.
+The `composedSha256` field records the digest of the composed component.
 Each edge records its `consumer` as a provider ID or null for the guest, the exact `interface`, the selected `provider` ID and the component `artifact` path.
 Resolve an artifact path in its provider's reported inventory using the same path rules as [artifact lookup](#locating-published-artifacts).
 An instance shared by two consumers has two edges and appears once in the instantiation order.
@@ -292,6 +293,7 @@ Invalid artifacts or components produce a diagnostic without a plan.
 ## Verifying a recorded composition plan
 
 Save the JSON from [composition planning](#inspecting-a-composition-plan).
+Regenerate earlier plans or rebuild existing bundles to record the composed component digest in the current format.
 Pass `--verify-plan FILE` to `dx build --compose-providers` or `dx run --compose-providers` with the same workspace, target and provider options.
 For example, build the viewport against a plan saved as `widget-plan.json`.
 
@@ -323,6 +325,19 @@ The launcher uses a temporary composed component and returns Wasmtime's output a
 An unresolved selection prints its report to stderr with a provider resolution diagnostic.
 An invalid call or guest trap reports an invocation failure.
 Publish the selected providers' builds before invoking the guest, including builds used only by another provider.
+
+### Running a published bundle
+
+On Linux amd64, pass the directory from [bundle publication](#publishing-a-composed-bundle) and a WAVE call.
+
+```sh
+dx run --bundle dist/widget --invoke 'center(50)'
+```
+
+Only the bundle directory and the installed Wasmtime and wasm-tools are needed.
+The launcher reads the inventory once, checks both files against the SHA-256 digests in their filenames and compares the captured component with the plan's `composedSha256`.
+It validates that the captured component is valid Wasm with no imports before invoking it.
+An artifact or plan mismatch fails before guest execution.
 
 ## Choosing an implementation
 

@@ -1116,7 +1116,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert report['entry'] == 'app/src/answer.dx'
     assert report['resolution']['ready']
     plan = report['composition']
-    assert plan['format'] == 'dx-composition-plan-v2'
+    assert plan['format'] == 'dx-composition-plan-v3'
     assert plan['instantiationOrder'][0] == 'remote/leaf'
     assert len(plan['instantiationOrder']) == 3 and set(plan['instantiationOrder'][1:]) == {'top', 'other'}
     artifacts = {item['id']: item for item in report['artifacts']}
@@ -1141,6 +1141,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert output.read_bytes() == b'older output'
     run(0, 'build', *compose, *pick, *path, cwd=app)
     binary = output.read_bytes()
+    assert plan['composedSha256'] == hashlib.sha256(binary).hexdigest()
     assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'answer()', output], text=True).strip() == '85'
     assert run(0, 'run', *compose, *pick, '--invoke', 'answer()', cwd=app).strip() == '85'
     recorded = workspace / 'recorded plan.json'
@@ -1160,6 +1161,19 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     for role, artifact in zip(('component', 'composition-plan'), (bundle_component, bundle_plan)):
         assert artifact.stem == role + '-' + hashlib.sha256(artifact.read_bytes()).hexdigest()
     bundle_paths = set(bundle.iterdir())
+    invoke_bundle = ['--bundle', bundle, '--invoke', 'answer()']
+    assert run(0, 'run', *invoke_bundle, cwd=app).strip() == '85'
+    for role, file in zip(('component', 'composition-plan'), (bundle_component, bundle_plan)):
+        original = file.read_bytes()
+        file.write_bytes(original + b' ')
+        assert 'Bundle artifact digest differs: ' + role in run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
+        file.write_bytes(original)
+    saved = bundle_plan.with_suffix('.saved')
+    bundle_plan.rename(saved)
+    bundle_plan.symlink_to(saved.name)
+    assert 'Expected a regular bundle file' in run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
+    bundle_plan.unlink()
+    saved.rename(bundle_plan)
     run(0, 'build', *compose, *pick, *verify, *bundle_args, cwd=app)
     assert set(bundle.iterdir()) == bundle_paths and manifest.read_bytes() == inventory
     assert run(0, 'run', *compose, *pick, '--verify-plan', bundle_plan, '--invoke', 'answer()', cwd=app).strip() == '85'
@@ -1201,6 +1215,21 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert (bundle / updated[1]['path']).read_bytes() == updated_report
     assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'answer()', bundle / updated[0]['path']],
                                    text=True).strip() == '86'
+    updated_inventory = manifest.read_bytes()
+    assert run(0, 'run', *invoke_bundle, cwd=app).strip() == '86'
+    manifest.write_text(json.dumps({**published, 'files': [updated[0], published['files'][1]]}))
+    assert 'Composition plan does not describe the bundled component' in run(
+        1, 'run', *invoke_bundle, cwd=app, invalid=True)
+    guest_digest = plan['guestSha256']
+    guest_file = bundle / f'component-{guest_digest}.wasm'
+    guest_file.write_bytes(guest.read_bytes())
+    open_plan = json.dumps({**report, 'composition': {**plan, 'composedSha256': guest_digest}}).encode()
+    open_file = bundle / f'composition-plan-{hashlib.sha256(open_plan).hexdigest()}.json'
+    open_file.write_bytes(open_plan)
+    manifest.write_text(json.dumps({**published, 'files': [
+        {'role': 'component', 'path': guest_file.name}, {'role': 'composition-plan', 'path': open_file.name}]}))
+    assert 'Component still imports' in run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
+    manifest.write_bytes(updated_inventory)
     assert bundle_component.read_bytes() == binary and json.loads(bundle_plan.read_bytes()) == report
     editable.write_bytes(editable_bytes)
 
@@ -1212,8 +1241,8 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
         1, 'run', *compose, *pick, *verify, '--invoke', 'answer()', cwd=app, invalid=True)
     source.write_bytes(guest_source)
 
-    recorded.write_bytes(recorded_bytes.replace(b'dx-composition-plan-v2', b'dx-composition-plan-v1'))
-    assert 'Expected composition plan format dx-composition-plan-v2' in run(
+    recorded.write_bytes(recorded_bytes.replace(b'dx-composition-plan-v3', b'dx-composition-plan-v2'))
+    assert 'Expected composition plan format dx-composition-plan-v3' in run(
         1, 'build', *compose, *pick, *verify, *path, cwd=app, invalid=True)
     recorded.write_bytes(recorded_bytes)
     assert output.read_bytes() == binary
@@ -1237,6 +1266,10 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert 'Component provider cycle' in run(1, *inspection, cwd=app, invalid=True)
     assert 'Component provider cycle' in run(1, 'build', *compose, *path, cwd=app, invalid=True)
     assert output.read_bytes() == binary
+
+    detached = bundle.rename(root / 'detached bundle')
+    app.rename(root / 'retired package')
+    assert run(0, 'run', '--bundle', detached, '--invoke', 'answer()', cwd=root).strip() == '86'
 
     pure = workspace / 'pure'
     (pure / 'wit').mkdir(parents=True)

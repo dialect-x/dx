@@ -741,10 +741,8 @@ component_command() (
         exit
       fi
       if [[ -n $invocation ]]; then
-        local guest_status=0
-        wasmtime run "--invoke=$invocation" "$work/compose" || guest_status=$?
-        if (( guest_status )); then echo 'Guest invocation failed.' >&2; fi
-        exit "$guest_status"
+        invoke_component "$work/compose" "$invocation"
+        exit
       fi
     else
       if [[ -n $published_triple ]]; then exec {report_fd}>"$work/resolution"; fi
@@ -779,6 +777,29 @@ component_command() (
     cat "$work/$artifact" >"$stage/result"
     mv -fT -- "$stage/result" "$output"
   fi
+)
+
+# Invokes a staged component without granting access to its source directory.
+invoke_component() {
+  local status=0
+  wasmtime run "--invoke=$2" "$1" || status=$?
+  if (( status )); then echo 'Guest invocation failed.' >&2; fi
+  return "$status"
+}
+
+# Verifies the published artifacts before making the captured component executable.
+run_component_bundle() (
+  set -eo pipefail
+  local bundle work run_module
+  type -P wasmtime wasm-tools >/dev/null || { echo 'Running a component bundle requires Wasmtime and wasm-tools on PATH.' >&2; exit 1; }
+  bundle=$(cd -P -- "$1" && pwd -P)
+  [[ $bundle != *::* ]] || { echo 'Expected a bundle directory without :: in its path.' >&2; exit 1; }
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
+  "${wasm_runner[@]}" --dir "$bundle::." "$run_module" --bundle-component </dev/null >"$work/component.wasm"
+  wasm-tools validate "$work/component.wasm"
+  invoke_component "$work/component.wasm" "$2"
 )
 
 # Recognizes the header written by the bundle publisher.

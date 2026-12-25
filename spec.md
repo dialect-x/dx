@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Run composed bundles directly from their inventories on Linux amd64.
-Verify the named component and composition plan before invoking an export from the captured component bytes.
+Inspect a published composed bundle with `dx deps --bundle DIR --json`.
+Verify both artifacts and report the stored deployment plan without rebuilding the package or invoking the guest.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -177,6 +177,7 @@ Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) w
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.
 Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).
 A [composed bundle](docs/spec/providers.md#publishing-a-composed-bundle) publishes the component and its plan from the same staged inputs and switches the inventory after both files are available.
+[Direct bundle runs](docs/spec/providers.md#running-a-published-bundle) verify the inventory, plan and captured component bytes before invoking an export on Linux amd64.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text, packed arrays and arrays of `i32/T`, `i64/T` or `bool/T`.
