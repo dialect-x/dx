@@ -96,6 +96,7 @@ The [64-bit table cases](../../../../../tests/wasm/cli-callback-recovery/wide.sh
 Use `cli-callback-recovery` to [link null exception references](../../../../../tests/wasm/cli-callback-recovery/exceptions.sh) across original and recovered modules in both directions.
 Use `cli-null-recovery` for [function, external and internal null references](../../../../../tests/wasm/cli-null-recovery/run.sh), including argument effects before a null call traps.
 The [conversion client](../../../../../tests/wasm/cli-null-recovery/conversion.wast) checks the identity of external handles, arrays, boxed floating point values and the imported seed in both directions.
+The [upcast](../../../../../tests/wasm/cli-null-recovery/upcast.wast) and [downcast](../../../../../tests/wasm/cli-null-recovery/downcast.wast) clients compare object identity and branch behavior across parent and child types.
 Add `cli-recovery` for the remaining file-based recovery checks.
 For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.

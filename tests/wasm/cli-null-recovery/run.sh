@@ -28,7 +28,12 @@ exchange() {
   binary_module "$1" '$original'
   binary_module "$1-rebuilt" '$rebuilt'
   echo '(register "make" $original) (register "use" $rebuilt)'
-  cat "$fixtures/$1.wast"
+  if [[ $1 == upcast ]]; then
+    # The proven widening leaves just the null check in the recovered module.
+    sed '/(invoke "missing")/s/"cast failure"/"null reference"/' "$fixtures/upcast.wast"
+  else
+    cat "$fixtures/$1.wast"
+  fi
   echo '(register "make" $rebuilt) (register "use" $original)'
   cat "$fixtures/$1.wast"
 }
@@ -46,4 +51,9 @@ recover_module conversion selected outside
   cat "$fixtures/selected.wast"
   exchange conversion
 } >>"$work/check.wast"
+for branch in upcast downcast; do
+  rebuild "$branch"
+  exchange "$branch" >>"$work/check.wast"
+done
+source "$fixtures/branches.sh"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"

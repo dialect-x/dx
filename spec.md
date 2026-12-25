@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/run-wasm.sh cli-null-recovery` to check [external and internal reference conversions](tests/wasm/cli-null-recovery/conversion.wast) without Node.
-The [selected export](tests/wasm/cli-null-recovery/selected.wast) retains its imported seed through both conversions in the global initializers.
+Run `tests/run-wasm.sh cli-null-recovery` to check [record and array widening](tests/wasm/cli-null-recovery/upcast.wast) and [dynamic downcasts](tests/wasm/cli-null-recovery/downcast.wast) without Node.
+The fixture checks branch results, identity, evaluation counts and [unsupported nominal children](tests/wasm/cli-null-recovery/branches.sh).
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the parent and child cast branches in `tests/cli-recovery.mjs` to Wasmtime.
-Check record and array identity, null branches, argument evaluation counts and dynamic downcasts through empty parent chains.
+Move the `anyref` exchange and trapping producer checks in `tests/cli-recovery.mjs` to Wasmtime.
+Verify reference identity, wrapping, narrowing and required effects when results are discarded or selected.
 
 ## Bootstrap details
 

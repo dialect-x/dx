@@ -31,6 +31,8 @@ For [selector sessions](../../../../tests/commands/select-fixture.sh), split cap
 Keep captures outside the selected directory because file queries can see them.
 Compare partial output on a late failure separately for fresh commands and resident replies.
 For [resident module builds](../../../../tests/wasm/cli-recovery-session/run.sh), verify the source bytes before forwarding each request and again before delivering its reply.
+When a Wasmtime trap differs after recovery, inspect the emitted instructions and the effects before the trap.
+For example, a [proven upcast](../../../../tests/wasm/cli-null-recovery/run.sh) can leave just a null check.
 If the script runner cannot pass a null-only argument, [construct it inside Wasm](../../../../tests/wasm/cli-null-recovery/external.wast) and import the exact signature.
 When WAST cannot distinguish a null reference by its narrower static type, [test nullness inside Wasm](../../../../tests/wasm/cli-recovery-session/edits.sh) and extract the non-null value for an exact assertion.
 For [resident checkers](../../../../tests/commands/local-definitions.sh), preserve file paths, edit order, process reuse and whether the client waits for each reply.

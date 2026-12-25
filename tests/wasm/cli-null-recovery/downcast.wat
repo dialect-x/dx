@@ -1,0 +1,16 @@
+(module
+  (type $base (sub (struct)))
+  (type $leaf (sub final $base (struct)))
+  (type $other (struct))
+  (func (export "base") (result (ref $base)) struct.new $base)
+  (func (export "leaf") (result (ref $leaf)) struct.new $leaf)
+  (func (export "other") (result (ref $other)) struct.new $other)
+  (func (export "parent") (param (ref null $base)) (result (ref $leaf))
+    local.get 0 br_on_cast 0 anyref (ref $leaf) unreachable)
+  (func (export "erased") (param anyref) (result anyref)
+    local.get 0 br_on_cast_fail 0 anyref (ref $leaf) unreachable)
+  (func (export "nullable") (param anyref) (result i32)
+    block (result (ref any))
+      local.get 0 br_on_cast_fail 0 anyref (ref null $leaf)
+      ref.is_null return
+    end drop i32.const -1))
