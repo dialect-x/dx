@@ -105,6 +105,7 @@
       (new Row "cli-callback-recovery" (variant Area Wasm) "Grouped callbacks, function identity and multiple native results")
       (new Row "cli-array-recovery" (variant Area Wasm) "Declared array recovery and cross-module execution")
       (new Row "cli-recovery-pipeline" (variant Area Wasm) "Wasm and WAT launcher pipelines and export selection")
+      (new Row "cli-recovery-input" (variant Area Wasm) "Long export names and malformed Wasm input diagnostics")
       (new Row "cli-recovery" (variant Area Wasm) "CLI recovery and execution of rebuilt modules")
       (new Row "wasm-bodies" (variant Area Wasm) "Function sections")
       (new Row "wasm-sections" (variant Area Wasm) "Module sections and debug names")

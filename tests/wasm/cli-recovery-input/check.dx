@@ -1,0 +1,17 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(file text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file file bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Places a multibyte export name across the 64 KiB boundary.
+(fn main [] unit/T
+  (let label (text/format "λx" (text/repeat "🙂" 16384))
+    (do
+      (save "labels.wat" (text/format "(module (func (export \"\") (export \"" label "\") (result i32) i32.const 42))"))
+      (save "expected.dx" (text/format "(fn/private f0 [] i32/T\n  42)\n(export \"" label "\" f0)\n(export \"\" f0)\n"))
+      (save "unknown.err" (text/format "unknown export " label "!\n"))
+      (cli/println label))))

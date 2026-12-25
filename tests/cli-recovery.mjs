@@ -54,37 +54,6 @@ async function buildRecovered(source, path = privateEntry) {
   return new WebAssembly.Module(bytes)
 }
 
-{
-  // A UTF-8 sequence in the label and a surrogate pair in the source cross transfer pages.
-  const label = 'λx' + '🙂'.repeat(16384)
-  const input = `(module (func (export "") (export "${label}") (result i32) i32.const 42))`
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input})
-  assert.deepEqual(reverse(label, ''), {
-    status: 0, stderr: '',
-    stdout: `(fn/private f0 [] i32/T\n  42)\n(export "${label}" f0)\n(export "" f0)\n`,
-  })
-  assert.deepEqual(reverse('', label + '!'), {status: 1, stdout: '', stderr: `unknown export ${label}!\n`})
-}
-{
-  const header = [0, 97, 115, 109, 1, 0, 0, 0]
-  for (const [bytes, message] of [
-    [[], 'unexpected end of Wasm input at byte 0'],
-    [[0], 'unexpected end of Wasm input at byte 0'],
-    [[1, 2, 3, 4], 'invalid Wasm magic at byte 0'],
-    [header.slice(0, 6), 'unexpected end of Wasm input at byte 4'],
-    [[...header.slice(0, 4), 2, 0, 0, 0], 'unsupported Wasm version at byte 4'],
-    [[...header, 1, 128, 128, 128, 128, 128], 'Wasm section length exceeds five bytes at byte 13'],
-    [[...header, 1, 128, 128, 128, 128, 16], 'Wasm section length exceeds u32 at byte 13'],
-    [[...header, 1, 2, 0], 'truncated Wasm section payload at byte 10'],
-    [[...header, 14, 0], 'unknown Wasm section at byte 8'],
-    [[...header, 1, 1, 0, 1, 1, 0], 'duplicate or out-of-order Wasm section at byte 11'],
-  ]) {
-    writeFileSync(binaryPath, Buffer.from(bytes))
-    for (const names of [[], ['answer']]) {
-      assert.deepEqual(reverse(...names), {status: 1, stdout: '', stderr: message + '\n'})
-    }
-  }
-}
 checkContinuations()
 {
   let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module

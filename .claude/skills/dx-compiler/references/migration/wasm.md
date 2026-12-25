@@ -86,6 +86,7 @@ An abbreviated parameter and result list can resolve to the open type.
 Check that the matching imports link and substituting the final function for the open one fails.
 Use `cli-callback-recovery` for grouped exports, record fields and multi-result callbacks before and after recovery.
 Use `cli-recovery-pipeline` for [Wasm and WAT pipes, export selection and launcher failures](../../../../../tests/wasm/cli-recovery-pipeline/run.sh).
+Use `cli-recovery-input` for [long UTF-8 labels, empty export names and exact byte offsets](../../../../../tests/wasm/cli-recovery-input/run.sh).
 Use `cli-array-recovery` for [recursive arrays and independently recovered records](../../../../../tests/wasm/cli-array-recovery/run.sh).
 Add `cli-recovery` for the remaining file-based recovery checks.
 For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
