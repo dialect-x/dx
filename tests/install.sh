@@ -106,13 +106,15 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   if WASMTIME_C_API="$work/missing" dx upgrade 2> sdk.log; then exit 1; fi
   grep -Fq WASMTIME_C_API sdk.log
   [[ $(readlink "$bin") == "$updated" && $(dx run sample.dx) == 42 ]]
+  prior_tools=${updated%/*}/dx-tools/tools
+  portable_modules=$(find "$prior_tools" -name '*.mjs' | sort)
+  [[ -f $prior_tools/eval.mjs ]]
   export WASMTIME_C_API=$sdk
   dx upgrade
   active=$(readlink "$bin")
   [[ $active != "$updated" && -x $updated ]]
-  for file in {artifact,cache-dir,compile-evaluator,local-compiler,source-map,standalone-cache,standalone,transfer,component,eval,eval-runtime,check-session,build-session,standalone-session,test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs; do
-    [[ ! -e ${active%/*}/dx-tools/tools/$file && -f ${updated%/*}/dx-tools/tools/$file ]]
-  done
+  [[ -z $(find "${active%/*}/dx-tools/tools" -name '*.mjs' -print -quit) ]]
+  [[ $(find "$prior_tools" -name '*.mjs' | sort) == "$portable_modules" ]]
   [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
   CC=false dx upgrade
   [[ $(readlink "$bin") == "$active" ]]
