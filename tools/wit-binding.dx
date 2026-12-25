@@ -14,13 +14,17 @@
 
 ; Keeps the ordered members of each supported nominal WIT type.
 (enum NominalKind (Enumeration (array/T text/T)) (Flags (array/T text/T)) (Record (array/T RecordField))
-  (Variant (array/T ChoiceCase)))
+  (Variant (array/T ChoiceCase)) (Tuple i32/T))
 
 ; Records a defining WIT type's local name and shape.
 (struct NominalType [(kind NominalKind) (name text/T)])
 
-; Describes a primitive, scalar list, tagged choice or resolved nominal WIT value.
-(enum Value (Primitive text/T) (List text/T) (Choice ChoiceKind (array/T ChoiceCase)) (Nominal NominalType))
+; Describes a primitive, scalar list, tagged choice, product or resolved nominal WIT value.
+(enum Value (Primitive text/T) (List text/T) (Choice ChoiceKind (array/T ChoiceCase))
+  (Product ProductKind (array/T RecordField)) (Nominal NominalType))
+
+; Distinguishes records with a local declaration name from structural tuples.
+(enum ProductKind (Named text/T) (Positional))
 
 ; Distinguishes WIT options and results from variants with a local declaration name.
 (enum ChoiceKind (Optional) (Outcome) (Named text/T))
@@ -28,7 +32,7 @@
 ; Describes a dX constructor and its argument in WIT discriminant order.
 (struct ChoiceCase [(constructor text/T) (payload (option/T Value))])
 
-; Describes a named field in a WIT record.
+; Describes a dX field in a WIT record or tuple.
 (struct RecordField [(name text/T) (value Value)])
 
 ; Identifies a WIT function and its typed dX adapter signature.
@@ -47,6 +51,19 @@
 ; Names the dX constructor for a WIT variant case.
 (fn variant-case [(name text/T) (payload (option/T Value))] ChoiceCase
   (new ChoiceCase (text/format "case-" name) payload))
+
+; Describes a WIT tuple with dX field names in element order.
+(fn tuple [(items (array/T Value))] Value
+  (let two (= (array/length items) 2)
+    (variant _ Product (variant _ Positional) (array/map-indexed items (lambda [index value]
+      (new RecordField (if two (if (= index 0) "first" "second") (text/format "item-" index)) value))))))
+
+; Describes the generic dX declaration for a tuple other than a pair.
+(fn tuple-declaration [(count i32/T)] NominalType
+  (new NominalType (variant _ Tuple count) (text/of count)))
+
+(fn/private pair-like [(kind ProductKind) (fields (array/T RecordField))] bool/T
+  (match kind ((Positional) (= (array/length fields) 2)) (_ false)))
 
 (fn/private case-payload [(item ChoiceCase)] Value
   (option/value-or (get item payload) (variant Value Primitive "unit")))
@@ -80,12 +97,13 @@
     ((Primitive "unit") "unit/T")
     ((Primitive (:or "s64" "u64")) "i64/T")
     ((Primitive (:as (:or "bool" "f32" "f64") name)) (text/format name "/T"))
-    ((Nominal {kind (Record (:array field))}) (raw-type (get field value)))
+    ((Product _ (:array field)) (raw-type (get field value)))
     (_ "i32/T")))
 
 ; Returns the distinct dX type name for a resolved WIT declaration.
 (fn type-name [(item NominalType)] text/T
-  (text/format (match (get item kind) ((Enumeration _) "enum--") ((Flags _) "flags--") ((Record _) "record--") ((Variant _) "variant--"))
+  (text/format (match (get item kind) ((Enumeration _) "enum--") ((Flags _) "flags--") ((Record _) "record--") ((Variant _) "variant--")
+    ((Tuple _) "tuple--"))
     (get item name)))
 
 (fn/private list-type [(tag text/T)] text/T
@@ -102,7 +120,17 @@
       (text/format (match kind ((Optional) "(option/T") (_ "(result/T"))
         (text/join (array/filter-map cases (lambda [item]
           (option/map (get item payload) (lambda [value] (text/format " " (typed-type value :prefix prefix)))))) "") ")"))
+    ((Product (:as (Named _) kind) fields) (product-name kind fields prefix))
+    ((Product kind fields)
+      (text/format "(" (product-name kind fields prefix)
+        (text/join (array/map fields (lambda [item] (text/format " " (typed-type (get item value) :prefix prefix)))) "") ")"))
     ((Nominal data) (text/format prefix (type-name data)))))
+
+(fn/private product-name [(kind ProductKind) (fields (array/T RecordField)) (prefix text/T)] text/T
+  (if (pair-like kind fields) "pair/T"
+    (text/format prefix (type-name (match kind
+      ((Named name) (new NominalType (variant _ Record fields) name))
+      (_ (tuple-declaration (array/length fields))))))))
 
 (fn/private unit-value [(value Value)] bool/T
   (match value ((Primitive "unit") true) (_ false)))
@@ -110,16 +138,24 @@
 (fn/private has-choice [(value Value)] bool/T
   (match value
     ((Choice _ _) true)
-    ((Nominal {kind (Record fields)}) (array/any fields (lambda [item] (has-choice (get item value)))))
+    ((Product _ fields) (array/any fields (lambda [item] (has-choice (get item value)))))
     (_ false)))
+
+(fn/private has-pair [(value Value)] bool/T
+  (match value
+    ((Choice _ cases) (any-payload cases has-pair))
+    ((Product kind fields) (or (pair-like kind fields) (array/any fields (lambda [item] (has-pair (get item value))))))
+    (_ false)))
+
+(fn/private uses [(item Function) (check (-> Value bool/T))] bool/T
+  (or (check (get item result)) (array/any (get item params) check)))
 
 ; Tests for options or results, which need their standard modules in scope.
 (fn/private has-sum [(value Value)] bool/T
   (match value
     ((Choice (Named _) cases) (any-payload cases has-sum))
     ((Choice _ _) true)
-    ((Nominal {kind (Record fields)}) (array/any fields (lambda [item] (has-sum (get item value)))))
-    ((Nominal {kind (Variant cases)}) (any-payload cases has-sum))
+    ((Product _ fields) (array/any fields (lambda [item] (has-sum (get item value)))))
     (_ false)))
 
 (fn/private choice-pattern [(item ChoiceCase)] text/T
@@ -138,7 +174,7 @@
   (match value
     ((Primitive "string") true)
     ((Choice _ cases) (any-payload cases has-string))
-    ((Nominal {kind (Record fields)}) (array/any fields (lambda [item] (has-string (get item value)))))
+    ((Product _ fields) (array/any fields (lambda [item] (has-string (get item value)))))
     (_ false)))
 
 ; Tests whether a value carries a variable-length payload in canonical memory.
@@ -146,7 +182,7 @@
   (match value
     ((:or (Primitive "string") (List _)) true)
     ((Choice _ cases) (any-payload cases has-payload))
-    ((Nominal {kind (Record fields)}) (array/any fields (lambda [item] (has-payload (get item value)))))
+    ((Product _ fields) (array/any fields (lambda [item] (has-payload (get item value)))))
     (_ false)))
 
 ; Records the scalar list element types used by the value and its record fields.
@@ -154,20 +190,18 @@
   (match value
     ((List tag) (map/put items tag true))
     ((Choice _ cases) (array/for-each cases (lambda [item] (collect-list-elements items (case-payload item)))))
-    ((Nominal {kind (Record fields)})
+    ((Product _ fields)
       (array/for-each fields (lambda [item] (collect-list-elements items (get item value)))))
     (_ ())))
 
 (fn/private nominal [(value Value)] bool/T
-  (match value ((Nominal _) true) (_ false)))
+  (match value ((:or (Nominal _) (Product _ _)) true) (_ false)))
 
 (fn/private adapted [(item Function)] bool/T
-  (or (nominal (get item result)) (array/any (get item params) nominal) (indirect-parameters (get item params))
-    (has-choice (get item result)) (array/any (get item params) has-choice)
-    (has-payload (get item result)) (array/any (get item params) has-payload)))
+  (or (uses item nominal) (indirect-parameters (get item params)) (uses item has-choice) (uses item has-payload)))
 
 (fn/private choice-imports [(out text/Builder) (items (array/T Function))] unit/T
-  (if (array/any items (lambda [item] (or (has-sum (get item result)) (array/any (get item params) has-sum))))
+  (if (array/any items (lambda [item] (uses item has-sum)))
     (text/append out "\n(import std/option)\n(import std/result)\n")
     ()))
 
@@ -192,13 +226,13 @@
   (match value
     ((:or (Primitive "string") (List _)) true)
     ((Choice _ cases) (any-payload cases (lambda [payload] (> (flat-count payload) 0))))
-    ((Nominal {kind (Record (:array field))}) (indirect-result (get field value)))
-    ((Nominal {kind (Record _)}) true)
+    ((Product _ (:array field)) (indirect-result (get field value)))
+    ((Product _ _) true)
     (_ false)))
 
 (fn/private lower-result [(value Value) (source text/T)] text/T
   (match value
-    ((Nominal {kind (Record (:array field))})
+    ((Product _ (:array field))
       (lower-result (get field value) (text/format "(get " source " " (get field name) ")")))
     ((Choice _ cases)
       (text/format "(match " source
@@ -207,8 +241,8 @@
 
 (fn/private lift-result [(value Value) (source text/T)] text/T
   (match value
-    ((Nominal (:as {kind (Record (:array field))} item))
-      (text/format "(new wit-types/" (type-name item) " " (lift-result (get field value) source) ")"))
+    ((Product kind (:as (:array field) fields))
+      (text/format "(new " (product-name kind fields "wit-types/") " " (lift-result (get field value) source) ")"))
     ((Choice _ cases) (lift-choice value cases source (array/map cases (lambda [_] "()"))))
     (_ (convert value source false))))
 
@@ -264,7 +298,7 @@
         (offset (align tag payload-alignment))]
         (new Layout (align (+ offset payload-size) alignment) alignment value
           (array/map payloads (lambda [item] (new FieldLayout "" offset item))))))
-    ((Nominal {kind (Record fields)}) (fields-layout value fields))
+    ((Product _ fields) (fields-layout value fields))
     (_ (let size (scalar-size value)
       (new Layout size size value (array/literal _))))))
 
@@ -274,7 +308,7 @@
     ((:or (Primitive "string") (List _)) 2)
     ((Choice _ cases)
       (+ 1 (array/fold cases 0 (lambda [most item] (maximum most (flat-count (case-payload item)))))))
-    ((Nominal {kind (Record fields)})
+    ((Product _ fields)
       (array/fold fields 0 (lambda [count field] (+ count (flat-count (get field value))))))
     (_ 1)))
 
@@ -337,7 +371,7 @@
                 (write-stores out (get item layout) "case-value" base (+ offset (get item offset)) (text/format indent "      "))
                 (text/append out "))"))))
             (text/append out ")"))))
-      ((Nominal {kind (Record _)})
+      ((Product _ _)
         (iter/for-each (iter/enumerate (iter/of-array (get layout fields))) (lambda [[at item]]
           (write-stores out (get item layout) (text/format "(get " source " " (get item name) ")") base (+ offset (get item offset)) indent
             :prepared (if (text/= prepared "") "" (field-slot prepared at))))))
@@ -365,8 +399,8 @@
         (let arms (array/map (get layout fields) (lambda [item] (load-result (get item layout) (+ offset (get item offset)))))
           (lift-choice value cases (text/format "(memory/load-" (unsigned-load (discriminant-size (array/length cases)))
             " wit-types/abi-memory :offset " offset " address)") arms)))
-      ((Nominal (:as {kind (Record _)} item))
-        (text/format "(new wit-types/" (type-name item) " " (text/join (array/map (get layout fields) (lambda [field]
+      ((Product kind fields)
+        (text/format "(new " (product-name kind fields "wit-types/") " " (text/join (array/map (get layout fields) (lambda [field]
           (load-result (get field layout) (+ offset (get field offset))))) " ") ")"))
       ((:or (Primitive "string") (List _))
         (text/format "(wit-types/" (payload-reader value) " (memory/load-i32 wit-types/abi-memory :offset " offset " address)"
@@ -389,7 +423,7 @@
       (iter/for-each (iter/enumerate (iter/of-array (choice-slots cases))) (lambda [[index raw]]
         (let name (field-slot slot index)
           (vector/push out (new FlatArgument name (text/format "flat--" name) raw))))))
-    ((Nominal {kind (Record fields)})
+    ((Product _ fields)
       (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
         (flatten out (field-slot slot at) (text/format "(get " source " " (get field name) ")") (get field value)))))
     ((:or (Primitive "string") (List _))
@@ -471,8 +505,8 @@
       (let types (choice-slots cases)
         (lift-choice value cases (field-slot slot 0)
           (array/map-indexed cases (lambda [index item] (lift-choice-arm (case-payload item) slot types index))))))
-    ((Nominal (:as {kind (Record fields)} data))
-      (text/format "(new wit-types/" (type-name data) " "
+    ((Product kind fields)
+      (text/format "(new " (product-name kind fields "wit-types/") " "
         (text/join (array/map-indexed fields (lambda [at field] (lift (get field value) (field-slot slot at)))) " ") ")"))
     ((:or (Primitive "string") (List _)) (text/format "(wit-types/" (payload-reader value) " " (field-slot slot 0) " " (field-slot slot 1) ")"))
     (_ (convert value slot false))))
@@ -488,7 +522,7 @@
 
 (fn/private collect-payload-arguments [(out (vector/T PayloadArgument)) (value Value) (slot text/T) (source text/T)] unit/T
   (match value
-    ((Nominal {kind (Record fields)})
+    ((Product _ fields)
       (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
         (collect-payload-arguments out (get field value) (field-slot slot at) (text/format "(get " source " " (get field name) ")")))))
     ((Primitive "string") (vector/push out (new PayloadArgument slot (text/format "(wit-types/encode-text " source ")"))))
@@ -521,7 +555,7 @@
 
 (fn/private write-flat-bindings [(out text/Builder) (value Value) (slot text/T) (source text/T) (indent text/T) (in-choice bool/T)] unit/T
   (match value
-    ((Nominal {kind (Record fields)})
+    ((Product _ fields)
       (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
         (write-flat-bindings out (get field value) (field-slot slot at)
           (text/format "(get " source " " (get field name) ")") indent in-choice))))
@@ -630,7 +664,7 @@
       (text/append out (text/format "; @module\n; Declares imports for `" world "`.\n"))
       (choice-imports out items)
       (type-import out items)
-      (if (array/any items (lambda [item] (array/any (get item params) has-choice)))
+      (if (array/any items (lambda [item] (or (uses item has-pair) (array/any (get item params) has-choice))))
         (text/append out "(import std/pair)\n")
         ())
       (visit-functions items (lambda [item label] (write-import out item label)))
@@ -863,6 +897,7 @@
         (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
         ())
       (choice-imports out items)
+      (if (array/any items (lambda [item] (uses item has-pair))) (text/append out "\n(import std/pair)\n") ())
       (if (or memory (array/any items adapted)) (text/append out "\n(import wit-type :as wit-types)\n") ())
       (visit-functions items (lambda [item label] (write-export output item label payload-parameters)))
       (if memory
@@ -917,6 +952,19 @@
         "\n; Combines two sets of flags.\n(fn union--" name " [(left " flags ") (right " flags ")] " flags
         "\n  (new " flags " (i32/| (get left bits) (get right bits))))\n")))))
 
+(fn/private write-tuple [(out text/Builder) (item NominalType) (count i32/T)] unit/T
+  (let/* [
+    (types (array/init count (lambda [at] (text/format " A" at))))
+    (fields (array/map-indexed types (lambda [at type] (text/format "(item-" at type ")"))))]
+    (text/append out (text/format "\n; Represents a WIT tuple by element position.\n(struct (" (type-name item) (text/join types "") ") ["
+      (text/join fields " ") "])\n"))))
+
+(fn/private any-member [(item NominalType) (check (-> Value bool/T))] bool/T
+  (match (get item kind)
+    ((Record fields) (array/any fields (lambda [field] (check (get field value)))))
+    ((Variant cases) (any-payload cases check))
+    (_ false)))
+
 (fn/private write-record [(out text/Builder) (item NominalType) (fields (array/T RecordField))] unit/T
   (text/append out (text/format "\n; Represents WIT record `" (get item name) "` in field order.\n(struct " (type-name item) " ["
     (text/join (array/map fields (lambda [field]
@@ -942,15 +990,17 @@
       (if bytes (text/append out "\n(import std/byte-array)\n") ())
       (if strings (text/append out "(import std/utf8)\n") ())
       (if (> (array/length lists) 0) (text/append out "\n(import std/array)\n") ())
-      (if (array/any items (lambda [item] (has-sum (variant Value Nominal item))))
+      (if (array/any items (lambda [item] (any-member item has-sum)))
         (text/append out "\n(import std/option)\n(import std/result)\n")
         ())
+      (if (array/any items (lambda [item] (any-member item has-pair))) (text/append out "\n(import std/pair)\n") ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]
         (match (get item kind)
           ((Enumeration cases) (write-enum out item cases))
           ((Flags members) (write-flags out item members))
           ((Record fields) (write-record out item fields))
-          ((Variant cases) (write-variant out item cases)))))
+          ((Variant cases) (write-variant out item cases))
+          ((Tuple count) (write-tuple out item count)))))
       (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads) ())
       (if bytes (write-byte-support out) ())
       (if strings (write-text-support out) ())

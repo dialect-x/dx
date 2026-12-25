@@ -1639,6 +1639,122 @@ def variant_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", root / "variant-layout.wast")
 
 
+def tuple_adapters(root):
+    count = 17
+    wide = f"tuple<{', '.join(['u8'] * count)}>"
+    mode, message = "enum mode { idle, ready }", "variant message { quit, at(tuple<u8, u64>) }"
+    aliases = {
+        "position": "tuple<s16, mode, string>",
+        "label": "tuple<string>",
+        "entry": "tuple<string, u64>",
+        "choice": "option<mode>",
+        "outcome": "result<mode, message>",
+    }
+    functions = {
+        "locate": ("position", f"type position = tuple<s16, {mode}, string>"),
+        "tag": ("label", "type label = tuple<string>"),
+        "swap": ("entry", "type entry = tuple<string, u64>"),
+        "choose": ("choice", f"type choice = option<{mode}>"),
+        "report": ("outcome", f"type outcome = result<{mode}, {message}>"),
+        "single": ("tuple<f32>",) * 2,
+        "nested": ("tuple<u8, tuple<u64, bool>, option<tuple<string, list<s16>>>>",) * 2,
+        "attempt": ("result<tuple<u8, f64>, tuple<f32, u8, u8>>",) * 2,
+        "send": ("message", message),
+        "hold": ("holder", f"record holder {{ before: u8, pair: tuple<u8, u32>, after: tuple<{mode}> }}"),
+        "wide": (wide,) * 2,
+    }
+    contract = f'''package demo:products@1.0.0;
+      interface wire {{
+        {mode}
+        {message}
+        record holder {{ before: u8, pair: tuple<u8, u32>, after: tuple<mode> }}
+        {" ".join(f"type {name} = {shape};" for name, shape in aliases.items())}
+        {" ".join(f"{name}: func(value: {shape}) -> {shape};" for name, (shape, _) in functions.items())}
+      }}
+      world provider {{ export wire; }}
+      world bridge {{
+        use wire.{{position, label, entry, choice, outcome, message, holder}};
+        import wire;
+        {" ".join(f"export {name}: func(value: {shape}) -> {shape};" for name, (shape, _) in functions.items())}
+        export check: func() -> u32;
+      }}'''.encode()
+    packages = adapter_pair(root, "products", contract)
+    provider, serve = packages["provider"]
+    bridge, run = packages["bridge"]
+    declarations = (bridge / "wit-type.dx").read_text()
+    assert declarations.count("(struct (tuple--3 A0 A1 A2) [(item-0 A0) (item-1 A1) (item-2 A2)])") == 1, declarations
+    assert "tuple--2" not in declarations, declarations
+    types = {
+        "locate": "(wit-type/tuple--3 i32/T wit-type/enum--mode text/T)",
+        "tag": "(wit-type/tuple--1 text/T)",
+        "swap": "(pair/T text/T i64/T)",
+        "choose": "(option/T wit-type/enum--mode)",
+        "report": "(result/T wit-type/enum--mode wit-type/variant--message)",
+        "single": "(wit-type/tuple--1 f32/T)",
+        "nested": "(wit-type/tuple--3 i32/T (pair/T i64/T bool/T) (option/T (pair/T text/T (array/T i32/T))))",
+        "attempt": "(result/T (pair/T i32/T f64/T) (wit-type/tuple--3 f32/T i32/T i32/T))",
+        "send": "wit-type/variant--message",
+        "hold": "wit-type/record--holder",
+        "wide": f"(wit-type/tuple--{count} {' '.join(['i32/T'] * count)})",
+    }
+    changed = {"wide", "swap"}
+    identities = "\n".join(f"(fn wire--{name} [(value {typ})] {typ} value)"
+                           for name, typ in types.items() if name not in changed)
+    reverse = " ".join(f"(get value item-{index})" for index in reversed(range(count)))
+    put(provider / "logic.dx", f'''(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import wit-type)
+{identities}
+(fn wire--swap [(value {types["swap"]})] {types["swap"]}
+  (pair/make (text/format (get value first) "!") (i64/+ (get value second) (i64/literal "1"))))
+(fn wire--wide [(value {types["wide"]})] {types["wide"]}
+  (new wit-type/tuple--{count} {reverse}))'''.encode())
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    delegates = "\n".join(f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
+                          for name, typ in types.items())
+    put(bridge / "logic.dx", f'''(import std/array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import incoming)
+(import wit-type)
+{delegates}
+(fn root--check [] i32/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (payload (array/literal i32/T -32768 32767))
+    (first (incoming/wire--nested (new wit-type/tuple--3 7 (pair/make (i64/literal "-1") true) (variant _ Some (pair/make "kept" payload)))))
+    (_ (array/set payload 0 -257))
+    (second (incoming/wire--tag (new wit-type/tuple--1 "later")))]
+    (if (and (= mark (wit-type/area-mark)) (text/= (get second item-0) "later")
+          (match (get first item-2)
+            ((Some [text items]) (and (text/= text "kept") (= (array/get items 0) -32768) (= (array/get items 1) 32767)))
+            (_ false)))
+      73 (trap))))'''.encode())
+    nested_types = {"send": message, "hold": functions["hold"][1]}
+    signatures = [(name, f"(value: {nested_types.get(name, shape)}) -> {nested_types.get(name, shape)}")
+                  for name, (_, shape) in functions.items()]
+    binary = compose_pair(root, "products", packages, signatures)
+    values = {
+        "locate": ['(-32768, ready, "é🧪")', '(32767, idle, "")'],
+        "tag": ['("東京")'],
+        "choose": ["none", "some(ready)"],
+        "report": ["ok(ready)", "err(at((255, 1)))"],
+        "single": ["(-1.5)"],
+        "nested": ['(255, (18446744073709551615, true), some(("é", [-32768, 32767])))', "(0, (1, false), none)"],
+        "attempt": ["ok((255, -2.5))", "err((-1.5, 1, 255))"],
+        "send": ["quit", "at((255, 18446744073709551615))"],
+        "hold": ["{before: 255, pair: (254, 4294967295), after: (ready)}"],
+    }
+    check_invocations(binary, (
+        ("check()", "73"), ('swap(("a", 41))', '("a!", 42)'),
+        *((f"{name}({value})", value) for name, items in values.items() for value in items),
+        (f"wide(({', '.join(map(str, range(count)))}))", f"({', '.join(map(str, reversed(range(count))))})"),
+    ))
+
+
 def scalar_list_adapters(root):
     cases = {
         "s8": ("i32", "[-128, 127, -1, 0]", "[0,-1,127,-128]"),
@@ -2140,4 +2256,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     scalar_list_adapters(directory / "scalar list adapters")
     choice_adapters(directory / "choice adapters")
     variant_adapters(directory / "variant adapters")
+    tuple_adapters(directory / "tuple adapters")
 PYTHON

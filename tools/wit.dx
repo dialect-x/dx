@@ -128,6 +128,11 @@
     ((Array cases) (array/try-map cases name))
     (_ (raise (text/format "expected WIT " tag " members")))))
 
+(fn/private tuple-types [(body json/T)] (result/T (array/T json/T) text/T)
+  (match (field body "types")
+    ((Array items) :when (> (array/length items) 0) (variant _ Ok items))
+    (_ (raise "expected nonempty WIT tuple types"))))
+
 (fn/private render [(scope Scope) (value json/T) (depth i32/T)] (result/T unit/T text/T)
   (match value
     ((String (:as (:or "bool" "char" "string" "s8" "s16" "s32" "s64" "u8" "u16" "u32" "u64" "f32" "f64") label))
@@ -168,6 +173,17 @@
                   (try/result (render-optional scope (field inner "ok") next))
                   (try/result (emit scope ", "))
                   (try/result (render-optional scope (field inner "err") next))))
+              (emit scope ">")))
+          ((Object (:array {key "tuple" value inner}))
+            (do
+              (match (field item "name")
+                ((Null) ())
+                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (try/result (emit scope "tuple<"))
+              (try/result (iter/try-for-each (iter/enumerate (iter/of-array (try/result (tuple-types inner)))) (lambda [[at element]] (result/T unit/T text/T)
+                (do
+                  (if (> at 0) (try/result (emit scope ", ")) ())
+                  (render scope element next)))))
               (emit scope ">")))
           ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported WIT type " tag)))
           (_ (raise "invalid WIT type")))))
@@ -290,7 +306,7 @@
   (do (try/result (take-slot budget)) (scalar-type graph value)))
 
 (fn/private named-record [(graph Graph) (budget FlatBudget) (id text/T) (item json/T) (body json/T) (depth i32/T)]
-  (result/T wit-binding/NominalType text/T)
+  (result/T wit-binding/Value text/T)
   (let/* [
     (label (try/result (local-type-name graph id item "record")))
     (fields (match (field body "fields")
@@ -302,7 +318,7 @@
             (value (try/result (adapter-value graph budget (field row "type") (+ depth 1))))]
             (variant _ Ok (new wit-binding/RecordField name value)))))))
       (_ (raise "expected nonempty WIT record fields"))))]
-    (variant _ Ok (new wit-binding/NominalType (variant _ Record fields) label))))
+    (variant _ Ok (variant _ Product (variant _ Named label) fields))))
 
 (fn/private named-variant [(graph Graph) (budget FlatBudget) (id text/T) (item json/T) (body json/T) (depth i32/T)]
   (result/T wit-binding/Value text/T)
@@ -334,7 +350,11 @@
       (let item (try/result (lookup (get graph types) index))
         (match (field item "kind")
           ((Object (:array {key "record" value body}))
-            (variant _ Ok (variant _ Nominal (try/result (named-record graph budget id item body depth)))))
+            (named-record graph budget id item body depth))
+          ((Object (:array {key "tuple" value body}))
+            (let items (try/result (tuple-types body))
+              (variant _ Ok (wit-binding/tuple (try/result (array/try-map items (lambda [element]
+                (adapter-value graph budget element (+ depth 1)))))))))
           ((Object (:array {key "option" value body}))
             (do
               (try/result (take-slot budget))
@@ -385,10 +405,12 @@
       (do
         (map/put items key item)
         (match (get item kind)
-          ((Record fields) (array/for-each fields (lambda [field]
-            (remember-value items (get field value)))))
+          ((Record fields) (remember-fields items fields))
           ((Variant cases) (remember-cases items cases))
           (_ ()))))))
+
+(fn/private remember-fields [(items (map/T text/T wit-binding/NominalType)) (fields (array/T wit-binding/RecordField))] unit/T
+  (array/for-each fields (lambda [field] (remember-value items (get field value)))))
 
 (fn/private remember-cases [(items (map/T text/T wit-binding/NominalType)) (cases (array/T wit-binding/ChoiceCase))] unit/T
   (array/for-each cases (lambda [item]
@@ -397,6 +419,12 @@
 (fn/private remember-value [(items (map/T text/T wit-binding/NominalType)) (value wit-binding/Value)] unit/T
   (match value
     ((Nominal type) (remember-type items type))
+    ((Product (Named label) fields) (remember-type items (new wit-binding/NominalType (variant _ Record fields) label)))
+    ((Product _ fields)
+      (do
+        (remember-fields items fields)
+        (if (= (array/length fields) 2) ()
+          (remember-type items (wit-binding/tuple-declaration (array/length fields))))))
     ((Choice (Named label) cases) (remember-type items (new wit-binding/NominalType (variant _ Variant cases) label)))
     ((Choice _ cases) (remember-cases items cases))
     (_ ())))
@@ -409,9 +437,7 @@
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
-          ((Object (:array {key "record" value body}))
-            (variant _ Ok (remember-type items (try/result (named-record graph (record-budget) id item body 0)))))
-          ((Object (:array {key (:or "option" "result" "variant")}))
+          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant")}))
             (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
@@ -955,6 +981,9 @@
         (match (field item "kind")
           ((Object (:array {key "record" value body})) (result/map (record-shape ctx body depth) (variant/fn (option/T ExportValue) Some)))
           ((Object (:array {key "variant" value body})) (result/map (variant-shape ctx body depth) (variant/fn (option/T ExportValue) Some)))
+          ((Object (:array {key (:as (:or "tuple" "option" "result" "list") key) value body}))
+            (result/map (defined-export (lambda [ref depth] (public-member ctx ref depth)) key body (+ depth 1))
+              (variant/fn (option/T ExportValue) Some)))
           (_ (variant _ Ok (variant _ None))))))
     (_ (variant _ Ok (variant _ None)))))
 

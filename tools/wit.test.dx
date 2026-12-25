@@ -74,6 +74,23 @@
           (text/contains exports "(variant wit-types/variant--event--1 case-size ")))
       (_ false))))
 
+(test "tuple adapters use pairs for two elements and one generic declaration for each other size"
+  (let/* [
+    (graph (variant-contract (text/format
+      "{\"kind\":{\"tuple\":{\"types\":[\"u8\",\"string\"]}}},{\"kind\":{\"tuple\":{\"types\":[0,\"f32\",\"bool\"]}}},"
+      "{\"kind\":{\"tuple\":{\"types\":[\"u64\",\"u64\",\"u64\"]}}}")))
+    (world "demo:fixture/guest@1.0.0")]
+    (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
+      (wit/export-adapters graph world "implementation"))
+      ((:array (Ok types) (Ok imports) (Ok exports))
+        (and (= (array/length (text/split types "(struct (tuple--3 A0 A1 A2) [(item-0 A0) (item-1 A1) (item-2 A2)])")) 2)
+          (! (text/contains types "tuple--2"))
+          (text/contains imports "(fn root--load [] (wit-types/tuple--3 i64/T i64/T i64/T)")
+          (! (text/contains imports "(import std/pair)"))
+          (= (array/length (text/split exports "(import std/pair)")) 2)
+          (text/contains exports "(new wit-types/tuple--3 (new pair/T argument-0-0-0 ")))
+      (_ false))))
+
 (test "variant adapters reject missing payload types, empty variants and excessive nested cases"
   (let/* [
     (world "demo:fixture/guest@1.0.0")
@@ -349,8 +366,12 @@
   (and
     (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":{\"method\":0},\"params\":[]}}")
       ((Err "$root#open: unsupported WIT function kind") true) (_ false))
+    (match (root "{\"kind\":{\"stream\":\"u8\"}}")
+      ((Err "$root#load: unsupported WIT type stream") true) (_ false))
     (match (root "{\"kind\":{\"tuple\":{\"types\":[]}}}")
-      ((Err "$root#load: unsupported WIT type tuple") true) (_ false))
+      ((Err "$root#load: expected nonempty WIT tuple types") true) (_ false))
+    (match (root "{\"kind\":{\"tuple\":{\"types\":[\"u8\",1]}}},{\"kind\":{\"tuple\":{\"types\":[\"string\"]}}}")
+      ((Ok (:array {signature "() -> tuple<u8, tuple<string>>"})) true) (_ false))
     (match (root "") ((Err "$root#load: WIT index out of range") true) (_ false))
     (match (root "{\"kind\":{\"list\":0}}") ((Err "$root#load: WIT type nesting too deep") true) (_ false))))
 

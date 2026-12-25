@@ -92,7 +92,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when generated adapters use WIT records, variants, enums, flags or strings.
+Generate the companion module when generated adapters use WIT records, tuples, variants, enums, flags or strings.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -191,6 +191,24 @@ In memory, a one-byte discriminant precedes the aligned payload area.
 Adapters trap on invalid discriminants and copy only the active payload.
 The canonical post-return hook releases storage for indirect exported results.
 
+### Tuples
+
+A WIT tuple with two elements maps to `pair/T`.
+Other sizes use a generic `wit-type/tuple--N` struct with fields `item-0`, `item-1` and so on.
+For example, `tuple<u32, string, bool>` becomes `(wit-type/tuple--3 i32/T text/T bool/T)`.
+
+```lisp
+(import std/pair)
+(import wit-type)
+
+(fn flatten [(value (pair/T (wit-type/tuple--1 i32/T) bool/T))] (wit-type/tuple--3 i32/T bool/T text/T)
+  (new wit-type/tuple--3 (get (get value first) item-0) (get value second) "ready"))
+```
+
+Tuples are structural, so aliases and separate declarations with the same element types share one dX type.
+Elements can use any supported type, and their layout follows the rules for record fields in the same order.
+[Composition](providers.md#composing-a-guest) preserves world-level aliases of tuples, options, results and lists, including the provider types they contain.
+
 ### Variants
 
 A WIT declaration `variant event { idle, code(u32), message(string) }` becomes `wit-type/variant--event` with the constructors `case-idle`, `case-code` and `case-message`.
@@ -206,7 +224,7 @@ A case without a payload takes no argument.
     ((case-message message) message)))
 ```
 
-Payloads can use the same types as options and results, including other variants.
+Payloads can use the same types as options and results, including tuples and other variants.
 Aliases share the dX type of the defining WIT variant.
 Distinct variants with the same name receive separate suffixes in the resolved WIT graph.
 Variants share the flat and memory layout rules of options and results.
