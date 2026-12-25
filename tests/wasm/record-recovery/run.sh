@@ -32,7 +32,19 @@ wasm-tools parse - -o "$work/skipped.wasm" <<'WAT'
 WAT
 recover_source skipped answer answer
 if grep -E 'ref/func|fn/private' "$work/answer.dx"; then exit 1; fi
-compile_recovered cell-run cell-all nested-run nested-all "${heaps[@]/%/-row}" answer
+for module in numeric edit; do
+  wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
+  wasm-tools validate "$work/$module.wasm"
+  recover_source "$module" "$module-all"
+  test "$(grep -Fo '(struct/private ' "$work/$module-all.dx" | wc -l)" -eq 2
+done
+recover_source numeric numeric-order order
+test "$(grep -Fo '(struct/private ' "$work/numeric-order.dx" | wc -l)" -eq 1
+grep -Fq '(field1 i64/T)' "$work/numeric-order.dx"
+grep -Fq '(field4 v128/T)' "$work/numeric-order.dx"
+grep -Fq '(mut field0 i32/T)' "$work/edit-all.dx"
+compile_recovered cell-run cell-all nested-run nested-all "${heaps[@]/%/-row}" answer \
+  numeric-all numeric-order edit-all
 
 {
   for module in cell cell-run cell-all; do
@@ -73,6 +85,21 @@ WAST
 WAST
     done
   done
+  cat "$fixtures/tick.wast"
+  for module in numeric numeric-all numeric-order; do
+    binary_module "$module"
+    cat <<'WAST'
+(invoke $ticks "reset")
+(assert_return (invoke "order") (i32.const 41))
+(assert_return (get $ticks "count") (i32.const 5))
+(invoke $ticks "reset")
+WAST
+    if [[ $module != numeric-order ]]; then cat "$fixtures/numeric.wast"; fi
+  done
+  for module in edit edit-all; do
+    binary_module "$module"
+    cat "$fixtures/edit.wast"
+  done
   inspect answer answer
   binary_module answer
   echo '(assert_return (get "answer") (i32.const 42))'
@@ -94,3 +121,15 @@ missing|
 mutable|global.get 0
 self|global.get 1
 WAT
+
+index=0
+while IFS='|' read -r message body; do
+  name="invalid-$index"
+  wasm-tools parse - -o "$work/$name.wasm" <<WAT
+(module (type (struct (field i32))) (type (struct (field f32))) (type (struct (field (mut i32))))
+  (func (export "bad") (result i32) $body))
+WAT
+  reject_recovery "$name" bad
+  echo "$message" | cmp - "$work/$name.err"
+  index=$((index + 1))
+done <"$fixtures/invalid.txt"

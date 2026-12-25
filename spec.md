@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [name recovery group](tests/wasm/name-recovery/run.sh) checks array, record and field names without Node.
-It exchanges values across independently rebuilt modules and checks fallback names after malformed debug sections.
+The [numeric record checks](tests/wasm/record-recovery/numeric.wast) verify operand order, floating-point payloads, default vectors and traps without Node.
+The [invalid record cases](tests/wasm/record-recovery/invalid.txt) check the exact error and instruction index.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move numeric record construction and field reads from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Verify constructor operand order, preserved floating-point bits, default vectors and traps.
+Support `--stdin-file FILE.dx` with `dx check` and `dx build` for unsaved library entries.
+Resolve imports from the named directory, preserve diagnostic labels and leave saved sources untouched.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
