@@ -122,6 +122,7 @@ The [recursive callback checks](../../../../../tests/wasm/callback-entry-recover
 Check the tail call operand in the emitted body because calling a local function of the same type can pass a runtime signature test.
 The [sibling checks](../../../../../tests/wasm/callback-entry-recovery/sibling.sh) exchange functions in both directions between whole and individually selected exports.
 They reject a sibling with identical slots in a different position of the recursive group.
+The [function group checks](../../../../../tests/wasm/callback-entry-recovery/group.sh) also link providers recovered from repeated groups and check that an ungrouped function cannot substitute for a member.
 Use `callback-entry-recovery` for entries, casts, sibling types and recursive calls.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
 The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.

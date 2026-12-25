@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkMixedFunctionGroups(compile, assemble, recover, recoverAll)
   checkRecursiveMembers(compile, assemble, recover, recoverAll)
   checkEarlierMembers(compile, assemble, recover, recoverAll)
@@ -1031,67 +1030,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkFunctionGroups(compile, assemble, recover, recoverAll) {
-  const types = `(rec (type $left (func (result i32))) (type $right (func (result i32))))
-    (type $plain (func (result i32)))`
-  const provider = assemble(`(module ${types}
-    (func (export "left") (type $left) i32.const 10)
-    (func (export "right") (type $right) i32.const 12)
-    (func (export "plain") (type $plain) i32.const 20))`)
-  const client = assemble(`(module ${types}
-    (import "api" "left" (func $a (type $left)))
-    (import "api" "right" (func $b (type $right)))
-    (import "api" "plain" (func $c (type $plain)))
-    (table 2 funcref)
-    (elem (i32.const 0) func $a $b)
-    (func (export "sum") (result i32)
-      i32.const 0 call_indirect (type $left)
-      i32.const 1 call_indirect (type $right) i32.add call $c i32.add)
-    (func (export "wrong") (result i32) i32.const 0 call_indirect (type $right))
-    (func (export "invoke") (param (ref $right)) (result i32) local.get 0 return_call_ref $right))`)
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const selected = {}
-  for (const name of ['left', 'right', 'plain']) {
-    const source = recover(provider, name)
-    assert.equal(source.match(/\(fn\/type /g)?.length ?? 0, name === 'plain' ? 0 : 2)
-    selected[name] = load(compile(source))[name]
-  }
-  const whole = recoverAll(provider)
-  assert.equal(whole.match(/\(wasm\/rec /g).length, 1)
-  const repeated = assemble(`(module ${types}
-    (rec (type $a (func (result i32))) (type $b (func (result i32))))
-    (func (export "left") (type $a) i32.const 10)
-    (func (export "right") (type $right) i32.const 12)
-    (func (export "plain") (type $plain) i32.const 20))`)
-  const merged = recoverAll(repeated)
-  assert.equal(merged.match(/\(wasm\/rec /g).length, 1)
-  const providers = [load(provider), load(compile(whole)), selected, load(compile(merged))]
-  // Selecting a supported member must still validate every sibling.
-  for (const sibling of ['(sub (func (param (ref null 2))))', '(func (result (ref 2)))', '(struct)']) {
-    const original = assemble(`(module (rec (type $first (func)) (type (func)) (type ${sibling}))
-      (func (export "first") (type $first)))`)
-    assert.ok(WebAssembly.validate(original))
-    const selected = recover(original, 'first')
-    assert.equal(selected.match(/\(fn\/type /g)?.length, sibling === '(struct)' ? 2 : 3)
-    assert.ok(WebAssembly.validate(compile(selected)))
-  }
-  for (const [bytes, complete] of [[client, true], [compile(recoverAll(client)), true], [compile(recover(client, 'sum')), false]]) {
-    const module = new WebAssembly.Module(bytes)
-    for (const api of providers) {
-      const link = imports => new WebAssembly.Instance(module, {api: imports}).exports
-      const {sum, wrong, invoke} = link(api)
-      assert.equal(sum(), 42)
-      assert.throws(() => link({...api, left: api.right, right: api.left}), WebAssembly.LinkError)
-      assert.throws(() => link({...api, left: api.plain}), WebAssembly.LinkError)
-      if (complete) {
-        assert.throws(wrong, WebAssembly.RuntimeError)
-        assert.equal(invoke(api.right), 12)
-        assert.throws(() => invoke(api.left), TypeError)
-      }
-    }
-  }
 }
 
 function checkMixedFunctionGroups(compile, assemble, recover, recoverAll) {
