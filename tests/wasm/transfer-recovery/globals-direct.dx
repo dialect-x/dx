@@ -1,0 +1,55 @@
+; Defines the mutable root.
+(struct Base [(mut n i32/T)] :wasm/open)
+
+; Extends the root with a wide field.
+(struct Mid [(mut n i32/T) (m i64/T)] :wasm/open :wasm/parent Base)
+
+; Adds a tag to the middle record.
+(struct Leaf [(mut n i32/T) (m i64/T) (tag i32/T)] :wasm/parent Mid)
+
+; Allocates the shared leaf.
+(global seed Leaf (new Leaf 7 (i64/literal "0") 1))
+
+; Views the seed as its parent.
+(global midpoint Mid (as Mid (global/get seed)))
+
+; Widens the same reference again.
+(global alias (Nullable Base) (as (Nullable Base) (global/get midpoint)))
+
+; Allocates a distinct leaf with identical fields.
+(global fresh Base (as Base (new Leaf 7 (i64/literal "0") 1)))
+
+; Provides an absent root.
+(global missing (Nullable Base) (ref/null Base))
+
+; Stores a mutable root reference.
+(global (mut slot) (Nullable Base) (as (Nullable Base) (global/get seed)))
+
+; Stores a mutable leaf reference.
+(global (mut exact) (Nullable Leaf) (ref/nullable (global/get seed)))
+
+; Shares the seed.
+(export "seed" (global seed))
+
+; Shares the root view.
+(export "alias" (global alias))
+
+; Shares the independent leaf.
+(export "fresh" (global fresh))
+
+; Shares the null value.
+(export "missing" (global missing))
+
+; Shares the mutable root slot.
+(export "slot" (global slot))
+
+; Shares the mutable leaf slot.
+(export "exact" (global exact))
+
+(fn/private write [(n i32/T)] unit/T (set (ref/require-non-null (global/get alias)) n n))
+
+; Writes through the root alias.
+(export/values "write" write)
+
+; Reads through the original leaf.
+(fn read [] i32/T (get (global/get seed) n))

@@ -1,0 +1,13 @@
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+; Checks that selecting an alias exports only the requested global.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "alias.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/exports bytes) ((Ok exports) exports) (_ (trap))))]
+    (match items
+      ((Link item (Empty)) (if (text/= (get item name) "alias") () (trap)))
+      (_ (trap)))))

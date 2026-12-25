@@ -1,0 +1,11 @@
+(module
+  (type $cell (struct (field i32)))
+  (type $root (sub (struct (field (ref $cell)) (field (mut (ref null $cell))))))
+  (type $leaf (sub final $root (struct (field (ref $cell)) (field (mut (ref null $cell))) (field i32))))
+  (func (export "make") (param (ref $cell)) (result (ref $leaf))
+    local.get 0 ref.null $cell i32.const 7 struct.new $leaf)
+  (func (export "cell") (param i32) (result (ref $cell)) local.get 0 struct.new $cell)
+  (func (export "keep") (param (ref $leaf)) (result (ref $leaf)) local.get 0)
+  (func (export "first") (param (ref $root)) (result (ref $cell)) local.get 0 struct.get $root 0)
+  (func (export "write") (param (ref $root) (ref null $cell)) local.get 0 local.get 1 struct.set $root 1)
+  (func (export "read") (param (ref $leaf)) (result (ref null $cell)) local.get 0 struct.get $leaf 1))

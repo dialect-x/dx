@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [inheritance checks](tests/wasm/inheritance-recovery/run.sh) verify open records, shared parent fields and recursive subtypes without Node.
-Independent clients reject mismatched parent chains and the recovery checks cover the depth limit of 63.
+The [transfer checks](tests/wasm/transfer-recovery/run.sh) verify inherited global aliases, reference fields and transfers through tables and arrays without Node.
+They check shared mutations across two recovery passes and require mutable imports to match their declared types.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move inherited record globals and transfers from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Verify alias identity and shared mutations across module boundaries.
+Move inherited callback fields from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Verify typed calls, recursive references and incompatible fields across module boundaries.
 Keep JavaScript argument checks on V8.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

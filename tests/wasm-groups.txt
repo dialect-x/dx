@@ -98,6 +98,7 @@ numeric-array-recovery module
 function-array-recovery module
 array-boundary-recovery module
 inheritance-recovery module
+transfer-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module

@@ -1,0 +1,11 @@
+(module
+  (type $base (sub (struct (field (mut i32)))))
+  (type $mid (sub $base (struct (field (mut i32)))))
+  (type $leaf (sub final $mid (struct (field (mut i32)) (field i32))))
+  (table $slots 3 (ref null $base))
+  (global $seed (ref $leaf) (struct.new $leaf (i32.const 42) (i32.const 0)))
+  (elem (table $slots) (i32.const 0) (ref null $mid)
+    (global.get $seed) (struct.new $leaf (i32.const 19) (i32.const 0)) (ref.null $leaf))
+  (func (export "seed") (result (ref $leaf)) global.get $seed)
+  (func (export "read") (param i32) (result (ref null $base)) local.get 0 table.get $slots)
+  (func (export "value") (result i32) i32.const 1 table.get $slots struct.get $base 0))

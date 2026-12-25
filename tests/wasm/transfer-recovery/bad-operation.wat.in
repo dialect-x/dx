@@ -1,0 +1,9 @@
+(module
+  (type $base (sub (struct (field (mut i32)))))
+  (type $mid (sub $base (struct (field (mut i32)))))
+  (type $leaf (sub final $mid (struct (field (mut i32)) (field i32))))
+  (type $from (array (ref null $base)))
+  (type $into (array (mut (ref null $leaf))))
+  (table $dst 1 (ref null $leaf)) (table $src 1 (ref null $base))
+  (elem $items (ref null $base))
+  (func (export "run") @body@))

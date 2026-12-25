@@ -1,0 +1,5 @@
+unsupported table at index 0|i32.const 0 i32.const 0 i32.const 0 table.copy $dst $src
+unsupported table at index 0|i32.const 0 i32.const 0 i32.const 0 table.init $dst $items
+unsupported operand type at instruction 7|i32.const 0 array.new_default $into i32.const 0 i32.const 0 array.new_default $from i32.const 0 i32.const 0 array.copy $into $from
+unsupported operand type at instruction 2|i32.const 0 i32.const 0 array.new_elem $into $items drop
+unsupported operand type at instruction 5|i32.const 0 array.new_default $into i32.const 0 i32.const 0 i32.const 0 array.init_elem $into $items

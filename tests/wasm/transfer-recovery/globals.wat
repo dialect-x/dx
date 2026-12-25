@@ -1,0 +1,13 @@
+(module
+  (type $base (sub (struct (field (mut i32)))))
+  (type $mid (sub $base (struct (field (mut i32)) (field i64))))
+  (type $leaf (sub final $mid (struct (field (mut i32)) (field i64) (field i32))))
+  (global $seed (export "seed") (ref $leaf) (struct.new $leaf (i32.const 7) (i64.const 0) (i32.const 1)))
+  (global $midpoint (ref $mid) (global.get $seed))
+  (global $alias (export "alias") (ref null $base) (global.get $midpoint))
+  (global (export "fresh") (ref $base) (struct.new $leaf (i32.const 7) (i64.const 0) (i32.const 1)))
+  (global (export "missing") (ref null $base) (ref.null $leaf))
+  (global (export "slot") (mut (ref null $base)) (global.get $seed))
+  (global (export "exact") (mut (ref null $leaf)) (global.get $seed))
+  (func (export "write") (param i32) global.get $alias local.get 0 struct.set $base 0)
+  (func (export "read") (result i32) global.get $seed struct.get $leaf 0))

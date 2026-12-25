@@ -1,0 +1,61 @@
+; Defines the mutable root.
+(struct Base [(mut n i32/T)] :wasm/open)
+
+; Extends the root without adding fields.
+(struct Mid [(mut n i32/T)] :wasm/open :wasm/parent Base)
+
+; Adds a tag.
+(struct Leaf [(mut n i32/T) (tag i32/T)] :wasm/parent Mid)
+
+; Stores optional leaves.
+(table src (Nullable Leaf) 1)
+
+; Stores optional roots.
+(table dst (Nullable Base) 1)
+
+; Shares the source table.
+(export "src" (table src))
+
+; Shares the destination table.
+(export "dst" (table dst))
+
+; Contains a leaf and a null element.
+(passive-elements items (Nullable Leaf) [(ref/nullable (new Leaf 42 7)) (ref/null Leaf)])
+
+; Constructs a leaf.
+(fn make [] Leaf (new Leaf 42 7))
+
+(fn/private write [(x Base) (n i32/T)] unit/T (set x n n))
+
+; Writes through the root.
+(export/values "write" write)
+
+; Reads through the leaf.
+(fn read [(x Leaf)] i32/T (get x n))
+
+; Copies through tables.
+(fn tables [(x (Nullable Leaf))] (Nullable Base)
+  (do
+    (table/set src 0 x)
+    (table/copy dst src 0 0 1)
+    (table/get dst 0)))
+
+; Copies through arrays.
+(fn arrays [(x (Nullable Leaf))] (Nullable Base)
+  (let a (array/new-default (Nullable Base) 1)
+    (do
+      (array/copy a 0 (immutable-array/repeat x 1) 0 1)
+      (array/get a 0))))
+
+; Initializes the destination table.
+(fn init [(i i32/T)] (Nullable Base)
+  (do (table/init dst items 0 i 1) (table/get dst 0)))
+
+; Creates an array from the segment.
+(fn create [(i i32/T)] (Nullable Base)
+  (array/get (array/from-elements (Nullable Base) items i 1) 0))
+
+; Initializes an existing array.
+(fn fill [(i i32/T)] (Nullable Base)
+  (let a (array/new-default (Nullable Base) 1)
+    (do (array/init-elements items a 0 i 1) (array/get a 0))))

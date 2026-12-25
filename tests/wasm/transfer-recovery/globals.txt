@@ -1,0 +1,4 @@
+unsupported global type at index 1|(global $g (ref $base) (struct.new_default $base))|(ref $leaf) (global.get $g)
+unsupported global type at index 1|(global $g (ref null $leaf) (ref.null $leaf))|(ref $base) (global.get $g)
+unsupported global type at index 1|(global $g (mut (ref $leaf)) (struct.new $leaf (i32.const 7) (i64.const 0) (i32.const 1)))|(ref $base) (global.get $g)
+unsupported global type at index 0||(ref null $leaf) (ref.null $base)

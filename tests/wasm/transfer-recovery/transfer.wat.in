@@ -1,0 +1,27 @@
+(module
+  (type $base (sub (struct (field (mut i32)))))
+  (type $mid (sub $base (struct (field (mut i32)))))
+  (type $leaf (sub final $mid (struct (field (mut i32)) (field i32))))
+  (type $from (array @slot@))
+  (type $into (array (mut (ref null $base))))
+  (table $src (export "src") 1 @slot@ @initial@)
+  (table $dst (export "dst") 1 (ref null $base))
+  (elem $items @slot@ @item@ @null@)
+  (func (export "make") (result (ref @type@)) @item@)
+  (func (export "write") (param (ref $base) i32) local.get 0 local.get 1 struct.set $base 0)
+  (func (export "read") (param (ref @type@)) (result i32) local.get 0 struct.get @type@ 0)
+  (func (export "tables") (param @slot@) (result (ref null $base))
+    i32.const 0 local.get 0 table.set $src
+    i32.const 0 i32.const 0 i32.const 1 table.copy $dst $src
+    i32.const 0 table.get $dst)
+  (func (export "arrays") (param @slot@) (result (ref null $base)) (local $a (ref $into))
+    i32.const 1 array.new_default $into local.tee $a i32.const 0
+    local.get 0 i32.const 1 array.new $from i32.const 0 i32.const 1 array.copy $into $from
+    local.get $a i32.const 0 array.get $into)
+  (func (export "init") (param i32) (result (ref null $base))
+    i32.const 0 local.get 0 i32.const 1 table.init $dst $items i32.const 0 table.get $dst)
+  (func (export "create") (param i32) (result (ref null $base))
+    local.get 0 i32.const 1 array.new_elem $into $items i32.const 0 array.get $into)
+  (func (export "fill") (param i32) (result (ref null $base)) (local $a (ref $into))
+    i32.const 1 array.new_default $into local.tee $a i32.const 0
+    local.get 0 i32.const 1 array.init_elem $into $items local.get $a i32.const 0 array.get $into))

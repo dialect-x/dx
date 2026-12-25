@@ -1,0 +1,17 @@
+(module
+  (type $base (sub (struct (field (mut i32)))))
+  (type $mid (sub $base (struct (field (mut i32)))))
+  (type $leaf (sub final $mid (struct (field (mut i32)) (field i32))))
+  (import "other" "make" (func $make (result (ref @type@))))
+  (import "other" "read" (func $read (param (ref @type@)) (result i32)))
+  (import "api" "tables" (func $tables (param @slot@) (result (ref null $base))))
+  (import "api" "arrays" (func $arrays (param @slot@) (result (ref null $base))))
+  (import "api" "write" (func $write (param (ref $base) i32)))
+  (func (export "copy") (result i32 i32 i32) (local $x (ref @type@))
+    call $make local.tee $x call $tables local.get $x ref.eq
+    ;; optional: ref.null @type@ call $tables ref.is_null i32.and
+    local.get $x call $arrays local.get $x ref.eq
+    ;; optional: ref.null @type@ call $arrays ref.is_null i32.and
+    local.get $x call $tables ref.as_non_null i32.const 19 call $write
+    local.get $x call $read))
+(assert_return (invoke "copy") (i32.const 1) (i32.const 1) (i32.const 19))

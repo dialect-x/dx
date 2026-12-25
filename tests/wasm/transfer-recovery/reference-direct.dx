@@ -1,0 +1,25 @@
+; Extends the root with a tag.
+(struct Leaf [(original Cell) (mut current (Nullable Cell)) (tag i32/T)] :wasm/parent Root)
+
+; Stores two cell references.
+(struct Root [(initial Cell) (mut slot (Nullable Cell))] :wasm/open)
+
+; Stores a number.
+(struct Cell [(value i32/T)])
+
+; Constructs a leaf with a vacant slot.
+(fn make [(x Cell)] Leaf (new Leaf x (ref/null Cell) 7))
+
+; Constructs a cell.
+(fn cell [(x i32/T)] Cell (new Cell x))
+
+; Reads the original cell.
+(fn first [(r Root)] Cell (get r initial))
+
+(fn/private write [(r Root) (v (Nullable Cell))] unit/T (set r slot v))
+
+; Replaces the current cell.
+(export/values "write" write)
+
+; Reads the current cell.
+(fn read [(x Leaf)] (Nullable Cell) (get x current))
