@@ -1,0 +1,10 @@
+(module
+  (type $step (func (param i32) (result i32)))
+  (rec (type $left (struct (field (ref null $right) (ref $step))))
+    (type $right (struct (field (ref null $left) (ref $step)))))
+  (import "lib" "right" (func $right (param (ref null $left)) (result (ref $right))))
+  (global $tail (mut (ref null $right)) ref.null $right)
+  (func $init ref.null $left call $right global.set $tail)
+  (start $init)
+  (func (export "tail") (result (ref $right)) global.get $tail ref.as_non_null))
+(register "nodes")

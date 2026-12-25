@@ -65,13 +65,17 @@ if grep -E ':wasm/structural|\(fn/type |\(wasm/rec ' "$work/"mixed-{one,all}.dx;
 test "$(grep -Fo ':wasm/structural' "$work/list-one.dx" | wc -l)" = 6
 test "$(grep -Fo '(wasm/rec ' "$work/list-one.dx" | wc -l)" = 2
 
-compile_recovered "${programs[@]/%/-one}" suffix-{one,all} mixed-{scalar,one,all} numeric-one \
+source "$fixtures/cycles.sh"
+prepare_cycles
+compile_recovered cycle-all apply client-one family-all selected \
+  "${programs[@]/%/-one}" suffix-{one,all} mixed-{scalar,one,all} numeric-one \
   nullable-one byte-one sibling-{all,one} parents-all record array
 for name in "${programs[@]}"; do recover_source "$name-one" "$name-again"; done
-for name in mixed-one mixed-all; do recover_source "$name" "$name-again"; done
-compile_recovered "${programs[@]/%/-again}" mixed-{one,all}-again
+for name in mixed-one mixed-all cycle-all family-all; do recover_source "$name" "$name-again"; done
+compile_recovered "${programs[@]/%/-again}" mixed-{one,all}-again cycle-all-again family-all-again
 
 {
+  check_cycles
   check_scalar_calls check suffix again -1:-1 0:2
   check_scalar_calls bits count again -1:1 0:2 31:2 32:1 33:2 64:2 65:1
   for name in list joined; do check_scalar_calls "$name" probe again -1:-1 0:0 1:1 42:42; done

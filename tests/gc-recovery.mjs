@@ -856,8 +856,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPacketArguments(compile, recoverAll)
   checkBoxArguments(compile, recoverAll)
   checkHostFields(compile, recover, recoverAll)
-  checkStructuralGroups(compile, recover, recoverAll)
-  checkStructuralCycles(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   checkAbstractArrays(compile, recover, recoverAll)
 }
@@ -918,91 +916,6 @@ function checkBoxArguments(compile, recoverAll) {
   for (const name of ['flags', 'units', 'frozen', 'floats']) {
     const box = load(assemble(fixture(name + '.wat')), arrays).make(0)
     for (const use of writers) assert.throws(() => use.write(box, 0), TypeError)
-  }
-}
-
-function checkStructuralCycles(compile, recover, recoverAll) {
-  const load = (bytes, lib) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {lib}).exports
-  const types = `(type $step (func (param i32) (result i32)))
-    (rec (type $left (struct (field (ref null $right) (ref $step))))
-         (type $right (struct (field (ref null $left) (ref $step)))))`
-  const original = assemble(`(module ${types}
-    (func $inc (type $step) (param i32) (result i32) local.get 0 i32.const 1 i32.add)
-    (elem declare func $inc)
-    (func (export "left") (param (ref null $right)) (result (ref $left))
-      local.get 0 ref.func $inc struct.new $left)
-    (func (export "right") (param (ref null $left)) (result (ref $right))
-      local.get 0 ref.func $inc struct.new $right)
-    (func (export "next") (param eqref) (result (ref null $right))
-      local.get 0 ref.cast (ref $left) struct.get $left 0)
-    (func (export "apply") (param eqref i32) (result i32)
-      local.get 1 local.get 0 ref.cast (ref $left) struct.get $left 1 call_ref $step))`)
-  const rebuilt = compile(recoverAll(original))
-  const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes => load(bytes))
-  const selected = load(compile(recover(original, 'apply')))
-  const client = layout => assemble(`(module ${layout}
-    (import "lib" "left" (func (param (ref null $right)) (result (ref $left))))
-    (export "left" (func 0)))`)
-  const raw = client(types)
-  const caller = compile(recover(raw, 'left'))
-  for (const provider of versions) {
-    const tail = provider.right(null)
-    for (const bytes of [raw, caller]) {
-      const head = load(bytes, provider).left(tail)
-      for (const use of versions) {
-        assert.equal(use.next(head), tail)
-        assert.equal(use.next(provider.left(null)), null)
-      }
-      for (const use of [selected, ...versions]) {
-        assert.equal(use.apply(head, 41), 42)
-        assert.throws(() => use.apply(tail, 41), WebAssembly.RuntimeError)
-      }
-    }
-    for (const changed of [
-      types.replace('(ref null $right)', '(ref null $left)'),
-      types.replace('(ref null $left)', '(ref $left)'),
-      types.replace('(param i32)', '(param i64)'),
-    ]) assert.throws(() => load(client(changed), provider), WebAssembly.LinkError)
-  }
-  const writable = types.replace('(ref null $left)', '(mut (ref null $left))')
-  assert.equal(recover(client(writable), 'left'), 'signature')
-}
-
-function checkStructuralGroups(compile, recover, recoverAll) {
-  const types = (parent = '$left', width = 'i16', sibling = 'anyref') => `(rec
-      (type $left (sub (struct (field i8)))) (type $right (sub (struct (field i8))))
-      (type (struct (field ${sibling}))))
-    (rec (type $child (sub final ${parent} (struct (field i8)))) (type (struct (field ${width}))))`
-  const original = assemble(`(module ${types()}
-    (func (export "make") (param i32) (result (ref $child)) local.get 0 struct.new $child)
-    (func (export "left") (param eqref) (result i32) local.get 0 ref.test (ref $left))
-    (func (export "right") (param eqref) (result i32) local.get 0 ref.test (ref $right))
-    (func (export "cast") (param eqref) (result (ref null $child)) local.get 0 ref.cast (ref null $child))
-    (func (export "read") (param eqref) (result i32)
-      local.get 0 ref.cast (ref $child) struct.get_s $child 0))`)
-  const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
-  const client = group => assemble(`(module ${group}
-    (import "api" "make" (func (param i32) (result (ref $child)))))`)
-  const expected = client(types())
-  const changed = [client(types('$right')), client(types('$left', 'i8')), client(types('$left', 'i16', 'eqref'))]
-  const selected = recover(original, 'read')
-  assert.equal(selected.match(/:wasm\/structural/g)?.length, 5)
-  const read = load(compile(selected)).read
-  const rebuilt = compile(recoverAll(original))
-  const copies = [load(original), load(rebuilt), load(compile(recoverAll(rebuilt)))]
-  for (const api of copies) {
-    load(expected, {api})
-    for (const other of changed) assert.throws(() => load(other, {api}), WebAssembly.LinkError)
-    const value = api.make(255)
-    assert.equal(read(value), -1)
-    for (const use of copies) {
-      assert.equal(use.left(value), 1)
-      assert.equal(use.right(value), 0)
-      assert.equal(use.cast(null), null)
-      assert.equal(use.cast(value), value)
-      assert.equal(use.read(value), -1)
-      assert.throws(() => use.read(null), WebAssembly.RuntimeError)
-    }
   }
 }
 

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [layout checks](tests/wasm/layout-recovery/run.sh) exercise private and structural casts through path extensions, shared list tails, directory pages and bitsets without Node.
-An [independent consumer](tests/wasm/layout-recovery/parents.wast) verifies both cast branches for records and arrays with equivalent parent types.
+The [recursive record checks](tests/wasm/layout-recovery/cycles.sh) share a tail across original and rebuilt callers without Node.
+Independent consumers verify callback dispatch, sibling casts and record identity and reject changes to fields or parent types.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move structural cycle and sibling group checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Verify reference identity, callback dispatch and incompatible group layouts across modules.
+Move abstract and structural array checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Verify sibling identity, nullable casts, signed packed elements and incompatible imports across modules.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

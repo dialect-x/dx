@@ -1,0 +1,12 @@
+(module
+  (type $step (func (param i32) (result i32)))
+  (rec (type $left (struct (field (ref null $right) (ref $step))))
+    (type $right (struct (field (ref null $left) (ref $step)))))
+  (import "values" "head" (func $head (result eqref)))
+  (import "values" "tail" (func $tail (result eqref)))
+  (import "values" "empty" (func $empty (result eqref)))
+  (import "use" "next" (func $next (param eqref) (result (ref null $right))))
+  (func (export "same") (result i32) call $head call $next call $tail ref.eq)
+  (func (export "empty") (result i32) call $empty call $next ref.is_null))
+(assert_return (invoke "same") (i32.const 1))
+(assert_return (invoke "empty") (i32.const 1))

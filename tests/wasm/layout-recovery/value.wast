@@ -1,0 +1,15 @@
+(module
+  (rec
+    (type $left (sub (struct (field i8))))
+    (type $right (sub (struct (field i8))))
+    (type (struct (field anyref))))
+  (rec (type $child (sub final $left (struct (field i8)))) (type (struct (field i16))))
+  (import "api" "make" (func $make (param i32) (result (ref $child))))
+  (import "selected" "read" (func $read (param eqref) (result i32)))
+  (global $value (mut eqref) ref.null eq)
+  (func $init i32.const 255 call $make global.set $value)
+  (start $init)
+  (func (export "get") (result eqref) global.get $value)
+  (func (export "read") (result i32) global.get $value call $read))
+(register "value")
+(assert_return (invoke "read") (i32.const -1))
