@@ -1,13 +1,3 @@
-expect_failure() {
-  local name=$1 message=$2 status=0
-  "${engine[@]}" "$work/recover.wasm" run <"$work/$name.wasm" >"$work/$name.out" 2>"$work/$name.err" || status=$?
-  if [[ $status != 1 || -s $work/$name.out ]] || ! printf '%s\n' "$message" | cmp - "$work/$name.err"; then
-    echo "Unexpected recovery result for $name (exit $status)" >&2
-    cat "$work/$name.err" >&2
-    exit 1
-  fi
-}
-
 # Both continuation nodes count at each use, even without incoming references.
 for width in 509 510; do
   {

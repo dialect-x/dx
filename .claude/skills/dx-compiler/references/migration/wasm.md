@@ -75,6 +75,7 @@ Run `tests/run-wasm.sh float-recovery` without Node to exercise [trapping and sa
 Run `tests/run-wasm.sh continuation-bind-recovery` for [partial binding, open continuations and recursive table identity](../../../../../tests/wasm/continuation-bind-recovery/run.sh) without Node.
 Check both recovered generations because equivalent types can receive different indices on the second pass.
 For [signature limits](../../../../../tests/wasm/continuation-bind-recovery/limits.sh), validate the input first and compare the exact recovery diagnostic separately from Wasm validation.
+The [binding variance cases](../../../../../tests/wasm/continuation-bind-recovery/variance.sh) exercise a bind with no prefix so the target can be the only reference to a private type.
 The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

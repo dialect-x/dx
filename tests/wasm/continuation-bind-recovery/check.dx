@@ -61,6 +61,9 @@
           ("bound" (and (instructions) (! (text/contains source "(as (cont/T "))))
           ("open" (open-types source))
           ("recursive" (recursive-types source))
+          ("variance" (and
+            (text/contains source "(as (cont/T non-null-funcref) (cont/bind ")
+            (text/contains source "(as (cont/T (FnRef i32/T) i64/T [i64/T non-null-funcref i32/T]) (cont/bind ")))
           ("switch" (= (array/length (group-names source)) 4))
           (_ false)))]
         (if ok () (do (cli/eprintln path) (cli/eprintln source) (cli/exit 1)))))

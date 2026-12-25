@@ -1,0 +1,20 @@
+(module
+  (type $f (func (result i32)))
+  (type $one (func (param i32) (result (ref $f))))
+  (type $zero (func (result (ref func))))
+  (type $in (cont $one)) (type $out (cont $zero))
+  (func (export "bind") (param (ref $in))
+    i32.const 7 local.get 0 cont.bind $in $out drop)
+  (func (export "empty")
+    i32.const 7 ref.null nocont cont.bind $in $out drop)
+  (type $source (func (param i32 funcref i64) (result i64 (ref $f) i32)))
+  (type $target (func (param (ref $f) i64) (result i64 (ref func) i32)))
+  (type $before (cont $source)) (type $after (cont $target))
+  (func $answer (type $f) i32.const 42)
+  (func $work (type $source)
+    local.get 2 ref.func $answer local.get 0 local.get 1 ref.is_null i32.add)
+  (elem declare func $answer $work)
+  (func (export "run") (result i32) (local i32)
+    ref.func $answer i64.const 40 i32.const 2 ref.func $work cont.new $before
+    cont.bind $before $after resume $after
+    local.set 0 drop i32.wrap_i64 local.get 0 i32.add))
