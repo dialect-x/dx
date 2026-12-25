@@ -1,0 +1,7 @@
+(import std/path)
+(import std/text)
+
+; Reads an extension from a pooled string through a private option.
+(fn suffix [(n i32/T)] i32/T
+  (match (path/extension (if (< n 0) "README" "archive.tar.gz"))
+    ((Some s) (text/code-unit-length s)) (_ -1)))

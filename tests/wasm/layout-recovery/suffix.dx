@@ -1,0 +1,7 @@
+(import std/path)
+(import std/text)
+
+; Counts UTF-16 code units in the extension of a supplied path.
+(fn suffix [(s text/T)] i32/T
+  (match (path/extension s)
+    ((Some value) (text/code-unit-length value)) (_ -1)))

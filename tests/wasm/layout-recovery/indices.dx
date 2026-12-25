@@ -1,0 +1,10 @@
+(import std/wasm)
+
+; Reads a function type index or returns the negated offset of a truncated index.
+(fn probe [(n i32/T)] i32/T
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    0 1 0 3 2 1 (if (< n 0) 128 n) 0 1 0)
+    (match (wasm/function-type-indices bytes)
+      ((Ok (:array index)) index)
+      ((Err (Read (UnexpectedEnd at))) (- 0 at))
+      (_ -7))))

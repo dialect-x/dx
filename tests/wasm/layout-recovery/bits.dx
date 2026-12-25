@@ -1,0 +1,7 @@
+(import std/bitset)
+
+; Counts set bits after inserting the supplied index and bit 32.
+(fn count [(n i32/T)] i32/T
+  (match (bitset/create 65)
+    ((Some bits) (do (bitset/insert bits 32) (bitset/insert bits n) (bitset/count bits)))
+    (_ -1)))

@@ -1,0 +1,5 @@
+; Returns a path without an extension.
+(fn bare [] text/T "README")
+
+; Returns a path with a supplementary character in the extension.
+(fn path [] text/T "a.🙂")

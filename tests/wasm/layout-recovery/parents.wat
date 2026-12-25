@@ -1,0 +1,21 @@
+(module
+  (type $parent (sub (struct)))
+  (type $same (sub (struct)))
+  (type $leaf (sub final $same (struct (field i32))))
+  (type $items (sub (array i32)))
+  (type $more (sub (array i32)))
+  (type $lane (sub final $items (array i32)))
+  (func (export "leaf") (result (ref $leaf)) i32.const 42 struct.new $leaf)
+  (func (export "root") (result (ref $parent)) struct.new $parent)
+  (func (export "lane") (result (ref $lane)) i32.const 7 i32.const 1 array.new $lane)
+  (func (export "items") (result (ref $more)) i32.const 8 i32.const 1 array.new $more)
+  (func (export "record") (param (ref null $parent)) (result i32)
+    block (result (ref $leaf))
+      local.get 0 br_on_cast 0 (ref null $parent) (ref $leaf)
+      drop i32.const -1 return
+    end struct.get $leaf 0)
+  (func (export "array") (param (ref null $items)) (result i32)
+    block (result (ref null $more))
+      local.get 0 br_on_cast_fail 0 (ref null $more) (ref $lane)
+      i32.const 0 array.get $lane return
+    end ref.is_null))

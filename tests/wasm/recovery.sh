@@ -70,3 +70,15 @@ reject_recovery() {
     exit 1
   fi
 }
+
+# Checks input:result pairs on the original module, one recovered export and a third build.
+check_scalar_calls() {
+  local name=$1 method=$2 third=$3 version pair
+  shift 3
+  for version in "$name" "$name-one" "$name-$third"; do
+    binary_module "$version"
+    for pair in "$@"; do
+      echo "(assert_return (invoke \"$method\" (i32.const ${pair%:*})) (i32.const ${pair#*:}))"
+    done
+  done
+}

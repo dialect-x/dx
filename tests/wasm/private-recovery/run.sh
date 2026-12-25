@@ -55,28 +55,14 @@ compile_recovered "${streams[@]/%/-one}" inflate-one inflate-all "${records[@]/%
 for name in "${streams[@]}"; do recover_source "$name-one" "$name-again"; done
 compile_recovered "${streams[@]/%/-again}"
 
-check_calls() {
-  local name=$1 method=$2 suffix pair input expected
-  shift 2
-  for suffix in '' -one -again; do
-    if [[ $name == inflate && $suffix == -again ]]; then suffix=-all; fi
-    binary_module "$name$suffix"
-    for pair in "$@"; do
-      input=${pair%:*}
-      expected=${pair#*:}
-      echo "(assert_return (invoke \"$method\" (i32.const $input)) (i32.const $expected))"
-    done
-  done
-}
-
 {
-  check_calls check probe 1:56833 -1:-1
-  check_calls base64 probe 1:102 -1:-4
-  check_calls utf16 probe 1:2 -1:-1
-  check_calls order first -1:61 1:216
-  check_calls leb read -2147483648:-2147483648 -1:-1 0:0 127:127 128:128 2147483647:2147483647
-  check_calls gzip unpack 5:5 4:-1
-  check_calls inflate inflate 300:99 299:-1
+  check_scalar_calls check probe again 1:56833 -1:-1
+  check_scalar_calls base64 probe again 1:102 -1:-4
+  check_scalar_calls utf16 probe again 1:2 -1:-1
+  check_scalar_calls order first again -1:61 1:216
+  check_scalar_calls leb read again -2147483648:-2147483648 -1:-1 0:0 127:127 128:128 2147483647:2147483647
+  check_scalar_calls gzip unpack again 5:5 4:-1
+  check_scalar_calls inflate inflate all 300:99 299:-1
 
   for name in "${records[@]}"; do
     for version in "$name"{,-one,-all}; do

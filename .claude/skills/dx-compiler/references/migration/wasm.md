@@ -164,6 +164,9 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `layout-recovery` for [private and structural casts](../../../../../tests/wasm/layout-recovery/run.sh), [list sharing](../../../../../tests/wasm/layout-recovery/joined.dx) and [equivalent parents](../../../../../tests/wasm/layout-recovery/parents.wast).
+For single integer arguments and results, use `check_scalar_calls` in the [recovery helpers](../../../../../tests/wasm/recovery.sh) with `again` for a second recovery or `all` for whole-module recovery.
+
 Use `private-recovery` for [decoder state, aliases and private type markers](../../../../../tests/wasm/private-recovery/run.sh).
 The [UTF-8 fixture](../../../../../tests/wasm/private-recovery/check.dx) overwrites its input before decoding the next chunk.
 The [byte array client](../../../../../tests/wasm/private-recovery/shared.wast) passes one array from a separate instance to both echo functions and checks identity.

@@ -1,0 +1,10 @@
+(import std/list)
+
+; Checks tail identity and distinguishes boolean lists from integer lists.
+(fn probe [(n i32/T)] i32/T
+  (let/* [
+    (tail (list/prepend n (list/empty)))
+    (items (list/prepend 4 tail))
+    (rest (list/tail items))]
+    (if (or (ref/test (list/T bool/T) (eq/of-ref items)) (! (ref/same rest tail))) -7
+      (match rest ((Link first _) first) (_ -8)))))

@@ -1,0 +1,12 @@
+(import std/directory)
+
+; Decodes a directory entry or reports the required buffer size.
+(fn probe [(n i32/T)] i32/T
+  (let bytes (byte-array/literal
+    42 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 n 0 0 0 4 0 0 0 65 66)
+    (match (directory/decode-page bytes 26 (i64/from-i32 0))
+      ((Ok {entries (:array {kind (File)}) next (More cookie)})
+        (if (i64/= cookie (i64/from-i32 42)) 42 -1))
+      ((Ok {next (Grow need)}) need)
+      ((Err (Malformed at)) (- -10 at))
+      (_ -7))))
