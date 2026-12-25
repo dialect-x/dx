@@ -91,7 +91,7 @@ With `--adapter FILE.wasm` the same edit selects only `scalar-memory`.
 Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.
 For example, changing `tests/wasm/cli-recovery-input/run.sh` alongside a fixture under `tests/wasm/cli-indirect-recovery/` selects both groups from the [Wasm inventory](../../tests/wasm-groups.txt).
-A shared helper such as `tests/recovery-fixtures.mjs` still triggers the full suite.
+A shared helper such as `tests/focused.mjs` still triggers the full suite.
 Run `tests/run-wasm.sh cli-recovery-pipeline` to check the [launcher pipelines](../../tests/wasm/cli-recovery-pipeline/run.sh) and [custom descriptor options](../../tests/wasm/cli-recovery-pipeline/casts.sh) without Node.
 A dX group needs both `check.dx` and `run.sh` so edits to its build steps and assertions select the same checks.
 The runner also selects every consumer of a [shared fixture](../../tests/wasm/inputs.txt).

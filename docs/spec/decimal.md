@@ -62,7 +62,7 @@ The numeric recovery audit found executable fixtures for scalar, SIMD and atomic
 Floating-point literal tests compare result bits and wide arithmetic runs separately in Wasmtime.
 The CLI exercises layout-sensitive round trips in addition to the focused reader tests.
 
-The [float recovery checks](../../tests/recovery-fixtures.mjs) compare original Wasm, recovered modules and direct dX conversions with bit patterns computed using integer arithmetic.
+The [float recovery checks](../../tests/wasm/float-recovery/rounding.dx) compare original Wasm, recovered modules and direct dX conversions with bit patterns computed using integer arithmetic.
 The cases cover both tie directions, adjacent integers and carries across powers of two for signed and unsigned i64 inputs.
 [Binary32 tests](../../tests/f32.test.dx) include a value that would round differently through binary64.
 

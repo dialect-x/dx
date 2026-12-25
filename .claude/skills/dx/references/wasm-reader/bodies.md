@@ -92,13 +92,13 @@ Shifts and rotations use the low six bits of the i64 count, so 64 leaves the inp
 
 The reader exposes `F32Eq`, `F32Ne`, `F32Lt`, `F32Gt`, `F32Le` and `F32Ge`, with corresponding `F64` variants.
 Recovery compares matching float operands at the original width and converts the dX boolean to Wasm’s i32 result.
-[Executable comparisons](../../../../../tests/recovery-fixtures.mjs)
+[Executable comparisons](../../../../../tests/wasm/float-recovery/arithmetic.sh)
 
 Float-to-integer instructions distinguish the float width, integer width, signedness and overflow behavior.
 For example, `I64TruncF32U` recovers as `i64/truncate-f32-unsigned`, while `I64TruncSatF32U` uses `i64/truncate-saturating-f32-unsigned`.
 A negative fraction greater than −1 truncates to unsigned zero.
 Dropping a trapping conversion still evaluates it in instruction order.
-[Executable boundary and trap tests](../../../../../tests/recovery-fixtures.mjs)
+[Executable boundary and trap tests](../../../../../tests/wasm/float-recovery/truncation.sh)
 
 Integer-to-float conversions record both widths and the integer signedness.
 For example, `F32ConvertI64U` recovers as `f32/from-i64-unsigned`, and `F64ConvertI32S` uses `f64/from-i32`.
@@ -107,17 +107,17 @@ The result is rounded directly to its destination width.
 Match `F32DemoteF64` or `F64PromoteF32` for width-changing float conversions.
 Each consumes the source width and pushes the destination width.
 For a bit-preserving conversion from an integer, match `F32ReinterpretI32` or `F64ReinterpretI64`.
-[Executable conversion cases](../../../../../tests/recovery-fixtures.mjs)
+[Executable conversion cases](../../../../../tests/wasm/float-recovery/conversions.sh)
 
 Match `F32Ceil`, `F32Floor`, `F32Trunc`, `F32Nearest` and `F32Sqrt` for f32 rounding and square root.
 The corresponding `F64` variants take and return f64.
 Recovered code uses the numeric module’s `ceil`, `floor`, `truncate`, `nearest` and `sqrt`.
-[Executable float round trips](../../../../../tests/recovery-fixtures.mjs)
+[Executable float round trips](../../../../../tests/wasm/float-recovery/arithmetic.sh)
 
 Match `F32Add`, `F32Sub`, `F32Mul`, `F32Div`, `F32Min` and `F32Max` for scalar f32 arithmetic, or their `F64` counterparts for f64.
 Recovery emits the qualified dX operator at the original precision.
 For example, a recovered `f64.div` uses `(f64// numerator denominator)`.
-[Executable float round trips](../../../../../tests/recovery-fixtures.mjs)
+[Executable float round trips](../../../../../tests/wasm/float-recovery/arithmetic.sh)
 
 Match `F32Abs`, `F32Neg` or `F32CopySign` for the f32 sign instructions and their `F64` counterparts for f64.
 Recovery uses `abs`, `neg` and `copy-sign` in the matching numeric module.

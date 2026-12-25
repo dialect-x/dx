@@ -92,7 +92,6 @@
       (new Row "inference" (variant Area Wasm) "Deep branches, generic callbacks and operand order")
       (new Row "record-fields" (variant Area Wasm) "Record construction, updates and contextual fields")
       (new Row "i31-keys" (variant Area Wasm) "Signed i31 aliases and map key order")
-      (new Row "float-storage-recovery" (variant Area Wasm) "Float storage, selection and paired results")
       (new Row "float-recovery" (variant Area Wasm) "Float round trips")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "callback-recovery" (variant Area Wasm) "Nested typed function reference round trips")

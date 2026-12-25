@@ -88,7 +88,7 @@ Disable one rewrite and verify that the test rejects the unchanged input.
 Probe differences in what the decoders accept, such as whether an escaped slash in a source URL can become a path separator.
 For [recovered operations](../../../../tests/wasm/cli-array-recovery/immutable-packed.sh) with shared prefixes, match the complete token.
 Remove just `get` in a private copy and check that `get-signed` cannot satisfy its assertion.
-When extracting [upstream assertions](../../../../tests/wasm/float-storage-recovery/literals.sh), compare the sorted invocation names with the sorted exports, keeping duplicates.
+When extracting [upstream assertions](../../../../tests/wasm/float-recovery/literals.sh), compare the sorted invocation names with the sorted exports, keeping duplicates.
 Check binary export order separately because the upstream assertions may follow a different order.
 Deliberately perturb one result to confirm the new check detects the error.
 For example, add a byte to the output of a rejected command and check that the comparison fails even when its exit status and diagnostic match.

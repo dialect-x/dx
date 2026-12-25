@@ -204,14 +204,15 @@ try {
     assert.deepEqual(calls, parts.map(part => ['--compiler', join(work, 'cli-driver.wasm'), ...part]))
   }
   {
-    // Both remaining recovery groups must run even with no standalone CLI fixtures.
+    // Continuation recovery must run even with no standalone CLI fixtures.
     const recovery = join(cwd, 'recovery checks')
     const scheduled = spawnSync(process.execPath, ['tests/cli-files.mjs', recovery, ...selected],
       {cwd, env, encoding: 'utf8'})
     assert.equal(scheduled.status, 0, scheduled.stderr)
     const requests = scheduled.stdout.split('\n').filter(line => line.startsWith('[')).map(line => JSON.parse(line))
-    assert.deepEqual(requests, ['continuation-recovery', 'float-recovery'].map(group =>
-      ['--compiler', join(recovery, 'cli-driver.wasm'), '--worker', group]))
+    assert.deepEqual(requests, [
+      ['--compiler', join(recovery, 'cli-driver.wasm'), '--worker', 'continuation-recovery'],
+    ])
   }
   const adapterArgs = ['--adapter', compiler]
   env.NO_SEED = '1'

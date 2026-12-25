@@ -634,9 +634,9 @@ The launcher then builds the other adapter alongside the remaining examples.
 Both phases respect `--check-jobs` and wait for active work to finish before editing or removing sources.
 The bootstrap still compares both adapters and reproduces the command from the pinned seed.
 
-The [focused Wasm runner](../../tests/focused.mjs) accepts `--adapter` for `continuation-recovery`, `values-recovery` and `float-recovery`.
-It builds the reader and recovered modules with the same in-memory compiler.
-With `--compiler` these groups reuse the compiled command and give each fixture fresh imports and an isolated instance.
+The [Wasm runner](../../tests/run-wasm.sh) accepts `--adapter` or `--compiler` for `continuation-recovery`, `values-recovery` and `float-recovery`.
+The [float](../../tests/wasm/float-recovery/run.sh) and [multiple result](../../tests/wasm/values-recovery/run.sh) groups build the reader and recovered modules without Node.
+The [continuation checks](../../tests/focused.mjs) use the JavaScript host with the selected compiler.
 
 The [test runner](../../tools/test-compiler.mjs) uses the native filesystem resolver to check every cached input path.
 Even a [filtered-out suite](../../tests/dx-test.mjs) reports a dependency moved outside the compiler's directory grant when the new file has the same contents and timestamp.

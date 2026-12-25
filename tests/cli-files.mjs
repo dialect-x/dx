@@ -50,7 +50,7 @@ export async function runFixtures(work, groups, compiler, requested) {
       const part = group === 'runtime-core' ? ['--core'] : []
       return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/runtime.mjs', entry, '--compiler', driver, ...part]
     }
-    if (group === 'continuation-recovery' || group === 'float-recovery') {
+    if (group === 'continuation-recovery') {
       return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs',
         '--compiler', driver, '--worker', group]
     }
@@ -67,6 +67,6 @@ if (import.meta.main) {
   if (!compiler || !work || args.length > 2 || (args.length && args[0] !== '--full')) {
     throw new Error('Usage: node tests/cli-files.mjs WORK --compiler FILE.wasm [--full [JOBS]]')
   }
-  const groups = ['continuation-recovery', 'float-recovery', ...cliGroups]
+  const groups = ['continuation-recovery', ...cliGroups]
   await runFixtures(work, args.length ? ['runtime', 'abi', ...groups] : groups, compiler, args[1])
 }

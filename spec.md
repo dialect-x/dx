@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [float storage group](tests/wasm/float-storage-recovery/globals.sh) checks global snapshots across callbacks and mutations through exported cells without Node.
-The [conversion cases](tests/wasm/float-storage-recovery/conversions.sh) cover subnormal ties, overflow and signed zero.
+The [float recovery group](tests/wasm/float-recovery/run.sh) runs without Node using either compiler interface.
+A [dX reference](tests/wasm/float-recovery/rounding.dx) computes expected integer conversion bits and exactness with integer operations.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move trapping and saturating float truncation from `tests/recovery-fixtures.mjs` to Wasmtime.
-Check observable calls before and after a discarded conversion at each signed and unsigned boundary.
+Move the first continuation recovery cases from `tests/continuation-recovery.mjs` to a shared Wasmtime group.
+Preserve validation, instruction checks and results for partially bound continuations.
 
 ## Bootstrap details
 

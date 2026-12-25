@@ -43,7 +43,7 @@ The [Wasm reader](../../std/wasm.dx) can initialize a local with its first uncon
 The [reader tests](../../tests/standalone/wasm.test.dx) preserve a tee result and a later reset inside a block.
 
 [Wasm recovery](../../.claude/skills/dx/references/wasm-reader.md) preserves floating-point bits when a literal initializes a mutable local at function scope.
-[Float tests](../../tests/recovery-fixtures.mjs) check that a later conditional write changes the local without changing an earlier read.
+[Float tests](../../tests/wasm/float-recovery/run.sh) check that a later conditional write changes the local without changing an earlier read.
 
 [Wasm recovery](../../.claude/skills/dx/references/wasm-reader.md) avoids duplicating a nonzero test before `select` and initializes a fresh mutable local from its first literal at function scope.
 Parameter writes and resets inside branches and loops still occur at the original instruction.

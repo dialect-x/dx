@@ -1,12 +1,13 @@
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
 import {execFileSync} from 'node:child_process'
 import {cliGroups, runFixtures, sharedGroups} from './cli-files.mjs'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {memoryFixtures, moduleCompiler} from './fixture.mjs'
-import {checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
+import {checkContinuations} from './continuation-recovery.mjs'
+import {buildReader, compileReader} from '../tools/wasm-to-dx.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 
@@ -31,18 +32,26 @@ async function checkInterface(work, compile) {
   }
 }
 
-let sourceRecovery
-let recoveryFixture
-const recoveryGroups = {
-  'continuation-recovery': (work, compile) => (sourceRecovery ??= recoveryFixtures(work, selected, compile)).checkContinuations(),
-  'float-recovery': (work, compile) => {
-    const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work, selected, compile)
-    checkFloatRecovery(recoveredModules, compile)
-  },
+function checkContinuationRecovery(root, compileModule) {
+  const binaryPath = join(root, 'out.wasm')
+  const reader = selected
+    ? buildReader(selected)
+    : compileReader(source => {
+      const recovery = readFileSync(join(dirname(source), 'recovery.dx'), 'utf8')
+      return new WebAssembly.Module(compileModule(readFileSync(source, 'utf8'), new Map([['recovery', recovery]])))
+    })
+  function reverse(...names) {
+    const [status, value] = reader.recover(reader.input(readFileSync(binaryPath)), reader.labels(names), false)
+    const message = reader.readText(value) + '\n'
+    return {status, stdout: status ? '' : message, stderr: status ? message : ''}
+  }
+  checkContinuations(binaryPath, reverse, compileModule)
 }
+
+let recoveryFixture
 const drivers = sharedGroups()
 const groups = {
-  ...recoveryGroups,
+  'continuation-recovery': checkContinuationRecovery,
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [
     name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
   ])),
@@ -80,7 +89,7 @@ if (names.length === 1 && names[0] === '--list') {
       for (const name of ['integer-data', 'scalar-memory', 'bulk-memory']) if (!names.includes(name)) names.push(name)
     }
     const fullInterface = names.includes('wasm-interface')
-    const precompile = fullInterface || names.some(name => Object.hasOwn(recoveryGroups, name)) ||
+    const precompile = fullInterface || names.includes('continuation-recovery') ||
       names.includes('callback-recovery') || names.includes('gc-recovery') ||
       names.includes('wasm-bodies') || names.includes('wasm-sections')
     const included = fullInterface

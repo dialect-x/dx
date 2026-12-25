@@ -67,11 +67,12 @@ When several invalid inputs share a prelude, [compile a valid example](../../../
 A reserved name in the prelude can otherwise make every rejection pass for the wrong reason.
 Run `tests/run-wasm.sh --compiler dx.wasm values-recovery` or use `--adapter` for [multi-value calls](../../../../../tests/wasm/values-recovery/run.sh) without Node.
 When the adapter builds a recovered module, supply its standard library imports explicitly through [the recovery helper](../../../../../tests/wasm/recovery.sh).
-Use the [float storage group](../../../../../tests/wasm/float-storage-recovery/run.sh) with either compiler interface to check NaN payloads, signed zero, mixed address widths and paired results.
-The [literal checks](../../../../../tests/wasm/float-storage-recovery/literals.sh) run each upstream assertion against both binaries and compare the list of invoked names with all exports.
-The [float global checks](../../../../../tests/wasm/float-storage-recovery/globals.sh) install the subject callback in a shared table after instantiation to test a reentrant write between a read and its use.
-The [arithmetic checks](../../../../../tests/wasm/float-storage-recovery/arithmetic.sh) use a counting host for operand order and a wrapper that reinterprets integer results for WAST NaN assertions.
-Run `tests/run-wasm.sh --compiler dx.wasm float-recovery continuation-recovery` to share the reader across the remaining JavaScript recovery groups.
+Use the [float recovery group](../../../../../tests/wasm/float-recovery/run.sh) with either compiler interface to check NaN payloads, signed zero, mixed address widths and paired results.
+The [literal checks](../../../../../tests/wasm/float-recovery/literals.sh) run each upstream assertion against both binaries and compare the list of invoked names with all exports.
+The [float global checks](../../../../../tests/wasm/float-recovery/globals.sh) install the subject callback in a shared table after instantiation to test a reentrant write between a read and its use.
+The [arithmetic checks](../../../../../tests/wasm/float-recovery/arithmetic.sh) use a counting host for operand order and a wrapper that reinterprets integer results for WAST NaN assertions.
+Run `tests/run-wasm.sh float-recovery` without Node to exercise [trapping and saturating truncation](../../../../../tests/wasm/float-recovery/truncation.sh) and [integer rounding](../../../../../tests/wasm/float-recovery/rounding.dx).
+The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.
 Rounding a 64-bit integer through a JavaScript number can erase the deciding bit before conversion to binary32.
