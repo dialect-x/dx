@@ -114,6 +114,20 @@
   (text/format "(library \"demo\" (target step (component \"step.dx\")"
     " (world \"dx:motion/step@1.0.0\" (path \"../motion\") " fields ")))"))
 
+(fn/private named-package [(args text/T)] text/T
+  (text/format "(library \"demo\" (target step (component \"step.dx\")"
+    " (world \"dx:motion/step@1.0.0\" " args ")) (depend clock (path \"../time\")))"))
+
+(test "worlds resolve later library nicknames together with explicit directories"
+  (match (manifest/target (named-package "(depend clock) (depend (path \"../size\"))") "step")
+    ((Ok {world (Some {directory "wit" dependencies (:array "../time/wit" "../size")})}) true)
+    (_ false)))
+
+(test "world nicknames require distinct declared dependency directories"
+  (and (rejects (named-package "(depend missing)") "editable dependency named 'missing'")
+    (rejects (named-package "(depend clock) (depend clock)") "duplicate WIT directory")
+    (rejects (named-package "(depend (path \"../time/wit\")) (depend clock)") "duplicate WIT directory")))
+
 (test "local WIT dependencies keep declaration order and use normalized paths"
   (match (manifest/target (with-packages "(depend (path \"../time/lib/../\")) (depend (path \"../position data\"))") "step")
     ((Ok {world (Some {directory "../motion" dependencies (:array "../time" "../position data")})}) true)

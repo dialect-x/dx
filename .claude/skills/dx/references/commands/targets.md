@@ -105,7 +105,19 @@ When a world imports compatible versions of the same interface, each retained im
 If the world offers only a different version, update the WIT declaration or the dX import to agree exactly.
 Each word starts with a letter and may contain digits.
 Keep each package in regular `.wit` files in its own directory.
-For a world that includes another package, list every additional package directory inside `world` with `(depend (path "..."))`.
+For a world that includes another package, declare it inside `world` with `(depend NAME)` or `(depend (path "..."))`.
+A nickname selects the `wit/` directory of a direct editable dependency.
+For example, this declaration reads the preview world from `wit/` and its motion package from `../simulation/wit/`.
+
+```lisp
+(library "replay"
+  (depend motion (path "../simulation"))
+  (target preview (component "motion.dx")
+    (world "dx:replay/preview@0.1.0"
+      (depend motion))))
+```
+
+Use an explicit path for a directory that contains WIT alone.
 Include transitive packages in the same list.
 See the [shared world example](../../../../../wit/README.md#shared-worlds).
 Symlinks, duplicate directories and implicit `deps` directories are rejected.

@@ -94,22 +94,29 @@
 (fn/private single-line [(s text/T)] bool/T
   (and (! (text/contains s "\n")) (! (text/contains s "\r"))))
 
+(fn/private wit-path [(fields Fields) (seen (set/T text/T)) (raw text/T) (pos i32/T)] (result/T text/T text/T)
+  (let error (lambda [(message text/T)] (reader/diagnostic "lib.dx" (get fields input) pos message))
+    (if (and (relative raw) (single-line raw))
+      (if (set/insert seen (path/resolve (get fields directory) raw))
+        (variant _ Ok (path/normalize raw))
+        (raise (error "duplicate WIT directory")))
+      (raise (error "expected a relative WIT directory")))))
+
 (fn/private wit-directory [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
-  (let error (lambda [(at i32/T) (message text/T)]
-    (reader/diagnostic "lib.dx" (get fields input) at message))
-    (match (get item value)
-      ((Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))
-        (if (and (relative raw) (single-line raw))
-          (if (set/insert seen (path/resolve (get fields directory) raw))
-            (variant _ Ok (path/normalize raw))
-            (raise (error pos "duplicate WIT directory")))
-          (raise (error pos "expected a relative WIT directory"))))
-      (_ (raise (error (get item start) "expected a local WIT (path ...)"))))))
+  (match (get item value)
+    ((Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))
+      (wit-path fields seen raw pos))
+    (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected a local WIT (path ...)")))))
 
 (fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
   (match (get item value)
+    ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name) start pos}))
+      (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
+        ((Some edge) (wit-path fields seen (path/join (get edge directory) "wit") pos))
+        (_ (raise (reader/diagnostic "lib.dx" (get fields input) pos
+          (text/format "expected an editable dependency named '" name "'"))))))
     ((Group 40 (:array {value (Symbol "depend")} path)) (wit-directory fields seen path))
-    (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (depend (path ...))")))))
+    (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (depend NAME) or (depend (path ...))")))))
 
 (fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
@@ -150,7 +157,6 @@
 (fn/private field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let invalid "invalid or repeated library field (expected source, expose, depend or allow-git)"
     (match (get item value)
-      ((Group 40 (:array {value (Symbol "target")} :rest)) (target-field fields item))
       ((Group 40 (:array {value (Symbol "source")} {value (Text dir)})) :when (text/= (get fields source) "")
         (let clean (text/slice dir 0 (source-end dir (text/code-unit-length dir)))
           (if (or (text/= clean ".") (module/valid-path clean))
@@ -175,10 +181,16 @@
           (raise "expected a Git repository and full lowercase commit ID")))
       (_ (raise invalid)))))
 
-(fn/private collect [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
+; Resolves targets after collecting every dependency so declaration order is immaterial.
+(fn/private collect [(fields Fields) (items (array/T reader/Form)) (i i32/T) (targets bool/T)] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())
-    (do (try/result (field fields (array/get items i)))
-      (collect fields items (+ i 1)))))
+    (let item (array/get items i)
+      (do
+        (try/result (match (get item value)
+          ((Group 40 (:array {value (Symbol "target")} :rest))
+            (if targets (target-field fields item) (variant _ Ok ())))
+          (_ (if targets (variant _ Ok ()) (field fields item)))))
+        (collect fields items (+ i 1) targets)))))
 
 ; Attaches the manifest path once and preserves any line and column from the parser.
 (fn diagnostic [(file text/T) (message text/T)] text/T
@@ -202,7 +214,8 @@
       (let/* [
         (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)
           input directory (vector/create) (set/create)))
-        (_ (try/result (collect fields items 2)))
+        (_ (try/result (collect fields items 2 false)))
+        (_ (try/result (collect fields items 2 true)))
         (exposed (set/values (get fields exposed)))
         (dir (get fields source))]
         (match (array/find exposed (lambda [path] (set/contains (get fields names) (array/get (text/split path "/") 0))))

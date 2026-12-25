@@ -237,6 +237,33 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     assert json.loads(inventory.read_bytes()) == {
         "format": "dx-artifacts-v1", "component": report, "files": files,
     }
+    # A library nickname always selects its sibling wit directory, independent of source.
+    put(middle / "lib.dx", b'(library "step" (source "src"))')
+    (middle / "wit").mkdir()
+    shared = middle / "wit" / "api.wit"
+    put(shared, (middle / "api.wit").read_bytes())
+    named = b'''(library "motion"
+    (target motion (component "motion.dx")
+      (world "dx:view/preview@0.1.0"
+        (depend movement)
+        (depend (path "../local wit"))))
+    (depend movement (path "../middle")))'''
+    manifest.write_bytes(named)
+    named_graph = json.loads(run(0, "deps", "--workspace", "..", "--json"))
+    assert named_graph["libraries"][0]["targets"] == [
+        {**expected_target, "witDependencies": ["../middle/wit", "../local wit"]}
+    ], named_graph
+    run(0, "check", *flags)
+    assert json.loads(hit(0, "deps", "--workspace", "..", "--json", "--target", "motion")) == report
+    hit(0, "build", *flags)
+    assert output.read_bytes() == composed
+    shared.unlink()
+    matches(r"No .wit files in .*middle/wit", hit(1, "check", *flags))
+    manifest.write_bytes(named.replace(b"(depend movement)", b"(depend missing)", 1))
+    matches(r"editable dependency named 'missing'", run(1, "check", *flags))
+    manifest.write_bytes(named.replace(b"../local wit", b"../middle/wit", 1))
+    matches(r"duplicate WIT directory", run(1, "deps", "--workspace", ".."))
+
     manifest.write_bytes(implicit.replace(b"../middle", b"../app/wit", 1))
     matches(r"duplicate WIT directory", run(1, "check", *flags))
     manifest.write_bytes(declared)

@@ -117,6 +117,9 @@ Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implemen
 The report retains all candidates and checks the chosen provider against the target and grants.
 The [viewport package](wit/viewport/0.1.0) defines its interface and world in separate WIT files.
 
+A [component world](docs/spec/components.md) can use `(depend NAME)` to select `wit/` beside an editable dependency’s `lib.dx`.
+The dependency can be declared before or after the target and `dx deps` reports the resolved directory.
+
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
 
@@ -135,8 +138,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Allow a component world to reference the `wit/` directory of an editable dependency by its declared nickname.
-Check resolution order, missing nicknames and duplicate paths before extending the same syntax to pinned inventories.
+Resolve `(depend NAME)` inside a world against a pinned Git dependency using its verified WIT inventory.
+Build offline without hardcoding a cache path and exclude any file outside the inventory.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

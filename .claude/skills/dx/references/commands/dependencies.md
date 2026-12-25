@@ -55,6 +55,7 @@ Libraries, exposed namespaces, command targets and nicknames are sorted lexicall
 With the self-hosted compiler, each library lists its own declared commands as `(target "outline" (command "main.dx"))`.
 Component entries include the selected world and WIT path.
 Additional WIT paths retain declaration order inside `world` or in the optional `witDependencies` array in JSON.
+For a [named WIT dependency](targets.md#named-components), both formats show the resolved path relative to the declaring manifest.
 Entry and WIT paths are relative to the requested directory even when the provider declares a separate source root.
 Discovery works before the command file exists.
 Use `dx check --target NAME` from the declaring directory to verify the command.
