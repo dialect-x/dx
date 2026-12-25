@@ -1,0 +1,10 @@
+(module $external-host
+  (import "provider" "seed" (global $seed nullexternref))
+  (import "provider" "items" (table $items 1 nullexternref))
+  (export "seed" (global $seed))
+  (export "items" (table $items))
+  (global $supplied (mut externref) (ref.null extern))
+  (func (export "supply") (param externref) local.get 0 global.set $supplied)
+  (func (export "read-wide") (result externref) global.get $supplied)
+  (func (export "read") (result nullexternref) global.get $supplied ref.cast (ref null noextern)))
+(register "env" $external-host)

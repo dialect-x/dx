@@ -1,0 +1,30 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(fn/private exports [(path text/T)] (list/T wasm/Export)
+  (let bytes (match (cli/read-file-bytes path 1048576) ((Ok data) data) (_ (trap)))
+    (match (wasm/exports bytes) ((Ok items) items) (_ (trap)))))
+
+(fn/private kind [(item wasm/Export)] i32/T
+  (match (get item kind)
+    ((Function) 0)
+    ((Table) 1)
+    ((Memory) 2)
+    ((Global) 3)
+    ((Tag) 4)))
+
+(fn/private same [(a wasm/Export) (b wasm/Export)] bool/T
+  (and (text/= (get a name) (get b name)) (= (kind a) (kind b))))
+
+; Checks the names, kinds and order of all exports after recovery.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array original rebuilt)
+      (let/* [
+        (before (exports original))
+        (after (exports rebuilt))]
+        (if (and (= (list/length before) (list/length after))
+          (list/all (list/zip-with before after same) (lambda [ok] ok)))
+          () (do (cli/eprintln rebuilt) (trap)))))
+    (_ (trap))))

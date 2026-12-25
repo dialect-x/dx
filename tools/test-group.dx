@@ -107,6 +107,7 @@
       (new Row "cli-recovery-pipeline" (variant Area Wasm) "Wasm and WAT launcher pipelines and export selection")
       (new Row "cli-recovery-input" (variant Area Wasm) "Long export names and malformed Wasm input diagnostics")
       (new Row "cli-recovery-session" (variant Area Wasm) "Repeated recovery and execution in a compiler session")
+      (new Row "cli-null-recovery" (variant Area Wasm) "Null references across original and recovered modules")
       (new Row "cli-recovery" (variant Area Wasm) "CLI recovery and execution of rebuilt modules")
       (new Row "wasm-bodies" (variant Area Wasm) "Function sections")
       (new Row "wasm-sections" (variant Area Wasm) "Module sections and debug names")

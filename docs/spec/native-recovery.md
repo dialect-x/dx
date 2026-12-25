@@ -74,6 +74,9 @@ The reader checks the declared edges and charges ancestor signatures against the
 Whole-module recovery retains unreferenced open functions while selected recovery only names reachable declarations.
 The [CLI tests](../../tests/cli-recovery.mjs) link a re-exported open import to its original provider.
 
+For a dynamic `nullfuncref` operand of `call_ref` or `return_call_ref`, recovery widens the reference to the nullable callback type before requiring a non-null callee.
+The [null reference fixture](../../tests/wasm/cli-null-recovery/function.wast) checks that the argument has run once when the call traps on null.
+
 Recovery checks a single `return_call_ref` result with the same assignment rules as a direct tail call.
 A known null still needs a compatible result even though invoking it traps.
 Widening a concrete record or array to its abstract heap uses static type ascription so the call stays in tail position.

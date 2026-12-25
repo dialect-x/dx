@@ -93,5 +93,6 @@ cli-callback-recovery command
 cli-recovery-pipeline command
 cli-recovery-input command
 cli-recovery-session command
+cli-null-recovery command
 cli-recovery command
 cli-array-recovery command

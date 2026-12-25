@@ -7287,9 +7287,11 @@
     (match stack
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
       ((Link (Reference (Dynamic {heap (NoFunc)} value)) args)
+        ; Preserve the null call trap when assigning the bottom reference a callable signature.
         (let/* [
-          (annotation (variant Expression CallbackAnnotation (new RefType false (variant _ TypeIndex target)) shape))
-          (callee (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))]
+          (annotation (variant Expression CallbackAnnotation (new RefType true (variant _ TypeIndex target)) shape))
+          (typed (variant Expression Binary (variant Operator Numeric "(as ") annotation value))
+          (callee (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") typed))]
           (reconstruct-call offset (variant CallTarget Indirect callee target) rest ctx position args shape tail)))
       ((Link (Reference (Dynamic ref value)) args)
         (let/* [
