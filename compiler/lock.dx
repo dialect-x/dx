@@ -19,7 +19,29 @@
 
 ; Records the exact revision, dependency bindings and file inventory of a pinned provider.
 (struct Entry [(repository text/T) (commit text/T) (digest text/T) (files (array/T text/T))
-  (dependencies (map/T text/T text/T)) (directory (option/T text/T) :optional :json/optional)] :derive [json/Decode json/Encode])
+  (dependencies (map/T text/T text/T)) (directory (option/T text/T) :optional)])
+
+; Keeps the lock wire format buildable by seeds predating the JSON optional field modifier.
+(fn/private encode-entry [(entry Entry)] json/T
+  (json/of-optional-members (array/literal _
+    (variant _ Some (new json/Member "repository" (json/of (get entry repository))))
+    (variant _ Some (new json/Member "commit" (json/of (get entry commit))))
+    (variant _ Some (new json/Member "digest" (json/of (get entry digest))))
+    (variant _ Some (new json/Member "files" (json/of (get entry files))))
+    (variant _ Some (new json/Member "dependencies" (json/of (get entry dependencies))))
+    (json/optional-member "directory" (get entry directory)))))
+
+(fn/private decode-entry [(value json/T)] (result/T Entry json/DecodeError)
+  (variant _ Ok (new Entry
+    (try/result (json/decode-field value "repository" json/decode-text))
+    (try/result (json/decode-field value "commit" json/decode-text))
+    (try/result (json/decode-field value "digest" json/decode-text))
+    (try/result (json/decode-field value "files" (json/decode-array json/decode-text)))
+    (try/result (json/decode-field value "dependencies" (lambda [item] (json/decode item))))
+    (try/result (json/decode-optional-field value "directory" json/decode-text)))))
+
+(impl json/Encode Entry (encode encode-entry))
+(impl json/Decode Entry (decode decode-entry))
 
 ; Identifies a directory in a repository independently of its local nickname.
 (fn package-key [(repository text/T) (directory text/T)] text/T

@@ -3,11 +3,25 @@
 (import manifest)
 (import source)
 (import std/array)
+(import std/json)
 (import std/map)
 (import std/option)
 (import std/result)
 (import std/text)
 (import std/vector)
+
+(test "lock entries omit the root directory and preserve a selected subdirectory"
+  (let/* [
+    (root "{\"repository\":\"repo\",\"commit\":\"rev\",\"digest\":\"sum\",\"files\":[],\"dependencies\":{}}")
+    (nested (text/replace root "\"dependencies\":{}" "\"dependencies\":{},\"directory\":\"packages/api\""))
+    (invalid (text/replace nested "\"packages/api\"" "null"))
+    (round-trip (lambda [(input text/T) (directory text/T)] bool/T
+      (match ((json/read-as lock/Entry) input)
+        ((Ok entry) (and (text/= (lock/package-directory entry) directory)
+          (match (json/write entry) ((Ok output) (text/= output input)) (_ false))))
+        (_ false))))]
+    (and (round-trip root ".") (round-trip nested "packages/api")
+      (result/is-err ((json/read-as lock/Entry) invalid)))))
 
 ; Each digest covers the exact UTF-8 strings below, including the final newline in api.dx.
 (fn/private document [(missing-data bool/T)] text/T

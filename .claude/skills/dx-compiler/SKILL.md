@@ -24,6 +24,8 @@ To inspect a heading and its subsections, pass its fragment to the [section read
   Run `node tests/bootstrap.mjs lib/dx.wasm` after changes affecting compiler behavior.
   Add `--native` on Linux x86-64 for the standalone command and Wasm suites.
   Use the [reference checkout](references/migration/wasm.md#reproducing-the-reference-checks) for independent comparisons.
+  Before publishing compiler source changes, run `tools/bootstrap.sh` with a fresh copy of the checksum-pinned release from `tools/seed.sh`.
+  A development seed that has been rebuilt locally can accept syntax the published seed rejects.
   Unset `DX_COMPILER` to exercise automatic rebuilds from `lib/dx.wasm`.
   Restart resident sessions after editing the compiler.
   Run compiler unit tests from the checkout containing the implementation under test.
