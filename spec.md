@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/run-wasm.sh cli-null-recovery` to check [null references across modules](tests/wasm/cli-null-recovery/run.sh) without Node.
-Recovered [null function calls](docs/spec/native-recovery.md) now trap on null after evaluating their arguments once, preserving the original trap instead of failing a runtime cast.
+Run `tests/run-wasm.sh cli-null-recovery` to check [external and internal reference conversions](tests/wasm/cli-null-recovery/conversion.wast) without Node.
+The [selected export](tests/wasm/cli-null-recovery/selected.wast) retains its imported seed through both conversions in the global initializers.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the external and internal reference conversions in `tests/cli-recovery.mjs` to Wasmtime.
-Check global and table initializers, selected exports, identity and nullability across original and recovered modules.
+Move the parent and child cast branches in `tests/cli-recovery.mjs` to Wasmtime.
+Check record and array identity, null branches, argument evaluation counts and dynamic downcasts through empty parent chains.
 
 ## Bootstrap details
 

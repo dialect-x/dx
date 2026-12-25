@@ -24,13 +24,26 @@ for family in function external; do
   done
 done
 
-rebuild internal
-{
-  binary_module internal '$original'
-  binary_module internal-rebuilt '$rebuilt'
+exchange() {
+  binary_module "$1" '$original'
+  binary_module "$1-rebuilt" '$rebuilt'
   echo '(register "make" $original) (register "use" $rebuilt)'
-  cat "$fixtures/internal.wast"
+  cat "$fixtures/$1.wast"
   echo '(register "make" $rebuilt) (register "use" $original)'
-  cat "$fixtures/internal.wast"
+  cat "$fixtures/$1.wast"
+}
+
+rebuild internal
+exchange internal >>"$work/check.wast"
+
+rebuild conversion
+grep -Fq 'any/of-extern' "$work/conversion-rebuilt.dx"
+grep -Fq 'extern/of-any' "$work/conversion-rebuilt.dx"
+recover_module conversion selected outside
+{
+  cat "$fixtures/conversion-host.wast"
+  binary_module selected
+  cat "$fixtures/selected.wast"
+  exchange conversion
 } >>"$work/check.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"
