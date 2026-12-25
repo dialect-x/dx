@@ -1,0 +1,24 @@
+; @module
+; Separates an HTTP URL into the parts required by WASI.
+
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+
+; Holds the selected scheme, authority and request path including any query.
+(struct (T Scheme) [(scheme Scheme) (authority text/T) (path text/T)])
+
+; Splits an absolute URL and leaves out its fragment, which clients do not send.
+(fn (parse Scheme) [(source text/T) (http Scheme) (https Scheme)] (result/T (T Scheme) text/T)
+  (let/* [
+    (url (match (text/split-once source "#") ((Some [before _]) before) (_ source)))
+    ([name rest] (try/option (text/split-once url "://") :error "expected an absolute URL"))
+    (scheme (match name
+      ("http" http)
+      ("https" https)
+      (_ (raise "expected an http or https URL"))))
+    ([before query] (match (text/split-once rest "?") ((Some [head tail]) (pair/make head (text/format "?" tail))) (_ (pair/make rest ""))))
+    ([authority path] (match (text/split-once before "/") ((Some [head tail]) (pair/make head (text/format "/" tail))) (_ (pair/make before "/"))))]
+    (if (text/= authority "") (raise "expected a host name")
+      (variant _ Ok (new (T Scheme) scheme authority (text/format path query))))))

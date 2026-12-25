@@ -1,0 +1,49 @@
+; @module
+; Adapts exports for `dx:web-fetch-p3/command@0.1.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import main :as wit-implementation)
+
+(import std/option)
+(import std/result)
+
+(import std/pair)
+
+(import wit-type :as wit-types)
+
+(fn/private wit-callback [(event i32/T) (handle i32/T) (status i32/T)] i32/T (trap))
+
+; Delivers the result of `wasi:cli/run@0.3.0#run` to its caller.
+(import/fn return--run--run "[export]wasi:cli/run@0.3.0" "[task-return]run" [i32/T] unit/T)
+
+; Adapts the WIT export `wasi:cli/run@0.3.0#run`.
+(fn/private run--run [] i32/T
+  (let/* [
+    (_ (wit-types/begin-task))
+    (argument-0 (as (result/T unit/T unit/T) (wit-implementation/run--run)))
+    (flat--argument-0-0 (match argument-0
+      ((Ok case-value) 0)
+      ((Err case-value) 1)))]
+    (do
+      (return--run--run flat--argument-0-0)
+      (wit-types/finish-task)
+      0)))
+; Exports `wasi:cli/run@0.3.0#run` through the canonical ABI.
+(export "[async-lift]wasi:cli/run@0.3.0#run" run--run)
+; Declares the callback of `wasi:cli/run@0.3.0#run`, which the host never calls because the export waits by itself.
+(export "[callback][async-lift]wasi:cli/run@0.3.0#run" wit-callback)
+
+; Exports the memory that holds canonical values.
+(export "memory" (memory wit-types/abi-memory))
+
+; Allocates canonical memory for lowered export parameters.
+(fn/private wit-realloc [(old i32/T) (old-size i32/T) (alignment i32/T) (size i32/T)] i32/T
+  (if (and (= old 0) (= old-size 0) (>= size 0) (<= size 2147483640)
+    (or (= alignment 1) (= alignment 2) (= alignment 4) (= alignment 8)))
+    (if (wit-types/arriving) (if (= size 0) alignment (wit-types/keep-arrival (i32/& (+ size 7) -8)))
+      (do
+        (if (= size 0) alignment (wit-types/acquire-area (i32/& (+ size 7) -8)))))
+    (trap)))
+; Exports the allocator that callers use for arguments.
+(export "cabi_realloc" wit-realloc)

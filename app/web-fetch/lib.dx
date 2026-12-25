@@ -1,6 +1,7 @@
 ; Writes the body of one HTTP response to standard output as a standalone WASI component.
 (library "web-fetch"
   (depend stream (path "../../pkg/stream"))
+  (depend web-client (path "../web-client"))
   (target command (component "adapter.dx")
     (world "dx:web-fetch/command@0.1.0" (path "wit")
       (depend (path "../../wit/wasi/0.2.6/io"))

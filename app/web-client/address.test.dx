@@ -1,0 +1,11 @@
+(import address)
+(import std/result)
+(import std/text)
+
+(test "HTTPS keeps the query, defaults the path and omits the fragment"
+  (match (address/parse "https://example.org:8080?q=one/two#part" 1 2)
+    ((Ok value)
+      (and (= (get value scheme) 2)
+        (text/= (get value authority) "example.org:8080")
+        (text/= (get value path) "/?q=one/two")))
+    (_ false)))

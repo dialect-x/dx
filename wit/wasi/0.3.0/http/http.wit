@@ -1,4 +1,4 @@
-// Selects WASI 0.3 declarations from Wasmtime v48.0.11 for the HTTP service.
+// Selects WASI 0.3 declarations from Wasmtime v48.0.11 for the HTTP examples.
 package wasi:http@0.3.0;
 interface types {
   variant method {
@@ -81,6 +81,7 @@ interface types {
   type field-name = string;
   type field-value = list<u8>;
   resource fields {
+    constructor();
     from-list: static func(entries: list<tuple<field-name, field-value>>) -> result<fields, header-error>;
     get: func(name: field-name) -> list<field-value>;
   }
@@ -88,7 +89,13 @@ interface types {
   type headers = fields;
   type trailers = fields;
 
+  resource request-options;
+
   resource request {
+    new: static func(headers: headers, contents: option<stream<u8>>, trailers: future<result<option<trailers>, error-code>>, options: option<request-options>) -> tuple<request, future<result<_, error-code>>>;
+    set-scheme: func(scheme: option<scheme>) -> result;
+    set-authority: func(authority: option<string>) -> result;
+    set-path-with-query: func(path-with-query: option<string>) -> result;
     get-method: func() -> method;
     get-path-with-query: func() -> option<string>;
     get-headers: func() -> headers;
@@ -98,6 +105,8 @@ interface types {
   type status-code = u16;
 
   resource response {
+    get-status-code: func() -> status-code;
+    consume-body: static func(this: response, res: future<result<_, error-code>>) -> tuple<stream<u8>, future<result<option<trailers>, error-code>>>;
     new: static func(headers: headers, contents: option<stream<u8>>, trailers: future<result<option<trailers>, error-code>>) -> tuple<response, future<result<_, error-code>>>;
     set-status-code: func(status-code: status-code) -> result;
   }
@@ -106,4 +115,9 @@ interface types {
 interface handler {
   use types.{request, response, error-code};
   handle: async func(request: request) -> result<response, error-code>;
+}
+
+interface client {
+  use types.{request, response, error-code};
+  send: async func(request: request) -> result<response, error-code>;
 }

@@ -512,7 +512,13 @@ The call returns a pending response, and `subscribe` returns a pollable that blo
 Drop the pollable before the pending response because it is a child resource.
 The `get` result nests an option and two results, which the adapters map to `(option/T (result/T (result/T RESPONSE ERROR) unit/T))`.
 The outer error means that the response was already taken and the inner error describes the failed request.
-The `web-fetch` command group checks URLs, error statuses, a truncated body and a refused connection.
+
+The [WASI 0.3 fetch command](../../app/web-fetch-p3/main.dx) uses `wasi:http/client` and runs with `wasmtime run -S p3,http=y`.
+Start the asynchronous send before writing the empty request trailers so the host can read them.
+Pass the response stream to `stdout.write-via-stream` and check its completion future.
+The separate trailers future reports HTTP errors such as a truncated response even when stdout accepted all available bytes.
+
+The `web-fetch` command group checks both clients with the same URLs, error statuses, chunked trailers, a truncated body and a refused connection.
 
 ### Options and results
 

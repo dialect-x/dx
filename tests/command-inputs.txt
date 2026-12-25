@@ -45,6 +45,8 @@ app/viewport/widget.dx component component-imports provider
 app/viewport/wit/metrics.wit component component-imports provider
 app/viewport/wit/provider.wit component component-imports provider
 app/viewport/wit/widget.wit component component-imports provider
+app/web-client/address.dx web-fetch
+app/web-client/lib.dx web-fetch
 app/web-echo-p3/adapter.dx web-echo
 app/web-echo-p3/incoming.dx web-echo
 app/web-echo-p3/lib.dx web-echo
@@ -57,6 +59,12 @@ app/web-echo/lib.dx web-echo
 app/web-echo/main.dx web-echo
 app/web-echo/wit-type.dx web-echo
 app/web-echo/wit/service.wit web-echo
+app/web-fetch-p3/adapter.dx web-fetch
+app/web-fetch-p3/incoming.dx web-fetch
+app/web-fetch-p3/lib.dx web-fetch
+app/web-fetch-p3/main.dx web-fetch
+app/web-fetch-p3/wit-type.dx web-fetch
+app/web-fetch-p3/wit/command.wit web-fetch
 app/web-fetch/adapter.dx web-fetch
 app/web-fetch/incoming.dx web-fetch
 app/web-fetch/lib.dx web-fetch
@@ -249,4 +257,5 @@ wit/wasi/0.2.6/cli/cli.wit line-count web-fetch component-guide
 wit/wasi/0.2.6/filesystem/filesystem.wit line-count
 wit/wasi/0.2.6/http/http.wit web-echo web-fetch
 wit/wasi/0.2.6/io/io.wit line-count web-echo web-fetch component-guide
-wit/wasi/0.3.0/http/http.wit web-echo
+wit/wasi/0.3.0/cli/cli.wit web-fetch
+wit/wasi/0.3.0/http/http.wit web-echo web-fetch

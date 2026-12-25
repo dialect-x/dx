@@ -1,0 +1,24 @@
+// Selects WASI 0.3 declarations from Wasmtime v48.0.11 for the fetch command.
+package wasi:cli@0.3.0;
+
+interface environment {
+  get-arguments: func() -> list<string>;
+}
+
+interface types {
+  enum error-code { io, illegal-byte-sequence, pipe }
+}
+
+interface stdout {
+  use types.{error-code};
+  write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
+}
+
+interface stderr {
+  use types.{error-code};
+  write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
+}
+
+interface run {
+  run: async func() -> result;
+}

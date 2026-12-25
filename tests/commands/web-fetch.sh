@@ -5,22 +5,34 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx fetch XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
-cd "$repo/app/web-fetch"
-"$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
-"$repo/dx" build --workspace "$repo" --target command -o "$work/fetch.wasm"
 
-python3 -I - "$work/fetch.wasm" <<'PYTHON'
+check_fetch() {
+  local app=$1
+  cd "$repo/app/$app"
+  "$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
+  "$repo/dx" build --workspace "$repo" --target command -o "$work/$app.wasm"
+
+  python3 -I - "$work/$app.wasm" "$app" <<'PYTHON'
 import http.server
 import socket
 import subprocess
 import sys
 import threading
 
+OPTIONS = "p3,http=y" if sys.argv[2] == "web-fetch-p3" else "http=y"
 BIG = bytes(range(256)) * 4096
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/trailers":
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(200)
+            self.send_header("transfer-encoding", "chunked")
+            self.send_header("trailer", "x-end")
+            self.end_headers()
+            self.wfile.write(b"3\r\nabc\r\n0\r\nx-end: done\r\n\r\n")
+            return
         body = BIG if self.path == "/big" else f"{self.path} {self.headers['host']}".encode()
         if self.path == "/empty":
             body = b""
@@ -35,7 +47,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def fetch(*args):
-    result = subprocess.run(("wasmtime", "run", "-W", "gc=y,tail-call=y,function-references=y", "-S", "http=y",
+    result = subprocess.run(("wasmtime", "run", "-W", "gc=y,tail-call=y,function-references=y", "-S", OPTIONS,
                              sys.argv[1], *args), capture_output=True, timeout=30)
     return result.returncode, result.stdout, result.stderr.decode()
 
@@ -49,6 +61,7 @@ try:
         assert fetch(f"http://{host}{suffix}") == (0, f"{path} {host}".encode(), ""), suffix
     assert fetch(f"http://{host}/empty") == (0, b"", "")
     assert fetch(f"http://{host}/big") == (0, BIG, "")
+    assert fetch(f"http://{host}/trailers") == (0, b"abc", "")
     for path, status in (("/missing", 404), ("/broken", 500)):
         assert fetch(f"http://{host}{path}") == (1, f"{path} {host}".encode(), f"web-fetch: HTTP status {status}\n")
     code, body, message = fetch(f"http://{host}/short")
@@ -67,4 +80,8 @@ for args, message in (((), "expected one URL"), (("http://a", "http://b"), "expe
                       (("http://a b/",), "invalid host")):
     assert fetch(*args) == (1, b"", f"web-fetch: {message}\n"), args
 PYTHON
-echo 'WASI fetch checks passed'
+  echo "$app checks passed"
+}
+
+check_fetch web-fetch
+check_fetch web-fetch-p3

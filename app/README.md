@@ -55,6 +55,9 @@ If the request body ends early, the response is cut off instead of ending normal
 
 ## Fetch a URL through WASI
 
+The [WASI 0.3 client](web-fetch-p3/main.dx) uses the same arguments as the WASI 0.2 command below.
+To run it, build in `app/web-fetch-p3` and use `-S p3,http=y`.
+
 The [fetch command](web-fetch/main.dx) sends a `GET` request through the WASI HTTP client and writes the response body to standard output.
 
 ```sh

@@ -2,12 +2,12 @@
 ; Fetches one URL through the WASI HTTP client and writes the response body to standard output.
 
 (import incoming)
+(import web-client/address)
 (import wit-type)
 (import stream/chunk)
 (import std/array)
 (import std/byte-array)
 (import std/option)
-(import std/pair)
 (import std/result)
 (import std/text)
 (import std/utf8)
@@ -15,8 +15,8 @@
 ; WASI accepts at most this many bytes in one flushed write.
 (global/private write-limit i32/T 4096)
 
-; Holds the parts of a URL that a request sends separately.
-(struct/private Url [(scheme wit-type/variant--scheme) (authority text/T) (path text/T)])
+; Uses the scheme type from this version of WASI HTTP.
+(type/alias Url (address/T wit-type/variant--scheme))
 
 ; Consumes the resource inside a stream failure.
 (fn/private stream-message [(why wit-type/variant--stream-error)] text/T
@@ -42,19 +42,8 @@
     ((case-internal-error (Some why)) why)
     (_ "HTTP request failed")))
 
-; Splits an absolute URL and leaves out its fragment, which clients do not send.
 (fn/private parse-url [(source text/T)] (result/T Url text/T)
-  (let/* [
-    (url (match (text/split-once source "#") ((Some [before _]) before) (_ source)))
-    ([name rest] (try/option (text/split-once url "://") :error "expected an absolute URL"))
-    (scheme (match name
-      ("http" (variant wit-type/variant--scheme case-HTTP))
-      ("https" (variant wit-type/variant--scheme case-HTTPS))
-      (_ (raise "expected an http or https URL"))))
-    ([before query] (match (text/split-once rest "?") ((Some [head tail]) (pair/make head (text/format "?" tail))) (_ (pair/make rest ""))))
-    ([authority path] (match (text/split-once before "/") ((Some [head tail]) (pair/make head (text/format "/" tail))) (_ (pair/make before "/"))))]
-    (if (text/= authority "") (raise "expected a host name")
-      (variant _ Ok (new Url scheme authority (text/format path query))))))
+  (address/parse source (variant wit-type/variant--scheme case-HTTP) (variant wit-type/variant--scheme case-HTTPS)))
 
 (fn/private build [(url Url)] (result/T wit-type/resource--outgoing-request text/T)
   (let/* [

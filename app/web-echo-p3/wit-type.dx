@@ -15,10 +15,10 @@
 (struct/opaque future--result--option--own--fields--variant--error-code [(mut handle i32/T)])
 
 ; Drops a raw readable end.
-(import/fn release-handle--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[future-drop-readable-2][static]request.consume-body" [i32/T] unit/T)
+(import/fn release-handle--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[future-drop-readable-1][static]request.new" [i32/T] unit/T)
 
 ; Starts to read the value into canonical memory and returns -1 if it has to wait.
-(import/fn start-read--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-read-2][static]request.consume-body" [i32/T i32/T] i32/T)
+(import/fn start-read--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-read-1][static]request.new" [i32/T i32/T] i32/T)
 
 ; Wraps a readable end received through the canonical ABI.
 (fn of-own--future--result--option--own--fields--variant--error-code [(handle i32/T)] future--result--option--own--fields--variant--error-code
@@ -53,13 +53,13 @@
 (struct/opaque writer--future--result--option--own--fields--variant--error-code [(mut handle i32/T)])
 
 ; Creates a raw future with the readable end in the low half.
-(import/fn create-ends--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[future-new-2][static]request.consume-body" [] i64/T)
+(import/fn create-ends--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[future-new-1][static]request.new" [] i64/T)
 
 ; Drops a raw writable end.
-(import/fn release-writer--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[future-drop-writable-2][static]request.consume-body" [i32/T] unit/T)
+(import/fn release-writer--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[future-drop-writable-1][static]request.new" [i32/T] unit/T)
 
 ; Starts to write the value from canonical memory and returns -1 if it has to wait.
-(import/fn start-write--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-write-2][static]request.consume-body" [i32/T i32/T] i32/T)
+(import/fn start-write--future--result--option--own--fields--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-write-1][static]request.new" [i32/T i32/T] i32/T)
 
 ; Creates a future and returns its writable and readable ends.
 (fn create--future--result--option--own--fields--variant--error-code [] (pair/T writer--future--result--option--own--fields--variant--error-code future--result--option--own--fields--variant--error-code)
@@ -394,10 +394,10 @@
 (struct/opaque future--result--unit--variant--error-code [(mut handle i32/T)])
 
 ; Drops a raw readable end.
-(import/fn release-handle--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[future-drop-readable-0][static]request.consume-body" [i32/T] unit/T)
+(import/fn release-handle--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[future-drop-readable-2][static]request.new" [i32/T] unit/T)
 
 ; Starts to read the value into canonical memory and returns -1 if it has to wait.
-(import/fn start-read--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-read-0][static]request.consume-body" [i32/T i32/T] i32/T)
+(import/fn start-read--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-read-2][static]request.new" [i32/T i32/T] i32/T)
 
 ; Wraps a readable end received through the canonical ABI.
 (fn of-own--future--result--unit--variant--error-code [(handle i32/T)] future--result--unit--variant--error-code
@@ -432,13 +432,13 @@
 (struct/opaque writer--future--result--unit--variant--error-code [(mut handle i32/T)])
 
 ; Creates a raw future with the readable end in the low half.
-(import/fn create-ends--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[future-new-0][static]request.consume-body" [] i64/T)
+(import/fn create-ends--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[future-new-2][static]request.new" [] i64/T)
 
 ; Drops a raw writable end.
-(import/fn release-writer--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[future-drop-writable-0][static]request.consume-body" [i32/T] unit/T)
+(import/fn release-writer--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[future-drop-writable-2][static]request.new" [i32/T] unit/T)
 
 ; Starts to write the value from canonical memory and returns -1 if it has to wait.
-(import/fn start-write--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-write-0][static]request.consume-body" [i32/T i32/T] i32/T)
+(import/fn start-write--future--result--unit--variant--error-code "wasi:http/types@0.3.0" "[async-lower][future-write-2][static]request.new" [i32/T i32/T] i32/T)
 
 ; Creates a future and returns its writable and readable ends.
 (fn create--future--result--unit--variant--error-code [] (pair/T writer--future--result--unit--variant--error-code future--result--unit--variant--error-code)
@@ -830,6 +830,36 @@
 (fn drop--request [(value resource--request)] unit/T
   (release-handle--request (take--request value)))
 
+; Holds a handle to WIT resource `request-options` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--request-options [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--request-options "wasi:http/types@0.3.0" "[resource-drop]request-options" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--request-options [(handle i32/T)] resource--request-options
+  (new resource--request-options handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--request-options [(handle i32/T)] resource--request-options
+  (let value (new resource--request-options handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--request-options handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--request-options [(value resource--request-options)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--request-options [(value resource--request-options)] i32/T
+  (let handle (borrow--request-options value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--request-options [(value resource--request-options)] unit/T
+  (release-handle--request-options (take--request-options value)))
+
 ; Holds a handle to WIT resource `response` until it is dropped, transferred or no longer lent.
 (struct/opaque resource--response [(mut handle i32/T) (owned bool/T)])
 
@@ -864,10 +894,10 @@
 (struct/opaque stream--u8 [(mut handle i32/T) (mut ended bool/T)])
 
 ; Drops a raw readable end.
-(import/fn release-handle--stream--u8 "wasi:http/types@0.3.0" "[stream-drop-readable-1][static]request.consume-body" [i32/T] unit/T)
+(import/fn release-handle--stream--u8 "wasi:http/types@0.3.0" "[stream-drop-readable-0][static]request.new" [i32/T] unit/T)
 
 ; Starts a read into canonical memory and returns -1 if it has to wait.
-(import/fn start-read--stream--u8 "wasi:http/types@0.3.0" "[async-lower][stream-read-1][static]request.consume-body" [i32/T i32/T i32/T] i32/T)
+(import/fn start-read--stream--u8 "wasi:http/types@0.3.0" "[async-lower][stream-read-0][static]request.new" [i32/T i32/T i32/T] i32/T)
 
 ; Wraps a readable end received through the canonical ABI.
 (fn of-own--stream--u8 [(handle i32/T)] stream--u8
@@ -903,13 +933,13 @@
 (struct/opaque writer--stream--u8 [(mut handle i32/T) (mut stopped bool/T)])
 
 ; Creates a raw stream with the readable end in the low half.
-(import/fn create-ends--stream--u8 "wasi:http/types@0.3.0" "[stream-new-1][static]request.consume-body" [] i64/T)
+(import/fn create-ends--stream--u8 "wasi:http/types@0.3.0" "[stream-new-0][static]request.new" [] i64/T)
 
 ; Drops a raw writable end.
-(import/fn release-writer--stream--u8 "wasi:http/types@0.3.0" "[stream-drop-writable-1][static]request.consume-body" [i32/T] unit/T)
+(import/fn release-writer--stream--u8 "wasi:http/types@0.3.0" "[stream-drop-writable-0][static]request.new" [i32/T] unit/T)
 
 ; Starts a write from canonical memory and returns -1 if it has to wait.
-(import/fn start-write--stream--u8 "wasi:http/types@0.3.0" "[async-lower][stream-write-1][static]request.consume-body" [i32/T i32/T i32/T] i32/T)
+(import/fn start-write--stream--u8 "wasi:http/types@0.3.0" "[async-lower][stream-write-0][static]request.new" [i32/T i32/T i32/T] i32/T)
 
 ; Creates a stream and returns its writable and readable ends.
 (fn create--stream--u8 [] (pair/T writer--stream--u8 stream--u8)
@@ -952,6 +982,9 @@
 
 ; Represents WIT variant `method` in case order.
 (enum variant--method (case-get) (case-head) (case-post) (case-put) (case-delete) (case-connect) (case-options) (case-trace) (case-patch) (case-other text/T))
+
+; Represents WIT variant `scheme` in case order.
+(enum variant--scheme (case-HTTP) (case-HTTPS) (case-other text/T))
 
 ; Creates an empty set of handles to wait for.
 (import/fn create-waitable-set "$root" "[waitable-set-new]" [] i32/T)
