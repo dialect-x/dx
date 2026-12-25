@@ -23,4 +23,5 @@ WAST
 source "$fixtures/results.sh"
 source "$fixtures/imports.sh"
 source "$fixtures/order.sh"
+source "$fixtures/bindings.sh"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"

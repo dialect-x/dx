@@ -42,9 +42,19 @@
             (_ false)))
         true))))
 
-; Verifies ordered exports and the identities of callbacks forwarded through imports.
+; The sole imported function occupies index zero and has no code body.
+(fn/private direct [(bytes byte-array/T)] bool/T
+  (let/* [
+    (index (get (find (exports bytes) "run") index))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))]
+    (match (wasm/body-instructions bytes (array/get bodies (- index 1)))
+      ((Ok ops) (list/any ops (lambda [op] (match op ((Call _ 0) true) (_ false)))))
+      (_ false))))
+
+; Verifies ordered exports, direct calls and callback identities.
 (fn main [] unit/T
   (let ok (match (cli/args)
+    ((:array "direct" file) (direct (read file)))
     ((:array "identity" file name)
       (let bytes (read file) (identity bytes (exports bytes) name false)))
     ((:array "stored" file)
@@ -58,4 +68,4 @@
         (and (= (list/length expected) (list/length after))
           (list/all (list/zip-with expected after same) (lambda [ok] ok)))))
     (_ false))
-    (if ok () (do (cli/eprintln "Unexpected callback exports or identity") (cli/exit 1)))))
+    (if ok () (do (cli/eprintln "Unexpected callback exports, direct call or identity") (cli/exit 1)))))

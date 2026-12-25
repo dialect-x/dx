@@ -56,55 +56,6 @@ async function buildRecovered(source, path = privateEntry) {
 
 checkContinuations()
 {
-  let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (import "host" "supply" (func $supply (result i32 i64)))
-    (func (export "run") (result i32)
-      call $supply i32.wrap_i64 i32.add))`})
-  for (let pass = 0; pass < 2; pass++) {
-    writeFileSync(binaryPath, bytes)
-    const recovered = reverse('run')
-    assert.equal(recovered.status, 0, recovered.stderr)
-    bytes = compileFile(file('import-binding.dx', recovered.stdout))
-    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
-    const [, index] = wat.match(/\(export "run" \(func (\d+)\)\)/)
-    const body = wat.split(`  (func (;${index};)`)[1].split('\n  )')[0]
-    assert.match(body, /\bcall 0\b/)
-    assert.doesNotMatch(body, /struct\.new/)
-    let calls = 0
-    const host = {supply() { calls++; return [19, 4294967319n] }}
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
-    assert.equal(api.run(), 42)
-    assert.equal(calls, 1)
-  }
-}
-for (const [result, produce, consume] of [
-  ['i64', 'i64.const 23', 'i32.wrap_i64'],
-  ['(ref null $a)', 'i32.const 23 array.new_fixed $a 1', 'i32.const 0 array.get $a'],
-]) {
-  const types = `(type $a (array (mut i32))) (type $f (func (result i32 ${result})))`
-  const provider = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
-    (func (export "supply") (type $f) i32.const 19 ${produce}))`})
-  const {supply} = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
-  let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
-    (table (export "slots") 1 funcref)
-    (func (export "run") (result i32)
-      i32.const 0 call_indirect (type $f) ${consume} i32.add))`})
-  for (let pass = 0; pass <= (2); pass++) {
-    if (pass) {
-      writeFileSync(binaryPath, bytes)
-      const recovered = pass === 1 ? reverse() : reverse('slots', 'run')
-      assert.equal(recovered.status, 0, recovered.stderr)
-      if (result !== 'i64') assert.match(recovered.stdout, /\(type\/alias\/private \S+ \(array\/T i32\/T\)\)/)
-      bytes = compileFile(file('table-binding.dx', recovered.stdout))
-      assert.doesNotMatch(execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'}), /struct\.new/)
-    }
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.throws(() => api.run(), WebAssembly.RuntimeError)
-    api.slots.set(0, supply)
-    assert.equal(api.run(), 42)
-  }
-}
-{
   // Equivalent groups can share a signature, but same-shaped siblings occupy distinct slots.
   const group = '(rec (type $s (struct (field i32))) (type $t (struct (field i32))))'
   const alias = group.replace('$s', '$a').replace('$t', '$b')
