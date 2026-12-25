@@ -198,6 +198,8 @@
 
 ; Runs an absolute executable with separate arguments and scoped access to its input and output.
 ; Releases the child after the callback returns and preserves any callback error.
+; On Linux amd64, callbacks can nest up to 16 live scopes with independent limits.
+; A further start returns `TooLarge` until a scope ends.
 ; @param output-limit Inclusive combined byte limit for stdout and stderr.
 ; @param timeout-ms Positive child lifetime limit in milliseconds.
 (fn (with-child A) [(program text/T) (args (array/T text/T)) (output-limit i32/T)

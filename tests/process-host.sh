@@ -230,6 +230,23 @@ grep -Fq 'wasm trap' failure
 read -r pid <pid
 [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
 
+# Both active scopes must release their direct children on return and on a guest trap.
+for mode in nested-early nested-trap; do
+  status=0
+  ./live "$mode" >pids 2>diagnostics || status=$?
+  if [[ $mode == nested-trap ]]; then
+    [[ $status != 0 ]]
+    grep -Fq 'wasm trap' diagnostics
+  else
+    [[ $status == 0 && ! -s diagnostics ]]
+  fi
+  mapfile -t pair <pids
+  [[ ${#pair[@]} == 2 && ${pair[0]} != "${pair[1]}" ]]
+  for pid in "${pair[@]}"; do
+    [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+  done
+done
+
 # Keep the callback blocked outside the process host while the watchdog expires.
 mkfifo control
 exec 9<>control

@@ -123,6 +123,8 @@ Standalone module hosts that link `std/process` need `dx_process_v1.child` for i
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
+Rebuild commands that nest [interactive child scopes](.claude/skills/dx/references/commands/processes.md#interactive-children) to use up to 16 live children on Linux amd64.
+Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
