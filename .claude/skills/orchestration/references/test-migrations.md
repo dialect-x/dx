@@ -42,6 +42,8 @@ For example, a [proven upcast](../../../../tests/wasm/cli-null-recovery/run.sh) 
 For a [non-null parameter](../../../../tests/wasm/cli-null-recovery/tables.sh), invoke the export with null directly and check the argument error.
 An incompatible result can mask a widened parameter in a negative link test.
 For function identity, substitute a different function with the same body and verify that the [identity check](../../../../tests/wasm/cli-recovery-session/check.dx) still rejects it.
+For [imported aliases](../../../../tests/wasm/cli-callback-recovery/reexports.sh), try a forwarding wrapper that passes every call and observation.
+Verify that the identity check rejects the wrapper even with a non-function import between functions.
 When an externalized Wasm struct supplies an initializer, also pass an opaque host reference through the reader and writer.
 A cast to `eqref` can succeed for the struct and fail for the host value.
 If the script runner cannot pass a null-only argument, [construct it inside Wasm](../../../../tests/wasm/cli-null-recovery/external.wast) and import the exact signature.

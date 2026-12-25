@@ -20,6 +20,7 @@
     (match (get a kind)
       ((Function) (match (get b kind) ((Function) true) (_ false)))
       ((Table) (match (get b kind) ((Table) true) (_ false)))
+      ((Tag) (match (get b kind) ((Tag) true) (_ false)))
       ((Global) (match (get b kind) ((Global) true) (_ false)))
       (_ false))))
 

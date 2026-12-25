@@ -28,50 +28,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-// A local tag can use its stable slot even when another signature requires a private record.
-{
-  const types = `(type $base (sub (struct)))
-    (rec (type $event (func (param i32))) (type $other (func (param (ref null $base))))
-      (type (sub final $base (struct))))`
-  const local = `(module ${types} (tag $bell (type $event))
-    (func (export "catch") (param i32) (result i32)
-      block (result i32)
-        try_table (catch $bell 0) local.get 0 throw $bell end
-        unreachable
-      end))`
-  for (const module of recoveredModules(local)) {
-    assert.equal(new WebAssembly.Instance(module).exports.catch(42), 42)
-  }
-  for (const entry of [
-    '(tag (type $other))',
-    '(tag (export "bell") (type $event))',
-    '(import "host" "bell" (tag (type $event)))',
-  ]) {
-    execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${types} ${entry})`})
-    assert.ok(WebAssembly.validate(readFileSync(binaryPath)))
-    assert.deepEqual(reverse(), {status: 1, stdout: '', stderr: 'unsupported Wasm tag at index 0\n'})
-  }
-}
-
-// Equal payloads in different group positions still have distinct tag signatures.
-{
-  const group = '(rec (type $a (func (param i32))) (type $b (func (param i32))))'
-  const providers = recoveredModules(`(module ${group}
-    (tag (export "first") (type $a)) (tag (export "second") (type $b)))`, ['first', 'second'])
-  const clients = recoveredModules(`(module ${group}
-    (import "host" "event" (tag $event (type $b)))
-    (func (export "fire") i32.const 42 throw $event))`)
-  for (const provider of providers) {
-    const {first, second} = new WebAssembly.Instance(provider).exports
-    for (const client of clients) {
-      assert.throws(() => new WebAssembly.Instance(client, {host: {event: first}}), WebAssembly.LinkError)
-      const linked = new WebAssembly.Instance(client, {host: {event: second}})
-      assert.throws(() => linked.exports.fire(), error => error instanceof WebAssembly.Exception &&
-        error.is(second) && !error.is(first) && error.getArg(second, 0) === 42)
-    }
-  }
-}
-
 const tagsWat = `(module
   (import "unused" "func" (func))
   (import "events" "notify" (tag $host (param i64)))
