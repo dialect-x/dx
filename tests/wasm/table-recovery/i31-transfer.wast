@@ -1,0 +1,11 @@
+(register "i31-transfer")
+(module
+  (import "i31-transfer" "read" (func $read (result eqref)))
+  (import "i31-transfer" "init" (func $init (result eqref)))
+  (import "i31-transfer" "slot" (func $slot (result i31ref)))
+  (func (export "read") (result i32) call $read ref.cast (ref i31) i31.get_s)
+  (func (export "init") (result i32) call $init ref.cast (ref i31) i31.get_s)
+  (func (export "slot") (result i32) call $slot i31.get_s))
+(assert_return (invoke "read") (i32.const -9))
+(assert_return (invoke "init") (i32.const -9))
+(assert_return (invoke "slot") (i32.const -9))

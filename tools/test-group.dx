@@ -98,6 +98,7 @@
       (new Row "record-recovery" (variant Area Wasm) "Record global initializers, shared fields and nested defaults")
       (new Row "array-global-recovery" (variant Area Wasm) "Array global initializers, literal limits and shared elements")
       (new Row "aggregate-recovery" (variant Area Wasm) "Converted records and arrays across globals and tables")
+      (new Row "table-recovery" (variant Area Wasm) "Reference table identity, copies and passive segments")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "callback-entry-recovery" (variant Area Wasm) "Callback identity, casts and recursive calls")
       (new Row "callback-group-recovery" (variant Area Wasm) "Recursive callback groups, records and arrays")

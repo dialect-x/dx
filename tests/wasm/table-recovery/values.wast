@@ -1,0 +1,13 @@
+(module $values
+  (type $s (struct))
+  (type $a (array i32))
+  (import "factory" "record" (func $record (result eqref)))
+  (import "factory" "array" (func $array (param i32) (result eqref)))
+  (global (export "seed") (ref struct) (struct.new $s))
+  (global (export "items") (ref array) (array.new_default $a (i32.const 1)))
+  (global $other (mut structref) (ref.null struct))
+  (func $init call $record ref.cast (ref struct) global.set $other)
+  (start $init)
+  (func (export "other") (result (ref struct)) global.get $other ref.as_non_null)
+  (func (export "fresh") (result (ref array)) i32.const 1 call $array ref.cast (ref array)))
+(register "values")

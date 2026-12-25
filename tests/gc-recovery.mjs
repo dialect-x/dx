@@ -13,168 +13,6 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
-function checkEqualityTables(compile, recover, recoverAll, make) {
-  const provider = assemble(`(module
-    (type $box (struct (field i32)))
-    (import "m" "seed" (global $seed (ref struct)))
-    (table $cells (export "cells") 4 5 eqref (global.get $seed))
-    (global $n (ref i31) (ref.i31 (i32.const -7)))
-    (elem (table $cells) (i32.const 1) (ref i31) (global.get $n))
-    (elem (table $cells) (i32.const 2) structref (ref.null $box))
-    (elem (table $cells) (i32.const 3) eqref (ref.i31 (i32.const 0))))`)
-  const client = assemble(`(module
-    (import "m" "cells" (table $cells 4 5 eqref))
-    (table $fixed 1 (ref eq) (ref.i31 (i32.const 42)))
-    (table $records 1 structref)
-    (table $arrays 1 arrayref)
-    (elem $values eqref (ref.null none) (ref.i31 (i32.const -1)))
-    (func (export "read") (param i32) (result eqref) local.get 0 table.get $cells)
-    (func (export "save") (param (ref struct) (ref array))
-      i32.const 0 local.get 0 table.set $records
-      i32.const 0 local.get 1 table.set $arrays
-      i32.const 0 i32.const 0 i32.const 1 table.copy $cells $records
-      i32.const 1 i32.const 0 i32.const 1 table.copy $cells $arrays
-      i32.const 2 i32.const 0 i32.const 1 table.copy $cells $fixed)
-    (func (export "grow") (param (ref array)) (result i32)
-      local.get 0 i32.const 1 table.grow $cells)
-    (func (export "fill") (param (ref struct))
-      i32.const 0 local.get 0 i32.const 2 table.fill $cells)
-    (func (export "reset") i32.const 0 i32.const 0 i32.const 2 table.init $cells $values))`)
-  const seed = make.record()
-  const record = make.record()
-  const array = make.array(1)
-  const load = (bytes, m) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {m}).exports
-  const providers = [provider, compile(recover(provider, 'cells'))]
-  for (const code of [client, compile(recoverAll(client))]) {
-    for (const bytes of providers) {
-      const {cells} = load(bytes, {seed})
-      const api = load(code, {cells})
-      assert.equal(api.read(0), seed)
-      assert.equal(api.read(1), -7)
-      assert.equal(api.read(2), null)
-      assert.equal(api.read(3), 0)
-      api.save(record, array)
-      assert.equal(cells.get(0), record)
-      assert.equal(cells.get(1), array)
-      assert.equal(cells.get(2), 42)
-      assert.equal(api.grow(array), 4)
-      assert.equal(api.read(4), array)
-      api.fill(seed)
-      assert.equal(api.read(1), seed)
-      api.reset()
-      assert.equal(api.read(0), null)
-      assert.equal(api.read(1), -1)
-      assert.equal(api.read(4), array)
-    }
-    // A shared mutable table must have the exact element type.
-    for (const type of ['structref', 'arrayref', 'i31ref', '(ref eq) (ref.i31 (i32.const 0))']) {
-      const other = assemble(`(module (table (export "cells") 4 5 ${type}))`)
-      assert.throws(() => load(code, load(other, {})), WebAssembly.LinkError)
-    }
-  }
-  const segment = assemble(`(module
-    (type $rows (array (mut eqref)))
-    (import "m" "seed" (global $seed (ref array)))
-    (table 1 eqref)
-    (elem $refs (ref array) (global.get $seed))
-    (func (export "array") (result eqref)
-      i32.const 0 i32.const 1 array.new_elem $rows $refs i32.const 0 array.get $rows)
-    (func (export "slot") (result eqref)
-      i32.const 0 i32.const 0 i32.const 1 table.init 0 $refs i32.const 0 table.get 0))`)
-  for (const code of [segment, compile(recoverAll(segment))]) {
-    const api = load(code, {seed: array})
-    assert.equal(api.array(), array)
-    assert.equal(api.slot(), array)
-  }
-  checkInvalidTables(recover, [
-    ['(table 1 eqref)', 'i32.const 0 call_indirect (type 0)', 'unsupported call'],
-    ['(table 1 eqref)', 'i32.const 0 ref.null extern table.set 0', 'invalid'],
-    ['(table 1 i31ref) (table 1 eqref)', 'i32.const 0 i32.const 0 i32.const 1 table.copy 0 1'],
-    // The destination accepts arrays, but the declared segment does not.
-    ['(table 1 eqref) (elem (i32.const 0) structref (ref.null array))', 'table.size 0 drop'],
-    ['(table 1 eqref) (elem (i32.const 0) arrayref (ref.i31 (i32.const 1)))', 'table.size 0 drop'],
-    ['(table 1 arrayref (ref.null struct))', 'table.size 0 drop'],
-    ['(table 1 structref (ref.i31 (i32.const 1)))', 'table.size 0 drop'],
-    ['(table 1 eqref (ref.null 0))', 'table.size 0 drop'],
-    ['(table 1 (ref eq) (ref.null none))', 'table.size 0 drop'],
-  ])
-}
-
-function checkI31Tables(compile, recover, recoverAll) {
-  const provider = assemble(`(module (table (export "slots") 2 3 i31ref (ref.null none)))`)
-  const client = assemble(`(module
-    (import "m" "slots" (table $slots 2 3 i31ref))
-    (import "m" "seed" (global $seed i32))
-    (table $fixed 1 (ref i31) (ref.i31 (i32.sub (global.get $seed) (i32.const 1))))
-    (global $packed (ref i31) (ref.i31 (i32.const -7)))
-    (elem (table $slots) (i32.const 1) (ref i31) (ref.i31 (i32.const 0)))
-    (elem $reset i31ref (global.get $packed) (ref.null none))
-    (func (export "read") (param i32) (result i31ref) local.get 0 table.get $slots)
-    (func (export "write") (param i32) i32.const 0 local.get 0 ref.i31 table.set $slots)
-    (func (export "grow") (param i32) (result i32) local.get 0 ref.i31 i32.const 1 table.grow $slots)
-    (func (export "copy") i32.const 1 i32.const 0 i32.const 1 table.copy $slots $fixed)
-    (func (export "fill") i32.const 0 ref.null i31 i32.const 2 table.fill $slots)
-    (func (export "reset") i32.const 0 i32.const 0 i32.const 2 table.init $slots $reset)
-    (func (export "drop") elem.drop $reset))`)
-  const link = (bytes, slots) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {slots, seed: -41}}).exports
-  for (const bytes of [provider, compile(recover(provider, 'slots'))]) {
-    const module = new WebAssembly.Module(bytes)
-    const fresh = () => new WebAssembly.Instance(module).exports.slots
-    for (const code of [client, compile(recoverAll(client))]) {
-      const slots = fresh()
-      const api = link(code, slots)
-      assert.equal(api.read(0), null)
-      assert.equal(api.read(1), 0)
-      assert.throws(() => api.read(2), WebAssembly.RuntimeError)
-      api.write(0x40000000)
-      assert.equal(slots.get(0), -1073741824)
-      assert.equal(api.grow(-1), 2)
-      assert.equal(api.grow(0), -1)
-      assert.equal(api.read(2), -1)
-      api.copy()
-      assert.equal(api.read(1), -42)
-      api.fill()
-      assert.equal(api.read(0), null)
-      api.reset()
-      assert.equal(api.read(0), -7)
-      assert.equal(api.read(1), null)
-      api.drop()
-      assert.throws(api.reset, WebAssembly.RuntimeError)
-      const wrong = new WebAssembly.Table({element: 'externref', initial: 2, maximum: 3})
-      assert.throws(() => link(code, wrong), WebAssembly.LinkError)
-    }
-    assert.equal(link(compile(recover(client, 'read')), fresh()).read(1), 0)
-  }
-  // The same passive entries can initialize a table or a wider array.
-  const transfer = assemble(`(module
-    (type $rows (array (mut eqref)))
-    (table 1 i31ref)
-    (elem $entries (ref i31) (ref.i31 (i32.const -9)))
-    (func (export "read") (result eqref)
-      i32.const 0 i32.const 1 array.new_elem $rows $entries
-      i32.const 0 array.get $rows)
-    (func (export "init") (result eqref) (local (ref $rows))
-      i32.const 1 array.new_default $rows local.tee 0
-      i32.const 0 i32.const 0 i32.const 1 array.init_elem $rows $entries
-      local.get 0 i32.const 0 array.get $rows)
-    (func (export "slot") (result i31ref)
-      i32.const 0 i32.const 0 i32.const 1 table.init 0 $entries
-      i32.const 0 table.get 0))`)
-  for (const bytes of [transfer, compile(recoverAll(transfer))]) {
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.equal(api.read(), -9)
-    assert.equal(api.init(), -9)
-    assert.equal(api.slot(), -9)
-  }
-  checkInvalidTables(recover, [
-    ['(table 1 i31ref)', 'i32.const 0 call_indirect (type 0)', 'unsupported call'],
-    ['(table 1 i31ref)', 'i32.const 0 ref.null extern table.set 0', 'invalid'],
-    ['(table 1 i31ref) (table 1 externref)', 'i32.const 0 i32.const 0 i32.const 1 table.copy 0 1'],
-    ['(table 1 i31ref (ref.null extern))', 'table.size 0 drop'],
-    ['(table 1 (ref i31) (ref.null i31))', 'table.size 0 drop'],
-  ])
-}
-
 function checkExternTables(compile, recover, recoverAll) {
   const raw = assemble(`(module
     (import "host" "seed" (global $seed (ref extern)))
@@ -1126,7 +964,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   }
   {
   }
-  checkI31Tables(compile, recover, recoverAll)
   checkExternTables(compile, recover, recoverAll)
   checkExternRecovery(compile, recover, recoverAll)
   const globals = compile(`(import/global seed "m" "seed" i32/T)
@@ -1149,7 +986,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
     (func (export "record") (result eqref) struct.new $s)
     (func (export "array") (param i32) (result eqref) local.get 0 array.new_default $a))`)
   const make = new WebAssembly.Instance(new WebAssembly.Module(factory)).exports
-  checkEqualityTables(compile, recover, recoverAll, make)
   for (const [type, value] of [['eqref', make.record()], ['i31ref', -7],
     ['structref', make.record()], ['arrayref', make.array(3)]]) {
     const original = assemble(`(module

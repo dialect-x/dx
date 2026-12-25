@@ -1,0 +1,33 @@
+(import std/cli)
+(import std/text)
+
+(fn/private reject [(name text/T) (tables text/T) (body text/T) (error text/T)] unit/T
+  (cli/println (text/format name "|" error "|(module (type (func)) " tables " (func (export \"bad\") " body "))")))
+
+(fn/private invalid [(name text/T) (tables text/T)] unit/T
+  (reject name tables "table.size 0 drop" "unsupported table at index 0"))
+
+(fn/private operations [(heap text/T) (source text/T)] unit/T
+  (let table (text/format "(table 1 " heap "ref)")
+    (do
+      (reject (text/format heap "-call") table "i32.const 0 call_indirect (type 0)"
+        "unsupported call target or signature at index 0")
+      (reject (text/format heap "-set") table "i32.const 0 ref.null extern table.set 0"
+        "unsupported operand type at instruction 2")
+      (reject (text/format heap "-copy") (text/format "(table 1 i31ref) (table 1 " source "ref)")
+        "i32.const 0 i32.const 0 i32.const 1 table.copy 0 1" "unsupported table at index 0"))))
+
+; Emits invalid table modules and the exact diagnostic expected from recovery.
+(fn main [] unit/T
+  (do
+    (operations "eq" "eq")
+    ; An eqref destination accepts both values but the declared segment rejects them.
+    (invalid "struct-segment" "(table 1 eqref) (elem (i32.const 0) structref (ref.null array))")
+    (invalid "array-segment" "(table 1 eqref) (elem (i32.const 0) arrayref (ref.i31 (i32.const 1)))")
+    (invalid "array-null" "(table 1 arrayref (ref.null struct))")
+    (invalid "struct-integer" "(table 1 structref (ref.i31 (i32.const 1)))")
+    (invalid "eq-function" "(table 1 eqref (ref.null 0))")
+    (invalid "eq-required" "(table 1 (ref eq) (ref.null none))")
+    (operations "i31" "extern")
+    (invalid "i31-extern" "(table 1 i31ref (ref.null extern))")
+    (invalid "i31-required" "(table 1 (ref i31) (ref.null i31))")))

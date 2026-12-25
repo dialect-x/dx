@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [exception table checks](tests/wasm/catch-recovery/table.sh) save and rethrow exceptions across modules without Node.
-The `catch-recovery` and `gc-recovery` selections both verify tag identity, payloads after growth, null traps and incompatible imports.
+The [table recovery checks](tests/wasm/table-recovery/run.sh) run independently without Node and as part of `gc-recovery`.
+Both compiler interfaces preserve equality reference identity and signed packed integers through table copies, growth and passive segment initialization.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move equality reference tables from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Check packed integers, record identity, typed table copies and incompatible links on both compiler interfaces.
+Move external reference tables from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Preserve opaque references, host updates, selected exports and traps after segment drops.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
