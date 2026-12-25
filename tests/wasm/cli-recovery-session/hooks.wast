@@ -1,0 +1,13 @@
+(register "hooks")
+(module
+  (type $step (func (param i32) (result i32)))
+  (type $hooks (array (mut (ref null $step))))
+  (import "hooks" "hooks" (func $make (result (ref $hooks))))
+  (import "hooks" "use" (func $use (param (ref $hooks) i32) (result i32)))
+  (global $entries (mut (ref null $hooks)) ref.null $hooks)
+  (func (export "init") call $make global.set $entries)
+  (func (export "use") (param i32) (result i32)
+    global.get $entries ref.as_non_null local.get 0 call $use))
+(invoke "init")
+(assert_return (invoke "use" (i32.const 0)) (i32.const 42))
+(assert_trap (invoke "use" (i32.const 1)) "null reference")
