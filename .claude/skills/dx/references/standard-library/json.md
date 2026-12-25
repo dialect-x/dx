@@ -187,18 +187,20 @@ A text argument to `json/write` becomes a quoted JSON string.
 | `(map/T text/T V)` | Object with keys in ascending text order |
 | `json/T` | The original tree |
 | Enum with `:derive [json/Encode]` | Constructor name as a string, or an array of the name followed by its fields |
-| Record with `:derive [json/Encode]` | Object with one member per field in declaration order |
+| Record with `:derive [json/Encode]` | Object with present members in declaration order |
 
 For NaN or infinity, `json/of` creates a `Number` with the display spelling.
 The JSON writer rejects that token with `InvalidNumber`, including inside a record or collection.
 
-Derived records include every field, including defaults and absent optional fields.
-A field holding `None` becomes a key with value `null`.
+Derived records include every field by default, including fields with constructor defaults.
+An option holding `None` becomes a key with value `null` unless the field ends in [`:json/optional`](decoding.md#optional-json-properties).
+That modifier omits `None` and encodes the payload of `Some` in declaration order, including explicit nulls, false, zero and empty strings.
+For handwritten encoders, `json/optional-member` creates an optional member and `json/of-optional-members` builds an object from an array of these members.
 The compiler infers bounds from the field encoders.
 In the example `Item` needs `json/Encode`.
 A type parameter used only as a marker needs no encoder.
 
-Write an implementation to rename or omit keys, select the representation of an enum, or hide part of a record.
+Write an implementation to rename keys, select the representation of an enum, or hide part of a record.
 Deriving on an opaque record intentionally exposes its fields in the JSON output.
 
 ```dx

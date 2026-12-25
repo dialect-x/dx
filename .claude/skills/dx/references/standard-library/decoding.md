@@ -107,11 +107,44 @@ A nested option or an option of unit cannot distinguish multiple representations
 
 A record deriving `json/Decode` requires an object even when it has no fields.
 It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error.
-Every declared key is required, including fields with constructor defaults or `:optional`.
+By default every key is required, including fields with constructor defaults or `:optional`.
+Use [`:json/optional`](#optional-json-properties) on an option field to accept a missing key.
 Use an explicit decoder to supply missing values, check invariants or choose a different enum representation.
 Packed fields require an explicit decoder to avoid truncating unchecked input.
 Deriving on an opaque type lets clients construct it from matching JSON.
 Derive only when that is appropriate.
+
+## Optional JSON properties
+
+Put `:json/optional` last on an `(option/T Item)` field to use the outer option for key presence.
+A missing key decodes to `None`.
+A present key runs the `Item` decoder and wraps its result in `Some`.
+An invalid value keeps its field path, including when a present null is invalid for `Item`.
+
+```dx
+(import std/json)
+(import std/option)
+
+(struct Patch [(id i32/T)
+  (title (option/T (option/T text/T)) :optional :json/optional)
+  (score (option/T i32/T))]
+  :derive [json/Encode json/Decode])
+
+(test "an explicit clear survives a patch round trip"
+  (match ((json/read-as Patch) "{\"id\":7,\"title\":null,\"score\":null}")
+    ((Ok (:as {title (Some (None))} patch))
+      (match (json/write patch) ((Ok "{\"id\":7,\"title\":null,\"score\":null}") true) (_ false)))
+    (_ false)))
+
+(test "an omitted title stays absent and score remains required"
+  (let patch (new Patch {id 7 score (variant _ None)})
+    (match (json/write patch) ((Ok "{\"id\":7,\"score\":null}") true) (_ false))))
+```
+
+Here `None` leaves the title unchanged, `Some None` clears it and `Some (Some text)` replaces it.
+The unmarked `score` key must be present and accepts null.
+The constructor still follows `:optional` and `:default` independently.
+For a handwritten decoder use `(json/decode-optional-field value "title" json/decode-text)` when a present title must be text.
 
 ## JSON objects as maps
 

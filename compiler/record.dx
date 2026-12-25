@@ -362,11 +362,18 @@
                   (raise (signature/error ctx token "a checked callback field requires an explicit initializer")) ()))
                 (declared (if (or checked (= (array/length parts) (+ at 2))) type
                   (try/result (signature/annotation declaration (array/get parts (+ at 1))))))
-                (bits (try/result (width declaration name declared parts (+ at 2))))
-                (mode (try/result (default/presence declaration (get item source) name declared parts
+                (last (- (array/length parts) 1))
+                (json-optional (and (> last (+ at 1))
+                  (match (get (array/get parts last) value) ((Keyword "json/optional") true) (_ false))))
+                (_ (if (and json-optional (ref/is-null (default/payload declared)))
+                  (raise (signature/error declaration (array/get parts last)
+                    (text/format ":json/optional field '" name "' expects (option/T Item)"))) ()))
+                (constructor (if json-optional (array/init last (lambda [i] (array/get parts i))) parts))
+                (bits (try/result (width declaration name declared constructor (+ at 2))))
+                (mode (try/result (default/presence declaration (get item source) name declared constructor
                   (+ at (if (= bits 0) 2 4)) true)))
                 (_ (if checked (try/result (function/callback-presence ctx token type mode)) ()))]
-                (variant _ Ok (new declaration/Field item token name index mutable type mode bits checked seen)))
+                (variant _ Ok (new declaration/Field item token name index mutable type mode json-optional bits checked seen)))
               (raise (signature/problem (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
@@ -587,10 +594,10 @@
             (_ (map/put names "element" 0))
             (slot (match layout
               ({head (Builtin) name (:as (:or "array/T" "immutable-array/T") kind) args (:array element)}
-                (new declaration/Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) 0 false names))
+                (new declaration/Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) false 0 false names))
               ({head (Builtin) name kind} :when (!= (array-type/packed-limit kind) 0)
                 (new declaration/Field item storage "element" 0 (! (array-type/immutable kind))
-                  (with layout {name "i32/T"}) (variant _ Required) (if (= (array-type/packed-limit kind) 255) 8 16) false names))
+                  (with layout {name "i32/T"}) (variant _ Required) false (if (= (array-type/packed-limit kind) 255) 8 16) false names))
               (_ (raise (signature/problem (get item source) storage "expected an unpacked, byte or u16 array type")))))
             (slots (array/literal declaration/Field slot))]
             (do

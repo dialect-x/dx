@@ -63,6 +63,9 @@ The [latest event command](../../app/README.md#latest-event-per-uuid) groups JSO
 
 [Typed JSON encoding](../../.claude/skills/dx/references/standard-library/json.md#typed-json-encoding) maps scalar values, containers and records to `json/T`.
 Records can derive `json/Encode` with inferred field bounds.
+A trailing [`:json/optional`](../../.claude/skills/dx/references/standard-library/decoding.md#optional-json-properties) on an option field maps absence of the key to the outer `None` in both directions.
+For `Some`, the payload codec handles the value, including any intentional null.
+[Presence tests](../../tests/json-optional.test.dx) cover field order, malformed payloads, generic aliases and nested options.
 JSON-RPC uses explicit implementations to preserve omitted keys.
 `json/write` accepts any encodable value directly and checks number tokens and JSON tree cycles.
 
@@ -110,7 +113,7 @@ Run `./dx test tests/fixtures/default.dx` to exercise this extension.
 
 [Record decoding](../../.claude/skills/dx/references/standard-library/decoding.md) supports `:derive [json/Decode]` and handwritten implementations.
 The payments command decodes an entire batch before calculating its total.
-Derived decoders require every declared key, accept explicit null for options and reject packed fields at compile time.
+Derived decoders require every unmarked key, accept explicit null for unmarked options and reject packed fields at compile time.
 For configuration files, `json/decode-field-or-else` lets a handwritten decoder supply a lazy fallback for a missing key.
 Present values still pass through the decoder and retain their full error paths.
 

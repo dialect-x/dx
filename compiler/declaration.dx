@@ -25,7 +25,7 @@
 ; Identifies a resolved record field.
 ; Shares the name index with all fields of this specialization.
 (struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (mutable bool/T) (type signature/Type) (presence Presence) (width i32/T) (checked bool/T)
+  (index i32/T) (mutable bool/T) (type signature/Type) (presence Presence) (json-optional bool/T) (width i32/T) (checked bool/T)
   (slots (map/T text/T i32/T))])
 
 ; Inspects a checked pattern.

@@ -86,6 +86,7 @@ The self-hosted compiler supports [derived record defaults](../standard-library/
 Ordinary `new` calls still require every field without `:default` or `:optional`.
 
 Records can derive [JSON encoding](../standard-library/json.md#typed-json-encoding) and [decoding](../standard-library/decoding.md) independently or together with `:derive [json/Encode json/Decode]`.
+Use [`:json/optional`](../standard-library/decoding.md#optional-json-properties) after any constructor modifier to omit an absent option on the wire and accept a missing key.
 Missing implementations point at the field type and report the bounds required by its containers.
 For [enums](../standard-library/decoding.md#json-for-enums), a bare constructor becomes its exact name as a JSON string.
 A constructor with fields becomes an array containing its name followed by the encoded fields.

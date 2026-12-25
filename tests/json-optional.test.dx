@@ -1,0 +1,96 @@
+(import std/json :as j)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(struct Sample [(id i32/T)
+  (title (option/T text/T) :optional :json/optional)
+  (score (option/T i32/T))
+  (count (option/T i32/T) :json/optional)
+  (mut flag (option/T bool/T) :default (variant _ None) :json/optional)]
+  :derive [j/Encode j/Decode])
+
+(fn/private sample [(source text/T)] (result/T Sample j/DecodeError)
+  (match (j/read source)
+    ((Ok data) (j/decode data))
+    (_ (trap))))
+
+(test "omitting a JSON property leaves ordinary option fields and constructor defaults intact"
+  (let value (new Sample {id 7 score (variant _ None) count (variant _ None)})
+    (match (j/write value)
+      ((Ok "{\"id\":7,\"score\":null}")
+        (match (sample "{\"id\":7,\"score\":null}")
+          ((Ok {id 7 title (None) score (None) count (None) flag (None)}) true)
+          (_ false)))
+      (_ false))))
+
+(test "empty text, zero and false stay in declaration order"
+  (match (sample "{\"flag\":false,\"count\":0,\"title\":\"\",\"score\":1,\"id\":7}")
+    ((Ok (:as {title (Some "") count (Some 0) flag (Some false)} value))
+      (match (j/write value)
+        ((Ok "{\"id\":7,\"title\":\"\",\"score\":1,\"count\":0,\"flag\":false}") true)
+        (_ false)))
+    (_ false)))
+
+(test "only a missing key bypasses the payload decoder"
+  (and
+    (match (sample "{\"id\":1}") ((Err (MissingField "score")) true) (_ false))
+    (match (sample "{\"id\":1,\"title\":null}")
+      ((Err (AtField "title" (UnexpectedKind (String) (Null)))) true) (_ false))
+    (match (sample "{\"id\":1,\"title\":false,\"title\":\"ok\"}")
+      ((Err (AtField "title" (UnexpectedKind (String) (Bool)))) true) (_ false))
+    (match (sample "[]") ((Err (UnexpectedKind (Object) (Array))) true) (_ false))))
+
+(namespace patch
+  (import std/json :as wire)
+  (import std/option :as opt)
+  (type/alias (Change A) (opt/T A))
+  (struct/opaque (T A Tag) [(value (Change A) :json/optional)]
+    :derive [wire/Decode wire/Encode]))
+
+(struct Unused [])
+(type/alias Patch (patch/T (option/T i32/T) Unused))
+
+(test "a present null round trips separately from an absent property"
+  (and
+    (match ((j/read-as Patch) "{}")
+      ((Ok patch) (match (j/write patch) ((Ok "{}") true) (_ false)))
+      (_ false))
+    (match ((j/read-as Patch) "{\"value\":null}")
+      ((Ok patch) (match (j/write patch) ((Ok "{\"value\":null}") true) (_ false)))
+      (_ false))
+    (match ((j/read-as Patch) "{\"value\":0}")
+      ((Ok patch) (match (j/write patch) ((Ok "{\"value\":0}") true) (_ false)))
+      (_ false))))
+
+(test "explicit member construction preserves null and does not lose nested missing field errors"
+  (let/* [
+    (absent (variant (option/T i32/T) None))
+    (clear (variant (option/T j/T) Some (variant _ Null)))
+    (data (j/of-optional-members (array/literal _
+      (j/optional-member "skip" absent) (j/optional-member "keep" clear))))]
+    (and
+      (match (j/write data) ((Ok "{\"keep\":null}") true) (_ false))
+      (match (j/decode-optional-field data "skip" j/decode-i32)
+        ((Ok (None)) true) (_ false))
+      (match (j/decode-optional-field data "keep" (lambda [_] (result/T i32/T j/DecodeError)
+        (variant _ Err (variant _ MissingField "inner"))))
+        ((Err (AtField "keep" (MissingField "inner"))) true) (_ false)))))
+
+(struct Tree [(id i32/T) (next (option/T Tree) :optional :json/optional)] :derive [j/Encode j/Decode])
+(struct Input [(x (option/T i32/T) :json/optional)] :derive [j/Decode])
+(struct Output [(x (option/T i32/T) :json/optional)] :derive [j/Encode])
+
+(fn/private read [(data j/T)] (result/T Input j/DecodeError) :effects [] (j/decode data))
+(fn/private write [(data Output)] j/T :effects [] (j/of data))
+
+(test "one-way derives retain pure effect bounds"
+  (match (read (write (new Output (variant _ Some 0))))
+    ((Ok {x (Some 0)}) true)
+    (_ false)))
+
+(test "a missing child terminates a recursive derived record"
+  (let input "{\"id\":1,\"next\":{\"id\":2}}"
+    (match ((j/read-as Tree) input)
+      ((Ok item) (match (j/write item) ((Ok out) (text/= input out)) (_ false)))
+      (_ false))))

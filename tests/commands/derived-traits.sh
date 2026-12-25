@@ -179,6 +179,12 @@ check_denied encode "$factories"$'\n''(fn bad [(x (Box Key))] json/T :effects []
 check_denied decode "$factories"$'\n''(fn bad [(x json/T)] (result/T (Box Key) json/DecodeError) :effects [] (json/decode x))' \
   'json/decode -> Box -> json/decode-field -> json/decode -> decode'
 
+patch="$factories"$'\n''(struct (Patch A) [(key (option/T A) :json/optional)] :derive [json/Encode json/Decode])'
+check_denied patch-encode "$patch"$'\n''(fn bad [(x (Patch Key))] json/T :effects [] (json/of x))' \
+  'json/of -> Patch -> json/optional-member -> json/of -> encode'
+check_denied patch-decode "$patch"$'\n''(fn bad [(x json/T)] (result/T (Patch Key) json/DecodeError) :effects [] (json/decode x))' \
+  'json/decode -> Patch -> json/decode-optional-field -> json/decode-field -> json/decode -> decode'
+
 effectful_values=$(cat <<'DX'
 (import std/enum)
 (import std/array)
@@ -248,6 +254,12 @@ reject_import display text Display '(enum Row (Add i32/T) (Delete (opt/T Token))
 reject_import encode json Encode '(struct Row [(key (opt/T Token))]' 20 key
 reject_import decode json Decode '(struct Row [(key (opt/T Token))]' 20 key
 
+reject_import optional-encode json Encode '(struct Row [(key (opt/T Token) :json/optional)]' 20 key
+reject_import optional-decode json Decode '(struct Row [(key (opt/T Token) :json/optional)]' 20 key
+reject json-field $'(import std/json)\n(struct Patch [(key i32/T :json/optional)] :derive [json/Encode])' \
+  "2:27: :json/optional field 'key' expects (option/T Item)"
+reject json-required $'(import std/option)\n(struct Patch [(key (option/T i32/T) :json/optional)])\n(fn bad [] Patch (new Patch {}))' \
+  "3:29: record 'Patch' requires field 'key'"
 reject packed-json "$(printf '%s\n' '(import std/json :as wire)' \
   '(struct Row [(x i32/T :packed 8)] :derive [wire/Decode])')" \
   "2:17: packed field 'x' requires a custom JSON decoder to check its range"

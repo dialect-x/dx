@@ -288,6 +288,16 @@
 (impl Encode f32/T (encode encode-f32))
 (impl Encode f64/T (encode encode-f64))
 
+; Encodes a present property, retaining any explicit null produced by its payload.
+(fn (optional-member (Item Encode)) [(key text/T) (value (option/T Item))] (option/T Member)
+  (match value
+    ((None) (variant _ None))
+    ((Some item) (variant _ Some (new Member key (of item))))))
+
+; Builds an object in input order, skipping only absent members.
+(fn of-optional-members [(items (array/T (option/T Member)))] T
+  (variant T Object (array/filter-map items (lambda [item] item))))
+
 (fn/private (encode-option (Item Encode)) [(value (option/T Item))] T
   (match value
     ((None) (variant T Null))
@@ -834,6 +844,14 @@
         ((Some child)
           (result/map-error (decode child) (lambda [error] (variant DecodeError AtField key error))))))
     (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
+
+; Decodes an absent property as None and applies the payload decoder to every present value, including null.
+(fn (decode-optional-field Item) [(value T) (key text/T) (decode (Decoder Item))]
+  (result/T (option/T Item) DecodeError)
+  (match (decode-field value key decode)
+    ((Err (MissingField _)) (variant _ Ok (variant _ None)))
+    ((Err error) (variant _ Err error))
+    ((Ok item) (variant _ Ok (variant _ Some item)))))
 
 ; Decodes object fields in request order, including repeated keys.
 ; Requires each field unless missing supplies a value for that key.

@@ -83,15 +83,22 @@
 ; Reads fields in declaration order and delegates each value to its encoder.
 (fn encode-record [(site reader/Form) (prefix text/T) (fields (array/T declaration/Field))] reader/Form
   (let/* [
+    (sparse (array/any fields (lambda [field] (get field json-optional))))
     (member (symbol site (text/format prefix "Member")))
     (items (array/map fields (lambda [field]
       (let/* [
         (label (get field token))
+        (key (with label {value (variant _ Text (get field name))}))
         (value (group label (array/literal reader/Form (symbol label "get") (symbol label "value") label)))]
-        (group label (array/literal reader/Form (symbol label "new") member
-          (with label {value (variant _ Text (get field name))}) (encode label prefix value)))))))
-    (members (group site (array/literal reader/Form (symbol site "array/literal") member) items))]
-    (construct site "Object" (array/literal reader/Form members))))
+        (if (get field json-optional)
+          (group label (array/literal reader/Form (symbol label (text/format prefix "optional-member")) key value))
+          (let entry (group label (array/literal reader/Form (symbol label "new") member key (encode label prefix value)))
+            (if sparse (construct label "Some" (array/literal reader/Form entry)) entry)))))))
+    (element (if sparse (symbol site "_") member))
+    (members (group site (array/literal reader/Form (symbol site "array/literal") element) items))]
+    (if sparse
+      (group site (array/literal reader/Form (symbol site (text/format prefix "of-optional-members")) members))
+      (construct site "Object" (array/literal reader/Form members)))))
 
 (fn/private literal [(site reader/Form) (value text/T)] reader/Form
   (with site {value (variant _ Text value)}))

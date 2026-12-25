@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/run-wasm.sh cli-null-recovery` to check [record and array widening](tests/wasm/cli-null-recovery/upcast.wast) and [dynamic downcasts](tests/wasm/cli-null-recovery/downcast.wast) without Node.
-The fixture checks branch results, identity, evaluation counts and [unsupported nominal children](tests/wasm/cli-null-recovery/branches.sh).
+Derived [JSON records](docs/spec/json.md#derivation-and-validation) accept a trailing [`:json/optional`](.claude/skills/dx/references/standard-library/decoding.md#optional-json-properties) on option fields.
+The outer `None` omits the key, `Some` encodes the payload and a missing key decodes to `None` independently of constructor defaults.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.

@@ -6833,7 +6833,7 @@
     (symbol (lambda [(name text/T)] reader/Form (with site {value (variant _ Symbol name)})))
     (args (match field
       ((Some item)
-        (array/literal reader/Form (symbol "decode-field") input
+        (array/literal reader/Form (symbol (if (get item json-optional) "decode-optional-field" "decode-field")) input
           (with site {value (variant _ Text (get item name))}) (symbol "decode")))
       ((None) (array/literal reader/Form (symbol "decode-object") input))))
     (read (with site {value (variant _ Group 40 args)}))
