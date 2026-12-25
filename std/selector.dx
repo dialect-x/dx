@@ -275,6 +275,19 @@
       ((:array expr) (compile-query source expr))
       (_ (raise "Expected one selector")))))
 
+; Builds a reusable selector for the innermost written forms at one or more UTF-16 offsets.
+; The query copies the offsets and ignores positions outside the document.
+; Repeated hits on the same form count once and results follow source order.
+; @param offsets Nonempty array of nonnegative offsets in UTF-16 code units.
+; @returns A compiled point query or a diagnostic for empty input or a negative offset.
+(fn try-at-offsets [(offsets (array/T i32/T))] (result/T T text/T)
+  (if (= (array/length offsets) 0) (raise "Expected at least one source offset")
+    (let/* [
+      (rules (try/result (array/try-map offsets (lambda [(offset i32/T)] (result/T Pattern text/T)
+        (if (< offset 0) (raise "Expected a nonnegative i32 offset") (variant _ Ok (variant _ At offset)))))))
+      (rule (match rules ((:array only) only) (_ (variant _ Any rules))))]
+      (variant _ Ok (new T (array/literal _ (new Step false rule)) (variant _ None) (variant _ None) (variant _ Whole))))))
+
 (fn/private atoms-only [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (array/all rules atoms-only))
@@ -731,6 +744,18 @@
           ((Some scope) (related false (find scope) hits true))
           (_ hits))))))
 
+; Resolve each offset once. Sorting by start also visits a parent before its children.
+(fn/private points [(doc Document) (rules (array/T Pattern))] (array/T reader/Form)
+  (let found ((map/create i32/T reader/Form))
+    (do
+      (array/for-each rules (lambda [rule]
+        (match rule
+          ((At offset) (match (maybe-at doc offset)
+            ((Some form) (map/put found (get form start) form))
+            (_ ())))
+          (_ ()))))
+      (array/map (map/entries found) (lambda [item] (get item second))))))
+
 (fn/private structural [(query T) (doc Document)] (array/T reader/Form)
   (match query
     ({steps (:array {pattern (Path offset)}) scope (None)} (path doc offset))
@@ -738,6 +763,9 @@
       (match (maybe-at doc offset)
         ((Some form) (array/literal reader/Form form))
         (_ (array/literal reader/Form))))
+    ({steps (:array {pattern (Any rules)}) scope (None)}
+      :when (array/all rules (lambda [rule] (match rule ((At _) true) (_ false))))
+      (points doc rules))
     (_ :when (indexed-query query) (lookup query doc))
     (_ (scan query doc))))
 

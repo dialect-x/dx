@@ -93,6 +93,51 @@
       (! (selector/selects-atoms (parse "(at 6)")))
       (text/= (selector/required-token (parse "(at 6)")) ""))))
 
+(test "nested point alternatives deduplicate hits and order ancestors before children"
+  (let/* [
+    (doc (read "(root (leaf width) tail)"))
+    (points (parse "(any (at 21) (any (at 16) (at 13) (at 11)) (at 5) (at 17) (at 24))"))]
+    (match (spans-of points doc)
+      ((:array {start 0 end 24} {start 6 end 18} {start 12 end 17} {start 19 end 23}) true)
+      (_ false))))
+
+(test "point alternatives preserve UTF-16 boundaries through trivia and projection"
+  (let/* [
+    (doc (read "(a ; note\n 🐦) ; end\n🐢"))
+    (points "(any (at 22) (at 12) (at 11) (at 13) (at 7) (at 14) (at 17) (at 23))")]
+    (and
+      (match (spans-of (parse points) doc)
+        ((:array {start 0 end 14} {start 11 end 13} {start 21 end 23}) true)
+        (_ false))
+      (= 0 (count doc "(any (at 17) (at 14) (at 23))"))
+      (match (spans-of (parse (text/format "(nth (enclosing (form a) " points ") 1)")) doc)
+        ((:array {start 11 end 13}) true)
+        (_ false)))))
+
+(test "typed point queries copy offsets and use unique forms for edit counts"
+  (let offsets (array/literal _ 5 3 3)
+    (match (selector/try-at-offsets offsets)
+      ((Ok query)
+        (do
+          (array/set offsets 0 1)
+          (let rule (new selector/Rule query (variant _ Literal "y") (variant _ Some 2))
+            (and
+              (match (selector/try-replace-many (array/literal _ rule) (read "(f x x)"))
+                ((Ok {source "(f y y)" edits (:array _ _)}) true) (_ false))
+              (match (spans-of query (read "abc")) ((:array) true) (_ false))
+              (! (selector/selects-atoms query))
+              (text/= (selector/required-token query) "")))))
+      (_ false))))
+
+(test "typed point queries require a nonempty array of nonnegative offsets"
+  (and
+    (result/is-err (selector/try-at-offsets (array/literal i32/T)))
+    (result/is-err (selector/try-at-offsets (array/literal _ 1 -1 4)))
+    (match (selector/try-at-offsets (array/literal _ 1))
+      ((Ok query) (match (spans-of query (read "(ab)"))
+        ((:array {start 1 end 3}) true) (_ false)))
+      (_ false))))
+
 (test "point offsets require a nonnegative decimal integer"
   (array/all (array/literal _ "(at -1)" "(at -0)" "(at 1.5)" "(at 1e2)" "(at 2147483648)" "(at \"2\")" "(at)" "(at 1 2)"
     "(path)" "(path 1 2)" "(path -1)" "(path 2147483648)")

@@ -62,6 +62,9 @@ The [selector tests](../../tests/select.mjs) compare multiple paths in one JSON-
 
 [`selector/maybe-at`](../../.claude/skills/dx/references/commands/selectors.md) and the [`(at N)` selector](../../.claude/skills/dx/references/commands/select.md) find the innermost written form at a zero-based UTF-16 offset.
 They reuse the closing order of the reader and the document’s parent links.
+When a tool already has offsets, `selector/try-at-offsets` builds the same query as a single `at` or an `any` of several `at` patterns.
+It requires a nonempty array of nonnegative offsets and copies the input.
+A direct choice of points looks up each position in the document index and returns each matched form once in source order.
 Point queries compose with structural filters, enclosing queries and patch previews.
 Run `./dx test --cases 1000 tests/selector.test.dx` to compare every position in generated documents with a linear scan.
 
