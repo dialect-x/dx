@@ -38,8 +38,11 @@
 
 ; Selects package sources or the requested data and extra WIT directories.
 (fn blobs-for [(tree text/T) (width i32/T) (files (array/T text/T))
-  (wit (option/T (set/T text/T)) :default (variant _ None))] (result/T (array/T Blob) text/T)
+  (wit (option/T (set/T text/T)) :default (variant _ None))
+  (directory text/T :default ".")] (result/T (array/T Blob) text/T)
   (let/* [
+    (_ (if (manifest/git-directory directory) () (raise "Invalid Git package directory")))
+    (prefix (if (text/= directory ".") "" (text/format directory "/")))
     (_ (if (text/= tree "") (raise "Pinned repository has no root lib.dx") ()))
     (sources-only (and (= (array/length files) 0) (option/is-none wit)))
     (_ (if (and (or (= width 40) (= width 64)) (text/ends-with tree "\u0000")) ()
@@ -52,7 +55,9 @@
         (parts (match (text/split-once row "\t")
           ((Some fields) fields)
           (_ (raise "Invalid Git tree entry"))))
-        (path (get parts second))
+        (full (get parts second))
+        (_ (if (text/starts-with full prefix) () (return (variant _ Ok ()))))
+        (path (text/slice full (text/code-unit-length prefix) (text/code-unit-length full)))
         (source (source-path path))
         (extra-wit (and (! source) (text/ends-with path ".wit")
           (match wit ((Some dirs) (set/contains dirs (path/parent path))) (_ false))))]

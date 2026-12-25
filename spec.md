@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Allow a Git pin to select a package subdirectory and resolve sibling dependencies within the same pinned tree.
-Record package directories and resolved edges in the lock and check shared nominal types with the Git origin absent.
+Validate published provider artifacts against the WIT selected by their declared build target.
+Exercise nondefault WIT directories through pinned publication and retain exact interface and version checks.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -171,6 +171,7 @@ Loose-file runs, checks, builds, inspections, dependency queries, search and sel
 Checks and tests can [find the enclosing library](docs/spec/commands.md#finding-the-library-for-a-nested-entry) for each nested source or named buffer within the granted workspace.
 [Named command and component targets](docs/spec/components.md#named-commands) can use nested entry files with the declaring package's import context and their own source locations.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
+[Git pins](docs/spec/dependencies.md#resolving-dependencies) can select package subdirectories and bind sibling path dependencies within the same revision.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 The index includes the verified WIT contract and selected world for each component target.
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.

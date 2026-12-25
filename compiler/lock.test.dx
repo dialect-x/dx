@@ -40,7 +40,7 @@
       ((Ok data)
         (match (lock/resolve "app" data (variant _ Some (document false)) load)
           ((Ok plan)
-            (match (lock/wit-package plan (variant _ Pinned "dep" "wit"))
+            (match (lock/wit-package plan (variant _ Named "dep" "wit"))
               ((Err why) (text/= why "No locked WIT files for dependency 'dep'"))
               (_ false)))
           (_ false)))
@@ -67,7 +67,7 @@
       (_ false))))
 
 (fn/private invalid [(files (array/T text/T)) (why text/T)] bool/T
-  (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570" files (map/create))
+  (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570" files (map/create) (variant _ None))
     (match (lock/verify "provider" entry (lambda [file] (variant _ Ok "malformed (")))
       ((Err error) (text/contains error why))
       (_ false))))
@@ -87,16 +87,17 @@
       (candidate (lock/inventory "provider" (array/literal text/T "lib.dx" name) load))]
       (match candidate
         ((Ok inventory)
-          (match (lock/verify "provider" (new lock/Entry "repo" "" (get inventory digest) (get inventory files) (map/create)) load)
+          (match (lock/verify "provider" (new lock/Entry "repo" "" (get inventory digest) (get inventory files) (map/create) (variant _ None)) load)
             ((Err why) (text/contains why "undeclared WIT directory"))
             (_ false)))
         (_ false))))))
 
 ; Each digest covers a single lib.dx with no trailing newline.
 (fn/private rejects-grant [(input text/T) (digest text/T)] bool/T
-  (let entry (new lock/Entry "../provider" "" digest (array/literal text/T "lib.dx") (map/create))
+  (let entry (new lock/Entry "../provider" "" digest (array/literal text/T "lib.dx") (map/create) (variant _ None))
     (match (lock/verify "cache" entry (lambda [file] (variant _ Ok input)))
-      ((Err why) (text/contains why "pinned libraries cannot declare editable paths or grant repository access"))
+      ((Err why) (or (text/contains why "pinned libraries cannot grant repository access")
+        (text/contains why "leaves the Git tree")))
       (_ false))))
 
 (test "a verified snapshot cannot grant access to other repositories or editable paths"
@@ -109,19 +110,27 @@
 (test "an escaping inventory path is rejected before opening it"
   (let/* [
     (reads ((vector/create text/T)))
-    (entry (new lock/Entry "repo" "" "" (array/literal text/T "../api.dx") (map/create)))]
+    (entry (new lock/Entry "repo" "" "" (array/literal text/T "../api.dx") (map/create) (variant _ None)))]
     (match (lock/verify "cache" entry (lambda [file]
       (do (vector/push reads file) (variant _ Ok ""))))
       ((Err why) (and (= (vector/length reads) 0) (text/contains why "invalid dx.lock file inventory")))
       (_ false))))
 
-(fn/private staged [(files (array/T text/T)) (labels text/T :default "🌱")] (result/T lock/Inventory text/T)
+(fn/private staged [(files (array/T text/T)) (labels text/T :default "🌱") (directory text/T :default ".")] (result/T lock/Inventory text/T)
   (lock/inventory "provider" files (lambda [file]
     (match file
       ("provider/lib.dx" (variant _ Ok "(library \"lib\")"))
       ("provider/value.dx" (variant _ Ok "(import \"labels 🌱.json\" :as cfg)"))
       ("provider/labels 🌱.json" (variant _ Ok labels))
-      (_ (raise "unexpected read"))))))
+      (_ (raise "unexpected read")))) :directory directory))
+
+(test "identical package bytes in different Git directories have different inventory digests"
+  (let files (array/literal text/T "lib.dx")
+    (match (staged files :directory "pkg/client")
+      ((Ok client) (match (staged files :directory "pkg/events")
+        ((Ok events) (! (text/= (get client digest) (get events digest))))
+        (_ false)))
+      (_ false))))
 
 (test "staged inventories preserve version 2 digests and sort a copy of the paths"
   (let files (array/literal text/T "value.dx" "labels 🌱.json" "lib.dx")

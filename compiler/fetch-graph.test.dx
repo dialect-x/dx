@@ -9,7 +9,7 @@
 (import std/vector)
 
 (fn/private pin [(name text/T) (repo text/T) (commit text/T :default "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] manifest/Pin
-  (new manifest/Pin name repo commit))
+  (new manifest/Pin name repo commit "."))
 
 (fn/private library [(name text/T) (git (array/T manifest/Pin))] manifest/T
   (new manifest/T name "." (array/literal text/T) (array/literal manifest/Dependency) git

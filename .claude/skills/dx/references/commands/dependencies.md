@@ -184,9 +184,17 @@ Use a full lowercase commit ID.
 Branches and tags are unsupported.
 Local working tree changes have no effect.
 Fetch reads Git objects in a temporary bare repository without checking out a worktree or running dependency scripts.
-Each provider must have a root `lib.dx`.
-The snapshot includes that manifest, all committed `.dx` files, the package's `wit/*.wit` files, its `host/<id>/provider.json` manifests and data files imported by exposed namespaces or their local dependencies.
-Keep WIT files directly under `wit/` beside `lib.dx`, even when the dX source directory is `src/`.
+Each selected package must have its own `lib.dx`.
+The two-argument Git form selects the repository root.
+To select a different package, add a repository-relative directory as the third argument.
+
+```lisp
+(library "calculator"
+  (depend numbers
+    (git "../packages" "0123456789abcdef0123456789abcdef01234567" "pkg/numbers")))
+```
+
+The snapshot includes that manifest, the package's committed `.dx` files, its declared WIT files, its `host/<id>/provider.json` manifests and data files imported by exposed namespaces or their local dependencies.
 All selected files must be regular UTF-8 files.
 Each provider’s [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV tables](../../../../../docs/spec/csv-imports.md) are private and use its own source directory.
 Other files stay out of the snapshot.
@@ -207,16 +215,18 @@ For example, if `../repos/factory` and `../repos/query` both refer to `../common
 The root permits its direct Git repositories and each additional repository listed by `allow-git`.
 This is an exact location after lexical normalization.
 A relative reference from an HTTPS repository stays on the same host.
-Pinned libraries may neither grant additional locations nor import editable path libraries.
+Path dependencies in pinned libraries resolve relative to the declaring package within the same Git revision.
+Paths that leave the pinned tree and repository grants in a pinned library fail verification.
 Review the root manifest before fetching.
 
-Providers sharing a commit and repository use one snapshot and one nominal type identity even when their local dependency names differ.
-Conflicting revisions of one repository and different repositories declaring the same library name fail resolution.
+Providers sharing a repository, commit and normalized directory use one snapshot and one nominal type identity even when their local dependency names differ.
+Each repository has one selected revision in the graph and each distinct package has a unique declared library name.
 
 Commit `lib.dx` and `dx.lock` together.
 Ignore `_build/`.
 The version 2 JSON lock maps direct nicknames to declared library names in `roots`.
 Each entry in `libraries` records its repository, commit, dependency nickname map, sorted source inventory and SHA-256 digest.
+Entries below the repository root include the normalized `directory` in both the lock and the input to the digest.
 The digest covers the UTF-8 sequence of lowercase file hashes, two spaces, relative file names and one LF per entry.
 Review changes to both manifest and lockfile.
 The lockfile is the trusted record for offline checks.

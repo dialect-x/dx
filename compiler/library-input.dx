@@ -111,7 +111,7 @@
 
 (fn/private package-world [(data manifest/T) (dep manifest/WitPackage)] bool/T
   (match dep
-    ((Pinned _ _) true)
+    ((Named _ _) true)
     ((Local wit)
       (or (and (text/= wit "wit") (> (array/length (get data wit-dependencies)) 0))
         (array/any (get data dependencies) (lambda [edge]

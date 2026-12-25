@@ -20,7 +20,7 @@
 (struct/private Seen [(node Node) (commit text/T)])
 
 (struct/private State [(locked bool/T) (allowed (set/T text/T)) (previous lock/Document)
-  (prior (map/T text/T text/T)) (repositories (map/T text/T Seen)) (names (map/T text/T Node))
+  (prior (map/T text/T text/T)) (repositories (map/T text/T Seen)) (packages (map/T text/T Node)) (names (map/T text/T Node))
   (queue (vector/T Node)) (output lock/Document)
   (fetch (-> manifest/Pin (result/T Provider text/T)))])
 
@@ -32,9 +32,11 @@
     (repo (get pin repository))
     (key (get pin nickname))
     (commit (get pin commit))
+    (directory (get pin directory))
+    (identity (lock/package-key repo directory))
     (_ (if (set/contains (get state allowed) repo) ()
       (raise (text/format (chain owner) ": Git repository not allowed by root: " repo))))
-    (prior (map/get-or (get state prior) repo ""))
+    (prior (map/get-or (get state prior) identity ""))
     (previous (map/get (get (get state previous) libraries) prior))
     (_ (if (get state locked)
       (match previous
@@ -44,16 +46,16 @@
       ()))
     (libraries (get (get state output) libraries))
     (_ (match (map/get (get state repositories) repo)
-      ((Some seen)
-        (let/* [
-          (known (get seen node))
-          (name (get (get known data) name))]
-          (if (! (text/= (get seen commit) commit))
-            (raise (text/format "Conflicting revisions for " repo ": "
-              (chain known) " at " (get seen commit) " and " (chain owner) " -> " key " at " commit))
-            (if (list/any (get owner chain) (lambda [part] (text/= part name)))
-              (raise (text/format "library dependency cycle: " (chain owner) " -> " name))
-              (return (variant _ Ok known))))))
+      ((Some seen) :when (! (text/= (get seen commit) commit))
+        (raise (text/format "Conflicting revisions for " repo ": "
+          (chain (get seen node)) " at " (get seen commit) " and " (chain owner) " -> " key " at " commit)))
+      (_ ())))
+    (_ (match (map/get (get state packages) identity)
+      ((Some known)
+        (let name (get (get known data) name)
+          (if (list/any (get owner chain) (lambda [part] (text/= part name)))
+            (raise (text/format "library dependency cycle: " (chain owner) " -> " name))
+            (return (variant _ Ok known)))))
       (_ ())))
     (provider (try/result (apply (get state fetch) pin)))
     (data (get provider data))
@@ -73,8 +75,10 @@
       (_ ())))
     (_ (try/result (apply (get provider publish))))]
     (do
-      (map/put libraries name (new lock/Entry repo commit digest (get inventory files) (get node edges)))
-      (map/put (get state repositories) repo (new Seen node commit))
+      (map/put libraries name (new lock/Entry repo commit digest (get inventory files) (get node edges)
+        (if (text/= directory ".") (variant _ None) (variant _ Some directory))))
+      (if (map/contains (get state repositories) repo) () (map/put (get state repositories) repo (new Seen node commit)))
+      (map/put (get state packages) identity node)
       (map/put (get state names) name node)
       (vector/push (get state queue) node)
       (variant _ Ok node))))
@@ -106,14 +110,14 @@
         (array/all entries (lambda [entry]
           (match (get entry value)
             ((Object fields) (array/all fields (lambda [item]
-              (match (get item key) ((:or "repository" "commit" "digest" "files" "dependencies") true) (_ false)))))
+              (match (get item key) ((:or "repository" "commit" "digest" "files" "dependencies" "directory") true) (_ false)))))
             (_ false)))))
       (_ false))))
 
 ; Carries a fully traversed graph and its deterministic lockfile text.
 (struct Candidate [(document lock/Document) (bytes text/T)])
 
-; Visits each authorized repository once and returns the candidate lock for full library resolution.
+; Visits each authorized pinned package once and returns the candidate lock for full library resolution.
 (fn resolve [(root manifest/T) (old (option/T text/T)) (locked bool/T)
   (fetch (-> manifest/Pin (result/T Provider text/T)))]
   (result/T Candidate text/T)
@@ -130,11 +134,11 @@
     (prior ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each (map/entries-unsorted (get previous libraries))
       (lambda [[name entry]]
-        (let repo (get entry repository)
-          (if (map/contains prior repo) (variant result/T Err (text/format "Duplicate repository in dx.lock: " repo))
-            (do (map/put prior repo name) (variant _ Ok ()))))))))
+        (let key (lock/package-key (get entry repository) (lock/package-directory entry))
+          (if (map/contains prior key) (variant result/T Err (text/format "Duplicate Git package in dx.lock: " name))
+            (do (map/put prior key name) (variant _ Ok ()))))))))
     (output (new lock/Document 2 (map/create) (map/create)))
-    (state (new State locked (lock/permissions root) previous prior (map/create) (map/create)
+    (state (new State locked (lock/permissions root) previous prior (map/create) (map/create) (map/create)
       (vector/create) output fetch))
     (_ (vector/push (get state queue)
       (new Node root (list/prepend (get root name) (list/empty)) (get output roots) (get previous roots))))

@@ -9,7 +9,9 @@ fetch_host() (
   set -eu
   cache=$dir/_build/dx-deps
   job=
-  trap 'if [[ -n $job ]]; then rm -rf -- "$job"; fi' EXIT
+  local -A fetched=()
+  local -a jobs=()
+  trap 'for private in "${jobs[@]}"; do rm -rf -- "$private"; done' EXIT
   while IFS= read -r request; do
     case $request in
       fetch)
@@ -23,16 +25,22 @@ fetch_host() (
         esac
         format=sha1
         if [[ ${#commit} == 64 ]]; then format=sha256; fi
-        mkdir -p -- "$cache"
-        job=$(mktemp -d "$cache/.fetch-XXXXXXXX")
-        fetch_git init --quiet --bare --template= --object-format="$format" </dev/null
-        fetch_git -c http.followRedirects=false fetch --quiet --no-tags --no-recurse-submodules \
-          --depth=1 -- "$source" "$commit" </dev/null
-        if [[ $(fetch_git cat-file -t "$commit" </dev/null) != commit ]]; then
-          echo 'Expected a Git commit ID' >&2
-          exit 1
+        key=$commit:$source
+        job=${fetched[$key]-}
+        if [[ -z $job ]]; then
+          mkdir -p -- "$cache"
+          job=$(mktemp -d "$cache/.fetch-XXXXXXXX")
+          jobs+=("$job")
+          fetch_git init --quiet --bare --template= --object-format="$format" </dev/null
+          fetch_git -c http.followRedirects=false fetch --quiet --no-tags --no-recurse-submodules \
+            --depth=1 -- "$source" "$commit" </dev/null
+          if [[ $(fetch_git cat-file -t "$commit" </dev/null) != commit ]]; then
+            echo 'Expected a Git commit ID' >&2
+            exit 1
+          fi
+          fetch_git ls-tree -rz "$commit" </dev/null > "$job/tree"
+          fetched[$key]=$job
         fi
-        fetch_git ls-tree -rz "$commit" </dev/null > "$job/tree"
         mkdir "$job/snapshot"
         printf '%s\n' "${job##*/}" >&3 ;;
       blobs)
@@ -41,7 +49,7 @@ fetch_host() (
         printf 'ok\n' >&3 ;;
       cleanup)
         [[ -n $job ]] || exit 1
-        rm -rf -- "$job"
+        rm -rf -- "$job/snapshot"
         job=
         printf 'ok\n' >&3 ;;
       done)

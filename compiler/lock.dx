@@ -19,7 +19,15 @@
 
 ; Records the exact revision, dependency bindings and file inventory of a pinned provider.
 (struct Entry [(repository text/T) (commit text/T) (digest text/T) (files (array/T text/T))
-  (dependencies (map/T text/T text/T))] :derive [json/Decode json/Encode])
+  (dependencies (map/T text/T text/T)) (directory (option/T text/T) :optional :json/optional)] :derive [json/Decode json/Encode])
+
+; Identifies a directory in a repository independently of its local nickname.
+(fn package-key [(repository text/T) (directory text/T)] text/T
+  (text/format repository "\u0000" directory))
+
+; Returns the selected directory, with the repository root implicit in older lockfiles.
+(fn package-directory [(entry Entry)] text/T
+  (option/value-or (get entry directory) "."))
 
 ; Maps root aliases and all reachable provider names in a versioned lockfile.
 (struct Document [(version i32/T) (roots (map/T text/T text/T))
@@ -64,19 +72,19 @@
 (fn wit-package [(plan Plan) (dep manifest/WitPackage)] (result/T text/T text/T)
   (match dep
     ((Local dir) (variant _ Ok dir))
-    ((Pinned name local)
+    ((Named name local)
       (let/* [
         (dir (wit-path (get plan root) dep))
-        (base (path/resolve (get plan directory) (wit-owner (get plan root) name)))
-        (snapshot (match (map/get (get plan snapshots) base)
-          ((Some item) item)
-          (_ (raise (text/format "Missing locked WIT dependency '" name "'")))))]
-        (snapshot-wit snapshot base dir name :local local)))))
+        (base (path/resolve (get plan directory) (wit-owner (get plan root) name)))]
+        (match (map/get (get plan snapshots) base)
+          ((Some snapshot) (snapshot-wit snapshot base dir name :local local))
+          (_ (variant _ Ok dir)))))))
 
 (fn/private fingerprint [(dir text/T) (files (array/T text/T)) (load source/Loader)
-  (sources (option/T (map/T text/T text/T)))] (result/T text/T text/T)
+  (sources (option/T (map/T text/T text/T))) (directory text/T)] (result/T text/T text/T)
   (let/* [
     (lines ((vector/create text/T)))
+    (_ (if (text/= directory ".") () (vector/push lines (text/format "package " directory "\n"))))
     (_ (try/result (array/try-fold files "" (lambda [(previous text/T) (file text/T)] (result/T text/T text/T)
       (let/* [
         (_ (if (valid previous file) () (raise (text/format dir ": invalid dx.lock file inventory"))))
@@ -89,36 +97,43 @@
     (hash (text/join (array/of-vector lines) ""))))
 
 ; Computes a candidate inventory without changing the input order or retaining file contents.
-(fn inventory [(dir text/T) (names (array/T text/T)) (load source/Loader)] (result/T Inventory text/T)
+; A non-root package directory is included in the inventory digest.
+(fn inventory [(dir text/T) (names (array/T text/T)) (load source/Loader) (directory text/T :default ".")] (result/T Inventory text/T)
   (let/* [
+    (_ (if (manifest/git-directory directory) () (raise "invalid Git package directory")))
     (files (array/sorted names))
     (_ (if (array/any files (lambda [file] (text/= file "lib.dx"))) () (raise "missing staged lib.dx")))
-    (digest (try/result (fingerprint dir files load (variant _ None))))]
+    (digest (try/result (fingerprint dir files load (variant _ None) directory)))]
     (variant _ Ok (new Inventory files digest))))
 
 ; Verifies the entire inventory before interpreting any provider declarations.
 (fn verify [(dir text/T) (entry Entry) (load source/Loader) (workspace text/T :default ".")]
   (result/T Snapshot text/T)
   (let/* [
+    (package (package-directory entry))
+    (_ (if (manifest/git-directory package) () (raise (text/format dir ": invalid locked Git package directory"))))
     (sources ((map/create text/T text/T)))
-    (digest (try/result (fingerprint dir (get entry files) load (variant _ Some sources))))
+    (digest (try/result (fingerprint dir (get entry files) load (variant _ Some sources) package)))
     (file (path/join dir "lib.dx"))
     (input (match (map/get sources file)
       ((Some text) :when (text/= digest (get entry digest)) text)
       (_ (raise (text/format dir ": Git dependency content differs from dx.lock")))))
     (data (try/result (manifest/read input (get entry repository) :directory (path/join workspace dir))
       :map-error (lambda [why] (manifest/diagnostic file why))))]
-    (if (or (> (array/length (get data dependencies)) 0) (> (array/length (get data allowed)) 0))
-      (raise (text/format file ": pinned libraries cannot declare editable paths or grant repository access"))
-      (let wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why)))
+    (if (> (array/length (get data allowed)) 0)
+      (raise (text/format file ": pinned libraries cannot grant repository access"))
+      (let/* [
+        (pins (try/result (manifest/pinned-dependencies data (get entry repository) (get entry commit) package)
+          :map-error (lambda [why] (manifest/diagnostic file why))))
+        (wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))]
         (if (array/any (get entry files) (lambda [name]
           (and (text/ends-with name ".wit") (! (set/contains wit (path/parent name))))))
           (raise (text/format file ": undeclared WIT directory in Git inventory"))
-          (variant _ Ok (new Snapshot entry data sources)))))))
+          (variant _ Ok (new Snapshot entry (with data {git pins dependencies (array/literal manifest/Dependency)}) sources)))))))
 
 (struct/private State [(file text/T) (cache text/T) (load source/Loader) (workspace text/T)
   (entries (map/T text/T Entry))
-  (allowed (set/T text/T)) (repositories (set/T text/T)) (seen (set/T text/T))
+  (allowed (set/T text/T)) (repositories (map/T text/T text/T)) (packages (set/T text/T)) (seen (set/T text/T))
   (snapshots (map/T text/T Snapshot))])
 
 (struct/private Pending [(dir text/T) (name text/T) (entry Entry)])
@@ -135,6 +150,7 @@
     (name (match (map/get edges key) ((Some value) value) (_ (raise stale))))]
     (match (map/get (get state entries) name)
       ((Some entry) :when (and (text/= repo (get entry repository)) (text/= (get pin commit) (get entry commit))
+        (text/= (get pin directory) (package-directory entry))
         (manifest/valid-hex (get entry digest) 64))
         (variant _ Ok (new Pending (path/join (get state cache) (get entry digest)) name entry)))
       (_ (raise stale)))))
@@ -143,11 +159,18 @@
 
 (fn/private enqueue [(state State) (item Pending) (stack (list/T Pending))]
   (result/T (list/T Pending) text/T)
-  (let repo (get (get item entry) repository)
-    (if (! (set/insert (get state seen) (get item name))) (variant _ Ok stack)
-      (if (set/insert (get state repositories) repo)
-        (variant _ Ok (list/prepend item stack))
-        (raise (text/format (get state file) ": multiple pins for Git repository " repo))))))
+  (if (! (set/insert (get state seen) (get item name))) (variant _ Ok stack)
+    (let/* [
+      (entry (get item entry))
+      (repo (get entry repository))
+      (commit (get entry commit))
+      (key (package-key repo (package-directory entry)))
+      (_ (if (text/= (map/get-or (get state repositories) repo commit) commit) ()
+        (raise (text/format (get state file) ": multiple pins for Git repository " repo))))
+      (_ (if (set/insert (get state packages) key) ()
+        (raise (text/format (get state file) ": multiple entries for Git package " repo " at " (package-directory entry)))))]
+      (do (map/put (get state repositories) repo commit)
+        (variant _ Ok (list/prepend item stack))))))
 
 (fn/private wit-owner [(data manifest/T) (name text/T)] text/T
   (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) name)))
@@ -158,7 +181,7 @@
 (fn wit-path [(data manifest/T) (dep manifest/WitPackage)] text/T
   (match dep
     ((Local dir) dir)
-    ((Pinned name local) (path/resolve (wit-owner data name) local))))
+    ((Named name local) (path/resolve (wit-owner data name) local))))
 
 ; Different nicknames or a literal path can select the same locked package.
 (fn/private distinct-wit [(data manifest/T) (file text/T) (workspace text/T)] (result/T unit/T text/T)
@@ -235,7 +258,7 @@
     (_ (if (= (get doc version) 2) () (raise (text/format file ": unsupported dx.lock version"))))
     (allowed (permissions root))
     (state (new State file (path/resolve dir "_build/dx-deps") load workspace
-      (get doc libraries) allowed (set/create) (set/create) snapshots))
+      (get doc libraries) allowed (map/create) (set/create) (set/create) snapshots))
     (bound (try/result (bind state (path/join dir "lib.dx") root (get doc roots) true (list/empty))))
     (_ (try/result (visit state (get bound pending))))]
     (variant _ Ok (new Plan dir (get bound data) snapshots))))

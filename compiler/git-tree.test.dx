@@ -50,6 +50,15 @@
       (_ false))
       (result/is-err (sources (text/format (row "lib.dx") (row "host/link/provider.json" "120000")))))))
 
+(test "a scoped tree selection strips only the chosen package directory"
+  (let tree (text/format (row "lib.dx") (row "pkg/client/lib.dx") (row "pkg/client/wit/api.wit")
+    (row "pkg/client/src/api.dx") (row "pkg/client-other/api.dx" "120000"))
+    (and
+      (match (git-tree/blobs-for tree 40 (array/literal text/T) :directory "pkg/client")
+        ((Ok (:array {path "lib.dx"} {path "wit/api.wit"} {path "src/api.dx"})) true)
+        (_ false))
+      (result/is-err (git-tree/blobs-for tree 40 (array/literal text/T) :directory "pkg/client-other")))))
+
 (test "tree data requests preserve import order with full SHA-256 object IDs"
   (let/* [
     (id "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")

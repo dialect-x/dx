@@ -41,20 +41,26 @@ A shared repository is fetched once and a conflicting revision reports both depe
 Only the final validated graph can replace the lockfile.
 
 `dx fetch --plan [DIR]` reads only the selected `lib.dx` and prints the compiler's direct dependency plan as JSON.
-The `git` object maps nicknames to repositories and commits, `allowed` lists additional repositories and each entry in `paths` pairs a nickname with its normalized relative directory.
+The `git` object maps nicknames to repositories, commits and any selected subdirectories, `allowed` lists additional repositories and each entry in `paths` pairs a nickname with its normalized relative directory.
 The root plan includes the library `name` and an empty `dataFiles` array because only staged providers require data discovery.
 The command ignores standard input and leaves the lockfile and dependency cache untouched.
 
 [`dx fetch`](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
+Use `(git REPOSITORY COMMIT DIRECTORY)` to select a package below the repository root.
+Directory names are normalized inside the Git tree and the selected directory must contain a `lib.dx`.
+Path dependencies declared by a pinned package select sibling packages from that same repository and commit.
+The resolver rejects a path that leaves the pinned tree.
 Only the root authorizes repositories.
-Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
+Aliases of one repository, commit and normalized package directory share the same nominal types.
+Different directories at the selected revision can contribute separate libraries.
+`dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 Each snapshot contains the provider's `lib.dx`, its dX sources, its declared WIT files, its provider manifests and the private data files imported from exposed namespaces or their local dependencies.
 The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects all `.dx` files, direct `.wit` children of `wit/` and files at `host/<id>/provider.json` before requesting their blobs.
 After reading the provider's manifest, it adds direct `.wit` children of in-package directories selected by the provider's own component targets.
 Package-relative WIT paths stay inside the pinned tree and the lock records their full path so different directories can use the same filename.
 The WIT selection is independent of the dX source directory and includes interfaces even when the consumer imports only dX code.
-Rerun `dx fetch` to capture declared WIT directories in an existing pin.
+For a lock created before declared WIT directory support, generate and review the new lock in a clean copy without the old lock.
 Fetching preserves the WIT bytes and leaves world validation to the [component build](components.md).
 The [provider index](providers.md#indexing-a-dependency) checks locked provider manifests against the versioned WIT declarations.
 Provider builders and published build outputs stay outside provider discovery during fetching.
@@ -64,6 +70,7 @@ The [batch reader](../../compiler/git-blob.dx) checks every Git response against
 It [creates parent directories](../../.claude/skills/dx/references/commands/directories.md#creating-directories) inside the private snapshot and writes the original bytes with exclusive file creation.
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.
 The compiler sorts staged paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
+For a package below the repository root, the lock records its `directory` and the inventory digest includes that directory.
 Verification requires the recorded order and retains the verified source text for compilation.
 The driver publishes a staged directory with an [exact destination rename](../../.claude/skills/dx/references/commands/directories.md#renaming-files-and-directories).
 When two fetches install the same digest, both use the winning directory and verify its contents during final resolution.

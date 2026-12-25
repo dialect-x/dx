@@ -70,6 +70,7 @@
   (let/* [
     (repo (get pin repository))
     (commit (get pin commit))
+    (directory (get pin directory))
     (width (text/code-unit-length commit))
     (job (try/result (ask host (text/format "fetch\n" commit "\n" repo))))
     (_ (if (and (text/starts-with job ".fetch-") (! (text/contains job "/"))) ()
@@ -77,27 +78,30 @@
     (work (path/join (get host cache) job))
     (dir (path/join work "snapshot"))
     (tree (try/result (read (path/join work "tree"))))
-    (sources (try/result (git-tree/blobs-for tree width (array/literal text/T))))
+    (sources (try/result (git-tree/blobs-for tree width (array/literal text/T) :directory directory)))
     (_ (try/result (stage host work dir sources)))
     (file (path/join dir "lib.dx"))
     (data (try/result (manifest/read (try/result (read file)) repo :directory dir)
       :map-error (lambda [why] (manifest/diagnostic file why))))
-    (_ (if (or (> (array/length (get data dependencies)) 0) (> (array/length (get data allowed)) 0))
-      (raise "Pinned libraries cannot declare editable paths or grant repository access") ()))
-    (extra (array/filter (library/data-files data (lambda [name] (read (path/join dir name))))
+    (_ (if (> (array/length (get data allowed)) 0)
+      (raise "Pinned libraries cannot grant repository access") ()))
+    (pins (try/result (manifest/pinned-dependencies data repo commit directory)
+      :map-error (lambda [why] (manifest/diagnostic file why))))
+    (bound (with data {git pins dependencies (array/literal manifest/Dependency)}))
+    (extra (array/filter (library/data-files bound (lambda [name] (read (path/join dir name))))
       (lambda [file] (! (git-tree/provider-path file)))))
     (wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))
     (_ (set/remove wit "wit"))
     (selected (if (or (> (array/length extra) 0) (> (set/size wit) 0))
-      (try/result (git-tree/blobs-for tree width extra :wit (variant _ Some wit)))
+      (try/result (git-tree/blobs-for tree width extra :wit (variant _ Some wit) :directory directory))
       (array/literal git-tree/Blob)))
     (_ (if (> (array/length selected) 0) (try/result (stage host work dir selected)) ()))
     (names (array/map sources (lambda [blob] (get blob path))))
     (files (match (array/concat (array/literal (array/T text/T) names (array/map selected (lambda [blob] (get blob path)))))
       ((Some items) items)
       (_ (raise "Git inventory is too large"))))
-    (inventory (try/result (lock/inventory dir files read)))]
-    (variant _ Ok (new fetch-graph/Provider data inventory
+    (inventory (try/result (lock/inventory dir files read :directory directory)))]
+    (variant _ Ok (new fetch-graph/Provider bound inventory
       (lambda [] (publish host dir (get inventory digest)))))))
 
 ; Checks every cached snapshot and path dependency before optionally replacing the lockfile.

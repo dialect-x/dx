@@ -21,6 +21,17 @@
         "{\"name\":\"app\",\"git\":{},\"allowed\":[],\"paths\":[{\"nickname\":\"x\",\"directory\":\"../lib\"}],\"dataFiles\":[]}"))
     (_ false)))
 
+(test "Git package directories normalize inside the pinned tree"
+  (let/* [
+    (start "(library \"app\" (depend client (git \"../repo\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"")
+    (finish "\")))")]
+    (and
+      (match (manifest/read (text/format start "packages/./client/" finish))
+        ((Ok {git (:array {directory "packages/client"})}) true)
+        (_ false))
+      (array/all (array/literal text/T "../client" "packages/../../client" "/client" "" "packages/.GiT/client")
+        (lambda [dir] (rejects (text/format start dir finish) "package directory inside the Git tree"))))))
+
 (test "manifest shape and syntax errors keep their distinct diagnostics"
   (and (rejects "(library \"std\")" "expected (library")
     (rejects "(library \"a/b\")" "expected (library")
@@ -134,12 +145,12 @@
 
 (test "worlds resolve later library nicknames together with explicit directories"
   (match (manifest/target (named-package "(depend clock) (depend (path \"../size\"))") "step")
-    ((Ok {world (Some {packages (:array (Local "wit") (Local "../time/wit") (Local "../size"))})}) true)
+    ((Ok {world (Some {packages (:array (Local "wit") (Named "clock" "wit") (Local "../size"))})}) true)
     (_ false)))
 
 (test "the root world can come from a named library"
   (and (match (manifest/target (named-package "(from clock) (depend (path \"../size\"))") "step")
-    ((Ok {world (Some {packages (:array (Local "../time/wit") (Local "../size"))})}) true)
+    ((Ok {world (Some {packages (:array (Named "clock" "wit") (Local "../size"))})}) true)
     (_ false))
     (rejects (named-package "(from missing)") "dependency named 'missing'")
     (rejects (named-package "(from clock) (depend clock)") "duplicate WIT directory")
@@ -151,7 +162,7 @@
     " (world \"dx:motion/step@1.0.0\" (depend clock)))"
     " (depend clock (git \"../time\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
     (match (manifest/target declaration "step")
-      ((Ok {world (Some {packages (:array (Local "wit") (Pinned "clock" "wit"))})}) true)
+      ((Ok {world (Some {packages (:array (Local "wit") (Named "clock" "wit"))})}) true)
       (_ false))))
 
 (test "world nicknames require distinct declared dependency directories"

@@ -1,6 +1,7 @@
 (import module)
 (import std/reader)
 (import std/array)
+(import std/ascii)
 (import std/json)
 (import std/option)
 (import std/pair)
@@ -14,11 +15,11 @@
 ; Names a local library relative to the declaring manifest.
 (struct Dependency [(nickname text/T) (directory text/T)])
 
-; Binds a dependency nickname to an exact Git revision.
-(struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
+; Binds a dependency nickname to a package directory at an exact Git revision.
+(struct Pin [(nickname text/T) (repository text/T) (commit text/T) (directory text/T)])
 
-; Distinguishes a local WIT directory from a Git nickname awaiting lock resolution.
-(enum WitPackage (Local text/T) (Pinned text/T text/T))
+; Distinguishes a literal WIT directory from a directory in a named dependency.
+(enum WitPackage (Local text/T) (Named text/T text/T))
 
 ; Lists the package defining the selected world first, followed by its dependencies.
 (struct World [(id text/T) (packages (array/T WitPackage))])
@@ -118,10 +119,12 @@
     (if (and (relative raw) (single-line raw) (or (text/= directory ".") (module/valid-path directory)))
       (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
         ((Some edge)
-          (variant _ Ok (variant _ Local (try/result (wit-path fields seen (path/join (get edge directory) directory) pos)))))
+          (do
+            (try/result (wit-path fields seen (path/join (get edge directory) directory) pos))
+            (variant _ Ok (variant _ Named name directory))))
         (_ :when (vector/any (get fields git) (lambda [pin] (text/= (get pin nickname) name)))
           (if (set/insert seen (text/format "git:" name "\u0000" directory))
-            (variant _ Ok (variant _ Pinned name directory))
+            (variant _ Ok (variant _ Named name directory))
             (raise (reader/diagnostic "lib.dx" (get fields input) pos "duplicate WIT directory"))))
         (_ (raise (reader/diagnostic "lib.dx" (get fields input) pos
           (text/format "expected a dependency named '" name "'")))))
@@ -186,6 +189,22 @@
           (variant _ Ok (vector/push (get fields targets) (new Target name file world)))))
       (_ (raise (error (get item start) "expected a named command or component target"))))))
 
+; Checks the canonical path of a package directory within its Git tree.
+(fn git-directory [(directory text/T)] bool/T
+  (or (text/= directory ".")
+    (and (module/valid-path directory) (single-line directory)
+      (! (array/any (text/split directory "/") (lambda [part] (ascii/equal-ignore-case part ".git")))))))
+
+(fn/private git-dependency [(fields Fields) (name text/T) (raw text/T) (commit text/T) (directory text/T)]
+  (result/T unit/T text/T)
+  (let clean (path/normalize directory)
+    (if (and (relative directory) (single-line directory) (git-directory clean))
+      (if (or (valid-hex commit 40) (valid-hex commit 64))
+        (let repo (try/result (repository (get fields origin) raw))
+          (variant _ Ok (vector/push (get fields git) (new Pin name repo commit clean))))
+        (raise "expected a Git repository and full lowercase commit ID"))
+      (raise "expected a relative package directory inside the Git tree"))))
+
 (fn/private field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let invalid "invalid or repeated library field (expected source, expose, depend or allow-git)"
     (match (get item value)
@@ -207,10 +226,11 @@
       ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
         {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} {value (Text commit)}))}))
         :when (and (name-valid name) (set/insert (get fields names) name))
-        (if (or (valid-hex commit 40) (valid-hex commit 64))
-          (let repo (try/result (repository (get fields origin) raw))
-            (variant _ Ok (vector/push (get fields git) (new Pin name repo commit))))
-          (raise "expected a Git repository and full lowercase commit ID")))
+        (git-dependency fields name raw commit "."))
+      ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
+        {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} {value (Text commit)} {value (Text directory)}))}))
+        :when (and (name-valid name) (set/insert (get fields names) name))
+        (git-dependency fields name raw commit directory))
       (_ (raise invalid)))))
 
 (fn/private wit-field [(fields Fields) (item reader/Form) (edges (array/T reader/Form))] (result/T unit/T text/T)
@@ -254,6 +274,14 @@
 (fn read [(input text/T) (origin text/T :default ".") (directory text/T :default ".")] (result/T T text/T)
   (let doc (try/result (reader/read input) :map-error (lambda [error] (reader/format-error "manifest" input error)))
     (from-document input doc origin directory)))
+
+; Resolves a pinned package's path dependencies within its repository and revision.
+(fn pinned-dependencies [(data T) (repo text/T) (commit text/T) (directory text/T)] (result/T (array/T Pin) text/T)
+  (let local (try/result (array/try-map (get data dependencies) (lambda [edge] (result/T Pin text/T)
+    (let target (path/resolve directory (get edge directory))
+      (if (git-directory target) (variant _ Ok (new Pin (get edge nickname) repo commit target))
+        (raise (text/format "Pinned path dependency '" (get edge nickname) "' leaves the Git tree")))))))
+    (result/of-option (array/concat (array/literal _ (get data git) local)) "Too many Git dependencies")))
 
 ; Lists the WIT directories owned by a pinned package.
 ; Rejects literal filesystem paths that leave the pinned tree and leaves named Git dependencies to the graph resolver.
@@ -309,7 +337,8 @@
   (let/* [
     (git (array/map (get data git) (lambda [pin]
       (text/format (json/quote (get pin nickname)) ":{\"repository\":" (json/quote (get pin repository))
-        ",\"commit\":" (json/quote (get pin commit)) "}"))))
+        ",\"commit\":" (json/quote (get pin commit))
+        (if (text/= (get pin directory) ".") "" (text/format ",\"directory\":" (json/quote (get pin directory)))) "}"))))
     (allowed (array/map (get data allowed) json/quote))
     (paths (array/map (get data dependencies) (lambda [edge]
       (text/format "{\"nickname\":" (json/quote (get edge nickname))

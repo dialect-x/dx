@@ -114,7 +114,7 @@ grep -Fq 'not allowed by root: ../outside' ../err
 editable=$(snapshot right '(depend data (path "../common"))' "$reader")
 plan "$editable"
 check 1 fetch
-grep -Fq 'cannot declare editable paths' ../err
+grep -Fq 'leaves the Git tree' ../err
 cmp dx.lock ../original
 
 # Both parents now select a revision that changes only the leaf's CSV table.
@@ -133,3 +133,77 @@ assert common['digest'] != sys.argv[2]
 PY
 check 0 run "$entry"
 printf 'changed\n' | cmp - ../out
+
+mkdir -p "$repos/monorepo/pkg"/{client/wit,events/wit,unused} wit
+printf '%s\n' 'package demo:app@1.0.0; world root {}' >wit/root.wit
+(
+  cd "$repos/monorepo"
+  fixture_git init -q
+  printf '%s\n' '(library "unused-root")' >lib.dx
+  printf '%s\n' '(library "client" (depend data (path "../events")) (expose api)
+    (wit (depend data))
+    (target widget (component "api.dx") (world "demo:client/widget@1.0.0" (depend data))))' >pkg/client/lib.dx
+  printf '%s\n' '(import data/api :as event) (fn make [] event/T (event/make))' >pkg/client/api.dx
+  printf '%s\n' '(library "events" (expose api))' >pkg/events/lib.dx
+  printf '%s\n' '(struct/opaque T [(value i32/T)]) (fn make [] T (new T 42)) (fn read [(item T)] i32/T (get item value))' >pkg/events/api.dx
+  printf '%s\n' 'package demo:client@1.0.0; world widget { use demo:events/values@1.0.0.{count}; }' >pkg/client/wit/root.wit
+  printf '%s\n' 'package demo:events@1.0.0; interface values { type count = s32; }' >pkg/events/wit/root.wit
+  ln -s ../client/api.dx pkg/unused/ignored.dx
+  fixture_git add .
+  fixture_git commit -qm 'Sibling packages'
+)
+revision=$(cd "$repos/monorepo" && fixture_git rev-parse HEAD)
+printf '(library "app" (depend caller (git "../repos/monorepo" "%s" "pkg/client"))\n(depend direct (git "../repos/monorepo" "%s" "pkg/events"))\n(depend again (git "../repos/monorepo/" "%s" "./pkg/events/")))' \
+  "$revision" "$revision" "$revision" >lib.dx
+printf '%s\n' '(import std/cli) (import caller/api :as client) (import direct/api :as events) (import again/api :as alias)
+(fn same [(item alias/T)] i32/T (events/read item))
+(fn main [] unit/T (cli/println (same (client/make))))' >main.dx
+mkdir "$work/trace-bin"
+ln -s "$(type -P git)" "$work/trace-bin/real-git"
+(set -C; cat >"$work/trace-bin/git" <<'SH'
+#!/bin/sh
+if [ "${5-}" = fetch ]; then printf '%s\n' fetch >> "${0%/*}/trace"; fi
+exec "${0%/*}/real-git" "$@"
+SH
+)
+chmod +x "$work/trace-bin/git"
+PATH="$work/trace-bin:$PATH" check 0 fetch
+printf 'fetch\n' | cmp - "$work/trace-bin/trace"
+printf 'client %s\nevents %s\n' "$revision" "$revision" | cmp - ../out
+cp dx.lock ../subdirectory.lock
+python3 -I - "$revision" <<'PY'
+import json
+import pathlib
+import sys
+
+lock = json.loads(pathlib.Path('dx.lock').read_bytes())
+assert lock['roots'] == {'caller': 'client', 'direct': 'events', 'again': 'events'}
+assert list(lock['libraries']) == ['client', 'events']
+for name, entry in lock['libraries'].items():
+    assert entry['repository'] == '../repos/monorepo'
+    assert entry['commit'] == sys.argv[1]
+    assert entry['directory'] == 'pkg/' + name
+    assert entry['files'] == ['api.dx', 'lib.dx', 'wit/root.wit']
+assert lock['libraries']['client']['dependencies'] == {'data': 'events'}
+assert lock['libraries']['events']['dependencies'] == {}
+lock['libraries']['events']['directory'] = 'pkg/client'
+pathlib.Path('../wrong-directory.lock').write_text(json.dumps(lock))
+PY
+check 0 fetch --locked
+cmp ../subdirectory.lock dx.lock
+mv "$repos/monorepo" ../offline-monorepo
+check 0 run "$entry"
+printf '42\n' | cmp - ../out
+check 0 deps --json
+python3 -I -c 'import json,sys
+libs = json.load(sys.stdin)["libraries"]
+assert {p["name"]: p["git"]["directory"] for p in libs if "git" in p} == {"client": "pkg/client", "events": "pkg/events"}' <../out
+check 0 deps --json --package-index
+python3 -I -c 'import json,sys
+packages = json.load(sys.stdin)["packages"]
+assert packages["client"]["targets"]["widget"]["world"] == "demo:client/widget@1.0.0"
+assert packages["events"]["interfaces"] == ["demo:events/values@1.0.0"]' <../out
+cp ../wrong-directory.lock dx.lock
+check 1 check "$entry"
+grep -Fq 'stale Git dependency' ../err
+cp ../subdirectory.lock dx.lock

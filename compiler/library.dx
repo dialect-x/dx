@@ -143,7 +143,7 @@
             (dir (path/resolve (get owner directory) (get (array/get edges i) directory)))
             (next (list/prepend (with current {index (+ i 1)}) rest))
             (file (get owner file))
-            (_ (if (set/insert (get current seen) dir) ()
+            (_ (if (or (set/insert (get current seen) dir) (map/contains (get graph snapshots) dir)) ()
               (raise (text/format file ": duplicate dependency directory '" dir "'"))))]
             (match (map/get (get graph directories) dir)
               ((Some prior)
@@ -298,9 +298,12 @@
         (entry (get snapshot entry))
         (repo (json/quote (get entry repository)))
         (commit (json/quote (get entry commit)))
-        (digest (json/quote (get entry digest)))]
-        (if json (text/format ",\"git\":{\"repository\":" repo ",\"commit\":" commit ",\"digest\":" digest "}")
-          (text/format "\n    (git " repo " " commit " " digest ")"))))))
+        (digest (json/quote (get entry digest)))
+        (directory (get entry directory))]
+        (if json (text/format ",\"git\":{\"repository\":" repo ",\"commit\":" commit ",\"digest\":" digest
+          (match directory ((Some path) (text/format ",\"directory\":" (json/quote path))) (_ "")) "}")
+          (text/format "\n    (git " repo " " commit " " digest
+            (match directory ((Some path) (text/format " " (json/quote path))) (_ "")) ")"))))))
 
 (fn/private target-info [(lib T) (quote-path (-> text/T text/T)) (json bool/T)] text/T
   (let/* [
