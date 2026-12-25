@@ -343,7 +343,7 @@ invoke 1 check "${named[@]}"
 expect_text "$stderr" 'lib.dx:2:11: duplicate target'
 target ../left/api.dx
 invoke 1 build "${named[@]}" -o "$output"
-expect_text "$stderr" 'lib.dx:2:26: expected a .dx file'
+expect_text "$stderr" 'lib.dx:2:26: expected a .dx file relative to the package'
 ln -s ../left/api.dx link.dx
 target link.dx
 invoke 1 build "${named[@]}" -o "$output"
@@ -450,6 +450,37 @@ with subprocess.Popen([sys.argv[1], 'check', '--compiler', sys.argv[2], '--works
     worker.stdin.close()
     assert worker.wait() == 0 and worker.stderr.read() == ''
 PY_SESSION
+  (
+    cd app
+    write nested/app/src/lib.dx '(library "closer" (target same (command "entry.dx")))'
+    write nested/app/src/entry.dx $'(import measure/size)\n(import std/cli)\n(import std/text)\n(fn main [] unit/T (cli/println (text/format (size/width))))'
+    put nested/app '(library "app" (source "src") (depend measure (path "../units")) (target nested (command "src/entry.dx")))'
+    selected=("${compiler[@]}" --workspace .. --target nested)
+    invoke 0 check "${selected[@]}"
+    invoke 0 run "${selected[@]}"
+    expect_stdout 3
+    invoke 0 build "${selected[@]}" -o "$checks/nested.wasm"
+    capture 0 wasmtime "$checks/nested.wasm"
+    expect_stdout 3
+    invoke 0 build "${selected[@]}" --format wat -o "$checks/nested.wat"
+    expect_text "$checks/nested.wat" '(module'
+    invoke 0 build "${compiler[@]}" --workspace .. --source-map --target nested -o "$checks/mapped.wasm"
+    expect_text "$checks/mapped.wasm.map" 'app/src/entry.dx'
+    invoke 2 build "${selected[@]}" -o dx.lock
+    expect_text "$stderr" 'Invalid output path: dx.lock'
+    test ! -e dx.lock
+    (
+      cd src
+      invoke 1 check "${compiler[@]}" --workspace ../.. --target same
+      expect_text "$stderr" 'app/src/entry.dx:1:1:'
+      expect_text "$stderr" 'measure/size.dx: not found'
+    )
+    ln -s src alias
+    put nested/app '(library "app" (target nested (command "alias/entry.dx")))'
+    invoke 1 check "${selected[@]}"
+    expect_text "$stderr" 'expected a regular command entry inside the package'
+    put nested/app '(library "app" (source "src") (depend measure (path "../units")) (expose view))'
+  )
   printf '%s\n' list test | "$repo/dx" test "${context[@]}" --stdio "$test" >"$stdout" 2>"$stderr"
   expect_text "$stdout" '"stdout":"app/tests/width 令.test.dx:2:15 width\n"'
   expect_text "$stdout" '"stdout":"ok app/tests/width 令.test.dx · width\n1 passed, 0 failed, 0 file errors\n"'

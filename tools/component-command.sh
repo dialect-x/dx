@@ -76,7 +76,7 @@ component_frame() {
     IFS= read -r -d '' digest || return 1
     [[ $path != /* && /$path/ != */../* ]] || return 1
     if [[ $path == std/* ]]; then file=$repo/$path
-    else file=${root%/}/$path
+    else file=${root%/}/${path#./}
     fi
     if [[ $digest == - ]]; then
       [[ ! -e $file && ! -L $file ]] || return 1
@@ -86,7 +86,7 @@ component_frame() {
       [[ ${sum%% *} == "$digest" ]] || return 1
       files+=("$file")
       if [[ $file == "$PWD/lib.dx" ]]; then manifest=1; fi
-      if [[ $path == "$entry" ]]; then main=1; fi
+      if [[ $file == "${root%/}/$entry" ]]; then main=1; fi
     fi
     if [[ $file == "$PWD/dx.lock" ]]; then lock=1; fi
   done
@@ -98,7 +98,7 @@ component_frame() {
 # A single record binds the core, host declarations and source digests to the compiler.
 component_snapshot() {
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-component-v1 key record digest expected
-  key=$({ printf '%s\0' "$root" "$entry" "$repo"; sha256sum <"$compiler"; sha256sum <"$decoder"; } | sha256sum)
+  key=$({ printf '%s\0' "$root" "$entry" "$repo" "$owner"; sha256sum <"$compiler"; sha256sum <"$decoder"; } | sha256sum)
   key=${key%% *}
   record=$cache/$key
   if [[ -f $record && ! -L $record ]] && {
@@ -108,7 +108,9 @@ component_snapshot() {
     return 0
   fi
   local host=$repo/lib/build-host status=0
-  local -a args=(--dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen --entry "$entry" --library component-inputs)
+  local -a args=(--dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen --entry "$entry" --library)
+  if [[ -n ${DX_TARGET_LIBRARY-} ]]; then args+=(--library-root "$owner"); fi
+  args+=(component-inputs)
   "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer "${args[@]}" </dev/null >"$work/reply" 2>"$work/error" || status=$?
   if [[ $status == 4 && $(<"$work/error") == DXSCALAR1 ]]; then
     if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
@@ -480,7 +482,7 @@ component_command() (
   set -eo pipefail
   unset GLOBIGNORE
   shopt -s nullglob dotglob
-  local compiler=$1 root entry=${3##*/} output=$4 artifact=$5 target=$6 world resolved dest path
+  local compiler=$1 root entry=$3 owner=. output=$4 artifact=$5 target=$6 world resolved dest path
   local work stage= run_module decoder hosts bundle= published_triple= published_profile= invocation=
   local plan_file= report_plan=0
   local -a composition_plan=()
@@ -503,7 +505,11 @@ component_command() (
     echo 'Expected an entry inside the granted workspace' >&2
     exit 1
   fi
-  if [[ $root != "$PWD" ]]; then entry=${PWD#"${root%/}/"}/$entry; fi
+  if [[ $entry == /* ]]; then entry=${entry#"${PWD%/}/"}; fi
+  if [[ $root != "$PWD" ]]; then
+    owner=${PWD#"${root%/}/"}
+    if [[ -n $entry ]]; then entry=$owner/$entry; fi
+  fi
   shift 6
   if [[ $artifact == compose && ${1-} == --verify-plan ]]; then
     plan_file=$2

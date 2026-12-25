@@ -42,10 +42,19 @@ function sourceDirectory(path) {
 }
 
 /** Resolves a compiler workspace independently of the script's runtime grants. */
-export function sourceLayout(entry, workspace) {
+export function sourceLayout(entry, workspace, owner) {
   const dir = sourceDirectory(dirname(resolve(entry)))
   // The platform resolves workspace links before parent components on every supported Node version.
-  const root = workspace ? realpathSync.native(workspace) : dir
+  const root = workspace ? realpathSync.native(workspace) : owner || dir
+  if (owner) {
+    const libraryRoot = relative(root, owner) || '.'
+    const file = relative(root, join(dir, basename(entry)))
+    if (libraryRoot === '..' || libraryRoot.startsWith('../') ||
+        (libraryRoot === '.' ? file.startsWith('../') : !file.startsWith(libraryRoot + '/'))) {
+      throw new Error('Expected an entry inside the granted package')
+    }
+    return {root, file, library: true, libraryRoot}
+  }
   const prefix = relative(root, dir)
   if (prefix === '..' || prefix.startsWith('../')) throw new Error('Expected an entry inside the granted workspace')
   const library = !!statSync(join(dir, 'lib.dx'), {throwIfNoEntry: false})
@@ -56,8 +65,8 @@ export function sourceLayout(entry, workspace) {
 }
 
 /** Runs a synchronous source query with an isolated import root for piped input. */
-export function withSourceLayout(entry, workspace, query, emptyRoot) {
-  if (entry !== '-') return query(sourceLayout(entry, workspace))
+export function withSourceLayout(entry, workspace, query, emptyRoot, owner) {
+  if (entry !== '-') return query(sourceLayout(entry, workspace, owner))
   // The compiler expects two preopens even when only standard imports are available.
   const scratch = workspace || emptyRoot ? null : mkdtempSync(join(tmpdir(), 'dx-stdin-'))
   try {
@@ -216,7 +225,8 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
   return ['run', '-W', compilerFeatures, '-O', initial,
     ...(options.scalar ? ['--env', 'DX_SCALAR_HOST=' + options.scalar] : []),
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
-    '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
+    '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []),
+    ...(layout.libraryRoot ? ['--library-root', layout.libraryRoot] : []), ...(block ? ['--test-block'] : []), query, ...names]
 }
 
 const digest = /^[0-9a-f]{64}$/
@@ -448,7 +458,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
   let layout
   try {
     // Builds already have a private empty directory until the compiler returns.
-    await withSourceLayout(entry, workspace, run, output && dirname(output))
+    await withSourceLayout(entry, workspace, run, output && dirname(output), process.env.DX_TARGET_LIBRARY)
   } catch (error) {
     const message = error.stderr?.toString().trimEnd() || error.message
     console.error(layout ? sourceDiagnostic(message, layout) : message)

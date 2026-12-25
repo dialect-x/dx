@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Allow named command and component targets to use entry files under the declaring package's subdirectories.
-Check, build and run those targets with the package's library context and preserve source locations for diagnostics and source maps.
+Publish composed guests as a directory bundle with an inventory that names the composed component and its verified composition plan.
+Validate both against the same staged inputs and preserve the previous inventory if composition or verification fails.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -169,6 +169,7 @@ On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) c
 The launcher can reuse the previous verified compiler after undo and reduces Wasmtime startup time for filtered tests of a changed checkout compiler.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 Checks and tests can [find the enclosing library](docs/spec/commands.md#finding-the-library-for-a-nested-entry) for each nested source or named buffer within the granted workspace.
+[Named command and component targets](docs/spec/components.md#named-commands) can use nested entry files with the declaring package's import context and their own source locations.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
@@ -198,10 +199,10 @@ Search and selection split streams larger than 8 MiB and preserve result and err
 The [v0.4.0 Linux rehearsal](docs/spec/milestones.md#v040-release-milestone) passed with the library development loop included.
 
 With an empty library check cache, the compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
-Named and direct checks share verified results and reread the manifest on every request.
+Named and direct checks of sibling entries share verified results and reread the manifest on every request.
 The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1 and optionally the monotonic clock.
 A small dX command resolves named command entries from the current manifest on each default build and run.
-Named targets share verified Wasm builds with direct entry files and support `--source-map`.
+Named targets with sibling entries share verified Wasm builds with direct entry files and named commands support `--source-map` for nested entries too.
 The optional native build host supports compile-time expressions.
 On Linux amd64, single-invocation and [resident Wasm builds](docs/spec/sessions.md) support local and workspace library commands and modules under the same directory grants as the checker.
 The [native publisher](docs/spec/launcher.md#single-file-publication) validates saved modules again after dX verifies the recorded inputs.

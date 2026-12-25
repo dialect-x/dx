@@ -1091,7 +1091,7 @@ function checkCold(launches) {
     symlinkSync('main.dx.saved', main)
     const linked = checkTarget()
     assert.equal(linked.status, 1, linked.stderr)
-    assert.equal(linked.stderr, 'lib.dx: expected a regular command entry beside the manifest: main.dx\n')
+    assert.equal(linked.stderr, 'lib.dx: expected a regular command entry inside the package: main.dx\n')
     for (const mode of ['check', 'build', 'run']) {
       const result = spawnSync(dx, [mode, '--target', 'missing'], {
         cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',

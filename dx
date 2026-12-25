@@ -92,6 +92,7 @@ if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
   echo 'DX_CACHE_DIR must be an absolute path' >&2
   exit 2
 fi
+unset DX_TARGET_LIBRARY
 mode=$1
 shift
 # A prebuilt module goes directly to the restricted linker.
@@ -997,19 +998,27 @@ inspection_file() {
   [[ ( ${2-} == --test-block || ( ${2-} == --skip-size && -d $dir && -x $dir ) ||
        ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
      ( ! $dir -ef $repo/compiler || $OSTYPE == linux* || ${3-} == --inspect ) &&
-     ( ! -L $dir/lib.dx || ( ${3-} == --inspect && -f $dir/lib.dx ) ) &&
+     ( -n ${DX_TARGET_LIBRARY-} || ! -L $dir/lib.dx || ( ${3-} == --inspect && -f $dir/lib.dx ) ) &&
      $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
   # Validate containment for every file, but grant the wider root only to a library.
-  local root=$dir relative=${entry##*/}
+  local root=${DX_TARGET_LIBRARY:-$dir} relative owner
   if [[ -n ${1-} ]]; then
     [[ /$compiler != */../* && -d $repo/std && ! -L $repo/tools && ! -L $repo/tools/standalone.mjs ]] &&
       physical_directory "$1" || return 1
-    relative=${entry#"${root%/}/"}
-    [[ $relative != "$entry" ]] || return 3
   fi
+  relative=${entry#"${root%/}/"}
+  [[ $relative != "$entry" ]] || return 3
   # The ancestor search uses the whole workspace grant without changing the entry spelling.
   source=(--entry "${entry##*/}")
-  if (( ${find_library:-0} )); then
+  if [[ -n ${DX_TARGET_LIBRARY-} ]]; then
+    owner=.
+    if [[ $root != "$DX_TARGET_LIBRARY" ]]; then
+      owner=${DX_TARGET_LIBRARY#"${root%/}/"}
+      [[ $owner != "$DX_TARGET_LIBRARY" ]] || return 3
+    fi
+    dir=$root
+    source=(--entry "$relative" --library --library-root "$owner")
+  elif (( ${find_library:-0} )); then
     dir=$root
     source=(--entry "$relative" --library --find-library)
   elif [[ -e $dir/lib.dx ]]; then
@@ -1465,6 +1474,10 @@ resolve_target() {
   fields=()
   while IFS= read -r field; do fields+=("$field"); done <<< "$plan"
   entry=${fields[0]}
+  if [[ $entry == */* ]]; then
+    DX_TARGET_LIBRARY=$(pwd -P)
+    export DX_TARGET_LIBRARY
+  fi
   if (( ${#fields[@]} >= 3 )); then
     component=("${fields[@]:1}")
     # A WIT index needs the declared world and can precede the guest source.
@@ -1483,8 +1496,14 @@ resolve_target() {
     echo 'Invalid compiler target response.' >&2
     exit 1
   fi
-  if [[ $entry != *.dx || $entry == */* || -L $entry || ! -f $entry ]]; then
-    echo "lib.dx: expected a regular command entry beside the manifest: $entry" >&2
+  require_target_entry
+}
+require_target_entry() {
+  local dir=.
+  if [[ $entry == */* ]]; then dir=${entry%/*}; fi
+  if [[ $entry != *.dx || ${entry##*/} == -* || -L $entry || ! -f $entry ]] ||
+     { [[ $dir != . ]] && [[ $(cd -P -- "$dir" && pwd -P) != "${DX_TARGET_LIBRARY%/}/$dir" ]]; }; then
+    echo "lib.dx: expected a regular command entry inside the package: $entry" >&2
     exit 1
   fi
 }
@@ -2122,10 +2141,7 @@ if [[ ${1-} == --target ]]; then
       [[ $# == 2 && $1 == -o && -n $2 && $2 != -* ]] || { usage; exit 2; }
     fi
     resolve_target "$standalone" "$compose_target" wit-json
-    if [[ $entry != *.dx || $entry == */* || -L $entry || ! -f $entry ]]; then
-      echo "lib.dx: expected a regular command entry beside the manifest: $entry" >&2
-      exit 1
-    fi
+    require_target_entry
     if (( compose_discover )); then
       compose_flags=("${compose_flags[@]:0:5}" --discover-providers "" "${compose_flags[@]:5}")
     elif (( ${#provider_dependencies[@]} == 0 )); then
@@ -2293,8 +2309,10 @@ check_file() (
   workspace_entry --skip-size || exit 2
   if [[ -n $local_seed && -z $target_name ]]; then session_image=; session_compiler; fi
   if (( find_library )); then cache+=-find-library; fi
+  if [[ -n ${DX_TARGET_LIBRARY-} ]]; then cache+=-target; fi
   if [[ ${source[2]-} == --library && $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
-      digest=$(sha256sum <"$session_image") && key=$(printf '%s\0%s' "$dir" "$entry" | sha256sum); then
+      digest=$(sha256sum <"$session_image") &&
+      key=$({ printf '%s\0%s' "$dir" "$entry"; if [[ -n ${DX_TARGET_LIBRARY-} ]]; then printf '\0%s' "${source[4]}"; fi; } | sha256sum); then
     digest=${digest%% *}
     record=$cache/${key%% *}
     if [[ -f $record && ! -L $record ]] &&
@@ -2314,7 +2332,7 @@ check_file() (
     query=(check-inputs -- --library-proof "$dir" "$repo" "$digest")
   else
     stream_work || exit 2
-    if (( find_library )) || [[ ${#source[@]} == 3 && -f $portable ]]; then query=(check -- --locations "$dir" "$repo")
+    if (( find_library )) || [[ -n ${DX_TARGET_LIBRARY-} || ( ${#source[@]} == 3 && -f $portable ) ]]; then query=(check -- --locations "$dir" "$repo")
     else query=(check -- --status "$dir" "$repo")
     fi
   fi
@@ -2446,7 +2464,7 @@ if [[ $mode == check ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
   runner+=("" "$workspace" "$entry" "" "$format")
-  if [[ $entry != - ]] && { (( find_library )) || [[ -f ${entry%/*}/lib.dx ]]; }; then
+  if [[ $entry != - ]] && { (( find_library )) || [[ -n ${DX_TARGET_LIBRARY-} || -f ${entry%/*}/lib.dx ]]; }; then
     if check_file; then exit 0
     elif [[ $? == 1 ]]; then exit 1
     elif (( find_library )); then
@@ -2545,6 +2563,12 @@ case $mode in
     elif [[ $entry -ef $output || -d $output || $local_seed -ef $output || $standalone -ef $output ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
+    elif [[ -n ${DX_TARGET_LIBRARY-} ]] &&
+         { [[ $output -ef $DX_TARGET_LIBRARY/lib.dx || $output -ef $DX_TARGET_LIBRARY/dx.lock ]] ||
+           [[ ${output##*/} == dx.lock && ${output%/*}/ -ef $DX_TARGET_LIBRARY ]] ||
+           [[ $output == dx.lock && . -ef $DX_TARGET_LIBRARY ]]; }; then
+      echo "Invalid output path: $output" >&2
+      exit 2
     fi ;;
   *) usage; exit 2 ;;
 esac
@@ -2565,7 +2589,7 @@ if [[ $entry != - && $entry != *.dx && ( ( $entry != *.json && $entry != *.csv )
 fi
 # Pass the same grants and pinned checkout generation to both publishers.
 publish_build() {
-  "$host" "$@" "${session[@]:1}" "$session_root" "$repo/std" "${entry%/*}/lib.dx" "$repo/tools" \
+  "$host" "$@" "${session[@]:1}" "$session_root" "$repo/std" "${DX_TARGET_LIBRARY:-${entry%/*}}/lib.dx" "$repo/tools" \
     "${plain_compiler[@]}" "${build_env[@]}" --env DX_SCALAR_HOST=binary --dir "$session_root::." --dir "$repo/std::std" \
     "$session_image" --std-preopen "${session_source[@]}" session publish "$session_root" "$repo"
 }
@@ -2720,22 +2744,28 @@ mapped_compile() {
   trace_mode=trace
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-trace-v1 key dir=$root
   local -a proof=() source=(--entry "$name")
-  # Only diagnose an outside entry after checking its physical directory.
-  (cd -P -- "$dir" && [[ $PWD == "$dir" && ! -L lib.dx ]]) || return 1
-  if [[ -n $workspace ]]; then
-    stream_arguments "$workspace" && workspace_root "$workspace" && stream_arguments "$root" || return 1
-    name=${entry#"${root%/}/"}
-    if [[ $name == "$entry" ]]; then
-      echo 'Expected an entry inside the granted workspace' >&2
-      exit 1
-    fi
-  fi
-  if [[ -e $dir/lib.dx ]]; then
-    [[ -f $dir/lib.dx ]] || return 1
-    source=(--entry "$name" --library)
-  else
-    # Loose files only receive their own directory even inside a wider workspace.
+  if [[ -n ${DX_TARGET_LIBRARY-} ]]; then
+    local label=$entry heap
+    inspection_file "$workspace" --defer-heap || return 1
     root=$dir
+  else
+    # Only diagnose an outside entry after checking its physical directory.
+    (cd -P -- "$dir" && [[ $PWD == "$dir" && ! -L lib.dx ]]) || return 1
+    if [[ -n $workspace ]]; then
+      stream_arguments "$workspace" && workspace_root "$workspace" && stream_arguments "$root" || return 1
+      name=${entry#"${root%/}/"}
+      if [[ $name == "$entry" ]]; then
+        echo 'Expected an entry inside the granted workspace' >&2
+        exit 1
+      fi
+    fi
+    if [[ -e $dir/lib.dx ]]; then
+      [[ -f $dir/lib.dx ]] || return 1
+      source=(--entry "$name" --library)
+    else
+      # Loose files only receive their own directory even inside a wider workspace.
+      root=$dir
+    fi
   fi
   mapped_root=$root
   if (( ${#source[@]} == 2 )) && [[ $query == mapped-build && $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
@@ -2880,19 +2910,19 @@ reuse_wasm() {
 }
 # Compile only command targets whose retained imports the plain runner can provide.
 build_target() {
-  local host=$repo/lib/build-host status=0 diagnostic=3
-  local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default && -z $workspace &&
-     $PWD != *::* && $repo != *::* && ! -L $repo/std && -f lib.dx && ! -L lib.dx &&
-     -f $entry && ! -L $entry && ${entry##*/} != -* ]] && check_destination &&
-    type -P wasm-tools >/dev/null && stream_arguments "$repo" "$entry" &&
-    (cd -P -- . && [[ $PWD == "${entry%/*}" ]]) || return 1
+  local host=$repo/lib/build-host status=0 diagnostic=3 label=$entry dir heap
+  local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer) source=()
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default &&
+     ( -z $workspace || -n ${DX_TARGET_LIBRARY-} ) &&
+     ! -L $repo/std && -f lib.dx && ! -L lib.dx && ${entry##*/} != -* ]] && check_destination &&
+    type -P wasm-tools >/dev/null && stream_arguments "$repo" "$entry" "$workspace" &&
+    inspection_file "$workspace" --defer-heap || return 1
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
     args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
     diagnostic=1
   fi
-  "${args[@]}" --dir "$PWD::." --dir "$repo/std::std" "$standalone" --std-preopen \
-    --entry "${entry##*/}" --library build -- --command "$PWD" "$repo" \
+  "${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$standalone" --std-preopen \
+    "${source[@]}" build -- --command "$dir" "$repo" \
     </dev/null >"$run_module" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] && validate_core "$run_module"
@@ -2911,7 +2941,7 @@ run_file() {
 }
 # The library publisher sees a private Wasm output while the linker writes the executable.
 native_destination() {
-  local path=$1 dir=${entry%/*}
+  local path=$1 dir=${DX_TARGET_LIBRARY:-${entry%/*}}
   if [[ $path != /* ]]; then path=$PWD/$path; fi
   [[ ! -L $path ]] && check_destination "$path" || return 1
   if [[ $entry != - && -f $dir/lib.dx ]]; then
@@ -2968,7 +2998,7 @@ if [[ $format == native ]]; then
     echo "Invalid output path: $output" >&2
     exit 2
   fi
-  if [[ $entry != - && -f ${entry%/*}/lib.dx ]] && run_file; then :
+  if [[ $entry != - && -f ${DX_TARGET_LIBRARY:-${entry%/*}}/lib.dx ]] && run_file; then :
   elif [[ $compiler_format == run ]] && reuse_wasm; then :
   elif ! native_compile; then
     echo 'Cannot compile native command. Check the compiler and installed build host.' >&2
@@ -2990,7 +3020,7 @@ elif (( stream )); then
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
   script_features "$trace_mode"
   imports=$command_imports
-elif [[ $mode == run && ${#map_flags[@]} == 0 && -f ${entry%/*}/lib.dx ]] && run_file; then
+elif [[ $mode == run && ${#map_flags[@]} == 0 && -f ${DX_TARGET_LIBRARY:-${entry%/*}}/lib.dx ]] && run_file; then
   imports=$command_imports
 elif [[ -n $target_name && $compiler_format == run && ( $mode != run || ! -x $repo/lib/build-host ) ]] && build_target; then
   imports='false false false'
@@ -2999,7 +3029,8 @@ elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; 
 elif [[ -n $native_once && $mode == run && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/lib.dx ]] && run_file; then
   imports=$command_imports
 else
-  if [[ -n $native_once && $mode == build && $entry != - && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/lib.dx ]] && check_destination; then
+  if [[ -n $native_once && $mode == build && $entry != - && ${#map_flags[@]} == 0 &&
+        ( -n ${DX_TARGET_LIBRARY-} || ! -f ${entry%/*}/lib.dx ) ]] && check_destination; then
     if publish_file </dev/null; then exit 0
     else
       case $? in 1) exit 1 ;; 3) exit 2 ;; esac

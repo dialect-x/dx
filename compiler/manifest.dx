@@ -149,9 +149,9 @@
           (_ (if (and (name-valid name) (! (text/starts-with name "-"))) () (raise (error pos "invalid target name"))))
           (_ (if (set/insert (get fields target-names) name) ()
             (raise (error pos (text/format "duplicate target '" name "'")))))
-          (_ (if (and (module/valid-path file) (! (text/contains file "/")) (text/ends-with file ".dx")
-            (> (text/code-unit-length file) 3) (single-line file)) ()
-            (raise (error at "expected a .dx file beside the manifest"))))
+          (_ (if (and (module/valid-path file) (text/ends-with file ".dx")
+            (! (text/ends-with file "/.dx")) (> (text/code-unit-length file) 3) (single-line file)) ()
+            (raise (error at "expected a .dx file relative to the package"))))
           (world (match items
             ((:array _ _ _) :when (text/= kind "command") (variant (option/T World) None))
             ((:array _ _ _ {value (Group 40 (:as (:array {value (Symbol "world")} {value (Text id) start id-at}

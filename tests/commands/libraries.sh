@@ -88,7 +88,7 @@ check
 EOF
 cat <<EOF | cmp - ../out
 $ok
-{"ok":false,"diagnostic":"$PWD/declaration/lib.dx:1:35: expected a .dx file beside the manifest"}
+{"ok":false,"diagnostic":"$PWD/declaration/lib.dx:1:35: expected a .dx file relative to the package"}
 $ok
 $ok
 EOF

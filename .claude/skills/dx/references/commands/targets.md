@@ -54,9 +54,9 @@ The embedded runner used by native builds and directory grants has no stack-swit
 ## Named commands
 
 Declare `(target greet (command "hello.dx"))` inside the library form in `lib.dx`.
-Use a unique symbol for the target and a regular sibling file for the entry.
-The library's source root applies to imports.
-A target cannot select a symlink or a path containing directories.
+Use a unique symbol for the target and a regular `.dx` file relative to the manifest, such as `src/hello.dx`.
+Imports resolve through the declaring library, including when the entry's directory contains its own manifest.
+Every path component must stay inside the package and filesystem symlinks are rejected.
 Targets require a self-hosted compiler with the `target` query.
 
 Run these commands from the directory containing the manifest.
@@ -71,7 +71,7 @@ Place compiler selection, workspace and host options before `--target`.
 Arguments after the name go to the script for `run`.
 Build options and default output names follow the resolved file.
 Every invocation reads the manifest again.
-On Linux amd64 the native launcher shares verified checks and command builds with direct file invocations.
+On Linux amd64 a sibling entry can share verified checks and command builds with direct file invocations.
 Use `dx run --allow-clock --target NAME` for a command that reads the monotonic clock.
 Add `--source-map` before `--target` to locate traps.
 Use direct file paths for `--stdio` sessions and `--module` builds.
@@ -79,7 +79,7 @@ Test named and direct invocations together with `tests/commands.sh --compiler "$
 
 ## Named components
 
-A [component target](../../../../../app/motion/lib.dx) combines a sibling source file with a versioned WIT world.
+A [component target](../../../../../app/motion/lib.dx) combines a package-relative source file with a versioned WIT world.
 Run the [motion example](../../../../../wit/README.md#motion) with the self-hosted compiler and wasm-tools.
 Select the workspace containing the application and its interface.
 On Linux amd64, checks, builds and component dependency reports use dX and wasm-tools without Node.

@@ -201,7 +201,8 @@ Remove a dedicated build directory when its readers have finished to reclaim spa
 
 The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `lib.dx`.
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
-The compiler resolves the name to a sibling file and the launcher applies the ordinary library and workspace rules.
+The compiler resolves the name to a regular file relative to the manifest and the launcher resolves imports through the declaring library.
+The file may be in a subdirectory and each path component must stay inside the package without following symlinks.
 Keep loose scripts and direct file builds working.
 
 The [application directory](../../app) contains loose commands and a [named command](../../app/outline/lib.dx) that imports a sibling package.
@@ -225,7 +226,7 @@ The launcher snapshots regular WIT files inside the workspace, builds the curren
 On Linux amd64 the [component launcher](../../tools/component-command.sh) passes the compiler reply to a [dX decoder](../../tools/component-input.dx).
 The decoder separates the host declarations and file digests from the adapted core bytes.
 When a world has dependencies, it also checks the canonical root package so a qualified world name cannot select a dependency.
-The launcher caches the decoded record under `dx-component-v1` using the compiler and decoder contents, workspace, entry and installation path.
+The launcher caches the decoded record under `dx-component-v1` using the compiler and decoder contents, workspace, declaring package, entry and installation path.
 It rechecks the record digest, the source digests and any files that were absent during compilation before reuse.
 A WIT edit needs no new core compilation but always goes through component encoding and validation.
 The [report command](../../tools/component-report.dx) reads the declarations, explicit provider manifests and the public WIT graph of the encoded component.

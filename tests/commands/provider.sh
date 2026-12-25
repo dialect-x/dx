@@ -1019,9 +1019,13 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
 """)
     shutil.copytree(wit, remote / 'wit')
     (remote / 'lib.dx').write_text('(library "leaf-library")')
-    (app / 'answer.dx').write_text(f"""(import/fn top "{module('top')}" "read" [] i32/T)
+    (app / 'src').mkdir()
+    (app / 'src' / 'lib.dx').write_text('(library "other")')
+    (app / 'offset.dx').write_text('(fn amount [] i32/T 0)')
+    (app / 'src' / 'answer.dx').write_text(f"""(import offset)
+(import/fn top "{module('top')}" "read" [] i32/T)
 (import/fn other "{module('other')}" "read" [] i32/T)
-(fn answer [] i32/T (+ (top) (other)))
+(fn answer [] i32/T (+ (+ (top) (other)) (offset/amount)))
 """)
 
     def manifest(directory, id, interface):
@@ -1044,7 +1048,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
                     'commit', '-qm', 'leaf provider'], check=True)
     commit = subprocess.check_output(['git', '-C', remote, 'rev-parse', 'HEAD'], text=True).strip()
     (app / 'lib.dx').write_text(
-        f'(library "chain" (target chain (component "answer.dx") (world "{module("guest")}")) '
+        f'(library "chain" (target chain (component "src/answer.dx") (world "{module("guest")}")) '
         f'(depend remote (git "../remote" "{commit}")))')
     run(0, 'fetch', '--workspace', workspace, app)
     lock = json.loads((app / 'dx.lock').read_bytes())['libraries']['leaf-library']
@@ -1109,7 +1113,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
 
     inspected = run(0, *inspection, *pick, cwd=app)
     report = json.loads(inspected)
-    assert report['entry'] == 'app/answer.dx'
+    assert report['entry'] == 'app/src/answer.dx'
     assert report['resolution']['ready']
     plan = report['composition']
     assert plan['format'] == 'dx-composition-plan-v2'
@@ -1165,7 +1169,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert output.read_bytes() == binary
     editable.write_bytes(editable_bytes)
 
-    source = app / 'answer.dx'
+    source = app / 'src' / 'answer.dx'
     guest_source = source.read_bytes()
     source.write_bytes(guest_source.replace(b'(+ (top) (other))', b'(+ (top) (+ (other) 2))'))
     assert run(0, 'run', *compose, *pick, '--invoke', 'answer()', cwd=app).strip() == '87'

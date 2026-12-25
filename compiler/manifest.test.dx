@@ -72,10 +72,15 @@
     ((Ok {entry "tool file.dx" world (None)}) true)
     (_ false)))
 
+(test "command targets preserve package-relative nested entry paths"
+  (match (manifest/target "(library \"app\" (source \"src\") (target tool (command \"sub/tool.dx\")))" "tool")
+    ((Ok {entry "sub/tool.dx" world (None)}) true)
+    (_ false)))
+
 (test "target paths cannot escape the library or introduce additional output lines"
-  (array/all (array/literal text/T "../tool.dx" "src/tool.dx" "/tool.dx" ".dx" "tool" "a\\nb.dx" "a\\\\b.dx")
+  (array/all (array/literal text/T "../tool.dx" "src/../tool.dx" "src//tool.dx" "src/.dx" "/tool.dx" ".dx" "tool" "a\\nb.dx" "a\\\\b.dx")
     (lambda [file] (rejects (text/format "(library \"app\" (target tool (command \"" file "\")))")
-      "expected a .dx file beside the manifest"))))
+      "expected a .dx file relative to the package"))))
 
 (fn/private component [(id text/T) (dir text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\") (world \"" id "\" (path \"" dir "\"))))"))

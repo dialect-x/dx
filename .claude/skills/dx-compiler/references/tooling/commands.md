@@ -24,6 +24,8 @@ Add `--native` to compare both guest output streams and status with the installe
 For a focused comparison run `bash tests/guest-output.sh BUNDLE NEW_DIRECTORY` before native installation and repeat with the same directory and `--compare` afterward.
 Keep shared release fixtures in `tests/release-loop.sh` so installation and extracted packages exercise the same inputs.
 Run `tests/commands.sh lint` to check the release example and annotation cases against a checkout.
+When changing manifest syntax or diagnostics, run `./dx test compiler/manifest.test.dx` before the `deps` and `libraries` command groups.
+For launcher changes with a portable fallback, use `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP` to exercise it in a clean checkout without the local build host.
 When a command group reads a fixture outside the copied source directories, add it to the [bootstrap inputs](../../../../../tests/bootstrap.mjs) and verify the group in a clean native run.
 
 For changes to the [test reporter](../../../../../compiler/test-output.dx), run `./dx test compiler/test-output.test.dx` and check that stderr stays empty in portable discovery.

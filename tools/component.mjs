@@ -109,7 +109,7 @@ function publish(bytes) {
 const work = mkdtempSync(join(tmpdir(), 'dx-wit-'))
 let layout
 try {
-  layout = sourceLayout(entry, workspace)
+  layout = sourceLayout(entry, workspace, process.env.DX_TARGET_LIBRARY)
   const files = snapshot(layout.root, rootPackage, work)
   if (dependencies.length) {
     mkdirSync(join(work, 'deps'))
