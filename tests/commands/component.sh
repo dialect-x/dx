@@ -260,6 +260,14 @@ def targets(directory, wit, world, component):
     assert json.loads(hit(0, "deps", "--workspace", "..", "--json", "--target", "motion")) == report
     hit(0, "build", *flags)
     assert output.read_bytes() == composed
+    # A named root can itself include another package.
+    direct = named.replace(target.encode(), b"dx:step/move@1.0.0").replace(b"(depend movement)", b"(from movement)")
+    manifest.write_bytes(direct)
+    run(0, "check", *flags)
+    hit(0, "build", *flags)
+    assert output.read_bytes() == composed
+    manifest.write_bytes(named)
+    run(0, "check", *flags)
     shared.unlink()
     matches(r"No .wit files in .*middle/wit", hit(1, "check", *flags))
     manifest.write_bytes(named.replace(b"(depend movement)", b"(depend missing)", 1))
@@ -394,6 +402,22 @@ def pinned_target(directory, wit, world, component):
     hit(0, "check", *flags)
     hit(0, "build", *flags)
     assert output.read_bytes() == good, output
+
+    # Select the pinned world directly without a local wrapper package.
+    (app / "wit").rename(app / "wrapper")
+    direct = declaration.replace(target.encode(), world.encode()).replace(b"(depend movement)", b"(from movement)")
+    (app / "lib.dx").write_bytes(direct)
+    direct_graph = json.loads(run(0, "deps", "--json"))
+    assert direct_graph["libraries"][0]["targets"] == [
+        {"name": "motion", "component": "motion.dx", "world": world, "path": cached.as_posix()}
+    ], direct_graph
+    run(0, "check", *flags)
+    assert json.loads(hit(0, "deps", "--json", *flags))["world"] == world
+    hit(0, "build", *flags)
+    assert output.read_bytes() == good
+    (app / "lib.dx").write_bytes(declaration)
+    (app / "wrapper").rename(app / "wit")
+    run(0, "check", *flags)
 
     # A valid WIT edit still invalidates the pin on a warm build.
     (app / cached / "simulation.wit").write_bytes(simulation + b"\n// Changed after fetch.\n")

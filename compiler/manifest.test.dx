@@ -87,7 +87,7 @@
 
 (test "component targets normalize package paths and preserve exact versions"
   (match (manifest/target (component "dx:motion/step@1.2.3-rc.1" "../wit/./motion") "step")
-    ((Ok {entry "step.dx" world (Some {id "dx:motion/step@1.2.3-rc.1" directory "../wit/motion" dependencies (:array)})}) true)
+    ((Ok {entry "step.dx" world (Some {id "dx:motion/step@1.2.3-rc.1" packages (:array (Local "../wit/motion"))})}) true)
     (_ false)))
 
 (fn/private local-world [(fields text/T)] text/T
@@ -96,10 +96,10 @@
 
 (test "component worlds default to the local wit directory"
   (and (match (manifest/target (local-world "") "step")
-    ((Ok {world (Some {directory "wit" dependencies (:array)})}) true)
+    ((Ok {world (Some {packages (:array (Local "wit"))})}) true)
     (_ false))
     (match (manifest/target (local-world "(depend (path \"../time\"))") "step")
-      ((Ok {world (Some {directory "wit" dependencies (:array (Local "../time"))})}) true)
+      ((Ok {world (Some {packages (:array (Local "wit") (Local "../time"))})}) true)
       (_ false))))
 
 (test "the default world directory participates in duplicate and ordering checks"
@@ -120,15 +120,24 @@
 
 (test "worlds resolve later library nicknames together with explicit directories"
   (match (manifest/target (named-package "(depend clock) (depend (path \"../size\"))") "step")
-    ((Ok {world (Some {directory "wit" dependencies (:array (Local "../time/wit") (Local "../size"))})}) true)
+    ((Ok {world (Some {packages (:array (Local "wit") (Local "../time/wit") (Local "../size"))})}) true)
     (_ false)))
+
+(test "the root world can come from a named library"
+  (and (match (manifest/target (named-package "(from clock) (depend (path \"../size\"))") "step")
+    ((Ok {world (Some {packages (:array (Local "../time/wit") (Local "../size"))})}) true)
+    (_ false))
+    (rejects (named-package "(from missing)") "dependency named 'missing'")
+    (rejects (named-package "(from clock) (depend clock)") "duplicate WIT directory")
+    (rejects (named-package "(from \"clock\")") "expected (from NAME)")
+    (rejects (named-package "(path \"../here\") (from clock)") "expected (depend")))
 
 (test "a world can name a Git dependency before fetching its lock"
   (let declaration (text/format "(library \"demo\" (target step (component \"step.dx\")"
     " (world \"dx:motion/step@1.0.0\" (depend clock)))"
     " (depend clock (git \"../time\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
     (match (manifest/target declaration "step")
-      ((Ok {world (Some {dependencies (:array (Pinned "clock"))})}) true)
+      ((Ok {world (Some {packages (:array (Local "wit") (Pinned "clock"))})}) true)
       (_ false))))
 
 (test "world nicknames require distinct declared dependency directories"
@@ -138,7 +147,7 @@
 
 (test "local WIT dependencies keep declaration order and use normalized paths"
   (match (manifest/target (with-packages "(depend (path \"../time/lib/../\")) (depend (path \"../position data\"))") "step")
-    ((Ok {world (Some {directory "../motion" dependencies (:array (Local "../time") (Local "../position data"))})}) true)
+    ((Ok {world (Some {packages (:array (Local "../motion") (Local "../time") (Local "../position data"))})}) true)
     (_ false)))
 
 (test "local WIT paths must be distinct from one another and the selected package"
@@ -157,5 +166,5 @@
     "dx:motion/step@01.2.3" "dx:/step@1.2.3" "dx:motion//step@1.2.3" "dx:motion/step\\n@1.2.3")
     (lambda [id] (rejects (component id "wit") "namespace:package/world@version")))
     (rejects (component "dx:motion/step@1.0.0" "/wit") "relative WIT directory")
-    (rejects "(library \"app\" (target step (component \"step.dx\")))" "one local world")
-    (rejects "(library \"app\" (target step (command \"step.dx\") (world \"dx:a/b@1.0.0\" (path \".\"))))" "one local world")))
+    (rejects "(library \"app\" (target step (component \"step.dx\")))" "one WIT world")
+    (rejects "(library \"app\" (target step (command \"step.dx\") (world \"dx:a/b@1.0.0\" (path \".\"))))" "one WIT world")))

@@ -47,18 +47,17 @@
       ((None) (variant _ Ok (array/literal text/T entry)))
       ((Some world)
         (let/* [
-          (deps (get world dependencies))
+          (deps (get world packages))
           (pinned (array/any deps (lambda [dep] (match dep ((Pinned _) true) (_ false)))))
           (packages (if pinned
             (let plan (try/result (lock/resolve "." data (try/result (lockfile "dx.lock")) read workspace))
               (try/result (array/try-map deps (lambda [dep] (lock/wit-package plan dep)))))
             (array/map deps (lambda [dep] (lock/wit-path data dep)))))]
-          (variant _ Ok (array/init (+ 3 (array/length packages)) (lambda [i]
+          (variant _ Ok (array/init (+ 2 (array/length packages)) (lambda [i]
             (match i
               (0 entry)
               (1 (get world id))
-              (2 (get world directory))
-              (_ (array/get packages (- i 3))))))))))))
+              (_ (array/get packages (- i 2))))))))))))
 
 ; Describes the current dependency graph in either supported output format.
 (fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)

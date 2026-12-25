@@ -45,7 +45,7 @@
 
 ; Encodes the verified WIT filenames and their digests for a single launcher argument.
 ; Snapshot paths exclude colons and line breaks.
-(fn wit-package [(plan Plan) (dep manifest/WitDependency)] (result/T text/T text/T)
+(fn wit-package [(plan Plan) (dep manifest/WitPackage)] (result/T text/T text/T)
   (match dep
     ((Local dir) (variant _ Ok dir))
     ((Pinned name)
@@ -139,7 +139,7 @@
         (raise (text/format (get state file) ": multiple pins for Git repository " repo))))))
 
 ; Returns a package directory relative to a manifest whose Git edges have been bound.
-(fn wit-path [(data manifest/T) (dep manifest/WitDependency)] text/T
+(fn wit-path [(data manifest/T) (dep manifest/WitPackage)] text/T
   (match dep
     ((Local dir) dir)
     ((Pinned name)
@@ -155,11 +155,9 @@
         ((None) (variant _ Ok ()))
         ((Some world)
           (let seen ((set/create text/T))
-            (do
-              (set/insert seen (path/resolve base (get world directory)))
-              (if (array/all (get world dependencies) (lambda [dep] (set/insert seen (path/resolve base (wit-path data dep)))))
-                (variant _ Ok ())
-                (raise (text/format file ": duplicate WIT directory")))))))))))
+            (if (array/all (get world packages) (lambda [dep] (set/insert seen (path/resolve base (wit-path data dep)))))
+              (variant _ Ok ())
+              (raise (text/format file ": duplicate WIT directory"))))))))))
 
 (fn/private bind [(state State) (file text/T) (data manifest/T) (edges (map/T text/T text/T))
   (root bool/T) (pending (list/T Pending))] (result/T Bound text/T)

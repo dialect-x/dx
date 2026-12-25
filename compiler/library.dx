@@ -266,10 +266,12 @@
           ((Some world)
             (let/* [
               (id (json/quote (get world id)))
-              (path (path/join (get lib directory) (get world directory)))
-              (dir (quote-path path))
-              (deps (array/map (get world dependencies) (lambda [dep]
-                (let file (quote-path (path/join (get lib directory) (lock/wit-path (get lib manifest) dep)))
+              (packages (get world packages))
+              (location (lambda [(i i32/T)]
+                (quote-path (path/join (get lib directory) (lock/wit-path (get lib manifest) (array/get packages i))))))
+              (dir (apply location 0))
+              (deps (array/init (- (array/length packages) 1) (lambda [i]
+                (let file (apply location (+ i 1))
                   (if json file (text/format " (depend (path " file "))"))))))
               (suffix (if (and json (> (array/length deps) 0))
                 (text/format ",\"witDependencies\":[" (text/join deps ",") "]") (text/join deps "")))]

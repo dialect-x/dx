@@ -18,10 +18,10 @@
 (struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
 
 ; Distinguishes a local WIT directory from a Git nickname awaiting lock resolution.
-(enum WitDependency (Local text/T) (Pinned text/T))
+(enum WitPackage (Local text/T) (Pinned text/T))
 
-; Selects a versioned WIT world and its additional packages.
-(struct World [(id text/T) (directory text/T) (dependencies (array/T WitDependency))])
+; Lists the package defining the selected world first, followed by its dependencies.
+(struct World [(id text/T) (packages (array/T WitPackage))])
 
 ; Names a sibling source file and its optional component interface.
 (struct Target [(name text/T) (entry text/T) (world (option/T World))])
@@ -111,18 +111,29 @@
       (wit-path fields seen raw pos))
     (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected a local WIT (path ...)")))))
 
-(fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitDependency text/T)
+(fn/private named-wit [(fields Fields) (seen (set/T text/T)) (name text/T) (pos i32/T)] (result/T WitPackage text/T)
+  (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
+    ((Some edge)
+      (variant _ Ok (variant _ Local (try/result (wit-path fields seen (path/join (get edge directory) "wit") pos)))))
+    (_ :when (vector/any (get fields git) (lambda [pin] (text/= (get pin nickname) name)))
+      (if (set/insert seen (text/format "git:" name))
+        (variant _ Ok (variant _ Pinned name))
+        (raise (reader/diagnostic "lib.dx" (get fields input) pos "duplicate WIT directory"))))
+    (_ (raise (reader/diagnostic "lib.dx" (get fields input) pos
+      (text/format "expected a dependency named '" name "'"))))))
+
+(fn/private world-package [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
+  (match (get item value)
+    ((Group 40 (:array {value (Symbol "from")} {value (Symbol name) start pos}))
+      (named-wit fields seen name pos))
+    ((Group 40 (:array {value (Symbol "from")} :rest))
+      (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (from NAME)")))
+    (_ (variant _ Ok (variant _ Local (try/result (wit-directory fields seen item)))))))
+
+(fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name) start pos}))
-      (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
-        ((Some edge)
-          (variant _ Ok (variant _ Local (try/result (wit-path fields seen (path/join (get edge directory) "wit") pos)))))
-        (_ :when (vector/any (get fields git) (lambda [pin] (text/= (get pin nickname) name)))
-          (if (set/insert seen (text/format "git:" name))
-            (variant _ Ok (variant _ Pinned name))
-            (raise (reader/diagnostic "lib.dx" (get fields input) pos "duplicate WIT directory"))))
-        (_ (raise (reader/diagnostic "lib.dx" (get fields input) pos
-          (text/format "expected a dependency named '" name "'"))))))
+      (named-wit fields seen name pos))
     ((Group 40 (:array {value (Symbol "depend")} path))
       (variant _ Ok (variant _ Local (try/result (wit-directory fields seen path)))))
     (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (depend NAME) or (depend (path ...))")))))
@@ -152,14 +163,14 @@
                   ((:array _ _) true)
                   ((:array _ _ {value (Group 40 (:array {value (Symbol "depend")} :rest))} :rest) true)
                   (_ false)))
-                (dir (if implicit
-                  (do (set/insert seen (path/resolve (get fields directory) "wit")) "wit")
-                  (try/result (wit-directory fields seen (array/get parts 2)))))
+                (root (if implicit
+                  (do (set/insert seen (path/resolve (get fields directory) "wit")) (variant WitPackage Local "wit"))
+                  (try/result (world-package fields seen (array/get parts 2)))))
                 (start (if implicit 2 3))
                 (deps (try/result (array/try-init (- (array/length parts) start)
                   (lambda [i] (wit-dependency fields seen (array/get parts (+ i start)))))))]
-                (variant _ Some (new World id dir deps))))
-            (_ (raise (error pos "expected a command or a component with one local world")))))]
+                (variant _ Some (new World id (array/prepend root deps)))))
+            (_ (raise (error pos "expected a command or a component with one WIT world")))))]
           (variant _ Ok (vector/push (get fields targets) (new Target name file world)))))
       (_ (raise (error (get item start) "expected a named command or component target"))))))
 

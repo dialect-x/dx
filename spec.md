@@ -117,8 +117,9 @@ Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implemen
 The report retains all candidates and checks the chosen provider against the target and grants.
 The [viewport package](wit/viewport/0.1.0) defines its interface and world in separate WIT files.
 
-Inside a [component world](docs/spec/components.md), `(depend NAME)` selects the `wit/` package of an editable or pinned library dependency.
-After `dx fetch`, target checks, builds and reports use the verified WIT inventory offline and ignore unlisted files in the cache.
+A [component target](docs/spec/components.md) can select a world directly from an editable or pinned dependency with `(world "dx:motion/simulation@0.1.0" (from motion))`.
+Use `(depend NAME)` inside `world` for additional packages.
+After `dx fetch`, both forms use only verified WIT files and work offline.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -138,8 +139,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Let a component target select the world itself from a named editable or pinned library.
-Reuse the verified package selection for the root world and test offline builds without a local WIT wrapper.
+Index the versioned WIT package name, interfaces and worlds in a package directory without building a guest or running package code.
+Check multi-file packages, versioned identifiers and dependency boundaries before exposing the index in the CLI.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

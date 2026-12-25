@@ -121,6 +121,14 @@ To use a pinned revision instead, change only the library dependency to `(depend
 Run [`dx fetch`](dependencies.md#fetching-pinned-git-libraries) and leave `(depend motion)` inside the world unchanged.
 Subsequent checks and builds use only the WIT files in the verified snapshot and work offline.
 
+If the dependency defines the entire world you want to implement, select it directly with `from`.
+This target needs no local WIT file and works with either declaration of `motion` above.
+
+```lisp
+(target simulate (component "motion.dx")
+  (world "dx:motion/simulation@0.1.0" (from motion)))
+```
+
 Use an explicit path for a directory that contains WIT alone.
 Include transitive packages in the same list.
 See the [shared world example](../../../../../wit/README.md#shared-worlds).
