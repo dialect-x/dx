@@ -193,9 +193,6 @@ async function checkSession() {
   const file = '.input/app/probe.test.dx'
   const helper = '.input/provider/math.dx'
   const flags = ['--workspace', '.input', '--filter', 'focus']
-  for (const args of [[], ['-'], ['--list', file], [file, file], ['--stdin-file', file]]) {
-    assert.match(run(2, '--stdio', ...args).stderr, /Usage: dx test/)
-  }
   const env = {...process.env, DX_CACHE_DIR: join(cwd, '.session')}
   const child = spawn(process.execPath, generalArgs(...flags, '--stdio', file), {cwd, env, timeout: 30000})
   const replies = protocolLines(child.stdout)
@@ -320,16 +317,6 @@ async function checkSession() {
   }
   assert.equal(errors, '')
   assert.equal((await replies.next()).done, true)
-  // A filter occupies one compiler request even with quotes, spaces and line breaks.
-  const label = 'two "λ" \\ \nlist'
-  // Both tables must complete the nested build-time requests before running the selected test.
-  write(file, '(import std/cli)\n(test ' + JSON.stringify(label) + ' (= (compile (+ (compile 40) 2)) 42))\n' +
-    '(test "other" (do (cli/exit 7) false))')
-  const escaped = runInput(0, 'test\n', '--workspace', '.input', '--stdio', '--filter', label, file)
-  assert.equal(escaped.stderr, '')
-  assert.deepEqual(JSON.parse(escaped.stdout), {
-    status: 0, stdout: 'ok ' + file + ' · ' + label + '\n1 passed, 0 failed, 0 file errors\n', stderr: ''
-  })
 }
 // Exercise the general runner's module cache independently of installed native helpers.
 function generalArgs(...args) {

@@ -434,6 +434,7 @@ The [test runner](../../tools/test-compiler.mjs) prepares cached modules in para
 Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
 
 A [test session](../../.claude/skills/dx/references/commands/tests.md#test-sessions) serializes requests for one saved dX file.
+Run `tests/commands.sh test-session` to check [argument errors and an escaped multiline filter](../../tests/commands/test-session.sh) independently of the general runner.
 The [runner](../../tools/test.mjs) checks the compiler, workspace and source inputs on every request.
 The [host](../../tools/standalone-cache.mjs) can retain up to 8 MiB of the selected compiler, its build record and verified compiler inputs for byte comparisons.
 It rereads each file under the current grants and hashes inputs that do not fit.
