@@ -1,3 +1,4 @@
+(import std/array)
 (import std/cli)
 (import std/text)
 (import std/utf8)
@@ -17,6 +18,12 @@
       "  (import \"api\" \"run\" (func $run (result (ref 0))))\n"
       "  (func (export \"empty\") (result i32) call $run struct.get 0 0 ref.is_null))\n"))))
 
+; Crosses a LEB128 boundary while only the last type appears in a signature.
+(fn/private deep [] unit/T
+  (let rows (array/init 160 (lambda [i] (text/format "(type (array (mut (ref null " i "))))")))
+    (save "deep" (text/format "(module (type (array (mut i32)))\n  " (text/join rows "\n  ")
+      "\n  (func (export \"depth\") (param (ref 160)) (result i32) local.get 0 array.len))\n"))))
+
 ; Generates linked clients for different member positions and depths of nullability.
 (fn main [] unit/T
   (let/* [
@@ -27,6 +34,7 @@
     (c "  (type $c (array (mut (ref null $a))))\n")
     (d "  (type $d (array (mut (ref $b))))\n")]
     (do
+      (deep)
       (pair "reverse" (text/format "(rec\n"
         "  (type $left (struct (field (ref null $rightArray))))\n"
         "  (type $right (struct (field (ref null $leftArray))))\n"

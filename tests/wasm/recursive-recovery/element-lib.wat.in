@@ -1,0 +1,9 @@
+(module
+  (type $tree (array @storage@))
+  (global (export "seed") (ref $tree) array.new_fixed $tree 0)
+  (func (export "fresh") (result (ref $tree))
+    array.new_fixed $tree 0 array.new_fixed $tree 1)
+  (func (export "head") (param (ref $tree)) (result @slot@)
+    local.get 0 i32.const 0 array.get $tree)
+  (func (export "size") (param (ref $tree)) (result i32)
+    local.get 0 array.len))

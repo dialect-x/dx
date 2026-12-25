@@ -6,6 +6,7 @@ for file in "$work/"*.wat "$fixtures/"*.wat; do
   wasm-tools parse "$file" -o "$work/${name%.wat}.wasm"
   case $name in
     invalid-default.wat) expect_invalid invalid-default 'unsupported operand type at instruction 0' bad ;;
+    invalid-matrix.wat) expect_invalid invalid-matrix 'unsupported operand type at instruction 5' bad ;;
     invalid-forward.wat) expect_invalid invalid-forward 'unsupported source recovery for struct.new_default at instruction 0' bad ;;
     *) wasm-tools validate "$work/${name%.wat}.wasm" ;;
   esac
@@ -22,12 +23,18 @@ orders=(reverse inner outer first required)
 for name in "${orders[@]}"; do recover_source "$name" "$name-run" run; done
 source "$fixtures/groups.sh"
 prepare_groups
+source "$fixtures/nested.sh"
+prepare_nested
+source "$fixtures/element.sh"
+prepare_elements
 compile_recovered self-loop self-all required-links-all {strict,optional,pair}-cycle larger-empty masks-wrap pair-left \
   {strict,optional,open,separate,larger,masks,pair,different,ring}-all \
-  local-only links-all rows twins-all "${orders[@]/%/-run}"
+  local-only links-all rows twins-all "${orders[@]/%/-run}" "${nested_names[@]}" "${element_names[@]}"
 
 {
   check_groups
+  check_nested
+  check_elements
   binary_module local-only
   echo '(assert_return (invoke "local") (i32.const 1))'
   binary_module rows

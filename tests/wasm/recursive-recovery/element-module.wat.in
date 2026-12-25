@@ -1,0 +1,11 @@
+(module
+  (type $tree (array @storage@))
+  (type $outer (array (mut @slot@)))
+  (import "lib" "seed" (global $seed (ref $tree)))
+  (elem $entries @slot@ (global.get $seed) @null@ (item (array.new_fixed $tree 0)))
+  (func (export "make") (param i32 i32) (result (ref $tree))
+    local.get 0 local.get 1 array.new_elem $tree $entries)
+  (func (export "outer") (result (ref $outer))
+    i32.const 0 i32.const 1 array.new_elem $outer $entries)
+@init@
+  (func (export "discard") elem.drop $entries))

@@ -1,0 +1,6 @@
+(module
+  (type $tree (array @storage@))
+  (type $outer (array (mut @slot@)))
+  (elem @entry@)
+  (func (export "bad") (param (ref $tree))
+    @body@))

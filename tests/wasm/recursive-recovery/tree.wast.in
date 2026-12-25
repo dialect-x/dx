@@ -1,0 +1,22 @@
+(module
+  (type $a (array @storage@))
+  (import "make" "@name@" (func $make (result (ref $a))))
+  (import "rebuilt" "@name@Head" (func $head (param (ref $a)) (result @slot@)))
+  (import "rebuilt" "@name@Length" (func $length (param (ref $a)) (result i32)))
+  ;; optional: (import "rebuilt" "@name@Default" (func $default (result (ref $a))))
+  ;; writable: (import "rebuilt" "@name@Set" (func $set (param (ref $a) @slot@)))
+  (import "original" "@name@Head" (func $original (param (ref $a)) (result @slot@)))
+  (func $second (param (ref $a)) (result @slot@)
+    local.get 0 i32.const 1 array.get $a)
+  (func (export "bounds") call $make call $second ref.as_non_null call $second drop)
+  (func (export "run") (result i32) (local $root (ref $a)) (local $child (ref $a))
+    call $make local.tee $root array.len i32.const 2 i32.eq
+    local.get $root call $second ref.as_non_null local.tee $child call $length i32.eqz i32.and
+    local.get $root call $head local.get $child ref.eq i32.and
+    ;; writable: local.get $root local.get $root call $set
+    ;; writable: local.get $root call $original local.get $root ref.eq i32.and
+    ;; writable: local.get $root call $second local.get $child ref.eq i32.and
+    ;; optional: call $default call $original ref.is_null i32.and
+  ))
+(assert_return (invoke "run") (i32.const 1))
+(assert_trap (invoke "bounds") "out of bounds array access")
