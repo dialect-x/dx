@@ -1,0 +1,11 @@
+(module $host
+  (tag $first (export "first"))
+  (tag $late (export "late"))
+  (tag $foreign (export "foreign") (param i32))
+  (global $mode (mut i32) (i32.const 0))
+  (func (export "set") (param i32) local.get 0 global.set $mode)
+  (func (export "act")
+    (if (i32.eq (global.get $mode) (i32.const 1)) (then throw $first))
+    (if (i32.eq (global.get $mode) (i32.const 2)) (then throw $late))
+    (if (i32.eq (global.get $mode) (i32.const 3)) (then i32.const 73 throw $foreign))))
+(register "host")

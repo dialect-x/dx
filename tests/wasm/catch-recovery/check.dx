@@ -1,0 +1,37 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+(fn/private imported [(items (list/T wasm/Import)) (name text/T)] bool/T
+  (list/any items (lambda [item]
+    (and (text/= (get item module) "host") (text/= (get item name) name)))))
+
+(fn/private exported [(item wasm/Export) (name text/T)] bool/T
+  (and (text/= (get item name) name)
+    (match (get item kind) ((Function) true) (_ false))))
+
+; Checks the set of host imports or the ordered list of function exports.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array mode file :rest args)
+      (let/* [
+        (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+        (names (list/of-array args))
+        (ok (match mode
+          ("imports"
+            (match (wasm/imports bytes)
+              ((Ok items)
+                (and (= (list/length items) (array/length args))
+                  (list/all names (lambda [name] (imported items name)))))
+              (_ false)))
+          ("exports"
+            (match (wasm/exports bytes)
+              ((Ok items)
+                (and (= (list/length items) (array/length args))
+                  (list/all (list/zip-with items names exported) (lambda [same] same))))
+              (_ false)))
+          (_ false)))]
+        (if ok () (do (cli/eprintln (text/format "Unexpected " mode " in " file)) (cli/exit 1)))))
+    (_ (trap))))
