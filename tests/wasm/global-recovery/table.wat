@@ -1,0 +1,13 @@
+(module
+  (type $unary (func (param i32) (result i32)))
+  (import "env" "callbacks" (table $host 1 2 funcref))
+  (table $local 2 3 funcref)
+  (table $duplicate (@name "local") (export "empty") 0 funcref)
+  (func $increment (type $unary) local.get 0 i32.const 1 i32.add)
+  (elem (table $local) (i32.const 0) func $increment)
+  (export "local" (table $local)) (export "alias" (table $local))
+  (export "host" (table $host))
+  (func (export "host-call") (param $host i32) (result i32)
+    local.get $host i32.const 0 call_indirect $host (type $unary))
+  (func (export "apply") (param $local i32) (result i32)
+    local.get 0 i32.const 0 call_indirect $local (type $unary)))

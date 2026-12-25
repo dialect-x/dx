@@ -1,10 +1,15 @@
 source "$work/recovery.sh"
 build_checker
+inspect() {
+  local name=$1
+  shift
+  "${engine[@]}" --dir "$work::." "$work/check.wasm" "$name.wasm" "$@"
+}
 check_exports() {
   local name=$1
   shift
   for module in "$name" "$name-rebuilt"; do
-    "${engine[@]}" --dir "$work::." "$work/check.wasm" "$module.wasm" "$@"
+    inspect "$module" "$@"
   done
 }
 
@@ -58,4 +63,5 @@ done
 
 source "$fixtures/fields.sh"
 source "$fixtures/memory.sh"
-wasmtime wast -W exceptions=y,threads=y,multi-memory=y "$work/check.wast"
+source "$fixtures/table.sh"
+wasmtime wast -W gc=y,function-references=y,exceptions=y,threads=y,multi-memory=y "$work/check.wast"

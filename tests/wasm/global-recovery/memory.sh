@@ -19,7 +19,7 @@ done
 
 wasm-tools parse "$fixtures/memory.wat" -o "$work/memory.wasm"
 recover_module memory memory-rebuilt local external alias read
-"${engine[@]}" --dir "$work::." "$work/check.wasm" memory-rebuilt.wasm local external alias read
+inspect memory-rebuilt local external alias read
 for fragment in '(import/memory host ' '(memory local ' '(data d0 local ' \
     '(memory/load-byte local ' '(export "external" (memory host))' '(export "alias" (memory local))'; do
   grep -Fq "$fragment" "$work/memory-rebuilt.dx"

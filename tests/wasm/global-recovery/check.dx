@@ -6,11 +6,12 @@
 (fn/private linked [(item wasm/Export) (imports (array/T wasm/Import))] bool/T
   (let/* [
     (index (get item index))
-    (name (get item name))]
-    (if (or (text/= name "seed") (text/= name "wide"))
+    (name (get item name))
+    (expected (match name ("left" "slot") ("right" "slot") (_ name)))]
+    (if (or (text/= expected "seed") (text/= expected "wide") (text/= expected "slot"))
       (and (match (get item kind) ((Global) true) (_ false))
         (< index (array/length imports))
-        (text/= (get (array/get imports index) name) name))
+        (text/= (get (array/get imports index) name) expected))
       true)))
 
 ; Verifies export order and distinguishes imported globals from local copies.
