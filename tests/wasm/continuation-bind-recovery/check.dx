@@ -68,7 +68,7 @@
 (fn main [] unit/T
   (match (cli/args)
     ((:array "handlers" path mode)
-      (if (handler/check path (match mode ("direct" true) ("recovered" false) (_ (trap)))) () (do (cli/eprintln path) (cli/exit 1))))
+      (if (handler/check path mode) () (do (cli/eprintln path) (cli/exit 1))))
     ((:array kind path)
       (let/* [
         (source (match (cli/read-file-text path) ((Ok value) value) (_ (trap))))

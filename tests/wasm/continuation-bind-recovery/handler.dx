@@ -2,10 +2,11 @@
 (import std/bool)
 (import std/cli)
 (import std/list)
+(import std/text)
 (import std/wasm)
 
 ; Recognizes the label carrying the suspended worker and its integer payload.
-(fn/private capture [(types wasm/TypeSection) (signature wasm/FunctionType)] bool/T
+(fn/private capture [(types wasm/TypeSection) (signature wasm/FunctionType) (payload bool/T)] bool/T
   (match (get signature results)
     ((Link (Numeric (I32)) (Link (Reference {nullable false heap (TypeIndex index)}) (Empty)))
       (match (get (array/get (get types types) index) composite)
@@ -13,7 +14,9 @@
           (match (wasm/function-type-at types callback)
             ((Ok reply)
               (match (get reply parameters)
-                ((Link (Numeric (I32)) (Empty)) (pair-result reply))
+                ((Link (Numeric (I32)) (Empty)) (and (! payload) (pair-result reply)))
+                ((Link (Numeric (I64)) (Empty))
+                  (and payload (match (get reply results) ((Link (Numeric (I32)) (Empty)) true) (_ false))))
                 (_ false)))
             (_ false)))
         (_ false)))
@@ -30,14 +33,14 @@
 ; These fixtures use straight-line blocks with one handler targeting the innermost label.
 ; Direct dX handlers join two results while the recovered handlers return from the block.
 (fn/private inspect [(types wasm/TypeSection) (body (list/T wasm/Instruction))
-  (direct bool/T) (caught bool/T) (joined bool/T)] i32/T
+  (direct bool/T) (payload bool/T) (caught bool/T) (joined bool/T)] i32/T
   (list/fold body 0
     (lambda [total instruction]
       (match instruction
         ((Block (TypeIndex index) nested)
           (let signature (match (wasm/function-type-at types index) ((Ok value) value) (_ (trap)))
             (if (and (! direct) (pair-result signature)) (invalid "Unexpected pair result block")
-              (+ total (inspect types nested direct (capture types signature) (or joined (pair-result signature)))))))
+              (+ total (inspect types nested direct payload (capture types signature payload) (or joined (pair-result signature)))))))
         ((Resume _ (Link (OnLabel 0 0) (Empty)))
           (if (and caught (bool/= joined direct)) (+ total 1) (invalid "Unexpected suspension target or result block")))
         ((Resume _ (Empty)) total)
@@ -54,9 +57,12 @@
         ((StructGet _ _) (invalid "Unexpected field read"))
         (_ total)))))
 
-; Checks the three distinct handler bodies in a validated two-result module.
-(fn check [(path text/T) (direct bool/T)] bool/T
+; Checks the capture and reply signatures and counts distinct handler bodies in a validated module.
+(fn check [(path text/T) (mode text/T)] bool/T
   (let/* [
+    (direct (text/= mode "direct"))
+    (payload (text/= mode "payload"))
+    (expected (match mode ("payload" 2) ("direct" 3) ("recovered" 3) (_ (trap))))
     (bytes (match (cli/read-file-bytes path 1048576) ((Ok data) data) (_ (trap))))
     (types (match (wasm/type-section bytes) ((Ok value) value) (_ (trap))))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
@@ -64,9 +70,9 @@
       (lambda [total body]
         (match (wasm/body-instructions bytes body)
           ((Ok code)
-            (match (inspect types code direct false false)
+            (match (inspect types code direct payload false false)
               (0 total)
               (1 (+ total 1))
               (_ (trap))))
           (_ (trap))))))]
-    (= count 3)))
+    (= count expected)))

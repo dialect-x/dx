@@ -109,7 +109,7 @@ The nullable form widens to any nullable `cont/T` signature.
 A choice between a concrete continuation and this null preserves the continuation’s signature.
 Use `ref/is-null` or a null pattern to inspect the value.
 Wasm forbids `ref/test` and `ref/cast` on continuation types.
-See the [continuation tests](../../../../../tests/continuation-recovery.mjs) for linked globals and traps.
+See the [continuation tests](../../../../../tests/wasm/continuation-link-recovery/run.sh) for linked globals and traps.
 
 ## Erased continuation references
 

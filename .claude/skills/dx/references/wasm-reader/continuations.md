@@ -104,6 +104,7 @@ Recover [exceptional resumption](../wasm-interop/suspension.md#raising-an-except
 The exception replaces the normal reply arguments.
 For `resume_throw`, resolve an exception tag with no reply and check its entire payload in order.
 For `resume_throw_ref`, consume one exception reference, preserving the null trap.
+The [exception fixture](../../../../../tests/wasm/continuation-bind-recovery/inject.wat) catches either form inside a suspended computation and suspends again before the handler resumes it.
 Both forms use the continuation’s final result type and preserve the ordered handlers for later suspensions.
 An uncaught exception propagates to the caller.
 
