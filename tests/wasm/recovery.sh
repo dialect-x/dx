@@ -32,7 +32,7 @@ compile_recovered() {
     fi
   done
   if [[ $kind == --adapter ]]; then
-    for name in "$@"; do compile_fixture "$name.dx" std/*.dx >"$work/$name.wasm"; done
+    compile_fixture --modules "$@" -- std/*.dx
   else
     compile_batch "$@"
   fi

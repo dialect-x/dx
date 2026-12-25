@@ -46,7 +46,11 @@ Test a parent known only to the imported trait and confirm the importing code ca
 Run `tests/run-wasm.sh --runtime --compiler dx.wasm` to exercise the shared runtime suite.
 For fast local iterations, build `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
 Rebuild the adapter after compiler edits.
-Keep a fresh source table per fixture and verify a missing import immediately after a fixture that supplied it.
+Use `compile_recovered` for independent modules with only standard imports.
+The [adapter driver](../../../../../tests/wasm/adapter.dx) reads common files once per batch and supplies a fresh source table for each module.
+Use `compile_fixture` when an entry needs a different set of dependencies.
+Run `tests/run-wasm.sh --adapter ADAPTER.wasm module-inputs` to [check a missing import](../../../../../tests/wasm/module-inputs/run.sh) immediately after building the module it names.
+Compare batch outputs with independent builds and check that a failed entry stops later builds without overwriting earlier files.
 Use the standalone command for file loading and permission checks.
 Use `wasm-tools parse` for shared WAT fixtures.
 Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.

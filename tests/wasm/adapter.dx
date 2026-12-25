@@ -19,9 +19,30 @@
     ((Ok bytes) (cli/write-bytes bytes))
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
-; Emits a module or command with the remaining files available as imports.
+; Reads common dependencies once and exposes only one entry in each fresh workspace.
+(fn/private modules [(args (array/T text/T))] unit/T
+  (let/* [
+    (split (match (array/find-index args (lambda [arg] (text/= arg "--")))
+      ((Some i) :when (> i 0) i)
+      (_ (do (cli/eprintln "Expected module names followed by -- and shared files") (cli/exit 2) (trap)))))
+    (names (match (array/slice args 0 split) ((Some items) items) (_ (trap))))
+    (paths (match (array/slice args (+ split 1) (array/length args)) ((Some items) items) (_ (trap))))
+    (sources (array/map paths read))]
+    (array/for-each names (lambda [name]
+      (let/* [
+        (entry (text/format name ".dx"))
+        (output (text/format name ".wasm"))
+        (bytes (match (build entry (array/prepend entry paths) (array/prepend (read entry) sources) false)
+          ((Ok data) data)
+          ((Err message) (do (cli/eprintln message) (cli/exit 1) (trap)))))]
+        (match (cli/with-create-new output (lambda [writer] (cli/write-chunk writer bytes)))
+          ((Ok _) ())
+          (_ (do (cli/eprintln (text/format "Cannot create " output)) (cli/exit 1)))))))))
+
+; Emits a single build on stdout or writes independent modules beside their sources.
 (fn main [] unit/T
   (let args (cli/args)
     (match args
+      ((:array "--modules" :rest paths) (modules paths))
       ((:array "--command" :rest paths) (emit paths true))
       (_ (emit args false)))))
