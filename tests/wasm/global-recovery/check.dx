@@ -1,5 +1,7 @@
 (import std/array)
+(import std/byte-array)
 (import std/cli)
+(import std/iter)
 (import std/list)
 (import std/wasm)
 
@@ -30,9 +32,19 @@
         (_ (trap))))
     (_ (trap))))
 
+; Gives repeated ASCII fields distinct final digits for Wasmtime's name-based linker.
+(fn/private position [(bytes byte-array/T) (count i32/T)] unit/T
+  (let names (match (wasm/import-name-ranges bytes) ((Ok ranges) ranges) (_ (trap)))
+    (do
+      (iter/for-each (iter/range 0 count) (lambda [index]
+        (byte-array/set bytes (- (get (array/get names index) end) 1) (+ 48 index))))
+      (cli/write-bytes bytes))))
+
 ; Checks ordered imports and exports, imported globals and overlapping table initializers.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array file "--position" "2") (position (read file) 2))
+    ((:array file "--position" "3") (position (read file) 3))
     ((:array file "--elements")
       (match (wasm/element-segments (read file))
         ((Ok segments)
