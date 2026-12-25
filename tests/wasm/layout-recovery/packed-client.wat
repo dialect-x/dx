@@ -1,0 +1,11 @@
+(module
+  (rec (type $shape (struct (field i8))) (type $root (sub (array i8))))
+  (rec (type $left (sub final $root (array i8))) (type $right (sub final $root (array i8))))
+  (type $read (func (param (ref $left)) (result i32)))
+  (import "api" "make" (func $make (param i32) (result (ref $left))))
+  (func $read (type $read) local.get 0 i32.const 0 array.get_s $left)
+  (table 1 funcref) (elem (i32.const 0) func $read)
+  (func (export "run") (param i32) (result i32)
+    local.get 0 call $make i32.const 0 call_indirect (type $read))
+  (func (export "pair") (param i32) (result (ref $left) i32)
+    local.get 0 call $make i32.const -1))

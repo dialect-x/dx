@@ -856,8 +856,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPacketArguments(compile, recoverAll)
   checkBoxArguments(compile, recoverAll)
   checkHostFields(compile, recover, recoverAll)
-  checkStructuralArrays(compile, recover, recoverAll)
-  checkAbstractArrays(compile, recover, recoverAll)
 }
 
 // V8 rejects mismatched packed records at the JavaScript call boundary.
@@ -917,122 +915,6 @@ function checkBoxArguments(compile, recoverAll) {
     const box = load(assemble(fixture(name + '.wat')), arrays).make(0)
     for (const use of writers) assert.throws(() => use.write(box, 0), TypeError)
   }
-}
-
-function checkAbstractArrays(compile, recover, recoverAll) {
-  const types = `(rec (type $shape (struct (field i8))) (type $items (array eqref)))
-    (type $root (sub (array anyref)))
-    (type $child (sub final $root (array (ref eq))))`
-  const producer = assemble(`(module ${types}
-    (type $other (sub final $root (array eqref)))
-    (func (export "make") (param i32) (result (ref $child))
-      local.get 0 ref.i31 array.new_fixed $child 1)
-    (func (export "other") (param i32) (result (ref $other))
-      local.get 0 ref.i31 array.new_fixed $other 1)
-    (func (export "shape") (result eqref) struct.new_default $shape)
-    (func (export "items") (result eqref) ref.null eq array.new_fixed $items 1)
-    (func (export "test") (param eqref) (result i32) local.get 0 ref.test (ref $shape))
-    (func (export "read") (param eqref) (result eqref)
-      local.get 0 ref.cast (ref $items) i32.const 0 array.get $items))`)
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const selected = recover(producer, 'test')
-  assert.match(selected, /\(immutable-array\/T \(Nullable eq\/T\)\) :wasm\/structural/)
-  const {test} = load(compile(selected))
-  const providers = [load(producer), load(compile(recoverAll(producer)))]
-  for (const p of providers) {
-    assert.equal(test(p.shape()), 1)
-    assert.equal(test(p.items()), 0)
-    for (const q of providers) {
-      assert.equal(q.read(p.items()), null)
-      assert.throws(() => q.read(p.other(0)), WebAssembly.RuntimeError)
-    }
-  }
-  const client = assemble(`(module ${types}
-    (import "api" "make" (func $make (param i32) (result (ref $child))))
-    (func (export "read") (param i32) (result anyref)
-      local.get 0 call $make i32.const 0 array.get $root))`)
-  for (const bytes of [client, compile(recover(client, 'read')), compile(recoverAll(client))]) {
-    const module = new WebAssembly.Module(bytes)
-    for (const api of providers) {
-      const {read} = new WebAssembly.Instance(module, {api}).exports
-      for (const i of [-1073741824, 0, 1073741823]) assert.equal(read(i), i)
-      assert.throws(() => new WebAssembly.Instance(module, {api: {make: api.other}}), WebAssembly.LinkError)
-    }
-  }
-}
-
-function checkStructuralArrays(compile, recover, recoverAll) {
-  const types = `(rec (type $shape (struct (field i8))) (type $root (sub (array i8))))
-    (rec (type $left (sub final $root (array i8))) (type $right (sub final $root (array i8))))`
-  const original = assemble(`(module ${types}
-    (func (export "swap") (param i32) (result (ref $right)) local.get 0 array.new_fixed $right 1)
-    (func (export "record") (result anyref) struct.new_default $shape)
-    (func (export "make") (param i32) (result (ref $left)) local.get 0 array.new_fixed $left 1)
-    (func (export "other") (result (ref $right)) i32.const 7 array.new_fixed $right 1)
-    (func (export "matches") (param anyref) (result i32) local.get 0 ref.test (ref $root))
-    (func (export "is-record") (param anyref) (result i32) local.get 0 ref.test (ref $shape))
-    (func (export "cast") (param anyref) (result (ref null $left)) local.get 0 ref.cast (ref null $left))
-    (func (export "read") (param anyref) (result i32)
-      local.get 0 ref.cast (ref $left) i32.const 0 array.get_s $left))`)
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const selected = recover(original, 'read')
-  assert.equal(selected.match(/:wasm\/structural/g)?.length, 4)
-  const read = load(compile(selected)).read
-  const rebuilt = compile(recoverAll(original))
-  const copies = [load(original), load(rebuilt), load(compile(recoverAll(rebuilt)))]
-  for (const make of copies) {
-    const left = make.make(255), right = make.other(), record = make.record()
-    assert.equal(read(left), -1)
-    assert.throws(() => read(right), WebAssembly.RuntimeError)
-    for (const use of copies) {
-      assert.deepEqual([left, right, record, null].map(use.matches), [1, 1, 0, 0])
-      assert.equal(use['is-record'](record), 1)
-      assert.equal(use.cast(null), null)
-      assert.equal(use.cast(left), left)
-      assert.throws(() => use.cast(right), WebAssembly.RuntimeError)
-      assert.equal(use.read(left), -1)
-    }
-  }
-  const consumer = assemble(`(module ${types}
-    (type $read (func (param (ref $left)) (result i32)))
-    (import "api" "make" (func $make (param i32) (result (ref $left))))
-    (func $read (type $read) local.get 0 i32.const 0 array.get_s $left)
-    (table 1 funcref) (elem (i32.const 0) func $read)
-    (func (export "run") (param i32) (result i32)
-      local.get 0 call $make i32.const 0 call_indirect (type $read))
-    (func (export "pair") (param i32) (result (ref $left) i32)
-      local.get 0 call $make i32.const -1))`)
-  const clientSource = recover(consumer, 'run')
-  assert.equal(clientSource.match(/:wasm\/structural/g)?.length, 4)
-  const complete = compile(recoverAll(consumer))
-  for (const bytes of [consumer, compile(clientSource), complete, compile(recoverAll(complete))]) {
-    const module = new WebAssembly.Module(bytes)
-    for (const api of copies) {
-      const {run, pair} = new WebAssembly.Instance(module, {api}).exports
-      assert.equal(run(255), -1)
-      if (pair) {
-        const [value, tag] = pair(128)
-        assert.equal(api.read(value), -128)
-        assert.equal(tag, -1)
-      }
-      assert.throws(() => new WebAssembly.Instance(module, {api: {make: api.swap}}), WebAssembly.LinkError)
-    }
-  }
-
-  // The direct result does not make a callback or another array with the same element type stable.
-  for (const nested of ['(func (result (ref $a)))', '(array (ref $a))']) {
-    const raw = assemble(`(module (type $a (sub (array i8))) (type $outer ${nested})
-      (import "m" "read" (func $read (result (ref $a))))
-      (import "m" "use" (func $use (param (ref null $outer))))
-      (func (export "run") call $read drop ref.null $outer call $use))`)
-    assert.ok(WebAssembly.validate(raw))
-    assert.equal(recover(raw, 'run'), 'signature')
-  }
-  const write = assemble(`(module (type $a (sub (array i8)))
-    (import "m" "read" (func $read (result (ref $a))))
-    (func (export "run") call $read i32.const 0 i32.const 1 array.set $a))`)
-  assert.equal(WebAssembly.validate(write), false)
-  assert.equal(recover(write, 'run'), 'invalid')
 }
 
 function checkArrayGroups(compile, recover, recoverAll) {

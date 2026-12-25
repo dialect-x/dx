@@ -67,15 +67,20 @@ test "$(grep -Fo '(wasm/rec ' "$work/list-one.dx" | wc -l)" = 2
 
 source "$fixtures/cycles.sh"
 prepare_cycles
+source "$fixtures/arrays.sh"
+prepare_arrays
 compile_recovered cycle-all apply client-one family-all selected \
+  test reader {abstract,packed}-client-one {abstract,packed}{,-client}-all \
   "${programs[@]/%/-one}" suffix-{one,all} mixed-{scalar,one,all} numeric-one \
   nullable-one byte-one sibling-{all,one} parents-all record array
 for name in "${programs[@]}"; do recover_source "$name-one" "$name-again"; done
-for name in mixed-one mixed-all cycle-all family-all; do recover_source "$name" "$name-again"; done
-compile_recovered "${programs[@]/%/-again}" mixed-{one,all}-again cycle-all-again family-all-again
+repeat=(mixed-one mixed-all cycle-all family-all packed-all packed-client-all)
+for name in "${repeat[@]}"; do recover_source "$name" "$name-again"; done
+compile_recovered "${programs[@]/%/-again}" "${repeat[@]/%/-again}"
 
 {
   check_cycles
+  check_arrays
   check_scalar_calls check suffix again -1:-1 0:2
   check_scalar_calls bits count again -1:1 0:2 31:2 32:1 33:2 64:2 65:1
   for name in list joined; do check_scalar_calls "$name" probe again -1:-1 0:0 1:1 42:42; done

@@ -165,6 +165,7 @@ The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursi
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
 Use `layout-recovery` for [private and structural casts](../../../../../tests/wasm/layout-recovery/run.sh), [list sharing](../../../../../tests/wasm/layout-recovery/joined.dx) and [equivalent parents](../../../../../tests/wasm/layout-recovery/parents.wast).
+The [array clients](../../../../../tests/wasm/layout-recovery/arrays.sh) distinguish sibling arrays, check signed 31-bit values and reject imports whose returned array has a different type.
 The [recursive record clients](../../../../../tests/wasm/layout-recovery/cycles.sh) share a tail across both callers and check that every reader observes the same object.
 For single integer arguments and results, use `check_scalar_calls` in the [recovery helpers](../../../../../tests/wasm/recovery.sh) with `again` for a second recovery or `all` for whole-module recovery.
 

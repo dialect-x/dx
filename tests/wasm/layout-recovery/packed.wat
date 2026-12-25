@@ -1,0 +1,12 @@
+(module
+  (rec (type $shape (struct (field i8))) (type $root (sub (array i8))))
+  (rec (type $left (sub final $root (array i8))) (type $right (sub final $root (array i8))))
+  (func (export "swap") (param i32) (result (ref $right)) local.get 0 array.new_fixed $right 1)
+  (func (export "record") (result anyref) struct.new_default $shape)
+  (func (export "make") (param i32) (result (ref $left)) local.get 0 array.new_fixed $left 1)
+  (func (export "other") (result (ref $right)) i32.const 7 array.new_fixed $right 1)
+  (func (export "matches") (param anyref) (result i32) local.get 0 ref.test (ref $root))
+  (func (export "is-record") (param anyref) (result i32) local.get 0 ref.test (ref $shape))
+  (func (export "cast") (param anyref) (result (ref null $left)) local.get 0 ref.cast (ref null $left))
+  (func (export "read") (param anyref) (result i32)
+    local.get 0 ref.cast (ref $left) i32.const 0 array.get_s $left))
