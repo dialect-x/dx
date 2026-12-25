@@ -1,0 +1,88 @@
+(import arithmetic)
+(import opcode)
+(import predicate)
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/wasm)
+
+(fn/private lane [(shape wasm/LaneShape)] text/T
+  (match shape
+    ((I8x16) "i8x16") ((I16x8) "i16x8") ((I32x4) "i32x4")
+    ((I64x2) "i64x2") ((F32x4) "f32x4") ((F64x2) "f64x2")))
+
+; Checks each padded subopcode in a bounded body with an extra end byte outside it.
+(fn/private decode [(shape text/T) (family text/T) (op text/T) (symbol text/T) (code i32/T)] unit/T
+  (let/* [
+    (bytes (byte-array/literal 99 0 253 128 128 0 11 11))
+    (_ (byte-array/set bytes 3 (i32/| 128 (i32/& code 127))))
+    (_ (byte-array/set bytes 4 (i32/| 128 (i32/>>> code 7))))
+    (matches (lambda [(actual wasm/LaneShape) (kind text/T)] bool/T
+      (and (text/= (lane actual) shape) (text/= family kind))))
+    (ok (match (wasm/body-instructions bytes (new wasm/CodeBody 1 6))
+      ((Ok (Link instruction (Link (End) (Empty))))
+        (match instruction
+          ((LaneUnary s _) (matches s "unary"))
+          ((LaneReduce s _) (matches s "reduce"))
+          ((LaneBinary s _) (matches s "binary"))
+          ((LaneShift s _) (matches s "shift"))
+          ((LaneTernary s _) (matches s "ternary"))
+          (_ false)))
+      (_ false)))]
+    (if ok () (do (cli/eprintln (text/format "Invalid subopcode " code " for " shape "." op)) (cli/exit 1)))))
+
+(fn/private each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
+  (do (predicate/each emit) (arithmetic/each emit)))
+
+(fn/private input [] unit/T
+  (do
+    (opcode/each decode)
+    (cli/println "(module")
+    (each (lambda [name symbol body shift]
+      (cli/println (text/format "  (func (export \"" name "\") (param i32) (result v128) " body ")"))))
+    (cli/println ")")))
+
+(struct/private Observer [(mut index i32/T) (functions text/Builder) (checks text/Builder)])
+
+; Compares all 128 bits inside Wasm, including signed zero and NaN payloads.
+(fn/private observer [(source text/T)] unit/T
+  (let/* [
+    (bodies (text/split source "(fn/private "))
+    (exports (text/split source "(export \""))
+    (out (new Observer 0 (text/builder) (text/builder)))]
+    (do
+      (cli/println "(module")
+      (each (lambda [name symbol body shift]
+        (let/* [
+          (i (get out index))
+          (label (text/format "f" i))
+          (imported (lambda [(from text/T)] unit/T
+            (cli/println (text/format "  (import \"" from "\" \"" name "\" (func $" from i " (param i32) (result v128)))"))))]
+          (do
+            (if (and
+              (text/starts-with (array/get bodies (+ i 1)) (text/format label " "))
+              (text/contains (array/get bodies (+ i 1)) (text/format "(" symbol " "))
+              (text/starts-with (array/get exports (+ i 1)) (text/format name "\" " label ")"))) ()
+              (do (cli/eprintln (text/format "Missing " symbol " in " name)) (cli/exit 1)))
+            (imported "original")
+            (imported "rebuilt")
+            (text/append (get out functions) (text/format
+              "  (func (export \"" name "\") (param i32) (result i32)\n"
+              "    local.get 0 call $original" i " local.get 0 call $rebuilt" i " v128.xor v128.any_true)\n"))
+            (array/for-each (if shift (array/literal i32/T -1 0 1 32 65) (array/literal i32/T 0))
+              (lambda [arg]
+                (text/append (get out checks) (text/format
+                  "(assert_return (invoke \"" name "\" (i32.const " arg ")) (i32.const 0))\n"))))
+            (set out index (+ i 1))))))
+      (if (and (= (get out index) 297) (= (array/length exports) 298) (= (array/length bodies) 298))
+        () (do (cli/eprintln "Unexpected lane operation count") (cli/exit 1)))
+      (cli/println (text/of-builder (get out functions)))
+      (cli/println ")")
+      (cli/println (text/of-builder (get out checks))))))
+
+; Generates the original lane operations or the observer for a recovered module.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (input))
+    ((:array path) (match (cli/read-file-text path) ((Ok source) (observer source)) (_ (trap))))
+    (_ (cli/exit 2))))

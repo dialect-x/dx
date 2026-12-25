@@ -77,17 +77,16 @@ Use `wasm/all-declarations` to recover the group, compile once and compare each 
 Include less-than, equal and greater-than inputs alongside signed zeros and NaNs.
 With only unordered or equal lanes, swapping the operands can pass unnoticed.
 
-Run `tests/run-wasm.sh simd-recovery` for execution checks or add `wasm-bodies` for padded encodings and malformed immediates.
-The broader `wasm-interface` group runs the same execution checks.
-Add arithmetic fixtures to [simd-recovery.mjs](../../../../../tests/simd-recovery.mjs).
-To check a vector result from JavaScript, import the recovered function into a small Wasm module and store its result with `v128.store`.
-Compare all 16 bytes with the original module.
+Run `tests/run-wasm.sh simd-recovery` for padded encodings, diagnostic checks and execution with Wasmtime.
+Both `wasm-bodies` and `wasm-interface` include this group.
+Add arithmetic fixtures to [arithmetic.dx](../../../../../tests/wasm/simd-recovery/arithmetic.dx) and padded subopcodes to the independent [opcode table](../../../../../tests/wasm/simd-recovery/opcode.dx).
+The [observer](../../../../../tests/wasm/simd-recovery/check.dx) compares all 128 result bits inside Wasm with `v128.xor` and `v128.any_true`.
 Use different values for each operand to catch reversed arguments.
 
 After extending `Instruction` or `ExpressionError`, run `tests/run-wasm.sh wasm-bodies` even for a diagnostic-only change.
 The embedded dX helpers `report-instructions` and `expression` in [wasm-sections.mjs](../../../../../tests/wasm-sections.mjs) match those enums exhaustively.
 Assign a distinct report value and assert it on a fixture.
 
-When adding support for a Wasm instruction, search `tests/cli*recovery.mjs` for the WAT mnemonic as well as the dX spelling.
+When adding support for a Wasm instruction, search `tests/wasm/cli-*recovery*` for the WAT mnemonic as well as the dX spelling.
 A whole-module failure test may use that instruction in an unexported helper.
 Check that the helper now survives whole-module recovery, that a named selection can omit it and that another unsupported case still exercises the original error.

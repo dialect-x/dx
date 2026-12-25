@@ -1,6 +1,6 @@
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
 import {execFileSync} from 'node:child_process'
-import {cliGroups, runFixtures, sharedGroups} from './cli-files.mjs'
+import {cliGroups, interfaceDrivers, runFixtures, sharedGroups} from './cli-files.mjs'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -70,8 +70,8 @@ if (names.length === 1 && names[0] === '--list') {
     }
     const fullInterface = names.includes('wasm-interface')
     // Keep the raw decoder and round trips in their original focused selections.
-    if ((fullInterface || names.includes('wasm-bodies')) && !names.includes('atomic-recovery')) {
-      names.push('atomic-recovery')
+    if (fullInterface || names.includes('wasm-bodies')) {
+      for (const name of interfaceDrivers) if (!names.includes(name)) names.push(name)
     }
     const precompile = fullInterface ||
       names.includes('callback-recovery') || names.includes('gc-recovery') ||

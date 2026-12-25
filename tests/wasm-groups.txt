@@ -83,10 +83,10 @@ float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module
 atomic-recovery module
+simd-recovery module
 continuation-recovery focused
 gc-recovery focused
 callback-recovery focused
-simd-recovery focused
 wasm-bodies focused
 wasm-interface focused
 wasm-sections command

@@ -1,0 +1,63 @@
+(import opcode)
+(import std/array)
+(import std/text)
+
+; Finite values keep relaxed multiply-add results independent of rounding.
+(fn/private operands [(shape text/T) (op text/T)] (array/T text/T)
+  (if (or (text/contains op "f64x2")
+    (and (text/= shape "f64x2") (! (text/contains op "i32x4")) (! (text/contains op "f32x4"))))
+    (array/literal text/T "f64x2 2.25 9" "f64x2 4 2" "f64x2 1 3")
+    (if (or (text/contains op "f32x4") (and (text/= shape "f32x4") (! (text/contains op "i32x4"))))
+      (array/literal text/T "f32x4 2.25 9 0.5 4" "f32x4 4 2 1 8" "f32x4 1 3 2 1")
+      (if (text/contains op "relaxed_dot")
+        (array/literal text/T "i32x4 0x03040506 7 -1 11" "i32x4 0x01020304 5 2 9" "i32x4 11 17 23 41")
+        (array/literal text/T "i32x4 0x807fff00 0x7fff8000 0x7fffffff 0x80000000"
+          "i32x4 0x01010101 0x00010001 2 -1" "i32x4 -1 0 -1 0")))))
+
+(fn/private arguments [(shape text/T) (family text/T) (op text/T)] text/T
+  (let/* [
+    (values (operands shape op))
+    (operand (lambda [(i i32/T)] text/T (text/format "v128.const " (array/get values i))))
+    (a (operand 0))]
+    (match family
+      ((:or "unary" "reduce") a)
+      ("binary" (text/format a " " (operand 1)))
+      ("ternary" (text/format a " " (operand 1) " " (operand 2)))
+      ("shift" (text/format a " local.get 0"))
+      (_ (trap)))))
+
+; Alternates both signed limits or the unsigned limits in adjacent lanes.
+(fn/private limits [(shape text/T) (op text/T) (name text/T) (symbol text/T)
+  (emit (-> text/T text/T text/T bool/T unit/T))] unit/T
+  (let/* [
+    (bits (match shape ("i8x16" 8) ("i16x8" 16) ("i32x4" 32) ("i64x2" 64) (_ (trap))))
+    (limit (i64/<< (i64/from-i32 1) (i64/from-i32 (- bits 1))))
+    (high (i64/- limit (i64/from-i32 1)))
+    (low (i64/- (i64/from-i32 0) limit))
+    (step (text/repeat (if (text/= op "mul") " 3" " 1") (i32// 128 bits)))
+    (example (lambda [(suffix text/T) (pair text/T)] unit/T
+      (emit (text/format name "_limits_" suffix) symbol
+        (text/format "v128.const " shape (text/repeat pair (i32// 64 bits))
+          " v128.const " shape step " " shape "." op) false)))]
+    (do
+      (example "0" (text/format " " high " " low))
+      (example "1" " -1 0"))))
+
+; Visits each arithmetic case with its expected dX operator and whether it takes a shift count.
+(fn each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
+  (opcode/each (lambda [shape family op spelling code]
+    (let/* [
+      (name (text/format shape "_" op))
+      (symbol (text/format shape "/" spelling))
+      (reduce (text/= family "reduce"))
+      (end (text/format " " shape "." op (if reduce " i32x4.splat" "")))]
+      (do
+        (emit name symbol (text/format (arguments shape family op) end) (text/= family "shift"))
+        (if (and (text/starts-with shape "i")
+          (match op ((:or "add" "sub" "mul" "add_sat_s" "add_sat_u" "sub_sat_s" "sub_sat_u") true) (_ false)))
+          (limits shape op name symbol emit) ())
+        (if reduce
+          (do
+            (emit (text/format name "_zero") symbol (text/format "v128.const i32x4 0 0 0 0" end) false)
+            (emit (text/format name "_ones") symbol (text/format "v128.const i32x4 -1 -1 -1 -1" end) false))
+          ()))))))

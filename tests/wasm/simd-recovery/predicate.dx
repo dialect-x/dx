@@ -1,0 +1,78 @@
+; @module Generates SIMD lane replacement, extraction and comparison recovery cases.
+
+(import std/array)
+(import std/text)
+
+(type/alias/private Emit (-> text/T text/T text/T bool/T unit/T))
+
+(struct/private Shape [(name text/T) (scalar text/T) (replacement text/T) (count i32/T) (operands text/T)])
+
+(struct/private Comparison [(opcode text/T) (symbol text/T) (unsigned-symbol text/T)])
+
+(fn/private lane-cases [(emit Emit) (shape Shape)] unit/T
+  (let/* [
+    (source "v128.const i32x4 0xffc543f1 0xfff81234 0x80000000 0xffc123ab")
+    (name (get shape name))
+    (narrow (> (get shape count) 4))
+    (destination (if narrow "i32x4" name))
+    (suffixes (if narrow (array/literal text/T "_s" "_u") (array/literal text/T "")))]
+    (array/for-each (array/literal i32/T 0 (- (get shape count) 1)) (lambda [lane]
+      (let prefix (text/format name "_" lane)
+        (do
+          (emit (text/format prefix "_replace") (text/format name "/replace-lane")
+            (text/format source " " (get shape scalar) ".const " (get shape replacement) " " name ".replace_lane " lane)
+            false)
+          ; Widens short lanes before splatting so sign extension affects the observed bytes.
+          (array/for-each suffixes (lambda [suffix]
+            (emit (text/format prefix "_extract" suffix)
+              (text/format name "/extract-lane" (if (text/= suffix "_u") "-unsigned" ""))
+              (text/format source " " name ".extract_lane" suffix " " lane " " destination ".splat")
+              false)))))))))
+
+(fn/private comparison-cases [(emit Emit) (shape Shape)] unit/T
+  (let/* [
+    (name (get shape name))
+    (integer (text/starts-with name "i"))
+    (two-lanes (= (get shape count) 2))
+    (comparisons (array/literal Comparison
+      (new Comparison "eq" "=" "")
+      (new Comparison "ne" "!=" "")
+      (new Comparison "lt" "<" "less-unsigned")
+      (new Comparison "gt" ">" "greater-unsigned")
+      (new Comparison "le" "<=" "less-equal-unsigned")
+      (new Comparison "ge" ">=" "greater-equal-unsigned")))]
+    (array/for-each comparisons (lambda [comparison]
+      (let/* [
+        (opcode (get comparison opcode))
+        (unsigned-symbol (get comparison unsigned-symbol))
+        (relational (! (text/= unsigned-symbol "")))
+        (suffix (if (and integer relational) "_s" ""))
+        (instruction (text/format name "." opcode suffix))
+        (symbol (text/format name "/" (get comparison symbol)))]
+        (do
+          (emit (text/format name "_" opcode) symbol (text/format (get shape operands) " " instruction) false)
+          (if two-lanes
+            (emit (text/format name "_ordered_" opcode) symbol
+              (text/format "v128.const " name " -1 2 v128.const " name " 1 2 " instruction) false)
+            ())
+          (if (and integer (! two-lanes) relational)
+            (emit (text/format name "_" opcode "_u") (text/format name "/" unsigned-symbol)
+              (text/format (get shape operands) " " name "." opcode "_u") false)
+            ())))))))
+
+; Emits the fixture name, expected recovered symbol, WAT body and false for each fixed-input case.
+(fn each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
+  (let/* [
+    (integer-operands "v128.const i32x4 -1 0x80000000 1 0 v128.const i32x4 0 1 -1 0")
+    (shapes (array/literal Shape
+      (new Shape "i8x16" "i32" "0x10203fe" 16 integer-operands)
+      (new Shape "i16x8" "i32" "0xff01" 8 integer-operands)
+      (new Shape "i32x4" "i32" "0x87654321" 4 integer-operands)
+      (new Shape "i64x2" "i64" "0x8765432101234567" 2 integer-operands)
+      (new Shape "f32x4" "f32" "-nan:0x432123" 4
+        "v128.const f32x4 -0 nan 1 -1 v128.const f32x4 0 1 -1 1")
+      (new Shape "f64x2" "f64" "-0" 2
+        "v128.const f64x2 -0 nan v128.const f64x2 0 1")))]
+    (do
+      (array/for-each shapes (lambda [shape] (lane-cases emit shape)))
+      (array/for-each shapes (lambda [shape] (comparison-cases emit shape))))))

@@ -11,6 +11,9 @@ export const cliGroups = readFileSync(new URL('wasm-groups.txt', import.meta.url
   .filter(([name, scope]) => scope === 'command' && name.startsWith('cli-'))
   .map(([name]) => name)
 
+/** Lists shared groups that also exercise the raw decoder and interface recovery. */
+export const interfaceDrivers = ['atomic-recovery', 'simd-recovery']
+
 /** Lists the shared dX groups after validating their entry points. */
 export function sharedGroups() {
   const runner = fileURLToPath(new URL('run-wasm.sh', import.meta.url))
@@ -27,8 +30,8 @@ export async function runFixtures(work, groups, compiler, requested) {
   const driver = join(work, 'cli-driver.wasm')
   copyFileSync(compiler, driver, constants.COPYFILE_EXCL)
 
-  // The interface worker already runs atomic recovery.
-  const drivers = jobs > 1 && groups.includes('runtime') ? sharedGroups().filter(name => name !== 'atomic-recovery') : []
+  // The interface worker already runs these shared recovery groups.
+  const drivers = jobs > 1 && groups.includes('runtime') ? sharedGroups().filter(name => !interfaceDrivers.includes(name)) : []
   const fixtures = groups.flatMap(group => {
     if (group === 'cli-diagnostics') return [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls', 'cli-diagnostics-patterns']
     // Function interface recovery takes about as long as all other runtime checks together.
