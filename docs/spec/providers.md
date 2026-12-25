@@ -252,6 +252,7 @@ The validated wrapper links those imports to the same type definitions for every
 The [dX writer](../../tools/component-compose.dx) instantiates providers in dependency order, binds instances by exact import names and re-exports the guest's original external names.
 World-level `use` aliases bind to the named type exported by that exact versioned instance.
 A world-level function that exposes an imported type receives a public alias in the composed component so its parameters and result use the same type.
+For an imported record, the wrapper also exposes its named field types before re-exporting the record.
 Cycles and imports without a corresponding selected instance or type fail composition.
 The launcher validates the wrapper and checks that it has no remaining imports before publishing it or passing it to Wasmtime.
 The command leaves the selected provider builds untouched.

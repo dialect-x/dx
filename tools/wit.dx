@@ -141,11 +141,12 @@
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (emit scope (text/format tag " " (try/result (type-name scope item)) " { "
               (text/join (try/result (nominal-members tag body)) ", ") " }")))
-          ((Object (:array {key "variant" value body}))
-            (do
-              (try/result (emit scope (text/format "variant " (try/result (type-name scope item)) " { ")))
-              (try/result (members scope (field body "cases") next true))
-              (emit scope " }")))
+          ((Object (:array {key (:as (:or "record" "variant") tag) value body}))
+            (let variant (text/= tag "variant")
+              (do
+                (try/result (emit scope (text/format tag " " (try/result (type-name scope item)) " { ")))
+                (try/result (members scope (field body (if variant "cases" "fields")) next variant))
+                (emit scope " }"))))
           ((Object (:array {key (:as (:or "list" "type") tag) value inner}))
             (do
               (match (field item "name")
@@ -216,25 +217,30 @@
           (_ (variant _ Ok value)))))
     (_ (variant _ Ok value))))
 
-(fn/private named-type [(graph Graph) (id text/T) (item json/T) (tag text/T) (body json/T)]
-  (result/T wit-binding/NominalType text/T)
+(fn/private local-type-name [(graph Graph) (id text/T) (item json/T) (tag text/T)] (result/T text/T text/T)
   (let/* [
     (label (try/result (name item)))
-    (members (try/result (nominal-members tag body)))
-    (enumeration (text/= tag "enum"))
-    (_ (if (and (wit-id/is-identifier label) (array/all members wit-id/is-identifier)) ()
+    (_ (if (wit-id/is-identifier label) ()
       (raise (text/format "invalid WIT " tag " name"))))
-    (_ (if (or enumeration (and (> (array/length members) 0) (<= (array/length members) 32))) ()
-      (raise "expected between 1 and 32 WIT flags")))
     (count (array/count-if (get graph types) (lambda [other]
       (match (field other "kind")
         ((Object (:array {:key}))
           (and (text/= key tag)
             (match (field other "name") ((String candidate) (text/= label candidate)) (_ false))))
-        (_ false)))))
-    (kind (if enumeration (variant wit-binding/NominalKind Enumeration) (variant wit-binding/NominalKind Flags)))
-    (local (if (> count 1) (text/format label "--" id) label))]
-    (variant _ Ok (new wit-binding/NominalType kind local members))))
+        (_ false)))))]
+    (variant _ Ok (if (> count 1) (text/format label "--" id) label))))
+
+(fn/private named-type [(graph Graph) (id text/T) (item json/T) (tag text/T) (body json/T)]
+  (result/T wit-binding/NominalType text/T)
+  (let/* [
+    (local (try/result (local-type-name graph id item tag)))
+    (members (try/result (nominal-members tag body)))
+    (enumeration (text/= tag "enum"))
+    (_ (if (array/all members wit-id/is-identifier) () (raise (text/format "invalid WIT " tag " name"))))
+    (_ (if (or enumeration (and (> (array/length members) 0) (<= (array/length members) 32))) ()
+      (raise "expected between 1 and 32 WIT flags")))
+    (kind (if enumeration (variant wit-binding/NominalKind Enumeration members) (variant wit-binding/NominalKind Flags members)))]
+    (variant _ Ok (new wit-binding/NominalType kind local))))
 
 (fn/private scalar-type [(graph Graph) (value json/T)] (result/T wit-binding/Value text/T)
   (match (try/result (resolve-alias graph value 0))
@@ -251,15 +257,48 @@
     ((String tag) (raise (text/format "unsupported scalar WIT type " tag)))
     (_ (raise "invalid scalar WIT type"))))
 
-(fn/private scalar-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T)]
+(struct/private FlatBudget [(mut slots i32/T)])
+
+(fn/private scalar-parameter [(graph Graph) (budget FlatBudget) (value json/T)] (result/T wit-binding/Value text/T)
+  (let slots (get budget slots)
+    (if (= slots 0) (raise "WIT parameters exceed 16 flat ABI slots")
+      (do (set budget slots (- slots 1)) (scalar-type graph value)))))
+
+(fn/private named-record [(graph Graph) (budget FlatBudget) (id text/T) (item json/T) (body json/T) (depth i32/T)]
+  (result/T wit-binding/NominalType text/T)
+  (let/* [
+    (label (try/result (local-type-name graph id item "record")))
+    (fields (match (field body "fields")
+      ((Array rows) :when (> (array/length rows) 0)
+        (try/result (array/try-map rows (lambda [row] (result/T wit-binding/RecordField text/T)
+          (let/* [
+            (name (try/result (name row)))
+            (_ (if (wit-id/is-identifier name) () (raise "invalid WIT record field name")))
+            (value (try/result (parameter graph budget (field row "type") (+ depth 1))))]
+            (variant _ Ok (new wit-binding/RecordField name value)))))))
+      (_ (raise "expected nonempty WIT record fields"))))]
+    (variant _ Ok (new wit-binding/NominalType (variant _ Record fields) label))))
+
+(fn/private parameter [(graph Graph) (budget FlatBudget) (value json/T) (depth i32/T)] (result/T wit-binding/Value text/T)
+  (match (try/result (resolve-alias graph value depth))
+    ((:as (Number id) index)
+      (let item (try/result (lookup (get graph types) index))
+        (match (field item "kind")
+          ((Object (:array {key "record" value body}))
+            (variant _ Ok (variant _ Nominal (try/result (named-record graph budget id item body depth)))))
+          (_ (scalar-parameter graph budget index)))))
+    ((:as _ leaf) (scalar-parameter graph budget leaf))))
+
+(fn/private adapter-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T)]
   (result/T wit-binding/Function text/T)
   (let/* [
     (_ (match (field item "kind")
       ((String "freestanding") ())
-      (_ (raise "expected a freestanding scalar WIT function"))))
+      (_ (raise "expected a freestanding WIT function"))))
     (_ (if (and (wit-id/is-identifier prefix) (wit-id/is-identifier label)) () (raise "invalid WIT function name")))
+    (budget (new FlatBudget 16))
     (params (match (field item "params")
-      ((Array rows) (try/result (array/try-map rows (lambda [row] (scalar-type graph (field row "type"))))))
+      ((Array rows) (try/result (array/try-map rows (lambda [row] (parameter graph budget (field row "type") 0)))))
       (_ (raise "expected WIT parameters"))))
     (output (field item "result"))
     (result (match output
@@ -267,41 +306,52 @@
       (_ (try/result (scalar-type graph output)))))]
     (variant _ Ok (new wit-binding/Function module prefix label params result))))
 
-(fn/private add-scalar [(graph Graph) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
+(fn/private add-adapter [(graph Graph) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
   (let/* [
     (label (try/result (name item)))
-    (entry (try/result (scalar-declaration graph module prefix label item)
+    (entry (try/result (adapter-declaration graph module prefix label item)
       :map-error (lambda [why] (text/format module "#" label ": " why))))]
     (variant _ Ok (vector/push rows entry))))
 
-(fn/private record-type [(graph Graph) (items (map/T text/T wit-binding/NominalType)) (value json/T)]
+(fn/private remember-type [(items (map/T text/T wit-binding/NominalType)) (item wit-binding/NominalType)] unit/T
+  (let key (wit-binding/type-name item)
+    (if (map/contains items key) ()
+      (do
+        (map/put items key item)
+        (match (get item kind)
+          ((Record fields) (array/for-each fields (lambda [field]
+            (match (get field value) ((Nominal type) (remember-type items type)) (_ ())))))
+          (_ ()))))))
+
+(fn/private collect-type [(graph Graph) (items (map/T text/T wit-binding/NominalType)) (value json/T)]
   (result/T unit/T text/T)
   (match (try/result (resolve-alias graph value 0))
     ((:as (Number id) index)
       (let item (try/result (lookup (get graph types) index))
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
-            (if (map/contains items id) (variant _ Ok ())
-              (variant _ Ok (map/put items id (try/result (named-type graph id item tag body))))))
+            (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
+          ((Object (:array {key "record" value body}))
+            (variant _ Ok (remember-type items (try/result (named-record graph (new FlatBudget 16) id item body 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
 (enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function))
-  (ScalarFunctions (vector/T wit-binding/Function)) (NominalTypes (map/T text/T wit-binding/NominalType)))
+  (AdapterFunctions (vector/T wit-binding/Function)) (NominalTypes (map/T text/T wit-binding/NominalType)))
 
 (fn/private visit-function [(graph Graph) (out Collect) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
   (match out
     ((Interfaces _) (variant _ Ok ()))
     ((Functions rows) (add graph rows module item))
-    ((ScalarFunctions rows) (add-scalar graph rows module prefix item))
+    ((AdapterFunctions rows) (add-adapter graph rows module prefix item))
     ((NominalTypes items)
       (do
         (try/result (match (field item "params")
-          ((Array rows) (array/try-for-each rows (lambda [row] (record-type graph items (field row "type")))))
+          ((Array rows) (array/try-for-each rows (lambda [row] (collect-type graph items (field row "type")))))
           (_ (raise "expected WIT parameters"))))
-        (record-type graph items (field item "result"))))))
+        (collect-type graph items (field item "result"))))))
 
 (fn/private visit [(graph Graph) (out Collect) (entry json/Member)] (result/T unit/T text/T)
   (match (get entry value)
@@ -450,22 +500,22 @@
   (result/of-option (try/result (named-member doc (get doc worlds) world 0))
     (text/format "Expected WIT world " world)))
 
-(fn/private scalar-functions [(graph json/T) (world text/T) (side text/T)] (result/T (array/T wit-binding/Function) text/T)
+(fn/private adapter-functions [(graph json/T) (world text/T) (side text/T)] (result/T (array/T wit-binding/Function) text/T)
   (let/* [
     (doc (try/result ((json/decode Graph) graph) :map-error text/of))
     (selected (try/result (binding-world doc world)))
     (rows ((vector/create wit-binding/Function)))
-    (_ (try/result (collect-world doc selected (variant _ ScalarFunctions rows) :side side)))]
+    (_ (try/result (collect-world doc selected (variant _ AdapterFunctions rows) :side side)))]
     (variant _ Ok (array/of-vector rows))))
 
 ; Generates dX host imports for the supported ABI values of a named WIT world.
-(fn scalar-imports [(graph json/T) (world text/T)] (result/T text/T text/T)
-  (result/map (scalar-functions graph world "imports") (lambda [items] (wit-binding/imports world items))))
+(fn import-declarations [(graph json/T) (world text/T)] (result/T text/T text/T)
+  (result/map (adapter-functions graph world "imports") (lambda [items] (wit-binding/imports world items))))
 
 ; Generates a component entry forwarding supported WIT exports to a typed dX implementation.
-(fn scalar-exports [(graph json/T) (world text/T) (implementation text/T)] (result/T text/T text/T)
+(fn export-adapters [(graph json/T) (world text/T) (implementation text/T)] (result/T text/T text/T)
   (if (wit-binding/implementation-module implementation)
-    (result/map (scalar-functions graph world "exports") (lambda [items] (wit-binding/exports world implementation items)))
+    (result/map (adapter-functions graph world "exports") (lambda [items] (wit-binding/exports world implementation items)))
     (raise "Expected a dX implementation module name")))
 
 ; Generates the shared nominal types used by the world's import and export adapters.
@@ -502,7 +552,7 @@
 (enum ExportValue (Primitive i32/T) (Named text/T) (Defined i32/T (array/T TypeOperand)))
 
 ; Describes a field in a Component Model defined type.
-(enum TypeOperand (Byte i32/T) (Unsigned i32/T) (Value ExportValue) (Index ExportValue))
+(enum TypeOperand (Byte i32/T) (Unsigned i32/T) (Value ExportValue) (Index ExportValue) (Label text/T))
 
 ; Keeps a component export parameter's external name and type.
 (struct ExportParameter [(label text/T) (value ExportValue)])
@@ -510,6 +560,9 @@
 ; Keeps a function export ascription and the world aliases that it exposes.
 (struct ExportSignature [(name text/T) (tag i32/T) (params (array/T ExportParameter))
   (result (option/T ExportValue)) (aliases (array/T text/T))])
+
+; Describes a type export and any replacement shape that uses already-exported types.
+(struct PublicType [(source TypeAlias) (shape (option/T ExportValue))])
 
 (fn/private component-world [(doc Graph)] (result/T json/T text/T)
   (match (get doc worlds)
@@ -537,19 +590,24 @@
           (_ (variant _ Ok (variant _ None))))))
     (_ (variant _ Ok (variant _ None)))))
 
-; Finds world type imports backed by types exported from the world's imported interfaces.
-(fn type-aliases [(graph json/T)] (result/T (array/T TypeAlias) text/T)
+(fn/private imported-interfaces [(doc Graph) (entries (array/T json/Member))] (result/T (set/T text/T) text/T)
   (let/* [
-    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
-    (world (try/result (component-world doc)))
-    (entries (try/result (json/decode-object (field world "imports")) :map-error text/of))
     (modules ((set/create text/T)))
     (_ (try/result (array/try-for-each entries (lambda [(row json/Member)] (result/T unit/T text/T)
       (match (get row value)
         ((Object (:array {key "interface" value ref}))
           (let interface (try/result (lookup (get doc interfaces) (field ref "id")))
             (do (set/insert modules (try/result (module-name doc interface (get row key)))) (variant _ Ok ()))))
-        (_ (variant _ Ok ())))))))
+        (_ (variant _ Ok ())))))))]
+    (variant _ Ok modules)))
+
+; Finds world type imports backed by types exported from the world's imported interfaces.
+(fn type-aliases [(graph json/T)] (result/T (array/T TypeAlias) text/T)
+  (let/* [
+    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (world (try/result (component-world doc)))
+    (entries (try/result (json/decode-object (field world "imports")) :map-error text/of))
+    (modules (try/result (imported-interfaces doc entries)))
     (aliases ((vector/create TypeAlias)))]
     (do
       (try/result (array/try-for-each entries (lambda [(row json/Member)] (result/T unit/T text/T)
@@ -572,42 +630,42 @@
     (_ (raise (text/format "Unsupported WIT value in export ascription: " label))))
     (variant _ Ok (variant _ Primitive code))))
 
-(fn/private export-operands [(ctx Ascription) (value json/T) (depth i32/T)]
+(fn/private export-operands [(read (-> json/T i32/T (result/T ExportValue text/T))) (value json/T) (depth i32/T)]
   (result/T (array/T TypeOperand) text/T)
   (match value
-    ((Array items) (array/try-map items (lambda [item] (result/map (export-value ctx item depth) (variant/fn TypeOperand Value)))))
+    ((Array items) (array/try-map items (lambda [item] (result/map (read item depth) (variant/fn TypeOperand Value)))))
     (_ (raise "Expected WIT type elements"))))
 
-(fn/private optional-operand [(ctx Ascription) (value json/T) (depth i32/T)] (result/T (array/T TypeOperand) text/T)
+(fn/private optional-operand [(read (-> json/T i32/T (result/T ExportValue text/T))) (value json/T) (depth i32/T)] (result/T (array/T TypeOperand) text/T)
   (match value
     ((Null) (variant _ Ok (array/literal _ (variant _ Byte 0))))
-    (_ (variant _ Ok (array/literal _ (variant _ Byte 1) (variant _ Value (try/result (export-value ctx value depth))))))))
+    (_ (variant _ Ok (array/literal _ (variant _ Byte 1) (variant _ Value (try/result (read value depth))))))))
 
-(fn/private defined-export [(ctx Ascription) (key text/T) (value json/T) (depth i32/T)]
+(fn/private defined-export [(read (-> json/T i32/T (result/T ExportValue text/T))) (key text/T) (value json/T) (depth i32/T)]
   (result/T ExportValue text/T)
   (match key
-    ("type" (export-value ctx value depth))
+    ("type" (read value depth))
     ((:or "list" "option")
       (variant _ Ok (variant _ Defined (if (text/= key "list") 112 107)
-        (array/literal _ (variant _ Value (try/result (export-value ctx value depth)))))))
+        (array/literal _ (variant _ Value (try/result (read value depth)))))))
     ((:or "future" "stream")
       (variant _ Ok (variant _ Defined (if (text/= key "future") 101 102)
-        (try/result (optional-operand ctx value depth)))))
+        (try/result (optional-operand read value depth)))))
     ("result"
       (let/* [
-        (ok (try/result (optional-operand ctx (field value "ok") depth)))
-        (err (try/result (optional-operand ctx (field value "err") depth)))
+        (ok (try/result (optional-operand read (field value "ok") depth)))
+        (err (try/result (optional-operand read (field value "err") depth)))
         (operands (try/result (result/of-option (array/concat (array/literal _ ok err)) "Invalid WIT result")))]
         (variant _ Ok (variant _ Defined 106 operands))))
     ("tuple"
-      (let elements (try/result (export-operands ctx (field value "types") depth))
+      (let elements (try/result (export-operands read (field value "types") depth))
         (variant _ Ok (variant _ Defined 111 (array/prepend (variant _ Unsigned (array/length elements)) elements)))))
-    ("map" (variant _ Ok (variant _ Defined 99 (try/result (export-operands ctx value depth)))))
+    ("map" (variant _ Ok (variant _ Defined 99 (try/result (export-operands read value depth)))))
     ("fixed-length-list"
       (match value
         ((Array (:array element length))
           (let/* [
-            (item (try/result (export-value ctx element depth)))
+            (item (try/result (read element depth)))
             (count (try/result (json/decode-i32 length) :map-error text/of))]
             (variant _ Ok (variant _ Defined 103 (array/literal _ (variant _ Value item) (variant _ Unsigned count))))))
         (_ (raise "Invalid WIT fixed-length list"))))
@@ -615,7 +673,7 @@
       (match value
         ((Object (:array {key (:as (:or "own" "borrow") handle) value resource}))
           (variant _ Ok (variant _ Defined (if (text/= handle "own") 105 104)
-            (array/literal _ (variant _ Index (try/result (export-value ctx resource depth)))))))
+            (array/literal _ (variant _ Index (try/result (read resource depth)))))))
         (_ (raise "Invalid WIT handle"))))
     (_ (raise (text/format "Cannot ascribe WIT export type " key)))))
 
@@ -630,7 +688,8 @@
             (_ (if (>= depth 64) (raise "WIT export type nesting too deep") ()))
             (item (try/result (lookup (get (get ctx doc) types) value)))]
             (match (field item "kind")
-              ((Object (:array {:key :value})) (defined-export ctx key value (+ depth 1)))
+              ((Object (:array {:key :value}))
+                (defined-export (lambda [ref depth] (export-value ctx ref depth)) key value (+ depth 1)))
               (_ (raise "Cannot ascribe WIT export type"))))))))
     (_ (raise "Invalid WIT export value type"))))
 
@@ -693,3 +752,96 @@
               (lambda [why] (text/format "Export " (get entry key) ": " why))))
           (_ (variant _ Ok (variant _ None))))))))]
       (variant _ Ok (array/filter-map signatures (lambda [item] item))))))
+
+(struct/private PublicTypes [(doc Graph) (modules (set/T text/T)) (reserved (set/T text/T))
+  (names (map/T i32/T text/T)) (out (vector/T PublicType)) (mut next i32/T)])
+
+(fn/private fresh-type-name [(ctx PublicTypes)] text/T
+  (let/* [
+    (index (get ctx next))
+    (label (text/format "dx-type-a" index))]
+    (do
+      (set ctx next (+ index 1))
+      (if (set/insert (get ctx reserved) label) label (fresh-type-name ctx)))))
+
+(fn/private record-shape [(ctx PublicTypes) (value json/T) (depth i32/T)] (result/T ExportValue text/T)
+  (match (field value "fields")
+    ((Array fields)
+      (let operands ((vector/create TypeOperand))
+        (do
+          (vector/push operands (variant _ Unsigned (array/length fields)))
+          (try/result (array/try-for-each fields (lambda [row] (result/T unit/T text/T)
+            (let/* [
+              (label (try/result (name row)))
+              (type (try/result (public-record-field ctx (field row "type") (+ depth 1))))]
+              (do
+                (vector/push operands (variant _ Label label))
+                (variant _ Ok (vector/push operands (variant _ Value type))))))))
+          (variant _ Ok (variant _ Defined 114 (array/of-vector operands))))))
+    (_ (raise "Expected public WIT record fields"))))
+
+(fn/private public-record-field [(ctx PublicTypes) (ref json/T) (depth i32/T)] (result/T ExportValue text/T)
+  (let/* [
+    (doc (get ctx doc))
+    (resolved (try/result (resolve-alias doc ref depth)))]
+    (match resolved
+      ((String scalar) (export-primitive scalar))
+      ((Number _)
+        (let index (try/result (json/decode-i32 resolved) :map-error text/of)
+          (match (map/get (get ctx names) index)
+            ((Some label) (variant _ Ok (variant _ Named label)))
+            (_ (match (try/result (interface-type doc ref (get ctx modules) depth))
+              ((Some [module exported])
+                (let/* [
+                  (shape (try/result (public-record-shape ctx resolved depth)))
+                  (label (fresh-type-name ctx))
+                  (source (new TypeAlias label module exported index))]
+                  (do
+                    (map/put (get ctx names) index label)
+                    (vector/push (get ctx out) (new PublicType source shape))
+                    (variant _ Ok (variant _ Named label)))))
+              (_ (let item (try/result (lookup (get doc types) resolved))
+                (match (field item "kind")
+                  ((Object (:array {:key :value}))
+                    (defined-export (lambda [ref depth] (public-record-field ctx ref depth)) key value (+ depth 1)))
+                  (_ (raise "Cannot ascribe public WIT record field"))))))))))
+      (_ (raise "Invalid public WIT record field type")))))
+
+(fn/private public-record-shape [(ctx PublicTypes) (resolved json/T) (depth i32/T)] (result/T (option/T ExportValue) text/T)
+  (match resolved
+    ((Number _)
+      (let item (try/result (lookup (get (get ctx doc) types) resolved))
+        (match (field item "kind")
+          ((Object (:array {key "record" value body})) (result/map (record-shape ctx body depth) (variant/fn (option/T ExportValue) Some)))
+          (_ (variant _ Ok (variant _ None))))))
+    (_ (variant _ Ok (variant _ None)))))
+
+(fn/private public-alias [(ctx PublicTypes) (source TypeAlias)] (result/T unit/T text/T)
+  (let/* [
+    (ref (variant json/T Number (text/of (get source index))))
+    (resolved (try/result (resolve-alias (get ctx doc) ref 0)))
+    (shape (try/result (public-record-shape ctx resolved 0)))]
+    (variant _ Ok (vector/push (get ctx out) (new PublicType source shape)))))
+
+; Orders public aliases after the named provider types referenced by their fields.
+(fn public-type-exports [(graph json/T) (aliases (array/T TypeAlias)) (signatures (array/T ExportSignature))]
+  (result/T (array/T PublicType) text/T)
+  (if (= (array/length signatures) 0) (variant _ Ok (array/literal _))
+    (let/* [
+      (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+      (world (try/result (component-world doc)))
+      (imports (try/result (json/decode-object (field world "imports")) :map-error text/of))
+      (exports (try/result (json/decode-object (field world "exports")) :map-error text/of))
+      (ctx (new PublicTypes doc (try/result (imported-interfaces doc imports)) (set/create) (map/create) (vector/create) 0))
+      (reserved (get ctx reserved))
+      (used ((set/create text/T)))]
+      (do
+        (array/for-each exports (lambda [entry] (do (set/insert reserved (get entry key)) ())))
+        (array/for-each aliases (lambda [item] (do (set/insert reserved (get item label)) ())))
+        (array/for-each signatures (lambda [item]
+          (array/for-each (get item aliases) (lambda [label] (do (set/insert used label) ())))))
+        (try/result (array/try-for-each (set/values used) (lambda [label] (result/T unit/T text/T)
+          (let source (try/option (array/find aliases (lambda [item] (text/= (get item label) label)))
+            :error (text/format "Missing public world type alias " label))
+            (public-alias ctx source)))))
+        (variant _ Ok (array/of-vector (get ctx out)))))))

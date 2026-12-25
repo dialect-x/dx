@@ -1025,6 +1025,98 @@ def flags_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
+def record_adapters(root):
+    (root / "wit").mkdir(parents=True)
+    (root / "host/packet").mkdir(parents=True)
+    (root / "stage").mkdir()
+    put(root / "lib.dx", b'''(library "packets"
+      (target guest (component "adapter.dx") (world "demo:packets/guest@1.0.0"))
+      (target provider (component "service.dx") (world "demo:packets/provider@1.0.0")))''')
+    put(root / "wit/api.wit", b'''package demo:packets@1.0.0;
+      interface reader {
+        enum mode { idle, ready }
+        record stamp { active: bool, large: u64, mode: mode }
+        record packet { left: u32, stamp: stamp, right: u32 }
+        inspect: func(value: packet) -> u32;
+      }
+      world guest {
+        use reader.{packet as request};
+        import reader;
+        export answer: func(prefix: u32, value: request, suffix: u32) -> u32;
+        export dx-type-a0: func() -> u32;
+      }
+      world provider { export reader; }''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    guest = ("--wit", "--target", "guest")
+    provider = ("--wit", "--target", "provider")
+    types = run(0, "deps", *guest, "--type-declarations")
+    assert run(0, "deps", *provider, "--type-declarations").split("\n\n", 1)[1] in types
+    assert types.count("(struct record--packet ") == 1 and "record--request" not in types, types
+    put(root / "wit-type.dx", types.encode())
+    put(root / "incoming.dx", run(0, "deps", *guest, "--import-declarations").encode())
+    put(root / "adapter.dx", run(0, "deps", *guest, "--export-adapters", "logic").encode())
+    put(root / "service.dx", run(0, "deps", *provider, "--export-adapters", "packets").encode())
+    run(0, "fmt", "--check", "wit-type.dx", "incoming.dx", "adapter.dx", "service.dx")
+    put(root / "logic.dx", b'''(import wit-type)
+(import incoming)
+(fn root--answer [(prefix i32/T) (value wit-type/record--packet) (suffix i32/T)] i32/T
+  (+ (* prefix 1000) (+ (incoming/reader--inspect value) suffix)))
+(fn root--dx-type-a0 [] i32/T 73)''')
+    put(root / "packets.dx", b'''(import wit-type)
+(fn reader--inspect [(value wit-type/record--packet)] i32/T
+  (let/* [
+    (stamp (get value stamp))
+    (ready (match (get stamp mode) ((case-ready) true) (_ false)))
+    (bonus (if (and (get stamp active) (i64/= (get stamp large) (i64/literal "4294967299")) ready) 7 0))]
+    (+ (* (get value left) 100) (+ (get value right) bonus))))''')
+    module = "demo:packets/reader@1.0.0"
+    triple = "wasm32-unknown-unknown"
+    signature = ("(value: record packet { left: u32, stamp: record stamp { active: bool, large: u64, "
+                 "mode: enum mode { idle, ready } }, right: u32 }) -> u32")
+    put(root / "host/packet/provider.json", json.dumps({
+        "id": "packet", "module": module, "platform": "linux-x86-64", "abi": "component", "features": [],
+        "functions": [{"name": "inspect", "signature": signature, "grant": "inspect"}],
+    }).encode())
+    inventory = root / "stage/artifacts.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "guest", "triple": triple, "profile": "release", "id": "packet"},
+        "files": [{"role": "component", "path": "packet.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "provider", "-o", root / "stage/packet.wasm")
+    run(0, "build", "--target", "guest", "--publish-provider", triple, "release", "packet", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release",
+        "--grant", "inspect", "-o", binary)
+    for mode, expected in (("ready", b"3219"), ("idle", b"3212")):
+        arguments = f"3, {{right: 9, stamp: {{mode: {mode}, large: 4294967299, active: true}}, left: 2}}, 3"
+        assert exec_checked("wasmtime", "run", "--invoke", f"answer({arguments})", binary).strip() == expected
+    assert exec_checked("wasmtime", "run", "--invoke", "dx-type-a0()", binary).strip() == b"73"
+
+    limits = root / "limits"
+    (limits / "wit").mkdir(parents=True)
+    generate = launcher(limits, {**os.environ, "DX_CACHE_DIR": str(limits / "cache")})
+    put(limits / "lib.dx", b'''(library "limits"
+      (target guest (component "adapter.dx") (world "demo:limits/guest@1.0.0")))''')
+    fields = ", ".join(f"field-a{index}: u32" for index in range(15))
+    contract = limits / "wit/api.wit"
+    wit = (f"package demo:limits@1.0.0; world guest {{ record packet {{ {fields} }} "
+           "export total: func(packet: packet, tail: u32) -> u32; }")
+    put(contract, wit.encode())
+    put(limits / "wit-type.dx", generate(0, "deps", *guest, "--type-declarations").encode())
+    put(limits / "adapter.dx", generate(0, "deps", *guest, "--export-adapters", "logic").encode())
+    put(limits / "logic.dx", b'''(import wit-type)
+(fn root--total [(packet wit-type/record--packet) (tail i32/T)] i32/T
+  (+ (get packet field-a0) (+ (* 10 (get packet field-a14)) tail)))''')
+    limit_binary = limits / "guest.wasm"
+    generate(0, "build", "--target", "guest", "-o", limit_binary)
+    values = ", ".join(f"field-a{index}: {index + 1}" for index in reversed(range(15)))
+    assert exec_checked("wasmtime", "run", "--invoke", f"total({{{values}}}, 2)", limit_binary).strip() == b"153"
+    contract.write_text(wit.replace("tail: u32", "tail: u32, overflow: u32"))
+    diagnostic = generate(1, "deps", *guest, "--export-adapters", "logic")
+    assert "$root#total: WIT parameters exceed 16 flat ABI slots" in diagnostic, diagnostic
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit_index(directory)
@@ -1044,4 +1136,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     scalar_export_adapters(directory / "scalar exports")
     enum_adapters(directory / "enum adapters")
     flags_adapters(directory / "flags adapters")
+    record_adapters(directory / "record adapters")
 PYTHON

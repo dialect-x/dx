@@ -161,8 +161,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Support flat WIT record parameters in generated adapters.
-Share one nominal dX record per defining WIT type and verify canonical field order and the flat parameter limit through component builds.
+Support WIT record results in generated export adapters.
+Verify single-slot results and indirectly returned mixed-width records through the Component Model's canonical memory layout.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -182,9 +182,10 @@ Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) w
 [Manifest-selected WIT directories](docs/spec/components.md#named-commands) inside pinned packages are captured and verified by the lock before offline builds.
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
 Composition links type-only imports from the guest and its providers to one verified instance without a function grant.
-The [scalar import generator](docs/spec/components.md#generating-scalar-import-declarations) emits dX declarations from the target's verified WIT world.
-The [scalar export generator](docs/spec/components.md#generating-scalar-export-adapters) checks the dX implementation's parameter and result types through generated wrappers.
+The [import generator](docs/spec/components.md#generating-import-declarations) emits dX declarations from the target's verified WIT world.
+The [export generator](docs/spec/components.md#generating-export-adapters) checks the dX implementation's parameter and result types through generated wrappers.
 WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-between-adapters) share nominal types and check ordinals and bit masks in both directions.
+[Record parameters](docs/spec/components.md#record-parameters) use the same nominal dX declaration across aliases and flatten every field in WIT order within the 16-slot parameter limit.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.

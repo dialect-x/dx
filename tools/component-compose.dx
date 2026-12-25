@@ -166,27 +166,31 @@
           (vector/push (get state order) (get item component))
           (variant _ Ok (map/put instances module (+ instance 1))))))))
 
-(fn/private public-types [(state Assembly) (aliases (array/T wit/TypeAlias)) (signatures (array/T wit/ExportSignature))
+(fn/private public-types [(state Assembly) (types (array/T wit/PublicType))
   (exports (list/T wasm/ComponentExport))] (result/T (map/T text/T i32/T) text/T)
   (let/* [
     (public ((map/create text/T i32/T)))
-    (used ((set/create text/T)))
-    (_ (array/for-each signatures (lambda [item]
-      (array/for-each (get item aliases) (lambda [label] (do (set/insert used label) ()))))))
-    (_ (try/result (array/try-for-each (set/values used) (lambda [(label text/T)] (result/T unit/T text/T)
+    (_ (try/result (array/try-for-each types (lambda [item] (result/T unit/T text/T)
       (let/* [
+        (binding (get item source))
+        (label (get binding label))
         (_ (if (list/any exports (lambda [item] (text/= (get item name) label)))
           (raise (text/format "Public type alias conflicts with guest export " label)) ()))
-        (binding (try/option (array/find aliases (lambda [item] (text/= (get item label) label)))
-          :error (text/format "Missing public world type alias " label)))
-        (index (try/option (map/get (get state types) (type-key binding))
-          :error (text/format "Missing bound world type alias " label)))
+        (_ (if (map/contains (get state instances) (get binding module)) ()
+          (raise (text/format "Public type alias has no selected instance " label))))
+        (index (try/result (bind-type state binding)))
         (record ((vector/create byte-array/T)))
         (_ (vector/push record (byte-array/literal 1 0)))
         (_ (try/result (name record label)))
         (_ (emit-kind record 3))
         (_ (vector/push record (leb128/encode-u32 index)))
-        (_ (vector/push record (byte-array/literal 0)))
+        (_ (match (get item shape)
+          ((Some shape)
+            (let index (try/result (type-index state public shape))
+              (do
+                (vector/push record (byte-array/literal 1 3 0))
+                (vector/push record (leb128/encode-u32 index)))))
+          (_ (vector/push record (byte-array/literal 0)))))
         (_ (section (get state out) 11 (try/result (bytes record))))]
         (variant _ Ok (map/put public label (advance-type state))))))))]
     (variant _ Ok public)))
@@ -204,6 +208,7 @@
             ((Byte item) (variant _ Ok (vector/push record (byte-array/repeat item 1))))
             ((Unsigned item) (variant _ Ok (vector/push record (leb128/encode-u32 item))))
             ((Value item) (append-type state public record item))
+            ((Label item) (name record item))
             ((Index item)
               (variant _ Ok (vector/push record (leb128/encode-u32 (try/result (type-index state public item)))))))))))
         (payload (try/result (bytes record)))]
@@ -237,11 +242,11 @@
     (variant _ Ok indices)))
 
 (fn/private re-export [(state Assembly) (guest byte-array/T) (guest-instance i32/T) (component-count i32/T)
-  (type-imports (array/T wit/TypeAlias)) (signatures (array/T wit/ExportSignature))] (result/T unit/T text/T)
+  (types (array/T wit/PublicType)) (signatures (array/T wit/ExportSignature))] (result/T unit/T text/T)
   (let/* [
     (out (get state out))
     (exports (try/result (wasm/component-exports guest) :map-error (lambda [_] "Cannot read guest exports")))
-    (public (try/result (public-types state type-imports signatures exports)))
+    (public (try/result (public-types state types exports)))
     (ascriptions (try/result (function-ascriptions state public signatures)))
     (count (list/length exports))
     (aliases ((vector/create byte-array/T)))
@@ -275,6 +280,7 @@
 ; The caller validates the component types and the resulting binary.
 (fn compose [(guest byte-array/T) (providers (array/T Provider))
   (type-imports (array/T wit/TypeAlias) :default (array/literal _))
+  (types (array/T wit/PublicType) :default (array/literal _))
   (signatures (array/T wit/ExportSignature) :default (array/literal _))] (result/T Composition text/T)
   (let/* [
     (out ((vector/create byte-array/T)))
@@ -290,7 +296,7 @@
         (section out 4 guest)
         (try/result (instantiate state count required))
         (if (= (map/size (get state instances)) count) () (raise "Unused component provider"))
-        (try/result (re-export state guest (* 2 count) (+ count 1) type-imports signatures))
+        (try/result (re-export state guest (* 2 count) (+ count 1) types signatures))
         (variant _ Ok (new Composition (try/result (bytes out))
           (array/of-vector (get state edges)) (array/of-vector (get state typeEdges))
           (array/of-vector (get state order))))))))

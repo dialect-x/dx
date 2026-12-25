@@ -2,20 +2,25 @@
 ; Renders typed dX adapters and shared nominal declarations for WIT functions.
 
 (import std/array)
+(import std/iter)
 (import std/json)
 (import std/map)
 (import std/option)
 (import std/reader)
 (import std/text)
+(import std/vector)
 
-; Distinguishes ordered WIT enum cases from independently selectable flags.
-(enum NominalKind (Enumeration) (Flags))
+; Keeps the ordered members of each supported nominal WIT type.
+(enum NominalKind (Enumeration (array/T text/T)) (Flags (array/T text/T)) (Record (array/T RecordField)))
 
-; Records a defining WIT type's local name and ordered member names.
-(struct NominalType [(kind NominalKind) (name text/T) (members (array/T text/T))])
+; Records a defining WIT type's local name and shape.
+(struct NominalType [(kind NominalKind) (name text/T)])
 
-; Distinguishes a primitive ABI value from a nominal type transported as an i32.
+; Distinguishes a primitive ABI value from a nominal type.
 (enum Value (Primitive text/T) (Nominal NominalType))
+
+; Describes a named field in a WIT record.
+(struct RecordField [(name text/T) (value Value)])
 
 ; Identifies a WIT function and its typed dX adapter signature.
 (struct Function [(module text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value)])
@@ -44,8 +49,10 @@
 (fn/private raw-type [(value Value)] text/T
   (match value ((Primitive name) name) ((Nominal _) "i32/T")))
 
-(fn/private type-name [(item NominalType)] text/T
-  (text/format (match (get item kind) ((Enumeration) "enum--") ((Flags) "flags--")) (get item name)))
+; Returns the distinct dX type name for a resolved WIT declaration.
+(fn type-name [(item NominalType)] text/T
+  (text/format (match (get item kind) ((Enumeration _) "enum--") ((Flags _) "flags--") ((Record _) "record--"))
+    (get item name)))
 
 (fn/private typed-type [(value Value)] text/T
   (match value ((Primitive name) name) ((Nominal data) (text/format "wit-types/" (type-name data)))))
@@ -62,21 +69,46 @@
 (fn/private argument [(at i32/T)] text/T
   (text/format "argument-" at))
 
-(fn/private bindings [(params (array/T Value)) (type-name (-> Value text/T))] text/T
-  (text/join (array/init (array/length params) (lambda [at]
-    (text/format "(" (argument at) " " (type-name (array/get params at)) ")"))) " "))
+(fn/private bindings [(params (array/T Value))] text/T
+  (text/join (array/map-indexed params (lambda [at value]
+    (text/format "(" (argument at) " " (typed-type value) ")"))) " "))
 
 (fn/private convert [(value Value) (source text/T) (lower bool/T)] text/T
   (match value
     ((Nominal data)
-      (let encoding (match (get data kind) ((Enumeration) "ordinal--") ((Flags) "bits--"))
+      (let encoding (match (get data kind) ((Enumeration _) "ordinal--") ((Flags _) "bits--") (_ (trap)))
         (text/format "(wit-types/" (if lower "" "of-") encoding (get data name) " " source ")")))
     (_ source)))
 
-(fn/private call [(label text/T) (params (array/T Value)) (lower bool/T)] text/T
-  (let arguments (array/init (array/length params) (lambda [at]
-    (convert (array/get params at) (argument at) lower)))
-    (text/format "(" (text/join (array/prepend label arguments) " ") ")")))
+(fn/private field-slot [(slot text/T) (index i32/T)] text/T
+  (text/format slot "-" index))
+
+(struct/private FlatArgument [(slot text/T) (source text/T) (value Value)])
+
+(fn/private flatten [(out (vector/T FlatArgument)) (slot text/T) (source text/T) (value Value)] unit/T
+  (match value
+    ((Nominal {kind (Record fields)})
+      (iter/for-each (iter/enumerate (iter/of-array fields)) (lambda [[at field]]
+        (flatten out (field-slot slot at) (text/format "(get " source " " (get field name) ")") (get field value)))))
+    (_ (vector/push out (new FlatArgument slot source value)))))
+
+(fn/private flat-arguments [(params (array/T Value))] (array/T FlatArgument)
+  (let out ((vector/create FlatArgument))
+    (do
+      (iter/for-each (iter/enumerate (iter/of-array params)) (lambda [[at value]]
+        (let slot (argument at)
+          (flatten out slot slot value))))
+      (array/of-vector out))))
+
+(fn/private lift [(value Value) (slot text/T)] text/T
+  (match value
+    ((Nominal (:as {kind (Record fields)} data))
+      (text/format "(new wit-types/" (type-name data) " "
+        (text/join (array/map-indexed fields (lambda [at field] (lift (get field value) (field-slot slot at)))) " ") ")"))
+    (_ (convert value slot false))))
+
+(fn/private call [(label text/T) (arguments (array/T text/T))] text/T
+  (text/format "(" (text/join (array/prepend label arguments) " ") ")"))
 
 (fn/private write-import [(out text/Builder) (item Function) (label text/T)] unit/T
   (let/* [
@@ -85,21 +117,23 @@
     (wrapped (adapted item))
     (raw (if wrapped (text/format "raw--" label) label))
     (params (get item params))
+    (flat (flat-arguments params))
     (result (get item result))]
     (do
       (text/append out (text/format "\n; Imports `" module "#" field "`.\n(import/fn " raw " "
-        (json/quote module) " " (json/quote field) " [" (text/join (array/map params raw-type) " ") "] " (raw-type result) ")\n"))
+        (json/quote module) " " (json/quote field) " [" (text/join (array/map flat (lambda [arg] (raw-type (get arg value)))) " ")
+        "] " (raw-type result) ")\n"))
       (if wrapped
         (text/append out (text/format "\n; Calls `" module "#" field "` with typed values.\n(fn " label
-          " [" (bindings params typed-type) "] " (typed-type result) "\n  "
-          (convert result (call raw params true) false) ")\n"))
+          " [" (bindings params) "] " (typed-type result) "\n  "
+          (convert result (call raw (array/map flat (lambda [arg] (convert (get arg value) (get arg source) true)))) false) ")\n"))
         ()))))
 
 ; Prints the declarations and any nominal wrappers for the world's imports.
 (fn imports [(world text/T) (items (array/T Function))] text/T
   (let out (text/builder)
     (do
-      (text/append out (text/format "; @module\n; Declares scalar imports for `" world "`.\n"))
+      (text/append out (text/format "; @module\n; Declares imports for `" world "`.\n"))
       (type-import out items)
       (visit-functions items (lambda [item label] (write-import out item label)))
       (text/of-builder out))))
@@ -113,9 +147,12 @@
     (abi (raw-type result))
     (directive (if (text/= abi "unit/T") "export/values" "export"))
     (params (get item params))
-    (body (text/format "(as " (typed-type result) " " (call (text/format "wit-implementation/" label) params false) ")"))]
+    (raw-bindings (array/map (flat-arguments params) (lambda [arg]
+      (text/format "(" (get arg slot) " " (raw-type (get arg value)) ")"))))
+    (arguments (array/map-indexed params (lambda [at value] (lift value (argument at)))))
+    (body (text/format "(as " (typed-type result) " " (call (text/format "wit-implementation/" label) arguments) ")"))]
     (text/append out (text/format "\n; Adapts the WIT export `" external "`.\n(fn/private " label
-      " [" (bindings params raw-type) "] " abi "\n  " (convert result body true) ")\n("
+      " [" (text/join raw-bindings " ") "] " abi "\n  " (convert result body true) ")\n("
       directive " " (json/quote external) " " label ")\n"))))
 
 ; Checks an implementation's namespace path before placing it in source.
@@ -128,7 +165,7 @@
 (fn exports [(world text/T) (implementation text/T) (items (array/T Function))] text/T
   (let out (text/builder)
     (do
-      (text/append out (text/format "; @module\n; Adapts scalar exports for `" world "`.\n\n(module/exports explicit)\n"))
+      (text/append out (text/format "; @module\n; Adapts exports for `" world "`.\n\n(module/exports explicit)\n"))
       (if (> (array/length items) 0)
         (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
         ())
@@ -136,11 +173,10 @@
       (visit-functions items (lambda [item label] (write-export out item label)))
       (text/of-builder out))))
 
-(fn/private write-enum [(out text/Builder) (item NominalType)] unit/T
+(fn/private write-enum [(out text/Builder) (item NominalType) (cases (array/T text/T))] unit/T
   (let/* [
     (name (get item name))
     (type (text/format "enum--" name))
-    (cases (get item members))
     (constructors (array/map cases (lambda [label] (text/format "case-" label))))
     (indices (array/init (array/length cases) (lambda [at] at)))]
     (do
@@ -155,12 +191,11 @@
         (text/append out (text/format "\n    (" at " (variant " type " " (array/get constructors at) "))"))))
       (text/append out "\n    (_ (trap))))\n"))))
 
-(fn/private write-flags [(out text/Builder) (item NominalType)] unit/T
+(fn/private write-flags [(out text/Builder) (item NominalType) (members (array/T text/T))] unit/T
   (let/* [
     (name (get item name))
     (flags (type-name item))
     (flag (text/format "flag--" name))
-    (members (get item members))
     (allowed (i32/>>> -1 (- 32 (array/length members))))]
     (do
       (text/append out (text/format "\n; Identifies a single `" name "` flag.\n(enum " flag))
@@ -180,11 +215,21 @@
         "\n; Combines two sets of flags.\n(fn union--" name " [(left " flags ") (right " flags ")] " flags
         "\n  (new " flags " (i32/| (get left bits) (get right bits))))\n")))))
 
+(fn/private write-record [(out text/Builder) (item NominalType) (fields (array/T RecordField))] unit/T
+  (text/append out (text/format "\n; Represents WIT record `" (get item name) "` in field order.\n(struct " (type-name item) " ["
+    (text/join (array/map fields (lambda [field]
+      (let value (get field value)
+        (text/format "(" (get field name) " " (match value ((Nominal data) (type-name data)) (_ (typed-type value))) ")")))) " ")
+    "])\n")))
+
 ; Prints the shared nominal types and their checked ABI conversions for one world.
 (fn types [(world text/T) (items (array/T NominalType))] text/T
   (let out (text/builder)
     (do
       (text/append out (text/format "; @module\n; Defines the WIT types used by `" world "`.\n"))
       (array/for-each (array/sorted-by items type-name) (lambda [item]
-        (match (get item kind) ((Enumeration) (write-enum out item)) ((Flags) (write-flags out item)))))
+        (match (get item kind)
+          ((Enumeration cases) (write-enum out item cases))
+          ((Flags members) (write-flags out item members))
+          ((Record fields) (write-record out item fields)))))
       (text/of-builder out))))

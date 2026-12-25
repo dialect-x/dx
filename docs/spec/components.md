@@ -57,7 +57,7 @@ The target form additionally requires the selected world to occur in the root li
 
 Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
 
-## Generating scalar import declarations
+## Generating import declarations
 
 Run `dx deps --wit --target NAME --import-declarations [DIR]` to print a dX module for the selected world's function imports.
 The command reads the target contract and its WIT dependencies before the guest source is needed.
@@ -74,7 +74,7 @@ Integers up to 32 bits and characters use `i32/T`, 64-bit integers use `i64/T` a
 A function without a result uses `unit/T`.
 An unsupported function or type fails the command before it writes declarations.
 
-## Generating scalar export adapters
+## Generating export adapters
 
 Run `dx deps --wit --target NAME --export-adapters MODULE [DIR]` to print a component entry backed by an implementation module.
 Use a dX module path for `MODULE`.
@@ -84,7 +84,7 @@ Set the component target's entry to the generated file.
 dx deps --wit --target guest --export-adapters impl/logic > adapter.dx
 ```
 
-Define public functions in `impl/logic.dx` using the same local naming rules as the [import generator](#generating-scalar-import-declarations).
+Define public functions in `impl/logic.dx` using the same local naming rules as the [import generator](#generating-import-declarations).
 For example, implement a world-level `answer` as `root--answer` and an interface's `read` function as `metrics--read` when the interface is named `metrics`.
 The generated entry exports each function under its canonical Wasm name and checks that the implementation has the dX parameter and result types for the WIT contract.
 It uses `export/values` for functions with no result.
@@ -92,7 +92,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when functions in the selected world take or return a WIT enum or flags type.
+Generate the companion module when functions in the selected world take a WIT record or take or return a WIT enum or flags type.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -127,6 +127,18 @@ The adapters transport one `i32` mask in WIT declaration order, beginning at bit
 The wrappers trap when a core value sets an undeclared bit and preserve bit 31 in a 32-flag declaration.
 Use `bits--access` and `of-bits--access` when you need an explicit conversion to or from a mask.
 Aliases share the original flag set type and distinct declarations with the same name receive separate suffixes.
+
+### Record parameters
+
+If the WIT declaration is `record packet { sequence: u64, active: bool }`, a parameter of type `packet` uses `wit-type/record--packet` in dX.
+Construct it with `(new wit-type/record--packet sequence active)` or use named fields.
+Aliases share the dX type of the defining WIT record.
+Distinct records with the same name receive separate suffixes in the WIT graph.
+
+Record fields can use the supported scalars, enums, flags and other records.
+The import wrapper passes every field in WIT declaration order and the export wrapper reconstructs the nested dX values in that order.
+The whole function can use up to 16 flat parameter slots, including parameters outside records.
+Use a supported scalar, enum or flags type for the result, or omit it.
 
 ## Component output directories
 

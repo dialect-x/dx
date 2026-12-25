@@ -36,8 +36,8 @@
     (match (json/read source)
       ((Ok graph)
         (let world "demo:fixture/guest@1.0.0"
-          (match (array/literal _ (wit/type-declarations graph world) (wit/scalar-imports graph world)
-            (wit/scalar-exports graph world "implementation"))
+          (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
+            (wit/export-adapters graph world "implementation"))
             ((:array (Ok types) (Ok imports) (Ok exports))
               (and (text/contains types "(enum enum--state--0 (case-idle) (case-ready))")
                 (text/contains types "(enum enum--state--1 (case-queued))")
@@ -59,7 +59,7 @@
     (match (json/read source)
       ((Ok graph)
         (let world "demo:fixture/guest@1.0.0"
-          (match (array/literal _ (wit/type-declarations graph world) (wit/scalar-exports graph world "implementation"))
+          (match (array/literal _ (wit/type-declarations graph world) (wit/export-adapters graph world "implementation"))
             ((:array (Ok types) (Ok exports))
               (and (text/contains types "(enum enum--access (case-off))")
                 (text/contains types "(enum flag--access--0 (flag-write) (flag-read))")
@@ -122,6 +122,30 @@
           (_ false)))
       (_ false))))
 
+(test "a public record names its provider dependencies before its anonymous field types"
+  (let source (text/format
+    "{\"worlds\":[{\"imports\":{\"interface-0\":{\"interface\":{\"id\":0}},\"request\":{\"type\":3}},"
+    "\"exports\":{\"answer\":{\"function\":{\"kind\":\"freestanding\",\"params\":[{\"name\":\"value\",\"type\":3}],\"result\":\"u32\"}}}}],"
+    "\"interfaces\":[{\"name\":\"channel\",\"package\":0}],\"packages\":[{\"name\":\"demo:packets@1.0.0\"}],"
+    "\"types\":[{\"name\":\"mode\",\"owner\":{\"interface\":0},\"kind\":{\"enum\":{\"cases\":[{\"name\":\"idle\"}]}}},"
+    "{\"name\":\"packet\",\"owner\":{\"interface\":0},\"kind\":{\"record\":{\"fields\":[{\"name\":\"state\",\"type\":0},{\"name\":\"bytes\",\"type\":2}]}}},"
+    "{\"kind\":{\"list\":\"u8\"}},{\"name\":\"request\",\"owner\":{\"world\":0},\"kind\":{\"type\":1}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (let check (lambda [] (result/T bool/T text/T)
+          (let/* [
+            (aliases (try/result (wit/type-aliases graph)))
+            (functions (try/result (wit/alias-export-signatures graph aliases)))
+            (types (try/result (wit/public-type-exports graph aliases functions)))]
+            (variant _ Ok (match types
+              ((:array {source {label "dx-type-a0" module "demo:packets/channel@1.0.0" field "mode"} shape (None)}
+                {source {label "request" module "demo:packets/channel@1.0.0" field "packet"}
+                  shape (Some (Defined 114 (:array (Unsigned 2) (Label "state") (Value (Named "dx-type-a0"))
+                    (Label "bytes") (Value (Defined 112 (:array (Value (Primitive 125))))))))}) true)
+              (_ false)))))
+          (result/value-or (apply check) false)))
+      (_ false))))
+
 (test "WIT variants preserve parameter and case order across unrelated type and documentation changes"
   (match (read "\"interface-0\":{\"interface\":{\"id\":0}}"
     :interfaces (text/format "{\"name\":\"bit-vector\",\"package\":0,\"functions\":{\"check\":"
@@ -166,8 +190,8 @@
   (and
     (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":{\"method\":0},\"params\":[]}}")
       ((Err "$root#open: unsupported WIT function kind") true) (_ false))
-    (match (root "{\"kind\":{\"record\":{\"fields\":[]}}}")
-      ((Err "$root#load: unsupported WIT type record") true) (_ false))
+    (match (root "{\"kind\":{\"tuple\":{\"types\":[]}}}")
+      ((Err "$root#load: unsupported WIT type tuple") true) (_ false))
     (match (root "") ((Err "$root#load: WIT index out of range") true) (_ false))
     (match (root "{\"kind\":{\"list\":0}}") ((Err "$root#load: WIT type nesting too deep") true) (_ false))))
 

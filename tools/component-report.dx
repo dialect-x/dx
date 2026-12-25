@@ -641,7 +641,8 @@
     (graph (try/result (staged-wit "guest-wit.json")))
     (aliases (try/result (wit/type-aliases graph)))
     (signatures (try/result (wit/alias-export-signatures graph aliases)))
-    (result (try/result (component-compose/compose guest providers :type-imports aliases :signatures signatures)))]
+    (types (try/result (wit/public-type-exports graph aliases signatures)))
+    (result (try/result (component-compose/compose guest providers :type-imports aliases :types types :signatures signatures)))]
     (do
       (match plan
         ((Skip) ())
@@ -721,12 +722,12 @@
         ({:graph} (try/result (read-index header world source)))
         (output (try/result (if (text/= action "--type-declarations")
           (wit/type-declarations graph world)
-          (wit/scalar-imports graph world))))]
+          (wit/import-declarations graph world))))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--export-adapters" "wit" header world implementation)
       (let/* [
         ({:graph} (try/result (read-index header world source)))
-        (output (try/result (wit/scalar-exports graph world implementation)))]
+        (output (try/result (wit/export-adapters graph world implementation)))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)
       (let/* [
