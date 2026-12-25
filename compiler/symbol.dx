@@ -15,6 +15,7 @@
 (import std/pair)
 (import std/path)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -759,23 +760,30 @@
   (let/* [
     (parts (match (text/split-once written "/") ((Some parts) parts) (_ (return ""))))
     (scope (match (scope-at index owner) ((non-null scope) scope) (_ (return ""))))
-    (aliases (get scope aliases))
-    (_ (if (map/contains aliases (get parts first)) (return "") ()))
-    (matches ((vector/create text/T)))]
+    (_ (if (map/contains (get scope aliases) (get parts first)) (return "") ()))
+    (matches ((set/create text/T)))]
     (do
-      (array/for-each (map/entries-unsorted aliases) (lambda [binding]
+      (array/for-each (get (get (get scope unit) body) imports) (lambda [binding]
         (let/* [
-          (target (get binding second))
+          (target (get binding target))
           (prefix (text/format target "/"))
-          (member (if (text/starts-with written prefix)
-            (text/slice written (text/code-unit-length prefix) (text/code-unit-length written))
-            (if (text/= (get parts first) (option/value-or (path/file-name target) target))
-              (get parts second) (return ()))))
-          (candidate (text/format (get binding first) "/" member))]
+          (path (match (get (get binding form) value)
+            ((Group 40 (:array {value (Symbol "import")} {value (Symbol name)} :rest))
+              (text/format name "/"))
+            (_ prefix)))
+          (member (match written
+            (_ :when (text/starts-with written path)
+              (text/slice written (text/code-unit-length path) (text/code-unit-length written)))
+            (_ :when (text/starts-with written prefix)
+              (text/slice written (text/code-unit-length prefix) (text/code-unit-length written)))
+            (_ :when (text/= (get parts first) (option/value-or (path/file-name target) target))
+              (get parts second))
+            (_ (return ()))))
+          (candidate (text/format (get binding alias) "/" member))]
           (match (lookup index owner kind candidate)
-            ((Ok _) (vector/push matches candidate))
+            ((Ok _) (do (set/insert matches candidate) ()))
             (_ ())))))
-      (match (array/of-vector matches)
+      (match (set/values-unsorted matches)
         ((:array candidate) (text/format ". Did you mean '" candidate "'?"))
         (_ "")))))
 
