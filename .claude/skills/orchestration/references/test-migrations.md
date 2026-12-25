@@ -78,6 +78,8 @@ For Node removal, run the original command cases with a failing `node` first on 
 Record which launcher calls still invoke it after installing matching native helpers and check those cases again after migration.
 For a [shared Wasm group](../../../../tests/wasm/values-recovery/run.sh), block Node at the [public runner](../../../../tests/run-wasm.sh) with both `--compiler` and `--adapter`.
 Invoking the group script directly skips discovery, which requires a local `check.dx` and `run.sh`.
+When moving a Wasm group to `module`, list it before the first `focused` group and run `tests/commands.sh command-runner test-report`.
+The runners must agree on group order as well as membership.
 When replacing a reference library, check the generated inputs too, since a different encoder can change the cases under test.
 When comparing builds of [rewritten fixtures](../../../../tests/commands/callback-parameters.sh), check that the intended rewrite occurred before comparing the bytes.
 Disable one rewrite and verify that the test rejects the unchanged input.

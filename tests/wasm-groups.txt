@@ -76,10 +76,10 @@ trees module
 process module
 args module
 random module
-continuation-recovery focused
 values-recovery module
 catch-recovery module
 global-recovery module
+continuation-recovery focused
 float-recovery focused
 gc-recovery focused
 callback-recovery focused
