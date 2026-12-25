@@ -1694,13 +1694,36 @@
 (test "component exports reject invalid kinds, truncated ascriptions and trailing bytes at their offsets"
   (and
     (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 120 6 0 0))
-      ((Err (UnknownExportKind 14)) true) (_ false))
+      ((Err (UnknownKind 14)) true) (_ false))
     (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 120 5 0 1))
       ((Err (Read (UnexpectedEnd 17))) true) (_ false))
     (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 8 1 0 1 120 5 0 0 0))
       ((Err (TrailingBytes 17)) true) (_ false))
     (match (wasm/component-exports (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 255 5 0 0))
       ((Err (InvalidNameUtf8 13)) true) (_ false))))
+
+(test "component imports preserve external kinds and skip nested components"
+  (let bytes (byte-array/literal 0 97 115 109 13 0 1 0
+    4 16 0 97 115 109 13 0 1 0 10 6 1 0 1 110 5 0
+    10 11 2 0 1 105 5 0 0 1 102 1 0
+    10 18 3 1 1 116 3 1 0 1 118 2 128 1 0 1 109 0 17 2)
+    (match (wasm/component-imports bytes)
+      ((Ok (Link {name "i" kind (Instance)} (Link {name "f" kind (Function)}
+        (Link {name "t" kind (Type)} (Link {name "v" kind (Value)} (Link {name "m" kind (Module)} (Empty))))))) true)
+      (_ false))))
+
+(test "component imports report malformed types and boundaries in their own section"
+  (and
+    (match (wasm/component-imports (byte-array/literal 0 97 115 109 13 0 1 0 10 6 1 0 1 120 6 0))
+      ((Err (UnknownKind 14)) true) (_ false))
+    (match (wasm/component-imports (byte-array/literal 0 97 115 109 13 0 1 0 10 5 1 0 1 120 5))
+      ((Err (Read (UnexpectedEnd 15))) true) (_ false))
+    (match (wasm/component-imports (byte-array/literal 0 97 115 109 13 0 1 0 10 6 1 0 1 120 3 2))
+      ((Err (InvalidComponentType 15)) true) (_ false))
+    (match (wasm/component-imports (byte-array/literal 0 97 115 109 13 0 1 0 10 7 1 0 1 120 1 0 0))
+      ((Err (TrailingBytes 16)) true) (_ false))
+    (match (wasm/component-imports (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 120 5 0 0))
+      ((Ok (Empty)) true) (_ false))))
 
 (test "component and core framing reject each other's version and only core sections check order"
   (let/* [

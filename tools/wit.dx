@@ -243,18 +243,6 @@
           (_ (raise "expected WIT imports"))))
       (_ (raise "expected one component world")))))
 
-; Requires a composed component without any remaining runtime imports.
-(fn check-closed [(graph json/T)] (result/T unit/T text/T)
-  (let doc (try/result ((json/decode Graph) graph) :map-error text/of)
-    (match (get doc worlds)
-      ((:array world)
-        (match (field world "imports")
-          ((Object (:array)) (variant _ Ok ()))
-          ((Object entries)
-            (raise (text/format "Component still imports " (get (array/get entries 0) key))))
-          (_ (raise "expected WIT imports"))))
-      (_ (raise "expected one component world")))))
-
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)
   (let out ((vector/create text/T))

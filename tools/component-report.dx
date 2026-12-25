@@ -5,6 +5,7 @@
 (import std/cli)
 (import std/iter)
 (import std/json)
+(import std/wasm)
 (import wit)
 (import std/wit-id)
 (import std/option)
@@ -307,6 +308,11 @@
         (new json/Member "dependencies" deps) (new json/Member "instantiations" instantiations))))
         (lambda [_] "Cannot encode provider composition configuration")))))
 
+(fn/private check-closed [(bytes byte-array/T)] (result/T unit/T text/T)
+  (match (try/result (wasm/component-imports bytes) :map-error (lambda [_] "Cannot read component imports"))
+    ((Empty) (variant _ Ok ()))
+    ((Link first _) (raise (text/format "Component still imports " (get first name))))))
+
 ; Reads one report frame and dispatches the requested component or package operation.
 (fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
   (match args
@@ -349,7 +355,7 @@
         (_ (try/result (provider/check-component file bytes graph) :map-error (lambda [why] (text/format path ": " why))))
         (_ (match flags
           ((:array) ())
-          ((:array "--closed") (try/result (wit/check-closed graph)
+          ((:array "--closed") (try/result (check-closed bytes)
             :map-error (lambda [why] (text/format path ": " why))))
           (_ (raise "Invalid provider component check option"))))]
         (variant _ Ok (new provider-report/Reply true ""))))
@@ -376,11 +382,6 @@
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--composition-config")
       (result/map (composition-config source) (lambda [output] (new provider-report/Reply true output))))
-    ((:array "--check-composed-imports")
-      (let/* [
-        (graph (try/result (json/read source) :map-error text/of))
-        (_ (try/result (wit/check-closed graph)))]
-        (variant _ Ok (new provider-report/Reply true ""))))
     ((:array "--published-locations" target triple profile)
       (result/map (published-locations source target triple profile) (lambda [output] (new provider-report/Reply true output))))
     ((:array "--published-inventory" target triple profile id)
@@ -405,17 +406,30 @@
             (_ false)))))
     (_ (raise "Invalid component report arguments"))))
 
-; Prints the requested dependency report and fails if a provider is missing or incompatible.
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private main-report [(args (array/T text/T))] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok input)
+      (match (process args input)
+        ((Ok {:ready :output})
+          (do
+            (match args
+              ((:array "--provider-build-frame" :rest _) (cli/print output))
+              (_ (if (text/= output "") () (cli/println output))))
+            (if ready () (cli/exit 1))))
+        ((Err message) (fail message))))
+    (_ (fail "Cannot read component report input"))))
+
+; Prints the requested report or checks that a composed component has no imports.
 (fn main [] unit/T
   (let args (cli/args)
-    (match (cli/read-stdin-text)
-      ((Ok input)
-        (match (process args input)
-          ((Ok {:ready :output})
-            (do
-              (match args
-                ((:array "--provider-build-frame" :rest _) (cli/print output))
-                (_ (if (text/= output "") () (cli/println output))))
-              (if ready () (cli/exit 1))))
-          ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
-      (_ (do (cli/eprintln "Cannot read component report input") (cli/exit 1))))))
+    (match args
+      ((:array "--check-composed-imports")
+        (match (cli/read-stdin-bytes 2147483647)
+          ((Ok bytes) (match (check-closed bytes)
+            ((Ok _) ())
+            ((Err message) (fail message))))
+          (_ (fail "Cannot read composed component"))))
+      (_ (main-report args)))))

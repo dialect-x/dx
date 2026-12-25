@@ -12,6 +12,8 @@ The [section size checks](../../tests/commands/size.sh) compare offsets and size
 `wasm/component-exports` reads the top-level component export names, kinds and indices in binary order.
 It includes exports across repeated sections, checks entry framing and leaves nested components opaque.
 The reader skips type ascriptions and does not validate their index references.
+`wasm/component-imports` reads external names and kinds from the top-level component import sections.
+The launcher uses it to reject imports in a provider used for composition and in the resulting guest.
 The [provider checker](providers.md#checking-a-provider) requires the advertised interface name to be an actual exported instance before checking its WIT signatures.
 
 With `--functions`, the command reports each defined core body in module order.

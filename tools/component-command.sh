@@ -550,8 +550,7 @@ component_command() (
           cp -- "$work/component" "$work/compose"
         fi
         component_tool validate "$work/compose"
-        component_tool component wit --no-docs --json "$work/compose" |
-          "${wasm_runner[@]}" "$run_module" --check-composed-imports
+        "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
         if [[ -n $invocation ]]; then
           local guest_status=0
           wasmtime run "--invoke=$invocation" "$work/compose" || guest_status=$?

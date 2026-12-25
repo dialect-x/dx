@@ -717,106 +717,133 @@
 ; Describes a top-level component export.
 (struct ComponentExport [(name text/T) (kind ComponentExternalKind) (index i32/T)])
 
-; Diagnoses malformed component export framing at its original byte offset.
-(enum ComponentExportError (Read ReadError) (InvalidNameUtf8 i32/T) (UnknownExportKind i32/T)
+; Diagnoses malformed component import or export framing at its original byte offset.
+(enum ComponentExternalError (Read ReadError) (InvalidNameUtf8 i32/T) (UnknownKind i32/T)
   (InvalidComponentName i32/T) (InvalidComponentType i32/T) (TrailingBytes i32/T))
 
-(fn/private component-u32 [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T leb128/U32 ComponentExportError)
-  (result/map-error (read-u32 bytes at end) (variant/fn ComponentExportError Read)))
+(fn/private component-u32 [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T leb128/U32 ComponentExternalError)
+  (result/map-error (read-u32 bytes at end) (variant/fn ComponentExternalError Read)))
 
-(fn/private component-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name ComponentExportError)
+(fn/private component-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name ComponentExternalError)
   (result/map-error (read-name bytes at end) (lambda [why]
     (match why
-      ((Read error) (variant ComponentExportError Read error))
-      ((InvalidUtf8 offset) (variant ComponentExportError InvalidNameUtf8 offset))))))
+      ((Read error) (variant ComponentExternalError Read error))
+      ((InvalidUtf8 offset) (variant ComponentExternalError InvalidNameUtf8 offset))))))
 
-(fn/private export-byte [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T i32/T ComponentExportError)
+(fn/private component-byte [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T i32/T ComponentExternalError)
   (if (< at end) (variant _ Ok (byte-array/get bytes at))
-    (raise (variant ComponentExportError Read (variant ReadError UnexpectedEnd at)))))
+    (raise (variant ComponentExternalError Read (variant ReadError UnexpectedEnd at)))))
 
-(fn/private component-export-kind [(bytes byte-array/T) (at i32/T) (end i32/T)]
-  (ReadStep ComponentExternalKind ComponentExportError)
-  (match (try/result (export-byte bytes at end))
-    (0 (if (= (try/result (export-byte bytes (+ at 1) end)) 17)
+(fn/private component-external-kind [(bytes byte-array/T) (at i32/T) (end i32/T)]
+  (ReadStep ComponentExternalKind ComponentExternalError)
+  (match (try/result (component-byte bytes at end))
+    (0 (if (= (try/result (component-byte bytes (+ at 1) end)) 17)
       (variant _ Ok (pair/make (variant ComponentExternalKind Module) (+ at 2)))
-      (raise (variant ComponentExportError UnknownExportKind (+ at 1)))))
+      (raise (variant ComponentExternalError UnknownKind (+ at 1)))))
     (1 (variant _ Ok (pair/make (variant ComponentExternalKind Function) (+ at 1))))
     (2 (variant _ Ok (pair/make (variant ComponentExternalKind Value) (+ at 1))))
     (3 (variant _ Ok (pair/make (variant ComponentExternalKind Type) (+ at 1))))
     (4 (variant _ Ok (pair/make (variant ComponentExternalKind Component) (+ at 1))))
     (5 (variant _ Ok (pair/make (variant ComponentExternalKind Instance) (+ at 1))))
-    (_ (raise (variant ComponentExportError UnknownExportKind at)))))
+    (_ (raise (variant ComponentExternalError UnknownKind at)))))
 
 (fn/private component-name-options [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T)]
-  (result/T i32/T ComponentExportError)
+  (result/T i32/T ComponentExternalError)
   (if (= remaining 0) (variant _ Ok at)
-    (match (try/result (export-byte bytes at end))
+    (match (try/result (component-byte bytes at end))
       ((:or 0 1 2)
         (let name (try/result (component-name bytes (+ at 1) end))
           (component-name-options bytes (get name end) end (- remaining 1))))
-      (_ (raise (variant ComponentExportError InvalidComponentName at))))))
+      (_ (raise (variant ComponentExternalError InvalidComponentName at))))))
 
-(fn/private component-export-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name ComponentExportError)
-  (match (try/result (export-byte bytes at end))
+(fn/private component-external-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name ComponentExternalError)
+  (match (try/result (component-byte bytes at end))
     ((:or 0 1) (component-name bytes (+ at 1) end))
     (2 (let/* [
       (name (try/result (component-name bytes (+ at 1) end)))
       (count (try/result (component-u32 bytes (get name end) end)))
       (next (try/result (component-name-options bytes (get count end) end (get count value))))]
       (variant _ Ok (with name {end next}))))
-    (_ (raise (variant ComponentExportError InvalidComponentName at)))))
+    (_ (raise (variant ComponentExternalError InvalidComponentName at)))))
 
-(fn/private component-export-type [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T i32/T ComponentExportError)
-  (match (try/result (export-byte bytes at end))
+(fn/private component-type-ref [(bytes byte-array/T) (at i32/T) (end i32/T)]
+  (ReadStep ComponentExternalKind ComponentExternalError)
+  (let/* [
+    ([kind start] (try/result (component-external-kind bytes at end)))
+    (next (try/result (match kind
+      ((Value)
+        (match (try/result (component-byte bytes start end))
+          ((:or (:range 115 127) 100) (variant _ Ok (+ start 1)))
+          (_ (let index (try/result (read-s33 bytes start end) :map-error (variant/fn ComponentExternalError Read))
+            (if (i64/< (get index value) (i64/from-i32 0))
+              (raise (variant ComponentExternalError InvalidComponentType start))
+              (variant _ Ok (get index end)))))))
+      ((Type)
+        (match (try/result (component-byte bytes start end))
+          (0 (result/map (component-u32 bytes (+ start 1) end) (lambda [value] (get value end))))
+          (1 (variant _ Ok (+ start 1)))
+          (_ (raise (variant ComponentExternalError InvalidComponentType start)))))
+      (_ (result/map (component-u32 bytes start end) (lambda [value] (get value end)))))))]
+    (variant _ Ok (pair/make kind next))))
+
+(fn/private component-export-type [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T i32/T ComponentExternalError)
+  (match (try/result (component-byte bytes at end))
     (0 (variant _ Ok (+ at 1)))
-    (1 (let [kind start] (try/result (component-export-kind bytes (+ at 1) end))
-      (match kind
-        ((Value)
-          (match (try/result (export-byte bytes start end))
-            ((:or (:range 115 127) 100) (variant _ Ok (+ start 1)))
-            (_ (let index (try/result (read-s33 bytes start end) :map-error (variant/fn ComponentExportError Read))
-              (if (i64/< (get index value) (i64/from-i32 0))
-                (raise (variant ComponentExportError InvalidComponentType start))
-                (variant _ Ok (get index end)))))))
-        ((Type)
-          (match (try/result (export-byte bytes start end))
-            (0 (result/map (component-u32 bytes (+ start 1) end) (lambda [value] (get value end))))
-            (1 (variant _ Ok (+ start 1)))
-            (_ (raise (variant ComponentExportError InvalidComponentType start)))))
-        (_ (result/map (component-u32 bytes start end) (lambda [value] (get value end)))))))
-    (_ (raise (variant ComponentExportError InvalidComponentType at)))))
+    (1 (result/map (component-type-ref bytes (+ at 1) end) (lambda [[_ next]] next)))
+    (_ (raise (variant ComponentExternalError InvalidComponentType at)))))
 
 (fn/private component-export-entries [(bytes byte-array/T) (at i32/T) (end i32/T)
-  (remaining i32/T) (entries (list/T ComponentExport))] (result/T (list/T ComponentExport) ComponentExportError)
+  (remaining i32/T) (entries (list/T ComponentExport))] (result/T (list/T ComponentExport) ComponentExternalError)
   (if (= remaining 0)
-    (if (= at end) (variant _ Ok entries) (raise (variant ComponentExportError TrailingBytes at)))
+    (if (= at end) (variant _ Ok entries) (raise (variant ComponentExternalError TrailingBytes at)))
     (let/* [
-      (name (try/result (component-export-name bytes at end)))
-      ([kind start] (try/result (component-export-kind bytes (get name end) end)))
+      (name (try/result (component-external-name bytes at end)))
+      ([kind start] (try/result (component-external-kind bytes (get name end) end)))
       (index (try/result (component-u32 bytes start end)))
       (next (try/result (component-export-type bytes (get index end) end)))
       (item (new ComponentExport (get name value) kind (get index value)))]
       (component-export-entries bytes next end (- remaining 1) (list/prepend item entries)))))
 
-(fn/private component-export-sections [(bytes byte-array/T) (sections (list/T Section))
-  (entries (list/T ComponentExport))] (result/T (list/T ComponentExport) ComponentExportError)
+(fn/private (component-external-sections Item) [(bytes byte-array/T) (sections (list/T Section))
+  (id i32/T) (entries (list/T Item))
+  (read (-> byte-array/T i32/T i32/T i32/T (list/T Item) (result/T (list/T Item) ComponentExternalError)))]
+  (result/T (list/T Item) ComponentExternalError)
   (match sections
     ((Empty) (variant _ Ok (list/reverse entries)))
     ((Link section rest)
-      (if (= (get section id) 11)
+      (if (= (get section id) id)
         (let/* [
           (start (get section payload-offset))
           (end (+ start (get section length)))
           (count (try/result (component-u32 bytes start end)))
-          (next (try/result (component-export-entries bytes (get count end) end (get count value) entries)))]
-          (component-export-sections bytes rest next))
-        (component-export-sections bytes rest entries)))))
+          (next (try/result (read bytes (get count end) end (get count value) entries)))]
+          (component-external-sections bytes rest id next read))
+        (component-external-sections bytes rest id entries read)))))
 
 ; Lists top-level exports in component section order without reading nested components.
 ; Checks the export framing and skips optional type ascriptions without validating index references.
-(fn component-exports [(bytes byte-array/T)] (result/T (list/T ComponentExport) ComponentExportError)
-  (let sections (try/result (component-sections bytes) :map-error (variant/fn ComponentExportError Read))
-    (component-export-sections bytes sections ((list/empty ComponentExport)))))
+(fn component-exports [(bytes byte-array/T)] (result/T (list/T ComponentExport) ComponentExternalError)
+  (let sections (try/result (component-sections bytes) :map-error (variant/fn ComponentExternalError Read))
+    (component-external-sections bytes sections 11 ((list/empty ComponentExport)) component-export-entries)))
+
+; Describes a top-level component import and the kind of entity it requires.
+(struct ComponentImport [(name text/T) (kind ComponentExternalKind)])
+
+(fn/private component-import-entries [(bytes byte-array/T) (at i32/T) (end i32/T)
+  (remaining i32/T) (entries (list/T ComponentImport))] (result/T (list/T ComponentImport) ComponentExternalError)
+  (if (= remaining 0)
+    (if (= at end) (variant _ Ok entries) (raise (variant ComponentExternalError TrailingBytes at)))
+    (let/* [
+      (name (try/result (component-external-name bytes at end)))
+      ([kind next] (try/result (component-type-ref bytes (get name end) end)))
+      (item (new ComponentImport (get name value) kind))]
+      (component-import-entries bytes next end (- remaining 1) (list/prepend item entries)))))
+
+; Lists top-level imports in component section order without reading nested components.
+; Checks the import framing and skips type descriptors without validating index references.
+(fn component-imports [(bytes byte-array/T)] (result/T (list/T ComponentImport) ComponentExternalError)
+  (let sections (try/result (component-sections bytes) :map-error (variant/fn ComponentExternalError Read))
+    (component-external-sections bytes sections 10 ((list/empty ComponentImport)) component-import-entries)))
 
 ; Distinguishes scalar numeric operands.
 ; Represents 32-bit and 64-bit integer and floating-point types.
