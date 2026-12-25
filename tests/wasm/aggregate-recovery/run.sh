@@ -73,33 +73,8 @@ compile_recovered "${pending[@]}" nested-get nested-all
 WAST
     done
   done
-  for module in nested nested-get nested-all; do
-    echo '(module (global (export "seed") externref (ref.null extern))) (register "env")'
-    binary_module "$module"
-    echo '(assert_return (invoke "get") (ref.null extern))'
-    echo '(module (type $s (struct)) (global (export "seed") externref (extern.convert_any (struct.new $s))))'
-    echo '(register "env")'
-    binary_module "$module"
-    cat <<'WAST'
-(register "subject")
-(module
-  (import "env" "seed" (global $seed externref))
-  (import "subject" "get" (func $get (result externref)))
-  (func (export "same") (result i32)
-    global.get $seed any.convert_extern ref.cast (ref eq)
-    call $get any.convert_extern ref.cast (ref eq)
-    ref.eq))
-(assert_return (invoke "same") (i32.const 1))
-WAST
-  done
 } >"$work/check.wast"
 wasmtime wast -W gc=y,function-references=y "$work/check.wast"
-
-source "$work/native.sh"
-if [[ -f $sdk/include/wasmtime.h ]]; then
-  build_native opaque
-  "$work/opaque" "$work/nested.wasm" "$work/nested-get.wasm" "$work/nested-all.wasm"
-fi
 
 while IFS='|' read -r name init; do
   echo "(module (type \$s (struct)) (global (export \"bad\") $init))" | wasm-tools parse - -o "$work/$name.wasm"
@@ -117,3 +92,40 @@ outside|anyref (extern.convert_any (struct.new $s))
 WAT
 
 source "$fixtures/global.sh"
+source "$fixtures/table.sh"
+
+host_identity() {
+  local field=$1 entry=$2 module
+  shift 2
+  for module in "$@"; do
+    echo "(module (global (export \"$field\") externref (ref.null extern))) (register \"env\")"
+    binary_module "$module"
+    echo "(assert_return (invoke \"$entry\") (ref.null extern))"
+    echo "(module (type (struct)) (global (export \"$field\") externref (extern.convert_any (struct.new 0))))"
+    echo '(register "env")'
+    binary_module "$module"
+    cat <<WAST
+(register "subject")
+(module
+  (import "env" "$field" (global \$seed externref))
+  (import "subject" "$entry" (func \$get (result externref)))
+  (func (export "same") (result i32)
+    global.get \$seed any.convert_extern ref.cast (ref eq)
+    call \$get any.convert_extern ref.cast (ref eq)
+    ref.eq))
+(assert_return (invoke "same") (i32.const 1))
+WAST
+  done
+}
+
+{
+  host_identity seed get nested nested-get nested-all
+  host_identity object run converted converted-run converted-all
+} >"$work/host.wast"
+wasmtime wast -W gc=y,function-references=y "$work/host.wast"
+source "$work/native.sh"
+if [[ -f $sdk/include/wasmtime.h ]]; then
+  build_native opaque
+  "$work/opaque" get "$work"/nested{,-get,-all}.wasm
+  "$work/opaque" run "$work"/converted{,-run,-all}.wasm
+fi

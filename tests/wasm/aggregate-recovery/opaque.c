@@ -2,12 +2,12 @@
 #include "fixture.h"
 
 int main(int argc, char **argv) {
-  if (argc < 2) fail(argv[0], "expected a module");
+  if (argc < 3) fail(argv[0], "expected an export and at least one module");
   wasm_config_t *config = wasm_config_new();
   wasmtime_config_wasm_function_references_set(config, true);
   wasmtime_config_wasm_gc_set(config, true);
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
-  for (int i = 1; i < argc; ++i) {
+  for (int i = 2; i < argc; ++i) {
     wasmtime_module_t *module = load(engine, argv[i]);
     wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
     wasmtime_context_t *ctx = wasmtime_store_context(store);
@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
     wasm_trap_t *trap = NULL;
     wasmtime_error_t *error = wasmtime_instance_new(ctx, module, &binding, 1, &instance, &trap);
     check(argv[i], error, trap);
-    wasmtime_extern_t get = field(ctx, &instance, "get");
+    wasmtime_extern_t get = field(ctx, &instance, argv[1]);
     if (get.kind != WASMTIME_EXTERN_FUNC) fail(argv[i], "expected a getter");
     wasmtime_val_t result;
     error = wasmtime_func_call(ctx, &get.of.func, NULL, 0, &result, 1, &trap);
