@@ -36,6 +36,10 @@
     (module/valid-path path) (! (text/contains path "\r")) (! (text/contains path "\n"))
     (! (array/any (text/split path "/") (lambda [part] (ascii/equal-ignore-case part ".git"))))))
 
+(fn/private missing-manifest [(prefix text/T)] text/T
+  (if (text/= prefix "") "Pinned repository has no root lib.dx"
+    (text/format "Pinned repository has no " (json/quote (text/format prefix "lib.dx")))))
+
 ; Selects package sources or the requested data and extra WIT directories.
 (fn blobs-for [(tree text/T) (width i32/T) (files (array/T text/T))
   (wit (option/T (set/T text/T)) :default (variant _ None))
@@ -43,7 +47,7 @@
   (let/* [
     (_ (if (manifest/git-directory directory) () (raise "Invalid Git package directory")))
     (prefix (if (text/= directory ".") "" (text/format directory "/")))
-    (_ (if (text/= tree "") (raise "Pinned repository has no root lib.dx") ()))
+    (_ (if (text/= tree "") (raise (missing-manifest prefix)) ()))
     (sources-only (and (= (array/length files) 0) (option/is-none wit)))
     (_ (if (and (or (= width 40) (= width 64)) (text/ends-with tree "\u0000")) ()
       (raise "Invalid Git tree stream")))
@@ -65,19 +69,19 @@
           (if (or (text/= path "lib.dx")
             (if sources-only source (or extra-wit (text/ends-with path ".json") (text/ends-with path ".csv"))))
             (do
-              (if (map/contains entries path) (raise (text/format "Duplicate Git entry " (json/quote path))) ())
+              (if (map/contains entries path) (raise (text/format "Duplicate Git entry " (json/quote full))) ())
               (map/put entries path (get parts first))
               (if (or (and sources-only source) extra-wit) (vector/push sources path) ()))
             ())
           (variant _ Ok ())))))))
-    (_ (if (map/contains entries "lib.dx") () (raise "Pinned repository has no root lib.dx")))
+    (_ (if (map/contains entries "lib.dx") () (raise (missing-manifest prefix))))
     (names (if sources-only (array/of-vector sources)
       (try/result (result/of-option (array/concat (array/literal _ files (array/of-vector sources))) "Git inventory is too large"))))]
     (array/try-map names (lambda [(path text/T)] (result/T Blob text/T)
       (match (map/get entries path)
-        ((None) (raise (text/format "Missing Git source entry " (json/quote path))))
+        ((None) (raise (text/format "Missing Git source entry " (json/quote (text/format prefix path)))))
         ((Some header)
           (match (text/split header " ")
             ((:array (:or "100644" "100755") "blob" id) :when (valid-blob path id width)
               (variant _ Ok (new Blob path id)))
-            (_ (raise (text/format "Unsupported Git source entry " (json/quote path)))))))))))
+            (_ (raise (text/format "Unsupported Git source entry " (json/quote (text/format prefix path))))))))))))

@@ -78,3 +78,30 @@
 (test "selected tree entries cannot escape the snapshot or write Git metadata"
   (array/all (array/literal text/T "../x.dx" "/x.dx" "a/.GiT/x.dx" "a\\b.dx" "a:b.dx" "a\nb.dx" "a//b.dx")
     (lambda [path] (result/is-err (sources (text/format (row "lib.dx") (row path)))))))
+
+(test "missing manifests identify the selected Git package even in an empty repository"
+  (and
+    (array/all (array/literal _ "" (row "lib.dx") (row "pkg/tools/api.dx")) (lambda [tree]
+      (match (git-tree/blobs-for tree 40 (array/literal text/T) :directory "pkg/tools")
+        ((Err "Pinned repository has no \"pkg/tools/lib.dx\"") true)
+        (_ false))))
+    (match (sources (row "pkg/tools/lib.dx"))
+      ((Err "Pinned repository has no root lib.dx") true)
+      (_ false))))
+
+(test "package inventory diagnostics use quoted repository paths"
+  (let/* [
+    (root (row "pkg/tools/lib.dx"))
+    (bad (row "pkg/tools/src/link.dx" "120000"))
+    (select (lambda [(tree text/T) (names (array/T text/T))]
+      (git-tree/blobs-for tree 40 names :directory "pkg/tools")))]
+    (and
+      (match (apply select (text/format root root) (array/literal _))
+        ((Err "Duplicate Git entry \"pkg/tools/lib.dx\"") true)
+        (_ false))
+      (match (apply select (text/format root bad) (array/literal _))
+        ((Err "Unsupported Git source entry \"pkg/tools/src/link.dx\"") true)
+        (_ false))
+      (match (apply select root (array/literal _ "data/a\tb.csv"))
+        ((Err "Missing Git source entry \"pkg/tools/data/a\\tb.csv\"") true)
+        (_ false)))))
