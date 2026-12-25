@@ -1,0 +1,36 @@
+(register "subject" $subject)
+(module $observer
+  (type $answer (func (result i32)))
+  (import "subject" "known" (func $known (result (ref func))))
+  (import "subject" "maybe" (func $maybe (result funcref)))
+  (func (export "known") (result i32)
+    call $known ref.cast (ref $answer) call_ref $answer)
+  (func (export "maybe") (result i32) (local $value funcref)
+    call $maybe local.tee $value ref.is_null
+    if (result i32) i32.const -1
+    else local.get $value ref.cast (ref $answer) call_ref $answer end))
+(assert_return (invoke $observer "known") (i32.const 42))
+(assert_return (invoke $subject "absent" (ref.null func)) (i32.const 0))
+(assert_return (invoke $subject "accept") (i32.const 1))
+(assert_return (get $source "calls") (i32.const 1))
+(assert_return (invoke $subject "present") (i32.const 0))
+(assert_return (get $source "calls") (i32.const 2))
+(assert_return (invoke $observer "maybe") (i32.const -1))
+(assert_return (get $source "calls") (i32.const 3))
+(assert_trap (invoke $subject "require") "cast failure")
+(assert_return (get $source "calls") (i32.const 4))
+(assert_return (get $source "marks") (i32.const 0))
+
+;; Supply this instance's own answer function to the next four calls.
+(module
+  (import "host" "value" (global $value (mut funcref)))
+  (import "subject" "answer" (func $answer (result i32)))
+  (elem declare func $answer)
+  (func $init ref.func $answer global.set $value)
+  (start $init))
+(assert_return (invoke $subject "accept") (i32.const 1))
+(assert_return (get $source "calls") (i32.const 5))
+(assert_return (invoke $subject "present") (i32.const 1))
+(assert_return (get $source "calls") (i32.const 6))
+(assert_return (invoke $observer "maybe") (i32.const 42))
+(assert_return (get $source "calls") (i32.const 7))

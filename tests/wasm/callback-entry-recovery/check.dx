@@ -4,7 +4,7 @@
 (import std/text)
 (import std/wasm)
 
-; Each fixture imports a single function at index zero.
+; Each entry fixture imports a single function at index zero.
 (fn/private imported [(ops (list/T wasm/Instruction))] bool/T
   (match ops
     ((Link (RefFunc index) (Link (End) (Empty))) (= index 0))
@@ -46,7 +46,40 @@
       (_ false)))]
     (if valid () (do (cli/eprintln (text/format "Unexpected " name " reference in " file)) (cli/exit 1)))))
 
-; Verifies the identity of the imported function behind each exposed reference.
+; Neither a cast nor a local tee changes which function is on the stack.
+(fn/private unchanged [(ops (list/T wasm/Instruction))] bool/T
+  (match ops
+    ((Link (End) (Empty)) true)
+    ((Link (:or (LocalTee _) (RefCast _)) rest) (unchanged rest))
+    (_ false)))
+
+(fn/private casts [(file text/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (imports (match (wasm/imports bytes)
+      ((Ok (Link {name n descriptor (Function _)} (Link {name m descriptor (Function _)} (Empty))))
+        (if (and (text/= n "next") (text/= m "mark")) 2 (trap)))
+      (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (index (lambda [(name text/T)] i32/T
+      (match (list/find exports (lambda [item] (text/= (get item name) name)))
+        ((Some {kind (Function) index i}) i)
+        (_ (trap)))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (body (lambda [(name text/T)] (list/T wasm/Instruction)
+      (match (wasm/body-instructions bytes (array/get bodies (- (index name) imports)))
+        ((Ok ops) ops)
+        (_ (trap)))))
+    (known (match (body "known")
+      ((Link (RefFunc i) rest) (and (= i (index "answer")) (unchanged rest)))
+      (_ false)))
+    (maybe (match (body "maybe")
+      ((Link (Call _ i) rest) (and (= i 0) (unchanged rest)))
+      (_ false)))]
+    (if (and known maybe) ()
+      (do (cli/eprintln (text/format "Unexpected cast result identity in " file)) (cli/exit 1)))))
+
+; Verifies that entries and casts preserve function identity.
 (fn main [] unit/T
   (do
     (check "mark.wasm" "seed" "mark")
@@ -55,4 +88,8 @@
     (check "pair.wasm" "slots" "split")
     (check "pair-all.wasm" "slots" "split")
     (check "pair-read.wasm" "read" "split")
-    (check "api.wasm" "procedure" "mark")))
+    (check "api.wasm" "procedure" "mark")
+    (casts "cast.wasm")
+    (casts "direct.wasm")
+    (casts "cast-all.wasm")
+    (casts "direct-all.wasm")))

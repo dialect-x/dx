@@ -1,0 +1,10 @@
+(module
+  (import "host" "next" (func $next (result funcref)))
+  (import "host" "mark" (func $mark))
+  (func (export "accept") (result i32) call $next ref.test (ref null func))
+  (func (export "present") (result i32) call $next ref.test (ref func))
+  (func (export "maybe") (result funcref) call $next ref.cast (ref null func))
+  (func (export "require") call $next ref.cast (ref func) drop call $mark)
+  (func $answer (export "answer") (result i32) i32.const 42)
+  (func (export "known") (result (ref func)) ref.func $answer ref.cast (ref func))
+  (func (export "absent") (param nullfuncref) (result i32) local.get 0 ref.test (ref func)))

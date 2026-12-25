@@ -1,0 +1,18 @@
+; Reads the current function reference.
+(import/fn next "host" "next" [] funcref)
+; Records a successful cast.
+(import/fn mark "host" "mark" [] unit/T)
+; Accepts null and non-null functions.
+(fn accept [] bool/T (ref/test funcref (next)))
+; Tests whether the next function is present.
+(fn present [] bool/T (ref/test non-null-funcref (next)))
+; Returns the next function unchanged.
+(fn maybe [] funcref (ref/cast funcref (next)))
+; Checks the discarded cast before recording success.
+(fn require [] unit/T (do (ref/cast non-null-funcref (next)) (mark)))
+; Returns the value used to identify a successful call.
+(fn answer [] i32/T 42)
+; Returns the exported answer function after a non-null cast.
+(fn known [] non-null-funcref (ref/cast non-null-funcref (ref/func answer)))
+; Tests a null-only value against the non-null function type.
+(fn absent [(x (Nullable nofunc/T))] bool/T (ref/test non-null-funcref x))
