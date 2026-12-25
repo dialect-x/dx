@@ -284,6 +284,7 @@
       (direct "recover" (array/literal text/T
         "Write dX source for the whole module or selected exports to stdout."
         "Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH)."
+        "Use --exports-json with a nonempty JSON array of names instead of positional exports."
         "Use --custom-descriptors for cast branches between types in the same reference hierarchy."))
       (direct "deps" (array/literal text/T
         "List the libraries and dependency names resolved from DIR/dx.lib (default current directory)."
