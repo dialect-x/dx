@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [exported tag checks](tests/wasm/cli-callback-recovery/tag-alias.wast) verify aliases, fresh local tags and shared host tags across two instances without Node.
-The mixed payload includes an exact 64-bit integer and negative zero.
+The [throw checks](tests/wasm/cli-callback-recovery/throw.wast) cover operand order, early failure and local and imported tag payloads without Node.
+The [branch checks](tests/wasm/cli-callback-recovery/non-null.wast) verify reference identity and rethrow behavior.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move throw operand evaluation from `tests/cli-recovery.mjs` to Wasmtime.
-Check effect order, early traps and payloads for local and imported tags.
+Move `values-recovery` to Wasmtime and retire the shared JavaScript fixture.
+Check direct, indirect and tail calls, exact result order and host call counts.
 
 ## Bootstrap details
 
