@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Extend generated WIT adapters to handle enum parameters and results.
-Preserve case order and exercise both directions through a component.
+Compose world-level WIT aliases that import a provider's exported type.
+Bind the alias to the selected instance and verify exact versioned type identity.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -182,6 +182,7 @@ Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) w
 Composition links type-only imports from the guest and its providers to one verified instance without a function grant.
 The [scalar import generator](docs/spec/components.md#generating-scalar-import-declarations) emits dX declarations from the target's verified WIT world.
 The [scalar export generator](docs/spec/components.md#generating-scalar-export-adapters) checks the dX implementation's parameter and result types through generated wrappers.
+WIT [enum adapters](docs/spec/components.md#sharing-enum-types-between-adapters) share nominal types and check ordinal bounds in both directions.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.
 Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).

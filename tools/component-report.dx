@@ -695,10 +695,12 @@
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
-    ((:array "--import-declarations" "wit" header world)
+    ((:array (:as (:or "--import-declarations" "--enum-types") action) "wit" header world)
       (let/* [
         ({:graph} (try/result (read-index header world source)))
-        (output (try/result (wit/scalar-imports graph world)))]
+        (output (try/result (if (text/= action "--enum-types")
+          (wit/enum-types graph world)
+          (wit/scalar-imports graph world))))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--export-adapters" "wit" header world implementation)
       (let/* [
@@ -841,7 +843,8 @@
         ((Ok {:ready :output})
           (do
             (match args
-              ((:array (:or "--provider-build-frame" "--import-declarations" "--export-adapters") :rest _) (cli/print output))
+              ((:array (:or "--provider-build-frame" "--import-declarations" "--export-adapters" "--enum-types") :rest _)
+                (cli/print output))
               (_ (if (text/= output "") () (cli/println output))))
             (if ready () (cli/exit 1))))
         ((Err message) (fail message))))

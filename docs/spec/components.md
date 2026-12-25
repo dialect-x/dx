@@ -90,6 +90,21 @@ The generated entry exports each function under its canonical Wasm name and chec
 It uses `export/values` for functions with no result.
 The command reads the selected WIT contract before either source module is needed.
 
+## Sharing enum types between adapters
+
+Generate the companion module when functions in the selected world take or return a WIT enum.
+
+```sh
+dx deps --wit --target guest --enum-types > wit-type.dx
+```
+
+Both adapter generators import `wit-type.dx` for enum functions.
+Import it in the implementation when defining or calling those functions.
+A WIT enum named `state` becomes `wit-type/enum--state` and its `idle` case becomes `case-idle`.
+Aliases share the type of the original declaration.
+Distinct enums with the same name receive separate suffixes in the resolved WIT graph.
+The wrappers lower and lift ordinals in WIT case order and trap if a core caller or provider supplies an invalid ordinal.
+
 ## Component output directories
 
 `dx build --target NAME --out-dir DIR` creates a directory for one named component build.

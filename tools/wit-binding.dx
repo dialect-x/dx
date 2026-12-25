@@ -1,0 +1,157 @@
+; @module
+; Renders typed dX adapters and shared enum declarations for WIT functions.
+
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/text)
+
+; Records one defining WIT enum's local name and ordered case names.
+(struct EnumType [(name text/T) (cases (array/T text/T))])
+
+; Distinguishes a primitive ABI value from a nominal enum transported as an ordinal.
+(enum Value (Primitive text/T) (Enumeration EnumType))
+
+; Identifies a WIT function and its typed dX adapter signature.
+(struct Function [(module text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value)])
+
+(fn/private local-name [(item Function)] text/T
+  (text/format (get item prefix) "--" (get item label)))
+
+(fn/private visit-functions [(items (array/T Function)) (write (-> Function text/T unit/T))] unit/T
+  (let/* [
+    (counts ((map/create text/T i32/T)))
+    (ordinals ((map/create text/T i32/T)))
+    (sorted (array/sorted-by items (lambda [item] (text/format (get item module) "\u0000" (get item label)))))]
+    (do
+      (array/for-each sorted (lambda [item]
+        (let label (local-name item)
+          (map/put counts label (+ 1 (option/value-or (map/get counts label) 0))))))
+      (array/for-each sorted (lambda [item]
+        (let/* [
+          (base (local-name item))
+          (label (if (> (option/value-or (map/get counts base) 0) 1)
+            (let ordinal (+ 1 (option/value-or (map/get ordinals base) 0))
+              (do (map/put ordinals base ordinal) (text/format base "--" ordinal)))
+            base))]
+          (write item label)))))))
+
+(fn/private raw-type [(value Value)] text/T
+  (match value ((Primitive name) name) ((Enumeration _) "i32/T")))
+
+(fn/private typed-type [(value Value)] text/T
+  (match value ((Primitive name) name) ((Enumeration data) (text/format "wit-enum/enum--" (get data name)))))
+
+(fn/private has-enum [(value Value)] bool/T
+  (match value ((Enumeration _) true) (_ false)))
+
+(fn/private adapted [(item Function)] bool/T
+  (or (has-enum (get item result)) (array/any (get item params) has-enum)))
+
+(fn/private enum-import [(out text/Builder) (items (array/T Function))] unit/T
+  (if (array/any items adapted) (text/append out "\n(import wit-type :as wit-enum)\n") ()))
+
+(fn/private argument [(at i32/T)] text/T
+  (text/format "argument-" at))
+
+(fn/private bindings [(params (array/T Value)) (type-name (-> Value text/T))] text/T
+  (text/join (array/init (array/length params) (lambda [at]
+    (text/format "(" (argument at) " " (type-name (array/get params at)) ")"))) " "))
+
+(fn/private convert [(value Value) (source text/T) (lower bool/T)] text/T
+  (match value
+    ((Enumeration data)
+      (text/format "(wit-enum/" (if lower "ordinal--" "of-ordinal--") (get data name) " " source ")"))
+    (_ source)))
+
+(fn/private call [(label text/T) (params (array/T Value)) (lower bool/T)] text/T
+  (let arguments (array/init (array/length params) (lambda [at]
+    (convert (array/get params at) (argument at) lower)))
+    (text/format "(" (text/join (array/prepend label arguments) " ") ")")))
+
+(fn/private write-import [(out text/Builder) (item Function) (label text/T)] unit/T
+  (let/* [
+    (module (get item module))
+    (field (get item label))
+    (wrapped (adapted item))
+    (raw (if wrapped (text/format "raw--" label) label))
+    (params (get item params))
+    (result (get item result))]
+    (do
+      (text/append out (text/format "\n; Imports `" module "#" field "`.\n(import/fn " raw " "
+        (json/quote module) " " (json/quote field) " [" (text/join (array/map params raw-type) " ") "] " (raw-type result) ")\n"))
+      (if wrapped
+        (text/append out (text/format "\n; Calls `" module "#" field "` with typed values.\n(fn " label
+          " [" (bindings params typed-type) "] " (typed-type result) "\n  "
+          (convert result (call raw params true) false) ")\n"))
+        ()))))
+
+; Prints the declarations and any enum wrappers for the world's imports.
+(fn imports [(world text/T) (items (array/T Function))] text/T
+  (let out (text/builder)
+    (do
+      (text/append out (text/format "; @module\n; Declares scalar imports for `" world "`.\n"))
+      (enum-import out items)
+      (visit-functions items (lambda [item label] (write-import out item label)))
+      (text/of-builder out))))
+
+(fn/private write-export [(out text/Builder) (item Function) (label text/T)] unit/T
+  (let/* [
+    (module (get item module))
+    (field (get item label))
+    (external (if (text/= module "$root") field (text/format module "#" field)))
+    (result (get item result))
+    (abi (raw-type result))
+    (directive (if (text/= abi "unit/T") "export/values" "export"))
+    (params (get item params))
+    (body (text/format "(as " (typed-type result) " " (call (text/format "wit-implementation/" label) params false) ")"))]
+    (text/append out (text/format "\n; Adapts the WIT export `" external "`.\n(fn/private " label
+      " [" (bindings params raw-type) "] " abi "\n  " (convert result body true) ")\n("
+      directive " " (json/quote external) " " label ")\n"))))
+
+; Checks an implementation's namespace path before placing it in source.
+(fn implementation-module [(source text/T)] bool/T
+  (and (reader/is-symbol source) (= (reader/atom-end source 0) (text/code-unit-length source))
+    (! (text/contains source ":")) (! (text/contains source "\\")) (! (text/contains source "\u0000"))
+    (array/all (text/split source "/") (lambda [part] (match part ((:or "" "." "..") false) (_ true))))))
+
+; Prints the explicit component entry and its typed export adapters.
+(fn exports [(world text/T) (implementation text/T) (items (array/T Function))] text/T
+  (let out (text/builder)
+    (do
+      (text/append out (text/format "; @module\n; Adapts scalar exports for `" world "`.\n\n(module/exports explicit)\n"))
+      (if (> (array/length items) 0)
+        (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
+        ())
+      (enum-import out items)
+      (visit-functions items (lambda [item label] (write-export out item label)))
+      (text/of-builder out))))
+
+(fn/private write-enum [(out text/Builder) (item EnumType)] unit/T
+  (let/* [
+    (name (get item name))
+    (type (text/format "enum--" name))
+    (cases (get item cases))
+    (constructors (array/map cases (lambda [label] (text/format "case-" label))))
+    (indices (array/init (array/length cases) (lambda [at] at)))]
+    (do
+      (text/append out (text/format "\n; Represents WIT enum `" name "` in case order.\n(enum " type))
+      (array/for-each constructors (lambda [label] (text/append out (text/format " (" label ")"))))
+      (text/append out (text/format ")\n\n; Returns the canonical ordinal.\n(fn ordinal--" name " [(value " type ")] i32/T\n  (match value"))
+      (array/for-each indices (lambda [at]
+        (text/append out (text/format "\n    ((" (array/get constructors at) ") " at ")"))))
+      (text/append out (text/format "))\n\n; Decodes a canonical ordinal and traps on an invalid value.\n(fn of-ordinal--"
+        name " [(ordinal i32/T)] " type "\n  (match ordinal"))
+      (array/for-each indices (lambda [at]
+        (text/append out (text/format "\n    (" at " (variant " type " " (array/get constructors at) "))"))))
+      (text/append out "\n    (_ (trap))))\n"))))
+
+; Prints the shared enum types and ordinal conversions for one world.
+(fn enums [(world text/T) (items (array/T EnumType))] text/T
+  (let out (text/builder)
+    (do
+      (text/append out (text/format "; @module\n; Defines the WIT enums used by `" world "`.\n"))
+      (array/for-each (array/sorted-by items (lambda [item] (get item name))) (lambda [item] (write-enum out item)))
+      (text/of-builder out))))

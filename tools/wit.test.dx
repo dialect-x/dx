@@ -24,6 +24,28 @@
       (result/is-err (check (type-contract 1 5 "demo:foreign@1.0.0" :padding padding)))
       (result/is-err (check (type-contract 1 4 "demo:foreign@1.0.1" :padding padding))))))
 
+(test "enum adapters share aliases and distinguish equally named definitions"
+  (let source (text/format
+    "{\"worlds\":[{\"name\":\"guest\",\"package\":0,"
+    "\"imports\":{\"load\":{\"function\":{\"name\":\"load\",\"kind\":\"freestanding\",\"params\":[],\"result\":2}}},"
+    "\"exports\":{\"save\":{\"function\":{\"name\":\"save\",\"kind\":\"freestanding\",\"params\":[{\"name\":\"value\",\"type\":1}]}}}}],"
+    "\"interfaces\":[{\"name\":\"other\",\"package\":0}],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],"
+    "\"types\":[{\"name\":\"state\",\"owner\":{\"world\":0},\"kind\":{\"enum\":{\"cases\":[{\"name\":\"idle\"},{\"name\":\"ready\"}]}}},"
+    "{\"name\":\"state\",\"owner\":{\"interface\":0},\"kind\":{\"enum\":{\"cases\":[{\"name\":\"queued\"}]}}},"
+    "{\"name\":\"alias\",\"owner\":{\"world\":0},\"kind\":{\"type\":0}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (let world "demo:fixture/guest@1.0.0"
+          (match (array/literal _ (wit/enum-types graph world) (wit/scalar-imports graph world)
+            (wit/scalar-exports graph world "implementation"))
+            ((:array (Ok types) (Ok imports) (Ok exports))
+              (and (text/contains types "(enum enum--state--0 (case-idle) (case-ready))")
+                (text/contains types "(enum enum--state--1 (case-queued))")
+                (text/contains imports "(fn root--load [] wit-enum/enum--state--0")
+                (text/contains exports "(wit-enum/of-ordinal--state--1 argument-0)")))
+            (_ false))))
+      (_ false))))
+
 (fn/private read [(imports text/T) (interfaces text/T :default "") (packages text/T :default "")
   (types text/T :default "")] (result/T (array/T wit/Function) text/T)
   (let source (text/format "{\"worlds\":[{\"imports\":{" imports "}}],\"interfaces\":[" interfaces

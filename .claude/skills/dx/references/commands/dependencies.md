@@ -90,6 +90,7 @@ This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
 Add `--import-declarations` after `--wit --target NAME` to [generate dX scalar imports](../../../../../docs/spec/components.md#generating-scalar-import-declarations) from that world.
 Use `--export-adapters MODULE` in the same position to [generate scalar exports](../../../../../docs/spec/components.md#generating-scalar-export-adapters) backed by a dX implementation.
+Use `--enum-types` to [generate the shared enum companion](../../../../../docs/spec/components.md#sharing-enum-types-between-adapters) when the world uses enums in function signatures.
 The guest source can be absent.
 Repeat [`--provider FILE`](../../../../../docs/spec/providers.md#checking-a-provider) after the optional target to check complete manifests against the indexed interfaces.
 Use [`--discover-providers`](../../../../../docs/spec/providers.md#discovering-implementations) in place of explicit files to check every `DIR/host/<id>/provider.json`.

@@ -808,6 +808,114 @@ def scalar_export_adapters(root):
     assert binary.read_bytes() == original
 
 
+def enum_adapters(root):
+    (root / "wit").mkdir(parents=True)
+    (root / "host/turn").mkdir(parents=True)
+    (root / "stage").mkdir()
+    put(root / "lib.dx", b'''(library "enum-adapters"
+      (target guest (component "adapter.dx") (world "demo:enums/guest@1.0.0"))
+      (target provider (component "service.dx") (world "demo:enums/provider@1.0.0")))''')
+    put(root / "wit/api.wit", b'''package demo:enums@1.0.0;
+      interface channel {
+        enum mode { idle, ready, done }
+        rotate: func(value: mode) -> mode;
+      }
+      interface relay {
+        use channel.{mode};
+        answer: func(value: mode) -> mode;
+      }
+      world guest {
+        import channel;
+        export relay;
+        export answer: func(value: u32) -> u32;
+      }
+      world provider { export channel; }''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    guest = ("--wit", "--target", "guest")
+    provider = ("--wit", "--target", "provider")
+    types = run(0, "deps", *guest, "--enum-types")
+    assert run(0, "deps", *provider, "--enum-types").split("\n\n", 1)[1] in types
+    assert types.count("(enum enum--mode (case-idle) (case-ready) (case-done))") == 1, types
+    put(root / "wit-type.dx", types.encode())
+    put(root / "incoming.dx", run(0, "deps", *guest, "--import-declarations").encode())
+    put(root / "adapter.dx", run(0, "deps", *guest, "--export-adapters", "logic").encode())
+    put(root / "service.dx", run(0, "deps", *provider, "--export-adapters", "rotation").encode())
+    run(0, "fmt", "--check", "wit-type.dx", "incoming.dx", "adapter.dx", "service.dx")
+    put(root / "logic.dx", b'''(import wit-type)
+(import incoming)
+(fn relay--answer [(value wit-type/enum--mode)] wit-type/enum--mode
+  (incoming/channel--rotate value))
+(fn root--answer [(value i32/T)] i32/T
+  (wit-type/ordinal--mode (relay--answer (wit-type/of-ordinal--mode value))))''')
+    put(root / "rotation.dx", b'''(import wit-type)
+(fn channel--rotate [(value wit-type/enum--mode)] wit-type/enum--mode
+  (match value
+    ((case-idle) (variant _ case-ready))
+    ((case-ready) (variant _ case-done))
+    ((case-done) (variant _ case-idle))))''')
+    triple = "wasm32-unknown-unknown"
+    signature = "enum mode { idle, ready, done }"
+    put(root / "host/turn/provider.json", json.dumps({
+        "id": "turn", "module": "demo:enums/channel@1.0.0", "platform": "linux-x86-64",
+        "abi": "component", "features": [],
+        "functions": [{"name": "rotate", "signature": f"(value: {signature}) -> {signature}", "grant": "rotate"}],
+    }).encode())
+    inventory = root / "stage/artifacts.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "guest", "triple": triple, "profile": "release", "id": "turn"},
+        "files": [{"role": "component", "path": "channel.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "provider", "-o", root / "stage/channel.wasm")
+    run(0, "build", "--target", "guest", "--publish-provider", triple, "release", "turn", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release",
+        "--grant", "rotate", "-o", binary)
+    for before, after in (("0", "1"), ("1", "2"), ("2", "0")):
+        assert exec_checked("wasmtime", "run", "--invoke", f"answer({before})", binary).strip() == after.encode()
+
+    run(0, "build", "--module", "--target", "guest")
+    core = (root / "adapter.core.wasm").read_bytes()
+    image = "".join(f"\\{byte:02x}" for byte in core)
+    wast = root / "invalid-ordinal.wast"
+    put(wast, f'''(module $host
+  (global $ordinal (mut i32) (i32.const 0))
+  (func (export "rotate") (param i32) (result i32) global.get $ordinal)
+  (func (export "return-invalid-ordinal") i32.const 3 global.set $ordinal))
+(register "demo:enums/channel@1.0.0" $host)
+(module binary "{image}")
+(assert_return (invoke "demo:enums/relay@1.0.0#answer" (i32.const 1)) (i32.const 0))
+(assert_trap (invoke "demo:enums/relay@1.0.0#answer" (i32.const 3)) "unreachable")
+(assert_trap (invoke "demo:enums/relay@1.0.0#answer" (i32.const -1)) "unreachable")
+(invoke $host "return-invalid-ordinal")
+(assert_trap (invoke "demo:enums/relay@1.0.0#answer" (i32.const 0)) "unreachable")
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
+
+    local = root / "local"
+    (local / "wit").mkdir(parents=True)
+    put(local / "lib.dx", b'''(library "local"
+      (target guest (component "adapter.dx") (world "demo:local/guest@1.0.0")))''')
+    put(local / "wit/api.wit", b'''package demo:local@1.0.0;
+      world guest {
+        enum mode { idle, ready, done }
+        export answer: func(value: mode) -> mode;
+      }''')
+    generate = launcher(local, {**os.environ, "DX_CACHE_DIR": str(local / "cache")})
+    put(local / "wit-type.dx", generate(0, "deps", *guest, "--enum-types").encode())
+    put(local / "adapter.dx", generate(0, "deps", *guest, "--export-adapters", "logic").encode())
+    put(local / "logic.dx", b'''(import wit-type)
+(fn root--answer [(value wit-type/enum--mode)] wit-type/enum--mode
+  (match value
+    ((case-idle) (variant _ case-ready))
+    ((case-ready) (variant _ case-done))
+    ((case-done) (variant _ case-idle))))''')
+    local_binary = local / "guest.wasm"
+    generate(0, "build", "--target", "guest", "-o", local_binary)
+    for before, after in (("idle", "ready"), ("ready", "done"), ("done", "idle")):
+        assert exec_checked("wasmtime", "run", "--invoke", f"answer({before})", local_binary).strip() == after.encode()
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit_index(directory)
@@ -825,4 +933,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     pinned_wit_directories(directory / "pinned WIT directories")
     scalar_import_declarations(directory / "scalar imports")
     scalar_export_adapters(directory / "scalar exports")
+    enum_adapters(directory / "enum adapters")
 PYTHON
