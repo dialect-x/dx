@@ -113,9 +113,9 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [packed array checks](tests/wasm/packed-recovery/arrays.sh) exchange tagged packets across original and rebuilt modules without Node.
-They distinguish byte and 16-bit storage and exercise casts through abstract reference fields.
-JavaScript host checks still cover object identity, string conversion and `TypeError` for incompatible arguments.
+The [boxed array checks](tests/wasm/boxed-recovery/run.sh) preserve shared mutations across modules and distinguish boolean, unit, immutable and floating-point arrays without Node.
+The [operation table client](tests/wasm/boxed-recovery/operations.wast) observes each write to one item and [enum checks](tests/wasm/boxed-recovery/markers.sh) preserve local type identity across repeated recovery.
+JavaScript host checks still cover `TypeError` for incompatible arguments.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -129,8 +129,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move numeric array field checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Verify shared mutation and reject incompatible array layouts across module boundaries.
+Move private byte array recovery checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Verify incremental UTF-8 decoding with reused input buffers and private array storage across repeated recovery.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

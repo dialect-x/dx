@@ -164,6 +164,10 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `boxed-recovery` for [shared numeric arrays](../../../../../tests/wasm/boxed-recovery/mutation.wast), [operation tables](../../../../../tests/wasm/boxed-recovery/operations.wast) and [enum identity](../../../../../tests/wasm/boxed-recovery/markers.sh).
+The operation table client checks the byte after each of six writes to one item through original and recovered writers.
+Keep the JavaScript argument checks for incompatible array layouts in `gc-recovery`.
+
 Use `packed-recovery` for [signed and unsigned reads](../../../../../tests/wasm/packed-recovery/check.dx), truncating writes and [cross-module casts](../../../../../tests/wasm/packed-recovery/cast.wast).
 The [field client](../../../../../tests/wasm/packed-recovery/fields.wast) reads the original record after each edit.
 The [array checks](../../../../../tests/wasm/packed-recovery/arrays.sh) also cover abstract reference fields and both cases of a [packet enum](../../../../../tests/wasm/packed-recovery/packet.dx) with byte or 16-bit storage.

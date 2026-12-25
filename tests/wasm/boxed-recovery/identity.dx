@@ -1,0 +1,14 @@
+; Groups two independent enums with the same payload layout.
+(namespace values
+  ; Declares the enum used to construct the value.
+  (enum A (None) (Some i32/T))
+  ; Declares an independent enum with the same representation.
+  (enum B (None) (Some i32/T)))
+
+(fn/private left [(n i32/T)] values/A (variant _ Some n))
+
+; Observes whether a separate enum with identical payloads accepts the value.
+(fn probe [(n i32/T)] i32/T
+  (let v (left n)
+    (if (ref/test values/B (eq/of-ref v)) 0
+      (match v ((Some x) x) (_ -1)))))
