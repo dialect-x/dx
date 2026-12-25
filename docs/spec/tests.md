@@ -169,7 +169,9 @@ A checkout without the native test host can also run a single loose test file wi
 The portable runner shares compiler and helper builds with other checkout commands.
 It stores the test tables in `portable/dx-test-v1` under the cache root because a native table can refer to literals held by the host.
 Run `tests/commands.sh checkout-suite` to check [two warm filter selections and dependency edits](../../tests/commands/checkout-suite.sh) for runtime and compile-time expressions.
-Discovery, workspaces and documentation examples still need additional helpers in a source checkout.
+For a loose module containing `@example`, listing and execution build the [example reader](../../tools/test-files.dx) from checkout sources and verify its inputs before reuse.
+The compiler receives one expanded block so example failures and listings preserve source positions.
+Discovery and workspace batches still need additional helpers in a source checkout.
 
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.

@@ -54,3 +54,37 @@ fails runtime 3:17
 [[ ! -e lib/test-host && ! -e lib/test-wrapper.wasm && ! -d $DX_CACHE_DIR/portable/dx-compiler-v1 ]]
 printf untouched | cmp - "$DX_CACHE_DIR/dx-test-v1/marker"
 [[ $(ls -A "$DX_CACHE_DIR/dx-test-v1") == marker ]]
+
+# Preserve line numbers through CRLF and drop stale test tables when the reader changes.
+unset DX_COMPILER
+example() {
+  printf '%s\r\n' '; Doubles a number.' '; @example' '; ```dx' \
+    "; (test \"double\" (= (twice $1) 42))" '; ```' \
+    '(fn twice [(x i32/T)] i32/T (+ x x))' '(test "ordinary" true)' >example.dx
+  touch -d @1 example.dx
+}
+both=$'ok example.dx · double\nok example.dx · ordinary\n2 passed, 0 failed, 0 file errors\n'
+reader=tools/test-files.dx
+touch -d @1 "$reader"
+example 21
+listing=$'example.dx:4:18 double\nexample.dx:7:18 ordinary\n'
+invoke 0 "$listing" test --list example.dx
+invoke 0 $'example.dx:4:18 double\n' test --compiler "$compiler" --list --filter double example.dx
+invoke 0 "$both" test example.dx
+[[ ! -s err ]]
+example 22
+invoke 1 $'ok example.dx · ordinary\n1 passed, 1 failed, 0 file errors\n' test example.dx
+grep -Fxq 'example.dx:4:18: FAIL double (returned false)' err
+grep -Fxq '    actual: 44' err
+invoke 0 $'ok example.dx · ordinary\n1 passed, 0 failed, 0 file errors\n' test --filter ordinary example.dx
+example 21
+invoke 0 "$both" test example.dx
+sed 's/(cli\/print expanded)/(cli\/print source  )/' "$repo/$reader" >"$reader"
+touch -d @1 "$reader"
+invoke 0 $'example.dx:7:18 ordinary\n' test --list example.dx
+invoke 0 $'ok example.dx · ordinary\n1 passed, 0 failed, 0 file errors\n' test example.dx
+cp "$repo/$reader" "$reader"
+invoke 0 "$listing" test --list example.dx
+invoke 0 "$both" test example.dx
+invoke 0 "$both" test --compiler "$compiler" example.dx
+[[ ! -e lib/test-files.wasm && ! -s err ]]

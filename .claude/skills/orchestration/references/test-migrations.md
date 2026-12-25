@@ -6,8 +6,10 @@ Before running Git in a [disposable repository](../../../../tests/script-runner.
 Verify isolation with a temporary `GIT_INDEX_FILE` and compare its bytes before and after the fixture runs.
 For Node-free resident builds on Linux amd64, copy the matching `lib/build-host` executable into the private checkout as a regular file.
 The launcher skips symlinks on this path, so run a command companion with Node blocked to verify the setup.
-For Node-free groups that invoke `./dx test` on Linux amd64, run `tools/test-host.sh` in the private checkout to build the test host and its Wasm helpers.
-Check a named test with Node blocked because an absent `lib/test-output.wasm` can trigger the JavaScript fallback.
+For groups that need native test sessions on Linux amd64, run `tools/test-host.sh` in the private checkout to build the test host and its Wasm helpers.
+Check the exact command with Node blocked because a missing helper can trigger the JavaScript fallback.
+For [portable checkout tests](../../../../docs/spec/tests.md#portable-test-execution), start with only the seed in the library directory and check both default and explicit compiler selection.
+Repeat after changing a helper without changing its size or timestamp to verify cache invalidation.
 
 ## Compare the original behavior
 

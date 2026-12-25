@@ -79,6 +79,11 @@ test_request() {
     if (( list )); then
       if [[ -n $workspace && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
         listing=workspace; return 0
+      elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
+              -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host && -f $label && ! -L $label ]] &&
+           ! test_needs_session && grep -Fq -- '@example' "$label"; then
+        portable_checkout=1 listing=examples
+        return 0
       elif [[ $compiler_choice == default && ! -f $repo/lib/test-files.wasm &&
               $label -nt ${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 ]]; then
         listing=saved; return 0
@@ -210,7 +215,7 @@ prepare_test_helpers() {
   local compiler_choice=default run_module image=${1:-$test_compiler} fd
   # A cached suite can skip compilation and still need the compiler for its helpers.
   if [[ -z ${1-} && -n $local_seed ]]; then
-    if [[ ! -f $work/dx.wasm ]]; then prepare_checkout "$work/dx.wasm" || return 1; fi
+    prepare_checkout "$work/dx.wasm" --capture || return 1
     exec {fd}<"$work/dx.wasm" || return 1
     image=/proc/self/fd/$fd
   elif [[ $image == /proc/$BASHPID/fd/* ]]; then
@@ -221,6 +226,7 @@ prepare_test_helpers() {
   portable_wrapper=$run_module
   prepare_compiler_tool "$image" test-output </dev/null || return 1
   portable_output=$run_module
+  portable_image=$image
 }
 
 # An unsaved suite gets one source snapshot and no saved test record.
@@ -254,12 +260,17 @@ run_input_test() (
 )
 # Keep the physical module for edit detection and compile its examples as one private block.
 expand_module_examples() {
-  [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
-  if [[ -f $repo/tools/bootstrap.sh ]]; then
+  local reader=$repo/lib/test-files.wasm
+  if (( portable_checkout )); then
+    local compiler_choice=default run_module
+    prepare_compiler_tool "$portable_image" test-files tools </dev/null || return 1
+    reader=$run_module
+  elif [[ -f $repo/tools/bootstrap.sh ]]; then
     [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || return 1
   fi
+  [[ -f $reader && ! -L $reader ]] || return 1
   mkdir -- "$work/stream" || return 1
-  if "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --module <"$work/source" >"$work/stream/input" 2>/dev/null; then
+  if "${wasm_runner[@]}" "$reader" --module <"$work/source" >"$work/stream/input" 2>/dev/null; then
     page_block=$work/stream/input
     mv -- "$work/source" "$work/module" && cp -- "$page_block" "$work/source" || return 1
   elif [[ $? != 3 ]]; then return 1
@@ -348,6 +359,7 @@ run_focused_test() (
   stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
+  prepare_test_helpers || exit 2
   if [[ -z $page_block ]]; then
     if [[ -n $target ]]; then mkdir -p -- "$target" || exit 2; fi
     if ! file_excludes '@example' "$work/source"; then
@@ -377,7 +389,7 @@ run_focused_test() (
     elif [[ -n ${4-} && $session_image != "$standalone" ]]; then
       image=$session_image snapshot="$4  $standalone"
     elif [[ -n $local_seed ]]; then
-      prepare_checkout "$work/dx.wasm" --capture || exit $?
+      if (( ! portable_checkout )); then prepare_checkout "$work/dx.wasm" --capture || exit $?; fi
       local command_hash=${snapshot%% *}
       snapshot=${snapshot#*$'\n'}
       (( ${#snapshot} <= 65536 )) || exit 2
@@ -437,7 +449,6 @@ run_focused_test() (
     cp -- "$run_module" "$target/suite.wasm" || exit 2
     exit 0
   fi
-  prepare_test_helpers || exit 2
   local -a report=("$label" "$filter" "$first_seed" "$cases")
   report_tests "$work" "$run_module" "$first_seed" "$cases"
 )
@@ -566,8 +577,10 @@ list_workspace() (
 list_input() {
   local work root probe compiler=$test_compiler status=0 dir entry
   local -a source=()
-  if [[ $listing == block ]]; then
-    stream_arguments "$workspace" && inspection_file "$workspace" --test-block 2>/dev/null || return 0
+  if [[ $listing == block || $listing == examples ]]; then
+    local selection=--test-block heap
+    if [[ $listing == examples ]]; then selection=--saved-test; fi
+    stream_arguments "$workspace" && inspection_file "$workspace" "$selection" 2>/dev/null || return 0
     source+=(--test-block)
     workspace=$dir
   fi
@@ -592,6 +605,19 @@ list_input() {
     fi
   fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
+  if [[ $listing == examples ]]; then
+    local fd page_block= portable_image=$compiler
+    if [[ -n $local_seed ]]; then
+      exec {fd}<"$compiler" || exit 1
+      portable_image=/proc/self/fd/$fd
+    fi
+    if ! cp -- "$entry" "$work/source" || ! expand_module_examples; then
+      rm -rf -- "$work"
+      trap - EXIT
+      return 0
+    fi
+    exec <"$work/source"
+  fi
   "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
     ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi

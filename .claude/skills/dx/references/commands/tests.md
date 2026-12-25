@@ -256,7 +256,8 @@ Place `@example` on its own line immediately before a fenced dX test in the modu
 ````
 
 All marked examples share the file’s imports, private declarations and ordinary tests.
-On Linux amd64 with native test helpers, `./dx test --list app/in-range.dx` discovers them and `./dx test app/in-range.dx` runs them without Node.
+On Linux amd64 with Bash 5, `./dx test --list app/in-range.dx` discovers them and `./dx test app/in-range.dx` runs them without Node.
+A [seed-only checkout](../../../../../docs/spec/tests.md#portable-test-execution) builds the example reader on demand.
 The cache tracks the expanded module and its imports by content.
 Ordinary builds ignore the examples.
 Use distinct test names in that file.
