@@ -1511,6 +1511,13 @@ SH
   dx build --target widget --build-provider wasm32-unknown-unknown release compact
   local compact=out/widget/wasm32-unknown-unknown/release/compact
   grep -Fq '"id":"compact"' "$compact/artifacts.json"
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    dx deps --json --target widget --resolve linux-x86-64 component --discover-providers \
+      --feature wasmtime-48 --feature component-model --grant width --select-provider compact \
+      --artifacts wasm32-unknown-unknown release > ready-provider.json
+    grep -Fq "\"inventory\":\"$compact/artifacts.json\"" ready-provider.json
+    grep -Fq 'metrics-component.wasm' ready-provider.json
+  fi
   wasm-tools compose -d "$compact"/builds/*/metrics-component.wasm widget.component.wasm -o compact-widget.wasm
   [[ $(wasmtime run --invoke 'center(50)' compact-widget.wasm) == 175 ]]
 

@@ -452,6 +452,12 @@ def check_package(package, root):
     assert remaining['selected'] == 'wide'
     assert any('0.1.1' in reason for reason in remaining['candidates'][0]['reasons'])
     compact.write_text(original)
+    with_artifacts = [*discover, '--artifacts', triple, 'release']
+    assert 'artifacts' not in json.loads(run(1, *resolve, *with_artifacts, *choice, cwd=package))
+    assert 'Expected a published provider inventory' in run(1, *resolve, *with_artifacts, *choice, *allow,
+                                                           cwd=package, invalid=True)
+    assert 'Invalid provider build target triple' in run(1, *resolve, *discover, '--artifacts', '../bad', 'release',
+                                                        *choice, *allow, cwd=package, invalid=True)
     for item, id, expected in zip(plan['providers'], ('compact', 'wide'), ((175, -1), (375, 150)), strict=True):
         assert binding('ready', *discover, *allow, '--select-provider', id)['selected'] == id
         assert item['id'] == id
@@ -459,7 +465,12 @@ def check_package(package, root):
         inventory = package / item['inventory']
         report = json.loads(inventory.read_bytes())
         assert report['provider'] == {'target': 'widget', 'triple': triple, 'profile': 'release', 'id': id}
-        files = {f['role']: inventory.parent / f['path'] for f in report['files']}
+        deploy = [*resolve, *with_artifacts, *allow, '--select-provider', id]
+        published = json.loads(run(0, *deploy, cwd=package))['artifacts']
+        assert published == [{'id': id, 'inventory': item['inventory'], 'files': [
+            {'role': f['role'], 'path': f"{item['directory']}/{f['path']}"} for f in report['files']
+        ]}]
+        files = {f['role']: package / f['path'] for f in published[0]['files']}
         assert files.keys() == {'core', 'component'}
         assert all(file.is_file() for file in files.values())
         prepared = root / f'widget-{id}.wasm'
@@ -468,6 +479,14 @@ def check_package(package, root):
         assert composed.returncode == 0, composed.stderr.decode()
         if id == 'compact':
             previous = inventory.read_bytes()
+            inventory.write_text(json.dumps({**report, 'provider': {**report['provider'], 'id': 'wide'}}))
+            assert 'does not match the planned destination' in run(1, *deploy, cwd=package, invalid=True)
+            inventory.write_bytes(previous)
+            core = files['core']
+            moved = core.with_suffix('.other')
+            core.rename(moved)
+            assert 'Expected a readable regular provider artifact' in run(1, *deploy, cwd=package, invalid=True)
+            moved.rename(core)
             stage = root / 'bad-exports'
             stage.mkdir()
             candidate = stage / 'artifacts.json'
@@ -475,6 +494,7 @@ def check_package(package, root):
             malformed = stage / 'provider.wasm'
             check = ['deps', '--json', '--wit', *target, '--check-provider-artifacts', triple, 'release', id, candidate]
             publish = ['build', *target, '--publish-provider', triple, 'release', id, candidate]
+            original_component = files['component'].read_bytes()
             text = subprocess.check_output(['wasm-tools', 'print', files['component']])
             for old, new, message in [
                 (b'"dx:viewport/metrics@0.1.0" (instance', b'"dx:viewport/metrics@0.1.1" (instance',
@@ -489,6 +509,9 @@ def check_package(package, root):
                 assert message in run(1, *check, cwd=package, invalid=True)
                 assert message in run(1, *publish, cwd=package, invalid=True)
                 assert inventory.read_bytes() == previous
+                files['component'].write_bytes(malformed.read_bytes())
+                assert message in run(1, *deploy, cwd=package, invalid=True)
+                files['component'].write_bytes(original_component)
             wit = stage / 'contract.wit'
             wit.write_text('package dx:viewport@0.1.0; interface metrics { width: func() -> s32; } '
                            'world provider { export metrics; }')

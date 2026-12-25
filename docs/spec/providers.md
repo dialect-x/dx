@@ -123,6 +123,25 @@ A complete plan exits with status 0 if all bindings are ready, including when th
 A plan with unresolved bindings goes to stdout with status 1.
 Invalid input produces a diagnostic on stderr and no partial report.
 
+## Locating published artifacts
+
+On Linux amd64, add `--artifacts TRIPLE PROFILE` to a `--json --resolve ... --discover-providers` request to locate the selected providers' published builds.
+The triple selects the build directory and can differ from the runtime platform used for resolution.
+Build the implementation with [`dx build --build-provider`](components.md#running-a-provider-builder) before requesting its artifacts.
+
+```sh
+./dx deps --json --target widget --resolve linux-x86-64 component --discover-providers \
+  --feature wasmtime-48 --feature component-model --grant width --select-provider compact \
+  --artifacts wasm32-unknown-unknown release app/viewport
+```
+
+A ready report adds an `artifacts` array with one entry for each selected implementation.
+Each entry contains its `id`, its package-relative `inventory` path and its `files` with package-relative paths and roles.
+The report uses the paths in the inventory it opened and checks its identity, the listed files and the exports of each Wasm component against the resolved provider.
+Missing or mismatched artifacts produce a diagnostic before any artifact report is printed.
+An unresolved request keeps its normal resolution report and leaves the output directories untouched.
+The command never invokes builders or guests.
+
 ## Choosing an implementation
 
 Several providers can implement the same WIT interface on the same target, even in the same language.

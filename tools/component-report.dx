@@ -110,16 +110,21 @@
 (fn/private target-triple [(value text/T)] bool/T
   (and (segment value) (text/contains value "-")))
 
+(fn/private destination-prefix [(target text/T) (triple text/T) (profile text/T)] (result/T text/T text/T)
+  (do
+    (if (segment target) () (raise "Invalid provider build target name"))
+    (if (target-triple triple) () (raise "Invalid provider build target triple"))
+    (if (wit-id/is-identifier profile) () (raise "Invalid provider build profile"))
+    (variant _ Ok (text/format "out/" target "/" triple "/" profile "/"))))
+
 (fn/private plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
   (profile text/T) (files (array/T provider/File))] (result/T Plan text/T)
   (let/* [
-    (_ (if (segment target) () (raise "Invalid provider build target name")))
-    (_ (if (target-triple triple) () (raise "Invalid provider build target triple")))
-    (_ (if (wit-id/is-identifier profile) () (raise "Invalid provider build profile")))
+    (prefix (try/result (destination-prefix target triple profile)))
     ({:graph :info} (try/result (read-index header world source)))
     (ids (try/result (provider/validate graph info files :discovered true)))
     (providers (array/map ids (lambda [id]
-      (let dir (text/format "out/" target "/" triple "/" profile "/" id)
+      (let dir (text/format prefix id)
         (new Destination id dir (text/format dir "/artifacts.json"))))))]
     (variant _ Ok (new Plan target triple profile providers))))
 
@@ -219,6 +224,45 @@
       (variant _ Ok data))))
 
 ; Reads the WIT graph after any guest imports and one Base64 line per selected manifest.
+(struct/private SelectedBinding [(selected text/T)] :derive [json/Decode])
+(struct/private ReadyResolution [(ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
+(struct/private DependencyReport [(target text/T) (resolution ReadyResolution)] :derive [json/Decode])
+(struct/private PublishedArtifacts [(id text/T) (inventory text/T) (files (array/T Artifact))] :derive [json/Encode])
+
+(fn/private published-locations [(source text/T) (target text/T) (triple text/T) (profile text/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (prefix (try/result (destination-prefix target triple profile)))
+    (data (try/result ((json/read-as DependencyReport) source) :map-error text/of))
+    (_ (if (and (get (get data resolution) ready) (text/= (get data target) target)) ()
+      (raise "Expected a ready provider selection for the requested target")))
+    (paths (try/result (array/try-map (get (get data resolution) bindings)
+      (lambda [(item SelectedBinding)] (result/T text/T text/T)
+        (let id (get item selected)
+          (if (wit-id/is-identifier id)
+            (variant _ Ok (text/format id "\t" prefix id "/artifacts.json"))
+            (raise "Invalid selected provider ID")))))))]
+    (variant _ Ok (text/join paths "\n"))))
+
+(fn/private published-inventory [(source text/T) (target text/T) (triple text/T) (profile text/T) (id text/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (input (iter/of-array (text/split source "\n")))
+    (manifest (try/result (line input)))
+    (prefix (try/result (destination-prefix target triple profile)))
+    (_ (if (wit-id/is-identifier id) () (raise "Invalid selected provider ID")))
+    (dir (text/format prefix id "/"))
+    (inventory (text/format dir "artifacts.json"))
+    (data (try/result (check-inventory (new ProviderIdentity target triple profile id) (text/join-iter input "\n"))
+      :map-error (lambda [why] (text/format inventory ": " why))))
+    (files (get data files))
+    (paths (array/map files (lambda [file] (text/format (get file role) "\t" (get file path)))))
+    (prefixed (array/map files (lambda [file] (new Artifact (get file role) (text/format dir (get file path))))))
+    (output (try/result (json/write (new PublishedArtifacts id inventory prefixed))
+      :map-error (lambda [_] "Cannot encode published provider files")))]
+    (variant _ Ok (text/format output "\n" manifest "\n" (text/join paths "\n")))))
+
+; Reads one report frame and dispatches the requested component or package operation.
 (fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
   (match args
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)
@@ -279,6 +323,10 @@
             (get dest directory) "artifacts.json" (get dest inventory)))
             :map-error (lambda [_] "Cannot encode provider builder plan"))))]
         (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--published-locations" target triple profile)
+      (result/map (published-locations source target triple profile) (lambda [output] (new provider-report/Reply true output))))
+    ((:array "--published-inventory" target triple profile id)
+      (result/map (published-inventory source target triple profile id) (lambda [output] (new provider-report/Reply true output))))
     ((:array "--address-provider-artifacts" prefix)
       (let/* [
         (data (try/result ((json/read-as Inventory) source) :map-error text/of))

@@ -81,6 +81,19 @@
       (result/is-err (component-report/index "package dx:type;" "" (package-graph "") true))
       (result/is-err (component-report/index "package dx:absent@1.0.0;" "" (package-graph "") true)))))
 
+(test "published locations follow each selected provider for the exact destination"
+  (let/* [
+    (args (array/literal _ "--published-locations" "draw" "wasm32-unknown-unknown" "release"))
+    (source "{\"target\":\"draw\",\"resolution\":{\"ready\":true,\"bindings\":[{\"selected\":\"compact\"},{\"selected\":\"wide\"}]}}")]
+    (and
+      (match (component-report/process args source)
+        ((Ok {ready true :output}) (text/= output (text/format
+          "compact\tout/draw/wasm32-unknown-unknown/release/compact/artifacts.json\n"
+          "wide\tout/draw/wasm32-unknown-unknown/release/wide/artifacts.json")))
+        (_ false))
+      (result/is-err (component-report/process args (text/replace source "true" "false")))
+      (result/is-err (component-report/process args (text/replace source "compact" "../outside"))))))
+
 (test "addressing a provider inventory preserves nested paths and artifact roles"
   (let source (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
     "\"triple\":\"wasm32-unknown-unknown\",\"profile\":\"release\",\"id\":\"web\"},"

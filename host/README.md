@@ -169,13 +169,12 @@ On Linux with `wasm-tools`, `wasmtime` and `jq` on `PATH`, run the following fro
   cd app/viewport
   dx build --target widget -o "$work/widget.component.wasm"
   for id in compact wide; do
-    dx deps --target widget --resolve linux-x86-64 component \
-      --feature component-model --feature wasmtime-48 --grant width \
-      --discover-providers --select-provider "$id"
     dx build --target widget --build-provider wasm32-unknown-unknown release "$id"
-    directory=out/widget/wasm32-unknown-unknown/release/$id
-    artifact=$(jq -er '.files[] | select(.role == "component") | .path' "$directory/artifacts.json")
-    wasm-tools compose -d "$directory/$artifact" "$work/widget.component.wasm" -o "$work/widget-$id.wasm"
+    dx deps --json --target widget --resolve linux-x86-64 component \
+      --feature component-model --feature wasmtime-48 --grant width \
+      --discover-providers --select-provider "$id" --artifacts wasm32-unknown-unknown release >"$work/plan.json"
+    artifact=$(jq -er '.artifacts[].files[] | select(.role == "component") | .path' "$work/plan.json")
+    wasm-tools compose -d "$artifact" "$work/widget.component.wasm" -o "$work/widget-$id.wasm"
     wasmtime run --invoke 'center(50)' "$work/widget-$id.wasm"
   done
 )

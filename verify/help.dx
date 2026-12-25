@@ -295,7 +295,8 @@
         "Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files."
         "Use --target NAME to report declared and retained host functions of a component."
         "Use --resolve PLATFORM ABI to compare local providers with explicit features and grants."
-        "With --resolve, use --discover-providers to consider implementations in DIR/host."))
+        "With --resolve, use --discover-providers to consider implementations in DIR/host."
+        "Use --json with --resolve, --discover-providers and --artifacts TRIPLE PROFILE to report published provider files."))
       (direct "test" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag"
         "bad-search" "bad-module")
