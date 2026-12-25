@@ -27,14 +27,6 @@ for name in order selected all; do
   echo '(assert_return (invoke "direct") (i32.const 34))'
 done >>"$work/check.wast"
 
-cp "$fixtures/direct.dx" "$work/"
-compile_fixture direct.dx std/*.dx >"$work/direct.wasm"
-"${validate_recovery[@]}" "$work/direct.wasm"
-{
-  binary_module direct
-  echo '(assert_return (invoke "run") (i64.const 42))'
-} >>"$work/check.wast"
-
 recover_module null null-1 null
 recover_module nofunc nofunc-1
 wasm-tools print "$work/nofunc-1.wasm" >"$work/nofunc-1.wat"

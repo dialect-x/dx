@@ -168,6 +168,7 @@ A continuation assigned once and consumed inside the same block needs no mutable
 A continuation read after the arm that assigned it still uses a cell.
 The [execution tests](../../../../../tests/continuation-recovery.mjs) resume both forms in Wasmtime and check that the rebuilt functions need no GC array.
 
-Run `tests/run-wasm.sh continuation-recovery` for [selected and whole-module round trips](../../../../../tests/continuation-recovery.mjs).
+Run `tests/run-wasm.sh continuation-bind-recovery` for [selected and whole-module round trips](../../../../../tests/wasm/continuation-bind-recovery/operands.sh).
+Add `continuation-recovery` for [linked providers and consumers](../../../../../tests/continuation-recovery.mjs).
 The fixture validates the original and rebuilt binaries with wasm-tools and compares results and traps in Wasmtime with stack switching enabled.
 Use `wasm-bodies` for instruction decoding.

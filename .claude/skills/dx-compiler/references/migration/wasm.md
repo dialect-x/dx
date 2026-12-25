@@ -78,6 +78,8 @@ For [signature limits](../../../../../tests/wasm/continuation-bind-recovery/limi
 The [binding variance cases](../../../../../tests/wasm/continuation-bind-recovery/variance.sh) exercise a bind with no prefix so the target can be the only reference to a private type.
 The [operand checks](../../../../../tests/wasm/continuation-bind-recovery/operands.sh) read an exported counter on the same instance after a null continuation trap.
 Keep [direct receivers](../../../../../tests/wasm/continuation-bind-recovery/direct.dx) separate from array receivers while the Wasmtime stack switching backend cannot compile GC arrays.
+For several independent dX modules, [batch the command builds](../../../../../tests/wasm/continuation-bind-recovery/generic.sh) and compare each output with its individual build.
+Pass `std/*.dx` to `compile_provider` for adapter fixtures that import standard modules.
 The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

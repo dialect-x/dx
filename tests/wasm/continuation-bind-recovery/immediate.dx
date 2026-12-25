@@ -1,0 +1,43 @@
+(import std/pair)
+(import std/option)
+(import std/cont :as c)
+
+; Records argument evaluation order.
+(global (mut trace) i32/T 0)
+
+; Suspends with the trace and accepts a replacement result.
+(tag ask [i32/T] i32/T)
+
+(fn/private mark [(n i32/T)] i32/T
+  (do (global/set trace (+ (* (global/get trace) 10) n)) n))
+
+(fn/private (work A) [(a A) (b A)] (pair/T A i32/T)
+  (pair/make a (c/suspend ask (global/get trace))))
+
+; Resumes with the trace observed after evaluating both arguments.
+(fn run [] i32/T
+  (let [x y] (c/resume (c/new (ref/values work)) (mark 1) (mark 2)
+    (:on ask [n rest] (c/resume rest (+ n 29))))
+    (+ x y)))
+
+(fn/private (identity A) [(x A)] A x)
+
+; Specializes a nullable callback from its input.
+(fn scalar [] i32/T
+  (c/resume (c/new (ref/nullable (ref/func identity))) 42))
+
+(fn/private (missing A) [] (option/T A) (variant (option/T A) None))
+
+(fn/private factory [] (option/T i32/T)
+  (c/resume (c/new (ref/func missing))))
+
+; Specializes a callback from the expected result alone.
+(fn result-only [] i32/T
+  (match (factory) ((None) 42) ((Some _) 0)))
+
+(fn/private (notify A) [(ignored A)] unit/T (global/set trace 42))
+
+; Observes the effect of a callback with no results.
+(fn empty [] i32/T
+  (do (c/resume (c/new (ref/values notify)) (i64/literal "1"))
+    (global/get trace)))

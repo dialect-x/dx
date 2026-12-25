@@ -1,0 +1,51 @@
+(import std/pair)
+(import std/cont :as c)
+
+; Records the order of binding, resumption and callback execution.
+(global (mut trace) i32/T 0)
+
+(fn/private mark [(x i32/T)] i32/T
+  (do (global/set trace (+ (* (global/get trace) 10) x)) x))
+
+(fn/private (both A B) [(x A) (y B)] (pair/T A B)
+  (do (mark 3) (pair/make x y)))
+
+(fn/private begin-job [] (c/T i64/T [i32/T i64/T])
+  (c/bind (c/new (ref/values both)) (mark 1)))
+
+; Checks that binding consumes the prefix before the remaining input.
+(fn partial [] i32/T
+  (let/* [
+    (k (begin-job))
+    (before (global/get trace))
+    ([x y] (c/resume k (i64/from-i32 (mark 2))))]
+    (if (and (= before 1) (= (global/get trace) 123))
+      (+ (+ x (i64/low-bits y)) 39) 0)))
+
+(fn/private (identity A) [(x A)] A x)
+
+(fn/private (pick A B) [(ignored A) (value B)] B value)
+
+(fn/private pending [] (c/T i32/T i32/T)
+  (c/bind (c/new (ref/func pick)) (i64/literal "99")))
+
+; Infers the remaining input independently of the bound input.
+(fn independent [] i32/T (c/resume (pending) 42))
+
+; Resumes a continuation with every argument bound.
+(fn full [] i32/T
+  (let k (c/bind (c/new (ref/func identity)) 42)
+    (c/resume k)))
+
+; Traps when the same continuation is resumed twice.
+(fn twice [] i32/T
+  (let k (c/bind (c/new (ref/func identity)) 42)
+    (do (c/resume k) (c/resume k))))
+
+(fn/private make [] (c/T (pair/T i32/T i64/T) [i32/T i64/T])
+  (c/bind (c/new (ref/values identity))))
+
+; Binds an empty prefix and returns both projected results.
+(fn empty [] i32/T
+  (let [x y] (c/resume (make) (pair/make 40 (i64/literal "2")))
+    (+ x (i64/low-bits y))))

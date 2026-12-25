@@ -1,0 +1,16 @@
+(import std/pair)
+
+(fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+
+(fn/private (identity A) [(x A)] A x)
+
+(fn/private ready [] (cont/T i32/T [i32/T i32/T])
+  (cont/new (ref/values duplicate)))
+
+(fn/private scalar [] (cont/T i32/T i32/T)
+  (cont/new (ref/nullable (ref/func identity))))
+
+; Resumes two callbacks specialized by the expected continuation signatures.
+(fn run [] i32/T
+  (let [x y] (cont/resume (ready) 21)
+    (cont/resume (scalar) (+ x y))))

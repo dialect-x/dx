@@ -51,6 +51,18 @@
         (= (count (text/replace source "\n" " ") (text/format ":wasm/type " callback " ")) 2)))
     (_ false)))
 
+; The immediate handler passes both results directly, even if another function allocates a record.
+(fn/private immediate [(source text/T)] bool/T
+  (match (array/find (text/split source "(func ") (lambda [body] (text/contains body "(on 0 ")))
+    ((Some body)
+      (and
+        (! (text/contains body "struct.new"))
+        (! (text/contains body "struct.get"))
+        (match (text/index-of body "cont.new ")
+          ((Some at) (match (text/index-of-from body "resume " at) ((Some _) true) (_ false)))
+          (_ false))))
+    (_ false)))
+
 ; Checks type sharing and annotations in each recovered generation.
 (fn main [] unit/T
   (match (cli/args)
@@ -61,6 +73,7 @@
           ("bound" (and (instructions) (! (text/contains source "(as (cont/T "))))
           ("open" (open-types source))
           ("recursive" (recursive-types source))
+          ("immediate" (immediate source))
           ("variance" (and
             (text/contains source "(as (cont/T non-null-funcref) (cont/bind ")
             (text/contains source "(as (cont/T (FnRef i32/T) i64/T [i64/T non-null-funcref i32/T]) (cont/bind ")))

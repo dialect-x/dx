@@ -30,7 +30,7 @@ For example, a continuation can precede its callback.
 
 A function implementing the grouped callback uses `:wasm/type Step`.
 An otherwise identical function outside the group has a different Wasm type.
-The [continuation tests](../../../../../tests/continuation-recovery.mjs) call both signatures through one table and check that the mismatched call traps.
+The [continuation tests](../../../../../tests/wasm/continuation-bind-recovery/recursive.wat) call both signatures through one table and check that the mismatched call traps.
 Equivalent copies of a complete group reuse the same declarations in order.
 Each use of the group charges a shared callback signature once against the expansion limit.
 A continuation costs an additional unit when no parameter or result in the group names it.

@@ -146,7 +146,7 @@ Ordinary callbacks and native references match independently.
 Continuation patterns use the same input and result rules.
 A receiver containing `(cont/T A [A B])` can project `B` after resuming with an `A`.
 It can coexist with a receiver containing `(FnRef A [A B])` in the same trait.
-See the [executable continuation tests](../../../../../tests/continuation-recovery.mjs).
+See the [executable continuation tests](../../../../../tests/wasm/continuation-bind-recovery/direct.dx).
 
 ## Implementing a trait directly on a function
 

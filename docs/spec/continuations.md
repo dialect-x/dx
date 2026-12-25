@@ -12,7 +12,7 @@ The [execution checks](../../tests/commands/proposals.sh) pass a bound continuat
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader.md) recovers `cont.bind` even when the target narrows a remaining parameter or widens a result.
 It writes `as` only when the target differs from the inferred continuation type.
-The [round trips](../../tests/continuation-recovery.mjs) preserve a dropped bind that traps and a mixed three-result resume.
+The [round trips](../../tests/wasm/continuation-bind-recovery/variance.wat) preserve a dropped bind that traps and a mixed three-result resume.
 
 A [suspension handler](../../.claude/skills/dx/references/wasm-interop/suspension.md#typing-a-captured-continuation) can now annotate its final binding with a non-null continuation type.
 The compiler checks the reply inputs and native results before using that type for the Wasm handler label.
@@ -27,11 +27,11 @@ They preserve their own open or final status and can share a `wasm/rec` group wi
 
 The [Wasm reader](../../std/wasm.dx) recovers standalone open continuation roots over earlier anonymous function signatures.
 Equivalent open roots share a declaration, while final continuations with the same parameters and results keep their own identity.
-The [recovery tests](../../tests/continuation-recovery.mjs) exercise construction, binding across both kinds of roots and transfer to a nullable handler label.
+The [recovery tests](../../tests/wasm/continuation-bind-recovery/open.wat) exercise construction, binding across both kinds of roots and transfer to a nullable handler label.
 
 The reader now recovers `cont.new` when its operand is a dynamic null-only function reference.
 It ascribes the nullable callback type from the continuation without duplicating the operand.
-The [trap tests](../../tests/continuation-recovery.mjs) check that a table bounds failure precedes construction and a callback-producing call runs exactly once.
+The [trap tests](../../tests/wasm/continuation-bind-recovery/operands.sh) check that a table bounds failure precedes construction and a callback-producing call runs exactly once.
 
 A [named continuation](../../.claude/skills/dx/references/types/native.md#named-continuations) can extend an open continuation with `:wasm/parent`.
 The checker requires the same callback or a declared callback subtype and checks the full parent chain even for unused declarations.
