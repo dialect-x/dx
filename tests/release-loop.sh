@@ -1427,8 +1427,11 @@ check_component_target() (
   local source=${BASH_SOURCE[0]%/*}/.. world=dx:viewport/widget@0.1.0 wit=../../wit/viewport/0.1.0
   mkdir -p "$work/component workspace"/{app/viewport,wit/viewport/0.1.0}
   cd "$work/component workspace/app/viewport"
-  cp "$source/app/viewport"/{lib.dx,widget.dx} .
+  cp "$source/app/viewport/lib.dx" .
   cp "$source/wit/viewport/0.1.0/"*.wit "$wit/"
+  dx deps --workspace ../.. --json --wit --target widget > index.json
+  printf '%s\n' '{"package":"dx:viewport@0.1.0","interfaces":["dx:viewport/metrics@0.1.0"],"worlds":["dx:viewport/widget@0.1.0"]}' | cmp - index.json
+  cp "$source/app/viewport/widget.dx" .
   cp "$source/host/viewport-native.json" provider.json
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget

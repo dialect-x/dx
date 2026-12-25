@@ -38,7 +38,9 @@ component_package() {
     name=${file##*/}
     cp -- "$file" "$dest/"
     if (( ${#digests[@]} )); then
-      sum=$(sha256sum <"$dest/$name")
+      if type -P sha256sum >/dev/null; then sum=$(sha256sum <"$dest/$name")
+      else sum=$(shasum -a 256 <"$dest/$name")
+      fi
       if [[ ${sum%% *} != "${digests[count]}" ]]; then
         echo "Git dependency content differs from dx.lock: $file" >&2
         return 1
@@ -195,8 +197,22 @@ component_command() (
     component_package "$resolved" "$dest" "${locked[@]}"
     packages+=("$resolved")
   done
-  prepare_stream_tool component-input || { echo 'Cannot prepare component input decoder.' >&2; exit 1; }
-  decoder=$run_module
+  if [[ $artifact == wit* && $OSTYPE != linux* && -f $repo/tools/bootstrap.sh ]]; then
+    decoder=$work/component-input.wasm
+    "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$compiler" \
+      --std-preopen --entry component-input.dx build </dev/null >"$decoder"
+  else
+    prepare_stream_tool component-input || { echo 'Cannot prepare component input decoder.' >&2; exit 1; }
+    decoder=$run_module
+  fi
+  if [[ $artifact == wit* ]]; then
+    local header
+    component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
+    IFS= read -r header <"$work/header"
+    component_tool component wit --no-docs --json "$work/wit" >"$work/graph"
+    "${wasm_runner[@]}" "$decoder" --index "$artifact" "$header" "$world" <"$work/graph"
+    exit
+  fi
   if (( ${#packages[@]} > 1 )); then
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     "${wasm_runner[@]}" "$decoder" --world "$world" "${packages[0]}" <"$work/header"

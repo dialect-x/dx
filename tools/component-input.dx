@@ -1,3 +1,4 @@
+(import wit)
 (import std/array)
 (import std/base64)
 (import std/cli)
@@ -60,10 +61,34 @@
         (_ (raise "Invalid WIT world"))))
     (_ (raise "Invalid WIT world"))))
 
+(fn/private group [(label text/T) (names (array/T text/T))] text/T
+  (let out (text/builder)
+    (do
+      (text/append out (text/format " (" label))
+      (array/for-each names (lambda [id] (text/append out (text/format " " (json/quote id)))))
+      (text/append out ")")
+      (text/of-builder out))))
+
+; Formats an index of the root package declared by wasm-tools and checks any selected world.
+(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)] (result/T text/T text/T)
+  (let/* [
+    (root (match (text/split header " ")
+      ((:array "package" id) :when (text/ends-with id ";")
+        (text/replace (text/slice id 0 (- (text/code-unit-length id) 1)) "%" ""))
+      (_ (raise "Invalid WIT package header"))))
+    (graph (try/result (json/read source) :map-error text/of))
+    (info (try/result (wit/index root graph)))
+    (_ (if (or (text/= world "") (array/any (get info worlds) (lambda [name] (text/= name world)))) ()
+      (raise (text/format "Expected WIT world " world " in " root))))]
+    (if structured
+      (result/map-error (json/write info) (lambda [_] "Invalid WIT index"))
+      (variant _ Ok (text/format "(package " (json/quote root)
+        (group "interfaces" (get info interfaces)) (group "worlds" (get info worlds)) ")")))))
+
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-; Decodes component inputs or verifies the package header printed by wasm-tools.
+; Decodes component inputs, checks a world or lists the members of a WIT package.
 (fn main [] unit/T
   (match (cli/read-stdin-text)
     ((Err _) (fail "Cannot read component input"))
@@ -77,4 +102,8 @@
           (match (check-world world directory source)
             ((Ok _) ())
             ((Err message) (fail message))))
-        (_ (fail "Usage: component-input [--world WORLD DIRECTORY]"))))))
+        ((:array "--index" (:as (:or "wit" "wit-json") format) header world)
+          (match (index header world source (text/= format "wit-json"))
+            ((Ok value) (cli/println value))
+            ((Err message) (fail message))))
+        (_ (fail "Usage: component-input [--world WORLD DIRECTORY | --index FORMAT HEADER WORLD]"))))))

@@ -205,3 +205,5 @@ verify/utf16-law.dx utf16-law
 verify/utf16.test.dx utf16-law
 wit/label/0.1.0/label.wit component-string
 wit/motion/0.1.0/simulation.wit component motion provider
+wit/viewport/0.1.0/metrics.wit component component-imports provider
+wit/viewport/0.1.0/widget.wit component component-imports provider

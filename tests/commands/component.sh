@@ -70,6 +70,21 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     })
 
 
+def wit_index(directory):
+    package = directory / "viewport"
+    (package / "wit").mkdir(parents=True)
+    for name in ("metrics.wit", "widget.wit"):
+        put(package / "wit" / name, (Path("wit/viewport/0.1.0") / name).read_bytes())
+    run = launcher(directory, os.environ)
+    assert json.loads(run(0, "deps", "--json", "--wit", "viewport")) == {
+        "package": "dx:viewport@0.1.0",
+        "interfaces": ["dx:viewport/metrics@0.1.0"],
+        "worlds": ["dx:viewport/widget@0.1.0"],
+    }
+    (package / "wit" / "metrics.wit").write_bytes(b"package dx:viewport;\ninterface metrics { width: func() -> s32; }\n")
+    matches(r"Expected a versioned WIT package", run(1, "deps", "--wit", "viewport"))
+
+
 def targets(directory, wit, world, component):
     root = directory / "workspace"
     app = root / "app"
@@ -97,8 +112,14 @@ def targets(directory, wit, world, component):
     )
     program = Path("app/motion/motion.dx").read_bytes()
     definition = (wit / "simulation.wit").read_bytes()
-    put(source, program)
     put(contract, definition)
+    assert hit(0, "deps", "--workspace", "..", "--wit", "--target", "motion") == (
+        f'(package "dx:motion@0.1.0" (interfaces) (worlds "{world}"))\n'
+    )
+    manifest.write_bytes(config.replace(world.encode(), b"dx:motion/absent@0.1.0"))
+    matches(r"Expected WIT world dx:motion/absent", hit(1, "deps", "--workspace", "..", "--wit", "--target", "motion"))
+    manifest.write_bytes(config)
+    put(source, program)
     matches(r"outside the granted workspace", run(1, "check", "--target", "motion"))
     run(0, "check", *flags)
     assert json.loads(hit(0, "deps", "--workspace", "..", "--json", "--target", "motion")) == {
@@ -233,6 +254,11 @@ def targets(directory, wit, world, component):
     local_graph = json.loads(run(0, "deps", "--workspace", "..", "--json"))
     expected_target = {**graph["libraries"][0]["targets"][0], "path": "wit"}
     assert local_graph["libraries"][0]["targets"] == [expected_target], local_graph
+    assert json.loads(hit(0, "deps", "--workspace", "..", "--json", "--wit", "--target", "motion")) == {
+        "package": "dx:view@0.1.0",
+        "interfaces": [],
+        "worlds": ["dx:view/base@0.1.0", target],
+    }
     run(0, "check", *flags)
     report = json.loads(hit(0, "deps", "--workspace", "..", "--json", "--target", "motion"))
     assert report == {"target": "motion", "world": target, "entry": "app/motion.dx", "imports": []}
@@ -411,6 +437,9 @@ def pinned_target(directory, wit, world, component):
     assert direct_graph["libraries"][0]["targets"] == [
         {"name": "motion", "component": "motion.dx", "world": world, "path": cached.as_posix()}
     ], direct_graph
+    assert json.loads(hit(0, "deps", "--json", "--wit", *flags)) == {
+        "package": "dx:motion@0.1.0", "interfaces": [], "worlds": [world],
+    }
     run(0, "check", *flags)
     assert json.loads(hit(0, "deps", "--json", *flags))["world"] == world
     hit(0, "build", *flags)
@@ -428,6 +457,7 @@ def pinned_target(directory, wit, world, component):
 
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
+    wit_index(directory)
     wit = Path("wit/motion/0.1.0")
     world = "dx:motion/simulation@0.1.0"
     core = directory / "motion.wasm"

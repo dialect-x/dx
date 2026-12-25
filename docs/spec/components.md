@@ -21,6 +21,17 @@ The launcher copies only these files and checks the copies before giving them to
 An empty WIT inventory fails even if the cache contains extra files.
 The [component checks](../../tests/commands/component.sh) revisit a transitive include after edits even on a core cache hit.
 
+## Indexing a WIT package
+
+The [WIT index](../../.claude/skills/dx/references/commands/dependencies.md#wit-package-index) reads regular `.wit` files in `DIR/wit/` with `dx deps --wit [DIR]`.
+With `--target NAME`, it uses the selected world’s package and declared dependencies, including pinned snapshots.
+Both forms stage the WIT files once and invoke wasm-tools on that copy without compiling the guest or executing package code.
+The [index reader](../../tools/wit.dx) matches the exact package name in the canonical WIT header against the resolution graph.
+It follows only that package’s named interface and world maps and checks each member’s owner and spelling.
+The package must have a [versioned identifier](../../std/wit-id.dx).
+A package with no named interfaces or worlds has two empty lists.
+The target form additionally requires the selected world to occur in the root list.
+
 ## Component output directories
 
 `dx build --target NAME --out-dir DIR` creates a directory for one named component build.

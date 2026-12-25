@@ -4,6 +4,7 @@
 (import std/result)
 (import std/text)
 (import std/vector)
+(import std/wit-id)
 
 ; Identifies a required WIT function by its core module, field and resolved signature.
 (struct Function [(module text/T) (name text/T) (signature text/T)])
@@ -23,6 +24,40 @@
   (match (field item "name")
     ((String value) (variant _ Ok value))
     (_ (raise "missing WIT name"))))
+
+; Lists the fully qualified interfaces and worlds declared by one package.
+(struct Index [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))] :derive [json/Encode])
+
+(fn/private package-members [(id wit-id/Package) (owner i32/T) (table json/T) (items (array/T json/T))]
+  (result/T (array/T text/T) text/T)
+  (match table
+    ((Object fields)
+      (let names (try/result (array/try-map fields (lambda [(row json/Member)] (result/T text/T text/T)
+        (let/* [
+          (key (get row key))
+          (item (try/result (lookup items (get row value))))
+          (package (try/result (json/decode-i32 (field item "package")) :map-error (lambda [_] "Invalid WIT owner")))]
+          (if (and (= package owner) (wit-id/is-identifier key) (text/= (try/result (name item)) key))
+            (variant _ Ok (text/format (get id path) "/" key "@" (get id version)))
+            (raise (text/format "Invalid WIT package member " key)))))))
+        (do (array/sort names) (variant _ Ok names))))
+    (_ (raise "Expected a WIT package member map"))))
+
+; Selects the canonical root by name because graph order can put dependencies first.
+(fn index [(root text/T) (graph json/T)] (result/T Index text/T)
+  (let/* [
+    (id (try/result (result/of-option (wit-id/parse-package root) "Expected a versioned WIT package")))
+    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (packages (get doc packages))
+    (matches (lambda [(item json/T)] (match (field item "name")
+      ((String value) (text/= value root))
+      (_ false))))
+    (owner (try/result (result/of-option (array/find-index packages matches) "Missing root WIT package")))
+    (_ (if (= (array/count-if packages matches) 1) () (raise "Duplicate root WIT package")))
+    (package (array/get packages owner))
+    (interfaces (try/result (package-members id owner (field package "interfaces") (get doc interfaces))))
+    (worlds (try/result (package-members id owner (field package "worlds") (get doc worlds))))]
+    (variant _ Ok (new Index root interfaces worlds))))
 
 ; Anonymous inline interfaces take the key written in the world.
 (fn/private module-name [(graph Graph) (interface json/T) (key text/T)] (result/T text/T text/T)

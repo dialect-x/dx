@@ -4,7 +4,7 @@
 
 Run `./dx deps [--json] [DIR]` to inspect the [local libraries](../language/namespaces.md#local-libraries) declared by `DIR/lib.dx`.
 The directory defaults to the caller's current directory.
-Without `--target`, this command reads only manifests for editable libraries.
+The default graph report reads only manifests for editable libraries.
 It also verifies any [pinned snapshots](#fetching-pinned-git-libraries) against the project lockfile.
 It includes unused dependencies and does not require an entry program or check that exposed source files exist.
 Use `./dx check FILE` to check a program.
@@ -76,6 +76,30 @@ For example, list every dependency edge with jq.
 ```
 
 A missing manifest, a dependency cycle or a name conflict fails with a diagnostic on standard error and no graph on standard output.
+
+## WIT package index
+
+Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
+This form needs only the WIT files and wasm-tools.
+Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
+The guest source can be absent.
+The index checks that the selected world belongs to the root package and excludes declarations owned by other packages.
+
+```sh
+./dx deps --workspace . --json --wit --target widget app/viewport
+```
+
+```json
+{
+  "package": "dx:viewport@0.1.0",
+  "interfaces": ["dx:viewport/metrics@0.1.0"],
+  "worlds": ["dx:viewport/widget@0.1.0"]
+}
+```
+
+Both lists contain sorted, fully qualified names with exact versions.
+Omit `--json` for an S-expression with the same fields.
+To inspect retained host functions or select a provider, omit `--wit`.
 
 ## Component host functions
 

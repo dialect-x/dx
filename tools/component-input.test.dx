@@ -38,3 +38,31 @@
       (match (check "package dx:other@1.2.3;\npackage dx:type@1.2.3;")
         ((Err "Expected WIT package dx:type@1.2.3 in /root wit") true)
         (_ false)))))
+
+(fn/private package-graph [(worlds text/T) (owner text/T :default "1")] text/T
+  (text/format "{\"worlds\":[{\"name\":\"foreign\",\"package\":0},{\"name\":\"run\",\"package\":" owner "}],"
+    "\"interfaces\":[{\"name\":\"z\",\"package\":1},{\"name\":\"a\",\"package\":1}],\"types\":[],"
+    "\"packages\":[{\"name\":\"dx:other@1.0.0\",\"interfaces\":{},\"worlds\":{\"foreign\":0}},"
+    "{\"name\":\"dx:type@1.2.3-rc.1+build.007\",\"interfaces\":{\"z\":0,\"a\":1},\"worlds\":{" worlds "}}]}"))
+
+(test "WIT indexes qualify sorted members of the selected package only"
+  (let/* [
+    (header "package dx:%type@1.2.3-rc.1+build.007;")
+    (graph (package-graph "\"run\":1"))]
+    (and (match (component-input/index header "dx:type/run@1.2.3-rc.1+build.007" graph false)
+      ((Ok output) (text/= output (text/format "(package \"dx:type@1.2.3-rc.1+build.007\""
+        " (interfaces \"dx:type/a@1.2.3-rc.1+build.007\" \"dx:type/z@1.2.3-rc.1+build.007\")"
+        " (worlds \"dx:type/run@1.2.3-rc.1+build.007\"))")))
+      (_ false))
+      (result/is-err (component-input/index header "dx:other/foreign@1.0.0" graph true))
+      (result/is-err (component-input/index header "dx:type/run@1.2.3" graph true)))))
+
+(test "WIT indexes reject inconsistent package maps and unversioned headers"
+  (let check (lambda [(graph text/T)] (component-input/index "package dx:type@1.2.3-rc.1+build.007;" "" graph true))
+    (and
+      (result/is-err (check (package-graph "\"foreign\":0")))
+      (result/is-err (check (package-graph "\"run\":1" "0")))
+      (result/is-err (check (package-graph "\"wrong\":1")))
+      (result/is-err (check (package-graph "\"run\":2")))
+      (result/is-err (component-input/index "package dx:type;" "" (package-graph "") true))
+      (result/is-err (component-input/index "package dx:absent@1.0.0;" "" (package-graph "") true)))))

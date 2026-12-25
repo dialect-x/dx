@@ -117,9 +117,8 @@ Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implemen
 The report retains all candidates and checks the chosen provider against the target and grants.
 The [viewport package](wit/viewport/0.1.0) defines its interface and world in separate WIT files.
 
-A [component target](docs/spec/components.md) can select a world directly from an editable or pinned dependency with `(world "dx:motion/simulation@0.1.0" (from motion))`.
-Use `(depend NAME)` inside `world` for additional packages.
-After `dx fetch`, both forms use only verified WIT files and work offline.
+Run [`dx deps --json --wit`](docs/spec/components.md#indexing-a-wit-package) to list the versioned package, interfaces and worlds in `wit/` without compiling a guest.
+Add `--target NAME` to index the root package selected by `lib.dx`, including an editable or pinned dependency selected with `(from NAME)`.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -139,8 +138,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Index the versioned WIT package name, interfaces and worlds in a package directory without building a guest or running package code.
-Check multi-file packages, versioned identifiers and dependency boundaries before exposing the index in the CLI.
+Check a provider’s advertised functions and signatures against its versioned WIT interface without building a guest.
+Cover two implementations of the same interface, missing functions and version mismatches before adding package discovery.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

@@ -4,6 +4,15 @@
 (import std/text)
 (import std/wit-id)
 
+(test "package identifiers require an exact version and no member"
+  (and
+    (match (wit-id/parse-package "dx:motion@1.2.3-rc.1+build.007")
+      ((Some {path "dx:motion" version v}) (text/= (text/of v) "1.2.3-rc.1+build.007"))
+      (_ false))
+    (array/all (array/literal _ "dx:motion" "dx:motion@latest" "dx:motion/world@1.2.3" "dx:@1.2.3"
+      "dx:motion@1.2.3@1.2.4" "dx:motion@01.2.3" "dx:Motion@1.2.3")
+      (lambda [id] (option/is-none (wit-id/parse-package id))))))
+
 (test "world and interface paths keep exact semantic versions"
   (array/all (array/literal _ "dx:viewport/metrics@0.1.0" "dx:solver/bit-vector@0.1.0"
     "org2:graph-io/check2@18446744073709551616.0.0-rc.1+build.007")

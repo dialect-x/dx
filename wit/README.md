@@ -6,6 +6,12 @@ The package declaration carries the same name and version.
 [Local providers](../docs/spec/providers.md) identify each implemented interface by its fully qualified name and exact version.
 Use a fully qualified world such as `dx:motion/simulation@0.1.0` when selecting the component interface.
 
+Use the [package index](../.claude/skills/dx/references/commands/dependencies.md#wit-package-index) to see the interfaces and worlds of a component target before its implementation exists.
+
+```sh
+./dx deps --workspace . --wit --target widget app/viewport
+```
+
 ## Frame
 
 The [scene world](frame/0.1.0/scene.wit) exports `render(width, height, tick)` with no imports.

@@ -288,6 +288,7 @@
         "Use --custom-descriptors for cast branches between types in the same reference hierarchy."))
       (direct "deps" (array/literal text/T
         "List the libraries and dependency names resolved from DIR/lib.dx (default current directory)."
+        "Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME."
         "Use --target NAME to report declared and retained host functions of a component."
         "Use --resolve PLATFORM ABI to compare local providers with explicit features and grants."))
       (direct "test" (array/literal text/T))

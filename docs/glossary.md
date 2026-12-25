@@ -458,6 +458,7 @@ The [WebAssembly System Interface](../.claude/skills/dx-compiler/references/look
 ### WIT
 
 [WIT](../wit/README.md) describes the interfaces that a WebAssembly component imports and exports.
+Use [`dx deps --wit`](spec/components.md#indexing-a-wit-package) to list a package’s named interfaces and worlds without building a guest.
 [`std/wit-id`](../std/wit-id.dx) checks the versioned names used by [component targets](spec/components.md).
 
 ### Workspace

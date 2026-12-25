@@ -1455,6 +1455,8 @@ resolve_target() {
   entry=${fields[0]}
   if (( ${#fields[@]} >= 3 )); then
     component=("${fields[@]:1}")
+    # A WIT index needs the declared world and can precede the guest source.
+    if [[ ${3-} == wit* ]]; then return 0; fi
     if [[ $mode == run ]]; then
       echo 'Build a component with dx build --target and invoke it through a component host.' >&2
       exit 2
@@ -1475,7 +1477,7 @@ resolve_target() {
   fi
 }
 component_target() {
-  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  if [[ $5 == wit || $5 == wit-json || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
     source "$repo/tools/component-command.sh"
     component_command "$@"
   else
@@ -1516,8 +1518,14 @@ dependencies() {
     query=deps-json
     shift
   fi
+  if [[ $mode == deps && ${1-} == --wit ]]; then
+    query=wit${query#deps}
+    shift
+  fi
   if [[ -n $local_seed ]]; then
-    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    if [[ $query == wit* && ${1-} != --target ]]; then
+      compiler=$local_seed
+    elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
       compiler=$(manifest_compiler)
     elif [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
       checkout_for_query
@@ -1532,7 +1540,7 @@ dependencies() {
     shift 2
   fi
   local -a selection=(--)
-  if [[ -n $name && ${1-} == --resolve ]]; then
+  if [[ $query == deps* && -n $name && ${1-} == --resolve ]]; then
     [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
     selection=("$2" "$3")
     shift 3
@@ -1552,9 +1560,14 @@ dependencies() {
     echo 'Expected a library inside the granted workspace without :: in its path.' >&2
     exit 1
   fi
+  if [[ $query == wit* && -z $name ]]; then
+    cd -P -- "$dir"
+    component_target "$compiler" "$root" "" "" "$query" "" -- "" wit
+    exit
+  fi
   if [[ -n $name ]]; then
     cd -P -- "$dir"
-    resolve_target "$compiler" "$name"
+    resolve_target "$compiler" "$name" "$query"
     component_target "$compiler" "$root" "$entry" "" "$query" "$name" "${selection[@]}" "${component[@]}"
     exit
   fi
