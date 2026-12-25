@@ -33,7 +33,7 @@ async function checkInterface(work, compile) {
 const interfaceDrivers = {
   'gc-recovery': [
     'record-recovery', 'array-global-recovery', 'aggregate-recovery', 'catch-recovery',
-    'table-recovery', 'reference-recovery', 'cast-recovery', 'name-recovery', 'concrete-recovery',
+    'table-recovery', 'reference-recovery', 'cast-recovery', 'name-recovery', 'concrete-recovery', 'signature-recovery',
   ],
   'wasm-bodies': ['atomic-recovery', 'simd-recovery'],
   'callback-recovery': [

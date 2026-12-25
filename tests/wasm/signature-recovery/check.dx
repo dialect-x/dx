@@ -1,0 +1,64 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file (text/format name ".wast") bytes)
+      ((Ok _) ())
+      (_ (trap))))
+    (_ (trap))))
+
+(fn/private group [(args text/T) (result text/T)] text/T
+  (text/format "(rec (type $node (struct (field i32) (field (ref $cb))))\n"
+    "  (type $cb (func (param (ref $node) " args ") (result " result "))))\n"))
+
+; Keeps the outer signature fixed while changing the type inside the record.
+(fn/private link [(types text/T) (id text/T) (wrong text/T) (signature text/T)] text/T
+  (let/* [
+    (start (text/format "(module " types "  (import \"lib\" \"check_"))
+    (end (text/format "\" (func " signature ")))"))]
+    (text/format start id end "\n(assert_unlinkable " start wrong end " \"incompatible import type\")\n")))
+
+(fn/private client [(types text/T) (callback text/T) (apply text/T) (args text/T)
+  (result text/T) (extract text/T) (expected text/T)] text/T
+  (text/format "(module " types
+    "  (import \"single\" \"" callback "\" (func $read (type $cb)))\n"
+    "  (import \"lib\" \"" apply "\" (func $apply (type $cb)))\n"
+    "  (elem declare func $read)\n"
+    "  (func (export \"run\") (result " result ")\n"
+    "    " args " call $apply " extract "))\n"
+    "(assert_return (invoke \"run\") (" result ".const " expected "))\n"))
+
+(fn/private output [(id text/T) (wrong text/T) (result text/T) (extract text/T) (expected text/T)] unit/T
+  (let/* [
+    (types (group "" id))
+    (read (text/format "read_" id))
+    (args "i32.const 42 ref.func $read struct.new $node")]
+    (save id (text/format
+      (link types id wrong "(param (ref $node) i32) (result i32)")
+      (client types read (text/format "apply_" id) args result extract expected)
+      (client types read (text/format "tail_" id) args result extract expected)))))
+
+(fn/private input [(id text/T) (params text/T) (values text/T) (expected text/T)] unit/T
+  (let/* [
+    (types (group params "i32"))
+    (compute (text/format "compute_" id))
+    (args (text/format "i32.const 40 ref.func $read struct.new $node " values))]
+    (save id (text/format
+      (if (text/= id "delta") (link types id "wide" "(param (ref $node)) (result i64)") "")
+      (client types compute (text/format "call_ref_" id) args "i32" "" expected)
+      (client types compute (text/format "return_call_ref_" id) args "i32" "" expected)))))
+
+; Generates linked consumers that distinguish callback parameters and results.
+(fn main [] unit/T
+  (do
+    (output "i32" "i64" "i32" "" "42")
+    (output "i64" "i32" "i64" "" "9007199254741035")
+    (output "f32" "i32" "f32" "" "42.5")
+    (output "f64" "i32" "f64" "" "42.00000001")
+    (output "v128" "i32" "i32" "i32x4.extract_lane 3" "42")
+    (input "offset" "i32" "i32.const 2" "42")
+    (input "delta" "i32 i32" "i32.const 7 i32.const 3" "44")
+    (input "wide" "i32 i64" "i32.const 7 i64.const 3" "44")
+    (input "mixed" "f32 f64 v128" "f32.const 2 f64.const 3 v128.const i32x4 1 2 3 4" "49")))

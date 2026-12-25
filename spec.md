@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [recursive callback checks](tests/wasm/concrete-recovery/recursive.sh) preserve record identity through a callback stored in the record it visits.
-Independent consumers reject mismatched recursive groups and verify that null callbacks trap before any side effects.
+The [callback signature checks](tests/wasm/signature-recovery/check.dx) exercise numeric and vector parameters and results without Node.
+Consumers reject changes to nested callback types even when the outer function signatures look identical.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move numeric and vector callback result checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Verify direct and tail calls and reject mismatches that differ only in a record field’s callback result.
+Move reference-valued callback checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Check reference identity and nullability through ordinary and tail calls across modules.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

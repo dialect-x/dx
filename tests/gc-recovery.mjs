@@ -851,8 +851,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
 }
 
 export function checkNumericRecords(compile, {recover, recoverAll}) {
-  checkCallbackResults(compile, recover, recoverAll)
-  checkCallbackInputs(compile, recover, recoverAll)
   checkCallbackNullability(compile, recover, recoverAll)
   checkRecursiveRecords(compile, recover, recoverAll)
   checkRecordGroups(compile, recover, recoverAll)
@@ -877,126 +875,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkStructuralCycles(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   checkAbstractArrays(compile, recover, recoverAll)
-}
-
-function checkCallbackResults(compile, recover, recoverAll) {
-  // Every record has the same field list.
-  // Only its callback result changes.
-  const cases = [
-    ['i32', '', 42],
-    ['i64', 'i64.extend_i32_s i64.const 9007199254740993 i64.add', 9007199254741035n],
-    ['f32', 'f32.convert_i32_s f32.const 0.5 f32.add', 42.5],
-    ['f64', 'f64.convert_i32_s f64.const 0.00000001 f64.add', 42.00000001],
-    ['v128', 'i32x4.splat', 42],
-  ]
-  const group = t => `(rec
-    (type $node_${t} (struct (field i32) (field (ref $read_${t}))))
-    (type $read_${t} (func (param (ref $node_${t})) (result ${t}))))`
-  const original = assemble(`(module ${cases.map(([t]) => group(t)).join(' ')}
-    ${cases.map(([t, convert]) => `
-      (func (export "check_${t}") (param (ref $node_${t}) i32) (result i32)
-        local.get 0 struct.get $node_${t} 0 local.get 1 i32.add)
-      (func (export "read_${t}") (type $read_${t}) local.get 0 struct.get $node_${t} 0 ${convert})
-      (func (export "apply_${t}") (type $read_${t})
-        local.get 0 local.get 0 struct.get $node_${t} 1 call_ref $read_${t})
-      (func (export "tail_${t}") (type $read_${t})
-        local.get 0 local.get 0 struct.get $node_${t} 1 return_call_ref $read_${t})`).join(' ')})`)
-  const source = recoverAll(original)
-  assert.equal(source.match(/\(struct /g).length, cases.length)
-  const rebuilt = compile(source)
-  const instances = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
-    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-  for (const [t, , expected] of cases) {
-    const client = new WebAssembly.Module(assemble(`(module ${group(t)}
-      (import "lib" "read" (func $read (type $read_${t})))
-      (import "lib" "apply" (func $apply (type $read_${t})))
-      (elem declare func $read)
-      (func (export "run") (result ${t === 'v128' ? 'i32' : t})
-        i32.const 42 ref.func $read struct.new $node_${t} call $apply
-        ${t === 'v128' ? 'i32x4.extract_lane 3' : ''}))`))
-    // The import's outer signature is fixed.
-    // Only the result inside the record field distinguishes the two providers.
-    const check = new WebAssembly.Module(assemble(`(module ${group(t)}
-      (import "lib" "check" (func (param (ref $node_${t}) i32) (result i32))))`))
-    for (const lib of instances) {
-      new WebAssembly.Instance(check, {lib: {check: lib['check_' + t]}})
-      const wrong = lib[t === 'i32' ? 'check_i64' : 'check_i32']
-      assert.throws(() => new WebAssembly.Instance(check, {lib: {check: wrong}}), WebAssembly.LinkError)
-    }
-    const selected = compile(recover(original, 'read_' + t))
-    const single = new WebAssembly.Instance(new WebAssembly.Module(selected)).exports
-    for (const lib of [...instances, single]) {
-      const read = lib['read_' + t]
-      for (const kind of ['apply_', 'tail_']) {
-        const apply = (lib === single ? instances[0] : lib)[kind + t]
-        assert.equal(new WebAssembly.Instance(client, {lib: {read, apply}}).exports.run(), expected)
-      }
-    }
-  }
-  const separate = assemble(`(module ${group('i32')}
-    (type $outside (func (param (ref $node_i32)) (result i32)))
-    (func (export "bad") (type $outside) i32.const 1)
-    (func (export "wide") (param (ref $node_i32)) (result i64) i64.const 2))`)
-  assert.equal(recover(separate, 'bad'), 'signature')
-  assert.ok(WebAssembly.validate(compile(recover(separate, 'wide'))))
-}
-
-function checkCallbackInputs(compile, recover, recoverAll) {
-  const cases = [
-    ['offset', 'i32', 'i32.const 2', 'local.get 1', 42],
-    ['delta', 'i32 i32', 'i32.const 7 i32.const 3', 'local.get 1 local.get 2 i32.sub', 44],
-    ['wide', 'i32 i64', 'i32.const 7 i64.const 3', 'local.get 1 local.get 2 i32.wrap_i64 i32.sub', 44],
-    ['mixed', 'f32 f64 v128', 'f32.const 2 f64.const 3 v128.const i32x4 1 2 3 4',
-      'local.get 1 i32.trunc_f32_s local.get 2 i32.trunc_f64_s i32.add local.get 3 i32x4.extract_lane 3 i32.add', 49],
-  ]
-  const group = ([id, args]) => `(rec
-    (type $node_${id} (struct (field i32) (field (ref $cb_${id}))))
-    (type $cb_${id} (func (param (ref $node_${id}) ${args}) (result i32))))`
-  const original = assemble(`(module ${cases.map(group).join(' ')}
-    ${cases.map(([id, args, , compute]) => {
-      const inputs = ['node', ...args.split(' ')].map((_, i) => 'local.get ' + i).join(' ')
-      return `(func (export "check_${id}") (param (ref $node_${id})) (result i64) i64.const 1)
-        (func (export "compute_${id}") (type $cb_${id}) local.get 0 struct.get $node_${id} 0 ${compute} i32.add)
-        ${['call_ref', 'return_call_ref'].map(op => `
-          (func (export "${op}_${id}") (type $cb_${id})
-            ${inputs} local.get 0 struct.get $node_${id} 1 ${op} $cb_${id})`).join(' ')}`
-    }).join(' ')})`)
-  const source = recoverAll(original)
-  assert.equal(source.match(/\(struct /g).length, cases.length)
-  const rebuilt = compile(source)
-  const instances = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
-    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-  for (const item of cases) {
-    const [id, , values, , expected] = item
-    const client = new WebAssembly.Module(assemble(`(module ${group(item)}
-      (import "lib" "compute" (func $compute (type $cb_${id})))
-      (import "lib" "apply" (func $apply (type $cb_${id})))
-      (elem declare func $compute)
-      (func (export "run") (result i32)
-        i32.const 40 ref.func $compute struct.new $node_${id} ${values} call $apply))`))
-    const selected = compile(recover(original, 'compute_' + id))
-    const single = new WebAssembly.Instance(new WebAssembly.Module(selected)).exports
-    for (const lib of [...instances, single]) {
-      const compute = lib['compute_' + id]
-      for (const op of ['call_ref_', 'return_call_ref_']) {
-        const apply = (lib === single ? instances[0] : lib)[op + id]
-        assert.equal(new WebAssembly.Instance(client, {lib: {compute, apply}}).exports.run(), expected)
-      }
-    }
-  }
-  // Only the last argument inside the record's callback changes width.
-  const check = new WebAssembly.Module(assemble(`(module ${group(cases[1])}
-    (import "lib" "check" (func (param (ref $node_delta)) (result i64))))`))
-  for (const lib of instances) {
-    new WebAssembly.Instance(check, {lib: {check: lib.check_delta}})
-    assert.throws(() => new WebAssembly.Instance(check, {lib: {check: lib.check_wide}}), WebAssembly.LinkError)
-  }
-  const separate = assemble(`(module ${group(cases[2])}
-    (type $outside (func (param (ref $node_wide) i32 i64) (result i32)))
-    (func (export "bad") (type $outside) i32.const 1)
-    (func (export "swapped") (param (ref $node_wide) i64 i32) (result i32) local.get 2))`)
-  assert.equal(recover(separate, 'bad'), 'signature')
-  assert.ok(WebAssembly.validate(compile(recover(separate, 'swapped'))))
 }
 
 function checkCallbackReferences(compile, recover, recoverAll) {
