@@ -120,7 +120,9 @@ The [cast observer](../../../../../tests/wasm/callback-entry-recovery/cast.wast)
 The [branch observer](../../../../../tests/wasm/callback-entry-recovery/branch.wast) distinguishes both returned functions by signature after the checker excludes additional functions.
 The [recursive callback checks](../../../../../tests/wasm/callback-entry-recovery/cycle.sh) link the original provider to whole and selected clients across two recovery passes.
 Check the tail call operand in the emitted body because calling a local function of the same type can pass a runtime signature test.
-Use `callback-entry-recovery` for entries, casts and recursive calls.
+The [sibling checks](../../../../../tests/wasm/callback-entry-recovery/sibling.sh) exchange functions in both directions between whole and individually selected exports.
+They reject a sibling with identical slots in a different position of the recursive group.
+Use `callback-entry-recovery` for entries, casts, sibling types and recursive calls.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
 The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.
 Check both the emitted opcode and its result because a normal call can return the same result as a tail call.

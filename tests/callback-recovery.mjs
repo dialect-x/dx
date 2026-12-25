@@ -4,8 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkSiblingBoundaries(compile, assemble, recover, recoverAll)
-  checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkMixedFunctionGroups(compile, assemble, recover, recoverAll)
   checkRecursiveMembers(compile, assemble, recover, recoverAll)
@@ -1033,84 +1031,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkSiblingBoundaries(compile, assemble, recover, recoverAll) {
-  const types = `(rec (type $run (func (param (ref $read)) (result i32)))
-    (type $read (func (result i32))) (type $other (func (result i32))))`
-  const provider = assemble(`(module ${types}
-    (func (export "run") (type $run) local.get 0 call_ref $read)
-    (func (export "read") (type $read) i32.const 42)
-    (func (export "other") (type $other) i32.const 17))`)
-  const api = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
-  const client = assemble(`(module ${types}
-    (import "api" "run" (func $f (type $run)))
-    (import "api" "read" (func $r (type $read)))
-    (table 1 funcref) (elem (i32.const 0) func $f) (elem declare func $r)
-    (func (export "direct") (result i32) ref.func $r call $f)
-    (func (export "indirect") (result i32) ref.func $r i32.const 0 call_indirect (type $run))
-    (func (export "tail") (result i32) ref.func $r i32.const 0 return_call_indirect (type $run)))`)
-  for (const [bytes, whole] of [[client, true], [compile(recoverAll(client)), true], [compile(recover(client, 'indirect')), false]]) {
-    const module = new WebAssembly.Module(bytes)
-    const link = read => new WebAssembly.Instance(module, {api: {run: api.run, read}}).exports
-    const exports = link(api.read)
-    assert.equal(exports.indirect(), 42)
-    if (whole) {
-      assert.equal(exports.direct(), 42)
-      assert.equal(exports.tail(), 42)
-    }
-    assert.throws(() => link(api.other), WebAssembly.LinkError)
-  }
-
-  // A nested nominal record still needs a package identity at either boundary.
-  const privateTypes = `(type $record (struct (field i32)))
-    (rec (type $run (func (param (ref null $read))))
-      (type $read (func (result (ref $record)))))`
-  const imported = assemble(`(module ${privateTypes}
-    (import "api" "run" (func $f (type $run)))
-    (func (export "run") ref.null $read call $f))`)
-  const indirect = assemble(`(module ${privateTypes} (table 1 funcref)
-    (func (export "run") ref.null $read i32.const 0 call_indirect (type $run)))`)
-  assert.ok(WebAssembly.validate(imported))
-  assert.ok(WebAssembly.validate(indirect))
-  assert.equal(recover(imported, 'run'), 'signature')
-  assert.equal(recover(indirect, 'run'), 'unsupported call')
-}
-
-function checkSiblingCallbacks(compile, assemble, recover, recoverAll) {
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  for (const forward of [true, false]) {
-    const read = '(type $read (func (result i32)))'
-    const run = `(type $run (func (param (ref ${forward ? '' : 'null '}$read)) (result i32)))`
-    const group = `(rec ${forward ? run + read : read + run}
-      (type $keep (func (param (ref null $read)) (result (ref null $read)))))`
-    const provider = assemble(`(module ${group} ${group.replaceAll('$', '$copy')}
-      (func (export "run") (type $run) local.get 0 ${forward ? 'call_ref' : 'return_call_ref'} $read)
-      (func (export "read") (type $copyread) i32.const 42)
-      (func (export "keep") (type $copykeep) local.get 0))`)
-    const original = load(provider)
-    const source = recoverAll(provider)
-    assert.equal(source.match(/\(wasm\/rec /g)?.length, 1)
-    const selected = {}
-    for (const name of ['run', 'read', 'keep']) {
-      const one = recover(provider, name)
-      assert.equal(one.match(/\(fn\/type /g)?.length, 3)
-      selected[name] = load(compile(one))[name]
-    }
-    for (const api of [load(compile(source)), selected]) {
-      assert.equal(api.run(original.read), 42)
-      assert.equal(original.run(api.read), 42)
-      assert.equal(api.keep(original.read), original.read)
-      assert.equal(api.keep(null), null)
-      assert.throws(() => api.run(null), forward ? TypeError : WebAssembly.RuntimeError)
-    }
-  }
-  const group = target => `(rec (type (func)) (type (func)) (type (func (param (ref ${target})))))`
-  const distinct = assemble(`(module ${group(0)} ${group(4)} ${group('null 6')}
-    (func (export "a") (type 2)) (func (export "b") (type 5)) (func (export "c") (type 8)))`)
-  const source = recoverAll(distinct)
-  assert.equal(source.match(/\(wasm\/rec /g)?.length, 3)
-  assert.ok(WebAssembly.validate(compile(source)))
 }
 
 function checkFunctionGroups(compile, assemble, recover, recoverAll) {

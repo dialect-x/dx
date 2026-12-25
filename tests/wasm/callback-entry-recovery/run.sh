@@ -1,6 +1,8 @@
 source "$work/recovery.sh"
 source "$fixtures/cycle.sh"
 prepare_cycles
+source "$fixtures/sibling.sh"
+prepare_siblings
 # Both branches widen the first value, so the fallthrough call needs a cast.
 for name in branch fail; do
   op=br_on_cast
@@ -22,7 +24,8 @@ recover_source pair pair-read read
 recover_source cast cast-all
 recover_source read read-all
 cp "$fixtures"/{api,direct}.dx "$work/"
-compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all self-all mutual-all self-run mutual-run
+compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all \
+  self-all mutual-all self-run mutual-run "${sibling_builds[@]}"
 recover_source mark-all mark-again
 recover_source direct direct-all
 for name in self mutual; do
@@ -44,6 +47,7 @@ build_checker
     global.get $calls i32.const 1 i32.add global.set $calls))
 (register "host")
 WAST
+  check_siblings
   binary_module provider '$provider'
   echo '(register "host" $provider)'
   calls=0

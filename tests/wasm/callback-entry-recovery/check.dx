@@ -133,6 +133,19 @@
         (cycle (text/format name suffix ".wasm") mutual false)
         (cycle (text/format name suffix "-run.wasm") mutual true)))))
 
+; The selected and whole keep functions must return the incoming reference unchanged.
+(fn/private sibling [(file text/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (body (array/get bodies (function-index exports "keep")))
+    (ok (match (wasm/body-instructions bytes body)
+      ((Ok (Link (LocalGet i) (Link (End) (Empty)))) (= i 0))
+      (_ false)))]
+    (if ok () (do (cli/eprintln (text/format "Unexpected keep body in " file)) (cli/exit 1)))))
+
 ; Verifies that entries, casts and recursive calls preserve function identity.
 (fn main [] unit/T
   (do
@@ -154,4 +167,8 @@
     (inventory "read.wasm" true)
     (inventory "read-all.wasm" true)
     (cycles "self" false)
-    (cycles "mutual" true)))
+    (cycles "mutual" true)
+    (sibling "forward-all.wasm")
+    (sibling "forward-keep.wasm")
+    (sibling "backward-all.wasm")
+    (sibling "backward-keep.wasm")))
