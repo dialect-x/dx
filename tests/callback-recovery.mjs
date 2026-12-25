@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkSubtypeTables(compile, assemble, recover, recoverAll)
   checkSubtypeGlobals(compile, assemble, recover, recoverAll)
   checkCallbackGlobals(compile, assemble, recover, recoverAll)
   checkGlobalChain(compile, assemble, recover, recoverAll)
@@ -1021,92 +1020,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkSubtypeTables(compile, assemble, recover, recoverAll) {
-  const types = `(type $base (sub (func (param eqref) (result anyref))))
-    (type $child (sub final $base (func (param anyref) (result (ref i31)))))`
-  // The indirect call alone must resolve the child and its ancestors.
-  const empty = assemble(`(module ${types}
-    (table 1 funcref)
-    (func (export "run") (result (ref i31)) ref.null any i32.const 0 call_indirect (type $child)))`)
-  const source = recover(empty, 'run')
-  assert.match(source, /:wasm\/parent /)
-  for (const bytes of [empty, compile(source)]) {
-    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.throws(() => run(), WebAssembly.RuntimeError)
-  }
-  const provider = assemble(`(module ${types}
-    (func $answer (type $child) i32.const 42 ref.i31)
-    (func $base (type $base) ref.null any)
-    (table $t (export "t") 3 (ref null $base))
-    (elem (table $t) (i32.const 0) (ref $child) (ref.func $answer))
-    (elem (table $t) (i32.const 1) (ref $base) (ref.func $base))
-    (func (export "run") (param i32) (result anyref)
-      ref.null eq local.get 0 call_indirect $t (type $base))
-    (func (export "narrow") (param i32) (result (ref i31))
-      ref.null any local.get 0 return_call_indirect $t (type $child)))`)
-  const client = assemble(`(module ${types}
-    (import "api" "t" (table $t 3 (ref null $base)))
-    (func $other (type $child) i32.const 17 ref.i31)
-    (elem declare func $other)
-    (func (export "read") (param i32) (result anyref)
-      ref.null eq local.get 0 table.get $t call_ref $base)
-    (func (export "set") (param i32) local.get 0 ref.func $other table.set $t))`)
-  const wrong = new WebAssembly.Module(assemble(`(module ${types}
-    (import "api" "t" (table 3 (ref null $child))))`))
-  const clients = [client, compile(recoverAll(client))].map(bytes => new WebAssembly.Module(bytes))
-  const rebuilt = compile(recoverAll(provider))
-  for (const bytes of [provider, rebuilt, compile(recoverAll(rebuilt))]) {
-    const input = execFileSync('wasm-tools', ['strip', '--all'], {input: bytes})
-    const wat = execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'})
-    assert.match(wat, /\(elem .*\(ref 1\) \(ref.func /)
-    assert.match(wat, /\bcall_indirect \(type 0\)/)
-    assert.match(wat, /\breturn_call_indirect \(type 1\)/)
-    const module = new WebAssembly.Module(bytes)
-    for (const consumer of clients) {
-      const api = new WebAssembly.Instance(module).exports
-      assert.throws(() => new WebAssembly.Instance(wrong, {api}), WebAssembly.LinkError)
-      const {read, set} = new WebAssembly.Instance(consumer, {api}).exports
-      assert.equal(read(0), 42)
-      assert.equal(api.run(1), null)
-      assert.equal(api.narrow(0), 42)
-      assert.throws(() => api.narrow(1), WebAssembly.RuntimeError)
-      for (const index of [2, 3]) {
-        for (const f of [read, api.run, api.narrow]) assert.throws(() => f(index), WebAssembly.RuntimeError)
-      }
-      set(1)
-      assert.equal(api.narrow(1), 17)
-      assert.equal(api.run(1), 17)
-      assert.throws(() => set(3), WebAssembly.RuntimeError)
-    }
-  }
-  const selected = new WebAssembly.Instance(new WebAssembly.Module(compile(recover(provider, 'run')))).exports
-  assert.deepEqual(Object.keys(selected), ['run'])
-  assert.equal(selected.run(0), 42)
-  const initialized = assemble(`(module ${types}
-    (func $first (type $child) i32.const 1 ref.i31)
-    (func $next (type $child) i32.const 2 ref.i31)
-    (global $seed (ref $child) (ref.func $next))
-    (table $t (export "t") 3 (ref null $base) (ref.func $first))
-    (elem (table $t) (i32.const 0) (ref $base) (ref.func $next) (global.get $seed))
-    (elem $p (ref $child) (ref.func $next))
-    (func (export "load") i32.const 2 i32.const 0 i32.const 1 table.init $t $p))`)
-  for (const bytes of [initialized, compile(recoverAll(initialized))]) {
-    const {t, load} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    const values = () => [0, 1, 2].map(i => t.get(i)(null))
-    assert.deepEqual(values(), [2, 2, 1])
-    load()
-    assert.deepEqual(values(), [2, 2, 2])
-  }
-  for (const [slot, segment] of [['$child', '$base'], ['$base', '$child']]) {
-    const bad = assemble(`(module ${types}
-      (func $f (type $base) ref.null any)
-      (table $t (export "t") 1 (ref null ${slot}))
-      (elem (table $t) (i32.const 0) (ref ${segment}) (ref.func $f)))`)
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 't'), 'unsupported table 0')
-  }
 }
 
 function checkSubtypeGlobals(compile, assemble, recover, recoverAll) {

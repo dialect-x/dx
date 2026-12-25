@@ -83,13 +83,18 @@ build_checker local-type.dx contravariance.dx covariance.dx
 source "$fixtures/variance.sh"
 source "$fixtures/local.sh"
 pending=(subject-all selected copy-all)
+source "$fixtures/table.sh"
+prepare_tables
 prepare_locals
 prepare_variance
 compile_recovered "${pending[@]}"
-recover_module subject-all subject-again
+recover_source subject-all subject-again
+recover_source table-all table-again
+compile_recovered subject-again table-again
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 
 {
+  check_tables
   check_locals
   check_variance
   binary_module provider

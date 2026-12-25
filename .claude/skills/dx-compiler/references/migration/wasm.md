@@ -137,6 +137,8 @@ The [visitor checks](../../../../../tests/wasm/callback-group-recovery/visitor.s
 Check the tail call itself because returning the argument directly also preserves its identity.
 Use `callback-group-recovery` for recursive groups with functions, records and arrays.
 Use `callback-subtype-recovery` for [module boundaries](../../../../../tests/wasm/callback-subtype-recovery/run.sh) and [local callback subtypes](../../../../../tests/wasm/callback-subtype-recovery/local-type.dx).
+The [table checks](../../../../../tests/wasm/callback-subtype-recovery/table.sh) link a fresh table for each client and inspect active and passive initialization.
+The [observer](../../../../../tests/wasm/callback-subtype-recovery/table.wast) distinguishes type, null and bounds traps and verifies all slots after a rejected write.
 The [variance checks](../../../../../tests/wasm/callback-subtype-recovery/variance.sh) compare the operands observed before each call or trap and check the order and types of multiple results.
 Check both the emitted opcode and its result because a normal call can return the same result as a tail call.
 Use `callback-tail-recovery` for [single](../../../../../tests/wasm/callback-tail-recovery/single.dx) and [multiple](../../../../../tests/wasm/callback-tail-recovery/multiple.dx) widened tail results.

@@ -37,7 +37,8 @@
     (check "subject.wasm" false)
     (check "subject-all.wasm" false)
     (check "subject-again.wasm" false)
-    (check "selected.wasm" true)))
+    (check "selected.wasm" true)
+    (check "table-run.wasm" true)))
 
 ; Generates local call fixtures or checks identity across module boundaries.
 (fn main [] unit/T
