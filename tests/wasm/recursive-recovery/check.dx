@@ -1,0 +1,38 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file (text/format name ".wat") bytes)
+      ((Ok _) ())
+      (_ (trap))))
+    (_ (trap))))
+
+(fn/private pair [(name text/T) (types text/T)] unit/T
+  (do
+    (save name (text/format "(module " types "\n"
+      "  (func (export \"run\") (result (ref 0)) struct.new_default 0))\n"))
+    (save (text/format name "-client") (text/format "(module " types "\n"
+      "  (import \"api\" \"run\" (func $run (result (ref 0))))\n"
+      "  (func (export \"empty\") (result i32) call $run struct.get 0 0 ref.is_null))\n"))))
+
+; Generates linked clients for different member positions and depths of nullability.
+(fn main [] unit/T
+  (let/* [
+    (node "(rec (type $node (struct (field (mut (ref null $c))) (field (mut (ref null $d)))))\n")
+    (a "  (type $a (array (mut (ref $node))))\n")
+    (b "  (type $b (array (mut (ref null $node))))\n")
+    (required "  (type $b (array (mut (ref $node))))\n")
+    (c "  (type $c (array (mut (ref null $a))))\n")
+    (d "  (type $d (array (mut (ref $b))))\n")]
+    (do
+      (pair "reverse" (text/format "(rec\n"
+        "  (type $left (struct (field (ref null $rightArray))))\n"
+        "  (type $right (struct (field (ref null $leftArray))))\n"
+        "  (type $rightArray (array (mut (ref null $right))))\n"
+        "  (type $leftArray (array (mut (ref null $left)))))"))
+      (pair "inner" (text/format node b a c d ")"))
+      (pair "outer" (text/format node a b d c ")"))
+      (pair "first" (text/format node c a b d ")"))
+      (pair "required" (text/format node a required c d ")")))))

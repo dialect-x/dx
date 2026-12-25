@@ -113,8 +113,9 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [array layout checks](tests/wasm/layout-recovery/arrays.sh) distinguish sibling arrays with the same packed representation without Node.
-Independent clients verify cast identity, signed 31-bit limits and paired results across original and rebuilt modules.
+The [recursive array checks](tests/wasm/recursive-recovery/run.sh) exchange nested arrays across modules and verify shared updates after a null-reference trap without Node.
+Generated clients check reordered group members and nullability at different nesting depths.
+JavaScript host checks still cover `TypeError` for swapped array arguments.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +129,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move recursive array group checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Verify nested array mutation, nullability and reordered group members across modules.
+Move mixed record and array groups from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Verify recursive updates, sibling array identity and incompatible layouts with independent consumers.
 Keep the JavaScript argument checks for incompatible array types on V8.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

@@ -164,6 +164,10 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `recursive-recovery` for [array member order](../../../../../tests/wasm/recursive-recovery/check.dx) and [updates through nested arrays](../../../../../tests/wasm/recursive-recovery/links.wast).
+The [sibling arrays](../../../../../tests/wasm/recursive-recovery/twins.wat) cross the boundary between single-digit and double-digit type indices.
+Keep `gc-recovery` for JavaScript calls with swapped array arguments.
+
 Use `layout-recovery` for [private and structural casts](../../../../../tests/wasm/layout-recovery/run.sh), [list sharing](../../../../../tests/wasm/layout-recovery/joined.dx) and [equivalent parents](../../../../../tests/wasm/layout-recovery/parents.wast).
 The [array clients](../../../../../tests/wasm/layout-recovery/arrays.sh) distinguish sibling arrays, check signed 31-bit values and reject imports whose returned array has a different type.
 The [recursive record clients](../../../../../tests/wasm/layout-recovery/cycles.sh) share a tail across both callers and check that every reader observes the same object.
