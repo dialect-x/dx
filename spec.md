@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Support text and lists in the result of a call that starts without waiting.
-The callee can allocate them while the component is inside another operation, so keep that memory apart from the stack of temporary areas.
+Let a component create a WIT future and give it a value later.
+Report a reader that drops the future first, and check the result with a dX component on each side.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

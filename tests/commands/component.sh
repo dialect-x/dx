@@ -2645,6 +2645,7 @@ def started_calls(root):
          "async (data: stream<u8>, label: string, scale: option<u32>) -> tuple<u32, u32>"),
         ("add", "add: async func(left: u32, right: u32) -> u32;", "async (left: u32, right: u32) -> u32"),
         ("note", "note: async func(data: option<stream<u8>>);", "async (data: option<stream<u8>>)"),
+        ("describe", "describe: async func(label: string, count: u32) -> list<string>;", "async (label: string, count: u32) -> list<string>"),
     ]
     contract = f'''package demo:begin@1.0.0;
       interface wire {{ {" ".join(source for _, source, _ in functions)} }}
@@ -2653,7 +2654,8 @@ def started_calls(root):
     packages = adapter_pair(root, "begin", contract)
     provider, _ = packages["provider"]
     bridge, run = packages["bridge"]
-    put(provider / "logic.dx", b'''(import std/byte-array)
+    put(provider / "logic.dx", b'''(import std/array)
+(import std/byte-array)
 (import std/option)
 (import std/pair)
 (import std/result)
@@ -2666,18 +2668,20 @@ def started_calls(root):
 (fn wire--total [(data wit-type/stream--u8) (scale i32/T)] (result/T i32/T text/T) (variant _ Ok (* (length data 0) scale)))
 (fn wire--measure [(data wit-type/stream--u8) (label text/T) (scale (option/T i32/T))] (pair/T i32/T i32/T)
   (pair/make (* (length data 0) (option/value-or scale 1)) (text/code-unit-length label)))
+(fn wire--describe [(label text/T) (count i32/T)] (array/T text/T) (array/init count (lambda [at] (text/format label at))))
 (fn wire--add [(left i32/T) (right i32/T)] i32/T (+ left right))
 (fn wire--note [(data (option/T wit-type/stream--u8))] unit/T
   (match data ((Some stream) (do (length stream 0) ())) (_ ())))''')
     put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     generated = (bridge / "incoming.dx").read_text()
-    # A result with text has only the form that waits.
-    assert "(fn wire--total [" in generated and "wire--total--start" not in generated
+    # Every asynchronous import has both forms.
+    assert "(fn wire--total [" in generated and "(fn wire--total--start [" in generated
     assert '"[async-lower]measure" [i32/T i32/T] i32/T' in generated and '"[async-lower]add" [i32/T i32/T i32/T] i32/T' in generated
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/byte-array)
 (import std/option)
 (import std/pair)
+(import std/text)
 (import incoming)
 (import wit-type)
 (fn/private repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] unit/T
@@ -2713,6 +2717,34 @@ def started_calls(root):
       (if (and (= one (+ left 1)) (= sum (+ (* left 2) 5)) (= bytes 180) (= size 5) (= none 0) (= waiting 7))
         (overlapping (- left 1))
         (trap)))))
+(fn/private described [(items (array/T text/T)) (label text/T) (count i32/T)] unit/T
+  (if (and (= (array/length items) count) (array/all (array/init count (lambda [at] at))
+        (lambda [at] (text/= (array/get items at) (text/format label at))))) () (trap)))
+; The provider runs one call at a time, so each text result arrives while a later stream is being written.
+(fn/private arriving [(left i32/T)] i32/T
+  (if (= left 0) 76
+    (let/* [
+      ([writer reader] (wit-type/create--stream--u8))
+      ([later rest] (wit-type/create--stream--u8))
+      (outer (incoming/wire--measure--start reader "outer" (variant _ None)))
+      (long (incoming/wire--describe--start "a long label to cross several words " 40))
+      (inner (incoming/wire--measure--start rest "inner" (variant _ None)))
+      (short (incoming/wire--describe--start "s" 3))
+      (none (incoming/wire--describe--start "" 0))
+      (_ (repeat writer (byte-array/repeat 255 3000) 2))
+      (_ (wit-type/close--stream--u8 writer))
+      (_ (repeat later (byte-array/repeat 255 5000) 2))
+      (_ (wit-type/close--stream--u8 later))
+      (_ (described (incoming/wire--describe "between " 5) "between " 5))
+      (_ (described (wit-type/await-call short) "s" 3))
+      ([bytes size] (wit-type/await-call outer))
+      (_ (described (wit-type/await-call none) "" 0))
+      (_ (repeat-label left))
+      (_ (described (wit-type/await-call long) "a long label to cross several words " 40))
+      ([more _] (wit-type/await-call inner))]
+      (if (and (= bytes 6000) (= size 5) (= more 10000)) (arriving (- left 1)) (trap)))))
+(fn/private repeat-label [(left i32/T)] unit/T
+  (described (wit-type/await-call (incoming/wire--describe--start "again" (+ 1 (i32/& left 7)))) "again" (+ 1 (i32/& left 7))))
 (fn/private finished [] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--u8))
@@ -2725,16 +2757,18 @@ def started_calls(root):
     (0 (measured))
     (1 (overlapping 3000))
     (2 (finished))
+    (4 (arriving 500))
     (_ (let call (incoming/wire--add--start 1 2)
       (+ (wit-type/await-call call) (wit-type/await-call call))))))''')
     binary = compose_pair(root, "begin", packages, [(name, signature) for name, _, signature in functions])
-    check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75")))
+    check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75"), ("check(4)", "76")))
     # A result can only be read once.
     failed = subprocess.run(("wasmtime", "run", "--invoke", "check(3)", binary), capture_output=True)
     assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
     # Finished calls give their memory back, so thousands of them fit in a few pages.
-    limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=262144", "--invoke", "check(1)", binary), capture_output=True)
-    assert limited.returncode == 0 and limited.stdout.strip() == b"74", limited
+    for invocation, expected in (("check(1)", b"74"), ("check(4)", b"76")):
+        limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=262144", "--invoke", invocation, binary), capture_output=True)
+        assert limited.returncode == 0 and limited.stdout.strip() == expected, limited
 
 
 def created_streams(root):

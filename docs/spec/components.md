@@ -338,7 +338,8 @@ Await each call once because its arguments and result stay in memory until then,
 A dX component runs one call at a time, so further calls to it queue until the current one returns.
 Do not wait for a queued call while the current one still needs something from your component, such as the rest of a stream.
 
-The form is available when the result contains no text or lists.
+Text and lists in a result can arrive while the component is doing something else.
+Their memory is reclaimed once every started call with such a result has been awaited, so avoid keeping one of these calls open throughout a long run of others.
 Started calls need the same grants as ordinary ones.
 
 ### Byte streams

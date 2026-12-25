@@ -823,8 +823,9 @@
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
       (incoming (try/result (abi-area doc selected "imports" ((map/create text/T wit-binding/Value)))))
-      (calls (array/any (try/result (adapter-functions graph world "imports")) wit-binding/startable))]
-      (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads) calls) (get incoming payload-result)))
+      (imported (try/result (adapter-functions graph world "imports")))]
+      (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads) (array/any imported wit-binding/startable))
+        (get incoming payload-result) (array/any imported wit-binding/arrives)))
     (raise "Expected a dX implementation module name")))
 
 (fn/private abi-area [(doc Graph) (world json/T) (side text/T)

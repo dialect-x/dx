@@ -728,9 +728,11 @@
         ()))))
 
 ; Tests whether an import has a form that starts the call without waiting for it.
-; Text and lists in a result would be allocated while the component is doing something else.
-(fn startable [(item Function)] bool/T
-  (and (get item asynchronous) (! (has-payload (get item result)))))
+(fn startable [(item Function)] bool/T (get item asynchronous))
+
+; Tests whether a started import can allocate its result while the component is doing something else.
+(fn arrives [(item Function)] bool/T
+  (and (startable item) (has-payload (get item result))))
 
 (fn/private write-start [(out text/Builder) (item Function) (label text/T)] unit/T
   (let/* [
@@ -748,6 +750,7 @@
     (arguments (if indirect (array/literal _ "area")
       (array/map flat (lambda [arg] (convert (get arg value) (get arg source) true)))))
     (raw-params (if indirect (array/literal _ "i32/T") (array/map flat (lambda [arg] (raw-type (get arg value))))))
+    (allocates (if (has-payload result) "true" "false"))
     (raw (text/format "raw--" label "--start"))]
     (do
       (text/append out (text/format "\n; Starts `" module "#" field "` and returns its status.\n(import/fn " raw " "
@@ -766,9 +769,9 @@
       (text/append out "]\n    (do")
       (array/for-each (get parameters fields) (lambda [item]
         (write-stores out (get item layout) (get item name) "area" (get item offset) "      " :prepared (get item name))))
-      (text/append out (text/format "\n      (wit-types/start-call mark "
+      (text/append out (text/format "\n      (let block (wit-types/keep-call mark " allocates ")\n        (wit-types/start-call block " allocates " "
         (call raw (if returns (append-slot arguments "address") arguments))
-        " (lambda [] " (load-result layout 0) ")))))\n")))))
+        " (lambda [] " (load-result layout 0) "))))))\n")))))
 
 ; Prints the declarations and any nominal wrappers for the world's imports.
 (fn imports [(world text/T) (items (array/T Function))] text/T
@@ -901,8 +904,8 @@
           "      (if (and (> grow 0) (= (memory/grow abi-memory grow) -1)) (trap) ())\n"
           "      (global/set area-cursor end)\n      offset)))\n"
           "\n; Releases the most recent canonical area.\n(fn release-area [(offset i32/T) (size i32/T)] unit/T\n"
-          "  (if (and (>= offset " base ") (> size 0) (= size (- (global/get area-cursor) offset)))\n"
-          "    (global/set area-cursor offset)\n    (trap)))\n")) ())
+          "  (if (and (>= offset " base ") (> size 0) " (if calls "(or (blocked offset) " "") "(= size (- (global/get area-cursor) offset))" (if calls ")" "") ")\n"
+          "    " (if calls "(settle-areas offset)" "(global/set area-cursor offset)") "\n    (trap)))\n")) ())
       (if payloads (write-payload-support out base calls) ()))))
 
 (fn/private write-payload-support [(out text/Builder) (base i32/T) (calls bool/T)] unit/T
@@ -915,8 +918,8 @@
     "\n; Tests whether canonical realloc serves an imported result.\n(fn import-active [] bool/T (> (global/get import-depth) 0))\n"
     "\n; Saves the current canonical allocation position.\n(fn area-mark [] i32/T (global/get area-cursor))\n"
     "\n; Releases all canonical areas allocated since the saved position.\n(fn restore-areas [(mark i32/T)] unit/T\n"
-    "  (if (and (>= mark " base ") (<= mark (global/get area-cursor)) (= (i32/& mark 7) 0)" (if calls " (! (blocked mark))" "") ")\n"
-    "    (global/set area-cursor mark)\n    (trap)))\n"
+    "  (if (and (>= mark " base ") (<= mark (global/get area-cursor)) (= (i32/& mark 7) 0))\n"
+    "    " (if calls "(settle-areas mark)" "(global/set area-cursor mark)") "\n    (trap)))\n"
     "\n; Holds a canonical payload address and its byte or element count.\n(struct PayloadSlice [(start i32/T) (size i32/T)])\n"
     "\n(fn/private store-descriptor [(descriptor i32/T) (value PayloadSlice)] unit/T\n"
     "  (do\n    (memory/store-i32 abi-memory descriptor (get value start))\n"
@@ -1012,25 +1015,30 @@
       "(fn write-list--" key " [(descriptor i32/T) (items " type ")] unit/T\n"
       "  (store-descriptor descriptor (lower-list--" key " items)))\n"))))
 
-(fn/private parameter-allocation [(out text/Builder) (track-inputs bool/T) (guard-result bool/T) (import-results bool/T)] unit/T
+(fn/private parameter-allocation [(out text/Builder) (track-inputs bool/T) (guard-result bool/T) (import-results bool/T) (arrivals bool/T)] unit/T
   (let allocate (if track-inputs
     (let starts-input (if import-results "(and (< (global/get wit-input-area) 0) (! (wit-types/import-active)))"
       "(< (global/get wit-input-area) 0)")
       (text/format "(let address (wit-types/acquire-area (i32/& (+ size 7) -8))\n        (do\n"
         "          (if " starts-input " (global/set wit-input-area address) ())\n          address))"))
     "(wit-types/acquire-area (i32/& (+ size 7) -8))")
-    (do
-      (if track-inputs (text/append out (text/format "\n(global/private (mut wit-input-area) i32/T -1)\n"
-        "\n(fn/private wit-release-inputs [] unit/T\n  (let mark (global/get wit-input-area)\n"
-        "    (if (>= mark 0)\n      (do (wit-types/restore-areas mark) (global/set wit-input-area -1))\n      ())))\n")) ())
-      (text/append out (text/format "\n; Allocates canonical memory for lowered export parameters.\n"
-        "(fn/private wit-realloc [(old i32/T) (old-size i32/T) (alignment i32/T) (size i32/T)] i32/T\n"
-        "  (if (and (= old 0) (= old-size 0) (>= size 0) (<= size 2147483640)\n"
-        "    (or (= alignment 1) (= alignment 2) (= alignment 4) (= alignment 8)))\n"
-        "    (do\n" (if guard-result
-          (if import-results "      (if (wit-types/import-active) () (wit-result-ready))\n" "      (wit-result-ready)\n") "")
-        "      (if (= size 0) alignment " allocate "))\n    (trap)))\n"
-        "; Exports the allocator that callers use for arguments.\n(export \"cabi_realloc\" wit-realloc)\n")))))
+    (let body (text/format "(do\n" (if guard-result
+      (if import-results "      (if (wit-types/import-active) () (wit-result-ready))\n" "      (wit-result-ready)\n") "")
+      "      (if (= size 0) alignment " allocate "))")
+      (do
+        (if track-inputs (text/append out (text/format "\n(global/private (mut wit-input-area) i32/T -1)\n"
+          "\n(fn/private wit-release-inputs [] unit/T\n  (let mark (global/get wit-input-area)\n"
+          "    (if (>= mark 0)\n      (do (wit-types/restore-areas mark) (global/set wit-input-area -1))\n      ())))\n")) ())
+        (text/append out (text/format "\n; Allocates canonical memory for lowered export parameters.\n"
+          "(fn/private wit-realloc [(old i32/T) (old-size i32/T) (alignment i32/T) (size i32/T)] i32/T\n"
+          "  (if (and (= old 0) (= old-size 0) (>= size 0) (<= size 2147483640)\n"
+          "    (or (= alignment 1) (= alignment 2) (= alignment 4) (= alignment 8)))\n"
+          "    " (if arrivals
+            (text/format "(if (wit-types/arriving) (if (= size 0) alignment (wit-types/keep-arrival (i32/& (+ size 7) -8)))\n      "
+              (text/join (text/split body "\n") "\n  ") ")")
+            body)
+          "\n    (trap)))\n"
+          "; Exports the allocator that callers use for arguments.\n(export \"cabi_realloc\" wit-realloc)\n"))))))
 
 ; Checks an implementation's namespace path before placing it in source.
 (fn implementation-module [(source text/T)] bool/T
@@ -1039,7 +1047,7 @@
     (array/all (text/split source "/") (lambda [part] (match part ((:or "" "." "..") false) (_ true))))))
 
 ; Prints the explicit component entry and its typed export adapters.
-(fn exports [(world text/T) (implementation text/T) (items (array/T Function)) (incoming bool/T) (import-results bool/T)]
+(fn exports [(world text/T) (implementation text/T) (items (array/T Function)) (incoming bool/T) (import-results bool/T) (arrivals bool/T)]
   (result/T text/T text/T)
   (let/* [
     (out (text/builder))
@@ -1066,7 +1074,7 @@
         ())
       (if indirect (result-ownership out payload-results) ())
       (if (or parameters import-results)
-        (parameter-allocation out payload-parameters (or payload-results (and payload-parameters indirect)) import-results) ())
+        (parameter-allocation out payload-parameters (or payload-results (and payload-parameters indirect)) import-results arrivals) ())
       (variant _ Ok (text/of-builder out)))))
 
 ; A shared list of cases is smaller than a branch for each case from nine cases onward.
@@ -1180,21 +1188,39 @@
 ; Its block is reclaimed once it has finished and nothing lies above it.
 (fn/private write-calls [(out text/Builder)] unit/T
   (text/append out (text/format
-    "\n(struct/private Block [(start i32/T) (end i32/T) (mut live bool/T) (outer (Nullable Block))])\n"
-    "(global/private (mut blocks) (Nullable Block) (ref/null Block))\n"
-    "\n; Tests whether a started call still uses memory above a saved position.\n(fn/private blocked [(mark i32/T)] bool/T\n"
-    "  (let top (global/get blocks)\n    (if (ref/is-null top) false\n"
-    "      (let {:end :live} (ref/require-non-null top) (and live (> end mark))))))\n"
+    "\n; Marks memory that outlives the operation which allocated it.\n"
+    "(struct/opaque Block [(mut start i32/T) (end i32/T) (arrival bool/T) (mut live bool/T) (outer (Nullable Block))])\n"
+    "(global/private (mut blocks) (Nullable Block) (ref/null Block))\n(global/private (mut arrivals) i32/T 0)\n"
+    "\n; Tests whether a block still occupies memory above a saved position.\n(fn/private blocked [(mark i32/T)] bool/T\n"
+    "  (let top (global/get blocks)\n    (if (ref/is-null top) false (> (get (ref/require-non-null top) end) mark))))\n"
     "\n(fn/private reclaim-blocks [] unit/T\n  (let top (global/get blocks)\n    (if (ref/is-null top) ()\n"
     "      (let {:start :end :live :outer} (ref/require-non-null top)\n"
     "        (if (or live (! (= end (global/get area-cursor)))) ()\n"
     "          (do (global/set area-cursor start) (global/set blocks outer) (reclaim-blocks)))))))\n"
+    "\n; Extends the lowest block above a saved position down to it.\n(fn/private extend-block [(block Block) (mark i32/T)] unit/T\n"
+    "  (let outer (get block outer)\n    (if (if (ref/is-null outer) false (> (get (ref/require-non-null outer) end) mark))\n"
+    "      (extend-block (ref/require-non-null outer) mark)\n      (if (> (get block start) mark) (set block start mark) ()))))\n"
+    "\n; Returns to a saved position, or to the end of the blocks above it.\n(fn/private settle-areas [(mark i32/T)] unit/T\n"
+    "  (do\n    (reclaim-blocks)\n    (if (blocked mark)\n      (let top (ref/require-non-null (global/get blocks))\n"
+    "        (do (global/set area-cursor (get top end)) (extend-block top mark)))\n"
+    "      (global/set area-cursor mark))\n    (reclaim-blocks)))\n"
+    "\n(fn/private push-block [(start i32/T) (arrival bool/T)] Block\n"
+    "  (let block (new Block start (global/get area-cursor) arrival true (global/get blocks))\n"
+    "    (do (global/set blocks (ref/nullable block)) block)))\n"
+    "\n; Tests whether a started call can still allocate text or lists for its result.\n(fn arriving [] bool/T (> (global/get arrivals) 0))\n"
+    "\n; Allocates memory that lasts until no started call can allocate more.\n(fn keep-arrival [(size i32/T)] i32/T\n"
+    "  (let start (acquire-area size) (do (push-block start true) start)))\n"
+    "\n; Keeps the memory allocated since the saved position for a call that is about to start.\n"
+    "(fn keep-call [(start i32/T) (allocates bool/T)] Block\n"
+    "  (do\n    (if allocates (global/set arrivals (+ (global/get arrivals) 1)) ())\n    (push-block start false)))\n"
+    "\n(fn/private finish-arrivals [(top (Nullable Block))] unit/T\n  (if (ref/is-null top) ()\n"
+    "    (let block (ref/require-non-null top)\n      (do\n        (if (get block arrival) (set block live false) ())\n"
+    "        (finish-arrivals (get block outer))))))\n"
     "\n; Holds a started call until its result is read.\n"
-    "(struct/opaque (call Result) [(status i32/T) (block Block) (load (-> Result)) (mut finished bool/T)])\n"
-    "\n; Keeps the memory allocated since the saved position until the call finishes.\n"
-    "(fn (start-call Result) [(start i32/T) (status i32/T) (load (-> Result))] (call Result)\n"
-    "  (let block (new Block start (global/get area-cursor) true (global/get blocks))\n    (do\n"
-    "      (global/set blocks (ref/nullable block))\n      (new call status block load false))))\n"
+    "(struct/opaque (call Result) [(status i32/T) (block Block) (allocates bool/T) (load (-> Result)) (mut finished bool/T)])\n"
+    "\n; Wraps the status of a call that has just started.\n"
+    "(fn (start-call Result) [(block Block) (allocates bool/T) (status i32/T) (load (-> Result))] (call Result)\n"
+    "  (new call status block allocates load false))\n"
     "\n; Drops the raw handle of a finished call.\n(import/fn release-call \"$root\" \"[subtask-drop]\" [i32/T] unit/T)\n"
     "\n(fn/private wait-returned [(set i32/T) (area i32/T)] unit/T\n  (do\n    (wait-waitable-set set area)\n"
     "    (if (= (memory/load-i32 abi-memory :offset 4 area) 2) () (wait-returned set area))))\n"
@@ -1205,7 +1231,9 @@
     "        (set (create-waitable-set))\n        (area (acquire-area 8))]\n        (do\n"
     "          (join-waitable-set handle set)\n          (wait-returned set area)\n          (join-waitable-set handle 0)\n"
     "          (drop-waitable-set set)\n          (release-area area 8)\n          (release-call handle)))))\n"
-    "    (result (apply (get value load)))]\n    (do\n      (set (get value block) live false)\n      (reclaim-blocks)\n      result)))\n")))
+    "    (result (apply (get value load)))]\n    (do\n      (set (get value block) live false)\n"
+    "      (if (get value allocates)\n        (do\n          (global/set arrivals (- (global/get arrivals) 1))\n"
+    "          (if (arriving) () (finish-arrivals (global/get blocks))))\n        ())\n      (reclaim-blocks)\n      result)))\n")))
 
 ; Declares an operation on a stream or future, whose type is named by a function and its position there.
 (fn/private asynchronous-import [(label text/T) (operation text/T) (item NominalType) (module text/T) (position text/T) (params text/T) (result text/T)] text/T
