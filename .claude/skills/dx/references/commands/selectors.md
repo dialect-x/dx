@@ -11,6 +11,7 @@ Simple atom and form queries can discard unrelated roots while reading.
 A syntax error anywhere in the source still returns a diagnostic.
 
 For multiple queries on plain source, use `selector/try-read` and reuse the document until the source changes.
+Use `(selector/source doc)` to get the exact text that the UTF-16 offsets refer to, even after previewing a replacement.
 For mixed input or a limited cache, use [prepared inputs](#prepared-inputs).
 Queries using `(atom WORD)`, `(text "VALUE")`, `(form HEAD ...)` or [complete forms](select.md) such as `(exact (f x))` with an unquoted head can share a token index.
 Text queries use the decoded value, including the empty string.
