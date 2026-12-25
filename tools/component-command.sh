@@ -424,7 +424,7 @@ component_published() {
         echo "Expected exactly one component artifact for provider $id" >&2
         return 1
       fi
-      if [[ $(<"$requirements") == '[]' ]]; then rm -- "$requirements"; fi
+      if [[ ! -s $requirements ]]; then rm -- "$requirements"; fi
       printf '%s\n' "$item" >"$work/staged/$key"
     fi
     items+=("$item")

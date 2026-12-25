@@ -234,12 +234,14 @@ dx build --workspace ../.. --target widget --compose-providers linux-x86-64 wasm
 ```
 
 Each selected implementation must have exactly one published artifact with the `component` role.
-The launcher copies and verifies the published bytes, then uses the staged component's WIT to check its imported functions.
-A selected provider may import functions from another versioned interface.
+The launcher copies and verifies the published bytes, then checks the staged component's imported instances and WIT function signatures.
+A selected provider may import another versioned interface for its types, its functions or both.
 Supply candidates for those interfaces through the same discovery or dependency flags and use `--select-provider` to resolve any ambiguity.
 The same signature, platform, ABI, feature and grant checks apply to direct and transitive imports.
 Selections naming an unused provider are rejected after dependency discovery.
 Each exact interface has one selected provider instance, shared by every component that imports it.
+An interface imported only for its types requires no function grant.
+The validated wrapper links those imports to the same type definitions for every consumer.
 
 The [dX writer](../../tools/component-compose.dx) instantiates providers in dependency order, binds instances by exact import names and re-exports the guest's original external names.
 Cycles and imports without a corresponding selected instance fail composition.
@@ -409,13 +411,13 @@ It shows all advertised functions, including those unused by a given component.
 | `abi` | Either `component` for canonical component linking or `core` for a core Wasm adapter. |
 | `features` | Runtime features and services required on that platform. |
 | `module` | A fully qualified [WIT identifier](../../std/wit-id.dx) with an exact version. |
-| `functions` | A nonempty list of functions with unique names. |
+| `functions` | A list of functions with unique names, empty only for a component provider with no callable exports on the declared interface. |
 
 Each function declares a `name`, an exact `signature` and a required `grant`.
 Provider IDs, function names and grants use lowercase hyphenated identifiers.
 The [signature reader](../../tools/wit.dx) uses the public WIT of the validated component.
 It follows type references through aliases, lists and variants, retaining parameter names, signedness and case order.
-It skips type-only imports.
+Component resolution also records exact imported instances with no callable functions.
 Unsupported required types cause a diagnostic.
 Unversioned functions such as `$root` imports report `unsupported`.
 The resolver requires a direct correspondence between each retained core import and a public WIT function.

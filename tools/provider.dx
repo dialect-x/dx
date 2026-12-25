@@ -88,7 +88,8 @@
     (_ (try/result (check-target (get data platform) (get data abi))))
     (_ (if (wit-id/is-identifier (get data id)) () (raise "invalid provider id")))
     (_ (if (option/is-some (wit-id/parse (get data module))) () (raise "expected namespace:package/interface@version")))
-    (_ (if (> (array/length (get data functions)) 0) () (raise "expected one or more functions")))
+    (_ (if (or (text/= (get data abi) "component") (> (array/length (get data functions)) 0))
+      () (raise "expected one or more functions")))
     (names ((set/create text/T)))
     (_ (try/result (array/try-for-each (get data functions) (lambda [(item Offer)] (result/T unit/T text/T)
       (do
@@ -262,8 +263,10 @@
 ; Resolves each imported interface against exactly the supplied provider files.
 ; Qualifies editable dependency candidates by nickname before matching explicit choices.
 ; A provider must cover every imported function on its interface with an exact signature.
+; @param interfaces Adds named instance imports that may have no callable functions.
 ; @param pending Defers rejection of unused choices while discovering transitive component requirements.
 (fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))
+  (interfaces (array/T text/T) :default (array/literal _))
   (discovered bool/T :default false) (dependencies (array/T ScopedFile) :default (array/literal _))
   (pending bool/T :default false)] (result/T Plan text/T)
   (let/* [
@@ -277,6 +280,7 @@
         (lambda [item] (get item id)))))
     (modules ((set/create text/T)))
     (_ (array/for-each items (lambda [item] (do (set/insert modules (get item module)) ()))))
+    (_ (array/for-each interfaces (lambda [module] (do (set/insert modules module) ()))))
     (choices (try/result (selections (get target choices) providers modules pending)))
     (bindings (array/map (set/values modules) (lambda [module] (bind target module items providers (map/get choices module)))))
     (ready (array/all bindings (lambda [item] (match (get item status) ((Ready) true) (_ false)))))]

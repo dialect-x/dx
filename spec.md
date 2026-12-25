@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Resolve type-only instance imports from verified providers during component composition.
-Preserve shared type identity and require grants for callable imports.
+Index provider declarations against the WIT contracts of named component targets.
+Exercise dependency discovery and package indexing when a package's root WIT and target WIT describe different interfaces.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -178,6 +178,7 @@ The index includes the verified WIT contract and selected world for each compone
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
 [Manifest-selected WIT directories](docs/spec/components.md#named-commands) inside pinned packages are captured and verified by the lock before offline builds.
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
+Composition links type-only imports from the guest and its providers to one verified instance without a function grant.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.
 Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).
 A [composed bundle](docs/spec/providers.md#publishing-a-composed-bundle) publishes the component and its plan from the same staged inputs and switches the inventory after both files are available.

@@ -32,35 +32,41 @@
 
 ; A single compatible version in the selected world can silently replace a core import.
 ; Check the actual interface identity even when no provider report was requested.
-(fn/private check-versions [(items (array/T Declaration)) (graph json/T)] (result/T unit/T text/T)
-  (let names (try/result (wit/interfaces graph))
-    (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
-      (let name (get item module)
-        (if (or (! (get item retained)) (option/is-none (wit-id/parse name))
-          (array/any names (lambda [actual] (text/= name actual))))
-          (variant _ Ok ())
-          (raise (text/format (get item path) ":" (get item line) ":" (get item column)
-            ": no exact WIT interface for retained core import " name "#" (get item name)
-            " (component imports " (if (= (array/length names) 0) "none" (text/join names ", ")) ")"))))))))
+(fn/private check-versions [(items (array/T Declaration)) (names (array/T text/T))] (result/T unit/T text/T)
+  (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
+    (let name (get item module)
+      (if (or (! (get item retained)) (option/is-none (wit-id/parse name))
+        (array/any names (lambda [actual] (text/= name actual))))
+        (variant _ Ok ())
+        (raise (text/format (get item path) ":" (get item line) ":" (get item column)
+          ": no exact WIT interface for retained core import " name "#" (get item name)
+          " (component imports " (if (= (array/length names) 0) "none" (text/join names ", ")) ")")))))))
 
 (fn/private plan [(data Request) (discovered bool/T :default false)
   (dependencies (array/T provider/ScopedFile) :default (array/literal _))
-  (required (array/T wit/Function) :default (array/literal _)) (pending bool/T :default false)]
+  (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T (option/T provider/Plan) text/T)
   (let/* [
-    (_ (try/result (check-versions (get data imports) (get data graph))))
+    (names (try/result (wit/interfaces (get data graph))))
+    (_ (try/result (check-versions (get data imports) names)))
     (target (match (get data target)
       ((Some value) value)
       ((None) (return (variant _ Ok (variant _ None))))))
     (functions (try/result (wit/imports (get data graph))))
     (_ (try/result (check-imports (get data imports) functions)))
-    (all (if (= (array/length required) 0) functions
+    (imports (option/value-or required (new wit/Imports (array/literal _) (array/literal _))))
+    (transitive (get imports functions))
+    (all (if (= (array/length transitive) 0) functions
       (let/* [
-        (items (try/result (result/of-option (array/concat (array/literal _ functions required)) "Too many component imports")))
+        (items (try/result (result/of-option (array/concat (array/literal _ functions transitive)) "Too many component imports")))
         (seen ((set/create text/T)))]
         (array/filter items (lambda [f]
-          (set/insert seen (text/format (get f module) "\u0000" (get f name) "\u0000" (get f signature))))))))]
-    (result/map (provider/resolve target (get data files) all :discovered discovered :dependencies dependencies :pending pending)
+          (set/insert seen (text/format (get f module) "\u0000" (get f name) "\u0000" (get f signature))))))))
+    (interfaces (if (text/= (get target abi) "component")
+      (try/result (result/of-option (array/concat (array/literal _ names (get imports interfaces))) "Too many component interfaces"))
+      (array/literal _)))]
+    (result/map (provider/resolve target (get data files) all :interfaces interfaces
+      :discovered discovered :dependencies dependencies :pending pending)
       (lambda [value] (variant _ Some value)))))
 
 ; Prints the same decisions alongside the component's import locations.
@@ -117,7 +123,7 @@
 (fn report [(artifact text/T) (target text/T) (world text/T) (entry text/T) (hosts text/T)
   (selection (option/T provider/Target)) (files (array/T provider/File)) (graph text/T) (discovered bool/T :default false)
   (dependencies (array/T provider/ScopedFile) :default (array/literal _))
-  (required (array/T wit/Function) :default (array/literal _)) (pending bool/T :default false)]
+  (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T Reply text/T)
   (let/* [
     (items (try/result ((json/read-as (array/T Declaration)) hosts) :map-error text/of))

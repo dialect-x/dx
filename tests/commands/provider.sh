@@ -869,14 +869,14 @@ def check_pinned_target_publication(root):
     (repo / 'wit/root.wit').write_text('package demo:default@1.0.0; interface idle { ping: func() -> s32; }')
     contract = '''package demo:render@1.1.0;
 interface display {
-  use demo:shared/types@1.0.0.{count};
-  read: func() -> count;
+  use demo:shared/types@1.0.0.{state};
+  read: func() -> state;
 }
 world deliver { export display; }
 world consume { import display; import demo:shared/types@1.0.0; export answer: func() -> s32; }
 '''
     types = '''package demo:shared@1.0.0;
-interface types { type count = s32; freeze: func() -> count; }
+interface types { variant state { idle, ready } }
 world owner { export types; }
 '''
     (repo / 'contracts/api/world.wit').write_text(contract)
@@ -884,7 +884,8 @@ world owner { export types; }
     declaration = json.loads(Path(native).read_bytes())
     (repo / 'host/main/provider.json').write_text(json.dumps({
         **declaration, 'id': 'main', 'module': 'demo:render/display@1.1.0',
-        'functions': [{'name': 'read', 'grant': 'read', 'signature': '() -> type count = type demo:shared/types@1.0.0#count = s32'}],
+        'functions': [{'name': 'read', 'grant': 'read',
+                       'signature': '() -> type state = variant demo:shared/types@1.0.0#state { idle, ready }'}],
     }))
     (repo / 'host/standby/provider.json').write_text(json.dumps({
         **declaration, 'id': 'standby', 'module': 'demo:default/idle@1.0.0',
@@ -892,7 +893,7 @@ world owner { export types; }
     }))
     (repo / 'host/types/provider.json').write_text(json.dumps({
         **declaration, 'id': 'types', 'module': 'demo:shared/types@1.0.0',
-        'functions': [{'name': 'freeze', 'grant': 'freeze', 'signature': '() -> type count = s32'}],
+        'functions': [],
     }))
     stage = workspace / 'stage'
     (stage / 'wit/deps').mkdir(parents=True)
@@ -902,7 +903,7 @@ world owner { export types; }
 
     def artifact(version):
         wit.write_text(contract.replace('demo:render@1.1.0', f'demo:render@{version}'))
-        wat = f'(module (func (export "demo:render/display@{version}#read") (result i32) i32.const 42))'
+        wat = f'(module (func (export "demo:render/display@{version}#read") (result i32) i32.const 1))'
         encoded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'deliver', wit.parent, '-'],
                                           input=wat.encode())
         return subprocess.check_output(['wasm-tools', 'component', 'new', '-'], input=encoded)
@@ -929,8 +930,7 @@ world owner { export types; }
         (world "demo:render/consume@1.1.0" (from screen (path "contracts/api"))
           (depend screen (path "contracts/types")))))''')
     (app / 'app.dx').write_text('''(import/fn read "demo:render/display@1.1.0" "read" [] i32/T)
-(import/fn freeze "demo:shared/types@1.0.0" "freeze" [] i32/T)
-(fn answer [] i32/T (+ (read) (freeze)))''')
+(fn answer [] i32/T (+ 41 (read)))''')
     run(0, 'fetch', cwd=app)
     repo.rename(workspace / 'offline')
     publish = ['build', '--publish-pinned-provider', 'screen', 'deliver', triple, 'release', 'main', candidate]
@@ -948,7 +948,7 @@ world owner { export types; }
     assert 'no exact exported WIT interface demo:render/display@1.1.0' in run(1, *publish, cwd=app, invalid=True)
     assert published.read_bytes() == baseline and published_component.read_bytes() == good
     type_wasm = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'owner', wit.parent / 'deps', '-'],
-                                        input=b'(module (func (export "demo:shared/types@1.0.0#freeze") (result i32) i32.const 0))')
+                                        input=b'(module)')
     (stage / 'types.wasm').write_bytes(subprocess.check_output(['wasm-tools', 'component', 'new', '-'], input=type_wasm))
     type_inventory = stage / 'types.json'
     type_inventory.write_text(json.dumps({
@@ -957,12 +957,23 @@ world owner { export types; }
         'files': [{'role': 'component', 'path': 'types.wasm'}],
     }))
     run(0, 'build', '--publish-pinned-provider', 'types', 'types', triple, 'release', 'types', type_inventory, cwd=app)
+    providers = ['--provider-dependency', 'screen', '--provider-target', 'screen', 'deliver',
+                 '--provider-dependency', 'types', '--provider-target', 'types', 'types',
+                 '--select-provider', 'screen/main', '--select-provider', 'types/types',
+                 *features('wasmtime-48', 'component-model'), '--grant', 'read']
+    inspect = ['deps', '--json', '--target', 'demo', '--resolve', 'linux-x86-64', 'component']
+    missing = json.loads(run(1, *inspect, '--provider', workspace / 'offline/host/main/provider.json',
+                             *features('wasmtime-48', 'component-model'), '--grant', 'read', cwd=app))
+    binding = next(row for row in missing['resolution']['bindings'] if row['module'] == 'demo:shared/types@1.0.0')
+    assert binding['status'] == 'missing' and binding['functions'] == []
+    report = json.loads(run(0, *inspect, '--artifacts', triple, 'release', '--composition-plan', *providers, cwd=app))
+    binding = next(row for row in report['resolution']['bindings'] if row['selected'] == 'types/types')
+    assert binding['status'] == 'ready' and binding['functions'] == []
+    edges = [(edge['consumer'], edge['provider']) for edge in report['composition']['edges']
+             if edge['interface'] == 'demo:shared/types@1.0.0']
+    assert len(edges) == 2 and set(edges) == {(None, 'types/types'), ('screen/main', 'types/types')}
     assert run(0, 'run', '--target', 'demo', '--compose-providers', 'linux-x86-64', triple, 'release',
-               '--provider-dependency', 'screen', '--provider-target', 'screen', 'deliver',
-               '--provider-dependency', 'types', '--provider-target', 'types', 'types',
-               '--select-provider', 'screen/main', '--select-provider', 'types/types',
-               *features('wasmtime-48', 'component-model'), '--grant', 'read', '--grant', 'freeze',
-               '--invoke', 'answer()', cwd=app).strip() == '42'
+               *providers, '--invoke', 'answer()', cwd=app).strip() == '42'
 
 
 def check_package_index(root):
@@ -1121,10 +1132,12 @@ def check_transitive_composition(root):
         return f'{package}/{name}@{version}'
 
     (wit / 'chain.wit').write_text(f"""package {package}@{version};
-interface leaf {{ read: func() -> s32; }}
+interface types {{ type count = s32; }}
+interface leaf {{ use types.{{count}}; read: func() -> count; }}
 interface top {{ read: func() -> s32; }}
 interface other {{ read: func() -> s32; }}
 world leaf-provider {{ export leaf; }}
+world type-provider {{ export types; }}
 world top-provider {{ import leaf; export top; }}
 world other-provider {{ import leaf; export other; }}
 world cycle-top {{ import other; export top; }}
@@ -1145,16 +1158,20 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     def manifest(directory, id, interface):
         host = directory / 'host' / id
         host.mkdir(parents=True)
+        signature = '() -> s32'
+        if interface == 'leaf':
+            signature = f'() -> type count = type {module("types")}#count = s32'
         (host / 'provider.json').write_text(json.dumps({
             'id': id, 'module': module(interface), 'platform': 'linux-x86-64', 'abi': 'component',
             'features': ['component-model'],
-            'functions': [{'name': 'read', 'signature': '() -> s32', 'grant': interface}],
+            'functions': [] if interface == 'types' else [{'name': 'read', 'signature': signature, 'grant': interface}],
         }))
 
     manifest(remote, 'leaf', 'leaf')
     manifest(app, 'alternative', 'leaf')
     manifest(app, 'top', 'top')
     manifest(app, 'other', 'other')
+    manifest(app, 'types', 'types')
     subprocess.run(['git', 'init', '-q', '--template=', remote], check=True)
     subprocess.run(['git', '-C', remote, 'add', '.'], check=True)
     subprocess.run(['git', '-C', remote, '-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
@@ -1197,6 +1214,7 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
         global.get $counter i32.const 1 i32.add global.set $counter global.get $counter))""")
     scope = ['--workspace', workspace]
     run(0, 'build', *scope, '--publish-pinned-provider', 'remote', 'chain', triple, 'release', 'leaf', leaf, cwd=app)
+    publish('types', 'type-provider', '(module)')
     publish('top', 'top-provider', link('top', 'leaf'))
     publish('other', 'other-provider', link('other', 'leaf'))
 
@@ -1231,10 +1249,10 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert report['resolution']['ready']
     plan = report['composition']
     assert plan['format'] == 'dx-composition-plan-v3'
-    assert plan['instantiationOrder'][0] == 'remote/leaf'
-    assert len(plan['instantiationOrder']) == 3 and set(plan['instantiationOrder'][1:]) == {'top', 'other'}
+    assert plan['instantiationOrder'][:2] == ['types', 'remote/leaf']
+    assert len(plan['instantiationOrder']) == 4 and set(plan['instantiationOrder'][2:]) == {'top', 'other'}
     artifacts = {item['id']: item for item in report['artifacts']}
-    assert set(artifacts) == {'remote/leaf', 'top', 'other'}
+    assert set(artifacts) == {'remote/leaf', 'top', 'other', 'types'}
     assert plan['providerSha256'] == {
         name: hashlib.sha256((app / artifact['files'][0]['path']).read_bytes()).hexdigest()
         for name, artifact in artifacts.items()
@@ -1247,7 +1265,8 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
         (leaf.parent / 'code.wasm').read_bytes()).hexdigest()
     edges = {(edge['consumer'], edge['interface'], edge['provider'], edge['artifact']) for edge in plan['edges']}
     expected = [(None, 'top', 'top'), (None, 'other', 'other'),
-                ('top', 'leaf', 'remote/leaf'), ('other', 'leaf', 'remote/leaf')]
+                ('top', 'leaf', 'remote/leaf'), ('other', 'leaf', 'remote/leaf'),
+                ('top', 'types', 'types'), ('other', 'types', 'types'), ('remote/leaf', 'types', 'types')]
     assert len(plan['edges']) == len(edges) == len(expected)
     assert edges == {(consumer, module(interface), provider, artifacts[provider]['files'][0]['path'])
                      for consumer, interface, provider in expected}
