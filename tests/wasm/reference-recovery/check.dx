@@ -36,4 +36,7 @@
     (reject-storage "array-get" "array.new_fixed $maybe 0 i32.const 0 array.get $any drop" 2)
     (reject-storage "array-kind" "ref.null struct array.new_fixed $maybe 1 drop" 1)
     (reject-storage "array-data" "i32.const 0 i32.const 0 array.new_data $any 0 drop" 2)
-    (reject-storage "array-init" "array.new_fixed $any 0 i32.const 0 i32.const 0 i32.const 0 array.init_data $any 0" 4)))
+    (reject-storage "array-init" "array.new_fixed $any 0 i32.const 0 i32.const 0 i32.const 0 array.init_data $any 0" 4)
+    (reject-storage "if-input" "ref.null func i32.const 0 if (param externref) (result externref) end drop" 2)
+    (reject-storage "if-callback" "ref.null extern i32.const 0 if (param externref) (result funcref) drop ref.null func end drop" 3)
+    (reject-storage "if-narrow" "i32.const 1 ref.i31 i32.const 0 if (param anyref) (result i31ref) drop ref.null i31 end drop" 4)))

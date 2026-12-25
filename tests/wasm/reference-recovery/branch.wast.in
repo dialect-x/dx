@@ -1,0 +1,21 @@
+(module
+  (import "env" "count" (global $count (mut i32)))
+  (import "env" "first" (global $first (mut i32)))
+  (import "env" "last" (global $last (mut i32)))
+  (import "branch" "pick" (func $pick (param i32) (result anyref)))
+  (func (export "check") (param i32) (result i32 i32 i32 i32) (local anyref)
+    i32.const 0 global.set $count
+    local.get 0 call $pick local.set 1
+    global.get $count global.get $first global.get $last
+    ;; The null sentinel lies outside the signed i31 range.
+    local.get 1 ref.is_null
+    if (result i32) i32.const -2147483648
+    else local.get 1 ref.cast (ref i31) i31.get_s end))
+(assert_return (invoke "check" (i32.const 0))
+  (i32.const 2) (i32.const 12) (i32.const 0) (i32.const @zero@))
+(assert_return (invoke "check" (i32.const 1))
+  (i32.const 2) (i32.const 12) (i32.const 1) (i32.const @default@))
+(assert_return (invoke "check" (i32.const -1))
+  (i32.const 2) (i32.const 12) (i32.const -1) (i32.const @default@))
+(assert_return (invoke "check" (i32.const -2147483648))
+  (i32.const 2) (i32.const 12) (i32.const -2147483648) (i32.const @default@))

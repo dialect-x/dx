@@ -3471,96 +3471,8 @@ function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
   }
 }
 
-function checkReferenceDispatch(compile, {assemble, recover}) {
-  for (const reversed of [false, true]) {
-    const labels = reversed ? '$outer $inner' : '$inner $outer'
-    const original = assemble(`(module
-      (import "env" "observe" (func $observe (param i32) (result i32)))
-      (func (export "pick") (param i32) (result anyref)
-        block $outer (result anyref)
-          block $inner (result eqref)
-            i32.const 12 call $observe ref.i31
-            local.get 0 call $observe br_table ${labels}
-          end
-          drop ref.null any
-        end))`)
-    const rebuilt = compile(recover(original, 'pick'))
-    for (const binary of [original, rebuilt]) {
-      const calls = []
-      const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
-        env: {observe(n) { calls.push(n); return n }},
-      }).exports
-      for (const selector of [0, 1, -1, -2147483648]) {
-        calls.length = 0
-        assert.equal(api.pick(selector), (selector === 0) === reversed ? 12 : null)
-        assert.deepEqual(calls, [12, selector])
-      }
-    }
-    // Even a statically known selector must satisfy every label.
-    const bad = assemble(`(module (func (export "bad") (param anyref) (result anyref)
-      block $outer (result anyref)
-        block $inner (result eqref)
-          local.get 0 i32.const ${reversed ? 0 : 1} br_table ${labels}
-        end
-      end))`)
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'bad'), 'branch type mismatch')
-  }
-  const loop = assemble(`(module (func (export "repeat") (result anyref)
-    ref.null eq
-    loop $again (param eqref) (result anyref)
-      ref.is_null
-      if
-        i32.const 9 ref.i31 i32.const 0 br_table $again 2
-      end
-      i32.const 13 ref.i31 i32.const 1 br_table $again 1
-    end))`)
-  for (const binary of [loop, compile(recover(loop, 'repeat'))]) {
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.repeat(), 13)
-  }
-  const mixed = assemble(`(module (func (export "mixed") (param i32) (result i32 anyref)
-    block $outer (result i32 anyref)
-      block $inner (result i32 (ref i31))
-        i32.const 3 i32.const 12 ref.i31 local.get 0 br_table $inner $outer
-      end
-      drop i32.const 4 i32.add ref.null any
-    end))`)
-  for (const binary of [mixed, compile(recover(mixed, 'mixed'))]) {
-    const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
-    assert.deepEqual(api.mixed(0), [7, null])
-    assert.deepEqual(api.mixed(-1), [3, 12])
-  }
-}
-
-function checkReferenceInputs(compile, {assemble, recover, recoverAll}) {
-  const original = assemble(`(module
-    (type $produce (func (result externref)))
-    (import "env" "source" (func $source (result externref)))
-    (import "env" "flag" (func $flag (result i32)))
-    (func (export "external") (result externref)
-      call $source call $flag
-      if (param externref) (result externref) drop call $source end)
-    (func (export "callback") (param funcref i32) (result funcref)
-      local.get 0 local.get 1
-      if (param funcref) (result funcref) drop ref.null func end)
-    (func (export "typed") (param (ref null $produce) i32) (result (ref null $produce))
-      local.get 0 local.get 1
-      if (param (ref null $produce)) (result (ref null $produce)) drop ref.null $produce end)
-    (func (export "again") (param externref externref i32) (result externref)
-      local.get 0
-      loop (param externref) (result externref)
-        local.get 2
-        if (param externref) (result externref)
-          drop i32.const 0 local.set 2 local.get 1 br 1
-        end
-      end)
-    (func (export "mixed") (param externref i32 i32) (result externref)
-      local.get 0 local.get 1 local.get 2
-      if (param externref i32) (result externref)
-        drop
-      else
-        drop drop ref.null extern
-      end))`)
+function checkReferenceInputs(compile, {assemble, recoverAll}) {
+  const original = assemble(readFileSync(new URL('./wasm/reference-recovery/input.wat', import.meta.url), 'utf8'))
   for (const bytes of [original, compile(recoverAll(original))]) {
     const first = {}, second = {}
     const trace = []
@@ -3579,16 +3491,8 @@ function checkReferenceInputs(compile, {assemble, recover, recoverAll}) {
       assert.equal(api.mixed(first, 42, flag), flag ? first : null)
     }
   }
-  const gc = assemble(`(module
-    (func (export "object") (param anyref i32) (result anyref)
-      local.get 0 local.get 1
-      if (param anyref) (result anyref) drop ref.null any end)
-    (func (export "widen") (param i32 i32) (result anyref)
-      local.get 0 ref.i31 local.get 1
-      if (param anyref) (result anyref) drop ref.null any end))`)
-  const source = recoverAll(gc)
-  assert.match(source, /any\/of-ref/)
-  for (const bytes of [gc, compile(source)]) {
+  const gc = assemble(readFileSync(new URL('./wasm/reference-recovery/widen.wat', import.meta.url), 'utf8'))
+  for (const bytes of [gc, compile(recoverAll(gc))]) {
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     const value = {}
     for (const flag of [0, 1]) {
@@ -3597,20 +3501,10 @@ function checkReferenceInputs(compile, {assemble, recover, recoverAll}) {
       assert.equal(api.widen(42, flag), flag ? null : 42)
     }
   }
-  for (const body of [
-    'ref.null func i32.const 0 if (param externref) (result externref) end',
-    'ref.null extern i32.const 0 if (param externref) (result funcref) drop ref.null func end',
-    'i32.const 1 ref.i31 i32.const 0 if (param anyref) (result i31ref) drop ref.null i31 end',
-  ]) {
-    const bad = assemble(`(module (func (export "bad") ${body} drop))`)
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'bad'), 'invalid')
-  }
 }
 
 function checkGc(compile, fixture) {
   checkReferenceInputs(compile, fixture)
-  checkReferenceDispatch(compile, fixture)
   checkNumericRecords(compile, fixture)
   checkFunctionIdentity(compile, fixture)
   checkArrayBoundary(compile, fixture)

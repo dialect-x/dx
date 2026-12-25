@@ -28,10 +28,11 @@ WAT
   grep -Fq "] $name" "$work/$mode-echo.dx"
   grep -Fq "\"echo\" [$name] $name" "$work/$mode-relay.dx"
 done
-for module in storage convert field; do
+for module in storage convert field input widen; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
   recover_source "$module" "$module-all"
 done
+grep -Fq 'any/of-ref' "$work/widen-all.dx"
 cp "$fixtures/packed.dx" "$fixtures/packed-client.dx" "$work/"
 types=(eqref i31ref structref arrayref)
 locals=()
@@ -46,6 +47,8 @@ source "$fixtures/selection.sh"
 source "$fixtures/exchange.sh"
 source "$fixtures/alias.sh"
 source "$fixtures/array.sh"
+source "$fixtures/branch.sh"
+prepare_branches
 prepare_arrays
 prepare_aliases
 prepare_exchange
@@ -55,9 +58,9 @@ done
 recover_source channels select-channel channel
 recover_source select select-choose choose
 recover_source select select-maybe maybe
-compile_recovered {required,nullable}-{echo,relay} storage-all convert-all field-all packed packed-client \
+compile_recovered {required,nullable}-{echo,relay} storage-all convert-all field-all input-all widen-all packed packed-client \
   "${locals[@]}" select-{channel,choose,maybe} swap-one "${exchange_names[@]/%/-one}" \
-  message "${alias_names[@]/%/-one}" "${array_names[@]}"
+  direct-pick reverse-pick repeat-one mixed-one message "${alias_names[@]/%/-one}" "${array_names[@]}"
 
 {
   for mode in required nullable; do
@@ -103,6 +106,14 @@ compile_recovered {required,nullable}-{echo,relay} storage-all convert-all field
   selection_checks
   exchange_checks
   alias_checks
+  branch_checks
+  cat "$fixtures/input-host.wast"
+  for suffix in "" -all; do
+    binary_module "input$suffix"
+    cat "$fixtures/input.wast"
+    binary_module "widen$suffix"
+    cat "$fixtures/widen.wast"
+  done
   array_checks
   binary_module packed 'definition $packed'
   binary_module packed-client 'definition $client'
