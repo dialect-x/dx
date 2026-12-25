@@ -215,7 +215,7 @@ done
 printf 'calls focused\n' >| "$inventory"
 if bash "$wasm" --shared --list 2>/dev/null; then exit 1; fi
 if bash "$wasm" --exports --list 2>/dev/null; then exit 1; fi
-printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "$inventory"
+printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli-sample command' >| "$inventory"
 
 # Exercise change discovery in an isolated repository with a space in its path.
 (
@@ -234,6 +234,7 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   : >tests/after.mjs
   printf '%s\n' 'tests/after.mjs after' >>tests/command-inputs.txt
   : >one.dx
+  : >tests/cli-sample.mjs
   printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
   git add -f .
@@ -423,7 +424,21 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   bash "$wasm" --list --changed > ../empty-wasm
   [[ ! -s ../empty-wasm ]]
   bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
+  # A staged deletion and an untracked replacement must select the group once.
+  git rm --cached -q tests/cli-sample.mjs
+  bash "$wasm" --list --changed | grep -qx cli-sample
+  bash "$wasm" --adapter "$candidate" --list --changed 2> ../why-cli | grep -qx '@runtime'
   : > tests/wasm/wasi.wast
+  bash "$wasm" --list --changed > ../mixed-plan
+  printf '%s\n' cli-sample bytes export-bytes new-group | cmp - ../mixed-plan
+  status=0
+  calls="$work/mixed-selected" bash "$wasm" --compiler "$candidate" --changed > ../mixed-output || status=$?
+  [[ $status == 39 && ! -s ../mixed-output ]]
+  printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --compiler "$candidate" cli-sample bytes export-bytes new-group | cmp - ../mixed-selected
+  git restore --staged tests/cli-sample.mjs
+  : > tests/cli-helper.mjs
+  bash "$wasm" --list --changed 2> ../why-helper | grep -qx '@full'
+  rm tests/cli-helper.mjs
   bash "$wasm" --list --changed > ../planned
   printf 'bytes\nexport-bytes\nnew-group\n' | cmp - ../planned
   bash "$wasm" --compiler "$candidate" --changed > ../consumers
