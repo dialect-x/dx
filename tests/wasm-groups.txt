@@ -79,6 +79,7 @@ random module
 values-recovery module
 catch-recovery module
 global-recovery module
+record-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module

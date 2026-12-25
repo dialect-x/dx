@@ -1,0 +1,22 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Checks the selected interface and verifies that unused callback definitions were removed.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array file :rest names)
+      (let/* [
+        (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+        (items (match (wasm/exports bytes) ((Ok exports) exports) (_ (trap))))
+        (matches (list/zip-with items (list/of-array names)
+          (lambda [item name] (text/= (get item name) name))))
+        (pruned (match names
+          ((:array "answer")
+            (and (match (wasm/code-bodies bytes) ((Ok bodies) (= (array/length bodies) 0)) (_ false))
+              (match (wasm/defined-globals bytes) ((Ok (Link _ (Empty))) true) (_ false))))
+          (_ true)))]
+        (if (and pruned (= (list/length items) (array/length names)) (list/all matches (lambda [ok] ok)))
+          () (do (cli/eprintln file) (cli/exit 1)))))
+    (_ (trap))))

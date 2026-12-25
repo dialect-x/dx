@@ -1,0 +1,24 @@
+; Stores a mutable counter and its increment.
+(struct Cell [(mut value i32/T) (step i32/T)])
+
+; Holds the same cell as the global alias.
+(struct Box [(cell Cell)])
+
+; Supplies the initial counter offset.
+(import/global seed "env" "seed" i32/T)
+
+; Allocates one counter per instance.
+(global root Cell (new Cell {step 2 value (+ (global/get seed) 1)}))
+
+; Wraps the instance counter.
+(global box Box (new Box (global/get root)))
+
+; Refers to the counter inside the box.
+(global alias Cell (global/get root))
+
+; Updates the boxed counter and reads it through its alias.
+(fn run [] i32/T
+  (let cell (get (global/get box) cell)
+    (do
+      (set cell value (+ (get cell value) (get cell step)))
+      (get (global/get alias) value))))
