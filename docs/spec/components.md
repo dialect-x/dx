@@ -306,7 +306,7 @@ interface wire {
 }
 ```
 
-The adapters use the synchronous form of the canonical ABI, so a component runs one call at a time.
+Each adapter waits inside the call, so a component runs one asynchronous call at a time.
 While an import waits, the host can run other components but this one does not continue.
 
 Only an asynchronous export can wait for an asynchronous import.
@@ -315,6 +315,28 @@ Declare each export that reaches an asynchronous import as `async func`.
 
 A signature in a provider manifest starts with `async`, such as `async (values: list<u32>) -> list<u32>`.
 A provider with a synchronous function does not satisfy an asynchronous contract, and the reverse is also an error.
+
+### Continuing after an export returns
+
+Pass an action to `wit-type/after-return` to run it once the caller has the result of the current asynchronous export.
+This export returns a stream and then fills it.
+
+```lisp
+(fn wire--produce [(bytes byte-array/T)] wit-type/stream--u8
+  (let [writer reader] (wit-type/create--stream--u8)
+    (do
+      (wit-type/after-return (lambda []
+        (do
+          (wit-type/write--stream--u8 writer bytes)
+          (wit-type/close--stream--u8 writer))))
+      reader)))
+```
+
+Several actions run in the order they were added.
+An action can add more actions, and it can wait like the export itself.
+Resources lent to the export are no longer available because its arguments are released first.
+Other asynchronous calls to the component queue until all actions finish.
+Calling `after-return` outside an asynchronous export traps.
 
 ### Starting a call without waiting
 
@@ -391,7 +413,7 @@ It passes the stream on before writing because each write waits for a reader.
 
 This function returns a future before it reads to the end, so the component can call it and then write.
 If a function reads the whole stream before it returns, [start the call without waiting](#starting-a-call-without-waiting).
-An export cannot return a stream and then write to it.
+An export that returns a stream has to [write to it after returning](#continuing-after-an-export-returns).
 
 ### Futures
 

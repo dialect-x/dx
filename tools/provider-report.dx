@@ -26,6 +26,7 @@
 ; The named function supplies the type and does not have to be imported.
 (fn/private stream-operation [(item Declaration)] bool/T
   (match (text/split-once (get item name) "]")
+    ((Some ["[task-return" _]) (text/starts-with (get item module) "[export]"))
     ((Some ["[async-lower" path]) (array/any (array/literal _ "[stream-read-" "[stream-write-" "[future-read-" "[future-write-") (lambda [start] (text/starts-with path start))))
     ((Some [operation _]) :when (array/any (array/literal _ "[stream-new-" "[stream-drop-readable-" "[stream-drop-writable-" "[future-new-" "[future-drop-readable-" "[future-drop-writable-") (lambda [start] (text/starts-with operation start))) true)
     ((Some [(:or "[subtask-drop" "[waitable-set-new" "[waitable-join" "[waitable-set-wait" "[waitable-set-drop") ""])

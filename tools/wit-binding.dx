@@ -851,7 +851,7 @@
     (external (if (text/= module "$root") field (text/format module "#" field)))
     (result (get item result))
     (indirect (indirect-result result))
-    (abi (if indirect "i32/T" (raw-type result)))
+    (abi (if (or indirect (get item asynchronous)) "i32/T" (raw-type result)))
     (directive (if (text/= abi "unit/T") "export/values" "export"))
     (params (get item params))
     (indirect-params (indirect-parameters params))
@@ -859,7 +859,7 @@
       (text/join (array/map (flat-arguments params) (lambda [arg]
         (text/format "(" (get arg slot) " " (raw-type (get arg value)) ")"))) " ")))
     (lends (array/any params has-borrow))
-    (indent (if indirect "      " "    "))
+    (indent (if (or indirect (get item asynchronous)) "      " "    "))
     (called (text/format "(as " (typed-type result) " "
       (export-call label params indirect-params track-inputs (if lends (text/format indent "  ") indent)) ")"))
     (body (if lends
@@ -867,11 +867,71 @@
         ")\n" indent "(_ (wit-types/release-borrows borrows))]\n" indent "returned)")
       called))]
     (do
+      (if (get item asynchronous) (write-return-import out item label) ())
       (text/append out (text/format "\n; Adapts the WIT export `" external "`.\n(fn/private " label
         " [" raw-bindings "] " abi "\n"))
-      (if indirect (write-indirect output result body label external)
-        (text/append out (text/format "  " (lower-result result body) ")\n" (exported external) "("
-          directive " " (json/quote external) " " label ")\n"))))))
+      (if (get item asynchronous) (write-task out result body label external)
+        (if indirect (write-indirect output result body label external)
+          (text/append out (text/format "  " (lower-result result body) ")\n" (exported external) "("
+            directive " " (json/quote external) " " label ")\n")))))))
+
+; Tests whether delivering the result of an asynchronous export needs canonical memory.
+(fn returns-memory [(item Function)] bool/T
+  (let result (get item result)
+    (and (get item asynchronous) (or (has-payload result) (indirect-parameters (array/literal _ result))))))
+
+(fn/private write-return-import [(out text/Builder) (item Function) (label text/T)] unit/T
+  (let/* [
+    (results (array/literal _ (get item result)))
+    (types (if (indirect-parameters results) "i32/T"
+      (text/join (array/map (flat-arguments results) (lambda [arg] (raw-type (get arg value)))) " ")))]
+    (text/append out (text/format "\n; Delivers the result of `" (get item module) "#" (get item field) "` to its caller.\n(import/fn return--" label " "
+      (json/quote (text/format "[export]" (get item module))) " " (json/quote (text/format "[task-return]" (get item field)))
+      " [" types "] unit/T)\n"))))
+
+; Delivers the result before running the actions that the implementation left for later.
+(fn/private write-task [(out text/Builder) (result Value) (body text/T) (label text/T) (external text/T)] unit/T
+  (let/* [
+    (results (array/literal _ result))
+    (indirect (indirect-parameters results))
+    (layout (memory-layout result))
+    (memory (or indirect (has-payload result)))
+    (arguments (if indirect (array/literal _ "area")
+      (array/map (flat-arguments results) (lambda [arg] (convert (get arg value) (get arg source) true)))))]
+    (do
+      (text/append out (text/format "  (let/* [\n    (_ (wit-types/begin-task))\n    (argument-0 " body ")"))
+      (array/for-each (payload-arguments results) (lambda [item]
+        (text/append out (text/format "\n    (payload--" (get item slot) " " (get item source) ")"))))
+      (if memory (text/append out "\n    (mark (wit-types/area-mark))") ())
+      (if indirect
+        (text/append out (text/format "\n    (area (wit-types/acquire-area " (align (get layout size) 8) "))"))
+        (write-flat-bindings out result (argument 0) (argument 0) "    " false))
+      (text/append out "]\n    (do")
+      (if indirect (write-stores out layout "argument-0" "area" 0 "      ") ())
+      (text/append out (text/format "\n      " (call (text/format "return--" label) arguments)
+        (if memory "\n      (wit-types/restore-areas mark)" "") "\n      (wit-types/finish-task)\n      0)))\n"
+        (exported external) "(export " (json/quote (text/format "[async-lift]" external)) " " label ")\n"
+        "; Declares the callback of `" external "`, which the host never calls because the export waits by itself.\n"
+        "(export " (json/quote (text/format "[callback][async-lift]" external)) " wit-callback)\n")))))
+
+(fn/private write-callback [(out text/Builder)] unit/T
+  (text/append out "\n(fn/private wit-callback [(event i32/T) (handle i32/T) (status i32/T)] i32/T (trap))\n"))
+
+(fn/private write-tasks [(out text/Builder)] unit/T
+  (text/append out (text/format
+    "\n(struct/private Action [(run (-> unit/T)) (earlier (Nullable Action))])\n"
+    "(global/private (mut actions) (Nullable Action) (ref/null Action))\n(global/private (mut task-active) bool/T false)\n"
+    "\n; Marks the start of an asynchronous export.\n(fn begin-task [] unit/T (global/set task-active true))\n"
+    "\n; Runs an action after the current asynchronous export has delivered its result.\n"
+    "; Actions run in the order they were added, and the export accepts no other call until they finish.\n"
+    "; Traps outside an asynchronous export.\n"
+    "(fn after-return [(run (-> unit/T))] unit/T\n"
+    "  (if (global/get task-active) (global/set actions (ref/nullable (new Action run (global/get actions)))) (trap)))\n"
+    "\n(fn/private run-actions [(last (Nullable Action))] unit/T\n  (if (ref/is-null last) ()\n"
+    "    (let {:run :earlier} (ref/require-non-null last) (do (run-actions earlier) (apply run)))))\n"
+    "\n; Runs the actions added since the export started, including those added by other actions.\n(fn finish-task [] unit/T\n"
+    "  (let last (global/get actions)\n    (if (ref/is-null last) (global/set task-active false)\n"
+    "      (do (global/set actions (ref/null Action)) (run-actions last) (finish-task)))))\n")))
 
 (fn/private result-ownership [(out text/Builder) (payloads bool/T)] unit/T
   (let release (if payloads
@@ -1053,19 +1113,24 @@
     (out (text/builder))
     (output (new ExportOutput out 0))
     (import-results (or import-results (array/any items (lambda [item] (uses item awaits-payload)))))
-    (indirect (array/any items (lambda [item] (indirect-result (get item result)))))
-    (payload-results (array/any items (lambda [item] (has-payload (get item result)))))
+    (synchronous (array/filter items (lambda [item] (! (get item asynchronous)))))
+    (tasks (< (array/length synchronous) (array/length items)))
+    (indirect (array/any synchronous (lambda [item] (indirect-result (get item result)))))
+    (payload-results (array/any synchronous (lambda [item] (has-payload (get item result)))))
     (payload-parameters (array/any items (lambda [item] (array/any (get item params) has-payload))))
     (parameters (or payload-parameters (array/any items (lambda [item] (indirect-parameters (get item params))))))
-    (memory (or incoming indirect parameters (array/any items (lambda [item] (uses item has-asynchronous)))))]
+    (memory (or incoming indirect parameters (array/any items returns-memory) (array/any items (lambda [item] (uses item has-asynchronous)))))]
     (do
       (text/append out (text/format "; @module\n; Adapts exports for `" world "`.\n\n; Limits the component to its canonical ABI exports.\n(module/exports explicit)\n"))
       (if (> (array/length items) 0)
         (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
         ())
       (choice-imports out items)
-      (if (array/any items (lambda [item] (uses item has-pair))) (text/append out "\n(import std/pair)\n") ())
-      (if (or memory (array/any items adapted)) (text/append out "\n(import wit-type :as wit-types)\n") ())
+      (if (array/any items (lambda [item] (or (uses item has-pair) (and (get item asynchronous) (has-choice (get item result))))))
+        (text/append out "\n(import std/pair)\n")
+        ())
+      (if (or memory tasks (array/any items adapted)) (text/append out "\n(import wit-type :as wit-types)\n") ())
+      (if tasks (write-callback out) ())
       (visit-functions items (lambda [item label] (write-export output item label payload-parameters)))
       (if memory
         (if (array/any items (lambda [item] (and (text/= (get item module) "$root") (text/= (get item label) "memory"))))
@@ -1410,7 +1475,7 @@
     ")\n")))
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
-(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (calls bool/T)] text/T
+(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (calls bool/T) (tasks bool/T)] text/T
   (let/* [
     (out (text/builder))
     (streams (array/any items (lambda [item] (match (get item kind) ((ByteStream _ _) true) (_ false)))))
@@ -1448,6 +1513,7 @@
           ((Future payload module position) (write-future out item payload module position)))))
       (if (or streams futures calls) (write-waiting out) ())
       (if calls (write-calls out) ())
+      (if tasks (write-tasks out) ())
       (if (array/any items resource) (write-borrows out) ())
       (if states (write-slots out) ())
       (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads calls) ())

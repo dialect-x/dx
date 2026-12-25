@@ -849,10 +849,12 @@
     (outgoing (try/result (abi-area doc selected "exports" elements)))
     (caller (get incoming frame))
     (callee (get outgoing parameters))
-    (calls (array/any (try/result (adapter-functions graph world "imports")) wit-binding/startable))]
+    (calls (array/any (try/result (adapter-functions graph world "imports")) wit-binding/startable))
+    (exported (try/result (adapter-functions graph world "exports")))
+    (returned (array/any exported wit-binding/returns-memory))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
       (if (> caller callee) caller callee) (get outgoing result)
-      (or (get incoming payloads) (get outgoing payloads) calls) (or (get incoming strings) (get outgoing strings)) elements calls))))
+      (or (get incoming payloads) (get outgoing payloads) calls returned) (or (get incoming strings) (get outgoing strings)) elements calls (array/any exported wit-binding/startable)))))
 
 ; Generates every module that a component entry needs, with the file name of each module.
 ; Omits the import module without imported functions and the type module when neither adapter uses it.

@@ -201,6 +201,7 @@ The [WASI HTTP service](docs/spec/components.md#wasi-http-service) implements `i
 The [WASI fetch command](docs/spec/components.md#wasi-http-client) sends requests through `outgoing-handler` and waits with a pollable.
 [Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.
 A component can [import and export the same interface](docs/spec/components.md#interfaces-on-both-sides-of-a-world) to wrap another implementation.
+An asynchronous export can [continue after it returns](docs/spec/components.md#continuing-after-an-export-returns) to write a stream or future that it handed out.
 Generated adapters [call and export asynchronous functions](docs/spec/components.md#asynchronous-functions) one at a time.
 A component can [read a byte stream](docs/spec/components.md#byte-streams) from another component or pass it on.
 It can [create and write a stream](docs/spec/components.md#byte-streams) and [start a call without waiting](docs/spec/components.md#starting-a-call-without-waiting) so that the callee reads while it writes.

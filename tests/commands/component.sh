@@ -2833,6 +2833,100 @@ def created_futures(root):
     assert limited.returncode == 0 and limited.stdout.strip() == b"73", limited
 
 
+def returned_streams(root):
+    names = [f"field-{chr(97 + index)}" for index in range(17)]
+    wide = "record wide { " + ", ".join(f"{name}: u32" for name in names) + ", note: string }"
+    functions = [
+        ("produce", "produce: async func(count: u32) -> stream<u8>;", "async (count: u32) -> stream<u8>"),
+        ("promise", "promise: async func(name: string) -> tuple<string, future<string>>;", "async (name: string) -> tuple<string, future<string>>"),
+        ("spread", "spread: async func(seed: u32) -> wide;", f"async (seed: u32) -> {wide}"),
+        ("log", "log: async func() -> string;", "async () -> string"),
+        ("misplaced", "misplaced: func();", "()"),
+    ]
+    contract = f'''package demo:after@1.0.0;
+      interface wire {{ {wide} {" ".join(source for _, source, _ in functions)} }}
+      world provider {{ export wire; }}
+      world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
+    packages = adapter_pair(root, "after", contract)
+    provider, _ = packages["provider"]
+    bridge, run = packages["bridge"]
+    values = " ".join(f"(+ seed {index})" for index in range(17))
+    put(provider / "logic.dx", f'''(import std/array)
+(import std/byte-array)
+(import std/pair)
+(import std/text)
+(import wit-type)
+(global/private (mut events) text/T "")
+(fn/private note [(event text/T)] unit/T (global/set events (text/format (global/get events) event ";")))
+(fn/private send [(writer wit-type/writer--stream--u8) (left i32/T)] unit/T
+  (if (= left 0) (do (wit-type/close--stream--u8 writer) (note "sent"))
+    (if (wit-type/write--stream--u8 writer (byte-array/repeat (i32/& left 255) (if (< left 1000) left 1000)))
+      (send writer (if (< left 1000) 0 (- left 1000)))
+      (do (wit-type/close--stream--u8 writer) (note "stopped")))))
+(fn wire--produce [(count i32/T)] wit-type/stream--u8
+  (let [writer reader] (wit-type/create--stream--u8)
+    (do
+      (wit-type/after-return (lambda []
+        (do (wit-type/after-return (lambda [] (note "nested"))) (send writer count))))
+      (wit-type/after-return (lambda [] (note "second")))
+      (note "returned")
+      reader)))
+(fn wire--promise [(name text/T)] (pair/T text/T wit-type/future--string)
+  (let [writer reader] (wit-type/create--future--string)
+    (do
+      (wit-type/after-return (lambda [] (do (wit-type/write--future--string writer (text/format "later " name)) ())))
+      (pair/make (text/format "now " name) reader))))
+(fn wire--spread [(seed i32/T)] wit-type/record--wide (new wit-type/record--wide {values} "wide"))
+(fn wire--log [] text/T (let all (global/get events) (do (global/set events "") all)))
+(fn wire--misplaced [] unit/T (wit-type/after-return (lambda [] ())))'''.encode())
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    put(bridge / "logic.dx", b'''(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/text)
+(import incoming)
+(import wit-type)
+(fn/private length [(data wit-type/stream--u8) (sum i32/T)] i32/T
+  (match (wit-type/read--stream--u8 data 700)
+    ((Some bytes) (length data (+ sum (byte-array/length bytes))))
+    (_ (do (wit-type/drop--stream--u8 data) sum))))
+(fn/private promised [(left i32/T)] unit/T
+  (if (= left 0) ()
+    (let/* [
+      ([now later] (incoming/wire--promise "word"))
+      (value (wit-type/await--future--string later))]
+      (if (and (text/= now "now word") (text/= value "later word")) (promised (- left 1)) (trap)))))
+(fn root--check [(mode i32/T)] i32/T
+  (match mode
+    (0 (let/* [
+      (size (length (incoming/wire--produce 123456) 0))
+      (events (incoming/wire--log))]
+      (if (and (= size 123456) (text/= events "returned;sent;second;nested;")) 73 (trap))))
+    (1 (let/* [
+      (data (incoming/wire--produce 5000))
+      (_ (match (wit-type/read--stream--u8 data 10) ((Some _) ()) (_ (trap))))
+      (_ (wit-type/drop--stream--u8 data))]
+      (if (text/= (incoming/wire--log) "returned;stopped;second;nested;") 74 (trap))))
+    (2 (do (promised 20000) 75))
+    (3 (let wide (incoming/wire--spread 5)
+      (if (and (= (get wide field-a) 5) (= (get wide field-q) 21) (text/= (get wide note) "wide")) 76 (trap))))
+    ; The second call waits until the provider has finished writing the stream of the first.
+    (4 (let/* [
+      (first (incoming/wire--produce 5000))
+      (second (incoming/wire--promise--start "x"))
+      (size (length first 0))
+      ([now _] (wit-type/await-call second))]
+      (if (and (= size 5000) (text/= now "now x")) 77 (trap))))
+    (_ (do (incoming/wire--misplaced) 78))))''')
+    binary = compose_pair(root, "after", packages, [(name, signature) for name, _, signature in functions])
+    check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75"), ("check(3)", "76"), ("check(4)", "77")))
+    # Only an asynchronous export can leave work for later.
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(5)", binary), capture_output=True)
+    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+    limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=131072", "--invoke", "check(2)", binary), capture_output=True)
+    assert limited.returncode == 0 and limited.stdout.strip() == b"75", limited
+
+
 def created_streams(root):
     functions = [
         ("sink", "sink: async func(data: stream<u8>, limit: u32) -> future<u32>;", "async (data: stream<u8>, limit: u32) -> future<u32>"),
@@ -3700,6 +3794,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     received_futures(directory / "received futures")
     started_calls(directory / "started calls")
     created_streams(directory / "created streams")
+    returned_streams(directory / "returned streams")
     created_futures(directory / "created futures")
     wasi_streams(directory / "wasi streams")
     adapter_files(directory / "adapter files")
