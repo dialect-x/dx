@@ -40,17 +40,25 @@ source "$fixtures/cyclic.sh"
 source "$fixtures/packed.sh"
 source "$fixtures/immutable-packed.sh"
 
-# Share the same two instances across both directions of the packed array exchange.
-wasm-tools parse "$fixtures/word.wat" -o "$work/word.wasm"
-recover_module word recovered-word
-[[ $(grep -Fo 'u16-array/T' "$work/recovered-word.dx" | wc -l) -eq 1 ]]
-grep -Fq 'byte-array/T' "$work/recovered-word.dx"
-{
-  binary_module word '$original'
-  binary_module recovered-word '$rebuilt'
-  echo '(register "make" $original) (register "use" $rebuilt)'
-  cat "$fixtures/word.wast"
-  echo '(register "make" $rebuilt) (register "use" $original)'
-  cat "$fixtures/word.wast"
-} >"$work/word.wast"
-wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/word.wast"
+# Share the two instances across both directions of each exchange.
+for family in word immutable; do
+  wasm-tools parse "$fixtures/$family.wat" -o "$work/$family.wasm"
+  recover_module "$family" "recovered-$family"
+  if [[ $family == word ]]; then
+    [[ $(grep -Fo 'u16-array/T' "$work/recovered-word.dx" | wc -l) -eq 1 ]]
+    grep -Fq 'byte-array/T' "$work/recovered-word.dx"
+  else
+    for op in T new-default literal repeat from-data from-elements; do
+      grep -Eq "immutable-array/$op([[:space:])]|$)" "$work/recovered-immutable.dx"
+    done
+  fi
+  {
+    binary_module "$family" '$original'
+    binary_module "recovered-$family" '$rebuilt'
+    echo '(register "make" $original) (register "use" $rebuilt)'
+    cat "$fixtures/$family.wast"
+    echo '(register "make" $rebuilt) (register "use" $original)'
+    cat "$fixtures/$family.wast"
+  } >>"$work/exchange.wast"
+done
+wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/exchange.wast"

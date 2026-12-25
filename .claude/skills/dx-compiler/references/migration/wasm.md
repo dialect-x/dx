@@ -93,6 +93,7 @@ Use `cli-recovery-input` for [long UTF-8 labels, empty export names and exact by
 The [dX fixture](../../../../../tests/wasm/cli-recovery-input/check.dx) changes SIMD lane and atomic fence operands in valid modules and computes the expected offsets independently of the reader.
 Use `cli-array-recovery` for [recursive arrays and independently recovered records](../../../../../tests/wasm/cli-array-recovery/run.sh) and [packed array exchange](../../../../../tests/wasm/cli-array-recovery/word.wast).
 The [immutable packed cases](../../../../../tests/wasm/cli-array-recovery/immutable-packed.sh) check signed and unsigned reads at both widths and reject exchanging mutable and immutable arrays.
+The [unpacked cases](../../../../../tests/wasm/cli-array-recovery/immutable.wast) include recursive links, an empty callback array and an out-of-bounds read.
 The [64-bit table cases](../../../../../tests/wasm/cli-callback-recovery/wide.sh) check index widths and [verify table identity](../../../../../tests/wasm/cli-callback-recovery/wide.wast) by writing through each alias.
 Use `cli-callback-recovery` to [link null exception references](../../../../../tests/wasm/cli-callback-recovery/exceptions.sh) across original and recovered modules in both directions.
 Use `cli-null-recovery` for [function, external and internal null references](../../../../../tests/wasm/cli-null-recovery/run.sh), including argument effects before a null call traps.

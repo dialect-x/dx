@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [immutable packed array tests](tests/wasm/cli-array-recovery/immutable-packed.sh) check both storage widths across original and recovered modules in Wasmtime.
-They verify signed and unsigned reads, mutable copies and rejection of incompatible array types.
+The [immutable array tests](tests/wasm/cli-array-recovery/immutable.wast) exchange recursive links and integer arrays across recovered modules in Wasmtime.
+They check callback array construction, copying into mutable storage and a bounds trap on an empty array.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move immutable word arrays, callback elements and recursive links from `tests/cli-recovery.mjs` to Wasmtime.
-Check the recovered constructors, cross-module copies and bounds traps.
+Move the six open function type groups in `tests/cli-recovery.mjs` to Wasmtime.
+Check null globals, table writes and record identity across all producer and consumer pairs.
 
 ## Bootstrap details
 

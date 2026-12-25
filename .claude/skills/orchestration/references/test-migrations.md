@@ -69,5 +69,7 @@ When replacing a reference library, check the generated inputs too, since a diff
 When comparing builds of [rewritten fixtures](../../../../tests/commands/callback-parameters.sh), check that the intended rewrite occurred before comparing the bytes.
 Disable one rewrite and verify that the test rejects the unchanged input.
 Probe differences in what the decoders accept, such as whether an escaped slash in a source URL can become a path separator.
+For [recovered operations](../../../../tests/wasm/cli-array-recovery/immutable-packed.sh) with shared prefixes, match the complete token.
+Remove just `get` in a private copy and check that `get-signed` cannot satisfy its assertion.
 Deliberately perturb one result to confirm the new check detects the error.
 For example, add a byte to the output of a rejected command and check that the comparison fails even when its exit status and diagnostic match.
