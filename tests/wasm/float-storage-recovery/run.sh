@@ -142,4 +142,5 @@ WAST
 WAST
 done >>"$work/check.wast"
 
+source "$fixtures/literals.sh"
 wasmtime wast -W multi-memory=y,memory64=y,tail-call=y "$work/check.wast"

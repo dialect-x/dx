@@ -1,6 +1,7 @@
 tests/wasm/wasi.wast directory scoped-file stdin
 tests/wasm/recovery.sh cli-array-recovery cli-callback-recovery cli-indirect-recovery cli-recovery-input cli-recovery-session cli-null-recovery values-recovery catch-recovery global-recovery float-storage-recovery
 tests/wasm/trace.dx arithmetic booleans calls depth conditional-depth inference iterators record-fields loops trait-objects literal-arrays literals closures aggregates fresh-results match-results host-bindings known-branches known-selection known-propagation fallbacks discard discarded-branches discarded-calls export-interface
+tests/fixtures/wasm-spec/float-literals.wast float-storage-recovery
 tests/fixtures/command-exports/helper.dx export-declarations export-interface
 tests/fixtures/command-exports/command.dx export-declarations export-interface
 tests/fixtures/aggregate-exit.dx aggregates

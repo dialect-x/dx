@@ -68,6 +68,7 @@ A reserved name in the prelude can otherwise make every rejection pass for the w
 Run `tests/run-wasm.sh --compiler dx.wasm values-recovery` or use `--adapter` for [multi-value calls](../../../../../tests/wasm/values-recovery/run.sh) without Node.
 When the adapter builds a recovered module, supply its standard library imports explicitly through [the recovery helper](../../../../../tests/wasm/recovery.sh).
 Use the [float storage group](../../../../../tests/wasm/float-storage-recovery/run.sh) with either compiler interface to check NaN payloads, signed zero, mixed address widths and paired results.
+The [literal checks](../../../../../tests/wasm/float-storage-recovery/literals.sh) run each upstream assertion against both binaries and compare the list of invoked names with all exports.
 Run `tests/run-wasm.sh --compiler dx.wasm float-recovery continuation-recovery` to share the reader across the remaining JavaScript recovery groups.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

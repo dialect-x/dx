@@ -99,29 +99,6 @@ function checkIntegerRounding(width, modules, direct) {
 }
 
 export function checkFloatRecovery(root, recoveredModules, compile) {
-  const floatFixture = readFileSync(new URL('./fixtures/wasm-spec/float-literals.wast', import.meta.url), 'utf8')
-  const floatModule = floatFixture.slice(floatFixture.indexOf('(module'), floatFixture.indexOf('(assert_return'))
-  const bitCases = [...floatFixture.matchAll(/\(assert_return \(invoke "([^"]+)"\) \(i(32|64)\.const (0x[0-9a-f]+|[0-9]+)\)\)/g)]
-  const bitExports = [...floatModule.matchAll(/\(export "([^"]+)"\) \(result i(?:32|64)\)/g)].map(match => match[1])
-  assert.ok(bitExports.length > 0)
-  assert.deepEqual(bitCases.map(match => match[1]).sort(), [...bitExports].sort())
-  const [originalFloats, recoveredFloats] = recoveredModules(floatModule).map(module => new WebAssembly.Instance(module).exports)
-  for (const functions of [originalFloats, recoveredFloats]) {
-    for (const [, name, width, literal] of bitCases) {
-      const bits = BigInt.asIntN(Number(width), BigInt(literal))
-      assert.equal(functions[name](), width === '32' ? Number(bits) : bits, name)
-    }
-  }
-
-  for (const name of Object.keys(originalFloats).filter(name => !bitExports.includes(name))) {
-    assert.equal(recoveredFloats[name](), originalFloats[name](), name)
-  }
-
-  const literalBinary = floatFixture.match(/^\(module binary[\s\S]*?^\)/m)[0]
-  for (const module of recoveredModules(literalBinary)) {
-    assert.equal(new WebAssembly.Instance(module).exports['4294967249'](), 4294967249)
-  }
-
   for (const width of [32, 64]) {
     const f = 'f' + width
     const operators = {
