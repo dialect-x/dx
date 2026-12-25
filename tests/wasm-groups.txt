@@ -88,6 +88,7 @@ cast-recovery module
 name-recovery module
 concrete-recovery module
 signature-recovery module
+dependency-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module

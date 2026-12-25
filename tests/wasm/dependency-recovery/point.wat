@@ -1,0 +1,11 @@
+(module
+  (type $point (struct (field i32)))
+  (rec (type $node (struct (field (ref $visit))))
+    (type $visit (func (param (ref $point) (ref $node)) (result i32))))
+  (type $copy (struct (field i32)))
+  (rec (type $other (struct (field (ref $second))))
+    (type $second (func (param (ref $copy) (ref $other)) (result i32))))
+  (func (export "run") (param (ref $node)) (result i32)
+    i32.const 42 struct.new $point local.get 0 local.get 0 struct.get $node 0 call_ref $visit)
+  (func (export "again") (param (ref $other)) (result i32)
+    i32.const 43 struct.new $copy local.get 0 local.get 0 struct.get $other 0 call_ref $second))

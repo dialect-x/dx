@@ -1,0 +1,47 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file (text/format name ".wat") bytes)
+      ((Ok _) ())
+      (_ (trap))))
+    (_ (trap))))
+
+(fn/private types [(mixed bool/T) (closed bool/T) (member text/T)] text/T
+  (let/* [
+    (modifier (if closed "sub final" "sub"))
+    (group (if mixed
+      (text/format "(rec (type $a (" modifier " (struct (field (ref null $b)))))\n"
+        "    (type $b (array (mut (ref null $a)))))")
+      (text/format "(rec (type $a (struct (field (ref null $b))))\n"
+        "    (type $b (" modifier " (struct (field (ref null $a))))))")))]
+    (text/format "(module\n  " group "\n"
+      "  (type $id (func (param (ref " member ")) (result (ref " member "))))\n")))
+
+(fn/private client [(header text/T) (params text/T) (member text/T) (make text/T)] text/T
+  (text/format header
+    "  (import \"lib\" \"apply\" (func $apply " params "))\n"
+    "  (func $keep (type $id) local.get 0)\n"
+    "  (elem declare func $keep)\n"
+    "  (func (export \"run\") (result i32) (local $item (ref " member "))\n"
+    "    ref.func $keep " make " local.tee $item call $apply local.get $item ref.eq))\n"))
+
+(fn/private pair [(name text/T) (mixed bool/T) (member text/T) (make text/T)] unit/T
+  (let/* [
+    (header (types mixed false member))
+    (params (text/format "(param (ref $id) (ref " member ")) (result (ref " member "))"))]
+    (do
+      (save name (text/format header
+        "  (func (export \"apply\") " params " local.get 1 local.get 0 call_ref $id)\n"
+        "  (func (export \"tail\") " params " local.get 1 local.get 0 return_call_ref $id))\n"))
+      (save (text/format name "-client") (client header params member make))
+      (save (text/format name "-wrong") (client (types mixed true member) params member make)))))
+
+; Generates callback clients that differ only in the finality of one record in the group.
+(fn main [] unit/T
+  (do
+    (pair "left" false "$a" "struct.new_default $a")
+    (pair "right" false "$b" "struct.new_default $b")
+    (pair "mixed" true "$b" "i32.const 1 array.new_default $b")))

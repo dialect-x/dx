@@ -164,6 +164,9 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `dependency-recovery` for [recursive records and arrays](../../../../../tests/wasm/dependency-recovery/check.dx) that appear in callback signatures.
+The [link checks](../../../../../tests/wasm/dependency-recovery/run.sh) vary one record’s finality or the width of a field in an earlier group.
+
 Use `signature-recovery` for [numeric, vector and reference callbacks](../../../../../tests/wasm/signature-recovery/check.dx) inside recursive records.
 The [linked consumers](../../../../../tests/wasm/signature-recovery/run.sh) use both ordinary and tail calls with whole modules and isolated exports.
 The [visitor checks](../../../../../tests/wasm/signature-recovery/visits.sh) combine independently recovered exports and verify that higher-order callbacks preserve record identity.
