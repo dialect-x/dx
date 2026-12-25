@@ -93,7 +93,7 @@
     (names ((set/create text/T)))
     (_ (try/result (array/try-for-each (get data functions) (lambda [(item Offer)] (result/T unit/T text/T)
       (do
-        (if (and (wit-id/is-identifier (get item name)) (set/insert names (get item name)))
+        (if (and (wit-id/is-function-name (get item name)) (set/insert names (get item name)))
           () (raise "expected unique function names"))
         (if (text/= (text/trim (get item signature)) "") (raise "expected a function signature") ())
         (if (wit-id/is-identifier (get item grant)) (variant _ Ok ()) (raise "invalid grant name")))))))]

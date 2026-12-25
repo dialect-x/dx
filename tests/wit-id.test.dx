@@ -13,6 +13,14 @@
       "dx:motion@1.2.3@1.2.4" "dx:motion@01.2.3" "dx:Motion@1.2.3")
       (lambda [id] (option/is-none (wit-id/parse-package id))))))
 
+(test "function names accept resource members and reject incomplete forms"
+  (and
+    (array/all (array/literal _ "read" "[constructor]file" "[method]output-stream.check-write" "[static]file.open")
+      wit-id/is-function-name)
+    (array/all (array/literal _ "" "[method]file" "[method]file.read.all" "[constructor]file.new" "[static].open"
+      "[resource-drop]file" "[method]File.read" "[method" "file.read" "read]file")
+      (lambda [name] (! (wit-id/is-function-name name))))))
+
 (test "world and interface paths keep exact semantic versions"
   (array/all (array/literal _ "dx:viewport/metrics@0.1.0" "dx:solver/bit-vector@0.1.0"
     "org2:graph-io/check2@18446744073709551616.0.0-rc.1+build.007")

@@ -3,6 +3,7 @@
 
 (import std/array)
 (import std/option)
+(import std/pair)
 (import std/semver)
 (import std/text)
 
@@ -20,6 +21,18 @@
 ; Checks a lowercase identifier with hyphen-separated words that start with a letter.
 (fn is-identifier [(name text/T)] bool/T
   (array/all (text/split name "-") (lambda [s] (word s 0))))
+
+; Checks a WIT function name, including resource names such as `[method]file.read` and `[constructor]file`.
+(fn is-function-name [(name text/T)] bool/T
+  (if (text/starts-with name "[")
+    (match (text/split-once name "]")
+      ((Some ["[constructor" resource]) (is-identifier resource))
+      ((Some [(:or "[method" "[static") path])
+        (match (text/split path ".")
+          ((:array resource member) (and (is-identifier resource) (is-identifier member)))
+          (_ false)))
+      (_ false))
+    (is-identifier name)))
 
 ; Identifies a WIT package by its namespace, name and exact semantic version.
 (struct Package [(path text/T) (version semver/T)])

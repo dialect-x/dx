@@ -107,6 +107,23 @@
           (text/contains imports "(wit-types/read-list--option--list--string ")))
       (_ false))))
 
+(test "resource adapters distinguish equally named definitions and transfer only owned handles"
+  (let/* [
+    (graph (variant-contract (text/format
+      "{\"name\":\"file\",\"owner\":{\"interface\":0},\"kind\":\"resource\"},{\"kind\":{\"handle\":{\"borrow\":0}}},"
+      "{\"kind\":{\"handle\":{\"own\":4}}},{\"name\":\"file\",\"owner\":{\"world\":0},\"kind\":\"resource\"},"
+      "{\"name\":\"alias\",\"owner\":{\"world\":0},\"kind\":{\"type\":3}}")))
+    (world "demo:fixture/guest@1.0.0")]
+    (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
+      (wit/export-adapters graph world "implementation"))
+      ((:array (Ok types) (Ok imports) (Ok exports))
+        (and (text/contains types "\"demo:fixture/other@1.0.0\" \"[resource-drop]file\"")
+          (text/contains types "(import/fn release-handle--file--3 \"$root\" \"[resource-drop]file\" [i32/T] unit/T)")
+          (text/contains imports "(wit-types/of-own--file--3 ")
+          (text/contains exports "(wit-implementation/root--save (wit-types/of-borrow--file--0 argument-0))")
+          (text/contains exports "(wit-types/release-borrows borrows)")))
+      (_ false))))
+
 (test "variant adapters reject missing payload types, empty variants and excessive nested cases"
   (let/* [
     (world "demo:fixture/guest@1.0.0")
@@ -380,7 +397,7 @@
 
 (test "unsupported required types and invalid references fail before producing a report"
   (and
-    (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":{\"method\":0},\"params\":[]}}")
+    (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":\"async-freestanding\",\"params\":[]}}")
       ((Err "$root#open: unsupported WIT function kind") true) (_ false))
     (match (root "{\"kind\":{\"stream\":\"u8\"}}")
       ((Err "$root#load: unsupported WIT type stream") true) (_ false))

@@ -185,6 +185,12 @@
                   (if (> at 0) (try/result (emit scope ", ")) ())
                   (render scope element next)))))
               (emit scope ">")))
+          ((String "resource") (emit scope (text/format "resource " (try/result (type-name scope item)))))
+          ((Object (:array {key "handle" value (Object (:array {key (:as (:or "own" "borrow") kind) value inner}))}))
+            (do
+              (try/result (emit scope (text/format kind "<")))
+              (try/result (render scope inner next))
+              (emit scope ">")))
           ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported WIT type " tag)))
           (_ (raise "invalid WIT type")))))
     ((String tag) (raise (text/format "unsupported WIT type " tag)))
@@ -195,7 +201,9 @@
 
 (fn/private signature [(scope Scope) (item json/T)] (result/T text/T text/T)
   (do
-    (match (field item "kind") ((String "freestanding") ()) (_ (raise "unsupported WIT function kind")))
+    (match (field item "kind")
+      ((:or (String "freestanding") (Object (:array {key (:or "method" "static" "constructor")}))) ())
+      (_ (raise "unsupported WIT function kind")))
     (try/result (emit scope "("))
     (try/result (members scope (field item "params") 0 false))
     (try/result (emit scope ")"))
@@ -255,7 +263,7 @@
       (raise (text/format "invalid WIT " tag " name"))))
     (count (array/count-if (get graph types) (lambda [other]
       (match (field other "kind")
-        ((Object (:array {:key}))
+        ((:or (String key) (Object (:array {:key})))
           (and (text/= key tag)
             (match (field other "name") ((String candidate) (text/= label candidate)) (_ false))))
         (_ false)))))]
@@ -334,6 +342,24 @@
       (_ (raise "expected nonempty WIT variant cases"))))]
     (variant _ Ok (variant _ Choice (variant _ Named label) cases))))
 
+; Follows aliases to the interface that owns the resource because its drop import belongs there.
+(fn/private named-resource [(graph Graph) (ref json/T) (depth i32/T)] (result/T wit-binding/NominalType text/T)
+  (match (try/result (resolve-alias graph ref depth))
+    ((:as (Number id) index)
+      (let/* [
+        (item (try/result (lookup (get graph types) index)))
+        (_ (match (field item "kind") ((String "resource") ()) (_ (raise "expected a WIT resource"))))
+        (label (try/result (local-type-name graph id item "resource")))
+        (module (match (json/field (field item "owner") "interface")
+          ((Some owner)
+            (let interface (try/result (lookup (get graph interfaces) owner))
+              (match (field interface "name")
+                ((Null) (raise "unsupported resource in an inline WIT interface"))
+                (_ (try/result (module-name graph interface ""))))))
+          (_ "$root")))]
+        (variant _ Ok (new wit-binding/NominalType (variant _ Resource module (try/result (name item))) label))))
+    (_ (raise "expected a WIT resource"))))
+
 (fn/private optional-payload [(graph Graph) (budget FlatBudget) (value json/T) (depth i32/T)] (result/T wit-binding/Value text/T)
   (match value
     ((Null) (variant _ Ok (variant _ Primitive "unit")))
@@ -346,6 +372,12 @@
         (match (field item "kind")
           ((Object (:array {key "record" value body}))
             (named-record graph budget id item body depth))
+          ((Object (:array {key "handle" value (Object (:array {key (:as (:or "own" "borrow") kind) value ref}))}))
+            (do
+              (try/result (take-slot budget))
+              (variant _ Ok (variant _ Handle
+                (if (text/= kind "own") (variant wit-binding/Ownership Own) (variant wit-binding/Ownership Borrow))
+                (try/result (named-resource graph ref (+ depth 1)))))))
           ((Object (:array {key "list" value body}))
             (do
               (try/result (take-slot budget))
@@ -379,16 +411,26 @@
     ((Null) (variant _ Ok (variant _ Primitive "unit")))
     ((:as _ value) (adapter-value graph (record-budget) value 0))))
 
+; Replaces the bracketed ABI spelling with a dX name such as `file--read`.
+(fn/private function-label [(label text/T) (kind json/T)] (result/T text/T text/T)
+  (do
+    (match kind
+      ((:or (String "freestanding") (Object (:array {key (:or "method" "static" "constructor")}))) ())
+      (_ (raise "unsupported WIT function kind")))
+    (if (wit-id/is-function-name label) () (raise "invalid WIT function name"))
+    (variant _ Ok (match (text/split-once label "]")
+      ((Some ["[constructor" resource]) (text/format resource "--constructor"))
+      ((Some [_ path]) (text/join (text/split path ".") "--"))
+      (_ label)))))
+
 (fn/private adapter-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T)]
   (result/T wit-binding/Function text/T)
   (let/* [
-    (_ (match (field item "kind")
-      ((String "freestanding") ())
-      (_ (raise "expected a freestanding WIT function"))))
-    (_ (if (and (wit-id/is-identifier prefix) (wit-id/is-identifier label)) () (raise "invalid WIT function name")))
+    (local (try/result (function-label label (field item "kind"))))
+    (_ (if (wit-id/is-identifier prefix) () (raise "invalid WIT function name")))
     (params (try/result (adapter-parameters graph item)))
     (result (try/result (adapter-result graph item)))]
-    (variant _ Ok (new wit-binding/Function module prefix label params result))))
+    (variant _ Ok (new wit-binding/Function module label prefix local params result))))
 
 (fn/private add-adapter [(graph Graph) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
@@ -417,7 +459,7 @@
 
 (fn/private remember-value [(items (map/T text/T wit-binding/NominalType)) (value wit-binding/Value)] unit/T
   (match value
-    ((Nominal type) (remember-type items type))
+    ((:or (Nominal type) (Handle _ type)) (remember-type items type))
     ((List element) (remember-value items element))
     ((Product (Named label) fields) (remember-type items (new wit-binding/NominalType (variant _ Record fields) label)))
     ((Product _ fields)
@@ -437,7 +479,7 @@
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
-          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list")}))
+          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list" "handle")}))
             (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
@@ -480,7 +522,16 @@
           (_ (raise "expected WIT parameters"))))
         (collect-type graph items (field item "result"))))))
 
-(fn/private visit [(graph Graph) (out Collect) (entry json/Member)] (result/T unit/T text/T)
+; Exported resources need representation tables that the generator does not provide yet.
+(fn/private reject-exported-resources [(graph Graph) (module text/T) (item json/T)] (result/T unit/T text/T)
+  (match (field item "types")
+    ((Object rows) (array/try-for-each rows (lambda [(row json/Member)] (result/T unit/T text/T)
+      (match (field (try/result (lookup (get graph types) (get row value))) "kind")
+        ((String "resource") (raise (text/format module "#" (get row key) ": unsupported exported WIT resource")))
+        (_ (variant _ Ok ()))))))
+    (_ (variant _ Ok ()))))
+
+(fn/private visit [(graph Graph) (out Collect) (entry json/Member) (exported bool/T)] (result/T unit/T text/T)
   (match (get entry value)
     ((Object (:array {key "function" value item}))
       (visit-function graph out "$root" "root" item))
@@ -488,7 +539,8 @@
     ((Object (:array {key "interface" value ref}))
       (let/* [
         (item (try/result (lookup (get graph interfaces) (field ref "id"))))
-        (module (try/result (module-name graph item (get entry key))))]
+        (module (try/result (module-name graph item (get entry key))))
+        (_ (if exported (try/result (reject-exported-resources graph module item)) ()))]
         (match out
           ((Interfaces names) (variant _ Ok (vector/push names module)))
           (_
@@ -620,7 +672,7 @@
 (fn/private collect-world [(doc Graph) (world json/T) (out Collect) (side text/T :default "imports")]
   (result/T unit/T text/T)
   (match (field world side)
-    ((Object fields) (array/try-for-each fields (lambda [row] (visit doc out row))))
+    ((Object fields) (array/try-for-each fields (lambda [row] (visit doc out row (text/= side "exports")))))
     (_ (raise (text/format "expected WIT " side)))))
 
 (fn/private binding-world [(doc Graph) (world text/T)] (result/T json/T text/T)

@@ -427,14 +427,17 @@ It shows all advertised functions, including those unused by a given component.
 | `functions` | A list of functions with unique names, empty only for a component provider with no callable exports on the declared interface. |
 
 Each function declares a `name`, an exact `signature` and a required `grant`.
-Provider IDs, function names and grants use lowercase hyphenated identifiers.
+Provider IDs and grants use lowercase hyphenated identifiers.
+Function names use the same form or a resource name such as `[constructor]file`, `[method]file.read` or `[static]file.open`.
 The [signature reader](../../tools/wit.dx) uses the public WIT of the validated component.
 It follows type references through aliases, lists and variants, retaining parameter names, signedness and case order.
 Component resolution also records exact imported instances with no callable functions.
 Unsupported required types cause a diagnostic.
 Unversioned functions such as `$root` imports report `unsupported`.
 The resolver requires a direct correspondence between each retained core import and a public WIT function.
-A remapped name, a version substitution or an implicit resource operation produces a diagnostic.
+A remapped name or a version substitution produces a diagnostic.
+A component can drop a resource when one of its imported functions uses that resource in its signature.
+Any other retained resource operation produces a diagnostic.
 
 One provider must cover every required function of an interface.
 Only retained functions require grants.

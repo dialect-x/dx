@@ -92,7 +92,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when generated adapters use WIT records, tuples, variants, enums, flags or strings.
+Generate the companion module when generated adapters use WIT records, tuples, variants, enums, flags, resources or strings.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -182,6 +182,37 @@ Lifted arrays own their contents, so subsequent calls and canonical post-return 
 Scalar elements use `bool/T`, `f32/T`, `f64/T`, `i64/T` for 64-bit integers and `i32/T` for the remaining integers and Unicode scalar values.
 Unsigned integers that fill the dX width preserve their bits.
 Lists of characters trap on invalid Unicode scalar values, and lists of floating-point numbers use the canonical NaN representation.
+
+### Resources
+
+A WIT resource named `file` in an imported interface maps to the opaque type `wit-type/resource--file`.
+Both `own<file>` and `borrow<file>` use this type, and each value records whether it owns its handle.
+The import generator names the constructor `files--file--constructor` and names methods and static functions after their WIT member, such as `files--file--read`.
+Methods take the resource as their first argument.
+
+```lisp
+(import incoming)
+(import wit-type)
+
+(fn first-id [] i32/T
+  (let/* [
+    (file (incoming/files--file--constructor 1))
+    (id (incoming/files--file--id file))]
+    (do
+      (wit-type/drop--file file)
+      id)))
+```
+
+Call `wit-type/drop--file` when you finish with an owned resource.
+dX does not drop handles automatically.
+Passing a resource to an `own` parameter or returning it from an export transfers the handle.
+Every copy of the dX value refers to the same handle, so using any copy after a drop or transfer traps.
+
+An exported function can lend a resource to dX through a `borrow` parameter, including inside a list or record.
+The export adapter drops lent handles when the implementation returns, and later use of a saved value traps.
+Dropping or transferring a lent handle also traps.
+
+The export generator rejects interfaces that define a resource, because it cannot yet store dX values behind exported handles.
 
 ### Options and results
 

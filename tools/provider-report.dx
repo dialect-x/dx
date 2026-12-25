@@ -3,6 +3,7 @@
 (import std/array)
 (import std/json)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -20,11 +21,22 @@
 (struct/private Request [(target (option/T provider/Target)) (files (array/T provider/File))
   (imports (array/T Declaration)) (graph json/T)] :derive [json/Decode])
 
+; Requires a handle to pass through a function that needs its own provider declaration and grant.
+; Every resource reference in a signature closes an `own` or `borrow` type.
+(fn/private declared-drop [(item Declaration) (functions (array/T wit/Function))] bool/T
+  (match (text/split-once (get item name) "]")
+    ((Some ["[resource-drop" resource])
+      (array/any functions (lambda [f]
+        (text/contains (get f signature) (text/format "resource "
+          (if (text/= (get item module) (get f module)) "" (text/format (get item module) "#")) resource ">")))))
+    (_ false)))
+
 ; The component encoder can remap core names or absorb an imported resource operation.
-; Only direct function bindings are supported by these manifests.
-(fn/private check-imports [(items (array/T Declaration)) (functions (array/T wit/Function))] (result/T unit/T text/T)
+; A component can also drop a resource named in the signature of one of its imported functions.
+(fn/private check-imports [(items (array/T Declaration)) (functions (array/T wit/Function)) (component bool/T)] (result/T unit/T text/T)
   (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
     (if (or (! (get item retained))
+      (and component (declared-drop item functions))
       (array/any functions (lambda [f]
         (and (text/= (get item module) (get f module)) (text/= (get item name) (get f name))))))
       (variant _ Ok ())
@@ -53,7 +65,7 @@
       ((Some value) value)
       ((None) (return (variant _ Ok (variant _ None))))))
     (functions (try/result (wit/imports (get data graph))))
-    (_ (try/result (check-imports (get data imports) functions)))
+    (_ (try/result (check-imports (get data imports) functions (text/= (get target abi) "component"))))
     (imports (option/value-or required (new wit/Imports (array/literal _) (array/literal _))))
     (transitive (get imports functions))
     (all (if (= (array/length transitive) 0) functions

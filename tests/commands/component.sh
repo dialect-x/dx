@@ -1352,10 +1352,10 @@ def record_result_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
-def adapter_pair(root, name, contract):
-    """Generates adapters for the provider and bridge worlds of demo:NAME."""
+def adapter_pair(root, name, contract, targets=("provider", "bridge")):
+    """Generates adapters for the selected worlds of demo:NAME."""
     packages = {}
-    for target in ("provider", "bridge"):
+    for target in targets:
         folder = root / target
         (folder / "wit").mkdir(parents=True)
         put(folder / "wit/api.wit", contract)
@@ -1369,33 +1369,44 @@ def adapter_pair(root, name, contract):
     return packages
 
 
+TRIPLE = "wasm32-unknown-unknown"
+
+
+def publish_component(bridge, run, component, id, module, signatures):
+    """Declares a provider in the bridge and publishes its component."""
+    (bridge / "host" / id).mkdir(parents=True)
+    put(bridge / "host" / id / "provider.json", json.dumps({
+        "id": id, "module": module, "platform": "linux-x86-64",
+        "abi": "component", "features": [],
+        "functions": [{"name": label, "signature": sig, "grant": "wire"} for label, sig in signatures],
+    }).encode())
+    inventory = component.with_suffix(".json")
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "entry", "triple": TRIPLE, "profile": "release", "id": id},
+        "files": [{"role": "component", "path": component.name}],
+    }).encode())
+    run(0, "build", "--target", "entry", "--publish-provider", TRIPLE, "release", id, inventory)
+
+
+def compose_bridge(root, run):
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", TRIPLE, "release",
+        "--grant", "wire", "-o", binary)
+    return binary
+
+
 def compose_pair(root, name, packages, signatures):
     """Publishes the wire interface and links it into the bridge."""
-    provider, serve = packages["provider"]
+    _, serve = packages["provider"]
     bridge, run = packages["bridge"]
     serve(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
     run(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
     stage = root / "stage"
     stage.mkdir()
     serve(0, "build", "--target", "entry", "-o", stage / "wire.wasm")
-    (bridge / "host/wire").mkdir(parents=True)
-    put(bridge / "host/wire/provider.json", json.dumps({
-        "id": "wire", "module": f"demo:{name}/wire@1.0.0", "platform": "linux-x86-64",
-        "abi": "component", "features": [],
-        "functions": [{"name": label, "signature": sig, "grant": "wire"} for label, sig in signatures],
-    }).encode())
-    triple = "wasm32-unknown-unknown"
-    inventory = stage / "wire.json"
-    put(inventory, json.dumps({
-        "format": "dx-artifacts-v1",
-        "provider": {"target": "entry", "triple": triple, "profile": "release", "id": "wire"},
-        "files": [{"role": "component", "path": "wire.wasm"}],
-    }).encode())
-    run(0, "build", "--target", "entry", "--publish-provider", triple, "release", "wire", inventory)
-    binary = root / "composed.wasm"
-    run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", triple, "release",
-        "--grant", "wire", "-o", binary)
-    return binary
+    publish_component(bridge, run, stage / "wire.wasm", "wire", f"demo:{name}/wire@1.0.0", signatures)
+    return compose_bridge(root, run)
 
 
 def check_invocations(binary, cases):
@@ -1880,6 +1891,204 @@ def list_adapters(root):
     for name in ("invalid-mode", "distant-text"):
         put(root / f"{name}.wast", (text + f'(assert_trap (invoke $probe "{name}") "unreachable")\n').encode())
         exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", root / f"{name}.wast")
+
+
+def resource_adapters(root):
+    files = "demo:resources/files@1.0.0"
+    contract = b'''package demo:resources@1.0.0;
+      interface files {
+        resource file {
+          constructor(id: u32);
+          id: func() -> u32;
+          open: static func(name: string) -> result<file, u32>;
+        }
+        merge: func(first: file, second: borrow<file>) -> file;
+        live: func() -> u32;
+      }
+      interface relay {
+        use files.{file};
+        inspect: func(item: borrow<file>, others: list<borrow<file>>) -> u32;
+        pass: func(item: file) -> option<file>;
+        reuse: func() -> u32;
+        discard: func(item: borrow<file>);
+        describe: func(item: borrow<file>, codes: tuple<u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8>) -> string;
+      }
+      world provider { export files; }
+      world middle { import files; export relay; }
+      world bridge { import files; import relay; export check: func(mode: u32) -> u32; }'''
+    packages = adapter_pair(root, "resources", contract, targets=("middle", "bridge"))
+    middle, serve = packages["middle"]
+    bridge, run = packages["bridge"]
+    for folder, generate in packages.values():
+        put(folder / "incoming.dx", generate(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+        generate(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
+    put(middle / "logic.dx", b'''(import std/array)
+(import std/option)
+(import std/text)
+(import incoming)
+(import wit-type)
+(global/private (mut saved) (Nullable wit-type/resource--file) (ref/null wit-type/resource--file))
+(fn relay--inspect [(item wit-type/resource--file) (others (array/T wit-type/resource--file))] i32/T
+  (do
+    (global/set saved (ref/nullable item))
+    (array/fold others (incoming/files--file--id item) (lambda [sum other] (+ sum (incoming/files--file--id other))))))
+(fn relay--pass [(item wit-type/resource--file)] (option/T wit-type/resource--file) (variant _ Some item))
+(fn relay--reuse [] i32/T (incoming/files--file--id (ref/require-non-null (global/get saved))))
+(fn relay--discard [(item wit-type/resource--file)] unit/T (wit-type/drop--file item))
+(fn relay--describe [(item wit-type/resource--file) (codes (wit-type/tuple--17 ''' + b" ".join([b"i32/T"] * 17) + b'''))] text/T
+  (text/format (incoming/files--file--id item) ":" (get codes item-16)))''')
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/option)
+(import std/result)
+(import incoming)
+(import wit-type)
+(fn/private opened [(name text/T)] i32/T
+  (match (incoming/files--file--open name)
+    ((Ok item) (let id (incoming/files--file--id item) (do (wit-type/drop--file item) id)))
+    ((Err code) (- 0 code))))
+(fn root--check [(mode i32/T)] i32/T
+  (let/* [
+    (first (incoming/files--file--constructor 1))
+    (second (incoming/files--file--constructor 2))
+    (label (incoming/relay--describe first (new wit-type/tuple--17 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17)))
+    (sum (incoming/relay--inspect first (array/literal _ second first)))
+    (_ (match mode
+      (1 (do (incoming/relay--reuse) ()))
+      (2 (incoming/relay--discard first))
+      (_ ())))
+    (passed (match (incoming/relay--pass first) ((Some item) item) (_ (trap))))
+    (_ (if (= mode 3) (do (incoming/files--file--id first) ()) ()))
+    (merged (incoming/files--merge passed second))
+    (id (incoming/files--file--id merged))
+    (live (incoming/files--live))
+    (_ (wit-type/drop--file merged))
+    (_ (if (= mode 4) (wit-type/drop--file merged) ()))
+    (_ (wit-type/drop--file second))]
+    (if (and (text/= label "1:17") (= sum 4) (= id 3) (= live 2) (= (opened "four") 4) (= (opened "") -7) (= (incoming/files--live) 0))
+      73 (trap))))''')
+    # The representation is the numeric ID, so the counter alone tracks construction and destruction.
+    core = exec_checked("wasm-tools", "parse", "-", input=f'''(module
+  (import "[export]{files}" "[resource-new]file" (func $new (param i32) (result i32)))
+  (import "[export]{files}" "[resource-rep]file" (func $rep (param i32) (result i32)))
+  (import "[export]{files}" "[resource-drop]file" (func $drop (param i32)))
+  (memory (export "memory") 1)
+  (global $live (mut i32) (i32.const 0))
+  (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) i32.const 1024)
+  (func $create (export "{files}#[constructor]file") (param i32) (result i32)
+    global.get $live i32.const 1 i32.add global.set $live
+    local.get 0 call $new)
+  (func (export "{files}#[dtor]file") (param i32)
+    global.get $live i32.const 1 i32.sub global.set $live)
+  (func (export "{files}#[method]file.id") (param i32) (result i32) local.get 0)
+  (func (export "{files}#[static]file.open") (param i32 i32) (result i32)
+    i32.const 0 local.get 1 i32.eqz i32.store8
+    i32.const 4
+    local.get 1 if (result i32) local.get 1 call $create else i32.const 7 end
+    i32.store
+    i32.const 0)
+  (func (export "{files}#merge") (param i32 i32) (result i32)
+    (local $sum i32)
+    local.get 0 call $rep local.get 1 i32.add local.set $sum
+    local.get 0 call $drop
+    local.get $sum call $create)
+  (func (export "{files}#live") (result i32) global.get $live))'''.encode())
+    stage = root / "stage"
+    stage.mkdir()
+    embedded = exec_checked("wasm-tools", "component", "embed", "--world", "demo:resources/provider@1.0.0",
+                            bridge / "wit", "-", input=core)
+    put(stage / "files.wasm", exec_checked("wasm-tools", "component", "new", "-", input=embedded))
+    serve(0, "build", "--target", "entry", "-o", stage / "relay.wasm")
+    own, lent = "own<resource file>", "borrow<resource file>"
+    publish_component(bridge, run, stage / "files.wasm", "files", files, [
+        ("[constructor]file", f"(id: u32) -> {own}"),
+        ("[method]file.id", f"(self: {lent}) -> u32"),
+        ("[static]file.open", f"(name: string) -> result<{own}, u32>"),
+        ("merge", f"(first: {own}, second: {lent}) -> {own}"),
+        ("live", "() -> u32"),
+    ])
+    alias = f"type file = resource {files}#file"
+    publish_component(bridge, run, stage / "relay.wasm", "relay", "demo:resources/relay@1.0.0", [
+        ("inspect", f"(item: borrow<{alias}>, others: list<borrow<{alias}>>) -> u32"),
+        ("pass", f"(item: own<{alias}>) -> option<own<{alias}>>"),
+        ("reuse", "() -> u32"),
+        ("discard", f"(item: borrow<{alias}>)"),
+        ("describe", f"(item: borrow<{alias}>, codes: tuple<{', '.join(['u8'] * 17)}>) -> string"),
+    ])
+    binary = compose_bridge(root, run)
+    check_invocations(binary, (("check(0)", "73"),))
+    # Each mode reuses a returned borrow, drops a lent handle, reuses a transfer or drops twice.
+    for mode in range(1, 5):
+        failed = subprocess.run(("wasmtime", "run", "--invoke", f"check({mode})", binary), capture_output=True)
+        assert failed.returncode == 134 and b"wasm `unreachable` instruction executed" in failed.stderr, (mode, failed)
+
+    owner = root / "owner"
+    (owner / "wit").mkdir(parents=True)
+    put(owner / "wit/api.wit", contract)
+    put(owner / "lib.dx", b'''(library "owner" (target entry (component "adapter.dx") (world "demo:resources/provider@1.0.0")))''')
+    reject = launcher(owner, {**os.environ, "DX_CACHE_DIR": str(owner / "cache")})
+    assert f"{files}#file: unsupported exported WIT resource" in reject(
+        1, "deps", "--wit", "--target", "entry", "--export-adapters", "logic")
+
+
+def wasi_resources(root):
+    """Writes through a host-owned stream and waits on a list of borrowed timers."""
+    version = "0.2.6"
+    packages = {
+        "wit": f"""package demo:streams@1.0.0;
+          world guest {{
+            import wasi:io/streams@{version}; import wasi:io/poll@{version};
+            import wasi:cli/stdout@{version}; import wasi:clocks/monotonic-clock@{version};
+            export run: func() -> u32;
+          }}""",
+        "io": f"""package wasi:io@{version};
+          interface error {{ resource error {{ to-debug-string: func() -> string; }} }}
+          interface poll {{
+            resource pollable {{ ready: func() -> bool; block: func(); }}
+            poll: func(in: list<borrow<pollable>>) -> list<u32>;
+          }}
+          interface streams {{
+            use error.{{error}};
+            variant stream-error {{ last-operation-failed(error), closed }}
+            resource output-stream {{
+              blocking-write-and-flush: func(contents: list<u8>) -> result<_, stream-error>;
+            }}
+          }}""",
+        "cli": f"package wasi:cli@{version}; interface stdout {{ use wasi:io/streams@{version}.{{output-stream}}; "
+               "get-stdout: func() -> output-stream; }",
+        "clocks": f"package wasi:clocks@{version}; interface monotonic-clock {{ use wasi:io/poll@{version}.{{pollable}}; "
+                  "subscribe-duration: func(when: u64) -> pollable; }",
+    }
+    for name, source in packages.items():
+        (root / name).mkdir(parents=True)
+        put(root / name / "api.wit", source.encode())
+    put(root / "lib.dx", b'''(library "streams" (target entry (component "adapter.dx")
+      (world "demo:streams/guest@1.0.0" (depend (path "io")) (depend (path "cli")) (depend (path "clocks")))))''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    command = ("deps", "--wit", "--target", "entry")
+    put(root / "wit-type.dx", run(0, *command, "--type-declarations").encode())
+    put(root / "incoming.dx", run(0, *command, "--import-declarations").encode())
+    put(root / "adapter.dx", run(0, *command, "--export-adapters", "logic").encode())
+    put(root / "logic.dx", b'''(import std/array)
+(import std/result)
+(import std/utf8)
+(import incoming)
+(import wit-type)
+(fn root--run [] i32/T
+  (let/* [
+    (out (incoming/stdout--get-stdout))
+    (bytes (match (utf8/encode "stream ready\\n") ((Ok bytes) bytes) (_ (trap))))
+    (written (result/is-ok (incoming/streams--output-stream--blocking-write-and-flush out bytes)))
+    (slow (incoming/monotonic-clock--subscribe-duration (i64/literal "60000000000")))
+    (fast (incoming/monotonic-clock--subscribe-duration (i64/literal "1000")))
+    (ready (incoming/poll--poll (array/literal _ slow fast)))]
+    (do
+      (wit-type/drop--pollable slow)
+      (wit-type/drop--pollable fast)
+      (wit-type/drop--output-stream out)
+      (if (and written (= (array/length ready) 1)) (+ 40 (array/get ready 0)) (trap)))))''')
+    binary = root / "guest.wasm"
+    run(0, "build", "--target", "entry", "-o", binary)
+    assert exec_checked("wasmtime", "run", "--invoke", "run()", binary) == b"stream ready\n41\n"
 
 
 def scalar_list_adapters(root):
@@ -2385,4 +2594,6 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     variant_adapters(directory / "variant adapters")
     tuple_adapters(directory / "tuple adapters")
     list_adapters(directory / "list adapters")
+    resource_adapters(directory / "resource adapters")
+    wasi_resources(directory / "WASI resources")
 PYTHON

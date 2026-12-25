@@ -14,14 +14,17 @@
 
 ; Keeps the ordered members of each supported nominal WIT type.
 (enum NominalKind (Enumeration (array/T text/T)) (Flags (array/T text/T)) (Record (array/T RecordField))
-  (Variant (array/T ChoiceCase)) (Tuple i32/T))
+  (Variant (array/T ChoiceCase)) (Tuple i32/T) (Resource text/T text/T))
 
 ; Records a defining WIT type's local name and shape.
 (struct NominalType [(kind NominalKind) (name text/T)])
 
 ; Describes a primitive, list, tagged choice, product or resolved nominal WIT value.
 (enum Value (Primitive text/T) (List Value) (Choice ChoiceKind (array/T ChoiceCase))
-  (Product ProductKind (array/T RecordField)) (Nominal NominalType))
+  (Product ProductKind (array/T RecordField)) (Nominal NominalType) (Handle Ownership NominalType))
+
+; Distinguishes transferred resource handles from handles lent for one call.
+(enum Ownership (Own) (Borrow))
 
 ; Distinguishes records with a local declaration name from structural tuples.
 (enum ProductKind (Named text/T) (Positional))
@@ -36,7 +39,8 @@
 (struct RecordField [(name text/T) (value Value)])
 
 ; Identifies a WIT function and its typed dX adapter signature.
-(struct Function [(module text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value)])
+; The ABI field keeps the bracketed resource names that the dX label replaces.
+(struct Function [(module text/T) (field text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value)])
 
 ; Describes a WIT option with the given payload.
 (fn optional [(some Value)] Value
@@ -78,7 +82,7 @@
   (let/* [
     (counts ((map/create text/T i32/T)))
     (ordinals ((map/create text/T i32/T)))
-    (sorted (array/sorted-by items (lambda [item] (text/format (get item module) "\u0000" (get item label)))))]
+    (sorted (array/sorted-by items (lambda [item] (text/format (get item module) "\u0000" (get item field)))))]
     (do
       (array/for-each sorted (lambda [item]
         (let label (local-name item)
@@ -103,7 +107,7 @@
 ; Returns the distinct dX type name for a resolved WIT declaration.
 (fn type-name [(item NominalType)] text/T
   (text/format (match (get item kind) ((Enumeration _) "enum--") ((Flags _) "flags--") ((Record _) "record--") ((Variant _) "variant--")
-    ((Tuple _) "tuple--"))
+    ((Tuple _) "tuple--") ((Resource _ _) "resource--"))
     (get item name)))
 
 ; Names the helpers for a list by the complete shape of its elements.
@@ -119,6 +123,8 @@
       ((Choice _ cases) (join "result" (array/map cases case-payload)))
       ((Product (Named name) _) (text/format "record--" name))
       ((Product _ fields) (join (text/format "tuple--" (array/length fields)) (array/map fields (lambda [item] (get item value)))))
+      ((Handle (Own) data) (text/format "own--" (get data name)))
+      ((Handle _ data) (text/format "borrow--" (get data name)))
       ((Nominal data) (type-name data)))))
 
 (fn/private typed-type [(value Value) (prefix text/T :default "wit-types/")] text/T
@@ -136,7 +142,7 @@
     ((Product kind fields)
       (text/format "(" (product-name kind fields prefix)
         (text/join (array/map fields (lambda [item] (text/format " " (typed-type (get item value) :prefix prefix)))) "") ")"))
-    ((Nominal data) (text/format prefix (type-name data)))))
+    ((:or (Nominal data) (Handle _ data)) (text/format prefix (type-name data)))))
 
 (fn/private product-name [(kind ProductKind) (fields (array/T RecordField)) (prefix text/T)] text/T
   (if (pair-like kind fields) "pair/T"
@@ -158,6 +164,14 @@
     ((List element) (has-pair element))
     ((Choice _ cases) (any-payload cases has-pair))
     ((Product kind fields) (or (pair-like kind fields) (array/any fields (lambda [item] (has-pair (get item value))))))
+    (_ false)))
+
+(fn/private has-borrow [(value Value)] bool/T
+  (match value
+    ((Handle (Borrow) _) true)
+    ((List element) (has-borrow element))
+    ((Choice _ cases) (any-payload cases has-borrow))
+    ((Product _ fields) (array/any fields (lambda [item] (has-borrow (get item value)))))
     (_ false)))
 
 (fn/private uses [(item Function) (check (-> Value bool/T))] bool/T
@@ -211,7 +225,7 @@
     (_ ())))
 
 (fn/private nominal [(value Value)] bool/T
-  (match value ((:or (Nominal _) (Product _ _)) true) (_ false)))
+  (match value ((:or (Nominal _) (Product _ _) (Handle _ _)) true) (_ false)))
 
 (fn/private adapted [(item Function)] bool/T
   (or (uses item nominal) (indirect-parameters (get item params)) (uses item has-choice) (uses item has-payload)))
@@ -236,6 +250,11 @@
     ((Nominal data)
       (let encoding (match (get data kind) ((Enumeration _) "ordinal--") ((Flags _) "bits--") (_ (trap)))
         (text/format "(" prefix (if lower "" "of-") encoding (get data name) " " source ")")))
+    ((Handle kind data)
+      (let operation (match kind
+        ((Own) (if lower "take--" "of-own--"))
+        (_ (if lower "borrow--" "of-borrow--")))
+        (text/format "(" prefix operation (get data name) " " source ")")))
     (_ source)))
 
 (fn/private indirect-result [(value Value)] bool/T
@@ -648,7 +667,7 @@
 (fn/private write-import [(out text/Builder) (item Function) (label text/T)] unit/T
   (let/* [
     (module (get item module))
-    (field (get item label))
+    (field (get item field))
     (wrapped (adapted item))
     (raw (if wrapped (text/format "raw--" label) label))
     (params (get item params))
@@ -722,7 +741,7 @@
   (let/* [
     (out (get output source))
     (module (get item module))
-    (field (get item label))
+    (field (get item field))
     (external (if (text/= module "$root") field (text/format module "#" field)))
     (result (get item result))
     (indirect (indirect-result result))
@@ -733,8 +752,14 @@
     (raw-bindings (if indirect-params "(address i32/T)"
       (text/join (array/map (flat-arguments params) (lambda [arg]
         (text/format "(" (get arg slot) " " (raw-type (get arg value)) ")"))) " ")))
-    (body (text/format "(as " (typed-type result) " "
-      (export-call label params indirect-params track-inputs (if indirect "      " "    ")) ")"))]
+    (lends (array/any params has-borrow))
+    (indent (if indirect "      " "    "))
+    (called (text/format "(as " (typed-type result) " "
+      (export-call label params indirect-params track-inputs (if lends (text/format indent "  ") indent)) ")"))
+    (body (if lends
+      (text/format "(let/* [\n" indent "(borrows (wit-types/borrow-mark))\n" indent "(returned " called
+        ")\n" indent "(_ (wit-types/release-borrows borrows))]\n" indent "returned)")
+      called))]
     (do
       (text/append out (text/format "\n; Adapts the WIT export `" external "`.\n(fn/private " label
         " [" raw-bindings "] " abi "\n"))
@@ -989,6 +1014,42 @@
     (text/append out (text/format "\n; Represents a WIT tuple by element position.\n(struct (" (type-name item) (text/join types "") ") ["
       (text/join fields " ") "])\n"))))
 
+(fn/private resource [(item NominalType)] bool/T
+  (match (get item kind) ((Resource _ _) true) (_ false)))
+
+(fn/private write-borrows [(out text/Builder)] unit/T
+  (text/append out (text/format
+    "\n(struct/private Lent [(release (-> unit/T)) (depth i32/T) (outer (Nullable Lent))])\n"
+    "(global/private (mut lent) (Nullable Lent) (ref/null Lent))\n"
+    "\n; Counts the borrowed handles held by the active exports.\n(fn borrow-mark [] i32/T\n"
+    "  (let item (global/get lent) (if (ref/is-null item) 0 (get (ref/require-non-null item) depth))))\n"
+    "\n(fn/private lend [(release (-> unit/T))] unit/T\n"
+    "  (global/set lent (ref/nullable (new Lent release (+ (borrow-mark) 1) (global/get lent)))))\n"
+    "\n; Drops the handles lent since the saved position and invalidates their dX values.\n(fn release-borrows [(mark i32/T)] unit/T\n"
+    "  (if (<= (borrow-mark) mark) ()\n"
+    "    (let {:release :outer} (ref/require-non-null (global/get lent))\n"
+    "      (do (global/set lent outer) (apply release) (release-borrows mark)))))\n")))
+
+(fn/private write-resource [(out text/Builder) (item NominalType) (module text/T) (field text/T)] unit/T
+  (let/* [
+    (name (get item name))
+    (type (type-name item))]
+    (text/append out (text/format
+      "\n; Holds a handle to WIT resource `" name "` until it is dropped, transferred or no longer lent.\n"
+      "(struct/opaque " type " [(mut handle i32/T) (owned bool/T)])\n"
+      "\n; Drops a raw handle.\n(import/fn release-handle--" name " " (json/quote module) " " (json/quote (text/format "[resource-drop]" field)) " [i32/T] unit/T)\n"
+      "\n; Wraps an owned handle received through the canonical ABI.\n(fn of-own--" name " [(handle i32/T)] " type "\n"
+      "  (new " type " handle true))\n"
+      "\n; Wraps a handle lent until the current export returns.\n(fn of-borrow--" name " [(handle i32/T)] " type "\n"
+      "  (let value (new " type " handle false)\n    (do\n"
+      "      (lend (lambda [] (do (set value handle 0) (release-handle--" name " handle))))\n      value)))\n"
+      "\n; Returns a live handle without giving it up and traps on a released one.\n(fn borrow--" name " [(value " type ")] i32/T\n"
+      "  (let handle (get value handle) (if (= handle 0) (trap) handle)))\n"
+      "\n; Gives up an owned handle and traps if it was already released or is only lent.\n(fn take--" name " [(value " type ")] i32/T\n"
+      "  (let handle (borrow--" name " value)\n    (if (get value owned) (do (set value handle 0) handle) (trap))))\n"
+      "\n; Drops an owned handle and traps if it was already released or is only lent.\n(fn drop--" name " [(value " type ")] unit/T\n"
+      "  (release-handle--" name " (take--" name " value)))\n"))))
+
 (fn/private any-member [(item NominalType) (check (-> Value bool/T))] bool/T
   (match (get item kind)
     ((Record fields) (array/any fields (lambda [field] (check (get field value)))))
@@ -1032,7 +1093,9 @@
           ((Flags members) (write-flags out item members))
           ((Record fields) (write-record out item fields))
           ((Variant cases) (write-variant out item cases))
-          ((Tuple count) (write-tuple out item count)))))
+          ((Tuple count) (write-tuple out item count))
+          ((Resource module field) (write-resource out item module field)))))
+      (if (array/any items resource) (write-borrows out) ())
       (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads) ())
       (if bytes (write-byte-support out) ())
       (if strings (write-text-support out) ())
