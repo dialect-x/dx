@@ -983,8 +983,17 @@ def check_package_index(root):
     contract = package / 'wit'
     providers = package / 'host'
     contract.mkdir(parents=True)
-    (package / 'lib.dx').write_text('(library "display")')
+    (package / 'lib.dx').write_text('''(library "display"
+      (target extra (component "main.dx")
+        (world "demo:extra/guest@1.0.0" (path "contracts/extra")))
+      (target mirror (component "main.dx")
+        (world "demo:extra/guest@1.0.0" (path "contracts/mirror"))))''')
     shutil.copytree('app/viewport/wit', contract, dirs_exist_ok=True)
+    extra = 'package demo:extra@1.0.0; interface meter { read: func() -> u32; } world guest { export meter; }'
+    for name in ('extra', 'mirror'):
+        target = package / 'contracts' / name
+        target.mkdir(parents=True)
+        (target / 'extra.wit').write_text(extra)
     declarations = []
     for name, source in [('browser', browser), ('native', native)]:
         data = json.loads(Path(source).read_bytes())
@@ -994,6 +1003,12 @@ def check_package_index(root):
         host.mkdir(parents=True)
         (host / 'provider.json').write_text(json.dumps(data))
         (host / 'build.json').write_text('invalid recipe')
+    target_provider = {**declarations[-1], 'id': 'extra', 'module': 'demo:extra/meter@1.0.0',
+                       'functions': [{'name': 'read', 'signature': '() -> u32', 'grant': 'read'}]}
+    (providers / 'extra').mkdir()
+    target_file = providers / 'extra/provider.json'
+    target_file.write_text(json.dumps(target_provider))
+    declarations.insert(1, target_provider)
     app.mkdir()
     (app / 'wit').mkdir()
     (app / 'wit/consumer.wit').write_text('package test:consumer@1.0.0; world consumer {}')
@@ -1001,7 +1016,11 @@ def check_package_index(root):
     manifest.write_text('(library "consumer" (depend screen (path "../editable display")))')
     graph = ['deps', '--workspace', workspace, '--json']
     index = [*graph, '--package-index']
+    explicit = [*graph, '--wit', '--provider-dependency', 'screen']
     editable = json.loads(run(0, *index, app))
+    target = {'world': 'demo:extra/guest@1.0.0',
+              'contract': {'package': 'demo:extra@1.0.0', 'interfaces': ['demo:extra/meter@1.0.0'],
+                           'worlds': ['demo:extra/guest@1.0.0']}}
     assert editable['format'] == 'dx-package-index-v1'
     assert editable['graph'] == json.loads(run(0, *graph, app))
     assert editable['packages'] == {
@@ -1009,9 +1028,23 @@ def check_package_index(root):
                      'providers': []},
         'display': {'package': 'dx:viewport@0.1.0', 'interfaces': ['dx:viewport/metrics@0.1.0'],
                     'worlds': ['dx:viewport/provider@0.1.0', 'dx:viewport/widget@0.1.0'],
-                    'providers': [{**data, 'features': sorted(data['features'])} for data in declarations]},
+                    'providers': [{**data, 'features': sorted(data['features'])} for data in declarations],
+                    'targets': {'extra': target, 'mirror': target}},
     }
     assert editable == json.loads(run(0, *index, cwd=app))
+    indexed = json.loads(run(0, *explicit, app))
+    assert indexed['dependency'] == {'nickname': 'screen', 'library': 'display', 'directory': 'editable display'}
+    summary = {**editable['packages']['display'], 'providers': ['browser', 'extra', 'native']}
+    assert {key: value for key, value in indexed.items() if key != 'dependency'} == summary
+    mirror = package / 'contracts/mirror/extra.wit'
+    mirror.write_text(extra.replace('-> u32', '-> s32'))
+    for command in (index, explicit):
+        diagnostic = run(1, *command, app, invalid=True)
+        assert 'extra:' in diagnostic and 'u32' in diagnostic and 's32' in diagnostic, diagnostic
+    mirror.write_text(extra)
+    target_file.write_text(json.dumps({**target_provider, 'module': 'demo:extra/meter@1.0.1'}))
+    assert 'no interface demo:extra/meter@1.0.1' in run(1, *index, app, invalid=True)
+    target_file.write_text(json.dumps(target_provider))
     candidate = providers / 'native/provider.json'
     original = candidate.read_bytes()
     candidate.write_bytes(original.replace(b'width', b'height'))
@@ -1035,13 +1068,20 @@ def check_package_index(root):
     assert pinned['graph'] == json.loads(run(0, *graph, app))
     identity = next(item['git'] for item in pinned['graph']['libraries'] if item['name'] == 'display')
     assert identity['commit'] == commit
+    indexed = json.loads(run(0, *explicit, app))
+    assert indexed['git'] == identity
+    assert {key: value for key, value in indexed.items() if key not in ('dependency', 'git')} == summary
     assert run(0, *index, app) == pinned_output
     snapshot = app / '_build/dx-deps' / identity['digest']
-    untracked = snapshot / 'host/extra'
+    untracked = snapshot / 'host/outside-lock'
     untracked.mkdir()
     (untracked / 'provider.json').write_text('outside the lock')
     (snapshot / 'wit/extra.wit').write_text('outside the lock')
     assert run(0, *index, app) == pinned_output
+    target_snapshot = snapshot / 'contracts/extra/extra.wit'
+    target_snapshot.write_text(extra.replace('-> u32', '-> s32'))
+    assert 'differs from dx.lock' in run(1, *explicit, app, invalid=True)
+    target_snapshot.write_text(extra)
     (snapshot / 'host/native/provider.json').write_bytes(original + b' ')
     assert 'differs from dx.lock' in run(1, *index, app, invalid=True)
 

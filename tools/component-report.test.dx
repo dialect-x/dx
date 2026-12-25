@@ -128,9 +128,9 @@
     (binary (base64/encode (byte-array/literal 0 97 115 109 13 0 1 0 11 24 1 0 18
       100 120 58 118 105 101 119 47 115 105 122 101 64 49 46 48 46 48
       5 0 0)))
-    (owner (component-report/process (array/literal _ "--index-dependency" "wit-json"
-      "package dx:view@1.0.0;" "" "sizes" "view" "editable/view" "host/web/provider.json")
-      (text/format (encoded-line provider) "\n" contract)))
+    (owner (component-report/process (array/literal _ "--index-package" "sizes" "\"view\"" "editable/view")
+      (text/format (encoded-line provider) "\thost/web/provider.json\n\npackage dx:view@1.0.0;\t"
+        (encoded-line contract) "\n\n")))
     (check-exports (lambda [(data text/T)] (component-report/process
       (array/literal _ "--check-provider-component" "built.wasm")
       (text/format (encoded-line provider) "\n" binary "\n" data))))
@@ -164,7 +164,7 @@
         ((Err "built.wasm: no exact exported WIT interface dx:view/size@1.0.0") true)
         (_ false))
       (match (check-exports (text/replace exports "s32" "u32"))
-        ((Err "built.wasm: component exports differ from provider web: signature of width must be () -> s32") true)
+        ((Err "built.wasm: component exports differ from provider web: signature of width must be () -> s32 (found () -> u32)") true)
         (_ false))
       (match (check-builder builder)
         ((Ok {ready true :output}) (text/contains output "\"args\":[\"--example\",\"small runtime\",\"\"]"))

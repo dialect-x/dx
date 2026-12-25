@@ -570,6 +570,15 @@ component_command() (
     component_package "$resolved" "$dest" "${locked[@]}"
     packages+=("$resolved")
   done
+  if [[ $artifact == wit-frame ]]; then
+    local header
+    component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
+    IFS= read -r header <"$work/header"
+    printf '%s\t' "$header"
+    component_tool component wit --no-docs --json "$work/wit" | base64 | tr -d '\n'
+    printf '\n'
+    exit
+  fi
   local tool=component-input
   if [[ $artifact == wit* ]]; then tool=component-report; fi
   prepare_component_reader "$tool" "$compiler"
@@ -609,23 +618,7 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --index-package ]]; then
-      action=--index-package
-      component_discover . 1
-    elif [[ ${selection[0]-} == --index-pinned-package ]]; then
-      action=--index-pinned-package
-      index_fd=${selection[1]}
-      selection=()
-    elif [[ ${selection[0]-} == --provider-dependency ]]; then
-      action=--index-dependency
-      plan=("${selection[@]:1}")
-      component_discover
-    elif [[ ${selection[0]-} == --pinned-provider-dependency ]]; then
-      action=--index-pinned-dependency
-      index_fd=${selection[1]}
-      plan=("${selection[@]:2}")
-      selection=()
-    elif [[ ${selection[0]-} == --publish-pinned-provider ]]; then
+    if [[ ${selection[0]-} == --publish-pinned-provider ]]; then
       action=--check-pinned-provider-artifacts
       index_fd=${selection[1]}
       pin=("${selection[@]:2:3}")

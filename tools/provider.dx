@@ -138,7 +138,8 @@
         ((None) (raise (text/format "missing function " (get row name))))
         ((Some item)
           (if (text/= (get row signature) (get item signature)) (variant _ Ok ())
-            (raise (text/format "signature of " (get row name) " must be " (get row signature)))))))))
+            (raise (text/format "signature of " (get row name) " must be " (get row signature)
+              " (found " (get item signature) ")"))))))))
     (array/try-for-each actual (lambda [(item Function)] (result/T unit/T text/T)
       (if (array/any expected (lambda [row] (text/= (get row name) (get item name)))) (variant _ Ok ())
         (raise (text/format "unexpected function " (get item name))))))))
@@ -162,26 +163,37 @@
     (result/map-error (check-signatures (advertised data) (wit-functions rows))
       (lambda [why] (text/format "component exports differ from provider " (get data id) ": " why)))))
 
-; Returns the manifests whose complete declarations match the WIT package.
-(fn validate-manifests [(graph json/T) (info wit/Index) (files (array/T File))
+; Carries the graph and root package of one verified WIT selection.
+(struct Contract [(graph json/T) (info wit/Index)])
+
+(fn/private check-contract [(contract Contract) (items (array/T Manifest))] (result/T unit/T text/T)
+  (let/* [
+    (info (get contract info))
+    (matched (array/filter items (lambda [item] (includes (get info interfaces) (get item module)))))
+    (_ (if (= (array/length matched) 0) (return (variant _ Ok ())) ()))
+    (rows (try/result (wit/declarations (get contract graph) info (array/map matched (lambda [item] (get item module))))))]
+    (array/try-for-each matched (lambda [(item Manifest)] (result/T unit/T text/T)
+      (result/map-error (check-signatures
+        (wit-functions (array/filter rows (lambda [row] (text/= (get row module) (get item module)))))
+        (advertised item)) (lambda [why] (text/format (get item id) ": " why)))))))
+
+; Returns the manifests whose declarations match every selected contract that owns their interface.
+(fn validate-contracts [(root Contract) (targets (array/T Contract)) (files (array/T File))
   (discovered bool/T :default false)] (result/T (array/T Manifest) text/T)
   (let/* [
     (items (try/result (load files :discovered discovered)))
-    (modules (try/result (array/try-map items (lambda [(item Manifest)] (result/T text/T text/T)
-      (let module (get item module)
-        (if (includes (get info interfaces) module) (variant _ Ok module)
-          (raise (text/format (get item id) ": no interface " module " in " (get info package)))))))))
-    (rows (try/result (wit/declarations graph info modules)))
+    (contracts (array/prepend root targets))
     (_ (try/result (array/try-for-each items (lambda [(item Manifest)] (result/T unit/T text/T)
-      (result/map-error (check-signatures
-        (wit-functions (array/filter rows (lambda [row] (text/= (get row module) (get item module)))))
-        (advertised item)) (lambda [why] (text/format (get item id) ": " why)))))))]
+      (if (array/any contracts (lambda [contract] (includes (get (get contract info) interfaces) (get item module))))
+        (variant _ Ok ())
+        (raise (text/format (get item id) ": no interface " (get item module) " in " (get (get root info) package))))))))
+    (_ (try/result (array/try-for-each contracts (lambda [contract] (check-contract contract items)))))]
     (variant _ Ok items)))
 
 ; Returns checked provider IDs independently of a guest's retained imports or runtime grants.
 (fn validate [(graph json/T) (info wit/Index) (files (array/T File))
   (discovered bool/T :default false)] (result/T (array/T text/T) text/T)
-  (result/map (validate-manifests graph info files :discovered discovered)
+  (result/map (validate-contracts (new Contract graph info) (array/literal _) files :discovered discovered)
     (lambda [items] (array/map items (lambda [item] (get item id))))))
 
 (fn/private compare [(target Target) (module text/T) (functions (array/T Function)) (data Manifest)] Candidate

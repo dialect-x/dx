@@ -73,8 +73,11 @@ From the caller's package directory, use `dx deps --json --wit --provider-depend
 `NAME` is the dependency nickname from the caller's `lib.dx`.
 Use `--workspace DIR` before `--json` when the dependency is a sibling inside the granted workspace.
 
-For an editable dependency, the launcher reads its root `wit/` and its `host/<id>/provider.json` files.
+For an editable dependency, the launcher reads its root WIT, named component target contracts and `host/<id>/provider.json` files.
 The response includes the dependency's `nickname`, declared `library` name and workspace-relative `directory` alongside the WIT package and sorted provider IDs.
+The `targets` object maps component target names to their selected world and WIT contract.
+Each provider must match its exact interface and version in the root WIT or a target contract.
+When several contracts define that interface, their function signatures must all match the declaration.
 Each ID belongs to its declaring package, so separate dependencies can both declare an implementation called `default`.
 For a pinned dependency, the compiler checks the lock before indexing the selected manifest bytes and WIT files from its verified snapshot.
 The report adds a `git` object with the repository, full commit and inventory digest.

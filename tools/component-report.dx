@@ -79,10 +79,8 @@
       (text/append out ")")
       (text/of-builder out))))
 
-(struct/private Indexed [(graph json/T) (info wit/Index)])
-
 (fn/private read-index [(header text/T) (world text/T) (source text/T)]
-  (result/T Indexed text/T)
+  (result/T provider/Contract text/T)
   (let/* [
     (root (match (text/split header " ")
       ((:array "package" id) :when (text/ends-with id ";")
@@ -92,7 +90,7 @@
     (info (try/result (wit/index root graph)))
     (_ (if (or (text/= world "") (array/any (get info worlds) (lambda [name] (text/= name world)))) ()
       (raise (text/format "Expected WIT world " world " in " root))))]
-    (variant _ Ok (new Indexed graph info))))
+    (variant _ Ok (new provider/Contract graph info))))
 
 (struct/private DependencyOwner [(nickname text/T) (library text/T) (directory text/T)] :derive [json/Encode])
 (struct/private DependencyIndex [(dependency DependencyOwner) (package text/T) (interfaces (array/T text/T))
@@ -101,31 +99,20 @@
 (struct/private PinnedDependencyIndex [(dependency DependencyOwner) (git GitPin) (package text/T)
   (interfaces (array/T text/T)) (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
 
-(fn/private index-report [(header text/T) (world text/T) (source text/T) (structured bool/T)
-  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)
-  (owner (option/T DependencyOwner) :default (variant _ None))
-  (pin (option/T GitPin) :default (variant _ None))] (result/T text/T text/T)
+; Formats an index of the root package declared by wasm-tools and checks any selected world.
+(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
+  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
   (let/* [
     ({:graph :info} (try/result (read-index header world source)))
     (root (get info package))
     (ids (if (= (array/length files) 0) (array/literal text/T) (try/result (provider/validate graph info files :discovered discovered))))
     (plain (= (array/length ids) 0))]
     (if structured
-      (result/map-error (match owner
-        ((Some dependency)
-          (match pin
-            ((Some git) (json/write (new PinnedDependencyIndex dependency git root (get info interfaces) (get info worlds) ids)))
-            (_ (json/write (new DependencyIndex dependency root (get info interfaces) (get info worlds) ids)))))
-        (_ (if plain (json/write info)
-          (json/write (new Checked root (get info interfaces) (get info worlds) ids))))) (lambda [_] "Invalid WIT index"))
+      (result/map-error (if plain (json/write info)
+        (json/write (new Checked root (get info interfaces) (get info worlds) ids))) (lambda [_] "Invalid WIT index"))
       (variant _ Ok (text/format "(package " (json/quote root)
         (group "interfaces" (get info interfaces)) (group "worlds" (get info worlds))
         (if plain "" (group "providers" ids)) ")")))))
-
-; Formats an index of the root package declared by wasm-tools and checks any selected world.
-(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
-  (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
-  (index-report header world source structured :files files :discovered discovered))
 
 (struct/private Checked [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
   (providers (array/T text/T))] :derive [json/Encode])
@@ -135,24 +122,63 @@
 
 (struct/private IndexedTarget [(world text/T) (contract wit/Index)] :derive [json/Encode])
 
-(fn/private index-targets [(source text/T)] (result/T text/T text/T)
+(fn/private contract-row [(row text/T)] (result/T provider/Contract text/T)
+  (match (text/split-once row "\t")
+    ((Some [header encoded])
+      (let/* [
+        (bytes (try/result (base64/decode encoded) :map-error (lambda [_] "Invalid WIT graph encoding")))
+        (graph (try/result (utf8/decode bytes) :map-error (lambda [_] "Invalid UTF-8 in WIT graph")))]
+        (read-index header "" graph)))
+    (_ (raise "Invalid WIT contract row"))))
+
+(fn/private dependency-identity [(args (array/T text/T))]
+  (result/T (pair/T (option/T DependencyOwner) (option/T GitPin)) text/T)
+  (match args
+    ((:array) (variant _ Ok (pair/make (variant _ None) (variant _ None))))
+    ((:array nickname label directory :rest git)
+      (let/* [
+        (library (try/result ((json/read-as text/T) label) :map-error text/of))
+        (pin (match git
+          ((:array) (variant (option/T GitPin) None))
+          ((:array repository commit digest) (variant _ Some (new GitPin repository commit digest)))
+          (_ (raise "Invalid dependency pin"))))]
+        (variant _ Ok (pair/make (variant _ Some (new DependencyOwner nickname library directory)) pin))))
+    (_ (raise "Invalid dependency identity"))))
+
+(fn/private package-index [(source text/T) (owner (option/T DependencyOwner)) (pin (option/T GitPin))]
+  (result/T text/T text/T)
   (let/* [
     (lines (iter/of-array (text/lines source)))
-    (package (try/result (json/read (try/result (line lines))) :map-error text/of))
-    (members (match package ((Object items) items) (_ (raise "Expected a package index"))))
-    (targets (try/result (array/try-map (array/of-iter lines) (lambda [row] (result/T json/Member text/T)
+    (files (try/result (locked-manifests lines)))
+    (root (try/result (contract-row (try/result (line lines)))))
+    (rows (array/of-iter (iter/take-while lines (lambda [row] (! (text/= row ""))))))
+    (contracts (try/result (array/try-map (array/of-iter lines) contract-row)))
+    (targets (try/result (array/try-map rows (lambda [row] (result/T json/Member text/T)
       (match (text/split row "\t")
-        ((:array label world index)
+        ((:array label world slot)
           (let/* [
             (name (try/result ((json/read-as text/T) label) :map-error text/of))
-            (contract (try/result ((json/read-as wit/Index) index) :map-error text/of))
+            (at (try/option (text/parse-i32 slot) :error "Invalid target contract slot"))
+            (contract (get (if (= at 0) root (try/option (array/maybe-get contracts (- at 1))
+              :error "Missing target contract slot")) info))
             (_ (if (array/any (get contract worlds) (lambda [id] (text/= id world))) ()
               (raise (text/format "Target " name ": expected WIT world " world " in " (get contract package)))))]
             (variant _ Ok (new json/Member name (json/of (new IndexedTarget world contract))))))
-        (_ (raise "Invalid target contract row")))))))]
-    (result/map-error (json/write (variant json/T Object
-      (array/prepend (new json/Member "targets" (variant json/T Object targets)) members)))
-      (lambda [_] "Cannot encode package target contracts"))))
+        (_ (raise "Invalid target contract row")))))))
+    (providers (try/result (provider/validate-contracts root contracts files :discovered true)))
+    ({package name :interfaces :worlds} (get root info))
+    (report (match owner
+      ((Some dependency)
+        (let ids (array/map providers (lambda [item] (get item id)))
+          (match pin
+            ((Some git) (json/of (new PinnedDependencyIndex dependency git name interfaces worlds ids)))
+            (_ (json/of (new DependencyIndex dependency name interfaces worlds ids))))))
+      (_ (json/of (new IndexedPackage name interfaces worlds providers)))))
+    (output (match report
+      ((Object items) :when (> (array/length targets) 0)
+        (variant json/T Object (array/prepend (new json/Member "targets" (variant json/T Object targets)) items)))
+      (_ report)))]
+    (result/map-error (json/write output) (lambda [_] "Cannot encode package index"))))
 
 (struct/private Destination [(id text/T) (directory text/T) (inventory text/T)] :derive [json/Encode])
 (struct/private Plan [(target text/T) (triple text/T) (profile text/T) (providers (array/T Destination))]
@@ -676,42 +702,17 @@
         (output (try/result (index header world (text/join-iter input "\n") (text/= format "wit-json")
           :files files :discovered (text/= action "--discover-providers"))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array (:as (:or "--index-package" "--index-pinned-package") action) "wit-json" header "" :rest paths)
+    ((:array "--index-package" :rest identity)
       (let/* [
-        (input (iter/of-array (text/split source "\n")))
-        (files (try/result (if (text/= action "--index-pinned-package")
-          (locked-manifests input)
-          (array/try-map paths (lambda [path] (manifest path input))))))
-        ({:graph :info} (try/result (read-index header "" (text/join-iter input "\n"))))
-        (providers (try/result (provider/validate-manifests graph info files :discovered true)))
-        (output (try/result (json/write (new IndexedPackage (get info package) (get info interfaces) (get info worlds) providers))
-          :map-error (lambda [_] "Invalid WIT index")))]
+        ([owner pin] (try/result (dependency-identity identity)))
+        (output (try/result (package-index source owner pin)))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--index-targets")
-      (result/map (index-targets source) (lambda [output] (new provider-report/Reply true output))))
     ((:array "--plan-providers" "wit-json" header world target triple profile :rest paths)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
         (output (try/result (json/write build) :map-error (lambda [_] "Invalid provider build plan")))]
-        (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--index-dependency" "wit-json" header "" nickname library directory :rest paths)
-      (let/* [
-        (input (iter/of-array (text/split source "\n")))
-        (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
-        (owner (variant option/T Some (new DependencyOwner nickname library directory)))
-        (output (try/result (index-report header "" (text/join-iter input "\n") true
-          :files files :discovered true :owner owner)))]
-        (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--index-pinned-dependency" "wit-json" header "" nickname library directory repository commit digest)
-      (let/* [
-        (input (iter/of-array (text/split source "\n")))
-        (files (try/result (locked-manifests input)))
-        (owner (variant option/T Some (new DependencyOwner nickname library directory)))
-        (pin (variant option/T Some (new GitPin repository commit digest)))
-        (output (try/result (index-report header "" (text/join-iter input "\n") true
-          :files files :discovered true :owner owner :pin pin)))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--check-provider-artifacts" "wit-json" header world target triple profile id path :rest paths)
       (let/* [

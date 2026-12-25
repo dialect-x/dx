@@ -1508,7 +1508,7 @@ require_target_entry() {
   fi
 }
 component_target() {
-  if [[ $5 == wit || $5 == wit-json || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+  if [[ $5 == wit || $5 == wit-json || $5 == wit-frame || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
     source "$repo/tools/component-command.sh"
     component_command "$@"
   elif [[ ${9-} == --discover-providers ]]; then
@@ -1595,124 +1595,130 @@ append_provider_dependencies() {
   done <<<"$frame"
 }
 
-# Assembles one report after the compiler and every package index succeed.
-package_index_command() (
-  local compiler=$1 root=$2 dir=$3 graph library directory wit manifests destination manifest_fd index path separator=
-  local target world target_wit contract run_module=
+# Stages one complete WIT selection with the same checks used for component builds.
+package_contract_frame() (
+  local compiler=$1 root=$2 destination=$3
   local -a packages
+  mapfile -t packages <<<"$4"
+  cd -P -- "$destination"
+  component_target "$compiler" "$root" "" "" wit-frame "" -- "" "${packages[@]}"
+)
+
+# Reads the package's provider manifests or writes the verified rows supplied by the compiler.
+package_provider_frame() (
+  local destination=$1 pin=$2 manifests=$3 optional=$4 path encoded
+  local -a selection=()
+  shopt -s nullglob dotglob
+  if [[ -n $pin ]]; then
+    if [[ -n $manifests ]]; then printf '%s\n' "$manifests"; fi
+  else
+    cd -P -- "$destination"
+    component_discover . "$optional"
+    for path in "${selection[@]}"; do
+      encoded=$(component_manifest "$path")
+      printf '%s\t%s\n' "$encoded" "$path"
+    done
+  fi
+  printf '\n'
+)
+
+# Assembles one report after the compiler and every selected package index succeed.
+package_index_command() (
+  local compiler=$1 root=$2 dir=$3 nickname=${4-} graph library directory wit manifests pin destination index separator=
+  local target world target_wit slot count run_module= work
+  local -a identity=() git=()
   local -A contracts=()
-  local work
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
-  provider_dependency_query "$compiler" "$root" "$dir" --package-index >"$work/frame"
+  provider_dependency_query "$compiler" "$root" "$dir" --package-index "$nickname" >"$work/frame"
   source "$repo/tools/component-command.sh"
+  prepare_component_reader component-report "$compiler"
   {
     IFS= read -r -d '' graph
-    printf '{"format":"dx-package-index-v1","graph":%s,"packages":{' "$graph"
+    if [[ -z $nickname ]]; then
+      printf '{"format":"dx-package-index-v1","graph":%s,"packages":{' "$graph"
+    fi
     while IFS= read -r -d '' library; do
       IFS= read -r -d '' directory
       IFS= read -r -d '' wit
+      IFS= read -r -d '' pin
       IFS= read -r -d '' manifests
       destination=$(provider_dependency_directory "$root" "$directory")
-      packages=()
-      while IFS= read -r path; do packages+=("$path"); done <<<"$wit"
-      if [[ ${packages[0]} == :pin:* ]]; then
-        # The component adapter adds the blank line between the manifest rows and the WIT graph.
-        if [[ -n $manifests ]]; then exec {manifest_fd}<<<"$manifests"
-        else exec {manifest_fd}</dev/null
+      identity=()
+      if [[ -n $nickname ]]; then
+        identity=("$nickname" "$library" "$directory")
+        if [[ -n $pin ]]; then
+          mapfile -t git <<<"$pin"
+          identity+=("${git[@]}")
         fi
-        index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" \
-          --index-pinned-package "$manifest_fd" -- "" "${packages[@]}")
-        exec {manifest_fd}<&-
-      else
-        index=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" --index-package -- "" "${packages[@]}")
       fi
-      IFS= read -r -d '' target
-      if [[ -n $target ]]; then
-        contracts=()
-        contracts["$wit"]=$index
-        {
-          printf '%s\n' "$index"
-          while [[ -n $target ]]; do
-            IFS= read -r -d '' world
-            IFS= read -r -d '' target_wit
-            contract=${contracts[$target_wit]-}
-            if [[ -z $contract ]]; then
-              packages=()
-              while IFS= read -r path; do packages+=("$path"); done <<<"$target_wit"
-              contract=$(cd -P -- "$destination" && component_target "$compiler" "$root" "" "" wit-json "" -- "" "${packages[@]}")
-              contracts["$target_wit"]=$contract
-            fi
-            printf '%s\t%s\t%s\n' "$target" "$world" "$contract"
-            IFS= read -r -d '' target
-          done
-        } >|"$work/targets"
-        if [[ -z $run_module ]]; then prepare_component_reader component-report "$compiler"; fi
-        index=$("${wasm_runner[@]}" "$run_module" --index-targets <"$work/targets")
+      contracts=()
+      contracts["$wit"]=0
+      count=0
+      {
+        package_provider_frame "$destination" "$pin" "$manifests" "$(( ${#identity[@]} == 0 ))"
+        package_contract_frame "$compiler" "$root" "$destination" "$wit"
+        while IFS= read -r -d '' target && [[ -n $target ]]; do
+          IFS= read -r -d '' world
+          IFS= read -r -d '' target_wit
+          slot=${contracts[$target_wit]-}
+          if [[ -z $slot ]]; then
+            slot=$(( ++count ))
+            package_contract_frame "$compiler" "$root" "$destination" "$target_wit" >|"$work/contract-$slot"
+            contracts["$target_wit"]=$slot
+          fi
+          printf '%s\t%s\t%s\n' "$target" "$world" "$slot"
+        done
+        printf '\n'
+        for (( slot=1; slot<=count; ++slot )); do cat "$work/contract-$slot"; done
+      } >|"$work/contracts"
+      index=$("${wasm_runner[@]}" "$run_module" --index-package "${identity[@]}" <"$work/contracts")
+      if [[ -n $nickname ]]; then printf '%s\n' "$index"
+      else printf '%s%s:%s' "$separator" "$library" "$index"
       fi
-      printf '%s%s:%s' "$separator" "$library" "$index"
       separator=,
     done
-    printf '}}\n'
+    if [[ -z $nickname ]]; then printf '}}\n'; fi
   } <"$work/frame" >"$work/index"
   cat "$work/index"
 )
 
-# Indexes the selected dependency or publishes a stage against an exact Git pin.
-provider_index_command() (
+# Publishes a stage against an exact Git pin.
+publish_pinned_provider() (
   local compiler=$1 root=$2 dir=$3 nickname=$4 dependency library directory destination kind
-  local repository commit digest world wit count i path provider_index_fd inventory plan relative
-  local -a packages=() rebased=()
+  local repository commit digest world wit count i path provider_index_fd inventory relative
+  local -a rebased=()
   shift 4
-  dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname" "${1-}")
+  dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname" "$1")
   exec {provider_index_fd}<<<"$dependency"
   {
     IFS= read -r kind
+    if [[ $kind != git ]]; then
+      echo "Expected a direct Git dependency named $nickname" >&2
+      return 1
+    fi
     IFS= read -r library
     IFS= read -r directory
+    IFS= read -r repository
+    IFS= read -r commit
+    IFS= read -r digest
+    IFS= read -r world
+    IFS= read -r count
+    destination=$(provider_dependency_directory "$root" "$directory")
+    relative=${destination#"${dir%/}/"}
+    for (( i=0; i<count; ++i )); do
+      IFS= read -r path
+      if [[ $path == :pin:* ]]; then rebased+=(":pin:$relative/${path#:pin:}")
+      else rebased+=("$relative/$path")
+      fi
+    done
   } <&"$provider_index_fd"
-  destination=$(provider_dependency_directory "$root" "$directory")
-  if [[ $kind == git ]]; then
-    {
-      IFS= read -r repository
-      IFS= read -r commit
-      IFS= read -r digest
-      IFS= read -r world
-      IFS= read -r count
-      for (( i=0; i<count; ++i )); do
-        IFS= read -r wit
-        packages+=("$wit")
-      done
-    } <&"$provider_index_fd"
-    if (( $# )); then
-      inventory=$5
-      [[ $inventory == /* ]] || inventory=$dir/$inventory
-      relative=${destination#"${dir%/}/"}
-      for path in "${packages[@]}"; do
-        if [[ $path == :pin:* ]]; then rebased+=(":pin:$relative/${path#:pin:}")
-        else rebased+=("$relative/$path")
-        fi
-      done
-      cd -P -- "$dir"
-      component_target "$compiler" "$root" "" "" wit-json "" \
-        --publish-pinned-provider "$provider_index_fd" "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
-        -- "$world" "${rebased[@]}"
-    else
-      cd -P -- "$destination"
-      component_target "$compiler" "$root" "" "" wit-json "" \
-        --pinned-provider-dependency "$provider_index_fd" "$nickname" "$library" "$directory" \
-        "$repository" "$commit" "$digest" -- "" "${packages[@]}"
-    fi
-  elif (( $# )); then
-    echo "Expected a direct Git dependency named $nickname" >&2
-    return 1
-  else
-    plan=$(provider_dependency_query "$compiler" "$root" "$destination" --root-wit)
-    while IFS= read -r path; do packages+=("$path"); done <<<"$plan"
-    cd -P -- "$destination"
-    component_target "$compiler" "$root" "" "" wit-json "" \
-      --provider-dependency "$nickname" "$library" "$directory" -- "" "${packages[@]}"
-  fi
+  inventory=$5
+  [[ $inventory == /* ]] || inventory=$dir/$inventory
+  cd -P -- "$dir"
+  component_target "$compiler" "$root" "" "" wit-json "" \
+    --publish-pinned-provider "$provider_index_fd" "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
+    -- "$world" "${rebased[@]}"
 )
 
 dependencies() {
@@ -1907,7 +1913,7 @@ dependencies() {
     exit
   fi
   if [[ -n $provider_dependency ]]; then
-    provider_index_command "$compiler" "$root" "$dir" "$provider_dependency"
+    package_index_command "$compiler" "$root" "$dir" "$provider_dependency"
     exit
   fi
   if [[ $query == wit* && -z $name ]]; then
@@ -2125,7 +2131,7 @@ if [[ $mode == build && ${1-} == --publish-pinned-provider ]]; then
     echo 'Expected a library inside the granted workspace without :: in its path.' >&2
     exit 1
   fi
-  provider_index_command "$standalone" "$root" "$dir" "${@:2}"
+  publish_pinned_provider "$standalone" "$root" "$dir" "${@:2}"
   exit
 fi
 if [[ ${1-} == --target ]]; then

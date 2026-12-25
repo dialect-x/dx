@@ -103,7 +103,9 @@ The target entries use fully qualified contract names and work with the same man
 Command targets still appear in the library graph.
 
 The index reads editable inputs from disk and checks pinned inputs against the same lock used by the compiler.
-It validates the complete declarations of discovered providers against the WIT interfaces.
+It finds each provider's exact interface and version in the root package of the library or one of its component targets.
+The declaration must match the function signatures in every indexed contract that defines that interface.
+Provider declarations appear once, even when several targets share their contract.
 An invalid input fails the command before it prints any report.
 The command runs offline and leaves builders, published artifacts and lockfiles untouched.
 Use [provider resolution](providers.md#checking-an-application) to choose an implementation for a particular guest.

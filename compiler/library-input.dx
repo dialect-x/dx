@@ -267,20 +267,38 @@
     (variant _ Ok (text/format (text/join rows "") "\u0000"))))
 
 ; Frames the graph, root and target WIT locations and verified provider inputs for the index launcher.
-(fn package-index-frame [(dir text/T) (workspace text/T)] (result/T text/T text/T)
+; A nickname selects the package of one direct dependency.
+(fn package-index-frame [(dir text/T) (workspace text/T) (nickname text/T :default "")] (result/T text/T text/T)
   (let/* [
-    (graph (try/result (report-graph dir workspace read-local)))
-    (rows (try/result (array/try-map (library/packages graph) (lambda [package] (result/T text/T text/T)
+    (editable (if (text/= nickname "") (variant (option/T text/T) None)
+      (let data (try/result (provider-root dir workspace))
+        (if (has-provider-pin data nickname) (variant _ None)
+          (variant _ Some (array/get (try/result (editable-provider data dir nickname workspace)) 1))))))
+    (graph (try/result (report-graph (option/value-or editable dir) workspace read-local)))
+    (packages (library/packages graph))
+    (selected (if (text/= nickname "") packages
+      (let/* [
+        (base (match editable
+          ((Some owner) owner)
+          (_ (pinned-directory (library/root-manifest graph) dir nickname))))
+        (package (try/option (array/find packages (lambda [item] (text/= base (get item directory))))
+          :error (text/format "No indexed library for dependency " nickname)))]
+        (array/literal _ package))))
+    (rows (try/result (array/try-map selected (lambda [package] (result/T text/T text/T)
       (let/* [
         (name (get package name))
         (base (get package directory))
         (wit (try/result (wit-arguments graph base (array/literal text/T (path/join base "wit")))))
-        (manifests (match (get package snapshot)
+        ([pin manifests] (match (get package snapshot)
           ((Some snapshot)
-            (text/join (try/result (locked-provider-rows (new LockedProvider base snapshot) name :required false)) "\n"))
-          (_ "")))
+            (let entry (get snapshot entry)
+              (pair/make (text/format (get entry repository) "\n" (get entry commit) "\n" (get entry digest))
+                (text/join (try/result (locked-provider-rows (new LockedProvider base snapshot) name
+                  :required (! (text/= nickname "")))) "\n"))))
+          (_ (pair/make "" ""))))
         (targets (try/result (package-target-frame graph package)))]
-        (variant _ Ok (text/format (json/quote name) "\u0000" base "\u0000" (text/join wit "\n") "\u0000" manifests "\u0000" targets)))))))]
+        (variant _ Ok (text/format (json/quote name) "\u0000" base "\u0000" (text/join wit "\n") "\u0000"
+          pin "\u0000" manifests "\u0000" targets)))))))]
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
 ; Describes the current dependency graph in either supported output format.
