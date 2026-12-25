@@ -708,6 +708,9 @@
 
 (struct/private ExportOutput [(source text/Builder) (mut owner i32/T)])
 
+(fn/private exported [(external text/T)] text/T
+  (text/format "; Exports `" external "` through the canonical ABI.\n"))
+
 (fn/private write-indirect [(output ExportOutput) (result Value) (body text/T) (label text/T) (external text/T)] unit/T
   (let/* [
     (out (get output source))
@@ -719,8 +722,9 @@
       (if (has-payload result) (text/append out "\n        (global/set wit-result-area (wit-types/area-mark))") ())
       (write-stores out layout "value" "0" 0 "        ")
       (text/append out (text/format "\n        (global/set wit-result-owner " owner ")\n        0))))\n"
-        "(export " (json/quote external) " " label ")\n"
+        (exported external) "(export " (json/quote external) " " label ")\n"
         "\n(fn/private wit-post--" label " [(pointer i32/T)] unit/T\n  (wit-result-post pointer " owner "))\n"
+        "; Releases the result of `" external "` after the caller has read it.\n"
         "(export/values " (json/quote (text/format "cabi_post_" external)) " wit-post--" label ")\n")))))
 
 (fn/private export-call [(label text/T) (params (array/T Value)) (indirect-params bool/T) (track-inputs bool/T) (indent text/T)] text/T
@@ -752,6 +756,7 @@
     ({:module :field params (:array (Handle _ resource))} :when (text/starts-with field "[dtor]")
       (text/append (get output source) (text/format "\n; Destroys the WIT resource `" (get resource name) "`.\n(fn/private " label
         " [(representation i32/T)] unit/T\n  (wit-implementation/" label " (wit-types/remove--" (get resource name) " representation)))\n"
+        "; Exports the destructor of the WIT resource `" (get resource name) "`.\n"
         "(export/values " (json/quote (text/format module "#" field)) " " label ")\n")))
     (_ (write-function-export output item label track-inputs))))
 
@@ -782,7 +787,7 @@
       (text/append out (text/format "\n; Adapts the WIT export `" external "`.\n(fn/private " label
         " [" raw-bindings "] " abi "\n"))
       (if indirect (write-indirect output result body label external)
-        (text/append out (text/format "  " (lower-result result body) ")\n("
+        (text/append out (text/format "  " (lower-result result body) ")\n" (exported external) "("
           directive " " (json/quote external) " " label ")\n"))))))
 
 (fn/private result-ownership [(out text/Builder) (payloads bool/T)] unit/T
@@ -945,7 +950,7 @@
         "    (do\n" (if guard-result
           (if import-results "      (if (wit-types/import-active) () (wit-result-ready))\n" "      (wit-result-ready)\n") "")
         "      (if (= size 0) alignment " allocate "))\n    (trap)))\n"
-        "(export \"cabi_realloc\" wit-realloc)\n")))))
+        "; Exports the allocator that callers use for arguments.\n(export \"cabi_realloc\" wit-realloc)\n")))))
 
 ; Checks an implementation's namespace path before placing it in source.
 (fn implementation-module [(source text/T)] bool/T
@@ -965,7 +970,7 @@
     (parameters (or payload-parameters (array/any items (lambda [item] (indirect-parameters (get item params))))))
     (memory (or incoming indirect parameters))]
     (do
-      (text/append out (text/format "; @module\n; Adapts exports for `" world "`.\n\n(module/exports explicit)\n"))
+      (text/append out (text/format "; @module\n; Adapts exports for `" world "`.\n\n; Limits the component to its canonical ABI exports.\n(module/exports explicit)\n"))
       (if (> (array/length items) 0)
         (text/append out (text/format "(import " implementation " :as wit-implementation)\n"))
         ())
@@ -976,7 +981,7 @@
       (if memory
         (if (array/any items (lambda [item] (and (text/= (get item module) "$root") (text/= (get item label) "memory"))))
           (raise "A world function named memory conflicts with canonical ABI memory")
-          (text/append out "\n(export \"memory\" (memory wit-types/abi-memory))\n"))
+          (text/append out "\n; Exports the memory that holds canonical values.\n(export \"memory\" (memory wit-types/abi-memory))\n"))
         ())
       (if indirect (result-ownership out payload-results) ())
       (if (or parameters import-results)

@@ -1,0 +1,126 @@
+; @module
+; Counts line feeds in WASI files or standard input.
+
+(import incoming)
+(import wit-type)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; WASI accepts at most this many bytes in one flushed write.
+(global/private write-limit i32/T 4096)
+
+(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T) (start i32/T)] (result/T unit/T text/T)
+  (let left (- (byte-array/length bytes) start)
+    (if (= left 0) (variant _ Ok ())
+      (let/* [
+        (limit (global/get write-limit))
+        (end (+ start (if (> left limit) limit left)))
+        (chunk (try/option (byte-array/slice bytes start end) :error "invalid output range"))
+        (_ (try/result (incoming/streams--output-stream--blocking-write-and-flush out chunk) :map-error stream-message))]
+        (write-bytes out bytes end)))))
+
+(fn/private write-line [(out wit-type/resource--output-stream) (line text/T)] (result/T unit/T text/T)
+  (match (utf8/encode (text/format line "\n"))
+    ((Ok bytes) (write-bytes out bytes 0))
+    (_ (raise "invalid Unicode output"))))
+
+; Consumes the resource inside a stream failure.
+(fn/private stream-message [(why wit-type/variant--stream-error)] text/T
+  (match why
+    ((case-closed) "stream closed")
+    ((case-last-operation-failed item)
+      (let message (incoming/error--error--to-debug-string item)
+        (do (wit-type/drop--error item) message)))))
+
+(fn/private line-feeds [(bytes byte-array/T) (index i32/T) (count i32/T)] i32/T
+  (if (= index (byte-array/length bytes)) count
+    (line-feeds bytes (+ index 1) (if (= (byte-array/get bytes index) 10) (+ count 1) count))))
+
+(fn/private count-stream [(stream wit-type/resource--input-stream) (count i64/T)] (result/T i64/T text/T)
+  (match (incoming/streams--input-stream--blocking-read stream (i64/from-i32 65536))
+    ((Ok bytes) (count-stream stream (i64/+ count (i64/from-i32 (line-feeds bytes 0 0)))))
+    ((Err (case-closed)) (variant _ Ok count))
+    ((Err why) (raise (stream-message why)))))
+
+; Drops the stream whether or not reading succeeds.
+(fn/private count-owned [(stream wit-type/resource--input-stream)] (result/T i64/T text/T)
+  (let total (count-stream stream (i64/from-i32 0))
+    (do (wit-type/drop--input-stream stream) total)))
+
+(fn/private error-message [(code wit-type/enum--error-code)] text/T
+  (match code
+    ((case-no-entry) "no such file")
+    ((case-access) "permission denied")
+    ((case-not-permitted) "operation not permitted")
+    ((case-is-directory) "is a directory")
+    ((case-not-directory) "not a directory")
+    ((case-name-too-long) "name too long")
+    (_ (text/format "WASI error " (wit-type/ordinal--error-code code)))))
+
+; Returns the path below a preopened directory.
+(fn/private below [(directory text/T) (path text/T)] (option/T text/T)
+  (if (text/= directory ".")
+    (if (text/starts-with path "/") (variant _ None) (variant _ Some path))
+    (let prefix (if (text/ends-with directory "/") directory (text/format directory "/"))
+      (match (text/split-once path prefix)
+        ((Some ["" rest]) (variant _ Some rest))
+        (_ (variant _ None))))))
+
+(fn/private open [(directory wit-type/resource--descriptor) (path text/T)] (result/T wit-type/resource--descriptor text/T)
+  (result/map-error (incoming/types--descriptor--open-at directory
+    (wit-type/singleton--path-flags (variant _ flag-symlink-follow)) path
+    (wit-type/empty--open-flags) (wit-type/singleton--descriptor-flags (variant _ flag-read))) error-message))
+
+(fn/private count-file [(directories (array/T (pair/T wit-type/resource--descriptor text/T))) (path text/T)] (result/T i64/T text/T)
+  (let/* [
+    (found (array/find-map directories (lambda [[directory name]]
+      (option/map (below name path) (lambda [rest] (pair/make directory rest))))))
+    ([directory rest] (try/option found :error "outside the granted directories"))
+    (file (try/result (open directory rest)))
+    (stream (result/map-error (incoming/types--descriptor--read-via-stream file (i64/from-i32 0)) error-message))
+    (total (result/and-then stream count-owned))]
+    (do
+      ; The stream is a child of the descriptor, so it is dropped first.
+      (wit-type/drop--descriptor file)
+      total)))
+
+(fn/private report [(out wit-type/resource--output-stream) (errors wit-type/resource--output-stream) (label text/T)
+  (total (result/T i64/T text/T))] bool/T
+  (match total
+    ((Ok count) (result/is-ok (write-line out (if (text/= label "") (text/of count) (text/format count " " label)))))
+    ((Err why)
+      (do
+        (write-line errors (text/format "line-count: " (if (text/= label "") "standard input" label) ": " why))
+        false))))
+
+(fn/private count-inputs [(out wit-type/resource--output-stream) (errors wit-type/resource--output-stream) (paths (array/T text/T))] bool/T
+  (if (= (array/length paths) 0)
+    (report out errors "" (count-owned (incoming/stdin--get-stdin)))
+    (let/* [
+      (directories (incoming/preopens--get-directories))
+      (succeeded (array/fold paths true (lambda [all path]
+        (let one (report out errors path (count-file directories path))
+          (and all one)))))]
+      (do
+        (array/for-each directories (lambda [[directory _]] (wit-type/drop--descriptor directory)))
+        succeeded))))
+
+; Prints one count per path, or the count of standard input when no path is given.
+; Continues after an unreadable path and reports failure at the end.
+(fn run--run [] (result/T unit/T unit/T)
+  (let/* [
+    (arguments (incoming/environment--get-arguments))
+    (paths (array/init (if (= (array/length arguments) 0) 0 (- (array/length arguments) 1))
+      (lambda [index] (array/get arguments (+ index 1)))))
+    (out (incoming/stdout--get-stdout))
+    (errors (incoming/stderr--get-stderr))
+    (succeeded (count-inputs out errors paths))]
+    (do
+      (wit-type/drop--output-stream out)
+      (wit-type/drop--output-stream errors)
+      (if succeeded (variant _ Ok ()) (variant _ Err ())))))

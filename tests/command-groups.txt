@@ -5,6 +5,7 @@ all frame-page node --test host/gpu/web/frame.test.mjs
 all component-imports script tests/commands/component-imports.sh
 all component-boolean script tests/commands/component-boolean.sh
 all component-string script tests/commands/component-string.sh --native
+all line-count script tests/commands/line-count.sh
 all effect-model script verify/effect.sh --compiler
 all compile-evaluator node tests/compile-evaluator.mjs
 all compile-transport node tests/compile-transport.mjs @compiler

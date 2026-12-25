@@ -1,0 +1,138 @@
+; @module
+; Declares imports for `dx:line-count/command@0.1.0`.
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+(import std/pair)
+
+; Imports `wasi:cli/environment@0.2.6#get-arguments`.
+(import/fn raw--environment--get-arguments "wasi:cli/environment@0.2.6" "get-arguments" [i32/T] unit/T)
+
+; Calls `wasi:cli/environment@0.2.6#get-arguments` with typed values.
+(fn environment--get-arguments [] (array/T text/T)
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--environment--get-arguments address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (wit-types/read-list--string (memory/load-i32 wit-types/abi-memory :offset 0 address) (memory/load-i32 wit-types/abi-memory :offset 4 address)))))
+
+; Imports `wasi:cli/stderr@0.2.6#get-stderr`.
+(import/fn raw--stderr--get-stderr "wasi:cli/stderr@0.2.6" "get-stderr" [] i32/T)
+
+; Calls `wasi:cli/stderr@0.2.6#get-stderr` with typed values.
+(fn stderr--get-stderr [] wit-types/resource--output-stream
+  (wit-types/of-own--output-stream (raw--stderr--get-stderr)))
+
+; Imports `wasi:cli/stdin@0.2.6#get-stdin`.
+(import/fn raw--stdin--get-stdin "wasi:cli/stdin@0.2.6" "get-stdin" [] i32/T)
+
+; Calls `wasi:cli/stdin@0.2.6#get-stdin` with typed values.
+(fn stdin--get-stdin [] wit-types/resource--input-stream
+  (wit-types/of-own--input-stream (raw--stdin--get-stdin)))
+
+; Imports `wasi:cli/stdout@0.2.6#get-stdout`.
+(import/fn raw--stdout--get-stdout "wasi:cli/stdout@0.2.6" "get-stdout" [] i32/T)
+
+; Calls `wasi:cli/stdout@0.2.6#get-stdout` with typed values.
+(fn stdout--get-stdout [] wit-types/resource--output-stream
+  (wit-types/of-own--output-stream (raw--stdout--get-stdout)))
+
+; Imports `wasi:filesystem/preopens@0.2.6#get-directories`.
+(import/fn raw--preopens--get-directories "wasi:filesystem/preopens@0.2.6" "get-directories" [i32/T] unit/T)
+
+; Calls `wasi:filesystem/preopens@0.2.6#get-directories` with typed values.
+(fn preopens--get-directories [] (array/T (pair/T wit-types/resource--descriptor text/T))
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--preopens--get-directories address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (wit-types/read-list--tuple--2--own--descriptor--string (memory/load-i32 wit-types/abi-memory :offset 0 address) (memory/load-i32 wit-types/abi-memory :offset 4 address)))))
+
+; Imports `wasi:filesystem/types@0.2.6#[method]descriptor.open-at`.
+(import/fn raw--types--descriptor--open-at "wasi:filesystem/types@0.2.6" "[method]descriptor.open-at" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
+
+; Calls `wasi:filesystem/types@0.2.6#[method]descriptor.open-at` with typed values.
+(fn types--descriptor--open-at [(argument-0 wit-types/resource--descriptor) (argument-1 wit-types/flags--path-flags) (argument-2 text/T) (argument-3 wit-types/flags--open-flags) (argument-4 wit-types/flags--descriptor-flags)] (result/T wit-types/resource--descriptor wit-types/enum--error-code)
+  (let/* [
+    (payload--argument-2 (wit-types/encode-text argument-2))
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))
+    (lowered--argument-2 (wit-types/lower-bytes payload--argument-2))]
+    (do
+      (raw--types--descriptor--open-at (wit-types/borrow--descriptor argument-0) (wit-types/bits--path-flags argument-1) (get lowered--argument-2 start) (get lowered--argument-2 size) (wit-types/bits--open-flags argument-3) (wit-types/bits--descriptor-flags argument-4) address)
+      (wit-types/restore-areas mark)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T wit-types/resource--descriptor wit-types/enum--error-code) Ok (wit-types/of-own--descriptor (memory/load-i32 wit-types/abi-memory :offset 4 address)))) (1 (variant (result/T wit-types/resource--descriptor wit-types/enum--error-code) Err (wit-types/of-ordinal--error-code (memory/load-byte wit-types/abi-memory :offset 4 address)))) (_ (trap))))))
+
+; Imports `wasi:filesystem/types@0.2.6#[method]descriptor.read-via-stream`.
+(import/fn raw--types--descriptor--read-via-stream "wasi:filesystem/types@0.2.6" "[method]descriptor.read-via-stream" [i32/T i64/T i32/T] unit/T)
+
+; Calls `wasi:filesystem/types@0.2.6#[method]descriptor.read-via-stream` with typed values.
+(fn types--descriptor--read-via-stream [(argument-0 wit-types/resource--descriptor) (argument-1 i64/T)] (result/T wit-types/resource--input-stream wit-types/enum--error-code)
+  (let/* [
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (raw--types--descriptor--read-via-stream (wit-types/borrow--descriptor argument-0) argument-1 address)
+      (wit-types/release-area area 8)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T wit-types/resource--input-stream wit-types/enum--error-code) Ok (wit-types/of-own--input-stream (memory/load-i32 wit-types/abi-memory :offset 4 address)))) (1 (variant (result/T wit-types/resource--input-stream wit-types/enum--error-code) Err (wit-types/of-ordinal--error-code (memory/load-byte wit-types/abi-memory :offset 4 address)))) (_ (trap))))))
+
+; Imports `wasi:io/error@0.2.6#[method]error.to-debug-string`.
+(import/fn raw--error--error--to-debug-string "wasi:io/error@0.2.6" "[method]error.to-debug-string" [i32/T i32/T] unit/T)
+
+; Calls `wasi:io/error@0.2.6#[method]error.to-debug-string` with typed values.
+(fn error--error--to-debug-string [(argument-0 wit-types/resource--error)] text/T
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--error--error--to-debug-string (wit-types/borrow--error argument-0) address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (wit-types/read-text (memory/load-i32 wit-types/abi-memory :offset 0 address) (memory/load-i32 wit-types/abi-memory :offset 4 address)))))
+
+; Imports `wasi:io/streams@0.2.6#[method]input-stream.blocking-read`.
+(import/fn raw--streams--input-stream--blocking-read "wasi:io/streams@0.2.6" "[method]input-stream.blocking-read" [i32/T i64/T i32/T] unit/T)
+
+; Calls `wasi:io/streams@0.2.6#[method]input-stream.blocking-read` with typed values.
+(fn streams--input-stream--blocking-read [(argument-0 wit-types/resource--input-stream) (argument-1 i64/T)] (result/T byte-array/T wit-types/variant--stream-error)
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 16))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--streams--input-stream--blocking-read (wit-types/borrow--input-stream argument-0) argument-1 address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T byte-array/T wit-types/variant--stream-error) Ok (wit-types/read-bytes (memory/load-i32 wit-types/abi-memory :offset 4 address) (memory/load-i32 wit-types/abi-memory :offset 8 address)))) (1 (variant (result/T byte-array/T wit-types/variant--stream-error) Err (match (memory/load-byte wit-types/abi-memory :offset 4 address) (0 (variant wit-types/variant--stream-error case-last-operation-failed (wit-types/of-own--error (memory/load-i32 wit-types/abi-memory :offset 8 address)))) (1 (variant wit-types/variant--stream-error case-closed)) (_ (trap))))) (_ (trap))))))
+
+; Imports `wasi:io/streams@0.2.6#[method]output-stream.blocking-write-and-flush`.
+(import/fn raw--streams--output-stream--blocking-write-and-flush "wasi:io/streams@0.2.6" "[method]output-stream.blocking-write-and-flush" [i32/T i32/T i32/T i32/T] unit/T)
+
+; Calls `wasi:io/streams@0.2.6#[method]output-stream.blocking-write-and-flush` with typed values.
+(fn streams--output-stream--blocking-write-and-flush [(argument-0 wit-types/resource--output-stream) (argument-1 byte-array/T)] (result/T unit/T wit-types/variant--stream-error)
+  (let/* [
+    (payload--argument-1 argument-1)
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 16))
+    (address (+ area 0))
+    (lowered--argument-1 (wit-types/lower-bytes payload--argument-1))]
+    (do
+      (raw--streams--output-stream--blocking-write-and-flush (wit-types/borrow--output-stream argument-0) (get lowered--argument-1 start) (get lowered--argument-1 size) address)
+      (wit-types/restore-areas mark)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T unit/T wit-types/variant--stream-error) Ok ())) (1 (variant (result/T unit/T wit-types/variant--stream-error) Err (match (memory/load-byte wit-types/abi-memory :offset 4 address) (0 (variant wit-types/variant--stream-error case-last-operation-failed (wit-types/of-own--error (memory/load-i32 wit-types/abi-memory :offset 8 address)))) (1 (variant wit-types/variant--stream-error case-closed)) (_ (trap))))) (_ (trap))))))

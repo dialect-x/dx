@@ -8,6 +8,25 @@ Build [one offline HTML file](../host/README.md#offline-scene-player) to play, p
 Use [paste](paste.dx) to [join two inputs by line](../docs/guide/filters.md#join-two-inputs-by-line).
 Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](../docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](../docs/guide/filters.md#stream-json-lines-and-csv).
 
+## Count lines through WASI
+
+The [line counter](line-count/main.dx) is a standalone WASI component that needs no dX host.
+It reads standard input or the files named by its arguments and reports each unreadable path before failing.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  (cd app/line-count && ../../dx build --workspace ../.. --target command -o "$work/line-count.wasm")
+  printf 'one\ntwo\n' > "$work/words"
+  wasmtime run -W gc=y,tail-call=y,function-references=y --dir "$work::." "$work/line-count.wasm" words
+)
+```
+
+The command prints `2 words`.
+Each `--dir` option grants one directory and other paths are rejected before any file is opened.
+
 ## Inspect a synthetic price chart
 
 The [chart](chart/scene.dx) uses the same scene interface as Dusk.

@@ -1,0 +1,12 @@
+// Selects the WASI interfaces used by the line counter.
+package dx:line-count@0.1.0;
+
+world command {
+  import wasi:cli/environment@0.2.6;
+  import wasi:cli/stdin@0.2.6;
+  import wasi:cli/stdout@0.2.6;
+  import wasi:cli/stderr@0.2.6;
+  import wasi:filesystem/types@0.2.6;
+  import wasi:filesystem/preopens@0.2.6;
+  export wasi:cli/run@0.2.6;
+}

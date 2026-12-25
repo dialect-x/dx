@@ -245,6 +245,22 @@ Drop any owned resources stored in the state from the destructor.
 Ownership follows the same rules as for imported resources, so a borrowed `self` expires when the method returns.
 A world cannot both import and export an interface that defines a resource, because each side would have its own type.
 
+### WASI command
+
+The [line counter](../../app/line-count/main.dx) uses generated adapters for WASI streams, files and arguments.
+Run these commands in `app/line-count` to regenerate its adapters after editing the world.
+
+```sh
+../../dx deps --workspace ../.. --wit --target command --type-declarations > wit-type.dx
+../../dx deps --workspace ../.. --wit --target command --import-declarations > incoming.dx
+../../dx deps --workspace ../.. --wit --target command --export-adapters main > adapter.dx
+```
+
+A stream opened from a file is a child of its descriptor, so drop the stream first.
+A `last-operation-failed` error owns a resource, so drop it after reading its message.
+The `line-count` command group checks the program and compares the committed adapters with fresh output.
+See the [size measurement](../../bench/size.md#generated-wasi-adapters) for the cost of the adapters.
+
 ### Options and results
 
 WIT `option<T>` maps to `option/T`, and WIT `result<T, E>` maps to `result/T`.

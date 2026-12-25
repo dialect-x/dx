@@ -1,0 +1,25 @@
+// Declares the command interfaces of WASI 0.2.6 used by dX examples.
+package wasi:cli@0.2.6;
+
+interface environment {
+  get-arguments: func() -> list<string>;
+}
+
+interface stdin {
+  use wasi:io/streams@0.2.6.{input-stream};
+  get-stdin: func() -> input-stream;
+}
+
+interface stdout {
+  use wasi:io/streams@0.2.6.{output-stream};
+  get-stdout: func() -> output-stream;
+}
+
+interface stderr {
+  use wasi:io/streams@0.2.6.{output-stream};
+  get-stderr: func() -> output-stream;
+}
+
+interface run {
+  run: func() -> result;
+}

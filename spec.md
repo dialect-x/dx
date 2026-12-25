@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Write a command example over WASI streams and files with the generated resource adapters.
-Measure its stripped size and record which adapter helpers remain after tree shaking.
+Reduce the code that generated WIT enum adapters use to convert ordinals.
+Compare the [line counter](bench/size.md#generated-wasi-adapters) before and after the change and keep the trap for an unknown ordinal.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -194,6 +194,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Options and results](docs/spec/components.md#options-and-results) use dX sum types and copy the active payload.
 [Tuples](docs/spec/components.md#tuples) use `pair/T` or a generic struct for each other size and share the record field layout.
 [Resources](docs/spec/components.md#resources) use opaque dX values that track ownership and trap after a drop or transfer.
+The [WASI line counter](docs/spec/components.md#wasi-command) uses generated adapters for streams, files and arguments.
 [Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.
 [Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.
 [Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.

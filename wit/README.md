@@ -156,6 +156,13 @@ Another world can declare `import dx:viewport/metrics@0.1.0;` with the viewport 
 The [widget](../app/viewport/widget.dx) uses the full interface name as its core import module and `width` as the field.
 The [viewport hosts](../host/README.md#viewport) grant the same width to a native component or a core module in JavaScript.
 
+## WASI
+
+The [`wasi/0.2.6`](wasi/0.2.6/io/io.wit) packages declare the subset of WASI 0.2.6 used by the [line counter](../app/line-count/main.dx).
+They cover arguments, standard streams, reading files through preopened directories and the `run` export.
+Each declaration keeps its WASI name and signature, so any host that implements the full interfaces can run the component.
+The adapters beside the line counter are [generated from these packages](../docs/spec/components.md#wasi-command).
+
 ## Label
 
 The [measurement world](label/0.1.0/label.wit) exports [dX functions](../app/label/label.dx) for counting Unicode scalars, checking a prefix, returning the first scalar and validating bytes.

@@ -1,0 +1,521 @@
+; @module
+; Defines the WIT types used by `dx:line-count/command@0.1.0`.
+
+(import std/byte-array)
+(import std/utf8)
+
+(import std/array)
+
+(import std/pair)
+
+; Represents WIT enum `error-code` in case order.
+(enum enum--error-code (case-access) (case-would-block) (case-already) (case-bad-descriptor) (case-busy) (case-deadlock) (case-quota) (case-exist) (case-file-too-large) (case-illegal-byte-sequence) (case-in-progress) (case-interrupted) (case-invalid) (case-io) (case-is-directory) (case-loop) (case-too-many-links) (case-message-size) (case-name-too-long) (case-no-device) (case-no-entry) (case-no-lock) (case-insufficient-memory) (case-insufficient-space) (case-not-directory) (case-not-empty) (case-not-recoverable) (case-unsupported) (case-no-tty) (case-no-such-device) (case-overflow) (case-not-permitted) (case-pipe) (case-read-only) (case-invalid-seek) (case-text-file-busy) (case-cross-device))
+
+; Returns the canonical ordinal.
+(fn ordinal--error-code [(value enum--error-code)] i32/T
+  (match value
+    ((case-access) 0)
+    ((case-would-block) 1)
+    ((case-already) 2)
+    ((case-bad-descriptor) 3)
+    ((case-busy) 4)
+    ((case-deadlock) 5)
+    ((case-quota) 6)
+    ((case-exist) 7)
+    ((case-file-too-large) 8)
+    ((case-illegal-byte-sequence) 9)
+    ((case-in-progress) 10)
+    ((case-interrupted) 11)
+    ((case-invalid) 12)
+    ((case-io) 13)
+    ((case-is-directory) 14)
+    ((case-loop) 15)
+    ((case-too-many-links) 16)
+    ((case-message-size) 17)
+    ((case-name-too-long) 18)
+    ((case-no-device) 19)
+    ((case-no-entry) 20)
+    ((case-no-lock) 21)
+    ((case-insufficient-memory) 22)
+    ((case-insufficient-space) 23)
+    ((case-not-directory) 24)
+    ((case-not-empty) 25)
+    ((case-not-recoverable) 26)
+    ((case-unsupported) 27)
+    ((case-no-tty) 28)
+    ((case-no-such-device) 29)
+    ((case-overflow) 30)
+    ((case-not-permitted) 31)
+    ((case-pipe) 32)
+    ((case-read-only) 33)
+    ((case-invalid-seek) 34)
+    ((case-text-file-busy) 35)
+    ((case-cross-device) 36)))
+
+; Decodes a canonical ordinal and traps on an invalid value.
+(fn of-ordinal--error-code [(ordinal i32/T)] enum--error-code
+  (match ordinal
+    (0 (variant enum--error-code case-access))
+    (1 (variant enum--error-code case-would-block))
+    (2 (variant enum--error-code case-already))
+    (3 (variant enum--error-code case-bad-descriptor))
+    (4 (variant enum--error-code case-busy))
+    (5 (variant enum--error-code case-deadlock))
+    (6 (variant enum--error-code case-quota))
+    (7 (variant enum--error-code case-exist))
+    (8 (variant enum--error-code case-file-too-large))
+    (9 (variant enum--error-code case-illegal-byte-sequence))
+    (10 (variant enum--error-code case-in-progress))
+    (11 (variant enum--error-code case-interrupted))
+    (12 (variant enum--error-code case-invalid))
+    (13 (variant enum--error-code case-io))
+    (14 (variant enum--error-code case-is-directory))
+    (15 (variant enum--error-code case-loop))
+    (16 (variant enum--error-code case-too-many-links))
+    (17 (variant enum--error-code case-message-size))
+    (18 (variant enum--error-code case-name-too-long))
+    (19 (variant enum--error-code case-no-device))
+    (20 (variant enum--error-code case-no-entry))
+    (21 (variant enum--error-code case-no-lock))
+    (22 (variant enum--error-code case-insufficient-memory))
+    (23 (variant enum--error-code case-insufficient-space))
+    (24 (variant enum--error-code case-not-directory))
+    (25 (variant enum--error-code case-not-empty))
+    (26 (variant enum--error-code case-not-recoverable))
+    (27 (variant enum--error-code case-unsupported))
+    (28 (variant enum--error-code case-no-tty))
+    (29 (variant enum--error-code case-no-such-device))
+    (30 (variant enum--error-code case-overflow))
+    (31 (variant enum--error-code case-not-permitted))
+    (32 (variant enum--error-code case-pipe))
+    (33 (variant enum--error-code case-read-only))
+    (34 (variant enum--error-code case-invalid-seek))
+    (35 (variant enum--error-code case-text-file-busy))
+    (36 (variant enum--error-code case-cross-device))
+    (_ (trap))))
+
+; Identifies a single `descriptor-flags` flag.
+(enum flag--descriptor-flags (flag-read) (flag-write) (flag-file-integrity-sync) (flag-data-integrity-sync) (flag-requested-write-sync) (flag-mutate-directory))
+
+; Represents a set of `descriptor-flags` flags.
+(struct/opaque flags--descriptor-flags [(bits i32/T)])
+
+(fn/private flag-bit--descriptor-flags [(flag flag--descriptor-flags)] i32/T
+  (match flag
+    ((flag-read) 1)
+    ((flag-write) 2)
+    ((flag-file-integrity-sync) 4)
+    ((flag-data-integrity-sync) 8)
+    ((flag-requested-write-sync) 16)
+    ((flag-mutate-directory) 32)))
+
+; Returns the canonical bit mask.
+(fn bits--descriptor-flags [(value flags--descriptor-flags)] i32/T
+  (get value bits))
+
+; Decodes a canonical mask and traps on undeclared bits.
+(fn of-bits--descriptor-flags [(bits i32/T)] flags--descriptor-flags
+  (if (= (i32/& bits 63) bits) (new flags--descriptor-flags bits) (trap)))
+
+; Returns an empty set of flags.
+(fn empty--descriptor-flags [] flags--descriptor-flags
+  (new flags--descriptor-flags 0))
+
+; Returns a set containing one flag.
+(fn singleton--descriptor-flags [(flag flag--descriptor-flags)] flags--descriptor-flags
+  (new flags--descriptor-flags (flag-bit--descriptor-flags flag)))
+
+; Tests whether the set contains the given flag.
+(fn has--descriptor-flags [(value flags--descriptor-flags) (flag flag--descriptor-flags)] bool/T
+  (! (= (i32/& (get value bits) (flag-bit--descriptor-flags flag)) 0)))
+
+; Combines two sets of flags.
+(fn union--descriptor-flags [(left flags--descriptor-flags) (right flags--descriptor-flags)] flags--descriptor-flags
+  (new flags--descriptor-flags (i32/| (get left bits) (get right bits))))
+
+; Identifies a single `open-flags` flag.
+(enum flag--open-flags (flag-create) (flag-directory) (flag-exclusive) (flag-truncate))
+
+; Represents a set of `open-flags` flags.
+(struct/opaque flags--open-flags [(bits i32/T)])
+
+(fn/private flag-bit--open-flags [(flag flag--open-flags)] i32/T
+  (match flag
+    ((flag-create) 1)
+    ((flag-directory) 2)
+    ((flag-exclusive) 4)
+    ((flag-truncate) 8)))
+
+; Returns the canonical bit mask.
+(fn bits--open-flags [(value flags--open-flags)] i32/T
+  (get value bits))
+
+; Decodes a canonical mask and traps on undeclared bits.
+(fn of-bits--open-flags [(bits i32/T)] flags--open-flags
+  (if (= (i32/& bits 15) bits) (new flags--open-flags bits) (trap)))
+
+; Returns an empty set of flags.
+(fn empty--open-flags [] flags--open-flags
+  (new flags--open-flags 0))
+
+; Returns a set containing one flag.
+(fn singleton--open-flags [(flag flag--open-flags)] flags--open-flags
+  (new flags--open-flags (flag-bit--open-flags flag)))
+
+; Tests whether the set contains the given flag.
+(fn has--open-flags [(value flags--open-flags) (flag flag--open-flags)] bool/T
+  (! (= (i32/& (get value bits) (flag-bit--open-flags flag)) 0)))
+
+; Combines two sets of flags.
+(fn union--open-flags [(left flags--open-flags) (right flags--open-flags)] flags--open-flags
+  (new flags--open-flags (i32/| (get left bits) (get right bits))))
+
+; Identifies a single `path-flags` flag.
+(enum flag--path-flags (flag-symlink-follow))
+
+; Represents a set of `path-flags` flags.
+(struct/opaque flags--path-flags [(bits i32/T)])
+
+(fn/private flag-bit--path-flags [(flag flag--path-flags)] i32/T
+  (match flag
+    ((flag-symlink-follow) 1)))
+
+; Returns the canonical bit mask.
+(fn bits--path-flags [(value flags--path-flags)] i32/T
+  (get value bits))
+
+; Decodes a canonical mask and traps on undeclared bits.
+(fn of-bits--path-flags [(bits i32/T)] flags--path-flags
+  (if (= (i32/& bits 1) bits) (new flags--path-flags bits) (trap)))
+
+; Returns an empty set of flags.
+(fn empty--path-flags [] flags--path-flags
+  (new flags--path-flags 0))
+
+; Returns a set containing one flag.
+(fn singleton--path-flags [(flag flag--path-flags)] flags--path-flags
+  (new flags--path-flags (flag-bit--path-flags flag)))
+
+; Tests whether the set contains the given flag.
+(fn has--path-flags [(value flags--path-flags) (flag flag--path-flags)] bool/T
+  (! (= (i32/& (get value bits) (flag-bit--path-flags flag)) 0)))
+
+; Combines two sets of flags.
+(fn union--path-flags [(left flags--path-flags) (right flags--path-flags)] flags--path-flags
+  (new flags--path-flags (i32/| (get left bits) (get right bits))))
+
+; Holds a handle to WIT resource `descriptor` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--descriptor [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--descriptor "wasi:filesystem/types@0.2.6" "[resource-drop]descriptor" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--descriptor [(handle i32/T)] resource--descriptor
+  (new resource--descriptor handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--descriptor [(handle i32/T)] resource--descriptor
+  (let value (new resource--descriptor handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--descriptor handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--descriptor [(value resource--descriptor)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--descriptor [(value resource--descriptor)] i32/T
+  (let handle (borrow--descriptor value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--descriptor [(value resource--descriptor)] unit/T
+  (release-handle--descriptor (take--descriptor value)))
+
+; Holds a handle to WIT resource `error` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--error [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--error "wasi:io/error@0.2.6" "[resource-drop]error" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--error [(handle i32/T)] resource--error
+  (new resource--error handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--error [(handle i32/T)] resource--error
+  (let value (new resource--error handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--error handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--error [(value resource--error)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--error [(value resource--error)] i32/T
+  (let handle (borrow--error value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--error [(value resource--error)] unit/T
+  (release-handle--error (take--error value)))
+
+; Holds a handle to WIT resource `input-stream` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--input-stream [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--input-stream "wasi:io/streams@0.2.6" "[resource-drop]input-stream" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--input-stream [(handle i32/T)] resource--input-stream
+  (new resource--input-stream handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--input-stream [(handle i32/T)] resource--input-stream
+  (let value (new resource--input-stream handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--input-stream handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--input-stream [(value resource--input-stream)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--input-stream [(value resource--input-stream)] i32/T
+  (let handle (borrow--input-stream value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--input-stream [(value resource--input-stream)] unit/T
+  (release-handle--input-stream (take--input-stream value)))
+
+; Holds a handle to WIT resource `output-stream` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--output-stream [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--output-stream "wasi:io/streams@0.2.6" "[resource-drop]output-stream" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--output-stream [(handle i32/T)] resource--output-stream
+  (new resource--output-stream handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--output-stream [(handle i32/T)] resource--output-stream
+  (let value (new resource--output-stream handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--output-stream handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--output-stream [(value resource--output-stream)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--output-stream [(value resource--output-stream)] i32/T
+  (let handle (borrow--output-stream value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--output-stream [(value resource--output-stream)] unit/T
+  (release-handle--output-stream (take--output-stream value)))
+
+; Represents WIT variant `stream-error` in case order.
+(enum variant--stream-error (case-last-operation-failed resource--error) (case-closed))
+
+(struct/private Lent [(release (-> unit/T)) (depth i32/T) (outer (Nullable Lent))])
+(global/private (mut lent) (Nullable Lent) (ref/null Lent))
+
+; Counts the borrowed handles held by the active exports.
+(fn borrow-mark [] i32/T
+  (let item (global/get lent) (if (ref/is-null item) 0 (get (ref/require-non-null item) depth))))
+
+(fn/private lend [(release (-> unit/T))] unit/T
+  (global/set lent (ref/nullable (new Lent release (+ (borrow-mark) 1) (global/get lent)))))
+
+; Drops the handles lent since the saved position and invalidates their dX values.
+(fn release-borrows [(mark i32/T)] unit/T
+  (if (<= (borrow-mark) mark) ()
+    (let {:release :outer} (ref/require-non-null (global/get lent))
+      (do (global/set lent outer) (apply release) (release-borrows mark)))))
+
+; Provides canonical memory for indirect parameters and results.
+(memory abi-memory 1)
+
+(global/private (mut area-cursor) i32/T 8)
+
+; Reserves an aligned area for canonical parameters or results.
+(fn acquire-area [(size i32/T)] i32/T
+  (let/* [
+    (offset (global/get area-cursor))
+    (_ (if (and (> size 0) (= (i32/& size 7) 0) (<= size (- 2147483647 offset))) () (trap)))
+    (end (+ offset size))
+    (pages (+ 1 (i32/>>> (- end 1) 16)))
+    (grow (- pages (memory/size abi-memory)))]
+    (do
+      (if (and (> grow 0) (= (memory/grow abi-memory grow) -1)) (trap) ())
+      (global/set area-cursor end)
+      offset)))
+
+; Releases the most recent canonical area.
+(fn release-area [(offset i32/T) (size i32/T)] unit/T
+  (if (and (>= offset 8) (> size 0) (= size (- (global/get area-cursor) offset)))
+    (global/set area-cursor offset)
+    (trap)))
+
+(global/private (mut import-depth) i32/T 0)
+
+; Marks a lowered import that can allocate a variable-length result.
+(fn begin-import [] unit/T
+  (global/set import-depth (+ (global/get import-depth) 1)))
+
+; Leaves the current lowered import.
+(fn end-import [] unit/T
+  (let depth (global/get import-depth)
+    (if (> depth 0) (global/set import-depth (- depth 1)) (trap))))
+
+; Tests whether canonical realloc serves an imported result.
+(fn import-active [] bool/T (> (global/get import-depth) 0))
+
+; Saves the current canonical allocation position.
+(fn area-mark [] i32/T (global/get area-cursor))
+
+; Releases all canonical areas allocated since the saved position.
+(fn restore-areas [(mark i32/T)] unit/T
+  (if (and (>= mark 8) (<= mark (global/get area-cursor)) (= (i32/& mark 7) 0))
+    (global/set area-cursor mark)
+    (trap)))
+
+; Holds a canonical payload address and its byte or element count.
+(struct PayloadSlice [(start i32/T) (size i32/T)])
+
+(fn/private store-descriptor [(descriptor i32/T) (value PayloadSlice)] unit/T
+  (do
+    (memory/store-i32 abi-memory descriptor (get value start))
+    (memory/store-i32 abi-memory :offset 4 descriptor (get value size))))
+
+(fn/private copy-bytes-in [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T
+  (if (= index (byte-array/length bytes)) ()
+    (do
+      (byte-array/set bytes index (memory/load-byte abi-memory (+ start index)))
+      (copy-bytes-in start bytes (+ index 1)))))
+
+(fn/private copy-bytes-out [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T
+  (if (= index (byte-array/length bytes)) ()
+    (do
+      (memory/store-byte abi-memory (+ start index) (byte-array/get bytes index))
+      (copy-bytes-out start bytes (+ index 1)))))
+
+; Copies a byte payload from canonical memory.
+(fn read-bytes [(start i32/T) (size i32/T)] byte-array/T
+  (let/* [
+    (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal "65536")))
+    (end (i64/+ (i64/from-i32 start) (i64/from-i32 size)))
+    (_ (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap)))
+    (bytes (byte-array/repeat 0 size))]
+    (do
+      (copy-bytes-in start bytes 0)
+      bytes)))
+
+; Copies bytes into canonical memory.
+(fn lower-bytes [(bytes byte-array/T)] PayloadSlice
+  (let/* [
+    (size (byte-array/length bytes))
+    (_ (if (<= size 2147483640) () (trap)))
+    (start (if (= size 0) 0 (acquire-area (i32/& (+ size 7) -8))))]
+    (do
+      (copy-bytes-out start bytes 0)
+      (new PayloadSlice start size))))
+
+; Stores a canonical descriptor for a byte payload.
+(fn write-bytes [(descriptor i32/T) (bytes byte-array/T)] unit/T
+  (store-descriptor descriptor (lower-bytes bytes)))
+
+; Lifts a UTF-8 string from canonical memory.
+(fn read-text [(start i32/T) (size i32/T)] text/T
+  (match (utf8/decode (read-bytes start size)) ((Ok value) value) (_ (trap))))
+
+; Encodes dX text as UTF-8 and traps on invalid text.
+(fn encode-text [(value text/T)] byte-array/T
+  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
+
+; Lowers text into a canonical UTF-8 descriptor and payload.
+(fn write-text [(descriptor i32/T) (value text/T)] unit/T
+  (write-bytes descriptor (encode-text value)))
+
+(fn/private list-size [(count i32/T) (stride i32/T)] i32/T
+  (if (and (>= count 0) (<= count (i32// 268435455 stride))) (* count stride) (trap)))
+
+(fn/private check-list-range [(start i32/T) (count i32/T) (stride i32/T) (alignment i32/T)] unit/T
+  (let/* [
+    (bytes (list-size count stride))
+    (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal "65536")))
+    (end (i64/+ (i64/from-i32 start) (i64/from-i32 bytes)))]
+    (if (and (>= start 0) (= (i32/& start (- alignment 1)) 0) (i64/<= end limit)) () (trap))))
+
+; Copies a canonical list into an owned dX array.
+(fn read-list--string [(start i32/T) (count i32/T)] (array/T text/T)
+  (do
+    (check-list-range start count 8 4)
+    (array/init count (lambda [index]
+      (let address (+ start (* index 8))
+        (read-text (memory/load-i32 abi-memory :offset 0 address) (memory/load-i32 abi-memory :offset 4 address)))))))
+
+(fn/private copy-list--string [(start i32/T) (items (array/T text/T)) (index i32/T)] unit/T
+  (if (= index (array/length items)) ()
+    (let/* [
+      (item (array/get items index))
+      (address (+ start (* index 8)))]
+      (do
+        (write-text (+ address 0) item)
+        (copy-list--string start items (+ index 1))))))
+
+; Copies a dX array and its nested payloads into canonical memory.
+(fn lower-list--string [(items (array/T text/T))] PayloadSlice
+  (let/* [
+    (count (array/length items))
+    (bytes (list-size count 8))
+    (start (if (= bytes 0) 0 (acquire-area (i32/& (+ bytes 7) -8))))]
+    (do
+      (copy-list--string start items 0)
+      (new PayloadSlice start count))))
+
+; Stores the canonical descriptor and contents of a list.
+(fn write-list--string [(descriptor i32/T) (items (array/T text/T))] unit/T
+  (store-descriptor descriptor (lower-list--string items)))
+
+; Copies a canonical list into an owned dX array.
+(fn read-list--tuple--2--own--descriptor--string [(start i32/T) (count i32/T)] (array/T (pair/T resource--descriptor text/T))
+  (do
+    (check-list-range start count 12 4)
+    (array/init count (lambda [index]
+      (let address (+ start (* index 12))
+        (new pair/T (of-own--descriptor (memory/load-i32 abi-memory :offset 0 address)) (read-text (memory/load-i32 abi-memory :offset 4 address) (memory/load-i32 abi-memory :offset 8 address))))))))
+
+(fn/private copy-list--tuple--2--own--descriptor--string [(start i32/T) (items (array/T (pair/T resource--descriptor text/T))) (index i32/T)] unit/T
+  (if (= index (array/length items)) ()
+    (let/* [
+      (item (array/get items index))
+      (address (+ start (* index 12)))]
+      (do
+        (memory/store-i32 abi-memory :offset 0 address (take--descriptor (get item first)))
+        (write-text (+ address 4) (get item second))
+        (copy-list--tuple--2--own--descriptor--string start items (+ index 1))))))
+
+; Copies a dX array and its nested payloads into canonical memory.
+(fn lower-list--tuple--2--own--descriptor--string [(items (array/T (pair/T resource--descriptor text/T)))] PayloadSlice
+  (let/* [
+    (count (array/length items))
+    (bytes (list-size count 12))
+    (start (if (= bytes 0) 0 (acquire-area (i32/& (+ bytes 7) -8))))]
+    (do
+      (copy-list--tuple--2--own--descriptor--string start items 0)
+      (new PayloadSlice start count))))
+
+; Stores the canonical descriptor and contents of a list.
+(fn write-list--tuple--2--own--descriptor--string [(descriptor i32/T) (items (array/T (pair/T resource--descriptor text/T)))] unit/T
+  (store-descriptor descriptor (lower-list--tuple--2--own--descriptor--string items)))

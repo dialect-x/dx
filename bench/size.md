@@ -72,3 +72,29 @@ For a single small segment with one-byte indices, the extra cost of `array.new_d
 The compiler chooses a segment when the estimated saving exceeds that cost.
 The estimate ignores sharing and changes to section length encodings.
 For two or more copies of one byte, `array.new` needs only a value and a count.
+
+## Generated WASI adapters
+
+The [line counter](../app/line-count/main.dx) measures the generated adapters in a program that reads files and standard input.
+Build its component and its core module from `app/line-count`, then list each function with `dx size --functions`.
+Add `--source-map` to a build of `adapter.dx` to include function names.
+
+```sh
+../../dx build --workspace ../.. --module adapter.dx --source-map -o "$work/named.wasm"
+../../dx size --functions "$work/named.wasm"
+```
+
+On December 25, 2026, the component was 19,473 bytes and its core module was 12,611 bytes.
+Binaryen reduced the core module to 10,016 bytes with `-Oz`.
+The named build had 139 functions with 8,607 bytes of code.
+
+| Source | Functions | Bytes |
+| --- | ---: | ---: |
+| Generated types, `wit-type.dx` | 42 | 1,741 |
+| Generated imports, `incoming.dx` | 10 | 680 |
+| `std/utf8` | 18 | 1,723 |
+| `std/text` | 13 | 1,117 |
+
+The remaining code belongs to the program, export adapter, compiler helpers and other library functions.
+The build omits the generated helpers for lowering lists, tracking borrowed parameters and combining flags because the program never calls them.
+Converting the 37 file error codes to and from ordinals takes 653 bytes, which is the largest cost in the generated types.
