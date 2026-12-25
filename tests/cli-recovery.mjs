@@ -8,7 +8,6 @@ import {root, file, compileFile, run, launch, selected as compiler} from './cli-
 import {moduleCompiler} from './fixture.mjs'
 import {compilerArgs} from '../tools/standalone.mjs'
 import {compilerSession} from '../tools/standalone-session.mjs'
-import {standaloneReader} from '../tools/reader.mjs'
 
 assert.equal(run(`
   (fn/private scale [(x i32/T)] i32/T (* x 5))
@@ -101,64 +100,7 @@ const shared = file('shared.wat', `(module
   (func $init (drop (call $bump (i32.const 3)))) (start $init)
   (func (export "unused") unreachable))`)
 const binaryPath = join(root, 'out.wasm')
-{
-  // A quoted export contains binding syntax that the formatter must leave alone.
-  const wat = file('branch and loop.wat', `(module
-      ;; This comment disappears during assembly.
-      (type $base (sub (struct (field i32))))
-      (type $leaf (sub final $base (struct (field i32) (field i32))))
-      (func (export "choose") (param i32) (result i32) (local (ref null $base))
-        i32.const 41 i32.const 0 struct.new $leaf
-        i32.const 42 struct.new $base
-        local.get 0 select (result (ref $base)) local.set 1
-        block (result (ref $base))
-          local.get 1 ref.as_non_null
-          local.get 0 br_if 0 drop i32.const 42 struct.new $base
-        end struct.get $base 0)
-      (func (export "pair (let/* [") (param i32) (result i32 i32)
-        local.get 0 loop (param i32) (result i32 i32)
-          i32.const 1 i32.sub local.tee 0 local.get 0 br_if 0
-          i32.const 42
-        end))`)
-  const input = execFileSync('wasm-tools', ['parse', wat])
-  writeFileSync(binaryPath, input)
-  const reader = standaloneReader(compiler)
-  for (const names of [[], ['choose']]) {
-    const result = reverseCli(...names)
-    assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /\(let\/\* \[\n    \(/)
-    assert.equal(reader.format('recovered.dx', result.stdout), result.stdout)
-    const text = launch('recover', wat, ...names)
-    assert.equal(text.status, 0, text.stderr)
-    assert.equal(text.stdout, result.stdout)
-    assert.equal(text.stderr, '')
-    for (const bytes of [input, compile(text.stdout)]) {
-      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-      assert.equal(api.choose(1), 41)
-      assert.equal(api.choose(0), 42)
-      if (!names.length) assert.deepEqual(api['pair (let/* ['](4), [0, 42])
-      else if (bytes !== input) assert.equal(api['pair (let/* ['], undefined)
-    }
-  }
-  const unknown = launch('recover', wat, 'choose', 'missing')
-  assert.equal(unknown.status, 1)
-  assert.equal(unknown.stdout, '')
-  assert.equal(unknown.stderr, 'unknown export missing\n')
-  const bad = launch('recover', file('broken module.wat', '(module\n  (func bogus))'))
-  assert.equal(bad.status, 1)
-  assert.equal(bad.stdout, '')
-  assert.match(bad.stderr, /broken module\.wat:2:\d+/)
-  assert.match(bad.stderr, /bogus/)
-  for (const [source, message] of [
-    ['(module (func (export "dup")) (func (export "dup")))', 'duplicate Wasm export dup'],
-    ['(module (export "bad" (func 42)))', 'unknown Wasm function index 42'],
-  ]) {
-    const invalid = launch('recover', file('invalid interface.wat', source))
-    assert.equal(invalid.status, 1)
-    assert.equal(invalid.stdout, '')
-    assert.equal(invalid.stderr, message + '\n')
-  }
-}
+execFileSync('bash', [fileURLToPath(new URL('./commands/recover-format.sh', import.meta.url)), '--compiler', compiler])
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
 
 // Each edit of the same recovered file can use one Wasmtime compiler session.

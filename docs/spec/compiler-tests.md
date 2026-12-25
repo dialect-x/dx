@@ -112,6 +112,8 @@ The [source map tests](../../tests/source-map.mjs) follow nested named arguments
 
 The [pipeline tests](../../compiler/pipeline.test.dx) check unused generic bodies in dependencies and distinguish implicit entry exports from explicit reexports.
 The [Wasm tests](../../tests/standalone/wasm.test.dx) distinguish an empty recovery request from an unknown export.
+Run `tests/commands.sh recover-format` to compare [text and binary recovery](../../tests/commands/recover-format.sh) without Node.
+The group checks the exact formatting of both export selections and executes the original and rebuilt modules, including a quoted export containing binding syntax.
 The [link tests](../../tests/wasm/link/result/run.sh) verify import order and function identity across aliases of a multi-result host function.
 
 The [program tests](../../compiler/program.test.dx) check missing reference patterns, cast eligibility through nested callbacks and opacity after narrowing.

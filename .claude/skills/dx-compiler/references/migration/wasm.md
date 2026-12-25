@@ -81,6 +81,7 @@ When testing an exact index, assemble a fixed input and check the execution of t
 Tree shaking can remove earlier entries without changing the result.
 Run `wasm-interface` for all four recovery groups plus deep tail calls across modules.
 Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
+For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links.
 Keep fixture stems unique across [ABI suites](../../../../../verify/abi.sh) because parallel batches unpack into one directory.

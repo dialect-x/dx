@@ -59,12 +59,6 @@ export function standaloneReader(compiler) {
     const [name, groups, metadata, patch] = api['query-info'](plan)
     return {plan, file: name === null ? undefined : decode(name), metadata, patch, groups}
   }
-  function edit(operation, label, source) {
-    const result = operation(load(source), load(label))
-    check(api['edit-error'](result))
-    const output = api['edit-source'](result)
-    return output === null ? source : decode(output)
-  }
   function rows(read, emit, source, total = Infinity) {
     let first = 0
     while (first < total) {
@@ -79,10 +73,6 @@ export function standaloneReader(compiler) {
   }
   return {
     compiler,
-    format(label, source) {
-      if (!api['format-file']) throw new Error('The source reader cannot format named files. Update the dX tools.')
-      return edit(api['format-file'], label, source)
-    },
     command(args) {
       const [plan, mode, first, workspace, write, check] = api.command(args, args.length)
       return {request: request(plan), mode: decode(mode), paths: args.slice(first),

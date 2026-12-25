@@ -55,7 +55,7 @@ pkg/section.dx manual
 plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples
 releases/v0.5.0.md lint
-tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters reference-widening library-effects expression-depth constructor-depth span-pages motion component-boolean component-string remapped-references command-markers command-references compile-values compile-workspace environment
+tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters recover-format reference-widening library-effects expression-depth constructor-depth span-pages motion component-boolean component-string remapped-references command-markers command-references compile-values compile-workspace environment
 tests/commands/callback-fixture.sh callback-results callback-fields callback-parameters
 tests/commands/depth-fixture.sh expression-depth constructor-depth
 tests/commands/edit-fixture.sh fix select-calls select-output select-patch select-source select-tree select-typed
@@ -105,6 +105,7 @@ tests/fixtures/packed-view.dx packed-view
 tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/position-queries.dx position-queries
 tests/fixtures/query-file.dx position-queries select-calls select-data select-directory select-output select-patch select-resident select-session select-tree selector-rpc type-reports
+tests/fixtures/recover-format.wat recover-format
 tests/fixtures/rpc-edit.dx selector-rpc
 tests/fixtures/rpc-exchange.dx selector-rpc
 tests/fixtures/rpc-patch.dx selector-rpc
