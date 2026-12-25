@@ -104,7 +104,7 @@ Wasm and WAT default to stdout.
 Use `-o FILE` to save the result or to build a native command.
 Standard imports and inline namespaces work directly.
 For a loose local import such as `(import helper)`, use `dx build --workspace DIR --module -` with `DIR/helper.dx`.
-The virtual entry has no adjacent `dx.lib`.
+The virtual entry has no adjacent `lib.dx`.
 Use a named buffer or saved entry for manifest dependencies.
 Source maps and resident `--stdio` sessions require a file path without a stdin buffer.
 An empty stream or invalid UTF-8 fails before any module is written.
@@ -115,7 +115,7 @@ It maps instructions directly from the binary and requires no WAT assembler for 
 
 Use `--stdin-file FILE.dx` in place of `-` to check or build the text of an unsaved file in an existing directory.
 The file may be absent or have different contents on disk.
-For a library, the adjacent `dx.lib` resolves aliases and `--workspace` can include sibling dependencies.
+For a library, the adjacent `lib.dx` resolves aliases and `--workspace` can include sibling dependencies.
 For a loose file, local imports start in its own directory.
 These commands use the same draft and write only the requested module.
 

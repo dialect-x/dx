@@ -107,7 +107,7 @@ The matched node itself never counts as its own ancestor.
 The inner selector can combine `at`, `path`, `atom`, `form`, `any`, `child` and `inside`.
 Place `enclosing` at the outer level of a source query or wrap it in `name`.
 A file filter goes outside both operations.
-For example, `./dx select --forms '(inside (file "dx.lib") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
+For example, `./dx select --forms '(inside (file "lib.dx") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
 An enclosing patch replaces whole groups and rejects overlapping edits.
 
 Use `(name SELECTOR)` around a query that always selects groups.

@@ -54,7 +54,7 @@ A missing tool, unsupported compiler or unsupported layout falls back to the ord
 Libraries and commands that need the clock, process or TCP host use their own runners.
 
 Use [`./dx deps --compiler FILE.wasm`](../../.claude/skills/dx/references/commands/dependencies.md) to inspect local libraries as S-expressions or JSON.
-The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
+The standalone launcher discovers `lib.dx` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
 Pass `--workspace DIR` after the compiler path or directly after the command when using `DX_COMPILER` to include sibling libraries.
 The compiler defaults to the entry directory and never passes its workspace grant to the script.
 The standalone compiler verifies version 2 Git lockfiles offline using [SHA-256](../../std/sha256.dx).

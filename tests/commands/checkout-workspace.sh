@@ -7,8 +7,8 @@ cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
 mkdir consumer provider
-printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/dx.lib
-printf '%s\n' '(library "numbers" (expose api))' >provider/dx.lib
+printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/lib.dx
+printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
 printf '%s\n' '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' >consumer/use.test.dx
 printf '%s\n' '(import dep/api) (test "second" (= (api/answer) 42))' >consumer/two.test.dx
 change() {

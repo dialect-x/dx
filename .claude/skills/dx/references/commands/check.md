@@ -25,8 +25,8 @@ On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a list of regular fi
 The installed command bundles the same dX formatter.
 File checks pass the requested files on standard input without granting access to their directories.
 With Bash and Wasmtime, the installed launcher checks named files without Node, including inputs outside the batch limits.
-Explicit checks treat any filename except one ending in `.md` as dX source, including `dx.lib` manifests, `.sexp` files and [extensionless scripts](targets.md).
-For example, run `./dx fmt --check app/chart/dx.lib app/chart/scene.dx`.
+Explicit checks treat any filename except one ending in `.md` as dX source, including `lib.dx` manifests, `.sexp` files and [extensionless scripts](targets.md).
+For example, run `./dx fmt --check app/chart/lib.dx app/chart/scene.dx`.
 The Markdown suffix accepts any combination of uppercase and lowercase letters.
 Use `./dx fmt --check std` for the standard library or `./dx fmt --check .` for the entire checkout without Node.
 Directory checks visit regular dX and Markdown files in depth-first name order and skip symlinks, `_build`, `node_modules` and hidden directories except `.claude`.

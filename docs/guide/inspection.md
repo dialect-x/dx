@@ -186,7 +186,7 @@ printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | .
 To list the WIT directories used by application targets, pipe the matching manifest forms into a dX script.
 
 ```sh
-./dx select --forms '(inside (file "dx.lib") (form world))' app | ./dx run tools/sexp-query.dx path
+./dx select --forms '(inside (file "lib.dx") (form world))' app | ./dx run tools/sexp-query.dx path
 ```
 
 The [tagged tree reader](../../std/sexp.dx) uses [typed parser combinators](../../.claude/skills/dx/references/standard-library/parsing.md#typed-parser-combinators).

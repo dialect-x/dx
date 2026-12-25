@@ -1,2 +1,3 @@
+; Computes indicators and crossings over sequences of market data.
 (library "technical-analysis"
   (expose bar crossing indicator series tape))

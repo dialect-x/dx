@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     path = root / module
     path.parent.mkdir()
     (root / 'consumer').mkdir()
-    (root / 'consumer/dx.lib').write_text('(library "reader")')
+    (root / 'consumer/lib.dx').write_text('(library "reader")')
     source = annotated.replace('\n', '\r\n')
     path.write_bytes(source.encode())
     assert run('--list') == (f'{module}:12:18 double\n{module}:16:16 zero\n'

@@ -145,8 +145,8 @@ DX
   grep -Fq 'note [unit-incomplete] Unsupported expression' duration-report
   grep -Fq 'unit checked 2, unknown inputs 1, exhausted inputs 0, indirect calls 0' duration-report
   mkdir clock client
-  echo '(library "clock" (expose time))' > clock/dx.lib
-  echo '(library "client" (depend clock (path "../clock")))' > client/dx.lib
+  echo '(library "clock" (expose time))' > clock/lib.dx
+  echo '(library "client" (depend clock (path "../clock")))' > client/lib.dx
   cat > client/units.dx <<'DX'
 (import clock/time)
 ; @param-unit delay s
@@ -552,7 +552,7 @@ check_native_package() (
   PATH='' expect -1 ./service
   dx build --compiler "$compiler" --allow-clock --allow-connect "$grant" - --format native -o service < main.dx
   PATH='' expect denied ./service
-  cp "$work/tcp modes/dx.lib" .
+  cp "$work/tcp modes/lib.dx" .
   if "${build[@]}" --target mix --format native -o dx.lock 2> reserved; then exit 1; fi
   [[ ! -e dx.lock ]]
   "${build[@]}" --allow-connect "$grant" --target mix --format native -o service
@@ -583,7 +583,7 @@ DX
   expect -1 dx run --source-map --allow-clock --allow-run /usr/bin/true main.dx
   expect -3 dx run --source-map --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" main.dx
   [[ -d $DX_CACHE_DIR/dx-clock-process-tcp-trace-v1 ]]
-  printf '%s\n' '(library "mix" (target mix (command "main.dx")))' > dx.lib
+  printf '%s\n' '(library "mix" (target mix (command "main.dx")))' > lib.dx
   expect -3 dx run --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" --target mix
   expect -1 dx run --allow-clock --allow-run /usr/bin/true --allow-listen "$grant" --target mix
   expect denied dx run --allow-clock --allow-connect "$grant" --target mix
@@ -848,7 +848,7 @@ DX
   done
 
   # Library runs still report retained imports when no loose-file proof is available.
-  printf '%s\n' '(library "scripts")' > dx.lib
+  printf '%s\n' '(library "scripts")' > lib.dx
   expect denied dx run --source-map child.dx 2> library-denied
   [[ $(<library-denied) == 'before child' ]]
   status=0
@@ -863,7 +863,7 @@ check_library_process() (
   mkdir -p "$work/library child/scripts"
   cp "${BASH_SOURCE[0]%/*}"/../app/{time,capture}.dx "$work/library child/scripts/"
   cd "$work/library child/scripts"
-  printf '%s\n' '(library "scripts" (target child (command "capture.dx")))' > dx.lib
+  printf '%s\n' '(library "scripts" (target child (command "capture.dx")))' > lib.dx
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
   dx build --target child -o capture.wasm
   local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
@@ -1322,7 +1322,7 @@ exit 42
 BLOCK
   chmod +x bin/git
   export PATH="$PWD/bin:$PATH"
-  cat > app/dx.lib <<'DX'
+  cat > app/lib.dx <<'DX'
 (library "example" (depend local (path "../child")) (depend upstream (git "../repo" "0123456789abcdef0123456789abcdef01234567")))
 DX
   local expected='{"name":"example","git":{"upstream":{"repository":"../repo","commit":"0123456789abcdef0123456789abcdef01234567"}},"allowed":[],"paths":[{"nickname":"local","directory":"../child"}],"dataFiles":[]}'
@@ -1332,7 +1332,7 @@ DX
   expect "$expected" dx fetch --compiler "$1" --workspace . --plan app
   if dx fetch --workspace bin --plan app > out 2> err; then exit 1; fi
   [[ ! -s out && $(<err) == *'inside the granted workspace'* ]]
-  echo '(library "app" (depend x (path "/abs")))' >| app/dx.lib
+  echo '(library "app" (depend x (path "/abs")))' >| app/lib.dx
   if dx fetch --plan app >| out 2>| err; then exit 1; fi
   [[ ! -s out && $(<err) == *'invalid or repeated library field'* ]]
   [[ $(<app/dx.lock) == untouched && ! -e app/_build && ! -e bin/called ]]
@@ -1344,10 +1344,10 @@ check_fetch_blobs() (
   cd "$work/blob stage"
   local id=0123456789abcdef0123456789abcdef01234567
   local -a stage=(wasmtime run --dir "$PWD::." "$1" --entry . fetch-blobs)
-  printf '[{"path":"dx.lib","id":"%s"},{"path":"api.dx","id":"%s"}]\n%s blob 2\nok\n%s blob 1\n\377\n' \
+  printf '[{"path":"lib.dx","id":"%s"},{"path":"api.dx","id":"%s"}]\n%s blob 2\nok\n%s blob 1\n\377\n' \
     "$id" "$id" "$id" "$id" > malformed
   if "${stage[@]}" < malformed 2> error; then exit 1; fi
-  [[ $(<error) == *'Invalid Git UTF-8'* && ! -e dx.lib && ! -e api.dx ]]
+  [[ $(<error) == *'Invalid Git UTF-8'* && ! -e lib.dx && ! -e api.dx ]]
   printf '[{"path":"nested/src/api.dx","id":"%s"}]\n%s blob 4\n\360\237\231\202\n' "$id" "$id" > batch
   "${stage[@]}" < batch
   [[ $(<nested/src/api.dx) == '🙂' ]]
@@ -1360,14 +1360,14 @@ check_fetch_blobs() (
 check_fetch_lock() (
   mkdir "$work/lock workspace"
   cd "$work/lock workspace"
-  local digest=78c7f5e28589f1f60570459b7f551c5d11662526b0813f3f504cf9dbbea24638
+  local digest=01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570
   local snapshot=app/_build/dx-deps/$digest
   mkdir -p "$snapshot"
-  printf '%s' '(library "lib" (expose api other))' > "$snapshot/dx.lib"
+  printf '%s' '(library "lib" (expose api other))' > "$snapshot/lib.dx"
   echo '(fn version [] i32/T 7)' > "$snapshot/api.dx"
-  echo '(library "app" (depend dep (git "../lib" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")))' > app/dx.lib
+  echo '(library "app" (depend dep (git "../lib" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")))' > app/lib.dx
   cat > candidate <<JSON
-{"version":2,"roots":{"dep":"lib"},"libraries":{"lib":{"commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repository":"../lib","dependencies":{},"digest":"$digest","files":["api.dx","dx.lib"]}}}
+{"version":2,"roots":{"dep":"lib"},"libraries":{"lib":{"commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repository":"../lib","dependencies":{},"digest":"$digest","files":["api.dx","lib.dx"]}}}
 JSON
   local -a compiler=(wasmtime run --dir "$PWD::." "$1" --entry app)
   echo original > app/dx.lock
@@ -1389,7 +1389,7 @@ check_git_fetch() (
   cd "$work/git workspace"
   mkdir app child 'pin λ'
   git init --quiet --template= 'pin λ'
-  echo '(library "pin" (expose api))' > 'pin λ/dx.lib'
+  echo '(library "pin" (expose api))' > 'pin λ/lib.dx'
   echo '(import "labels.json" :as cfg) (fn value [] i32/T (cfg/count))' > 'pin λ/api.dx'
   echo '{"count":42}' > 'pin λ/labels.json'
   git -C 'pin λ' add .
@@ -1397,8 +1397,8 @@ check_git_fetch() (
     -c core.hooksPath=/dev/null commit -qm provider
   local commit
   commit=$(git -C 'pin λ' rev-parse HEAD)
-  echo '(library "child")' > child/dx.lib
-  printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")))\n' "$commit" > app/dx.lib
+  echo '(library "child")' > child/lib.dx
+  printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")))\n' "$commit" > app/lib.dx
   expect "pin $commit" dx fetch --workspace . app
   cp app/dx.lock original
   mv app/_build first-cache
@@ -1427,7 +1427,7 @@ check_component_target() (
   local source=${BASH_SOURCE[0]%/*}/.. world=dx:viewport/widget@0.1.0 wit=../../wit/viewport/0.1.0
   mkdir -p "$work/component workspace"/{app/viewport,wit/viewport/0.1.0}
   cd "$work/component workspace/app/viewport"
-  cp "$source/app/viewport"/{dx.lib,widget.dx} .
+  cp "$source/app/viewport"/{lib.dx,widget.dx} .
   cp "$source/wit/viewport/0.1.0/"*.wit "$wit/"
   cp "$source/host/viewport-native.json" provider.json
   dx check --workspace ../.. --target widget
@@ -1643,7 +1643,7 @@ check_session_layout() (
   cd "$work/session $action"
   mkdir project dep printer
   cp "$compiler" selected.wasm
-  printf '%s\n' '(library "dep" (expose api))' > dep/dx.lib
+  printf '%s\n' '(library "dep" (expose api))' > dep/lib.dx
   printf '%s\n' '(fn value [] i32/T 42)' > dep/api.dx
   printf '%s\n' '(fn answer [] i32/T 1)' > project/main.dx
   if [[ $action == build ]]; then
@@ -1670,7 +1670,7 @@ check_session_layout() (
   mkdir project
   printf '%s\n' '(import dep/api)' '(fn answer [] i32/T (api/value))' > project/main.dx
   request error
-  printf '%s\n' '(library "app" (depend dep (path "../dep")))' > project/dx.lib
+  printf '%s\n' '(library "app" (depend dep (path "../dep")))' > project/lib.dx
   request ok
   if [[ $action == build ]]; then
     dx build --workspace . --module project/main.dx --format wat -o reference.wat
@@ -1691,7 +1691,7 @@ SH
     rm printer/wasm-tools
     request ok
   fi
-  rm project/dx.lib
+  rm project/lib.dx
   request error
   mv project moved
   mv original project
@@ -1744,7 +1744,7 @@ DX
   printf 'test\nlist\ntest\n' | expect "$denied"$'\n'"$listed"$'\n'"$denied" dx test --stdio foreign.dx
   printf '%s\n' '~~~dx' '(test "md" true)' '~~~' > guide.md
   printf '%s\n' '(test "saved" true)' > main.dx
-  printf '%s\n' '(library "app")' > dx.lib
+  printf '%s\n' '(library "app")' > lib.dx
   expect $'guide.md:2:12 md\nmain.dx:1:15 saved' dx test --workspace . --list guide.md main.dx
   expect $'ok guide.md · md\nok main.dx · saved\n2 passed, 0 failed, 0 file errors' dx test --workspace . guide.md main.dx
 )
@@ -1917,8 +1917,8 @@ MD
     # A link before a parent step must not select the library beside its target.
     mkdir -p direct other/direct other/link
     ln -s other/link linked
-    echo '(library "example")' > direct/dx.lib
-    cp direct/dx.lib other/direct/dx.lib
+    echo '(library "example")' > direct/lib.dx
+    cp direct/lib.dx other/direct/lib.dx
     printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println "direct"))' > direct/main.dx
     sed 's/"direct"/"other"/' direct/main.dx > other/direct/main.dx
     expect direct dx run --workspace . direct/main.dx
@@ -2031,8 +2031,8 @@ DX
       mkdir -p 'mapped library/provider' 'mapped library/out'
       cd 'mapped library'
       export DX_CACHE_DIR="$PWD/cache"
-      printf '%s\n' '(library "mapped" (depend dep (path "provider")))' > dx.lib
-      printf '%s\n' '(library "provider" (expose api))' > provider/dx.lib
+      printf '%s\n' '(library "mapped" (depend dep (path "provider")))' > lib.dx
+      printf '%s\n' '(library "provider" (expose api))' > provider/lib.dx
       printf '%s\n' '(fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > provider/api.dx
       printf '%s\n' '(import dep/api)' '(fn main [] unit/T (do (api/fail (compile (+ 20 22))) ()))' > main.dx
       local line
@@ -2061,7 +2061,7 @@ DX
       cmp saved.map out/app.wasm.map
       # Use a sibling dependency and report locations from the caller's directory.
       mkdir consumer
-      printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/dx.lib
+      printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/lib.dx
       cp main.dx consumer/main.dx
       cd out
       local args=(--workspace .. --source-map ../consumer/main.dx)
@@ -2158,10 +2158,10 @@ SH
         check_mapped_trap 2 xxxxxxx
         if compgen -G "$DX_CACHE_DIR/dx-trace-v1/.trace.*" >/dev/null; then exit 1; fi
         # A new manifest takes precedence over an otherwise valid loose command.
-        printf '%s\n' 'broken' > dx.lib
+        printf '%s\n' '(library)' > lib.dx
         if dx run --source-map "$entry" 2> manifest-error; then exit 1; else [[ $? == 1 ]]; fi
-        grep -Fq 'dx.lib' manifest-error
-        rm dx.lib
+        grep -Fq 'lib.dx' manifest-error
+        rm lib.dx
       )
       # Guest output and an explicit exit must survive the trace reader byte for byte.
       cat > exit.dx <<'DX'
@@ -2195,7 +2195,7 @@ DX
       cmp previous "$module"
       cmp previous.map "$module.map"
     )
-    printf '%s\n' '(library "example" (target app (command "main.dx")))' > dx.lib
+    printf '%s\n' '(library "example" (target app (command "main.dx")))' > lib.dx
     local listing='{"status":0,"stdout":"answer.test.dx:3:16 answer\n","stderr":""}'
     local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
     if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
@@ -2316,10 +2316,10 @@ DX
     expect $'{"ok":true}\n{"ok":true,"type":"(-> bool/T)"}\n{"ok":true}' \
       "${driver[@]}" check main.dx check 'check-source "(fn f [] bool/T true)" type 1 5' check
     mkdir consumer provider
-    printf '%s\n' '(library "provider" (expose api))' > provider/dx.lib
+    printf '%s\n' '(library "provider" (expose api))' > provider/lib.dx
     printf '%s\n' '(fn value [] i32/T 42)' > provider/api.dx
     printf '%s\n' '(import dep/api)' '(fn f [] i32/T (api/value))' > consumer/use.dx
-    printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/dx.lib
+    printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/lib.dx
     printf '%s\n' check 'check-source "(import dep/api)\n(fn g [] i32/T (api/value))" type 2 5' |
       expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}' dx check --workspace . --stdio consumer/use.dx
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --workspace . --module --stdio consumer/use.dx -o sibling.wasm
@@ -2537,24 +2537,24 @@ exec "$REAL_WASMTIME" "$@"
 SH
       chmod +x resolver/wasmtime
       export PATH="$PWD/resolver:$PATH"
-      cp -p dx.lib first-manifest
+      cp -p lib.dx first-manifest
       printf '%s\n' '(import std/cli) (fn main [] unit/T (cli/println 43))' > next.dx
       expect 42 dx run --target app
-      sed 's/main.dx/next.dx/' first-manifest >| dx.lib
-      touch -r first-manifest dx.lib
+      sed 's/main.dx/next.dx/' first-manifest >| lib.dx
+      touch -r first-manifest lib.dx
       expect 43 dx run --target app
       expect '' dx build --target app -o next.wasm
       expect 43 wasmtime next.wasm
       cmp plans - <<< $'entry\nentry\nentry'
-      sed 's/target app/target alt/' first-manifest >| dx.lib
-      touch -r first-manifest dx.lib
+      sed 's/target app/target alt/' first-manifest >| lib.dx
+      touch -r first-manifest lib.dx
       if dx run --target app > rejected-out 2> rejected-error; then exit 1; else [[ $? == 1 ]]; fi
       if dx run --compiler "$1" --target app 2> explicit-error; then exit 1; else [[ $? == 1 ]]; fi
       [[ ! -s rejected-out ]]
       grep -Fq "unknown target 'app'" rejected-error
       cmp rejected-error explicit-error
       cmp plans - <<< $'entry\nentry\nentry\nentry\ncompiler\ncompiler'
-      cp -p first-manifest dx.lib
+      cp -p first-manifest lib.dx
       (
         export DX_CACHE_DIR="$PWD/check target"
         expect '' dx check --target app
@@ -2576,32 +2576,32 @@ SH
         printf damaged >> target-check
         expect '' dx check --target app
         [[ ! target-check -ef ${records[0]} ]]
-        sed 's/main.dx/next.dx/' first-manifest >| dx.lib
-        touch -r first-manifest dx.lib
+        sed 's/main.dx/next.dx/' first-manifest >| lib.dx
+        touch -r first-manifest lib.dx
         expect '' dx check next.dx
         ln -s next.dx link.dx
-        sed 's/main.dx/link.dx/' first-manifest >| dx.lib
-        touch -r first-manifest dx.lib
+        sed 's/main.dx/link.dx/' first-manifest >| lib.dx
+        touch -r first-manifest lib.dx
         if dx check --target app 2> invalid-link; then exit 1; else [[ $? == 1 ]]; fi
         grep -Fq 'expected a regular command entry' invalid-link
-        sed 's/main.dx/next.dx/' first-manifest >| dx.lib
-        touch -r first-manifest dx.lib
+        sed 's/main.dx/next.dx/' first-manifest >| lib.dx
+        touch -r first-manifest lib.dx
         expect '' dx check --target app
-        sed 's/target app/target alt/' first-manifest >| dx.lib
-        touch -r first-manifest dx.lib
+        sed 's/target app/target alt/' first-manifest >| lib.dx
+        touch -r first-manifest lib.dx
         if dx check --target app 2> invalid-name; then exit 1; else [[ $? == 1 ]]; fi
         grep -Fq "unknown target 'app'" invalid-name
-        cp -p first-manifest dx.lib
+        cp -p first-manifest lib.dx
         rm link.dx
         (
           cd consumer
-          cp -p dx.lib initial-manifest
-          printf '%s\n' '(library "consumer" (depend dep (path "../provider")) (target app (command "command.dx")))' >| dx.lib
+          cp -p lib.dx initial-manifest
+          printf '%s\n' '(library "consumer" (depend dep (path "../provider")) (target app (command "command.dx")))' >| lib.dx
           expect '' dx check --workspace .. --target app
           if dx check --target app 2> denied; then exit 1; else [[ $? == 1 ]]; fi
-          cmp denied - <<< '../provider/dx.lib: outside the granted directory'
+          cmp denied - <<< '../provider/lib.dx: outside the granted directory'
           expect '' dx check --workspace .. --target app
-          cp -p initial-manifest dx.lib
+          cp -p initial-manifest lib.dx
         )
       )
       local selected=$1
@@ -2619,14 +2619,14 @@ SH
       compare_report 0 provider
       compare_report 0 --workspace . consumer
       compare_report 0 --workspace . --json consumer
-      cp -p provider/dx.lib original-provider
-      sed 's/"provider"/"provider2"/' original-provider >| provider/dx.lib
-      touch -r original-provider provider/dx.lib
+      cp -p provider/lib.dx original-provider
+      sed 's/"provider"/"provider2"/' original-provider >| provider/lib.dx
+      touch -r original-provider provider/lib.dx
       compare_report 0 --workspace . --json consumer
       grep -Fq '"provider2"' actual-report
-      printf '%s\n' '(library' >| provider/dx.lib
+      printf '%s\n' '(library' >| provider/lib.dx
       compare_report 1 --workspace . consumer
-      cp -p original-provider provider/dx.lib
+      cp -p original-provider provider/lib.dx
       printf '%s\n' stale > consumer/dx.lock
       compare_report 1 --workspace . --json consumer
       grep -Fq 'stale dx.lock' actual-error
@@ -2636,10 +2636,10 @@ SH
     )
     (
       export DX_CACHE_DIR="$PWD/target clock" CC=false WASMTIME_C_API="$PWD/missing"
-      cp -p dx.lib original-manifest
+      cp -p lib.dx original-manifest
       printf '%s\n' '(import std/clock) (import std/cli)' \
         '(fn main [] unit/T (do (clock/now) (cli/println "timed")))' > timed.dx
-      printf '%s\n' '(library "example" (target app (command "timed.dx")))' >| dx.lib
+      printf '%s\n' '(library "example" (target app (command "timed.dx")))' >| lib.dx
       expect '' dx build --target app -o timed-target.wasm
       local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
       [[ ${#records[@]} == 1 && -s ${records[0]} ]]
@@ -2662,7 +2662,7 @@ SH
       chmod +x fallback/node
       if PATH="$PWD/fallback:$PATH" dx run --target app 2>| error; then exit 1; else [[ $? == 1 ]]; fi
       [[ $(<error) == "Cannot compile source: "* ]]
-      cp -p original-manifest dx.lib
+      cp -p original-manifest lib.dx
       expect 42 dx run --target app
     )
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm

@@ -1,3 +1,4 @@
+; Exposes integer verification through a solver component.
 (library "integer"
   (target verify (component "verify.dx")
     (world "dx:solver/integer@0.1.0" (path "../../wit/solver/0.1.0"))))

@@ -15,7 +15,7 @@ component_package() {
     parent=${parent:-/}
   done
   if [[ -e $dir/deps || -L $dir/deps ]]; then
-    echo "Declare WIT dependencies in dx.lib instead of using $dir/deps" >&2
+    echo "Declare WIT dependencies in lib.dx instead of using $dir/deps" >&2
     return 1
   fi
   mkdir -- "$dest"
@@ -64,7 +64,7 @@ component_frame() {
       sum=$(sha256sum <"$file") || return 1
       [[ ${sum%% *} == "$digest" ]] || return 1
       files+=("$file")
-      if [[ $file == "$PWD/dx.lib" ]]; then manifest=1; fi
+      if [[ $file == "$PWD/lib.dx" ]]; then manifest=1; fi
       if [[ $path == "$entry" ]]; then main=1; fi
     fi
     if [[ $file == "$PWD/dx.lock" ]]; then lock=1; fi

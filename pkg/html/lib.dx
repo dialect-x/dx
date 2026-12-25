@@ -1,2 +1,3 @@
+; Renders HTML views.
 (library "html"
   (expose view))

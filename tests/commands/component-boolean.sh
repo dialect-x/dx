@@ -14,7 +14,7 @@ core=$PWD/flag.core.wasm
 features=gc=y,function-references=y,tail-call=y
 
 printf %s '(library "flags"
-    (target flag (component "flag.dx") (world "dx:probe/probe@0.1.0" (path "."))))' >dx.lib
+    (target flag (component "flag.dx") (world "dx:probe/probe@0.1.0" (path "."))))' >lib.dx
 printf %s 'package dx:probe@0.1.0;
 world probe {
   export signal: func(enabled: bool);

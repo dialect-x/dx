@@ -1,6 +1,6 @@
 # Technical analysis
 
-Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar`, `ta/tape`, `ta/series`, `ta/crossing` or `ta/indicator`.
+Declare a [local dependency](../../bench/indicator/lib.dx) named `ta` to import `ta/bar`, `ta/tape`, `ta/series`, `ta/crossing` or `ta/indicator`.
 
 ## One-minute bars
 

@@ -8,8 +8,8 @@ trap 'rm -rf -- "$work"' EXIT
 cd -P "$work"
 export DX_CACHE_DIR="$PWD/cache"
 mkdir app numbers loose
-echo '(library "consumer" (depend n (path "../numbers")))' >app/dx.lib
-echo '(library "numbers" (expose math))' >numbers/dx.lib
+echo '(library "consumer" (depend n (path "../numbers")))' >app/lib.dx
+echo '(library "numbers" (expose math))' >numbers/lib.dx
 echo '(fn answer [] i32/T 41)' >numbers/math.dx
 echo '(fn one [] i32/T 1)' >app/helper.dx
 file='app/unsaved entry.dx'
@@ -66,7 +66,7 @@ for mode in check build; do
   invoke 1 "$module" "$mode" --workspace numbers "${flags[@]}" --stdin-file "$file"
   grep -Fxq 'Expected an entry inside the granted workspace' err
   invoke 1 "$module" "$mode" "${flags[@]}" --stdin-file "$file"
-  grep -Fq '../numbers/dx.lib: outside the granted directory' err
+  grep -Fq '../numbers/lib.dx: outside the granted directory' err
   invoke 1 "$module" "$mode" --workspace . "${flags[@]}" -
   grep -Fq '<stdin>:1:1: n/math.dx: not found' err
   invoke 1 '' "$mode" --workspace . "${flags[@]}" --stdin-file "$file"

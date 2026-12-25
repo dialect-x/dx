@@ -46,7 +46,7 @@ run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-h
 compile_entry() {
   local directory=$1 entry=$2
   shift 2
-  if [[ -f $repo/$directory/dx.lib ]]; then set -- --library "$@"; fi
+  if [[ -f $repo/$directory/lib.dx ]]; then set -- --library "$@"; fi
   "${run[@]}" --dir "$repo/$directory::." --dir "$repo/std::std" "$out/lib/dx.wasm" \
     --std-preopen --entry "$entry.dx" "$@" </dev/null
 }

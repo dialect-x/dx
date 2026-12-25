@@ -186,7 +186,7 @@ Run `unset DX_COMPILER` to restore automatic selection.
 If the seed is missing, run `tools/seed.sh` from the checkout root or supply a trusted compiler explicitly.
 Use a trusted compiler because Wasmtime gives it access to the source workspace and this checkout’s `std/` directory.
 Scripts receive their own runtime grants separately.
-The standalone compiler resolves local library imports when `dx.lib` sits beside the entry file.
+The standalone compiler resolves local library imports when `lib.dx` sits beside the entry file.
 The workspace defaults to the entry directory.
 For [sibling libraries](../../.claude/skills/dx/references/commands/dependencies.md), grant their shared parent explicitly with `./dx run --compiler "$work/dx.wasm" --workspace . calculator/main.dx`.
 Use `./dx deps --compiler "$work/dx.wasm" --workspace . calculator` to inspect the same graph.

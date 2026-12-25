@@ -1,0 +1,3 @@
+; Simulates motion between reflecting boundaries.
+(library "physics"
+  (expose motion))

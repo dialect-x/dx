@@ -200,13 +200,13 @@ async function checkoutChecks(launcher, app, blocked, regular) {
   const checker = spawn(launcher, inspect, {cwd: app, env: regular})
   const closed = once(checker, 'close')
   const lines = protocolLines(checker.stdout)
-  const manifest = join(app, 'dx.lib')
+  const manifest = join(app, 'lib.dx')
   try {
     checker.stdin.write('check\r')
     assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true})
     writeFileSync(manifest, '(', {flag: 'wx'})
     checker.stdin.write('\ncheck\n')
-    assert.match(JSON.parse((await lines.next()).value).diagnostic, /dx\.lib/)
+    assert.match(JSON.parse((await lines.next()).value).diagnostic, /lib\.dx/)
     unlinkSync(manifest)
     checker.stdin.write('check\n')
     assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true})
@@ -230,12 +230,12 @@ function localLibrary(app, code, left, right, explicit) {
   const root = workspace || project
   const dependency = name => select(explicit ? '../' + name : name)
   const source = join(project, 'main.dx')
-  const manifest = join(project, 'dx.lib')
+  const manifest = join(project, 'lib.dx')
   writeFileSync(source, code, {flag: 'wx'})
   writeFileSync(manifest, dependency('left'), {flag: 'wx'})
   for (const [name, body] of Object.entries({left, right})) {
     mkdirSync(join(root, name))
-    writeFileSync(join(root, name, 'dx.lib'), '(library "' + name + '" (expose api))', {flag: 'wx'})
+    writeFileSync(join(root, name, 'lib.dx'), '(library "' + name + '" (expose api))', {flag: 'wx'})
     writeFileSync(join(root, name, 'api.dx'), body, {flag: 'wx'})
   }
   return {project, root, workspace, dependency, source, manifest, lock: join(project, 'dx.lock')}
@@ -410,13 +410,13 @@ async function libraryBuilds(launcher, app, blocked, module, explicit) {
     edit(api, value(43))
     assert.notDeepEqual(await build(), second)
     edit(manifest, '(')
-    await build(/dx\.lib/)
+    await build(/lib\.dx/)
     edit(manifest, dependency('left'))
     writeFileSync(lock, 'stale', {flag: 'wx'})
     await build(/dx\.lock/)
     unlinkSync(lock)
     assert.deepEqual(await build(), first)
-    for (const path of [source, manifest, join(root, 'left/dx.lib'), join(root, 'left/api.dx')]) {
+    for (const path of [source, manifest, join(root, 'left/lib.dx'), join(root, 'left/api.dx')]) {
       unlinkSync(target)
       linkSync(path, target)
       await build(/Invalid output path/, 2)
@@ -627,7 +627,7 @@ echo "; Edited during ${tool}." >> "$EDIT_SOURCE"
     unlinkSync(output)
     // A change of grants must retain the verified generation even if the shared copy changes.
     writeFileSync(published, 'replaced')
-    writeFileSync(join(app, 'dx.lib'), '(library "app")', {flag: 'wx'})
+    writeFileSync(join(app, 'lib.dx'), '(library "app")', {flag: 'wx'})
     assert.deepEqual(await build(), {ok: true})
     assert.deepEqual(readFileSync(output), bytes)
   } finally {
@@ -831,7 +831,7 @@ async function batchBuilds() {
 // Alternate command and module emission on one prepared graph, including after a failed build.
 async function mixedBuilds() {
   const session = standaloneSession(standalone, entry)
-  const manifest = join(cwd, 'dx.lib')
+  const manifest = join(cwd, 'lib.dx')
   async function verify(plain) {
     const query = plain ? 'module-inputs' : 'build-inputs'
     const {wasm, inputs} = JSON.parse(compileStandalone(standalone, entry, query))
@@ -892,7 +892,7 @@ async function mixedBuilds() {
 
 // A scalar exchange makes a fresh compilation observable independently of the final bytes.
 async function restoredBuild() {
-  const manifest = join(cwd, 'dx.lib')
+  const manifest = join(cwd, 'lib.dx')
   const lock = join(cwd, 'dx.lock')
   const dep = '(fn value [] i32/T 7)'
   const main = '(import leaf) (fn answer [] i32/T (+ (compile (+ 20 15)) (leaf/value)))'

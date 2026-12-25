@@ -13,7 +13,7 @@ printf '%s\n' '#!/bin/sh' 'echo unexpected-node >&2' 'exit 42' > bin/node
 chmod +x bin/node
 export PATH="$work/bin:$PATH" DX_CACHE_DIR=$work/cache
 printf '%s\n' '(fn f [] i32/T 42)' > project/main.dx
-printf '%s\n' '(library "numbers" (expose api))' > dependency/dx.lib
+printf '%s\n' '(library "numbers" (expose api))' > dependency/lib.dx
 printf '%s\n' '(fn value [] i32/T 42)' > dependency/api.dx
 cp "$root/lib/dx.wasm" pinned.wasm
 start_session() {
@@ -54,10 +54,10 @@ reply "{\"ok\":true,\"definition\":\"$work/project/main.dx:1:5\"}"
 printf '%s\n' '(import dep/api)' '(fn f [] i32/T (api/value))' >| project/main.dx
 printf 'check\n' >&3
 reply "$bad"
-printf '%s\n' '(library "app" (depend dep (path "../dependency")))' > project/dx.lib
+printf '%s\n' '(library "app" (depend dep (path "../dependency")))' > project/lib.dx
 printf 'check\n' >&3
 reply "$ok"
-rm project/dx.lib
+rm project/lib.dx
 printf 'check\n' >&3
 reply "$bad"
 # The old directory descriptor still names the broken source.
@@ -140,11 +140,11 @@ finish_session
 
 # Only a library may resolve a sibling dependency through the workspace.
 printf '%s\n' '(import dep/api)' '(test "dependency" (= (compile (api/value)) 42))' > project/library.test.dx
-printf '%s\n' '(library "app" (depend dep (path "../dependency")))' > project/dx.lib
+printf '%s\n' '(library "app" (depend dep (path "../dependency")))' > project/lib.dx
 start_session test --workspace . --stdio project/library.test.dx
 printf 'test\n' >&3
 reply '{"status":0,"stdout":"ok project/library.test.dx · dependency\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
-rm project/dx.lib
+rm project/lib.dx
 printf 'test\n' >&3
 exec 3>&-
 reply '{"status":1,"stdout":"","stderr":"project/library.test.dx:'

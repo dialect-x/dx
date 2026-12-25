@@ -391,13 +391,13 @@ printf '    (fn answer [] i32/T\n      42)\n' | ./dx run app/reindent.dx --prefi
 ## Motion
 
 The [motion module](motion/motion.dx) models a point bouncing between two walls.
-Its [manifest](motion/dx.lib) declares the component target and WIT directory.
+Its [manifest](motion/lib.dx) declares the component target and WIT directory.
 Follow the [component walkthrough](../wit/README.md#motion) to call it through a versioned WebAssembly interface.
 
 ## Outline
 
 The [outline command](outline/main.dx) lists the line number and name of each public declaration in a dX source file.
-It imports the [documentation package](../pkg/documentation) through its [manifest](outline/dx.lib).
+It imports the [documentation package](../pkg/documentation) through its [manifest](outline/lib.dx).
 With a self-hosted compiler, start at the repository root.
 
 ```sh

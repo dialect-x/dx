@@ -67,7 +67,7 @@ run() {
 }
 
 connect() {
-  printf '(library "app" (depend numbers (path "../%s")))' "$1" > dx.lib
+  printf '(library "app" (depend numbers (path "../%s")))' "$1" > lib.dx
 }
 
 # A declaration can be checked before its dependencies or targets exist.
@@ -95,20 +95,28 @@ EOF
 printf '%s\n' '(fn answer [] i32/T 42)' > declaration/lib.dx
 printf '%s\n' '(import lib) (fn value [] i32/T (lib/answer))' > declaration/caller.dx
 scoped 0 check declaration/caller.dx
+scoped 1 deps declaration
+grep -Fq 'expected (library' ../err
+printf '%s\n' '(library "demo" (depend missing (path "../missing")))' > declaration/lib.dx
+scoped 0 check declaration/lib.dx
+scoped 1 check declaration/caller.dx
+grep -Fq 'missing/lib.dx' ../err
+printf '%s\n' '(fn answer [] i32/T 42)' > declaration/lib.dx
+scoped 0 check declaration/caller.dx
 
 invoke 0 deps -h
 grep -Fq 'dx deps' ../out
 scoped 2 deps --unknown
 grep -Fq Usage ../err
 scoped 1 deps
-grep -Fq dx.lib ../err
+grep -Fq lib.dx ../err
 program=$'(import std/cli)\n(import numbers/math :as m)\n(fn main [] unit/T (cli/println (m/message)))'
 printf %s "$program" > main.dx
 printf %s '(fn message [] text/T "local")' > numbers/math.dx
 printf %s '(fn value [] text/T "wrong")' > detail.dx
 for name in first second; do
   mkdir -p "../$name/src"
-  printf %s '(library "arithmetic" (source "src") (expose math))' > "../$name/dx.lib"
+  printf %s '(library "arithmetic" (source "src") (expose math))' > "../$name/lib.dx"
   printf %s '(import detail) (fn/private secret [] text/T (detail/value)) (fn message [] text/T (secret))' > "../$name/src/math.dx"
   printf '(fn value [] text/T "%s")' "$name" > "../$name/src/detail.dx"
 done
@@ -118,7 +126,7 @@ connect first
 
 # Resolve checked edits with the same imports as a regular check.
 patch='(replace (atom cli/println) cli/eprintln)'
-outside='first/dx.lib: outside the granted directory'
+outside='first/lib.dx: outside the granted directory'
 invoke 2 select --check --write "$patch" "$entry"
 grep -Fq "$outside" ../err
 scoped 0 select --check "$patch" "$entry"
@@ -154,7 +162,7 @@ run first
 scoped 0 type "$entry" 3 34
 printf '(-> text/T)\n' | cmp - ../out
 query 'type 3 34' '{"ok":true,"type":"(-> text/T)"}'
-rm dx.lib
+rm lib.dx
 query
 run local
 connect first
@@ -185,34 +193,34 @@ printf %s '(import numbers/detail)' > main.dx
 scoped 1 check "$entry"
 grep -Fq 'not exposed' ../err
 printf %s "$program" > main.dx
-printf %s '(library "arithmetic" (source "src"))' > ../second/dx.lib
+printf %s '(library "arithmetic" (source "src"))' > ../second/lib.dx
 reject_query "$entry:2:1: namespace 'numbers/math' is not exposed by library 'arithmetic'"
 scoped 1 run "$entry"
 grep -Fq 'not exposed' ../err
 scoped 1 test "$PWD/client.test.dx"
 grep -Fq 'not exposed' ../err
-rm dx.lib
+rm lib.dx
 run local
 query
 
 # Both arms of the diamond must agree on a single opaque type.
 edge() {
-  printf '(library "%s" (expose api) (depend %s (path "../%s")))' "$@" > "../$1/dx.lib"
+  printf '(library "%s" (expose api) (depend %s (path "../%s")))' "$@" > "../$1/lib.dx"
 }
 item() {
   printf '(struct/opaque T [(s text/T)]) (fn new-item [] T (new T "%s")) (fn read [(x T)] text/T (get x s))' "$1" > ../common/item.dx
 }
 mkdir ../{left,right,common,other}
 shared='(library "common" (expose item))'
-printf %s "$shared" > ../common/dx.lib
-printf %s "$shared" > ../other/dx.lib
+printf %s "$shared" > ../common/lib.dx
+printf %s "$shared" > ../other/lib.dx
 item shared
 edge left model common
 edge right data common/
 printf %s '(import model/item) (fn make [] item/T (item/new-item))' > ../left/api.dx
 printf %s '(import data/item :as i) (fn read [(x i/T)] text/T (i/read x))' > ../right/api.dx
 diamond='(library "app" (depend factory (path "../left")) (depend query (path "../right")))'
-printf %s "$diamond" > dx.lib
+printf %s "$diamond" > lib.dx
 scoped 0 deps
 mv ../out ../report
 scoped 0 deps "$PWD"
@@ -226,7 +234,7 @@ import pathlib
 
 def library(name, expose, **dependencies):
     path = '.' if name == 'app' else '../' + name
-    return dict(name=name, manifest='dx.lib' if path == '.' else path + '/dx.lib',
+    return dict(name=name, manifest='lib.dx' if path == '.' else path + '/lib.dx',
                 source=path, expose=expose, dependencies=dependencies)
 
 assert json.loads(pathlib.Path('../out').read_bytes()) == dict(root='app', libraries=[
@@ -244,19 +252,19 @@ run shared
 item changed
 run changed
 edge right data other
-conflict="other/dx.lib: conflicting library 'common': app -> left -> common (common/dx.lib) and app -> right -> common (other/dx.lib)"
+conflict="other/lib.dx: conflicting library 'common': app -> left -> common (common/lib.dx) and app -> right -> common (other/lib.dx)"
 reject_query "$conflict"
 scoped 1 run "$entry"
 grep -Fq "$conflict" ../err
 scoped 1 deps
 grep -Fq "$conflict" ../err
 edge right data common/
-printf %s '(library "common" (depend parent (path "../app")))' > ../common/dx.lib
-cycle='common/dx.lib: library dependency cycle: app -> left -> common -> app'
+printf %s '(library "common" (depend parent (path "../app")))' > ../common/lib.dx
+cycle='common/lib.dx: library dependency cycle: app -> left -> common -> app'
 reject_query "$cycle"
 scoped 1 deps --json
 grep -Fq "$cycle" ../err
-printf %s "$shared" > ../common/dx.lib
+printf %s "$shared" > ../common/lib.dx
 query
 run changed
 
@@ -272,7 +280,7 @@ printf %s '(fn value [] i32/T 42)' > ../left/api.dx
 printf %s '(fn value [] bool/T true)' > ../right/api.dx
 printf %s '(import chosen/api :as c) (fn (unused A) [(x A)] i32/T (c/value))' > ../bridge/api.dx
 edge bridge chosen left
-printf '%s (depend link (path "../bridge")))' "${diamond%)}" > dx.lib
+printf '%s (depend link (path "../bridge")))' "${diamond%)}" > lib.dx
 printf %s '(import factory/api :as a) (import query/api :as b) (import link/api) (fn main [] unit/T ())' > main.dx
 query
 run

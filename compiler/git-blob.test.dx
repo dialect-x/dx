@@ -13,14 +13,14 @@
   (match (utf8/encode input) ((Ok data) data) (_ (trap))))
 
 (fn/private single [(response text/T)] byte-array/T
-  (bytes (text/format "[" (entry "dx.lib") "]\n" (id) " " response)))
+  (bytes (text/format "[" (entry "lib.dx") "]\n" (id) " " response)))
 
 (test "Git batch offsets count payload bytes including embedded newlines and NUL"
   (let/* [
-    (data (bytes (text/format "[" (entry "dx.lib") "," (entry "🌱.dx") "]\n"
+    (data (bytes (text/format "[" (entry "lib.dx") "," (entry "🌱.dx") "]\n"
       (id) " blob 0\n\n" (id) " blob 6\n🙂\n\u0000\n")))]
     (match (git-blob/frames data)
-      ((Ok (:array {path "dx.lib" start a end b} {path "🌱.dx" start c end d}))
+      ((Ok (:array {path "lib.dx" start a end b} {path "🌱.dx" start c end d}))
         (and (= a b) (= (- d c) 6) (= d (- (byte-array/length data) 1))))
       (_ false))))
 

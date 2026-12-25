@@ -162,9 +162,9 @@ function prepareSessionLibrary() {
   mkdirSync(join(cwd, '.input'))
   mkdirSync(join(cwd, '.input/app'))
   mkdirSync(join(cwd, '.input/provider'))
-  write('.input/provider/dx.lib', '(library "numbers" (expose math))')
+  write('.input/provider/lib.dx', '(library "numbers" (expose math))')
   write('.input/provider/math.dx', '(fn two [] i32/T 2)')
-  write('.input/app/dx.lib', '(library "app" (depend n (path "../provider")))')
+  write('.input/app/lib.dx', '(library "app" (depend n (path "../provider")))')
   write('.input/app/local.dx', '(fn three [] i32/T 3)')
   const path = '.input/app/probe.test.dx'
   write(path, '(test "saved" true)')

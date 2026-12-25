@@ -1,2 +1,3 @@
+; Reads documentation and checks declarations, links and navigation.
 (library "documentation"
   (expose check declaration link location navigation tag))

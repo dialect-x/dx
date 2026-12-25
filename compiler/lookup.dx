@@ -103,9 +103,12 @@
 ; Library resolution can inspect files that never become imported namespaces.
 (struct/private InputFile [(path text/T) (content (option/T source/Source))])
 
-(fn/private libraries [(dir text/T) (files (option/T (vector/T InputFile))) (workspace text/T :default ".")]
-  (result/T library/Graph text/T)
+(fn/private libraries [(entry text/T) (files (option/T (vector/T InputFile)))]
+  (result/T (option/T source/Resolver) text/T)
   (let/* [
+    ; Checking a declaration must not require its dependencies or a saved copy of the entry.
+    (_ (if (or (text/= entry "lib.dx") (text/ends-with entry "/lib.dx"))
+      (return (variant _ Ok (variant _ None))) ()))
     (record (lambda [(file text/T) (content (option/T text/T))]
       (match files
         ((None) ())
@@ -114,7 +117,7 @@
             (name (if (text/starts-with file "std/") (text/format "./" file) file))
             (snapshot (option/map content (lambda [data] (source/create name data))))]
             (vector/push items (new InputFile name snapshot)))))))]
-    (library-input/load dir workspace record)))
+    (variant _ Ok (option/map (try/result (library-input/load (path/parent entry) "." record)) library/resolver))))
 
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))])
 
@@ -145,8 +148,7 @@
             (variant option/T Some (try/result (stream-source input))))
           (_ example)))
         (resolver (if (get input library)
-          (let libraries (try/result (libraries (path/parent path) files))
-            (variant option/T Some (library/resolver libraries)))
+          (try/result (libraries path files))
           (variant _ None)))]
         (result/map-error (source/load-entry path load standard block resolver :reuse reuse :overlay overlay) source/format-error)))
     ((None)
@@ -317,7 +319,7 @@
 
 ; Resolve the same manifest declaration for target plans and direct command checks.
 (fn/private resolve-target [(name text/T) (root text/T)] (result/T manifest/Target text/T)
-  (let data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why)))
+  (let data (try/result (read false "lib.dx") :map-error (lambda [why] (text/format "lib.dx: " why)))
     (manifest/target data name root)))
 
 (fn/private standard-hosts [(hosts (vector/T emit/HostFunction))] bool/T
@@ -407,7 +409,7 @@
           (answers (match query
             ((FetchPlan)
               (let/* [
-                (file (path/resolve dir "dx.lib"))
+                (file (path/resolve dir "lib.dx"))
                 (root (text/= input ""))
                 (data (try/result (manifest/read (try/result (read false file)) (if root "." input) :directory dir)
                   :map-error (lambda [why] (manifest/diagnostic file why))))
@@ -426,7 +428,7 @@
               (code (try/result (match (get request entry)
                 ((Some entry)
                   (let resolver (if (get request library)
-                    (variant option/T Some (library/resolver (try/result (libraries (path/parent entry) (variant _ None)))))
+                    (try/result (libraries entry (variant _ None)))
                     (variant _ None))
                     (rename/preview entry (lambda [file] (read (get request separate) file))
                       (get request standard) resolver (anchor row col) name :edits rename-edits)))
@@ -2054,7 +2056,7 @@
           (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
           (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
           (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false (variant _ None) (variant _ None))))
-        (command/flag "library" :help "Resolve imports through dx.lib beside the entry.")
+        (command/flag "library" :help "Resolve imports through lib.dx beside the entry.")
         (lambda [input enabled] (with input {library enabled})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query

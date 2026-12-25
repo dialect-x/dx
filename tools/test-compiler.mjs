@@ -116,7 +116,7 @@ function standaloneSuite({digest, lastSuite}, {entry, list, path, layout, source
   if (verified && path) {
     const workspace = layout.library ? layout.root : undefined
     // A library needs an explicit record of both the manifest and the presence or absence of the lock.
-    const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
+    const complete = !workspace || ['lib.dx', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
     if (complete && current()) {
       const record = encodeArtifact({compiler: digest, heap, workspace, inputs, tests, selection}, list ? Buffer.alloc(0) : bytes)
       if (publish(path, record) && lastSuite && module) Object.assign(lastSuite, {record, artifact: {module}})

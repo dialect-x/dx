@@ -27,7 +27,7 @@ function snapshot(root, dir, dest) {
   }
   const files = []
   for (const name of readdirSync(dir)) {
-    if (name === 'deps') throw new Error('Declare WIT dependencies in dx.lib instead of using ' + join(dir, name))
+    if (name === 'deps') throw new Error('Declare WIT dependencies in lib.dx instead of using ' + join(dir, name))
     if (!name.endsWith('.wit')) continue
     const file = join(dir, name)
     if (!lstatSync(file).isFile()) throw new Error('Expected a regular WIT file: ' + file)

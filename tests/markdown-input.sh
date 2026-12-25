@@ -88,9 +88,9 @@ done
 
 # A dependency outside the page directory needs an explicit workspace.
 mkdir -p lib/{app,provider}
-printf '%s\n' '(library "numbers" (expose math))' > lib/provider/dx.lib
+printf '%s\n' '(library "numbers" (expose math))' > lib/provider/lib.dx
 printf '%s\n' '(fn two [] i32/T 2)' > lib/provider/math.dx
-printf '%s\n' '(library "app" (depend n (path "../provider")))' > lib/app/dx.lib
+printf '%s\n' '(library "app" (depend n (path "../provider")))' > lib/app/lib.dx
 page=lib/app/probe.md
 printf '%s\n' '~~~dx' '(import n/math)' '(test "workspace" (= (math/two) 2))' '~~~' > example
 buffer 1 < example

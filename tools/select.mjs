@@ -49,7 +49,7 @@ function directoryPrefix(path) {
   return (path.startsWith('/') ? '/' : '') + (parts.length ? parts.join('/') + '/' : '')
 }
 
-const sourceFile = path => /\.(dx|sexp)$/.test(path) || basename(path) === 'dx.lib'
+const sourceFile = path => /\.(dx|sexp)$/.test(path)
 
 /**
  * Enumerates structural query candidates in sorted directory order.

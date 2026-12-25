@@ -1,2 +1,0 @@
-(library "physics"
-  (expose motion))

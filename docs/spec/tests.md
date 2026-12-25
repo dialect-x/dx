@@ -98,7 +98,7 @@ Examples, compile-time host requests and missing or changed snapshots take the i
 If a bulk cache read fails, each suite gets its own cache check before recompilation.
 
 Without a workspace, each [reader](../../compiler/test-record.dx) verifies loose files and local libraries together and shares import digests within each physical directory grant.
-When the source directory contains `dx.lib`, the reader checks the library record for that directory and reads the entry through the same grant as its imports.
+When the source directory contains `lib.dx`, the reader checks the library record for that directory and reads the entry through the same grant as its imports.
 From 32 selected suites the launcher can start one reader per 16 suites up to the compiler worker limit.
 With three readers, the first checks positions 0, 3, 6 and so on while the others start at positions 1 and 2.
 Every reader uses the same directory grants and writes only to the original positions it checks.
@@ -403,7 +403,7 @@ The host creates fresh instances and the compiler formats each new outcome.
 Listings check the complete file without requesting execution.
 
 The worker and the general runner share the selected checkout compiler for the session.
-A local library session grants the worker the directory containing `dx.lib` and the standard library separately.
+A local library session grants the worker the directory containing `lib.dx` and the standard library separately.
 The compiler compares the manifest, the lockfile or its absence and the loaded sources before reusing a saved module.
 Editing the manifest in place keeps the same directory grant.
 Native Linux amd64 installations omit the portable test runner and pass zero helper arguments for resident tests.

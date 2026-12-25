@@ -132,11 +132,11 @@ async function verify() {
     const options = {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
-        (['pkg', 'app', 'bench', 'verify'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
+        (['pkg', 'app', 'bench', 'verify'].includes(path) && basename(file) === 'dx.lock') ||
         file.endsWith('.md') || hostChecks.has(file) ||
         (path === 'tools' && /\.(mjs|sh|wat|txt)$/.test(file)) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
-        (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs|json)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
+        (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs|json)$/.test(file) || basename(file) === 'Cargo.toml')) ||
         (includeNative && ['tests', 'verify'].includes(path) && file.endsWith('.wast')) ||
         (includeNative && path === 'tests' && file.endsWith('.wat')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
@@ -150,7 +150,7 @@ async function verify() {
   }
   // A missing library manifest can silently turn a package test into a loose file test.
   const packages = readdirSync(join(repo, 'pkg'), {recursive: true})
-  for (const name of packages.filter(name => basename(name) === 'dx.lib' || name.endsWith('.test.dx'))) {
+  for (const name of packages.filter(name => basename(name) === 'lib.dx' || name.endsWith('.test.dx'))) {
     assert.ok(existsSync(join(cwd, 'pkg', name)), 'Missing bootstrap input pkg/' + name)
   }
   symlinkSync(process.execPath, join(bin, 'node'))

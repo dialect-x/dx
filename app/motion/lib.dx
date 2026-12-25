@@ -1,3 +1,4 @@
+; Exports a bouncing point simulation for component hosts.
 (library "motion"
   (target motion (component "motion.dx")
     (world "dx:motion/simulation@0.1.0" (path "../../wit/motion/0.1.0"))))

@@ -78,7 +78,7 @@ Two closures can share code while retaining different captures.
 ### Command
 
 A [command](../.claude/skills/dx/references/commands/targets.md) is an executable program with an entry point.
-A named command target in `dx.lib` selects the source file to build or run.
+A named command target in `lib.dx` selects the source file to build or run.
 
 ### Command parser
 
@@ -224,7 +224,7 @@ A [layout](../compiler/layout.dx) describes how a dX type is represented by Wasm
 
 ### Library
 
-A [library](../.claude/skills/dx/references/language/namespaces.md#local-libraries) groups modules under a `dx.lib` manifest that declares what consumers can import.
+A [library](../.claude/skills/dx/references/language/namespaces.md#local-libraries) groups modules under a `lib.dx` manifest that declares what consumers can import.
 
 ### Lint rule
 
@@ -241,7 +241,7 @@ A [lint rule](../pkg/analysis/README.md) uses checked program facts to flag like
 
 ### Manifest
 
-A [manifest](../compiler/manifest.dx) is a `dx.lib` file that describes a library, its dependencies and any named targets.
+A [manifest](../compiler/manifest.dx) is a `lib.dx` file that describes a library, its dependencies and any named targets.
 
 ### Markdown fence
 

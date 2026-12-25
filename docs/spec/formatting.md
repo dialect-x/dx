@@ -5,7 +5,7 @@
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](../../.claude/skills/dx/references/standard-library/source.md#source-formatting).
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
 An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or lists of regular files.
-The launcher can use this command for `.dx` and `.md` files, `dx.lib` manifests, `.sexp` files and [extensionless scripts](launcher.md#loose-scripts) beginning with `#!`.
+The launcher can use this command for `.dx` and `.md` files, `lib.dx` manifests, `.sexp` files and [extensionless scripts](launcher.md#loose-scripts) beginning with `#!`.
 Use `dx fmt --check DIR` to check a directory tree without Node.
 The [walker](../../tools/repository-path.dx) includes regular `.dx` and Markdown files, including hidden files.
 It skips symlinks, `_build`, `node_modules` and hidden directories except `.claude`.

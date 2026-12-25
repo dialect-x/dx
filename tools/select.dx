@@ -182,7 +182,7 @@
     (_ (scan mode label (read-input file) (get request action) groups))))
 
 (fn/private source-name [(name text/T)] bool/T
-  (or (text/= name "dx.lib") (text/ends-with name "/dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
+  (or (text/ends-with name ".dx") (text/ends-with name ".sexp")))
 
 (fn/private visit [(mode text/T) (root text/T) (request selector/Request) (groups (array/T (array/T text/T)))
   (project bool/T) (directory i32/T) (step directory/Step)] bool/T

@@ -1,6 +1,6 @@
 # Libraries developed alongside dX
 
-Keep each library in its own directory with a `dx.lib`, its source, tests and any documentation it needs to move independently.
+Keep each library in its own directory with a `lib.dx`, its source, tests and any documentation it needs to move independently.
 Each library declares its public namespaces and dependencies.
 Consumers choose the import prefix.
 The directory name has no special meaning to the compiler.
@@ -23,7 +23,7 @@ Pass their shared parent to `--workspace` when using a standalone compiler.
 
 ## Generating an API page
 
-The project at the root of `pkg/` consumes the documentation and HTML libraries through its own [manifest](dx.lib).
+The project at the root of `pkg/` consumes the documentation and HTML libraries through its own [manifest](lib.dx).
 The [page renderer](page.dx) takes a title and a source string.
 The [command](manual.dx) supplies its title argument and standard input.
 

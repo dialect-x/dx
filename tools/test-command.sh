@@ -15,7 +15,7 @@ test_number() {
   exit 2
 }
 test_needs_session() {
-  (( resident )) || [[ -n $test_workspace || -f ${label%/*}/dx.lib || ( $label != */* && -f dx.lib ) ]]
+  (( resident )) || [[ -n $test_workspace || -f ${label%/*}/lib.dx || ( $label != */* && -f lib.dx ) ]]
 }
 # Resolve the page reader and directory walker before consuming test input.
 select_test_reader() {
@@ -497,7 +497,7 @@ session_test() {
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-resident-v1
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || cache=
   export DX_TEST_CACHE=$cache
-  host+=("$first_seed" "$cases" "$dir" "$repo/std" "${entry%/*}/dx.lib" "$test_workspace" "$repo/tools"
+  host+=("$first_seed" "$cases" "$dir" "$repo/std" "${entry%/*}/lib.dx" "$test_workspace" "$repo/tools"
     "${#helper[@]}" ${helper[@]+"${helper[@]}"} "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary
     --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}"
     session -- tests "$label" "$filter" "$first_seed" "$cases")
@@ -884,7 +884,7 @@ try_suite_batch() {
   local entry=${files[1]} key filter_hint modules=$test_tables
   [[ -n $filter ]] || return 0
   [[ $entry == /* ]] || entry=$PWD/${entry#./}
-  [[ ! -e ${entry%/*}/dx.lib ]] || return 0
+  [[ ! -e ${entry%/*}/lib.dx ]] || return 0
   key=$(printf '%s\0selected' "$entry" | sha256sum) || return 1
   key=${key%% *}
   printf -v filter_hint '%q' "$filter"
@@ -987,7 +987,7 @@ page_cache_ready() {
   local compiler=$test_compiler
   [[ $cache == /* && $cache != *::* && -d $cache && -f $repo/lib/test-record.wasm &&
      ! -L $repo/lib/test-record.wasm ]] && inspection_file "$discovery_workspace" --saved-test &&
-    [[ ${#source[@]} == 2 && ! -e $dir/dx.lib && ! -L $dir/dx.lib ]] && proof_directory "$dir"
+    [[ ${#source[@]} == 2 && ! -e $dir/lib.dx && ! -L $dir/lib.dx ]] && proof_directory "$dir"
 }
 # Verify all cached modules against one snapshot and one set of import hashes.
 restore_page() {

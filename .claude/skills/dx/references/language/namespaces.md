@@ -72,15 +72,15 @@ Imported files accept declarations and imports.
 
 ## Local libraries
 
-Place a data-only `dx.lib` next to the entry file.
+Place a data-only `lib.dx` next to the entry file.
 A script without one keeps its ordinary file imports.
 The compiler checks this directory only.
 
-Use [`dx check lib.dx`](../../../../../docs/spec/dependencies.md#checking-a-declaration-before-migration) to validate a proposed declaration in isolation.
-Keep `dx.lib` for dependency and target discovery during the migration.
+Use [`dx check lib.dx`](../../../../../docs/spec/dependencies.md#checking-a-library-declaration) to validate the declaration without loading its dependencies.
+Only a leading `(library ...)` form makes `lib.dx` a manifest.
 
 For example, start with two sibling checkouts.
-In `numbers/dx.lib`, expose one namespace.
+In `numbers/lib.dx`, expose one namespace.
 
 ```lisp
 (library "numbers"
@@ -94,7 +94,7 @@ Put the implementation in `numbers/src/math.dx`.
 (fn twice [(x i32/T)] i32/T (+ x x))
 ```
 
-In `calculator/dx.lib`, choose the prefix `numbers` and point it at the directory containing the provider manifest.
+In `calculator/lib.dx`, choose the prefix `numbers` and point it at the directory containing the provider manifest.
 
 ```lisp
 (library "calculator"

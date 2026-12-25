@@ -54,7 +54,7 @@ def targets(directory, wit, world, component):
     root = directory / "workspace"
     app = root / "app"
     api = root / "local wit"
-    manifest = app / "dx.lib"
+    manifest = app / "lib.dx"
     source = app / "motion.dx"
     contract = api / "simulation.wit"
     output = app / "motion.component.wasm"
@@ -80,7 +80,7 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     })
     app.mkdir(parents=True)
     api.mkdir()
-    config = Path("app/motion/dx.lib").read_bytes().replace(
+    config = Path("app/motion/lib.dx").read_bytes().replace(
         f"../../{wit}".encode(), b"../local wit", 1
     )
     put(manifest, config)
@@ -246,7 +246,7 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     os.link(contract, alias)
     matches(r"Invalid output path", hit(1, "build", *flags, "-o", alias))
     (api / "deps").mkdir()
-    matches(r"Declare WIT dependencies in dx.lib", hit(1, "check", *flags))
+    matches(r"Declare WIT dependencies in lib.dx", hit(1, "check", *flags))
     (api / "deps").rmdir()
     (root / "link").symlink_to(api)
     copy = root / "copy"
@@ -264,8 +264,8 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     assert output.read_bytes() == composed, output
     alias_paths = declared.replace(b"../middle", b"api", 1).replace(b"../local wit", b"../app/api", 1)
     manifest.write_bytes(alias_paths)
-    matches(r"^dx\.lib:\d+:\d+: duplicate WIT directory", run(1, "deps"))
-    matches(r"^app/dx\.lib:\d+:\d+: duplicate WIT directory",
+    matches(r"^lib\.dx:\d+:\d+: duplicate WIT directory", run(1, "deps"))
+    matches(r"^app/lib\.dx:\d+:\d+: duplicate WIT directory",
             run(1, "deps", "--workspace", "..", "--json"))
     matches(r"duplicate WIT directory", run(1, "check", *flags))
     manifest.write_bytes(declared)

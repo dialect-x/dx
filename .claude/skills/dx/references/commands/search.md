@@ -54,7 +54,7 @@ It skips hidden entries, `node_modules`, `_build` and links encountered while wa
 `(file)` lists regular files without reading contents.
 `(file "NAME")` filters by exact basename.
 Place that filter first in `inside` to restrict which files are opened.
-Source selectors on directories read `.dx`, `.sexp` and `dx.lib` by default.
+Source selectors on directories read `.dx` and `.sexp` files by default, including `lib.dx` manifests.
 The launcher grants each requested directory separately and opens files for reading.
 You can interleave explicit files and directories, for example `./dx select --spans '(form fn)' tools/select.dx pkg`.
 Each file keeps the spelling you supplied and does not grant access to its parent.

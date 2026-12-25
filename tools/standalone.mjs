@@ -48,7 +48,7 @@ export function sourceLayout(entry, workspace) {
   const root = workspace ? realpathSync.native(workspace) : dir
   const prefix = relative(root, dir)
   if (prefix === '..' || prefix.startsWith('../')) throw new Error('Expected an entry inside the granted workspace')
-  const library = !!statSync(join(dir, 'dx.lib'), {throwIfNoEntry: false})
+  const library = !!statSync(join(dir, 'lib.dx'), {throwIfNoEntry: false})
   // Preserve the standard namespace only for an entry in this installation's own library.
   if (!library && dir === sourceDirectory(standard)) return {root: dir, file: join('std', basename(entry)), library}
   // A loose script needs only its own directory even when a suite spans many projects.

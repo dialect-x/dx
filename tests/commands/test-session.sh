@@ -10,9 +10,9 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 export DX_COMPILER=$compiler DX_CACHE_DIR="$work/cache"
 mkdir -p .input/app .input/provider
-printf '%s' '(library "numbers" (expose math))' >.input/provider/dx.lib
+printf '%s' '(library "numbers" (expose math))' >.input/provider/lib.dx
 printf '%s' '(fn two [] i32/T 2)' >.input/provider/math.dx
-printf '%s' '(library "app" (depend n (path "../provider")))' >.input/app/dx.lib
+printf '%s' '(library "app" (depend n (path "../provider")))' >.input/app/lib.dx
 printf '%s' '(fn three [] i32/T 3)' >.input/app/local.dx
 file=.input/app/probe.test.dx
 printf '%s' '(test "saved" true)' >"$file"

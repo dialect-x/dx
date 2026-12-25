@@ -155,7 +155,7 @@ async function sourceExamples() {
   }, suite)
   change(example, source.replace('42))', '41))'))
   await resident(selected, blocked, async check => { await check(1) }, suite)
-  writeFileSync(join(directory, 'dx.lib'), '(library "examples")', {flag: 'wx'})
+  writeFileSync(join(directory, 'lib.dx'), '(library "examples")', {flag: 'wx'})
   await compareAt(directory, 1, '--filter', 'computed', '.')
   change(example, source)
   await compareAt(directory, 0, '--filter', 'computed', '.')
@@ -499,7 +499,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   run(1, 0, ...once)
   change(leaf, '(fn value [] i32/T 1)')
   run(0, 1, ...once)
-  const manifest = join(project, inputs[1], 'dx.lib')
+  const manifest = join(project, inputs[1], 'lib.dx')
   writeFileSync(manifest, '(', {flag: 'wx'})
   run(1, 1, ...once)
   rmSync(manifest)
@@ -542,7 +542,7 @@ async function filteredDiscovery() {
   add('explicit.dx', '(test "pick explicit" true)')
   add('a.test.dx', '(test "pick first" (= 42 (compile (+ 1 (compile 41))))) (test "excluded" false)')
   add('b.test.dx', '(test "other" false)')
-  add('z lib/dx.lib', '(library "sample")')
+  add('z lib/lib.dx', '(library "sample")')
   add('z lib/leaf.dx', '(fn value [] i32/T 8)')
   add('z lib/property.test.dx', '(import leaf)\n(test "pick seed" [seed] (! (= seed (compile (leaf/value)))))')
   const all = await compareAt(project, 1, '--seed', '5', '--cases', '2')
@@ -596,7 +596,7 @@ async function filteredDiscovery() {
 function batchCompilation(project, files, trace, env, initial) {
   const library = join(project, 'batch')
   mkdirSync(library)
-  writeFileSync(join(library, 'dx.lib'), '(library "batch")', {flag: 'wx'})
+  writeFileSync(join(library, 'lib.dx'), '(library "batch")', {flag: 'wx'})
   writeFileSync(join(library, 'sample.test.dx'), '(test "library" true)', {flag: 'wx'})
   const sibling = join(project, 'sibling.dx')
   const consumers = files.slice(4, 8)
@@ -788,9 +788,9 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   assert.match(edited.calls, /a\.test\.dx/)
   assert.doesNotMatch(edited.calls, /steady\.test\.dx/)
   writeFileSync(leaf, code)
-  const manifest = join(project, 'dx.lib')
+  const manifest = join(project, 'lib.dx')
   writeFileSync(manifest, '(', {flag: 'wx'})
-  assert.match(list(1).stderr, /dx\.lib/)
+  assert.match(list(1).stderr, /lib\.dx/)
   writeFileSync(manifest, '(library "cached")')
   const library = list(0)
   assert.equal(library.stdout, cold.stdout)
@@ -869,7 +869,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   // A workspace listing verifies the nested manifest and imports before skipping the compiler.
   const nested = join(project, 'nested')
   mkdirSync(nested)
-  writeFileSync(join(nested, 'dx.lib'), '(library "nested")', {flag: 'wx'})
+  writeFileSync(join(nested, 'lib.dx'), '(library "nested")', {flag: 'wx'})
   writeFileSync(join(nested, 'item.test.dx'), '(test "saved" (trap))', {flag: 'wx'})
   const saved = (status, root = '.') => {
     writeFileSync(trace, '')
@@ -901,8 +901,8 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   assert.match(batch(), /item\.test\.dx.*second\.test\.dx/)
   rmSync(trace + '.fail')
   assert.match(saved(0, 'nested').calls, /--list-file/)
-  change(join(nested, 'dx.lib'), '(')
-  assert.match(saved(1, 'nested').stderr, /dx\.lib/)
+  change(join(nested, 'lib.dx'), '(')
+  assert.match(saved(1, 'nested').stderr, /lib\.dx/)
   // The bytes still match after the import moves outside the suite's directory grant.
   const outside = join(cwd, 'outside.dx')
   writeFileSync(outside, code, {flag: 'wx'})
@@ -1018,7 +1018,7 @@ function checkLibraries() {
   mkdirSync(consumer)
   mkdirSync(provider)
   const entry = join(consumer, 'main.dx')
-  const manifest = join(consumer, 'dx.lib')
+  const manifest = join(consumer, 'lib.dx')
   const lock = join(consumer, 'dx.lock')
   const leaf = join(provider, 'api.dx')
   const library = '(library "app" (depend dep (path "../provider")))'
@@ -1026,7 +1026,7 @@ function checkLibraries() {
   const value = '(fn value [] i32/T 42)'
   writeFileSync(entry, code, {flag: 'wx'})
   writeFileSync(manifest, library, {flag: 'wx'})
-  writeFileSync(join(provider, 'dx.lib'), '(library "provider" (expose api))', {flag: 'wx'})
+  writeFileSync(join(provider, 'lib.dx'), '(library "provider" (expose api))', {flag: 'wx'})
   writeFileSync(leaf, value, {flag: 'wx'})
   function check(status, file = entry, workspace = project) {
     const flags = workspace ? ['--workspace', workspace, file] : [file]
@@ -1078,7 +1078,7 @@ function checkLibraries() {
 async function libraryDiscovery() {
   const folder = 'cached library'
   const project = join(cwd, folder)
-  const manifest = join(project, 'dx.lib')
+  const manifest = join(project, 'lib.dx')
   const lock = join(project, 'dx.lock')
   const leaf = join(project, 'leaf.dx')
   const entry = join(project, 'value.test.dx')
@@ -1137,7 +1137,7 @@ async function libraryDiscovery() {
 async function librarySessions() {
   const suite = 'local/value.test.dx'
   const project = join(cwd, 'local')
-  const manifest = join(project, 'dx.lib')
+  const manifest = join(project, 'lib.dx')
   const lock = join(project, 'dx.lock')
   const leaf = join(project, 'leaf.dx')
   const source = join(cwd, suite)
@@ -1216,14 +1216,14 @@ async function workspaceSessions() {
   const project = join(cwd, workspace, 'consumer')
   const provider = join(cwd, workspace, 'provider')
   const api = join(provider, 'api.dx')
-  const manifest = join(project, 'dx.lib')
+  const manifest = join(project, 'lib.dx')
   const library = '(library "demo" (depend dep (path "../provider")))'
   const code = '(import dep/api)\n(test "value" (= 42 (api/value)))'
   const options = ['--workspace', workspace]
   mkdirSync(project, {recursive: true})
   mkdirSync(provider)
   writeFileSync(manifest, library, {flag: 'wx'})
-  writeFileSync(join(provider, 'dx.lib'), '(library "provider" (expose api))', {flag: 'wx'})
+  writeFileSync(join(provider, 'lib.dx'), '(library "provider" (expose api))', {flag: 'wx'})
   writeFileSync(api, '(fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(source, code, {flag: 'wx'})
   const draft = code.replace('(api/value)', '(compile (api/value))')

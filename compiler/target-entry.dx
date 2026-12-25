@@ -5,7 +5,7 @@
 (fn main [] unit/T
   (match (cli/args)
     ((:array root name)
-      (match (cli/read-file-text "dx.lib")
+      (match (cli/read-file-text "lib.dx")
         ((Ok data)
           (match (manifest/target data name root)
             ((Ok {entry file world (None)}) (cli/println file))

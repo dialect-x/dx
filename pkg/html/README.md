@@ -1,7 +1,7 @@
 # Static HTML fragments and documents
 
 This library exposes the `view` namespace.
-Declare `(depend html (path "../html"))` in a sibling library's `dx.lib` and use `(import html/view)`.
+Declare `(depend html (path "../html"))` in a sibling library's `lib.dx` and use `(import html/view)`.
 
 ```lisp
 (import html/view)

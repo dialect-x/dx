@@ -118,7 +118,7 @@
   (fetch (-> manifest/Pin (result/T Provider text/T)))]
   (result/T Candidate text/T)
   (let/* [
-    (_ (if (= (array/length (get root git)) 0) (raise "No direct Git dependencies in dx.lib") ()))
+    (_ (if (= (array/length (get root git)) 0) (raise "No direct Git dependencies in lib.dx") ()))
     (previous (match old
       ((None) (if locked (raise "--locked requires dx.lock") (new lock/Document 2 (map/create) (map/create))))
       ((Some raw)

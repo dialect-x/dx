@@ -78,7 +78,7 @@
     (tree (try/result (read (path/join work "tree"))))
     (sources (try/result (git-tree/blobs-for tree width (array/literal text/T))))
     (_ (try/result (stage host work dir sources)))
-    (file (path/join dir "dx.lib"))
+    (file (path/join dir "lib.dx"))
     (data (try/result (manifest/read (try/result (read file)) repo :directory dir)
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (_ (if (or (> (array/length (get data dependencies)) 0) (> (array/length (get data allowed)) 0))
@@ -107,7 +107,7 @@
 ; Drives one Git fetch through the host and reports installed provider revisions in name order.
 (fn run [(dir text/T) (locked bool/T)] (result/T (array/T text/T) text/T)
   (let/* [
-    (file (path/resolve dir "dx.lib"))
+    (file (path/resolve dir "lib.dx"))
     (root (try/result (manifest/read (try/result (read file)) :directory dir)
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (old (match (cli/read-file-text (path/resolve dir "dx.lock"))

@@ -1,3 +1,4 @@
+; Renders a price chart and technical indicators as a frame component.
 (library "chart"
   (depend frame (path "../../pkg/frame"))
   (depend ta (path "../../pkg/technical-analysis"))

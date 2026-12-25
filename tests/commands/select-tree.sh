@@ -11,7 +11,7 @@ printf '(' >"$root/.hidden/tool.dx"
 ln -s "$root" "$root/nested/loop"
 tool=$root/nested/tool.dx
 data=$root/nested/data.json
-manifest=$root/nested/dx.lib
+manifest=$root/nested/lib.dx
 cp tool "$tool"
 cp data "$data"
 
@@ -37,7 +37,7 @@ reject 'JSON views are read-only' --write '(replace (form field) 1)' "$data"
 cmp data "$data"
 
 cp manifest "$manifest"
-matches target --forms '(inside (file "dx.lib") (form target))'
+matches target --forms '(inside (file "lib.dx") (form target))'
 reject '--forms requires a read-only query without --json' --json --forms '(file)' "$root"
 reject '--forms requires a read-only query' --write --forms '(replace (form target) x)' "$manifest"
 cmp manifest "$manifest"

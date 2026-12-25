@@ -154,12 +154,12 @@ Start with a small [inline namespace](.claude/skills/dx/references/language/name
 
 To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`.
 The test stays unchanged.
-To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language/namespaces.md#local-libraries) in `dx.lib`.
+To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language/namespaces.md#local-libraries) in `lib.dx`.
 The [pkg directory](pkg) contains independently usable libraries developed alongside dX, including [static HTML views](pkg/html).
 The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
-With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands/targets.md#named-commands) in `dx.lib`.
+With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands/targets.md#named-commands) in `lib.dx`.
 For example, put this manifest beside a copy of [hello.dx](app/hello.dx).
 
 ```lisp
@@ -169,11 +169,11 @@ For example, put this manifest beside a copy of [hello.dx](app/hello.dx).
 
 From that directory, run `dx run --target greet "Hello!"` or build it with `dx build --target greet -o greet.wasm`.
 
-Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands/dependencies.md) for a directory containing `dx.lib`.
+Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands/dependencies.md) for a directory containing `lib.dx`.
 Use `--json` before the directory to pipe it into another tool.
 
 Use a [pinned Git dependency](.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) to share an exact revision.
-Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `dx.lib`.
+Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `lib.dx`.
 On a fresh checkout use `./dx fetch --locked DIR` to reproduce the complete graph.
 With the snapshots installed, dX can check, build and run the program offline.
 

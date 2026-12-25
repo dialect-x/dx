@@ -100,8 +100,8 @@ grep -Fx '<stdin>:1:18: compile-time expression trapped' err
 
 # A cached wide grant must never widen the next single-file request.
 mkdir consumer provider
-echo '(library "app" (depend dep (path "../provider")))' > consumer/dx.lib
-echo '(library "numbers" (expose api))' > provider/dx.lib
+echo '(library "app" (depend dep (path "../provider")))' > consumer/lib.dx
+echo '(library "numbers" (expose api))' > provider/lib.dx
 echo '(fn answer [] i32/T 42)' > provider/api.dx
 echo '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' > consumer/use.test.dx
 "$dx" test --workspace . consumer/use.test.dx >| out

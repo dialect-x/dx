@@ -1,2 +1,3 @@
+; Checks analysis results against source snapshots.
 (library "snapshot-checks"
   (depend analysis (path "../../../pkg/analysis")))

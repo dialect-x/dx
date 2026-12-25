@@ -1,2 +1,3 @@
+; Builds batches of rectangles for frame hosts.
 (library "frame"
   (expose rectangle batch canvas))

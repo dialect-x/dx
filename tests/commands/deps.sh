@@ -65,7 +65,7 @@ expect_text() {
 }
 
 put() {
-  printf '%s' "$2" >"$workspace/$1/dx.lib"
+  printf '%s' "$2" >"$workspace/$1/lib.dx"
 }
 
 write() (
@@ -80,7 +80,7 @@ deps 0 "${compiler[@]}"
 cmp - "$stdout" <<'DX'
 (dependencies "sample 🙂"
   (library "sample 🙂"
-    (manifest "dx.lib")
+    (manifest "lib.dx")
     (source "src")
     (expose "a/b" "z")))
 DX
@@ -116,13 +116,13 @@ actual = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
 assert actual == {
     "root": "app",
     "libraries": [
-        {"name": "app", "manifest": "dx.lib", "source": ".", "expose": [],
+        {"name": "app", "manifest": "lib.dx", "source": ".", "expose": [],
          "dependencies": {"a": "left", "z": "right"}},
-        {"name": "common", "manifest": "../shared/dx.lib", "source": "../shared/src",
+        {"name": "common", "manifest": "../shared/lib.dx", "source": "../shared/src",
          "expose": ["a/b", "z"], "dependencies": {}},
-        {"name": "left", "manifest": "../left/dx.lib", "source": "../left", "expose": [],
+        {"name": "left", "manifest": "../left/lib.dx", "source": "../left", "expose": [],
          "dependencies": {"data": "common"}},
-        {"name": "right", "manifest": "../right/dx.lib", "source": "../right", "expose": [],
+        {"name": "right", "manifest": "../right/lib.dx", "source": "../right", "expose": [],
          "dependencies": {"model": "common"}},
     ],
 }, actual
@@ -130,20 +130,20 @@ PY
 cmp - "$checks/diamond" <<'DX'
 (dependencies "app"
   (library "app"
-    (manifest "dx.lib")
+    (manifest "lib.dx")
     (source ".")
     (depend "a" "left")
     (depend "z" "right"))
   (library "common"
-    (manifest "../shared/dx.lib")
+    (manifest "../shared/lib.dx")
     (source "../shared/src")
     (expose "a/b" "z"))
   (library "left"
-    (manifest "../left/dx.lib")
+    (manifest "../left/lib.dx")
     (source "../left")
     (depend "data" "common"))
   (library "right"
-    (manifest "../right/dx.lib")
+    (manifest "../right/lib.dx")
     (source "../right")
     (depend "model" "common")))
 DX
@@ -186,7 +186,7 @@ through=("${compiler[@]}" --workspace external/..)
 invoke 0 test "${through[@]}" use.test.dx
 expect_text "$stdout" '1 passed'
 invoke 1 fetch "${through[@]}" --locked ../left
-expect_text "$stderr" 'No direct Git dependencies in dx.lib'
+expect_text "$stderr" 'No direct Git dependencies in lib.dx'
 
 # The two directories named left belong to different libraries.
 sibling=("${compiler[@]}" --workspace external/../left)
@@ -213,7 +213,7 @@ expect_stdout "$workspace/right/api.dx:1:65"
 write app/grant.dx "$(cat <<'DX'
 (import std/cli)
 (fn main [] unit/T
-  (match (cli/read-file-text "left/dx.lib")
+  (match (cli/read-file-text "left/lib.dx")
     ((Ok _) (cli/println "readable"))
     ((Err _) (cli/println "unavailable"))))
 DX
@@ -239,9 +239,9 @@ manifest_error() {
   local match
   put app "$1"
   deps 1 "${compiler[@]}"
-  match=$(LC_ALL=C grep -aobFm1 'dx.lib:' "$stderr")
+  match=$(LC_ALL=C grep -aobFm1 'lib.dx:' "$stderr")
   local offset=${match%%:*}
-  printf 'dx.lib: %s\n' "$2" | cmp - <(tail -c "+$((offset + 1))" "$stderr")
+  printf 'lib.dx: %s\n' "$2" | cmp - <(tail -c "+$((offset + 1))" "$stderr")
 }
 
 repeated='invalid or repeated library field (expected source, expose, depend or allow-git)'
@@ -284,13 +284,13 @@ deps 0 "${granted[@]}"
 cmp - "$stdout" <<'DX'
 (dependencies "app"
   (library "app"
-    (manifest "dx.lib")
+    (manifest "lib.dx")
     (source ".")
     (target "a" (command "first file.dx"))
     (target "z" (command "late.dx"))
     (depend "lib" "common"))
   (library "common"
-    (manifest "../shared/dx.lib")
+    (manifest "../shared/lib.dx")
     (source "../shared/src")
     (expose "item")
     (target "a" (command "../shared/other🙂.dx"))))
@@ -333,17 +333,17 @@ invoke 0 run "${named[@]}" --target
 expect_stdout --target
 cp "$output" "$checks/good.wasm"
 invoke 1 check "${compiler[@]}" --target unknown
-expect_text "$stderr" 'dx.lib:1:1: unknown target'
+expect_text "$stderr" 'lib.dx:1:1: unknown target'
 invoke 2 build "${compiler[@]}" --module --target greet
 expect_text "$stderr" Usage
 invoke 2 check "${compiler[@]}" --stdio --target greet
 expect_text "$stderr" Usage
 put app $'(library "app" (target greet (command "first.dx"))\n  (target greet (command "other name.dx")))'
 invoke 1 check "${named[@]}"
-expect_text "$stderr" 'dx.lib:2:11: duplicate target'
+expect_text "$stderr" 'lib.dx:2:11: duplicate target'
 target ../left/api.dx
 invoke 1 build "${named[@]}" -o "$output"
-expect_text "$stderr" 'dx.lib:2:26: expected a .dx file'
+expect_text "$stderr" 'lib.dx:2:26: expected a .dx file'
 ln -s ../left/api.dx link.dx
 target link.dx
 invoke 1 build "${named[@]}" -o "$output"

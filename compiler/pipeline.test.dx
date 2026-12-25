@@ -285,14 +285,14 @@
 (test "affected suites include recorded absent inputs and match only complete paths"
   (let/* [
     (changes ((map/create text/T unit/T)))
-    (inputs (match (json/read "{\"/work/a.dx\":\"sum\",\"/work/dx.lib\":null}")
+    (inputs (match (json/read "{\"/work/a.dx\":\"sum\",\"/work/lib.dx\":null}")
       ((Ok value) value) (_ (trap))))]
     (do
       (map/put changes "/work/a.dx2" ())
       (and (option/is-none (test-record/first-change changes inputs))
         (do
-          (map/put changes "/work/dx.lib" ())
-          (match (test-record/first-change changes inputs) ((Some "/work/dx.lib") true) (_ false)))
+          (map/put changes "/work/lib.dx" ())
+          (match (test-record/first-change changes inputs) ((Some "/work/lib.dx") true) (_ false)))
         (do
           (map/put changes "/work/a.dx" ())
           (match (test-record/first-change changes inputs) ((Some "/work/a.dx") true) (_ false)))))))

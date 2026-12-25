@@ -36,7 +36,7 @@ function current(inputs, entry, library, locate, saved) {
     }
   }
   if (!files.get(entry)) return false
-  return !library || (files.has(join(dirname(entry), 'dx.lock')) && !!files.get(join(dirname(entry), 'dx.lib')))
+  return !library || (files.has(join(dirname(entry), 'dx.lock')) && !!files.get(join(dirname(entry), 'lib.dx')))
 }
 
 function load(path, key, entry, layout, locate, seed, last) {

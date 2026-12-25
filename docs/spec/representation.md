@@ -44,5 +44,5 @@ Pass several names to share a source graph and declaration index.
 Answers appear in argument order after every query succeeds.
 The [source loader](../../compiler/source.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once.
 With `--entry` and `--std` it follows standard library imports under the directory grant.
-Pass `--library` to the standalone command to resolve imports through `dx.lib` beside the entry file.
+Pass `--library` to the standalone command to resolve imports through `lib.dx` beside the entry file.
 See [lookup commands](../../.claude/skills/dx-compiler/references/lookup/declarations.md).

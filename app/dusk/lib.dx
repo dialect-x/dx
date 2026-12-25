@@ -1,3 +1,4 @@
+; Renders an animated harbor scene as a frame component.
 (library "dusk"
   (depend frame (path "../../pkg/frame"))
   (target dusk (component "scene.dx")

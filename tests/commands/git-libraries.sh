@@ -6,7 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx pinned libraries XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 plan() {
-  printf '(library "%s" (depend n (git "../%s" "%s")))' "${2-app}" "$name" "$1" > dx.lib
+  printf '(library "%s" (depend n (git "../%s" "%s")))' "${2-app}" "$name" "$1" > lib.dx
 }
 
 snapshot() (
@@ -31,7 +31,7 @@ exercise() (
   cd "$work/app-$format"
   entry=$PWD/main.dx
   mkdir "$lib/src"
-  printf %s '(library "messages" (source "src") (expose api))' > "$lib/dx.lib"
+  printf %s '(library "messages" (source "src") (expose api))' > "$lib/lib.dx"
   printf %s '(import value) (fn message [] text/T (value/get-message))' > "$lib/src/api.dx"
   settings='src/labels 🌱.json'
   printf %s '{"message":"pinned 🙂"}' > ../data
@@ -66,7 +66,7 @@ pin = lock['libraries']['messages']
 assert lock['roots']['n'] == 'messages'
 assert pin['commit'] == sys.argv[1]
 assert re.fullmatch('[a-f0-9]{64}', pin['digest'])
-assert pin['files'] == sorted(['dx.lib', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2]])
+assert pin['files'] == sorted(['lib.dx', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2]])
 pathlib.Path('../altered').write_bytes(raw.replace(pin['digest'].encode(), b'0' * 64, 1))
 print(pin['digest'])
 PY
@@ -155,8 +155,8 @@ PY
   cp dx.lock ../updated
   python3 -I -c 'import json, sys
 assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
-    "dx.lib", "src/api.dx", "src/unused.dx", "src/value.dx"]' < dx.lock
-  printf %s '(library "app")' > dx.lib
+    "lib.dx", "src/api.dx", "src/unused.dx", "src/value.dx"]' < dx.lock
+  printf %s '(library "app")' > lib.dx
   reject 'stale dx.lock' deps
   cp ../source "$lib/src/value.dx"
   rm "$lib/$settings"

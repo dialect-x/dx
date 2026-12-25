@@ -1095,8 +1095,8 @@ function checkMappedLibrary(workspace) {
     mkdirSync(join(root, 'out'))
     if (workspace) mkdirSync(consumer)
     const path = workspace ? '../provider' : 'provider'
-    writeFileSync(join(consumer, 'dx.lib'), `(library "sample" (depend dep (path "${path}")))`, {flag: 'wx'})
-    writeFileSync(join(provider, 'dx.lib'), '(library "provider" (expose api))', {flag: 'wx'})
+    writeFileSync(join(consumer, 'lib.dx'), `(library "sample" (depend dep (path "${path}")))`, {flag: 'wx'})
+    writeFileSync(join(provider, 'lib.dx'), '(library "provider" (expose api))', {flag: 'wx'})
     writeFileSync(source, '(fn fail [] unit/T (trap))', {flag: 'wx'})
     writeFileSync(entry, '(import dep/api) (fn main [] unit/T (api/fail))', {flag: 'wx'})
     for (const output of [join(root, 'main.wasm'), join(root, 'out', 'λ #.wasm')]) {
@@ -2258,11 +2258,11 @@ function checkWarmInputs(mode) {
         assert.equal(verify(1), 'expected a relative path to a .dx, .json or .csv file or script: probe\n')
         writeFileSync(script, source)
         utimesSync(script, 1, 1)
-        writeFileSync(join(folder, 'dx.lib'), '(library "app")', {flag: 'wx'})
+        writeFileSync(join(folder, 'lib.dx'), '(library "app")', {flag: 'wx'})
         if (process.arch === 'x64') {
           assert.equal(verify(), '')
-          writeFileSync(join(folder, 'dx.lib'), '(library')
-          assert.match(verify(1), /dx\.lib/)
+          writeFileSync(join(folder, 'lib.dx'), '(library')
+          assert.match(verify(1), /lib\.dx/)
         } else assert.equal(verify(91), 'node fallback\n')
         const name = join(cache, 'nul.dx')
         writeFileSync(name, '(fn bad [] i32/T missing\0name)', {flag: 'wx'})
@@ -2291,12 +2291,12 @@ function checkWarmInputs(mode) {
       assert.deepEqual(JSON.parse(equality).map(hit => hit.type), ['(-> bool/T bool/T bool/T)'])
       const project = mkdtempSync(join(cache, 'library '))
       const dependency = join(project, 'provider')
-      const library = join(project, 'dx.lib')
+      const library = join(project, 'lib.dx')
       const client = join(project, 'client.dx')
       const target = join(dependency, 'sample.dx')
       mkdirSync(dependency)
       writeFileSync(library, '(library "application" (depend dep (path "provider")))', {flag: 'wx'})
-      writeFileSync(join(dependency, 'dx.lib'), '(library "provider" (expose sample))', {flag: 'wx'})
+      writeFileSync(join(dependency, 'lib.dx'), '(library "provider" (expose sample))', {flag: 'wx'})
       writeFileSync(target, '(fn answer [] i32/T 42)', {flag: 'wx'})
       const call = '(fn main [] i32/T (sample/answer))'
       writeFileSync(client, '(import dep/sample :as sample)\n' + call, {flag: 'wx'})
@@ -2305,7 +2305,7 @@ function checkWarmInputs(mode) {
       const manifest = join(project, 'linked')
       renameSync(library, manifest)
       symlinkSync(manifest, library)
-      assert.match(invoke(locate, {status: 1}), /dx\.lib: cannot read file/)
+      assert.match(invoke(locate, {status: 1}), /lib\.dx: cannot read file/)
       rmSync(library)
       symlinkSync(basename(manifest), library)
       assert.equal(invoke(locate), target + ':1:5\n')
@@ -2331,12 +2331,12 @@ function checkWarmInputs(mode) {
       writeFileSync(path, bytes)
       if (path.endsWith('.dx')) utimesSync(path, 1, 1)
     }
-    const manifest = join(app, 'dx.lib')
+    const manifest = join(app, 'lib.dx')
     writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
     if (mode === 'check' && process.arch === 'x64') {
       assert.equal(invoke(args), '')
       writeFileSync(manifest, '(library')
-      assert.match(invoke(args, {status: 1}), /dx\.lib/)
+      assert.match(invoke(args, {status: 1}), /lib\.dx/)
     } else fallback()
     rmSync(manifest)
     const dep = join(app, 'answer.dx')
@@ -2679,7 +2679,7 @@ function checkCommandCache() {
   miss()
   rmSync(dependency)
   writeFileSync(dependency, original, {flag: 'wx'})
-  const manifest = join(app, 'dx.lib')
+  const manifest = join(app, 'lib.dx')
   writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
   miss()
   rmSync(manifest)
@@ -2892,8 +2892,8 @@ async function checkSession() {
     writeFileSync(dep, '(fn get [] text/T "hello")', {flag: 'wx'})
     assert.deepEqual(await request('type 3 34'), {ok: true, type: '(-> text/T)'})
     writeFileSync(dep, original)
-    const manifest = join(app, 'dx.lib')
-    writeFileSync(manifest, 'invalid', {flag: 'wx'})
+    const manifest = join(app, 'lib.dx')
+    writeFileSync(manifest, '(library "demo" (unknown))', {flag: 'wx'})
     await compare(false)
     rmSync(manifest)
     await compare(true)
@@ -3079,7 +3079,7 @@ async function checkSourcePreviews() {
   {
     // Explicit project files and scripts share the formatter even without Node.
     const folder = join(app, 'preview-format')
-    const manifest = 'preview-format/dx.lib'
+    const manifest = 'preview-format/lib.dx'
     const script = 'preview-format/run'
     const form = 'preview-format/query.sexp'
     const header = '#!/usr/bin/env dx\n'
@@ -3410,8 +3410,8 @@ function checkDirectoryListings() {
     write(first, '\ufeff(f a)\r\n')
     write(second, '(f b)')
     write(third, '(f c)')
-    write('tree/dx.lib', '(f lib)')
-    write('tree/otherdx.lib', '(')
+    write('tree/lib.dx', '(f lib)')
+    write('tree/other.dx.txt', '(')
     write('tree/data.json', Buffer.from([0xff]))
     for (const name of ['.hidden', 'node_modules', '_build']) write('tree/' + name + '/skip.dx', '(')
     symlinkSync('a.dx', join(tree, 'link.dx'))
@@ -3439,7 +3439,7 @@ function checkDirectoryListings() {
     assert.equal(invoke(['select', '--spans', '(atom a)', ...mixed], auto),
       '(span "./tree/a.dx" 4 5)\n(span "tree/a.dx" 4 5)\n')
     assert.equal(invoke(['select', '(atom absent)', ...mixed], {...auto, status: 1}), '')
-    const names = [first, second, third, 'tree/data.json', 'tree/dx.lib', 'tree/otherdx.lib']
+    const names = [first, second, third, 'tree/data.json', 'tree/lib.dx', 'tree/other.dx.txt']
     // The session keeps one directory open and accepts filenames only within its grant.
     const session = (...paths) => ['select', '--stdio', scope, '--', ...paths]
     const request = '(form f)\r\n(inside (file "data.json") (form))\r(file)\n(atom missing)'
@@ -3511,9 +3511,9 @@ function checkDirectoryListings() {
     assert.equal(edits.status, 2)
     assert.equal(edits.stdout, changes)
     assert.equal(edits.stderr, partial.stderr)
-    assert.equal(invoke(['select', '(replace (inside (file "dx.lib") (form f)) ok)', scope], auto),
-      'tree/dx.lib:1:1: (f lib) => ok\n')
-    assert.equal(invoke(['select', '(inside (file "dx.lib") (form f))', scope], auto), 'tree/dx.lib:1:1: (f lib)\n')
+    assert.equal(invoke(['select', '(replace (inside (file "lib.dx") (form f)) ok)', scope], auto),
+      'tree/lib.dx:1:1: (f lib) => ok\n')
+    assert.equal(invoke(['select', '(inside (file "lib.dx") (form f))', scope], auto), 'tree/lib.dx:1:1: (f lib)\n')
   } finally {
     rmSync(tree, {recursive: true, force: true})
   }
@@ -3762,8 +3762,8 @@ function checkTypedPatch() {
   mkdirSync(client)
   mkdirSync(api)
   const save = (file, source) => writeFileSync(file, source, {flag: 'wx'})
-  save(join(client, 'dx.lib'), '(library "client" (depend dep (path "../api")))')
-  save(join(api, 'dx.lib'), '(library "api" (expose data))')
+  save(join(client, 'lib.dx'), '(library "client" (depend dep (path "../api")))')
+  save(join(api, 'lib.dx'), '(library "api" (expose data))')
   const data = join(api, 'data.dx')
   save(data, '(fn n [] i32/T 42)')
   const entry = join(client, 'main.dx')
@@ -4221,9 +4221,9 @@ function checkTestListings() {
   mkdirSync(root)
   try {
     for (const name of ['app', 'provider']) mkdirSync(join(root, name))
-    write('.list/provider/dx.lib', '(library "numbers" (expose math))')
+    write('.list/provider/lib.dx', '(library "numbers" (expose math))')
     write('.list/provider/math.dx', '(fn two [] i32/T 2)')
-    write('.list/app/dx.lib', '(library "app" (depend n (path "../provider")))')
+    write('.list/app/lib.dx', '(library "app" (depend n (path "../provider")))')
     write('.list/app/local.dx', '(fn three [] i32/T 3)')
     const file = './.list/app/calculation.test.dx'
     const args = ['test', '--workspace', '.list', '--filter', 'sum', '--list', '--stdin-file', file]
@@ -4442,7 +4442,7 @@ function checkCompilerReplies() {
   } finally {
     if (process.platform === 'darwin') rmSync(probe)
   }
-  writeFileSync(join(root, 'dx.lib'), '(library "sample")', {flag: 'wx'})
+  writeFileSync(join(root, 'lib.dx'), '(library "sample")', {flag: 'wx'})
   assert.equal(invoke(['fetch', root], {selected, status: 1}),
     'The selected compiler returned an incompatible fetch plan response. ' + hint)
   assert.equal(existsSync(join(root, '_build')), false)
@@ -4853,14 +4853,14 @@ function checkInstalledCommands() {
   writeFileSync(standard, original + '\n(')
   assert.match(invoke(['test'], {status: 1}), /bool\.dx/)
   writeFileSync(standard, original)
-  write('dx.lib', 'invalid')
-  assert.match(invoke(['test'], {status: 1}), /dx\.lib/)
-  writeFileSync(join(app, 'dx.lib'), '(library "sample")')
+  write('lib.dx', '(library "invalid" (unknown))')
+  assert.match(invoke(['test'], {status: 1}), /lib\.dx/)
+  writeFileSync(join(app, 'lib.dx'), '(library "sample")')
   assert.match(invoke(['test']), /1 passed, 0 failed/)
   rmSync(engine)
   assert.match(invoke(['test']), /1 passed, 0 failed/)
   symlinkSync(wasmtime, engine)
-  rmSync(join(app, 'dx.lib'))
+  rmSync(join(app, 'lib.dx'))
   assert.match(invoke(['test']), /1 passed, 0 failed/)
   const dependency = join(app, 'answer.dx')
   const outside = join(work, 'outside.dx')
@@ -5030,15 +5030,15 @@ function checkDependencies() {
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
     '-c', 'core.hooksPath=/dev/null', ...args], {cwd: provider, env, encoding: 'utf8'}).trim()
   git('init', '-q')
-  write('../provider/dx.lib', '(library "numbers" (expose math))')
+  write('../provider/lib.dx', '(library "numbers" (expose math))')
   write('../provider/math.dx', '(fn get [] i32/T 7)')
   git('add', '.')
   git('commit', '-qm', 'Library')
   const commit = git('rev-parse', 'HEAD')
   write('client.dx', '(import std/cli) (import n/math) (fn main [] unit/T (cli/println (math/get)))')
-  write('dx.lib', '(library "app" (depend n (path "../provider")))')
+  write('lib.dx', '(library "app" (depend n (path "../provider")))')
   assert.equal(invoke(['run', '--workspace', '..', 'client.dx'], {selected: ''}), '7\n')
-  writeFileSync(join(app, 'dx.lib'), '(library "app" (depend n (git "../provider" "' + commit + '")))')
+  writeFileSync(join(app, 'lib.dx'), '(library "app" (depend n (git "../provider" "' + commit + '")))')
   assert.match(invoke(['fetch']), new RegExp(commit))
   rmSync(provider, {recursive: true})
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)

@@ -27,7 +27,7 @@ Use `./dx test --list --filter sum -` to check the entire suite and list only na
 Listing shows the position of each test body and skips execution.
 An anonymous suite can import standard modules and uses `--workspace DIR` as the root for loose imports.
 Use `--stdin-file FILE.dx` or `--stdin-file FILE.md` to give the buffer a path under an existing directory.
-The runner uses that directory's `dx.lib` and the usual workspace grants.
+The runner uses that directory's `lib.dx` and the usual workspace grants.
 The file may be absent or contain a saved version.
 For example, `./dx test --workspace . --list --stdin-file app/check.test.dx` lists the tests you pipe in under their original file name.
 Neither mode writes the source or uses the saved test cache.

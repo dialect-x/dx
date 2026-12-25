@@ -100,7 +100,7 @@ Use `tests/commands.sh comment-examples` to compare those positions with the tes
 Run `tests/commands.sh guide-examples` to [follow the plugin catalog and test the published example alongside nested guides](../../tests/commands/guide-examples.sh).
 Run `tests/commands.sh manual` for [HTML rendering, Markdown section searches and extraction](../../tests/commands/manual.sh).
 Run `./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html` for a [single-module HTML reference](../../pkg/README.md#generating-an-api-page).
-The command consumes the documentation and HTML libraries through a [local manifest](../../pkg/dx.lib).
+The command consumes the documentation and HTML libraries through a [local manifest](../../pkg/lib.dx).
 It renders paragraphs, headings, inline code and fenced examples and links diagnostics to the affected sections.
 Use `./dx test pkg tests/comment.test.dx` to check field ranges, signature extraction, Markdown and rendering.
 Defer browser state, messages and update loops until a page needs interaction.

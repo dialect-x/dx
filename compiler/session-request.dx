@@ -123,10 +123,10 @@
       (variant _ Some (if (text/= message "<stdin>: invalid UTF-8") (text/format label ": invalid UTF-8")
         (if (text/contains message label) message (text/format label ": " message)))))))
 
-; Project metadata diagnostics keep the path supplied by the library resolver.
+; Metadata diagnostics without source positions keep the path supplied by the resolver.
 (fn/private project-file [(name text/T)] bool/T
   (match (path/file-name name)
-    ((Some (:or "dx.lib" "dx.lock")) true)
+    ((Some (:or "lib.dx" "dx.lock")) true)
     (_ false)))
 
 ; Resolves a leading source position without touching quoted paths in the diagnostic.

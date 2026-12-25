@@ -23,7 +23,7 @@ grep -Fq $'\tlocal.dx:23:15' local.positions
 grep -Fq $'\timports.dx:18:23' imports.positions
 # Neither mapped modules nor library builds have a reusable loose-command proof.
 mkdir library
-printf '%s\n' '(library "example")' > library/dx.lib
+printf '%s\n' '(library "example")' > library/lib.dx
 printf '%s\n' '(fn answer [] i32/T 42)' '(fn main [] unit/T (if (= (answer) 42) () (trap)))' > library/main.dx
 for kind in command module; do
   flags=()

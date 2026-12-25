@@ -27,7 +27,7 @@ An application should describe what it needs without naming a particular executi
 ## 1. Named targets and typed data
 
 Extend the existing [manifest](../../compiler/manifest.dx) and [lockfile](../../compiler/lock.dx) in small steps.
-Use local command and component targets in `dx.lib`.
+Use local command and component targets in `lib.dx`.
 Keep direct file invocation for scripts.
 Group runnable examples under `app/` and keep reusable code in libraries.
 Keep reusable domain libraries in `pkg/` and generic data support in `std/`.

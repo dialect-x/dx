@@ -73,7 +73,7 @@ grep -Fq 'Could not rebuild the dX compiler' diagnostic
 cp revised "$source_file"
 dx build --source-map answer.dx -o mapped.wasm
 [[ -s mapped.wasm.map && $(dx run --source-map answer.dx) == 42 ]]
-printf '%s\n' '(library "example" (target app (command "answer.dx")))' > dx.lib
+printf '%s\n' '(library "example" (target app (command "answer.dx")))' > lib.dx
 dx check --target app
 dx build --target app -o target.wasm
 [[ $(dx run --target app) == 42 ]]

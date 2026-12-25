@@ -1,6 +1,6 @@
 # Documentation source reader
 
-Expose this directory as a local library with `(depend doc (path "../documentation"))` in a sibling project's `dx.lib`.
+Expose this directory as a local library with `(depend doc (path "../documentation"))` in a sibling project's `lib.dx`.
 For Markdown blocks and fenced source ranges, use [`std/markdown`](../../.claude/skills/dx/references/standard-library/markdown.md).
 Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract public signatures.
 

@@ -53,7 +53,7 @@ The embedded runner used by native builds and directory grants has no stack-swit
 
 ## Named commands
 
-Declare `(target greet (command "hello.dx"))` inside the library form in `dx.lib`.
+Declare `(target greet (command "hello.dx"))` inside the library form in `lib.dx`.
 Use a unique symbol for the target and a regular sibling file for the entry.
 The library's source root applies to imports.
 A target cannot select a symlink or a path containing directories.
@@ -79,7 +79,7 @@ Test named and direct invocations together with `tests/commands.sh --compiler "$
 
 ## Named components
 
-A [component target](../../../../../app/motion/dx.lib) combines a sibling source file with a versioned WIT world.
+A [component target](../../../../../app/motion/lib.dx) combines a sibling source file with a versioned WIT world.
 Run the [motion example](../../../../../wit/README.md#motion) with the self-hosted compiler and wasm-tools.
 Select the workspace containing the application and its interface.
 On Linux amd64, checks, builds and component dependency reports use dX and wasm-tools without Node.

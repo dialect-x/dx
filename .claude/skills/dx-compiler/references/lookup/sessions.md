@@ -249,7 +249,8 @@ The [native check host](../../../../../tools/build-host.c) uses `inspect` to rec
 For a library, `--library` takes an entry relative to the explicit workspace or the manifest directory by default.
 The launcher passes the original workspace spelling and a private compiler image to both resident hosts.
 Keep the manifest path beside the entry even when the grant covers sibling libraries.
-Keep `dx.lib` and `dx.lock` diagnostics relative to the resolver while expanding source positions against the active grants.
+Expand source positions against the active grants, including positions in `lib.dx`.
+Keep metadata errors without positions relative to the resolver.
 The checker preserves the original diagnostic when its leading position is ambiguous.
 When a manifest appears or disappears or a directory changes identity, reopen the worker under the current grants using the session’s private compiler.
 Exercise a missing directory between two successful requests and compare the old output after the failure.

@@ -146,10 +146,10 @@
         ((Some "<selector>:2:3: invalid string literal") true) (_ false))
       (match (session-request/inspection-error (variant _ Some "<selector>") "<selector>:2:3: bad" show)
         ((Some "/root/<selector>:2:3: bad") true) (_ false))
-      (match (inspect "dx.lib: manifest:1:1: unclosed delimiter")
-        ((Some "dx.lib: manifest:1:1: unclosed delimiter") true) (_ false))
-      (match (inspect "other/dx.lib:2:3: unknown field")
-        ((Some "other/dx.lib:2:3: unknown field") true) (_ false))
+      (match (inspect "lib.dx: manifest:1:1: unclosed delimiter")
+        ((Some "lib.dx: manifest:1:1: unclosed delimiter") true) (_ false))
+      (match (inspect "other/lib.dx:2:3: unknown field")
+        ((Some "/root/other/lib.dx:2:3: unknown field") true) (_ false))
       (match (inspect "dx.lock: decoding failed: invalid field")
         ((Some "dx.lock: decoding failed: invalid field") true) (_ false))
       (match (inspect "<unknown>:2:3: bad") ((None) true) (_ false))
@@ -157,7 +157,7 @@
         ((Some "Invalid selector: (broken)") true) (_ false))
       (match (inspect "entry.dx: invalid UTF-8")
         ((Some "entry.dx: invalid UTF-8") true) (_ false))
-      (array/all (array/literal _ "" "note: data.dx:1:2: bad" "dx.lib:ambiguous.dx:1:2: bad" "a.dx:1:2: note\uFEFF" "a.dx:1:2: bad\r\n")
+      (array/all (array/literal _ "" "note: data.dx:1:2: bad" "lib.dx:ambiguous.dx:1:2: bad" "a.dx:1:2: note\uFEFF" "a.dx:1:2: bad\r\n")
         (lambda [line] (match (inspect line) ((None) true) (_ false)))))))
 
 (test "saved listing failures keep the request label even when the compiler names its local file"

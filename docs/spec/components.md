@@ -34,12 +34,12 @@ Remove a dedicated build directory when its readers have finished to reclaim spa
 
 ## Named commands
 
-The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `dx.lib`.
+The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `lib.dx`.
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
 The compiler resolves the name to a sibling file and the launcher applies the ordinary library and workspace rules.
 Keep loose scripts and direct file builds working.
 
-The [application directory](../../app) contains loose commands and a [named command](../../app/outline/dx.lib) that imports a sibling package.
+The [application directory](../../app) contains loose commands and a [named command](../../app/outline/lib.dx) that imports a sibling package.
 The self-hosted `dx deps` lists command targets in S-expression and JSON reports without reading editable command sources.
 Each library owns its names and command paths are relative to the requested root.
 

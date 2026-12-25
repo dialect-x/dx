@@ -46,7 +46,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --type to check the expression and print its type without running it.' \
           'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
         fetch) printf '%s\n' \
-          'Fetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.' \
+          'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
           'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
           'Use --locked to reproduce an existing lock without changing it.' ;;
         size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
@@ -58,7 +58,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --exports-json with a nonempty JSON array of names instead of positional exports.' \
           'Use --custom-descriptors for cast branches between types in the same reference hierarchy.' ;;
         deps) printf '%s\n' \
-          'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).' \
+          'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
           'Use --target NAME to report declared and retained host functions of a component.' \
           'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' ;;
       esac

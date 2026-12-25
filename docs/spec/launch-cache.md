@@ -114,6 +114,6 @@ They exercise independent edits to a script and its same-stem import, a missing 
 The [checkout checks](../../tests/local-compiler.mjs) cover changes to the compiler’s own dependencies.
 
 Within the installation’s standard directory, only a one-shot `dx check` of a regular `std/NAME.dx` file can skip Node this way.
-The [launcher](../../dx) requires a canonical directory path, a lowercase `.dx` suffix, no `dx.lib` and no explicit workspace.
+The [launcher](../../dx) requires a canonical directory path, a lowercase `.dx` suffix, no `lib.dx` and no explicit workspace.
 A symbolic link to the entry, standard directory, tools directory or selected host script keeps the check with the host.
 After an edit the [compiler](../../compiler/lookup.dx) receives the original `std/NAME.dx` entry so imports and diagnostics keep their namespace.

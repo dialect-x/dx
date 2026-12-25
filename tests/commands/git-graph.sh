@@ -13,7 +13,7 @@ snapshot() (
   set -e
   cd "$repos/$1"
   fixture_git init -q
-  printf '(library "%s" (expose api) %s)' "$1" "$2" > dx.lib
+  printf '(library "%s" (expose api) %s)' "$1" "$2" > lib.dx
   printf %s "$3" > api.dx
   fixture_git add .
   fixture_git commit -qm Snapshot
@@ -26,7 +26,7 @@ depend() {
 
 plan() {
   printf '(library "app" %s%s%s)' "${2-$allow}" \
-    "$(depend factory ../repos/left "${3-$left}")" "$(depend view ../repos/right "$1")" > dx.lib
+    "$(depend factory ../repos/left "${3-$left}")" "$(depend view ../repos/right "$1")" > lib.dx
 }
 
 mkdir "$repos"/{common,left,right}
@@ -68,8 +68,8 @@ assert libs['right']['dependencies'] == {'data': 'common'}
 common = libs['common']
 assert common['repository'] == '../repos/common'
 assert common['commit'] == sys.argv[1]
-assert common['files'] == ['api.dx', 'dx.lib', 'labels.json', 'names.csv']
-assert libs['left']['files'] == libs['right']['files'] == ['api.dx', 'dx.lib']
+assert common['files'] == ['api.dx', 'labels.json', 'lib.dx', 'names.csv']
+assert libs['left']['files'] == libs['right']['files'] == ['api.dx', 'lib.dx']
 libs['left']['dependencies']['model'] = 'right'
 pathlib.Path('../altered').write_text(json.dumps(graph, separators=(',', ':')))
 print(common['digest'])
@@ -128,7 +128,7 @@ import sys
 
 common = json.loads(pathlib.Path('dx.lock').read_bytes())['libraries']['common']
 assert common['commit'] == sys.argv[1]
-assert common['files'] == ['api.dx', 'dx.lib', 'labels.json', 'names.csv']
+assert common['files'] == ['api.dx', 'labels.json', 'lib.dx', 'names.csv']
 assert common['digest'] != sys.argv[2]
 PY
 check 0 run "$entry"

@@ -1,6 +1,6 @@
 ---
 name: dx
-description: Write, inspect and test dX scripts and libraries when working with .dx files, dx.lib projects, standard library APIs or structural edits using the dX CLI.
+description: Write, inspect and test dX scripts and libraries when working with .dx files, lib.dx projects, standard library APIs or structural edits using the dX CLI.
 ---
 
 # Writing dX

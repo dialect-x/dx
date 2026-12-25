@@ -139,7 +139,7 @@ else
     file=${selected[0]}
     dir=.
     if [[ $file == */* ]]; then dir=${file%/*}; fi
-    if [[ $portable == no && ! -e $dir/dx.lib && ! -L $dir/dx.lib ]]; then
+    if [[ $portable == no && ! -e $dir/lib.dx && ! -L $dir/lib.dx ]]; then
       # A focused loose run updates its module cache independently of the discovery listing.
       ./dx test --compiler "$compiler" --list -- "$file" >/dev/null 2>"$work/list-error" &
       listing=$!

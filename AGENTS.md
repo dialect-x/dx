@@ -53,7 +53,7 @@ Use another tool for regular expressions or when the dX compiler cannot build.
 Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select '(inside (form fn NAME) (atom TOKEN))' FILE` for scoped token searches.
 Use `./dx select --forms '(enclosing (form fn/private) (atom NAME))' FILE` to inspect the private functions that mention a token.
 Use `./dx select --forms '(any (form fn NAME) (form fn/private NAME))' FILE` to find a declaration regardless of visibility.
-Use `./dx select --forms '(inside (file "dx.lib") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
+Use `./dx select --forms '(inside (file "lib.dx") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
 Use `./dx select --forms '(exact (get walk read))' FILE` for a complete expression, ignoring comments, commas and spacing between tokens.
 For repeated queries under a directory grant, send one selector per line to `./dx select --stdio DIR -- PATH ...` and read one JSON reply per line.
 See [structural editing](.claude/skills/dx/references/commands/select.md) for patch previews.

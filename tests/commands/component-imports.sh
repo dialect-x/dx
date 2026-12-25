@@ -53,7 +53,7 @@ def requirements():
     app, layout, metrics = [root / name for name in ('app', 'layout', 'metrics')]
     for folder in (app, layout, metrics):
         folder.mkdir(parents=True)
-    (app / 'dx.lib').write_text('''(library "app"
+    (app / 'lib.dx').write_text('''(library "app"
     (depend layout (path "../layout"))
     (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (path ".")))
     (target tool (command "main.dx")))''')
@@ -62,9 +62,9 @@ def requirements():
     for contract in Path('wit/viewport/0.1.0').glob('*.wit'):
         with (app / contract.name).open('xb') as target:
             target.write(contract.read_bytes())
-    (layout / 'dx.lib').write_text('(library "layout" (expose place) (depend metrics (path "../metrics")))')
+    (layout / 'lib.dx').write_text('(library "layout" (expose place) (depend metrics (path "../metrics")))')
     (layout / 'place.dx').write_text('(import metrics/screen) (fn center [(size i32/T)] i32/T (- (screen/width) size))')
-    (metrics / 'dx.lib').write_text('(library "metrics" (expose screen))')
+    (metrics / 'lib.dx').write_text('(library "metrics" (expose screen))')
     module = 'dx:viewport/metrics@0.1.0'
     source = f'''(import/fn left "{module}" "width" [] i32/T)
 (import/fn right "{module}" "width" [] i32/T)
@@ -105,7 +105,7 @@ def exact_versions():
         (folder / version).mkdir()
         (folder / version / 'viewport.wit').write_text(
             f'package dx:viewport@{version}; interface metrics {{ width: func() -> s32; }}')
-    (folder / 'dx.lib').write_text('''(library "screen"
+    (folder / 'lib.dx').write_text('''(library "screen"
     (target sum (component "screen.dx")
       (world "dx:screen/reader@1.0.0" (path ".")
         (depend (path "0.1.0"))

@@ -68,7 +68,7 @@ From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. -
   For [repeated tests](commands/tests.md#test-sessions), send `test` or `list` to `./dx test --stdio --filter TEXT FILE` after each edit.
   Pipe a quick test into `./dx test -` or [test an unsaved revision](commands/tests.md) with `./dx test --workspace . --stdin-file PATH.test.dx`.
 - For repository work follow [AGENTS.md](../../../../AGENTS.md).
-  Use [pkg/](../../../../pkg) and a separate `dx.lib` for libraries that can move to another checkout.
+  Use [pkg/](../../../../pkg) and a separate `lib.dx` for libraries that can move to another checkout.
   Before integration, run `./dx check std/NAME.dx` and `./dx test tests/NAME.test.dx`.
   A standalone import only checks the checkout.
 

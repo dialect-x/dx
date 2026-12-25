@@ -310,7 +310,7 @@ function checkMappedCache(direct) {
 function checkExplicit() {
   // Manifest queries should share the compiler code prepared for ordinary project checks.
   const graph = mkdtempSync(join(work, 'library '))
-  writeFileSync(join(graph, 'dx.lib'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
+  writeFileSync(join(graph, 'lib.dx'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
   writeFileSync(join(graph, 'main.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const manifest = {cwd: graph, encoding: 'utf8', env: {...env, EXPECTED_HEAP: String(128 * 2 ** 20)}}
   const report = execFileSync(dx, ['deps', '--compiler', resolve(seed), '--json'], manifest)
@@ -815,7 +815,7 @@ function checkExplicit() {
     verify(1, /unused\.dx: cannot read file/)
     rmSync(file)
     writeFileSync(file, valid, {flag: 'wx'})
-    writeFileSync(join(dir, 'dx.lib'), '(library "sample")', {flag: 'wx'})
+    writeFileSync(join(dir, 'lib.dx'), '(library "sample")', {flag: 'wx'})
     verify()
     verifyMovedInstallation(true)
     verify()
@@ -1005,7 +1005,7 @@ function checkCold(launches) {
   if (process.arch === 'x64') {
     // A real manifest diagnostic must survive an empty cache without invoking the host.
     const project = mkdtempSync(join(work, 'cold target '))
-    writeFileSync(join(project, 'dx.lib'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
+    writeFileSync(join(project, 'lib.dx'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
     writeFileSync(join(project, 'main.dx'), '(import helper) (fn main [] unit/T (helper/value))', {flag: 'wx'})
     const helper = join(project, 'helper.dx')
     writeFileSync(helper, '(fn value [] unit/T ())', {flag: 'wx'})
@@ -1079,26 +1079,26 @@ function checkCold(launches) {
     assert.equal(alias.status, 2, alias.stderr)
     assert.match(alias.stderr, /Invalid output path/)
     // A direct target check has no grant for sibling dependencies.
-    const manifest = join(project, 'dx.lib')
+    const manifest = join(project, 'lib.dx')
     const originalManifest = readFileSync(manifest, 'utf8')
     writeFileSync(manifest, originalManifest.replace('(target', '(depend lib (path "../shared")) (target'))
     const outside = checkTarget()
     assert.equal(outside.status, 1, outside.stderr)
-    assert.equal(outside.stderr, '../shared/dx.lib: outside the granted directory\n')
+    assert.equal(outside.stderr, '../shared/lib.dx: outside the granted directory\n')
     writeFileSync(manifest, originalManifest)
     const main = join(project, 'main.dx')
     renameSync(main, main + '.saved')
     symlinkSync('main.dx.saved', main)
     const linked = checkTarget()
     assert.equal(linked.status, 1, linked.stderr)
-    assert.equal(linked.stderr, 'dx.lib: expected a regular command entry beside the manifest: main.dx\n')
+    assert.equal(linked.stderr, 'lib.dx: expected a regular command entry beside the manifest: main.dx\n')
     for (const mode of ['check', 'build', 'run']) {
       const result = spawnSync(dx, [mode, '--target', 'missing'], {
         cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
       })
       assert.equal(result.status, 1, result.stderr)
       assert.equal(result.stdout, '')
-      assert.equal(result.stderr, "dx.lib:1:1: unknown target 'missing'\n")
+      assert.equal(result.stderr, "lib.dx:1:1: unknown target 'missing'\n")
     }
     assert.equal(readFileSync(launches, 'utf8'), '')
   }

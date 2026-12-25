@@ -16,8 +16,8 @@ export DX_CACHE_DIR="$work/cache"
 chmod +x bin/wasmtime
 export PATH="$work/bin:$PATH"
 mkdir consumer provider
-printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/dx.lib
-printf '%s\n' '(library "numbers" (expose api))' >provider/dx.lib
+printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/lib.dx
+printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
 printf '%s\n' '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' >consumer/use.test.dx
 change() {
   printf '(fn answer [] i32/T %s)\n' "$1" >provider/api.dx

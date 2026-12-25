@@ -39,7 +39,7 @@ async function build() {
     if (!WebAssembly.validate(bytes)) validateWithWasmtime(binary, bytes)
     if (format === 'wat') printWat(binary, path)
     // A library reads its lockfile even when it is absent.
-    if (basename(output) === 'dx.lock' && reply.sources.some(file => basename(file) === 'dx.lib') &&
+    if (basename(output) === 'dx.lock' && reply.sources.some(file => basename(file) === 'lib.dx') &&
         sameFile(statSync(dirname(output), {bigint: true}), dirname(entry))) {
       throw new Error('Invalid output path: ' + output)
     }

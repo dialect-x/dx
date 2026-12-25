@@ -73,7 +73,7 @@ open_session() {
 }
 
 session_loop() {
-  local LC_ALL=C directory=${entry%/*} manifest=${entry%/*}/dx.lib
+  local LC_ALL=C directory=${entry%/*} manifest=${entry%/*}/lib.dx
   local worker= project= standard= grant= library= request reply send receive
   local table_plan=
   trap '' PIPE

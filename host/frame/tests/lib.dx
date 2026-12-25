@@ -1,3 +1,4 @@
+; Builds probe components for the frame host.
 (library "frame-probe"
   (depend frame (path "../../../pkg/frame"))
   (target grow (component "grow.dx")

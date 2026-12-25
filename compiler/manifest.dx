@@ -96,7 +96,7 @@
 
 (fn/private wit-directory [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
-    (reader/diagnostic "dx.lib" (get fields input) at message))
+    (reader/diagnostic "lib.dx" (get fields input) at message))
     (match (get item value)
       ((Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))
         (if (and (relative raw) (single-line raw))
@@ -109,11 +109,11 @@
 (fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "depend")} path)) (wit-directory fields seen path))
-    (_ (raise (reader/diagnostic "dx.lib" (get fields input) (get item start) "expected (depend (path ...))")))))
+    (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (depend (path ...))")))))
 
 (fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
-    (reader/diagnostic "dx.lib" (get fields input) at message))
+    (reader/diagnostic "lib.dx" (get fields input) at message))
     (match (get item value)
       ((Group 40 (:as (:array _ {value (Symbol name) start pos}
         {value (Group 40 (:array {value (Symbol kind)} {value (Text file) start at}))} :rest) items))
@@ -175,11 +175,11 @@
 
 ; Attaches the manifest path once and preserves any line and column from the parser.
 (fn diagnostic [(file text/T) (message text/T)] text/T
-  (if (text/starts-with message "dx.lib:")
-    (text/format file (text/slice message (text/code-unit-length "dx.lib") (text/code-unit-length message)))
+  (if (text/starts-with message "lib.dx:")
+    (text/format file (text/slice message (text/code-unit-length "lib.dx") (text/code-unit-length message)))
     (text/format file ": " message)))
 
-; Reads one `dx.lib` without accessing the filesystem.
+; Reads one `lib.dx` without accessing the filesystem.
 ; @param directory The declaring library directory used to recognize equivalent WIT paths.
 ; @returns the declared paths or a diagnostic relative to the manifest.
 (fn read [(input text/T) (origin text/T :default ".") (directory text/T :default ".")] (result/T T text/T)
@@ -209,7 +209,7 @@
   (let data (try/result (read input :directory directory))
     (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
       ((Some item) (variant _ Ok item))
-      (_ (raise (reader/diagnostic "dx.lib" input 0 (text/format "unknown target '" name "'")))))))
+      (_ (raise (reader/diagnostic "lib.dx" input 0 (text/format "unknown target '" name "'")))))))
 
 ; Describes the repositories and local paths needed by the Git host adapter.
 (fn fetch-plan [(data T) (files (array/T text/T))] text/T

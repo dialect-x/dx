@@ -11,8 +11,8 @@ fixture=$repo/tests/fixtures/compile-workspace
 features=gc=y,function-references=y,tail-call=y,exceptions=y
 "$repo/dx" build "$fixture/exchange.dx" -o exchange.wasm
 mkdir app api
-printf '%s' '(library "app" (depend dep (path "../api")))' >app/dx.lib
-printf '%s' '(library "api" (expose math))' >api/dx.lib
+printf '%s' '(library "app" (depend dep (path "../api")))' >app/lib.dx
+printf '%s' '(library "api" (expose math))' >api/lib.dx
 printf '%s' '(fn n [] i32/T 41)' >api/math.dx
 printf '%s\n%s' '(import dep/math)' '(fn answer [] i32/T (compile (+ 1 (math/n))))' >app/client.dx
 build() {

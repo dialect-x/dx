@@ -116,7 +116,7 @@
       (and
         (match (json/field inputs entry) ((Some (String _)) true) (_ false))
         (or (text/= workspace "")
-          (and (option/is-some (json/field inputs (path/join (path/parent entry) "dx.lib")))
+          (and (option/is-some (json/field inputs (path/join (path/parent entry) "lib.dx")))
             (option/is-some (json/field inputs (path/join (path/parent entry) "dx.lock")))))
         (array/all rows (lambda [row]
           (let/* [
@@ -157,7 +157,7 @@
     (roots (get request roots))
     (local (try/option (map/get roots parent)))
     (items (try/option (children local ".")))
-    (workspace (match (map/get items "dx.lib")
+    (workspace (match (map/get items "lib.dx")
       ((None) "")
       ((Some (File)) (if (text/= (get request workspace) "") parent (get request workspace)))
       (_ (return (variant _ None)))))
@@ -299,7 +299,7 @@
     (name (try/option (path/file-name entry)))
     (filter (get request filter))
     (selection (if (text/= filter "") "" "selected"))
-    (_ (if (map/contains items "dx.lib")
+    (_ (if (map/contains items "lib.dx")
       (let/* [
         (dir (path/parent entry))
         (key (hash (text/format entry (nul) selection ":" dir)))
@@ -352,7 +352,7 @@
   (local Root) (standard Root)] (option/T text/T)
   (let/* [
     (dir (path/parent entry))
-    (manifest (path/resolve dir "dx.lib"))
+    (manifest (path/resolve dir "lib.dx"))
     (lock (path/resolve dir "dx.lock"))
     (seen ((map/create text/T json/T)))
     (verified (array/all rows (lambda [row]

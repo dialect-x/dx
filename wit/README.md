@@ -41,7 +41,7 @@ Its intermediate arithmetic uses 64 bits and stays inside the core module.
 The component needs no imports, memory or host grants.
 
 Run this example from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
-The [application manifest](../app/motion/dx.lib) selects the exact world and points to its WIT directory.
+The [application manifest](../app/motion/lib.dx) selects the exact world and points to its WIT directory.
 The compiler needs the shared workspace to read both the application and the interface.
 
 ```sh
@@ -91,7 +91,7 @@ world preview {
 }
 ```
 
-Add this target beside `motion` in [app/motion/dx.lib](../app/motion/dx.lib).
+Add this target beside `motion` in [app/motion/lib.dx](../app/motion/lib.dx).
 
 ```lisp
 (target preview (component "motion.dx")
@@ -103,7 +103,7 @@ Run `../../dx check --workspace ../.. --target preview` from `app/motion`.
 The first path must provide the selected world.
 Each `depend` contributes one additional local package to the WIT resolver.
 Write the package names and exact versions in WIT and list every dependency path here, including the transitive ones.
-All paths are relative to this `dx.lib` and must stay inside the granted workspace.
+All paths are relative to this `lib.dx` and must stay inside the granted workspace.
 Use a separate `-o` path when building several targets from the same dX file.
 
 The launcher assembles a private `deps` directory for wasm-tools on each check or build.
@@ -140,7 +140,7 @@ Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` 
 
 The [widget world](viewport/0.1.0/widget.wit) imports [`dx:viewport/metrics@0.1.0`](viewport/0.1.0/metrics.wit) and exports `center(size: s32) -> s32`.
 Both files belong to the same WIT package.
-Point the [component target](../app/viewport/dx.lib) at the directory so it can resolve the interface across files.
+Point the [component target](../app/viewport/lib.dx) at the directory so it can resolve the interface across files.
 The `metrics` interface supplies `width() -> s32` in pixels.
 Another world can declare `import dx:viewport/metrics@0.1.0;` with the viewport package as a [dependency](#shared-worlds).
 The [widget](../app/viewport/widget.dx) uses the full interface name as its core import module and `width` as the field.

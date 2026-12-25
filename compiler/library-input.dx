@@ -12,22 +12,30 @@
     ((Io code) (text/format "cannot read file (WASI errno " code ")"))
     ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
 
-; Loads a graph under the workspace preopen and records each input, including a missing lockfile.
+(fn/private lockfile [(file text/T)] (result/T (option/T text/T) text/T)
+  (match (cli/read-file-text file)
+    ((Ok text) (variant _ Ok (variant _ Some text)))
+    ; WASI Preview 1 returns ENOENT when an editable project has no lockfile.
+    ((Err (Io 44)) (variant _ Ok (variant _ None)))
+    (_ (raise (text/format file ": cannot read lockfile")))))
+
+(fn/private read [(path text/T)] (result/T text/T text/T)
+  (result/map-error (cli/read-file-text path) read-error))
+
+; Records discovery inputs even when a sibling lib.dx contains ordinary source.
 (fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))]
-  (result/T library/Graph text/T)
+  (result/T (option/T library/Graph) text/T)
   (let/* [
     (file (path/resolve dir "dx.lock"))
-    (input (match (cli/read-file-text file)
-      ((Ok text) (variant option/T Some text))
-      ; WASI Preview 1 returns ENOENT when an editable project has no lockfile.
-      ((Err (Io 44)) (variant _ None))
-      (_ (raise (text/format file ": cannot read lockfile")))))
+    (input (try/result (lockfile file)))
     (_ (apply record file input))]
-    (library/resolve dir (lambda [(path text/T)] (result/T text/T text/T)
-      (let data (try/result (cli/read-file-text path) :map-error read-error)
+    (library/discover-root dir (lambda [(path text/T)] (result/T text/T text/T)
+      (let data (try/result (read path))
         (do (apply record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
 ; Describes the current dependency graph in either supported output format.
 (fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)
-  (let graph (try/result (load dir workspace (lambda [_path _content] ())))
+  (let/* [
+    (locked (try/result (lockfile (path/resolve dir "dx.lock"))))
+    (graph (try/result (library/resolve dir read locked workspace)))]
     (variant _ Ok (library/report graph json))))

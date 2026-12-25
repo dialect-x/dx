@@ -13,12 +13,12 @@ app/format-json.dx json-directory formats
 app/inflate.dx compression
 app/json-csv.dx formats csv-json locate size
 app/json-field.dx formats
-app/label/dx.lib component-string
+app/label/lib.dx component-string
 app/label/label.dx component-string
 app/latest-event.dx codec
 app/list-directory.dx directory
 app/median.dx median
-app/motion/dx.lib component motion provider
+app/motion/lib.dx component motion provider
 app/motion/motion.dx component motion provider
 app/number-lines.dx lines
 app/query.dx codec
@@ -155,7 +155,7 @@ tests/fixtures/repository-queries.dx repository-queries
 tests/fixtures/script-depth.dx expression-depth constructor-depth
 tests/fixtures/snapshot/bindings.dx snapshots
 tests/fixtures/snapshot/calls.dx snapshots
-tests/fixtures/snapshot/dx.lib snapshots
+tests/fixtures/snapshot/lib.dx snapshots
 tests/fixtures/span/check.dx span-pages
 tests/fixtures/span/client.dx span-pages span-corpus select-spans
 tests/fixtures/span/corpus.dx span-corpus

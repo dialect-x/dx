@@ -5228,8 +5228,8 @@ async function checkLibraryRebinding(manifest) {
   const write = (path, text) => writeFileSync(join(dir, path), text, {flag: 'wx'})
   writeFileSync(manifest, '(library "app" (depend a (path "left")) (depend b (path "right")) (depend c (path "bridge")))')
   writeFileSync(file, '(import a/api :as a) (import b/api :as b) (import c/api :as c) (fn main [] i32/T (c/read))')
-  write('left/dx.lib', '(library "left" (expose api))')
-  write('right/dx.lib', '(library "right" (expose api))')
+  write('left/lib.dx', '(library "left" (expose api))')
+  write('right/lib.dx', '(library "right" (expose api))')
   write('left/api.dx', '(fn value [] i32/T 1)')
   write('right/api.dx', '(fn value [] bool/T true)')
   // Both providers stay loaded while only the bridge manifest changes.
@@ -5239,10 +5239,10 @@ async function checkLibraryRebinding(manifest) {
   ]) {
     write('bridge/api.dx', '(import chosen/api) ' + body)
     for (const name of ['left', 'right', 'left']) {
-      write('bridge/dx.lib', `(library "bridge" (expose api) (depend chosen (path "../${name}")))`)
+      write('bridge/lib.dx', `(library "bridge" (expose api) (depend chosen (path "../${name}")))`)
       await compare(name === 'left')
       if (name === 'right') assert.match((await request()).diagnostic, /expects i32\/T, got bool\/T/)
-      rmSync(join(dir, 'bridge/dx.lib'))
+      rmSync(join(dir, 'bridge/lib.dx'))
     }
     rmSync(join(dir, 'bridge/api.dx'))
   }
@@ -5251,7 +5251,7 @@ async function checkLibraryRebinding(manifest) {
 
 async function checkProjectEdits() {
   {
-    const manifest = join(dir, 'dx.lib')
+    const manifest = join(dir, 'lib.dx')
     const lock = join(dir, 'dx.lock')
     writeFileSync(file, '(fn main [] unit/T ())')
     writeFileSync(manifest, '(library "app")')

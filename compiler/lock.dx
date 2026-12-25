@@ -36,7 +36,7 @@
 
 (fn/private valid [(previous text/T) (file text/T)] bool/T
   (and (match (order/compare previous file) ((Less) true) (_ false))
-    (module/valid-path file) (or (text/= file "dx.lib") (text/ends-with file ".dx") (module/data-path file))
+    (module/valid-path file) (or (text/= file "lib.dx") (text/ends-with file ".dx") (module/data-path file))
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
 
 ; Lists staged files in lock order with the digest of their UTF-8 inventory.
@@ -61,7 +61,7 @@
 (fn inventory [(dir text/T) (names (array/T text/T)) (load source/Loader)] (result/T Inventory text/T)
   (let/* [
     (files (array/sorted names))
-    (_ (if (array/any files (lambda [file] (text/= file "dx.lib"))) () (raise "missing staged dx.lib")))
+    (_ (if (array/any files (lambda [file] (text/= file "lib.dx"))) () (raise "missing staged lib.dx")))
     (digest (try/result (fingerprint dir files load (variant _ None))))]
     (variant _ Ok (new Inventory files digest))))
 
@@ -71,7 +71,7 @@
   (let/* [
     (sources ((map/create text/T text/T)))
     (digest (try/result (fingerprint dir (get entry files) load (variant _ Some sources))))
-    (file (path/join dir "dx.lib"))
+    (file (path/join dir "lib.dx"))
     (input (match (map/get sources file)
       ((Some text) :when (text/= digest (get entry digest)) text)
       (_ (raise (text/format dir ": Git dependency content differs from dx.lock")))))
@@ -138,7 +138,7 @@
     ((Link item rest)
       (let/* [
         (dir (get item dir))
-        (file (path/join dir "dx.lib"))
+        (file (path/join dir "lib.dx"))
         (entry (get item entry))
         (snapshot (try/result (verify dir entry (get state load) (get state workspace))))
         (data (get snapshot manifest))
@@ -175,6 +175,6 @@
     (allowed (permissions root))
     (state (new State file (path/resolve dir "_build/dx-deps") load workspace
       (get doc libraries) allowed (set/create) (set/create) snapshots))
-    (bound (try/result (bind state (path/join dir "dx.lib") root (get doc roots) true (list/empty))))
+    (bound (try/result (bind state (path/join dir "lib.dx") root (get doc roots) true (list/empty))))
     (_ (try/result (visit state (get bound pending))))]
     (variant _ Ok (new Plan (get bound data) snapshots))))

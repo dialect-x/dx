@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-const paths = execFileSync("git", ["-C", "..", "ls-files", "-z", "*.dx", "dx.lib", "*/dx.lib"], {
+const paths = execFileSync("git", ["-C", "..", "ls-files", "-z", "*.dx"], {
   encoding: "utf8",
 }).split("\0").filter(path => path && !path.startsWith("tree-sitter-dx/"));
 

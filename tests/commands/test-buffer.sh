@@ -10,9 +10,9 @@ trap 'rm -rf -- "$work"' EXIT
 cd -P "$work"
 export DX_COMPILER=$compiler DX_CACHE_DIR="$PWD/cache"
 mkdir -p .input/app .input/provider
-printf '%s' '(library "numbers" (expose math))' >.input/provider/dx.lib
+printf '%s' '(library "numbers" (expose math))' >.input/provider/lib.dx
 printf '%s' '(fn two [] i32/T 2)' >.input/provider/math.dx
-printf '%s' '(library "app" (depend n (path "../provider")))' >.input/app/dx.lib
+printf '%s' '(library "app" (depend n (path "../provider")))' >.input/app/lib.dx
 printf '%s' '(fn three [] i32/T 3)' >.input/app/local.dx
 file=.input/app/probe.test.dx
 args=(--workspace .input --stdin-file "$file")
@@ -28,7 +28,7 @@ run() {
 }
 run 1 "$probe" --stdin-file "$file"
 [[ ! -s out ]]
-printf '%s\n' '../provider/dx.lib: outside the granted directory' | cmp - err
+printf '%s\n' '../provider/lib.dx: outside the granted directory' | cmp - err
 run 1 "$probe" --workspace .input/provider --stdin-file "$file"
 [[ ! -s out ]]
 printf 'Expected an entry inside the granted workspace\n' | cmp - err

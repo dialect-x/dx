@@ -50,17 +50,17 @@ with tempfile.TemporaryDirectory(prefix='dx trees ') as directory:
     select('--write', '(replace (form field) 1)', file, error='JSON views are read-only')
     assert file.read_bytes() == source
 
-    manifest = nested / 'dx.lib'
+    manifest = nested / 'lib.dx'
     target = b'(target widget\n  (component "widget.dx") (world "demo:ui/widget@1.0.0" (path "ui")))'
     library = b'(library "ui" ' + target + b')'
     manifest.write_bytes(library)
-    targets = select('--forms', '(inside (file "dx.lib") (form target))', root)
+    targets = select('--forms', '(inside (file "lib.dx") (form target))', root)
     assert targets == target + b'\n'
-    enclosing = '(inside (file "dx.lib") (enclosing (form target) (form world)))'
+    enclosing = '(inside (file "lib.dx") (enclosing (form target) (form world)))'
     assert select('--forms', enclosing, root) == targets
     assert select('--forms', '(form component)', '-', data=targets) == b'(component "widget.dx")\n'
     assert select('--forms', '(form target)', nested) == targets
-    assert select('--forms', '(file "dx.lib")', root) == (json.dumps(str(manifest), ensure_ascii=False) + '\n').encode()
+    assert select('--forms', '(file "lib.dx")', root) == (json.dumps(str(manifest), ensure_ascii=False) + '\n').encode()
     assert select('--forms', '(form field "x")', file) == ''.join(r['text'] + '\n' for r in fields).encode()
     select('--json', '--forms', '(file)', root, error='--forms requires a read-only query without --json')
     select('--write', '--forms', '(replace (form target) x)', manifest, error='--forms requires a read-only query')

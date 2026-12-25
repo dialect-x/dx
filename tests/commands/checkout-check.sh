@@ -8,8 +8,8 @@ cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
 mkdir consumer provider
-printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/dx.lib
-printf '%s\n' '(library "numbers" (expose api))' >provider/dx.lib
+printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/lib.dx
+printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
 printf '%s\n' '(import dep/api)' '(fn f [] i32/T (api/answer))' >consumer/main.dx
 printf 'check\ntype 2 17\ndefinition 2 17\n' >valid.requests
 cat >valid.expected <<EOF

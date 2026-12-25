@@ -11,14 +11,28 @@
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
-        (_ :when (text/= file (text/format base "/app/dx.lib"))
+        (_ :when (text/= file (text/format base "/app/lib.dx"))
           (variant _ Ok (text/format "(library \"client\" " first " " second ")")))
-        (_ :when (text/= file (text/format base "/a/dx.lib"))
+        (_ :when (text/= file (text/format base "/a/lib.dx"))
           (variant _ Ok "(library \"a\\\"b\" (source \"src dir/\"))"))
-        (_ :when (text/= file (text/format base "/z/dx.lib")) (variant _ Ok "(library \"z\")"))
+        (_ :when (text/= file (text/format base "/z/lib.dx")) (variant _ Ok "(library \"z\")"))
         (_ (raise file)))))
     (graph (try/result (library/resolve (text/format base "/app") load)))]
     (variant _ Ok (library/report graph false))))
+
+(test "automatic discovery distinguishes a sibling module from a library declaration"
+  (let/* [
+    (ordinary (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "pkg/lib.dx") (variant _ Ok "(fn value [] i32/T 42)") (trap))))
+    (inspect (lambda [input] (library/discover-root "pkg" (lambda [_] (variant _ Ok input)) (variant _ None) ".")))]
+    (and
+      (match (library/discover-root "pkg" ordinary (variant _ None) ".") ((Ok (None)) true) (_ false))
+      (result/is-err (library/resolve "pkg" ordinary))
+      (match (inspect "; Description.\n(library \"tools\")")
+        ((Ok (Some graph)) (text/contains (library/report graph false) "(manifest \"lib.dx\")"))
+        (_ false))
+      (result/is-err (inspect "(library \"tools\" (unknown))"))
+      (result/is-err (inspect "(library \"tools\") (import extra)")))))
 
 (test "dependency reports round trip as dX data across workspace moves and reordered imports"
   (let/* [
@@ -42,7 +56,7 @@
   (let target (text/format "(target tool (component \"main.dx\") "
     "(world \"dx:app/view@1.0.0\" (path \"api\") (depend (path \"../app/api\"))))")
     (match (report-at "checkout" target "")
-      ((Err message) (and (text/starts-with message "checkout/app/dx.lib:1:")
+      ((Err message) (and (text/starts-with message "checkout/app/lib.dx:1:")
         (text/ends-with message ": duplicate WIT directory")))
       (_ false))))
 
@@ -52,15 +66,15 @@
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (do (vector/push reads file)
         (match file
-          ("app/dx.lib" (variant _ Ok "(library \"app\" (depend z (path \"../right\")) (depend a (path \"../left\")))"))
-          ("left/dx.lib" (variant _ Ok "(library \"left\" (depend data (path \"../common/\")))"))
-          ("right/dx.lib" (variant _ Ok "(library \"right\" (depend model (path \"../common\")))"))
-          ("common/dx.lib" (variant _ Ok "(library \"shared\" (source \"src\") (expose item))"))
+          ("app/lib.dx" (variant _ Ok "(library \"app\" (depend z (path \"../right\")) (depend a (path \"../left\")))"))
+          ("left/lib.dx" (variant _ Ok "(library \"left\" (depend data (path \"../common/\")))"))
+          ("right/lib.dx" (variant _ Ok "(library \"right\" (depend model (path \"../common\")))"))
+          ("common/lib.dx" (variant _ Ok "(library \"shared\" (source \"src\") (expose item))"))
           (_ (raise file))))))]
     (match (library/resolve "app/." load)
       ((Ok graph)
         (and (match (array/of-vector reads)
-          ((:array "app/dx.lib" "right/dx.lib" "common/dx.lib" "left/dx.lib") true)
+          ((:array "app/lib.dx" "right/lib.dx" "common/lib.dx" "left/lib.dx") true)
           (_ false))
           (text/contains (library/report graph false) "(depend \"a\" \"left\")\n    (depend \"z\" \"right\")")
           (text/contains (library/report graph true) "\"source\":\"../common/src\"")))
@@ -69,10 +83,10 @@
 (fn/private fails [(input text/T) (message text/T)] bool/T
   (let load (lambda [(path text/T)] (result/T text/T text/T)
     (match path
-      ("dx.lib" (variant _ Ok input))
-      ("child/dx.lib" (variant _ Ok "(library \"sub\")"))
-      ("other/dx.lib" (variant _ Ok "(library \"sub\")"))
-      ("back/dx.lib" (variant _ Ok "(library \"back\" (depend root (path \"..\")))"))
+      ("lib.dx" (variant _ Ok input))
+      ("child/lib.dx" (variant _ Ok "(library \"sub\")"))
+      ("other/lib.dx" (variant _ Ok "(library \"sub\")"))
+      ("back/lib.dx" (variant _ Ok "(library \"back\" (depend root (path \"..\")))"))
       (_ (raise "unexpected read"))))
     (match (library/resolve "." load)
       ((Err error) (text/contains error message))
@@ -86,8 +100,8 @@
 
 (fn/private project [(file text/T)] (result/T text/T text/T)
   (match file
-    ("dx.lib" (variant _ Ok "(library \"app\" (source \"src\") (depend pkg (path \"std\")))"))
-    ("std/dx.lib" (variant _ Ok "(library \"provider\" (expose api))"))
+    ("lib.dx" (variant _ Ok "(library \"app\" (source \"src\") (depend pkg (path \"std\")))"))
+    ("std/lib.dx" (variant _ Ok "(library \"provider\" (expose api))"))
     ("main.dx" (variant _ Ok "(import pkg/api :as m) (namespace tools (import local)) (import std/text)"))
     ("src/local.dx" (variant _ Ok "(import tools)"))
     ("./std/api.dx" (variant _ Ok "(import internal)"))
@@ -113,8 +127,8 @@
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
-        ("dx.lib" (variant _ Ok "(library \"app\" (source \"src\") (depend pkg (path \"provider\")))"))
-        ("provider/dx.lib" (variant _ Ok "(library \"data\" (expose api settings.json))"))
+        ("lib.dx" (variant _ Ok "(library \"app\" (source \"src\") (depend pkg (path \"provider\")))"))
+        ("provider/lib.dx" (variant _ Ok "(library \"data\" (expose api settings.json))"))
         ("main.dx" (variant _ Ok "(import pkg/api) (import \"settings.json\" :as cfg)"))
         ("provider/api.dx" (variant _ Ok "(import \"settings.json\" :as cfg)"))
         ("provider/settings.json" (variant _ Ok "{\"port\":42}"))
@@ -186,8 +200,8 @@
 (test "reports command paths from the root without loading the entry or using the source directory"
   (let load (lambda [(file text/T)] (result/T text/T text/T)
     (match file
-      ("app/dx.lib" (variant _ Ok "(library \"app\" (depend pkg (path \"../lib\")))"))
-      ("lib/dx.lib" (variant _ Ok "(library \"shared\" (source \"src\") (target show (command \"print me.dx\")))"))
+      ("app/lib.dx" (variant _ Ok "(library \"app\" (depend pkg (path \"../lib\")))"))
+      ("lib/lib.dx" (variant _ Ok "(library \"shared\" (source \"src\") (target show (command \"print me.dx\")))"))
       (_ (raise file))))
     (match (library/resolve "app" load)
       ((Ok graph)

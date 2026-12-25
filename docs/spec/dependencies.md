@@ -9,10 +9,10 @@ A quoted import resolves [JSON settings](data-imports.md) or [CSV columns](csv-i
 [Local libraries](../../.claude/skills/dx/references/language/namespaces.md#local-libraries) support direct and transitive path dependencies between separate checkouts.
 A shared provider has one nominal identity across callers.
 Library cycles and conflicting identities report the dependency chains.
-The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root.
+The compiler reads a data-only `lib.dx` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root.
 Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
 
-## Checking a declaration before migration
+## Checking a library declaration
 
 Use `dx check lib.dx` to validate a proposed library declaration before creating its targets or fetching dependencies.
 When the first form in a file named `lib.dx` starts with `library`, the compiler requires exactly one data-only declaration.
@@ -20,8 +20,10 @@ The checker validates the same fields as the dependency resolver and keeps the o
 It rejects extra forms and attempts to import the declaration or build it as a Wasm module.
 A file named `lib.dx` that starts with an ordinary function or import still behaves as a source module.
 
-Dependency and target discovery still use `dx.lib` until the lookup migration lands.
-Keep that filename for active libraries during this step.
+When upgrading, rename each `dx.lib` to `lib.dx` and update any scripts that refer to the old path.
+For Git dependencies, migrate providers first and pin commits containing the new manifest.
+Run `dx fetch` to regenerate `dx.lock` because inventory digests include the file names.
+Use `dx deps --json` to check the paths and dependencies before committing the new lockfile.
 
 ## Resolving dependencies
 
@@ -38,7 +40,7 @@ It checks each repository against the root grants and each locked edge against i
 A shared repository is fetched once and a conflicting revision reports both dependency paths.
 Only the final validated graph can replace the lockfile.
 
-`dx fetch --plan [DIR]` reads only the selected `dx.lib` and prints the compiler's direct dependency plan as JSON.
+`dx fetch --plan [DIR]` reads only the selected `lib.dx` and prints the compiler's direct dependency plan as JSON.
 The `git` object maps nicknames to repositories and commits, `allowed` lists additional repositories and each entry in `paths` pairs a nickname with its normalized relative directory.
 The root plan includes the library `name` and an empty `dataFiles` array because only staged providers require data discovery.
 The command ignores standard input and leaves the lockfile and dependency cache untouched.
@@ -47,7 +49,7 @@ The command ignores standard input and leaves the lockfile and dependency cache 
 Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
-Each snapshot contains the provider's `dx.lib`, its dX sources and the private data files imported from exposed namespaces or their local dependencies.
+Each snapshot contains the provider's `lib.dx`, its dX sources and the private data files imported from exposed namespaces or their local dependencies.
 The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects the manifest and dX sources before requesting their blobs.
 It checks each selected path, regular file mode and full object ID against the repository format.
 Only data files requested by the provider plan undergo the same checks in a second pass.
