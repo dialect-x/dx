@@ -306,10 +306,10 @@ component_report() {
     elif [[ ${selection[i]} == --provider ]]; then
       file=${selection[i+1]}
       qualifier=
-      if [[ $artifact == compose ]]; then sources+=("$file"); fi
     else
       continue
     fi
+    if [[ $artifact == compose ]]; then sources+=("$file"); fi
     if [[ -n $published_triple ]]; then
       id=${file%/provider.json}
       id=$qualifier${id##*/}
@@ -536,6 +536,7 @@ component_command() (
         nickname=${scanned[i+1]%%$'\t'*}
         owner=${scanned[i+1]#*$'\t'}
         dependency_directories[$nickname]=$owner
+        if [[ $artifact == compose ]]; then sources+=("$owner/lib.dx"); fi
         component_discover "$owner"
         for path in "${selection[@]}"; do
           requested+=(--dependency-provider "$nickname"$'\t'"$owner/$path")

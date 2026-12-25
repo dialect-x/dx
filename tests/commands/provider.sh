@@ -660,14 +660,49 @@ def check_dependency_index(root):
     }]
     component = owner / published[0]['files'][0]['path']
     original = component.read_bytes()
+    wide = workspace / 'large-package'
+    (wide / 'lib.dx').write_text('(library "large-package" (target render (component "metrics.dx") '
+                                 '(world "dx:viewport/widget@0.1.0" (path "wit"))))')
+    shutil.copyfile(owner / 'wit/widget.wit', wide / 'wit/widget.wit')
+    embedded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world',
+                                        'provider', wide / 'wit', '-'], input=core.replace(b'200', b'600'))
+    subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', stage / 'metrics.wasm'],
+                   input=embedded, check=True)
+    inventory.write_text(inventory.read_text().replace('"target": "metrics"', '"target": "render"'))
+    run(0, 'build', '--target', 'render', '--publish-provider', triple, 'release', 'default', inventory, cwd=wide)
+
+    compose = ['--workspace', workspace, '--target', 'widget', '--compose-providers',
+               'linux-x86-64', triple, 'release', *features('wasmtime-48', 'component-model'),
+               '--provider-dependency', 'narrow', *build_target,
+               '--provider-dependency', 'wide', '--provider-target', 'wide', 'render']
+    output = app / 'composed.wasm'
+    for id, expected in [('narrow/default', '75'), ('wide/default', '275')]:
+        selected = ['--select-provider', id]
+        run(0, 'build', *compose, *selected, *allow, '-o', output, cwd=app)
+        result = subprocess.check_output(['wasmtime', 'run', '--invoke', 'center(50)', output], text=True)
+        assert result.strip() == expected
+        assert run(0, 'run', *compose, *selected, *allow, '--invoke', 'center(50)', cwd=app).strip() == expected
+    previous = output.read_bytes()
+    narrow = ['--select-provider', 'narrow/default']
+    denied = run(1, 'run', *compose, *narrow, '--invoke', 'center(50)', cwd=app, invalid=True)
+    assert '"status":"ungranted","selected":"narrow/default"' in denied
+    manifest = owner / 'host/default/provider.json'
+    assert 'Invalid output path' in run(
+        1, 'build', *compose, *narrow, *allow, '-o', manifest, cwd=app, invalid=True)
     component.unlink()
     component.symlink_to(stage / 'metrics.wasm')
     assert 'Expected a readable regular provider artifact' in run(1, *lookup, app, invalid=True)
+    assert 'Expected a readable regular provider artifact' in run(
+        1, 'build', *compose, *narrow, *allow, '-o', output, cwd=app, invalid=True)
+    assert output.read_bytes() == previous
     component.unlink()
     component.write_bytes(original)
     data['provider']['id'] = 'narrow/default'
     record.write_text(json.dumps(data))
     assert 'Provider inventory does not match the planned destination' in run(1, *lookup, app, invalid=True)
+    assert 'Provider inventory does not match the planned destination' in run(
+        1, 'build', *compose, *narrow, *allow, '-o', output, cwd=app, invalid=True)
+    assert output.read_bytes() == previous
     unresolved = [*resolve, '--select-provider', 'narrow/default', *artifacts, *build_target]
     assert 'artifacts' not in json.loads(run(1, *unresolved, app))
     assert 'Duplicate provider dependency: narrow' in run(
@@ -747,6 +782,11 @@ world guest {
                             '--grant', 'left', '--grant', 'right', package))
     assert [row['id'] for row in report['artifacts']] == ['second', 'remote/first']
     assert report['artifacts'][1]['dependency']['directory'] == 'remote-pair'
+    run(0, 'build', '--workspace', root, '--target', 'pair', '--compose-providers', 'linux-x86-64',
+        triple, 'release', '--discover-providers', '--provider-dependency', 'remote', '--provider-target',
+        'remote', 'pair', '--grant', 'left', '--grant', 'right', '-o', composed, cwd=package)
+    result = subprocess.check_output(['wasmtime', 'run', '--invoke', 'difference()', composed], text=True)
+    assert result.strip() == '7'
 
 
 with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:

@@ -1540,6 +1540,16 @@ SH
     [[ $(dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
       --feature wasmtime-48 --feature component-model --grant width --select-provider compact --invoke 'center(50)') == 175 ]]
     [[ $(wasmtime run --invoke 'center(50)' compact-widget.wasm) == 175 ]]
+    (
+      cd ../../consumer
+      dx build --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+        --provider-dependency display --provider-target display widget \
+        --feature wasmtime-48 --feature component-model --grant width --select-provider display/compact -o widget.wasm
+      [[ $(wasmtime run --invoke 'center(50)' widget.wasm) == 175 ]]
+      [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+        --provider-dependency display --provider-target display widget \
+        --feature wasmtime-48 --feature component-model --grant width --select-provider display/compact --invoke 'center(50)') == 175 ]]
+    )
   fi
 
   # Compile a scalar inside the component and check the same canonical adapter.

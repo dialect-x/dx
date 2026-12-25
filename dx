@@ -1509,6 +1509,43 @@ provider_dependency_location() (
   fi
   printf '%s\n' "$library" "$directory" "$destination"
 )
+
+# Records an editable dependency once for resolution or composition.
+add_provider_dependency() {
+  local nickname
+  for nickname in "${provider_dependencies[@]}"; do
+    [[ $nickname != "$1" ]] || { echo "Duplicate provider dependency: $1" >&2; exit 2; }
+  done
+  provider_dependencies+=("$1")
+}
+
+# Records the owning build target separately from dependency discovery.
+add_provider_target() {
+  [[ -n ${2-} && $2 != -* && $1 != *$'\t'* && -z ${provider_targets[$1]+set} ]] || { usage; exit 2; }
+  provider_targets[$1]=$2
+}
+
+# Appends resolution flags with checked package locations and optional build targets.
+append_provider_dependencies() {
+  local compiler=$1 root=$2 dir=$3 nickname owner found dependency_location destination
+  local -n flags=$4
+  for owner in "${!provider_targets[@]}"; do
+    found=0
+    for nickname in "${provider_dependencies[@]}"; do
+      if [[ $owner == "$nickname" ]]; then found=1; break; fi
+    done
+    (( found )) || { echo "Provider build target requires --provider-dependency $owner" >&2; exit 2; }
+  done
+  for nickname in "${provider_dependencies[@]}"; do
+    dependency_location=$(provider_dependency_location "$compiler" "$root" "$dir" "$nickname")
+    destination=${dependency_location##*$'\n'}
+    flags+=(--dependency-directory "$nickname"$'\t'"$destination")
+    if [[ -n ${provider_targets[$nickname]+set} ]]; then
+      flags+=(--dependency-target "$nickname"$'\t'"${provider_targets[$nickname]}")
+    fi
+  done
+}
+
 dependencies() {
   # A failing command can unwind the function before the EXIT trap cleans up.
   work=
@@ -1622,19 +1659,14 @@ dependencies() {
       fi
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
       if [[ $1 == --provider-target ]]; then
-        [[ -n ${3-} && $3 != -* && $2 != *$'\t'* && -z ${provider_targets[$2]+set} ]] || { usage; exit 2; }
-        provider_targets[$2]=$3
+        add_provider_target "$2" "${3-}"
         shift
       elif [[ $1 == --provider-dependency ]]; then
         if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
           echo 'Dependency provider resolution requires the native Linux amd64 launcher.' >&2
           exit 2
         fi
-        local nickname
-        for nickname in "${provider_dependencies[@]}"; do
-          [[ $nickname != "$2" ]] || { echo "Duplicate provider dependency: $2" >&2; exit 2; }
-        done
-        provider_dependencies+=("$2")
+        add_provider_dependency "$2"
       elif [[ $1 == --provider ]]; then
         (( discover == 0 )) || { usage; exit 2; }
         explicit=1
@@ -1652,18 +1684,7 @@ dependencies() {
       (( discover || (!explicit && ${#provider_dependencies[@]}) )) || { usage; exit 2; }
       selection=("${selection[@]:0:2}" --artifacts "$artifact_triple" "$artifact_profile" "${selection[@]:2}")
     fi
-    if (( ${#provider_targets[@]} )); then
-      [[ -n $artifact_triple ]] || { usage; exit 2; }
-      local owner found
-      for owner in "${!provider_targets[@]}"; do
-        found=0
-        for nickname in "${provider_dependencies[@]}"; do
-          if [[ $owner == "$nickname" ]]; then found=1; break; fi
-        done
-        (( found )) || { echo "Provider build target requires --provider-dependency $owner" >&2; exit 2; }
-      done
-    fi
-    selection+=(--)
+    [[ -n $artifact_triple || ${#provider_targets[@]} == 0 ]] || { usage; exit 2; }
   fi
   [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   dir=$(cd -P -- "${1-.}" && pwd -P)
@@ -1687,17 +1708,8 @@ dependencies() {
     exit
   fi
   if [[ -n $name ]]; then
-    if (( ${#provider_dependencies[@]} )); then
-      local dependency_location destination nickname
-      unset 'selection[-1]'
-      for nickname in "${provider_dependencies[@]}"; do
-        dependency_location=$(provider_dependency_location "$compiler" "$root" "$dir" "$nickname")
-        destination=${dependency_location##*$'\n'}
-        selection+=(--dependency-directory "$nickname"$'\t'"$destination")
-        if [[ -n ${provider_targets[$nickname]+set} ]]; then
-          selection+=(--dependency-target "$nickname"$'\t'"${provider_targets[$nickname]}")
-        fi
-      done
+    if [[ ${selection[-1]-} != -- ]]; then
+      append_provider_dependencies "$compiler" "$root" "$dir" selection
       selection+=(--)
     fi
     cd -P -- "$dir"
@@ -1897,11 +1909,25 @@ if [[ ${1-} == --target ]]; then
     [[ $# -ge 8 && ${#module_flags[@]} == 0 && -n $4 && $4 != -* && -n $5 && $5 != -* && -n $6 && $6 != -* ]] ||
       { usage; exit 2; }
     compose_target=$2
-    compose_flags=("$4" component --artifacts "$5" "$6" --discover-providers "")
+    compose_flags=("$4" component --artifacts "$5" "$6")
+    compose_discover=0
+    declare -a provider_dependencies=()
+    declare -A provider_targets=()
     shift 6
-    while [[ ${1-} == --feature || ${1-} == --select-provider || ${1-} == --grant ]]; do
+    while [[ ${1-} == --feature || ${1-} == --select-provider || ${1-} == --grant ||
+        ${1-} == --provider-dependency || ${1-} == --provider-target || ${1-} == --discover-providers ]]; do
+      if [[ $1 == --discover-providers ]]; then
+        (( compose_discover == 0 )) || { usage; exit 2; }
+        compose_discover=1
+        shift
+        continue
+      fi
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-      compose_flags+=("$1" "$2")
+      case $1 in
+        --provider-dependency) add_provider_dependency "$2" ;;
+        --provider-target) add_provider_target "$2" "${3-}"; shift ;;
+        *) compose_flags+=("$1" "$2") ;;
+      esac
       shift 2
     done
     compose_action=compose
@@ -1920,6 +1946,16 @@ if [[ ${1-} == --target ]]; then
       echo "lib.dx: expected a regular command entry beside the manifest: $entry" >&2
       exit 1
     fi
+    if (( compose_discover || ${#provider_dependencies[@]} == 0 )); then
+      compose_flags=("${compose_flags[@]:0:5}" --discover-providers "" "${compose_flags[@]:5}")
+    fi
+    compose_dir=$(pwd -P)
+    compose_root=$(cd -P -- "${workspace:-.}" && pwd -P)
+    if [[ $compose_root == *::* || ( $compose_dir != "$compose_root" && $compose_dir != "${compose_root%/}/"* ) ]]; then
+      echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+      exit 1
+    fi
+    append_provider_dependencies "$standalone" "$compose_root" "$compose_dir" compose_flags
     component_target "$standalone" "$workspace" "$entry" "$2" "$compose_action" "$compose_target" \
       "${compose_flags[@]}" -- "${component[@]}"
     exit

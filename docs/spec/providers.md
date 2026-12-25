@@ -145,7 +145,7 @@ Exact interface versions, signatures, runtime features and grants are checked as
 The command reads provider manifests and does not build either package.
 Use [the dependency index](#indexing-an-editable-dependency) first to see the IDs owned by one dependency.
 Use [published artifact lookup](#locating-published-artifacts) to inspect builds owned by the dependency.
-Composition currently uses providers owned by the guest package.
+Use [composition](#composing-a-guest) to link and run the selected builds.
 
 ## Locating published artifacts
 
@@ -185,11 +185,21 @@ Resolve the `inventory` and file paths relative to the dependency directory.
 
 On Linux amd64, use `dx build --compose-providers` to assemble a guest with the published components from a ready selection.
 The runtime platform and build triple are separate arguments.
-This command uses package discovery and the component ABI.
+This command uses the component ABI and discovers local providers by default.
 
 ```sh
 dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
   --feature component-model --feature wasmtime-48 --grant width --select-provider compact -o widget.wasm
+```
+
+Repeat `--provider-dependency NAME` to use providers from editable dependencies.
+Pass `--provider-target NAME TARGET` for each selected dependency to identify the published build.
+Add `--discover-providers` to include local implementations alongside dependency implementations.
+
+```sh
+dx build --workspace ../.. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+  --provider-dependency display --provider-target display metrics \
+  --feature component-model --feature wasmtime-48 --grant width --select-provider display/compact -o widget.wasm
 ```
 
 Each selected implementation must have exactly one published artifact with the `component` role.
@@ -206,6 +216,7 @@ The launcher validates the wrapper before publishing it or passing it to Wasmtim
 ## Running a composed guest
 
 On Linux amd64, use `dx run --compose-providers` with `--invoke CALL` to compose the same selection and invoke a component export.
+The dependency selection and build target options are the same as for `dx build --compose-providers`.
 The call is a Wasmtime WAVE expression and its argument values are checked against the export's component types.
 For example, `center(50)` calls `center` with an integer.
 
