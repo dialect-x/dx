@@ -54,3 +54,5 @@ invalid_handler wide '(param i64)' '(catch $event 0)' "$mismatch"
 invalid_handler empty '' '(catch $event 0)' "$mismatch"
 invalid_handler reference '' '(catch_all_ref 0)' "$mismatch"
 invalid_handler depth '(param i32)' '(catch $event 9)' 'branch depth exceeds enclosing labels'
+
+source "$fixtures/table.sh"

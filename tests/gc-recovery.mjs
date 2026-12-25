@@ -13,87 +13,6 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
-function checkExceptionTables(compile, recover, recoverAll) {
-  const provider = assemble(`(module
-    (import "m" "event" (tag $event (param i32)))
-    (table $slots (export "slots") 2 3 exnref (ref.null noexn))
-    (elem (table $slots) (i32.const 1) exnref (ref.null exn))
-    (func (export "save") (param i32)
-      i32.const 0
-      (block $caught (result exnref)
-        (try_table (catch_all_ref $caught) local.get 0 throw $event)
-        unreachable)
-      table.set $slots))`)
-  const consumer = assemble(`(module
-    (import "m" "event" (tag $event (param i32)))
-    (import "m" "slots" (table $slots 2 3 exnref))
-    (type $entries (array (mut exnref)))
-    (elem $empty exnref (ref.null noexn))
-    (func (export "empty") (result i32)
-      i32.const 0 i32.const 1 array.new_elem $entries $empty
-      i32.const 0 array.get $entries ref.is_null)
-    (func (export "copy") i32.const 1 i32.const 0 i32.const 1 table.copy $slots $slots)
-    (func (export "clear") i32.const 0 i32.const 0 i32.const 1 table.init $slots $empty)
-    (func (export "grow") (result i32) i32.const 1 table.get $slots i32.const 1 table.grow $slots)
-    (func (export "read") (param i32) (result i32)
-      (block $found (result i32)
-        (block $other
-          (try_table (catch $event $found) (catch_all $other)
-            local.get 0 table.get $slots throw_ref)
-          unreachable)
-        i32.const -1)))`)
-  const load = (bytes, m) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {m}).exports
-  const tag = () => new WebAssembly.Tag({parameters: ['i32']})
-  const event = tag()
-  const clients = [consumer, compile(recoverAll(consumer))]
-  // Only the tag and table cross the module boundary.
-  // Both the saved exception and the throw_ref operand stay inside Wasm.
-  for (const bytes of [provider, compile(recoverAll(provider))]) {
-    for (const client of clients) {
-      const {save, slots} = load(bytes, {event})
-      const api = load(client, {event, slots})
-      assert.throws(() => api.read(0), WebAssembly.RuntimeError)
-      save(42)
-      assert.equal(api.read(0), 42)
-      assert.equal(load(client, {event: tag(), slots}).read(0), -1)
-      api.copy()
-      assert.equal(api.empty(), 1)
-      api.clear()
-      assert.throws(() => api.read(0), WebAssembly.RuntimeError)
-      assert.equal(api.grow(), 2)
-      assert.equal(api.grow(), -1)
-      save(-7)
-      assert.equal(api.read(0), -7)
-      assert.equal(api.read(1), 42)
-      assert.equal(api.read(2), 42)
-    }
-  }
-  const wrong = assemble('(module (table (export "slots") 2 3 eqref))')
-  for (const client of clients) {
-    assert.throws(() => load(client, {event, slots: load(wrong, {}).slots}), WebAssembly.LinkError)
-  }
-  const strict = assemble(`(module
-    (import "m" "slots" (table $slots 2 3 (ref exn)))
-    (func (export "read") i32.const 0 table.get $slots throw_ref))`)
-  const {slots} = load(provider, {event})
-  for (const bytes of [strict, compile(recover(strict, 'read'))]) {
-    assert.throws(() => load(bytes, {slots}), WebAssembly.LinkError)
-  }
-  const seeded = assemble(`(module
-    (import "m" "seed" (global $seed (ref exn)))
-    (table (export "saved") 1 (ref exn) (global.get $seed)))`)
-  const source = recover(seeded, 'saved')
-  assert.match(source, /\(table \S+ exception 1 :init \(global\/get /)
-  assert.equal(WebAssembly.validate(compile(source)), true)
-  checkInvalidTables(recover, [
-    ['(table 1 exnref)', 'i32.const 0 call_indirect (type 0)', 'unsupported call'],
-    ['(table 1 exnref)', 'i32.const 0 ref.null none table.set 0', 'invalid'],
-    ['(table 1 exnref) (table 1 eqref)', 'i32.const 0 i32.const 0 i32.const 1 table.copy 0 1'],
-    ['(table 1 exnref (ref.null none))', 'table.size 0 drop'],
-    ['(table 1 (ref exn) (ref.null noexn))', 'table.size 0 drop'],
-  ])
-}
-
 function checkEqualityTables(compile, recover, recoverAll, make) {
   const provider = assemble(`(module
     (type $box (struct (field i32)))
@@ -1207,7 +1126,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   }
   {
   }
-  checkExceptionTables(compile, recover, recoverAll)
   checkI31Tables(compile, recover, recoverAll)
   checkExternTables(compile, recover, recoverAll)
   checkExternRecovery(compile, recover, recoverAll)

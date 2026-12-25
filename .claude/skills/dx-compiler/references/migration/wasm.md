@@ -193,6 +193,7 @@ For [memory aliases](../../../../../tests/wasm/global-recovery/memory.wast), wri
 Check the [import index](../../../../../tests/wasm/global-recovery/check.dx) for an immutable global because a local copy can report the same value.
 Use `catch-recovery` for [handler order and rethrows](../../../../../tests/wasm/catch-recovery/ordered.wast) with either compiler interface.
 Compare the full import set with selected recovery to check that tags referenced only after a catch-all disappear.
+The [exception table checks](../../../../../tests/wasm/catch-recovery/table.sh) distinguish tags with the same signature and keep saved exceptions inside Wasm while testing copy, clear and growth.
 Pass [legacy try handlers](../../../../../tests/wasm/catch-recovery/legacy.wat) directly to recovery before translating anything.
 Wasmtime runs the rebuilt modules and a [standard exception reference](../../../../../tests/wasm/catch-recovery/legacy-reference.wat).
 With Binaryen's `--translate-to-exnref` it also executes an independent translation of the original.
