@@ -1,0 +1,28 @@
+; Shares the mutable cell with the guest.
+(import/global (mut current) "packed" "current" (Nullable i31/T))
+
+; Reads the guest's view of the cell.
+(import/fn load-current "packed" "load-current" [] (Nullable i31/T))
+
+; Clears the guest's cell.
+(import/fn clear "packed" "clear" [] unit/T :wasm/type (FnRef unit/T))
+
+; Stores a non-null value through the guest.
+(import/fn store "packed" "store" [i31/T] unit/T :wasm/type (FnRef i31/T unit/T))
+
+; Sign extends the guest's current value.
+(fn read [] i32/T (i32/from-i31 (ref/require-non-null (load-current))))
+
+; Checks the shared cell after clearing it through the guest.
+(fn reset [] (Nullable i31/T)
+  (do (clear) (global/get current)))
+
+; Reads the shared cell after storing through the guest.
+(fn save [(n i32/T)] i32/T
+  (do
+    (store (i31/from-i32 n))
+    (i32/from-i31 (ref/require-non-null (global/get current)))))
+
+; Writes the shared cell directly from the client.
+(fn replace [(n i32/T)] unit/T
+  (global/set current (ref/nullable (i31/from-i32 n))))

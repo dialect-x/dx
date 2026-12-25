@@ -848,21 +848,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkCallbackDependencies(compile, recover, recoverAll)
   checkCallbackArity(compile, recover, recoverAll)
   checkExternBoundary(compile, recover, recoverAll)
-  const globals = compile(`(import/global seed "m" "seed" i32/T)
-(global packed i31/T (i31/from-i32 (+ (global/get seed) 1)))
-(global (mut current) (Nullable i31/T) (ref/nullable (global/get packed)))
-(global empty (Nullable i31/T) (ref/null i31/T))
-(fn load-current [] (Nullable i31/T) (global/get current))
-(fn clear [] unit/T (global/set current (global/get empty)))
-(fn store [(v i31/T)] unit/T (global/set current (ref/nullable v)))`)
-  for (const seed of [-1, 1073741823, 2147483647]) {
-    const api = new WebAssembly.Instance(new WebAssembly.Module(globals), {m: {seed}}).exports
-    assert.equal(api["load-current"](), Number(BigInt.asIntN(31, BigInt(seed) + 1n)))
-    api.clear()
-    assert.equal(api["load-current"](), null)
-    api.store(-7)
-    assert.equal(api["load-current"](), -7)
-  }
   const factory = assemble(`(module
     (type $s (struct)) (type $a (array i32))
     (func (export "record") (result eqref) struct.new $s)

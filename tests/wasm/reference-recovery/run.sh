@@ -32,7 +32,8 @@ for module in storage convert; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
   recover_source "$module" "$module-all"
 done
-compile_recovered {required,nullable}-{echo,relay} storage-all convert-all
+cp "$fixtures/packed.dx" "$fixtures/packed-client.dx" "$work/"
+compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packed packed-client
 
 {
   for mode in required nullable; do
@@ -56,5 +57,28 @@ compile_recovered {required,nullable}-{echo,relay} storage-all convert-all
     binary_module "$module"
     cat "$fixtures/convert.wast"
   done
+  binary_module packed 'definition $packed'
+  binary_module packed-client 'definition $client'
+  while read -r seed expected; do
+    echo "(module (global (export \"seed\") i32 (i32.const $seed)))"
+    echo '(register "m")'
+    echo '(module instance $guest $packed)'
+    echo '(register "packed")'
+    echo '(module instance $reader $client)'
+    cat <<EOF
+(assert_return (invoke "read") (i32.const $expected))
+(assert_return (invoke "reset") (ref.null none))
+(assert_return (invoke \$guest "load-current") (ref.null none))
+(assert_return (invoke "save" (i32.const -7)) (i32.const -7))
+(assert_return (invoke "read") (i32.const -7))
+(assert_return (invoke "replace" (i32.const 42)) (i32.const 0))
+(assert_return (invoke "read") (i32.const 42))
+EOF
+  done <<'CASES'
+-1 0
+1073741822 1073741823
+1073741823 -1073741824
+2147483647 0
+CASES
 } >"$work/check.wast"
 wasmtime wast -W gc=y,function-references=y "$work/check.wast"

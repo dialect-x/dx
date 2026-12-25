@@ -1,0 +1,23 @@
+; Supplies the initial value before incrementing and packing.
+(import/global seed "m" "seed" i32/T)
+
+; Packs the low 31 bits after addition.
+(global packed i31/T (i31/from-i32 (+ (global/get seed) 1)))
+
+; Shares the packed result with the client.
+(global (mut current) (Nullable i31/T) (ref/nullable (global/get packed)))
+
+; Exposes the same mutable cell as the accessors.
+(export "current" (global current))
+
+; Supplies a typed null for clearing the cell.
+(global empty (Nullable i31/T) (ref/null i31/T))
+
+; Reads the cell through the guest.
+(fn load-current [] (Nullable i31/T) (global/get current))
+
+; Resets the cell to null.
+(fn clear [] unit/T (global/set current (global/get empty)))
+
+; Replaces the cell with a non-null integer.
+(fn store [(v i31/T)] unit/T (global/set current (ref/nullable v)))

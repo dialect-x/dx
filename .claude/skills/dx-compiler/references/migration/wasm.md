@@ -156,6 +156,9 @@ Use `record-recovery` for [shared global fields](../../../../../tests/wasm/recor
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
 Use `reference-recovery` for [external reference storage](../../../../../tests/wasm/reference-recovery/storage.wast), null traps and [conversion through a record](../../../../../tests/wasm/reference-recovery/convert.wat).
+The [packed integer client](../../../../../tests/wasm/reference-recovery/packed-client.dx) imports ordinary dX unit results with [explicit function types](../../../../../docs/spec/external.md).
+Use `(ref.null none)` for an expected null internal reference in Wasmtime WAST checks.
+Wasmtime 48 rejects a null i31 result against `(ref.null i31)`.
 Keep the JavaScript boundary calls in `gc-recovery` to check host object identity and `TypeError` for null arguments to non-null parameters.
 Use `table-recovery` for [equality reference identity](../../../../../tests/wasm/table-recovery/identity.wast), [signed packed integers](../../../../../tests/wasm/table-recovery/i31-client.wast) and [invalid table operations](../../../../../tests/wasm/table-recovery/check.dx).
 [External table checks](../../../../../tests/wasm/table-recovery/external.wast) exchange opaque tokens with the host and check that the exported table is the original import.
