@@ -19,8 +19,8 @@
 ; Records a defining WIT type's local name and shape.
 (struct NominalType [(kind NominalKind) (name text/T)])
 
-; Describes a primitive, scalar list, tagged choice, product or resolved nominal WIT value.
-(enum Value (Primitive text/T) (List text/T) (Choice ChoiceKind (array/T ChoiceCase))
+; Describes a primitive, list, tagged choice, product or resolved nominal WIT value.
+(enum Value (Primitive text/T) (List Value) (Choice ChoiceKind (array/T ChoiceCase))
   (Product ProductKind (array/T RecordField)) (Nominal NominalType))
 
 ; Distinguishes records with a local declaration name from structural tuples.
@@ -106,14 +106,26 @@
     ((Tuple _) "tuple--"))
     (get item name)))
 
-(fn/private list-type [(tag text/T)] text/T
-  (text/format "(array/T " (raw-type (variant Value Primitive tag)) ")"))
+; Names the helpers for a list by the complete shape of its elements.
+; Fixed operand counts keep structural names distinct.
+(fn/private value-key [(value Value)] text/T
+  (let join (lambda [(label text/T) (items (array/T Value))]
+    (text/join (array/prepend label (array/map items value-key)) "--"))
+    (match value
+      ((Primitive tag) tag)
+      ((List element) (join "list" (array/literal _ element)))
+      ((Choice (Named name) _) (text/format "variant--" name))
+      ((Choice (Optional) cases) (join "option" (array/filter-map cases (lambda [item] (get item payload)))))
+      ((Choice _ cases) (join "result" (array/map cases case-payload)))
+      ((Product (Named name) _) (text/format "record--" name))
+      ((Product _ fields) (join (text/format "tuple--" (array/length fields)) (array/map fields (lambda [item] (get item value)))))
+      ((Nominal data) (type-name data)))))
 
 (fn/private typed-type [(value Value) (prefix text/T :default "wit-types/")] text/T
   (match value
     ((Primitive "string") "text/T")
-    ((List "u8") "byte-array/T")
-    ((List tag) (list-type tag))
+    ((List (Primitive "u8")) "byte-array/T")
+    ((List element) (text/format "(array/T " (typed-type element :prefix prefix) ")"))
     ((Primitive _) (raw-type value))
     ((Choice (Named name) cases) (typed-type (variant Value Nominal (new NominalType (variant _ Variant cases) name)) :prefix prefix))
     ((Choice kind cases)
@@ -143,6 +155,7 @@
 
 (fn/private has-pair [(value Value)] bool/T
   (match value
+    ((List element) (has-pair element))
     ((Choice _ cases) (any-payload cases has-pair))
     ((Product kind fields) (or (pair-like kind fields) (array/any fields (lambda [item] (has-pair (get item value))))))
     (_ false)))
@@ -153,6 +166,7 @@
 ; Tests for options or results, which need their standard modules in scope.
 (fn/private has-sum [(value Value)] bool/T
   (match value
+    ((List element) (has-sum element))
     ((Choice (Named _) cases) (any-payload cases has-sum))
     ((Choice _ _) true)
     ((Product _ fields) (array/any fields (lambda [item] (has-sum (get item value)))))
@@ -161,9 +175,10 @@
 (fn/private choice-pattern [(item ChoiceCase)] text/T
   (text/format "(" (get item constructor) (if (option/is-some (get item payload)) " case-value" "") ")"))
 
-(fn/private lift-choice [(value Value) (cases (array/T ChoiceCase)) (tag text/T) (payloads (array/T text/T))] text/T
+(fn/private lift-choice [(value Value) (cases (array/T ChoiceCase)) (tag text/T) (payloads (array/T text/T))
+  (prefix text/T :default "wit-types/")] text/T
   (let/* [
-    (type (typed-type value))
+    (type (typed-type value :prefix prefix))
     (arms (array/map-indexed cases (lambda [index item]
       (text/format "(" index " (variant " type " " (get item constructor)
         (if (option/is-some (get item payload)) (text/format " " (array/get payloads index)) "") ")) "))))]
@@ -172,6 +187,7 @@
 ; Tests whether a value needs UTF-8 storage in canonical memory.
 (fn has-string [(value Value)] bool/T
   (match value
+    ((List element) (has-string element))
     ((Primitive "string") true)
     ((Choice _ cases) (any-payload cases has-string))
     ((Product _ fields) (array/any fields (lambda [item] (has-string (get item value)))))
@@ -185,10 +201,10 @@
     ((Product _ fields) (array/any fields (lambda [item] (has-payload (get item value)))))
     (_ false)))
 
-; Records the scalar list element types used by the value and its record fields.
-(fn collect-list-elements [(items (map/T text/T bool/T)) (value Value)] unit/T
+; Records each distinct list element in the value by its helper name, including elements of nested lists.
+(fn collect-list-elements [(items (map/T text/T Value)) (value Value)] unit/T
   (match value
-    ((List tag) (map/put items tag true))
+    ((List element) (do (map/put items (value-key element) element) (collect-list-elements items element)))
     ((Choice _ cases) (array/for-each cases (lambda [item] (collect-list-elements items (case-payload item)))))
     ((Product _ fields)
       (array/for-each fields (lambda [item] (collect-list-elements items (get item value)))))
@@ -215,11 +231,11 @@
   (text/join (array/map-indexed params (lambda [at value]
     (text/format "(" (argument at) " " (typed-type value) ")"))) " "))
 
-(fn/private convert [(value Value) (source text/T) (lower bool/T)] text/T
+(fn/private convert [(value Value) (source text/T) (lower bool/T) (prefix text/T :default "wit-types/")] text/T
   (match value
     ((Nominal data)
       (let encoding (match (get data kind) ((Enumeration _) "ordinal--") ((Flags _) "bits--") (_ (trap)))
-        (text/format "(wit-types/" (if lower "" "of-") encoding (get data name) " " source ")")))
+        (text/format "(" prefix (if lower "" "of-") encoding (get data name) " " source ")")))
     (_ source)))
 
 (fn/private indirect-result [(value Value)] bool/T
@@ -351,12 +367,12 @@
 (fn/private payload-kind [(value Value) (encoded bool/T)] text/T
   (match value
     ((Primitive "string") (if encoded "bytes" "text"))
-    ((List "u8") "bytes")
-    ((List tag) (text/format "list--" tag))
+    ((List (Primitive "u8")) "bytes")
+    ((List _) (value-key value))
     (_ (trap))))
 
 (fn/private write-stores [(out text/Builder) (layout Layout) (source text/T) (base text/T) (offset i32/T) (indent text/T)
-  (prepared text/T :default "")] unit/T
+  (prepared text/T :default "") (prefix text/T :default "wit-types/")] unit/T
   (let value (get layout value)
     (match value
       ((Primitive "unit") ())
@@ -367,49 +383,49 @@
             (iter/for-each (iter/enumerate (iter/of-array (get layout fields))) (lambda [[index item]]
               (do
                 (text/append out (text/format "\n" indent "  (" (choice-pattern (array/get cases index)) "\n" indent "    (do"
-                  "\n" indent "      (memory/store-" (integer-storage (discriminant-size (array/length cases))) " wit-types/abi-memory " address " " index ")"))
-                (write-stores out (get item layout) "case-value" base (+ offset (get item offset)) (text/format indent "      "))
+                  "\n" indent "      (memory/store-" (integer-storage (discriminant-size (array/length cases))) " " prefix "abi-memory " address " " index ")"))
+                (write-stores out (get item layout) "case-value" base (+ offset (get item offset)) (text/format indent "      ") :prefix prefix)
                 (text/append out "))"))))
             (text/append out ")"))))
       ((Product _ _)
         (iter/for-each (iter/enumerate (iter/of-array (get layout fields))) (lambda [[at item]]
           (write-stores out (get item layout) (text/format "(get " source " " (get item name) ")") base (+ offset (get item offset)) indent
-            :prepared (if (text/= prepared "") "" (field-slot prepared at))))))
+            :prepared (if (text/= prepared "") "" (field-slot prepared at)) :prefix prefix))))
       ((:or (Primitive "string") (List _))
         (let/* [
           (address (if (text/= base "0") (text/of offset) (text/format "(+ " base " " offset ")")))
           (kind (payload-kind value (! (text/= prepared ""))))
           (payload (if (text/= prepared "") source (text/format "payload--" prepared)))]
-          (text/append out (text/format "\n" indent "(wit-types/write-" kind " " address " " payload ")"))))
+          (text/append out (text/format "\n" indent "(" prefix "write-" kind " " address " " payload ")"))))
       (_
         (let/* [
-          (lower (convert value source true))
+          (lower (convert value source true :prefix prefix))
           (argument (match value ((Primitive "bool") (text/format "(if " lower " 1 0)")) (_ lower)))
           (address (if (text/= base "0") (text/of offset) (text/format ":offset " offset " " base)))]
-          (text/append out (text/format "\n" indent "(memory/store-" (storage-type value) " wit-types/abi-memory " address " " argument ")")))))))
+          (text/append out (text/format "\n" indent "(memory/store-" (storage-type value) " " prefix "abi-memory " address " " argument ")")))))))
 
 (fn/private payload-reader [(value Value)] text/T
   (text/format "read-" (payload-kind value false)))
 
-(fn/private load-result [(layout Layout) (offset i32/T)] text/T
+(fn/private load-result [(layout Layout) (offset i32/T) (prefix text/T :default "wit-types/")] text/T
   (let value (get layout value)
     (match value
       ((Primitive "unit") "()")
       ((Choice _ cases)
-        (let arms (array/map (get layout fields) (lambda [item] (load-result (get item layout) (+ offset (get item offset)))))
+        (let arms (array/map (get layout fields) (lambda [item] (load-result (get item layout) (+ offset (get item offset)) :prefix prefix)))
           (lift-choice value cases (text/format "(memory/load-" (unsigned-load (discriminant-size (array/length cases)))
-            " wit-types/abi-memory :offset " offset " address)") arms)))
+            " " prefix "abi-memory :offset " offset " address)") arms :prefix prefix)))
       ((Product kind fields)
-        (text/format "(new " (product-name kind fields "wit-types/") " " (text/join (array/map (get layout fields) (lambda [field]
-          (load-result (get field layout) (+ offset (get field offset))))) " ") ")"))
+        (text/format "(new " (product-name kind fields prefix) " " (text/join (array/map (get layout fields) (lambda [field]
+          (load-result (get field layout) (+ offset (get field offset)) :prefix prefix))) " ") ")"))
       ((:or (Primitive "string") (List _))
-        (text/format "(wit-types/" (payload-reader value) " (memory/load-i32 wit-types/abi-memory :offset " offset " address)"
-          " (memory/load-i32 wit-types/abi-memory :offset " (+ offset 4) " address))"))
+        (text/format "(" prefix (payload-reader value) " (memory/load-i32 " prefix "abi-memory :offset " offset " address)"
+          " (memory/load-i32 " prefix "abi-memory :offset " (+ offset 4) " address))"))
       (_
-        (let read (text/format "(memory/load-" (load-operation value) " wit-types/abi-memory :offset " offset " address)")
+        (let read (text/format "(memory/load-" (load-operation value) " " prefix "abi-memory :offset " offset " address)")
           (match value
             ((Primitive "bool") (text/format "(match " read " (0 false) (1 true) (_ (trap)))"))
-            (_ (convert value read false))))))))
+            (_ (convert value read false :prefix prefix))))))))
 
 (fn/private field-slot [(slot text/T) (index i32/T)] text/T
   (text/format slot "-" index))
@@ -814,11 +830,11 @@
   (text/append out (text/format
     "\n(fn/private list-size [(count i32/T) (stride i32/T)] i32/T\n"
     "  (if (and (>= count 0) (<= count (i32// 268435455 stride))) (* count stride) (trap)))\n"
-    "\n(fn/private check-list-range [(start i32/T) (count i32/T) (stride i32/T)] unit/T\n"
+    "\n(fn/private check-list-range [(start i32/T) (count i32/T) (stride i32/T) (alignment i32/T)] unit/T\n"
     "  (let/* [\n    (bytes (list-size count stride))\n"
     "    (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal \"65536\")))\n"
     "    (end (i64/+ (i64/from-i32 start) (i64/from-i32 bytes)))]\n"
-    "    (if (and (>= start 0) (= (i32/& start (- stride 1)) 0) (i64/<= end limit)) () (trap))))\n")))
+    "    (if (and (>= start 0) (= (i32/& start (- alignment 1)) 0) (i64/<= end limit)) () (trap))))\n")))
 
 (fn/private scalar-list-element [(tag text/T) (value text/T) (lower bool/T)] text/T
   (match tag
@@ -829,30 +845,44 @@
     ("f64" (text/format "(let number " value " (if (f64/= number number) number (f64/from-bits 2146959360 0)))"))
     (_ value)))
 
-(fn/private write-list [(out text/Builder) (tag text/T)] unit/T
+(fn/private load-element [(value Value) (layout Layout)] text/T
+  (match value
+    ((Primitive "string") (load-result layout 0 :prefix ""))
+    ((Primitive tag) (scalar-list-element tag (text/format "(memory/load-" (load-operation value) " abi-memory address)") false))
+    (_ (load-result layout 0 :prefix ""))))
+
+(fn/private store-element [(value Value) (layout Layout)] text/T
+  (match value
+    ((Primitive tag) :when (! (text/= tag "string"))
+      (text/format "\n        (memory/store-" (storage-type value) " abi-memory address " (scalar-list-element tag "item" true) ")"))
+    (_ (let out (text/builder)
+      (do
+        (write-stores out layout "item" "address" 0 "        " :prefix "")
+        (text/of-builder out))))))
+
+(fn/private write-list [(out text/Builder) (key text/T) (value Value)] unit/T
   (let/* [
-    (type (list-type tag))
-    (value (variant Value Primitive tag))
-    (stride (scalar-size value))
-    (read (text/format "(memory/load-" (load-operation value) " abi-memory (+ start (* index " stride ")))"))]
+    (type (typed-type (variant Value List value) :prefix ""))
+    (layout (memory-layout value))
+    (stride (get layout size))]
     (text/append out (text/format
-      "\n; Copies a canonical `list<" tag ">` into an owned dX array.\n"
-      "(fn read-list--" tag " [(start i32/T) (count i32/T)] " type "\n"
-      "  (do\n    (check-list-range start count " stride ")\n"
-      "    (array/init count (lambda [index] " (scalar-list-element tag read false) "))))\n"
-      "\n(fn/private copy-list--" tag " [(start i32/T) (items " type ") (index i32/T)] unit/T\n"
+      "\n; Copies a canonical list into an owned dX array.\n"
+      "(fn read-list--" key " [(start i32/T) (count i32/T)] " type "\n"
+      "  (do\n    (check-list-range start count " stride " " (get layout alignment) ")\n"
+      "    (array/init count (lambda [index]\n      (let address (+ start (* index " stride "))\n        " (load-element value layout) ")))))\n"
+      "\n(fn/private copy-list--" key " [(start i32/T) (items " type ") (index i32/T)] unit/T\n"
       "  (if (= index (array/length items)) ()\n"
-      "    (do\n      (memory/store-" (storage-type value) " abi-memory (+ start (* index " stride ")) "
-      (scalar-list-element tag "(array/get items index)" true) ")\n"
-      "      (copy-list--" tag " start items (+ index 1)))))\n"
-      "\n; Copies a dX array into canonical memory as `list<" tag ">`.\n"
-      "(fn lower-list--" tag " [(items " type ")] PayloadSlice\n"
+      "    (let/* [\n      (item (array/get items index))\n      (address (+ start (* index " stride ")))]\n"
+      "      (do" (store-element value layout) "\n"
+      "        (copy-list--" key " start items (+ index 1))))))\n"
+      "\n; Copies a dX array and its nested payloads into canonical memory.\n"
+      "(fn lower-list--" key " [(items " type ")] PayloadSlice\n"
       "  (let/* [\n    (count (array/length items))\n    (bytes (list-size count " stride "))\n"
       "    (start (if (= bytes 0) 0 (acquire-area (i32/& (+ bytes 7) -8))))]\n"
-      "    (do\n      (copy-list--" tag " start items 0)\n      (new PayloadSlice start count))))\n"
-      "\n; Stores the canonical descriptor and contents of a `list<" tag ">`.\n"
-      "(fn write-list--" tag " [(descriptor i32/T) (items " type ")] unit/T\n"
-      "  (store-descriptor descriptor (lower-list--" tag " items)))\n"))))
+      "    (do\n      (copy-list--" key " start items 0)\n      (new PayloadSlice start count))))\n"
+      "\n; Stores the canonical descriptor and contents of a list.\n"
+      "(fn write-list--" key " [(descriptor i32/T) (items " type ")] unit/T\n"
+      "  (store-descriptor descriptor (lower-list--" key " items)))\n"))))
 
 (fn/private parameter-allocation [(out text/Builder) (track-inputs bool/T) (guard-result bool/T) (import-results bool/T)] unit/T
   (let allocate (if track-inputs
@@ -980,20 +1010,22 @@
     ")\n")))
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
-(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T bool/T))] text/T
+(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value))] text/T
   (let/* [
     (out (text/builder))
     (bytes (or strings (option/is-some (map/get elements "u8"))))
-    (lists (array/filter (array/map (map/entries-unsorted elements) (lambda [[tag _]] tag)) (lambda [tag] (! (text/= tag "u8")))))]
+    (lists (array/filter (map/entries-unsorted elements) (lambda [[key _]] (! (text/= key "u8")))))
+    (used (lambda [(check (-> Value bool/T))]
+      (or (array/any items (lambda [item] (any-member item check))) (array/any lists (lambda [[_ value]] (check value))))))]
     (do
       (text/append out (text/format "; @module\n; Defines the WIT types used by `" world "`.\n"))
       (if bytes (text/append out "\n(import std/byte-array)\n") ())
       (if strings (text/append out "(import std/utf8)\n") ())
       (if (> (array/length lists) 0) (text/append out "\n(import std/array)\n") ())
-      (if (array/any items (lambda [item] (any-member item has-sum)))
+      (if (used has-sum)
         (text/append out "\n(import std/option)\n(import std/result)\n")
         ())
-      (if (array/any items (lambda [item] (any-member item has-pair))) (text/append out "\n(import std/pair)\n") ())
+      (if (used has-pair) (text/append out "\n(import std/pair)\n") ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]
         (match (get item kind)
           ((Enumeration cases) (write-enum out item cases))
@@ -1007,6 +1039,6 @@
       (if (> (array/length lists) 0)
         (do
           (write-list-support out)
-          (array/for-each (array/sorted-by lists (lambda [tag] tag)) (lambda [tag] (write-list out tag))))
+          (array/for-each (array/sorted-by lists (lambda [[key _]] key)) (lambda [[key value]] (write-list out key value))))
         ())
       (text/of-builder out))))

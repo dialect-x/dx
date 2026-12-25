@@ -706,7 +706,7 @@ def scalar_import_declarations(root):
       }
       world unsupported {
         include guest;
-        import non-scalar: func(value: list<list<u16>>);
+        import non-scalar: func(value: stream<u8>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--import-declarations")
@@ -719,7 +719,7 @@ def scalar_import_declarations(root):
         '(import/fn local--echo "local" "echo" [i32/T] i32/T)',
     ], generated
     assert run(0, "deps", *flags) == generated
-    assert '$root#non-scalar: unsupported scalar WIT type list' in run(
+    assert '$root#non-scalar: unsupported WIT adapter type stream' in run(
         1, "deps", "--wit", "--target", "unsupported", "--import-declarations")
     run(2, "deps", "--json", *flags)
     put(root / "import.dx", generated.encode())
@@ -759,7 +759,7 @@ def scalar_export_adapters(root):
         export signal: func(value: bool);
       }
       world complex {
-        export show: func(value: list<list<u16>>);
+        export show: func(value: stream<u8>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--export-adapters", "impl/logic")
@@ -774,7 +774,7 @@ def scalar_export_adapters(root):
     assert 'Expected a dX implementation module name' in run(
         1, "deps", *flags[:-1], "impl/(logic)")
     assert 'Expected a dX implementation module name' in run(1, "deps", *flags[:-1], "../logic")
-    assert '$root#show: unsupported scalar WIT type list' in run(
+    assert '$root#show: unsupported WIT adapter type stream' in run(
         1, "deps", "--wit", "--target", "complex", "--export-adapters", "impl/logic")
     run(2, "deps", *flags[:-1])
     put(root / "adapter.dx", source.encode())
@@ -1755,6 +1755,133 @@ def tuple_adapters(root):
     ))
 
 
+def list_adapters(root):
+    mode, signal = "enum mode { idle, ready }", "variant signal { off, code(u64), note(string) }"
+    row = f"record row {{ id: u8, name: string, tags: list<string>, mode: {mode} }}"
+    # Each entry gives the WIT type, its provider signature, the dX type and values to round-trip.
+    functions = {
+        "names": ("list<string>", "list<string>", "(array/T text/T)", ["[]", '["", "é🧪", "東京"]']),
+        "rows": ("table", f"type table = list<{row}>", "(array/T wit-type/record--row)",
+                 ['[{id: 255, name: "a", tags: ["x", "yz"], mode: ready}, {id: 0, name: "", tags: [], mode: idle}]']),
+        "pairs": ("list<tuple<u8, u64>>",) * 2 + ("(array/T (pair/T i32/T i64/T))", ["[(1, 18446744073709551615), (255, 0)]"]),
+        "maybe": ("list<option<u16>>",) * 2 + ("(array/T (option/T i32/T))", ["[none, some(65535), some(0)]"]),
+        "attempts": ("list<result<string, u8>>",) * 2 + ("(array/T (result/T text/T i32/T))", ['[ok("fine"), err(255)]']),
+        "signals": ("list<signal>", f"list<{signal}>", "(array/T wit-type/variant--signal)",
+                    ['[off, code(18446744073709551615), note("end")]']),
+        "modes": ("list<mode>", f"list<{mode}>", "(array/T wit-type/enum--mode)", ["[ready, idle, ready]"]),
+        "access": ("list<rights>", "list<flags rights { read, write }>", "(array/T wit-type/flags--rights)",
+                   ["[{read, write}, {}, {write}]"]),
+        "matrix": ("list<list<s16>>",) * 2 + ("(array/T (array/T i32/T))", ["[[-32768, 32767], [], [1]]"]),
+        "chunks": ("list<list<u8>>",) * 2 + ("(array/T byte-array/T)", ["[[0, 255], [], [7]]"]),
+        "deep": ("option<list<list<list<string>>>>",) * 2 + ("(option/T (array/T (array/T (array/T text/T))))",
+                 ["none", 'some([[["a"], []], [], [["b", "c"]]])']),
+    }
+    signatures = "\n".join(f"{name}: func(value: {item[0]}) -> {item[0]};" for name, item in functions.items())
+    exports = "\n".join(f"export {line}" for line in signatures.splitlines())
+    contract = f'''package demo:lists@1.0.0;
+      interface wire {{
+        {mode}
+        {signal}
+        flags rights {{ read, write }}
+        record row {{ id: u8, name: string, tags: list<string>, mode: mode }}
+        type table = list<row>;
+        {signatures}
+      }}
+      world provider {{ export wire; }}
+      world bridge {{
+        use wire.{{mode, signal, rights, table}};
+        import wire;
+        {exports}
+        export check: func() -> u32;
+      }}'''.encode()
+    packages = adapter_pair(root, "lists", contract)
+    provider, serve = packages["provider"]
+    bridge, run = packages["bridge"]
+    declarations = (bridge / "wit-type.dx").read_text()
+    # Two functions and a record field share the text helper.
+    assert declarations.count("(fn read-list--string ") == 1, declarations
+    types = {name: item[2] for name, item in functions.items()}
+    imports = "\n".join(f"(import std/{name})" for name in ("array", "byte-array", "option", "pair", "result"))
+    reversed_items = {"pairs", "rows"}
+    bodies = "\n".join(
+        f"(fn wire--{name} [(value {typ})] {typ} " + ("(let last (- (array/length value) 1) (array/init (+ last 1) (lambda [index] (array/get value (- last index))))))" if name in reversed_items else "value)")
+        for name, typ in types.items())
+    put(provider / "logic.dx", f"{imports}\n(import wit-type)\n{bodies}".encode())
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    delegates = "\n".join(f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))" for name, typ in types.items())
+    put(bridge / "logic.dx", f'''{imports}
+(import incoming)
+(import wit-type)
+{delegates}
+(fn root--check [] i32/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (inner (array/literal i32/T 1 2))
+    (first (incoming/wire--matrix (array/literal _ inner inner)))
+    (_ (array/set inner 0 9))
+    (_ (array/set (array/get first 0) 1 8))
+    (many (incoming/wire--names (array/init 20000 (lambda [index] (if (= (i32/& index 1) 0) "even" "")))))]
+    (if (and (= mark (wit-type/area-mark))
+          (= (array/get (array/get first 0) 0) 1) (= (array/get (array/get first 1) 1) 2)
+          (= (array/length many) 20000) (text/= (array/get many 19998) "even") (text/= (array/get many 19999) ""))
+      73 (trap))))'''.encode())
+    binary = compose_pair(root, "lists", packages,
+                          [(name, f"(value: {item[1]}) -> {item[1]}") for name, item in functions.items()])
+    check_invocations(binary, (
+        ("check()", "73"),
+        *((f"{name}({value})", value) for name, item in functions.items() if name not in reversed_items for value in item[3]),
+        ("pairs([(1, 18446744073709551615), (255, 0)])", "[(255, 0), (1, 18446744073709551615)]"),
+        ('rows([{id: 255, name: "a", tags: ["x", "yz"], mode: ready}, {id: 0, name: "", tags: [], mode: idle}])',
+         '[{id: 0, name: "", tags: [], mode: idle}, {id: 255, name: "a", tags: ["x", "yz"], mode: ready}]'),
+    ))
+
+    serve(0, "build", "--module", "--target", "entry")
+    image = "".join(f"\\{byte:02x}" for byte in (provider / "adapter.core.wasm").read_bytes())
+    wire = "demo:lists/wire@1.0.0"
+    # Eight-byte alignment differs from the 16-byte stride of a pair.
+    put(root / "list-elements.wast", f'''(module $wire binary "{image}")
+(register "wire" $wire)
+(module $probe
+  (import "wire" "memory" (memory 1))
+  (import "wire" "cabi_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
+  (import "wire" "{wire}#pairs" (func $pairs (param i32 i32) (result i32)))
+  (import "wire" "{wire}#modes" (func $modes (param i32 i32) (result i32)))
+  (import "wire" "{wire}#names" (func $names (param i32 i32) (result i32)))
+  (func (export "offset-pair") (result i64)
+    (local $address i32)
+    i32.const 0 i32.const 0 i32.const 8 i32.const 40 call $realloc local.set $address
+    local.get $address i32.const 8 i32.add i32.const 5 i32.store8
+    local.get $address i64.const -2 i64.store offset=16
+    local.get $address i32.const 8 i32.add i32.const 1 call $pairs
+    i32.load i64.load offset=8)
+  (func (export "misaligned-pair") (result i32)
+    (local $address i32)
+    i32.const 0 i32.const 0 i32.const 8 i32.const 40 call $realloc local.tee $address
+    i32.const 4 i32.add i32.const 1 call $pairs)
+  (func (export "invalid-mode") (result i32)
+    (local $address i32)
+    i32.const 0 i32.const 0 i32.const 1 i32.const 1 call $realloc local.tee $address
+    i32.const 2 i32.store8
+    local.get $address i32.const 1 call $modes)
+  (func (export "distant-text") (result i32)
+    (local $address i32)
+    i32.const 0 i32.const 0 i32.const 4 i32.const 8 call $realloc local.tee $address
+    i32.const -8 i32.store
+    local.get $address i32.const 4 i32.store offset=4
+    local.get $address i32.const 1 call $names))
+(assert_return (invoke $probe "offset-pair") (i64.const -2))
+(assert_return (invoke $wire "cabi_post_{wire}#pairs" (i32.const 0)))
+(assert_trap (invoke $probe "misaligned-pair") "unreachable")
+(assert_trap (invoke $wire "{wire}#pairs" (i32.const 0) (i32.const 16777216)) "unreachable")
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", root / "list-elements.wast")
+    # A fresh instance for each trap keeps allocations from earlier failures out of the next check.
+    text = (root / "list-elements.wast").read_text().split("(assert_return", 1)[0]
+    for name in ("invalid-mode", "distant-text"):
+        put(root / f"{name}.wast", (text + f'(assert_trap (invoke $probe "{name}") "unreachable")\n').encode())
+        exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", root / f"{name}.wast")
+
+
 def scalar_list_adapters(root):
     cases = {
         "s8": ("i32", "[-128, 127, -1, 0]", "[0,-1,127,-128]"),
@@ -2257,4 +2384,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     choice_adapters(directory / "choice adapters")
     variant_adapters(directory / "variant adapters")
     tuple_adapters(directory / "tuple adapters")
+    list_adapters(directory / "list adapters")
 PYTHON

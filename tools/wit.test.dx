@@ -91,6 +91,22 @@
           (text/contains exports "(new wit-types/tuple--3 (new pair/T argument-0-0-0 ")))
       (_ false))))
 
+(test "list helpers follow the element shape and separate alignment from stride"
+  (let/* [
+    (graph (variant-contract (text/format
+      "{\"kind\":{\"tuple\":{\"types\":[\"u8\",\"u64\"]}}},{\"kind\":{\"list\":0}},"
+      "{\"kind\":{\"list\":3}},{\"kind\":{\"option\":4}},{\"kind\":{\"list\":\"string\"}}")))
+    (world "demo:fixture/guest@1.0.0")]
+    (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world))
+      ((:array (Ok types) (Ok imports))
+        (and (text/contains types "(fn read-list--tuple--2--u8--u64 [(start i32/T) (count i32/T)] (array/T (pair/T i32/T i64/T))")
+          (text/contains types "(check-list-range start count 16 8)")
+          (text/contains types "(fn read-list--option--list--string ")
+          (text/contains types "(check-list-range start count 12 4)")
+          (= (array/length (text/split types "(fn read-list--string ")) 2)
+          (text/contains imports "(wit-types/read-list--option--list--string ")))
+      (_ false))))
+
 (test "variant adapters reject missing payload types, empty variants and excessive nested cases"
   (let/* [
     (world "demo:fixture/guest@1.0.0")

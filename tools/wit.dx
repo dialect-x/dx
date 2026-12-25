@@ -282,14 +282,9 @@
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (variant _ Nominal (try/result (named-type graph id item tag body)))))
-          ((Object (:array {key "list" value element}))
-            (match (try/result (resolve-alias graph element 0))
-              ((String (:as (:or "s8" "u8" "s16" "u16" "s32" "u32" "s64" "u64" "char" "f32" "f64" "bool") tag))
-                (variant _ Ok (variant _ List tag)))
-              (_ (raise "unsupported scalar WIT type list"))))
-          ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported scalar WIT type " tag)))
+          ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported WIT adapter type " tag)))
           (_ (raise "invalid WIT type")))))
-    ((String tag) (raise (text/format "unsupported scalar WIT type " tag)))
+    ((String tag) (raise (text/format "unsupported WIT adapter type " tag)))
     (_ (raise "invalid scalar WIT type"))))
 
 (struct/private FlatBudget [(mut slots i32/T) (error text/T)])
@@ -351,6 +346,10 @@
         (match (field item "kind")
           ((Object (:array {key "record" value body}))
             (named-record graph budget id item body depth))
+          ((Object (:array {key "list" value body}))
+            (do
+              (try/result (take-slot budget))
+              (variant _ Ok (variant _ List (try/result (adapter-value graph budget body (+ depth 1)))))))
           ((Object (:array {key "tuple" value body}))
             (let items (try/result (tuple-types body))
               (variant _ Ok (wit-binding/tuple (try/result (array/try-map items (lambda [element]
@@ -419,6 +418,7 @@
 (fn/private remember-value [(items (map/T text/T wit-binding/NominalType)) (value wit-binding/Value)] unit/T
   (match value
     ((Nominal type) (remember-type items type))
+    ((List element) (remember-value items element))
     ((Product (Named label) fields) (remember-type items (new wit-binding/NominalType (variant _ Record fields) label)))
     ((Product _ fields)
       (do
@@ -437,12 +437,12 @@
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
-          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant")}))
+          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list")}))
             (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
-(struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut payloads bool/T) (mut payload-result bool/T) (mut strings bool/T) (elements (map/T text/T bool/T))])
+(struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut payloads bool/T) (mut payload-result bool/T) (mut strings bool/T) (elements (map/T text/T wit-binding/Value))])
 
 (fn/private size-abi-area [(graph Graph) (item json/T) (area AbiArea)] unit/T
   (let/* [
@@ -646,12 +646,12 @@
       (items (try/result (adapter-functions graph world "exports")))
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
-      (incoming (try/result (abi-area doc selected "imports" ((map/create text/T bool/T)))))]
+      (incoming (try/result (abi-area doc selected "imports" ((map/create text/T wit-binding/Value)))))]
       (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads)) (get incoming payload-result)))
     (raise "Expected a dX implementation module name")))
 
 (fn/private abi-area [(doc Graph) (world json/T) (side text/T)
-  (elements (map/T text/T bool/T))] (result/T AbiArea text/T)
+  (elements (map/T text/T wit-binding/Value))] (result/T AbiArea text/T)
   (let area (new AbiArea 0 0 0 false false false elements)
     (do
       (try/result (collect-world doc world (variant _ AbiMemory area) :side side))
@@ -666,7 +666,7 @@
     (out (variant Collect NominalTypes items))
     (_ (try/result (collect-world doc selected out)))
     (_ (try/result (collect-world doc selected out :side "exports")))
-    (elements ((map/create text/T bool/T)))
+    (elements ((map/create text/T wit-binding/Value)))
     (incoming (try/result (abi-area doc selected "imports" elements)))
     (outgoing (try/result (abi-area doc selected "exports" elements)))
     (caller (get incoming frame))

@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate adapters for lists with aggregate elements, starting with records, tuples and strings.
-Verify element strides, nested payload ownership and invalid ranges across a composed component boundary.
+Generate adapters for WIT resources with owned and borrowed handles.
+Verify that handles are transferred, dropped once and rejected after release across a composed component boundary.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -190,7 +190,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Exported record results](docs/spec/components.md#record-results) use a direct core value or an aligned result buffer that is released by the canonical post-return hook.
 [Imported record results](docs/spec/components.md#record-results) use caller-owned return areas in the same canonical memory as exports.
 [Exported strings](docs/spec/components.md#strings) use dX text with checked UTF-8 conversion and canonical post-return storage.
-[Scalar lists](docs/spec/components.md#scalar-lists) use byte arrays or typed dX arrays with independent storage across calls.
+[Lists](docs/spec/components.md#lists) use byte arrays or typed dX arrays of any supported element with independent storage across calls.
 [Options and results](docs/spec/components.md#options-and-results) use dX sum types and copy the active payload.
 [Tuples](docs/spec/components.md#tuples) use `pair/T` or a generic struct for each other size and share the record field layout.
 [Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.
