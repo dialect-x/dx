@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/run-wasm.sh cli-array-recovery` to check [recursive arrays](docs/spec/array-types.md), independently selected records and packed storage without Node.
-Changing the [shared recovery helper](tests/wasm/recovery.sh) selects the array, callback and indirect dispatch groups together.
+Run `tests/run-wasm.sh cli-recovery-pipeline` to check [Wasm and WAT pipelines](tests/wasm/cli-recovery-pipeline/run.sh), selected exports and launcher failures without Node.
+The [cast cases](tests/wasm/cli-recovery-pipeline/casts.sh) exercise both option orders and a function named `--custom-descriptors`.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the launcher pipelines in `tests/cli-recovery.mjs` to a focused Wasmtime fixture.
-Check both Wasm and WAT, selected export names and failure propagation through a shell pipeline.
+Move the long UTF-8 export labels and malformed binary inputs in `tests/cli-recovery.mjs` to a focused Wasmtime fixture.
+Compare exact recovery output and diagnostic byte offsets with and without selected exports.
 
 ## Bootstrap details
 

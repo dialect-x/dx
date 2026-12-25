@@ -1,0 +1,13 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Checks that recovery kept only the requested export.
+(fn main [] unit/T
+  (let/* [
+    (path (array/get (cli/args) 0))
+    (bytes (match (cli/read-file-bytes path 1048576) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/exports bytes) ((Ok exports) exports) (_ (trap))))]
+    (if (and (= (list/length items) 1)
+      (list/any items (lambda [item] (text/= (get item name) "answer"))))
+      () (do (cli/eprintln "Expected only the answer export") (trap)))))

@@ -1,0 +1,75 @@
+# Exercise both explicit compiler selection and inherited selection across a pipe.
+build_checker
+printf '\n  (fn/private scale [(x i32/T)] i32/T (* x 5))\n  (fn answer [] i32/T (- (scale 9) 3))' >"$work/inline.dx"
+compile_fixture inline.dx >"$work/inline.wasm"
+(
+  dx=$PWD/dx
+  compiler=$selected
+  if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
+  fixtures=$PWD/tests/wasm/$group
+  recover() {
+    "$dx" recover --compiler "$compiler" "$@"
+  }
+  cd "$work"
+  status=0
+  recover "$PWD/inline.wasm" answer missing >missing.out 2>missing.err || status=$?
+  [[ $status == 1 && ! -s missing.out ]]
+  printf 'unknown export missing\n' | cmp - missing.err
+  recover "$PWD/inline.wasm" answer >recovered.dx
+  source "$fixtures/casts.sh"
+
+  export DX_COMPILER=$compiler
+  printf '%s\n%s' '(fn answer [] i32/T 42)' '(fn other [] i32/T 0)' >"pipe source.dx"
+  for format in wasm wat; do
+    flags=()
+    if [[ $format == wat ]]; then flags=(--wat); fi
+    {
+      "$dx" build --module "pipe source.dx" --format "$format" -o - |
+        "$dx" recover "${flags[@]}" - answer |
+        "$dx" build --module - -o - >"$format.wasm"
+    } 2>"$format.err" || { cat "$format.err" >&2; exit 1; }
+    [[ ! -s $format.err ]]
+    "${engine[@]}" --dir . check.wasm "$format.wasm"
+  done
+
+  status=0
+  {
+    "$dx" build --module "pipe source.dx" -o - |
+      "$dx" recover - missing |
+      "$dx" build --module - -o -
+  } >failed.out 2>failed.err || status=$?
+  [[ $status == 1 && ! -s failed.out ]]
+  grep -Fq 'unknown export missing' failed.err
+  grep -Fq '<stdin>: empty source stream' failed.err
+
+  status=0
+  printf '(module (func bogus))' | "$dx" recover --wat - >malformed.out 2>malformed.err || status=$?
+  [[ $status == 1 && ! -s malformed.out ]]
+  grep -Fq bogus malformed.err
+  printf '%s' '(module (func (export "--wat") (result i32) i32.const 42))' >no-extension
+  recover --wat "$PWD/no-extension" --wat >named.dx
+  grep -Fq '(export "--wat" ' named.dx
+)
+compile_fixture casts.dx >"$work/rebuilt.wasm"
+compile_fixture recovered.dx >"$work/out.wasm"
+{
+  for module in inline out wasm wat; do
+    binary_module "$module"
+    echo '(assert_return (invoke "answer") (i32.const 42))'
+  done
+  binary_module rebuilt
+  cat <<'WAST'
+(register "casts")
+(module
+  (import "casts" "make" (func $make (result structref)))
+  (import "casts" "--custom-descriptors" (func $cast (param structref) (result i32)))
+  (import "casts" "fail" (func $fail (param structref) (result i32)))
+  (func (export "cast") (result i32 i32)
+    ref.null struct call $cast call $make call $cast)
+  (func (export "fail") (result i32 i32)
+    ref.null struct call $fail call $make call $fail))
+(assert_return (invoke "cast") (i32.const 1) (i32.const 0))
+(assert_return (invoke "fail") (i32.const 1) (i32.const 0))
+WAST
+} >"$work/pipeline.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/pipeline.wast"

@@ -90,5 +90,6 @@ cli-imports command
 cli-diagnostics command
 cli-indirect-recovery command
 cli-callback-recovery command
+cli-recovery-pipeline command
 cli-recovery command
 cli-array-recovery command

@@ -1,95 +1,31 @@
 import assert from 'node:assert/strict'
 import {checkValuesRecovery, recoveryFixtures, checkFloatRecovery} from './recovery-fixtures.mjs'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {readFileSync, writeFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {root, file, compileFile, run, launch, selected as compiler} from './cli-fixture.mjs'
 import {moduleCompiler} from './fixture.mjs'
 import {compilerArgs} from '../tools/standalone.mjs'
 import {compilerSession} from '../tools/standalone-session.mjs'
 
-assert.equal(run(`
-  (fn/private scale [(x i32/T)] i32/T (* x 5))
-  (fn answer [] i32/T (- (scale 9) 3))`), 42)
+const compiler = process.argv[3]
+const root = resolve(process.argv[2], 'source project')
 const compile = moduleCompiler(root, compiler, {precompile: true})
-const reverseCli = (...names) => launch('recover', join(root, 'out.wasm'), ...names)
-const missing = reverseCli('answer', 'missing')
-assert.equal(missing.status, 1)
-assert.equal(missing.stdout, '')
-assert.equal(missing.stderr, 'unknown export missing\n')
-const recovered = reverseCli('answer')
-assert.equal(recovered.status, 0, recovered.stderr)
-assert.equal(run('--file', file('recovered.dx', recovered.stdout)), 42)
-{
-  const dx = fileURLToPath(new URL('../dx', import.meta.url))
-  const options = {cwd: root, env: {...process.env, DX_COMPILER: compiler}}
-  file('pipe source.dx', '(fn answer [] i32/T 42)\n(fn other [] i32/T 0)')
-  for (const format of ['wasm', 'wat']) {
-    const pipeline = spawnSync('bash', ['-o', 'pipefail', '-c',
-      `"$1" build --module "pipe source.dx" --format "$2" -o - | "$1" recover ${format === 'wat' ? '--wat ' : ''}- answer | "$1" build --module - -o -`,
-      'pipe', dx, format], options)
-    assert.equal(pipeline.status, 0, pipeline.stderr.toString())
-    assert.equal(pipeline.stderr.length, 0)
-    const api = new WebAssembly.Instance(new WebAssembly.Module(pipeline.stdout)).exports
-    assert.equal(api.answer(), 42)
-    assert.equal(api.other, undefined)
-  }
-  const failed = spawnSync('bash', ['-o', 'pipefail', '-c',
-    '"$1" build --module "pipe source.dx" -o - | "$1" recover - missing | "$1" build --module - -o -',
-    'pipe', dx], options)
-  assert.equal(failed.status, 1)
-  assert.equal(failed.stdout.length, 0)
-  assert.match(failed.stderr.toString(), /unknown export missing/)
-  assert.match(failed.stderr.toString(), /<stdin>: empty source stream/)
-  const malformed = spawnSync(dx, ['recover', '--wat', '-'], {...options, encoding: 'utf8', input: '(module (func bogus))'})
-  assert.equal(malformed.status, 1)
-  assert.equal(malformed.stdout, '')
-  assert.match(malformed.stderr, /bogus/)
-  const source = '(module (func (export "--wat") (result i32) i32.const 42))'
-  const named = launch('recover', '--wat', file('no-extension', source), '--wat')
-  assert.equal(named.status, 0, named.stderr)
-  assert.match(named.stdout, /\(export "--wat" /)
+function file(name, source) {
+  const path = join(root, name)
+  mkdirSync(dirname(path), {recursive: true})
+  writeFileSync(path, source)
+  return path
 }
-{
-  const flag = '--custom-descriptors'
-  const source = `(module
-    (type $t (struct))
-    (func (export "make") (result structref) struct.new $t)
-    (func (export "${flag}") (param structref) (result i32)
-      (block (result arrayref)
-        local.get 0 br_on_cast 0 structref arrayref
-        drop i32.const 0 return)
-      drop i32.const 1)
-    (func (export "fail") (param structref) (result i32)
-      (block (result (ref struct))
-        local.get 0 br_on_cast_fail 0 structref arrayref
-        drop i32.const 1 return)
-      drop i32.const 0))`
-  const input = file('casts.wasm', execFileSync('wasm-tools', ['parse'], {input: source}))
-  const strict = launch('recover', input)
-  assert.equal(strict.status, 1)
-  assert.equal(strict.stdout, '')
-  assert.match(strict.stderr, /unsupported operand type/)
-  const binary = launch('recover', flag, input)
-  assert.equal(binary.status, 0, binary.stderr)
-  const wat = file('casts.txt', source)
-  for (const flags of [['--wat', flag], [flag, '--wat']]) {
-    const text = launch('recover', ...flags, wat)
-    assert.equal(text.status, 0, text.stderr)
-    assert.equal(text.stdout, binary.stdout)
-  }
-  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(binary.stdout))).exports
-  for (const branch of [api[flag], api.fail]) {
-    assert.equal(branch(null), 1)
-    assert.equal(branch(api.make()), 0)
-  }
-  const selected = launch('recover', flag, input, flag)
-  assert.equal(selected.status, 0, selected.stderr)
-  assert.match(selected.stdout, /\(export "--custom-descriptors" /)
-  assert.doesNotMatch(selected.stdout, /\(export "fail" /)
-  for (const args of [[flag], [flag, flag, input]]) assert.equal(launch('recover', ...args).status, 2)
+
+function compileFile(entry) {
+  const result = spawnSync('wasmtime', compilerArgs(compiler, {root, file: relative(root, entry)}, 'module'))
+  if (result.error) throw result.error
+  assert.equal(result.status, 0, result.stderr.toString())
+  file('out.wasm', result.stdout)
+  return result.stdout
 }
+
 const shared = file('shared.wat', `(module
   (global $count (mut i32) (i32.const 5))
   (func $bump (param i32) (result i32)
@@ -110,7 +46,7 @@ const session = compilerSession(compilerArgs(compiler, {root, file: privateEntry
 await using builds = {request: session.request, [Symbol.asyncDispose]: session.finish}
 async function buildRecovered(source, path = privateEntry) {
   const entry = file(path, source)
-  if (path !== privateEntry) return new WebAssembly.Module(compileFile('--file', entry))
+  if (path !== privateEntry) return new WebAssembly.Module(compileFile(entry))
   const reply = await builds.request('module')
   assert.equal(reply.ok, true, reply.diagnostic)
   const bytes = Buffer.from(reply.wasm, 'base64')
@@ -159,7 +95,7 @@ checkContinuations()
     writeFileSync(binaryPath, bytes)
     const recovered = reverse('run')
     assert.equal(recovered.status, 0, recovered.stderr)
-    bytes = compileFile('--file', file('import-binding.dx', recovered.stdout))
+    bytes = compileFile(file('import-binding.dx', recovered.stdout))
     const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
     const [, index] = wat.match(/\(export "run" \(func (\d+)\)\)/)
     const body = wat.split(`  (func (;${index};)`)[1].split('\n  )')[0]
@@ -190,7 +126,7 @@ for (const [result, produce, consume] of [
       const recovered = pass === 1 ? reverse() : reverse('slots', 'run')
       assert.equal(recovered.status, 0, recovered.stderr)
       if (result !== 'i64') assert.match(recovered.stdout, /\(type\/alias\/private \S+ \(array\/T i32\/T\)\)/)
-      bytes = compileFile('--file', file('table-binding.dx', recovered.stdout))
+      bytes = compileFile(file('table-binding.dx', recovered.stdout))
       assert.doesNotMatch(execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'}), /struct\.new/)
     }
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
@@ -215,7 +151,7 @@ for (const [result, produce, consume] of [
   assert.equal(recovered.status, 0, recovered.stderr)
   assert.equal(recovered.stdout.match(/:wasm\/structural/g).length, 2)
   assert.equal(recovered.stdout.match(/\(wasm\/rec /g).length, 1)
-  for (const bytes of [original, compileFile('--file', file('record-slots.dx', recovered.stdout))]) {
+  for (const bytes of [original, compileFile(file('record-slots.dx', recovered.stdout))]) {
     const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     assert.equal(run(0), 42)
     assert.throws(() => run(1), WebAssembly.RuntimeError)
@@ -245,7 +181,7 @@ for (const [result, produce, consume] of [
     writeFileSync(binaryPath, choice)
     const recovered = reverse('choose')
     assert.equal(recovered.status, 0, recovered.stderr)
-    const rebuilt = compileFile('--file', file('choice.dx', recovered.stdout))
+    const rebuilt = compileFile(file('choice.dx', recovered.stdout))
     const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
     assert.doesNotMatch(wat, /\(struct\b|struct\.(new|get)/)
     const {choose} = new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports
@@ -266,7 +202,7 @@ for (const [result, produce, consume] of [
       writeFileSync(binaryPath, bytes)
       const recovered = reverse()
       assert.equal(recovered.status, 0, recovered.stderr)
-      bytes = compileFile('--file', file('fresh-results.dx', recovered.stdout))
+      bytes = compileFile(file('fresh-results.dx', recovered.stdout))
       const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
       assert.doesNotMatch(wat, /\(struct\b|struct\.(new|get)/)
       const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
@@ -292,7 +228,7 @@ for (const [result, produce, consume] of [
     writeFileSync(binaryPath, bytes)
     const recovered = reverse('sum')
     assert.equal(recovered.status, 0, recovered.stderr)
-    bytes = compileFile('--file', file('native-binding.dx', recovered.stdout))
+    bytes = compileFile(file('native-binding.dx', recovered.stdout))
     const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
     assert.doesNotMatch(wat, /struct\.new/)
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.sum(supply), 42)
