@@ -1437,6 +1437,12 @@ check_git_fetch() (
     (
       cd app
       dx build --workspace .. --publish-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime ../stage/artifacts.json
+      dx deps --workspace .. --json --target widget --resolve linux-x86-64 component \
+        --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
+        --grant width --select-provider p/viewport-wasmtime --artifacts wasm32-unknown-unknown release > pinned-artifacts.json
+      local digest
+      digest=$(sha256sum < ../stage/metrics.wasm)
+      grep -Fq "\"sha256\":\"${digest%% *}\"" pinned-artifacts.json
       [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
         --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
         --grant width --select-provider p/viewport-wasmtime --invoke 'center(50)') == 175 ]]

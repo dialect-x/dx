@@ -151,17 +151,18 @@ component_manifest() {
   printf '\n'
 }
 
-# The dX checker supplies the inventory, selected manifest and validated role and path pairs.
+# The dX checker supplies the inventory, selected manifest and validated file entries.
 component_artifacts() (
   set -eo pipefail
   local inventory=$1 decoder=$3 copy_to=${4-} stage output manifest role path parent file header copied
+  local record_digests=${6-} expected digest
   local -a export_check=()
   if [[ ${5-} == --closed ]]; then export_check+=(--closed); fi
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
   IFS= read -r output
   IFS= read -r manifest
-  while IFS=$'\t' read -r role path; do
+  while IFS=$'\t' read -r role path expected; do
     file="${stage%/}/$path"
     parent=${file%/*}
     while [[ $parent != "${stage%/}" ]]; do
@@ -180,6 +181,15 @@ component_artifacts() (
       mkdir -p -- "${copied%/*}"
       cp -p -- "$file" "$copied"
       file=$copied
+    fi
+    if [[ -n $expected || -n $record_digests ]]; then
+      digest=$(sha256sum <"$file")
+      digest=${digest%% *}
+      if [[ -n $expected && $digest != "$expected" ]]; then
+        echo "Published provider artifact digest mismatch: ${stage%/}/$path" >&2
+        return 1
+      fi
+      if [[ -n $record_digests ]]; then printf '%s\n' "$digest" >>"$record_digests"; fi
     fi
     if [[ $path == *.wasm || $role == component || $role == core ]]; then
       header=$(od -An -N8 -tx1 <"$file")
@@ -262,7 +272,10 @@ component_publish() (
   folder=$dir/builds/$key
   mkdir -- "$folder"
   generation=$folder
-  component_artifacts "$inventory" "$report" "$decoder" "$generation" >"$transaction/checked"
+  local digests=
+  if (( $# )); then digests=$transaction/digests; fi
+  component_artifacts "$inventory" "$report" "$decoder" "$generation" "" "$digests" >"$transaction/checked"
+  if [[ -n $digests ]]; then cat "$digests" >>"$transaction/checked"; fi
   "${wasm_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" "$@" \
     <"$transaction/checked" >"$transaction/artifacts.json"
   IFS= read -r source_json <"$transaction/artifacts.json"
@@ -338,7 +351,7 @@ component_report() {
 # The resolver has already checked the selected IDs and provided their exact manifest bytes.
 component_published() {
   local decoder=$1 resolution=$2 target=$3 triple=$4 profile=$5 copy_to=${6-}
-  local output id inventory dir item separator= role path provider_stage build_target nickname base relative
+  local output id inventory dir item separator= role path digest provider_stage build_target nickname base relative
   local -a items=() closed=() git=()
   IFS= read -r output <"$resolution"
   "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" "${build_targets[@]}" \
@@ -382,8 +395,10 @@ component_published() {
       {
         IFS= read -r item
         IFS= read -r item
-        while IFS=$'\t' read -r role path; do sources+=("${inventory%/*}/$path"); done
+        while IFS=$'\t' read -r role path digest; do sources+=("${inventory%/*}/$path"); done
       } <"$work/published"
+    elif [[ -n ${git[0]} ]]; then
+      provider_stage=$work/inspected/$id
     fi
     item=$(component_artifacts "$inventory" "$work/published" "$decoder" "$provider_stage" "${closed[@]}")
     items+=("$item")

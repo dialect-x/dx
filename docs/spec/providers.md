@@ -184,7 +184,7 @@ dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
 The dependency entry retains the qualified `id` and adds `dependency` with the nickname and workspace-relative directory.
 Its `build` records the checked inventory identity, including the owning target, triple, profile and unqualified ID.
 Resolve the `inventory` and file paths relative to the dependency directory.
-A pinned dependency entry instead carries its `git` identity and uses paths relative to the consumer package.
+A pinned dependency entry instead carries its `git` identity, uses paths relative to the consumer package and includes each file's `sha256` digest.
 
 ## Publishing artifacts for a pinned dependency
 
@@ -197,10 +197,13 @@ dx build --workspace ../.. --publish-pinned-provider display metrics wasm32-unkn
 
 The launcher verifies the lock, the provider's declarations against the locked WIT and the copied file contents before switching the published inventory.
 The inventory records the repository, commit and snapshot digest alongside the build target, triple, profile and provider ID.
+Each file entry records the SHA-256 digest of the verified published bytes, including files with roles other than `core` and `component`.
 The store is `_build/dx-provider-artifacts/KEY/out/TARGET/TRIPLE/PROFILE/ID` under the consuming package.
 `KEY` is the SHA-256 digest of the repository, commit and inventory digest joined by NUL bytes.
 The command leaves the dependency snapshot and the stage untouched.
 The published files can then be inspected with `--artifacts` or used for composition.
+Both workflows verify the digests on the copies they inspect or compose.
+Republish a stage to replace a pinned inventory created before file digests were recorded.
 
 ## Composing a guest
 

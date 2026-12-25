@@ -781,10 +781,12 @@ def check_pinned_resolution(root):
                                         'provider', guest / 'wit', '-'], input=core)
     subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', stage / 'metrics.wasm'],
                    input=embedded, check=True)
+    (stage / 'build.txt').write_text('provider metadata\n')
     identity = {'id': 'default', 'target': 'metrics', 'triple': triple, 'profile': 'release'}
     candidate = stage / 'artifacts.json'
     inventory = {'format': 'dx-artifacts-v1', 'provider': identity,
-                 'files': [{'role': 'core', 'path': 'core.wasm'}, {'role': 'component', 'path': 'metrics.wasm'}]}
+                 'files': [{'role': 'core', 'path': 'core.wasm'}, {'role': 'component', 'path': 'metrics.wasm'},
+                           {'role': 'metadata', 'path': 'build.txt'}]}
     candidate.write_text(json.dumps(inventory))
     publish = ['build', '--workspace', workspace, '--publish-pinned-provider',
                'pinned', 'metrics', triple, 'release', 'default', candidate]
@@ -797,9 +799,14 @@ def check_pinned_resolution(root):
     published = guest / relative
     data = json.loads(published.read_bytes())
     assert data['format'] == 'dx-pinned-artifacts-v1' and data['git'] == pin
+    for written, staged in zip(data['files'], inventory['files'], strict=True):
+        assert written['role'] == staged['role']
+        digest = hashlib.sha256((stage / staged['path']).read_bytes()).hexdigest()
+        assert written['sha256'] == digest
+        assert hashlib.sha256((published.parent / written['path']).read_bytes()).hexdigest() == digest
     assert result == [{
         'id': 'pinned/default', 'git': pin, 'build': identity, 'inventory': str(relative),
-        'files': [{'role': item['role'], 'path': str(relative.parent / item['path'])} for item in data['files']],
+        'files': [{**item, 'path': str(relative.parent / item['path'])} for item in data['files']],
     }]
     assert not (guest / f"_build/dx-deps/{pin['digest']}/out").exists()
     compose = ['--workspace', workspace, '--target', 'widget', '--compose-providers', 'linux-x86-64',
@@ -809,7 +816,29 @@ def check_pinned_resolution(root):
     run(0, 'build', *compose, '-o', output, cwd=guest)
     assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'center(50)', output], text=True).strip() == '75'
     assert run(0, 'run', *compose, '--invoke', 'center(50)', cwd=guest).strip() == '75'
+    composed_bytes = output.read_bytes()
     previous = published.read_bytes()
+    component = published.parent / data['files'][1]['path']
+    valid_component = component.read_bytes()
+    other = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'provider', guest / 'wit', '-'],
+                                    input=core.replace(b'200', b'600'))
+    subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', component], input=other, check=True)
+    assert 'Published provider artifact digest mismatch' in run(1, *lookup, invalid=True)
+    assert 'Published provider artifact digest mismatch' in run(
+        1, 'build', *compose, '-o', output, cwd=guest, invalid=True)
+    assert output.read_bytes() == composed_bytes
+    component.write_bytes(valid_component)
+    metadata = published.parent / data['files'][2]['path']
+    metadata.write_text('different provider metadata\n')
+    assert 'Published provider artifact digest mismatch' in run(1, *lookup, invalid=True)
+    metadata.write_bytes((stage / 'build.txt').read_bytes())
+    unhashed = {**data, 'files': [{key: item[key] for key in ('role', 'path')} for item in data['files']]}
+    published.write_text(json.dumps(unhashed, separators=(',', ':')))
+    assert 'Expected role, path and sha256' in run(1, *lookup, invalid=True)
+    run(0, *publish, cwd=guest)
+    assert json.loads(run(0, *lookup))['artifacts'][0]['files'][1]['sha256'] == data['files'][1]['sha256']
+    previous = published.read_bytes()
+    data = json.loads(previous)
     (stage / 'metrics.wasm').write_bytes(core)
     assert 'Expected a binary Wasm artifact' in run(1, *publish, cwd=guest, invalid=True)
     assert published.read_bytes() == previous

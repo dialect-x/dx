@@ -171,8 +171,10 @@
 (struct/private Artifact [(role text/T) (path text/T)] :derive [json/Decode json/Encode])
 (struct/private Inventory [(format text/T) (provider ProviderIdentity) (files (array/T Artifact))]
   :derive [json/Decode json/Encode])
+(struct/private PinnedArtifact [(role text/T) (path text/T) (sha256 text/T)] :derive [json/Encode])
 (struct/private PinnedInventory [(format text/T) (provider ProviderIdentity) (git GitPin)
-  (files (array/T Artifact))] :derive [json/Encode])
+  (files (array/T PinnedArtifact))] :derive [json/Encode])
+(struct/private CheckedInventory [(inventory Inventory) (digests (array/T text/T))])
 
 (fn/private artifact-prefix [(target text/T) (triple text/T) (profile text/T) (pin (option/T GitPin))]
   (result/T text/T text/T)
@@ -239,8 +241,31 @@
         (or (set/contains paths dir) (ancestor-file paths (text/format dir "/") rest))))
     (_ false)))
 
+(fn/private artifact-digest [(digest text/T)] (result/T text/T text/T)
+  (if (and (= (text/code-unit-length digest) 64) (iter/all (iter/range 0 64) (lambda [i]
+    (match (text/code-unit-at digest i) ((:or (:range 48 57) (:range 97 102)) true) (_ false)))))
+    (variant _ Ok digest)
+    (raise "Expected a lowercase SHA-256 digest for the pinned provider artifact")))
+
+(fn/private inventory-digests [(value json/T) (pin (option/T GitPin))] (result/T (array/T text/T) text/T)
+  (match (json/field value "files")
+    ((Some (Array items)) :when (> (array/length items) 0)
+      (match pin
+        ((Some _)
+          (array/try-map items (lambda [item] (result/T text/T text/T)
+            (match item
+              ((Object (:array _ _ _))
+                (match (json/field item "sha256")
+                  ((Some (String digest)) (artifact-digest digest))
+                  (_ (raise "Expected a SHA-256 digest in the pinned provider inventory"))))
+              (_ (raise "Expected role, path and sha256 for each pinned provider artifact"))))))
+        (_ (if (array/all items (lambda [item] (match item ((Object (:array _ _)) true) (_ false))))
+          (variant _ Ok (array/literal text/T))
+          (raise "Expected one or more role and path pairs in provider inventory")))))
+    (_ (raise "Expected one or more provider artifacts in the inventory"))))
+
 (fn/private check-inventory [(identity ProviderIdentity) (source text/T)
-  (pin (option/T GitPin) :default (variant _ None))] (result/T Inventory text/T)
+  (pin (option/T GitPin) :default (variant _ None))] (result/T CheckedInventory text/T)
   (let/* [
     (value (try/result (json/read source) :map-error (lambda [_] "Invalid provider inventory JSON")))
     (data (try/result ((json/decode Inventory) value) :map-error text/of))
@@ -263,10 +288,7 @@
     (_ (match (json/field value "provider")
       ((Some (Object (:array _ _ _ _))) ())
       (_ (raise "Expected exactly target, triple, profile and id in provider inventory"))))
-    (_ (match (json/field value "files")
-      ((Some (Array items)) :when (and (> (array/length items) 0) (array/all items (lambda [item]
-        (match item ((Object (:array _ _)) true) (_ false))))) ())
-      (_ (raise "Expected one or more role and path pairs in provider inventory"))))
+    (digests (try/result (inventory-digests value pin)))
     (_ (if (text/= (get data format) format) () (raise (text/format "Expected provider inventory format " format))))
     (owner (get data provider))
     (_ (if (and (text/= (get owner target) (get identity target)) (text/= (get owner triple) (get identity triple))
@@ -286,7 +308,7 @@
         (if (ancestor-file paths "" (get item path))
           (raise (text/format "Provider artifact path has a file ancestor " (get item path)))
           (variant _ Ok ())))))
-      (variant _ Ok data))))
+      (variant _ Ok (new CheckedInventory data digests)))))
 
 (fn/private checked-stage [(candidate provider/File) (files (array/T provider/File)) (build Plan)
   (identity ProviderIdentity)] (result/T text/T text/T)
@@ -294,8 +316,9 @@
     (id (get identity id))
     (_ (if (array/any (get build providers) (lambda [dest] (text/= (get dest id) id))) ()
       (raise (text/format "Unknown planned provider " (json/quote id)))))
-    (data (try/result (check-inventory identity (get candidate source))
+    (checked (try/result (check-inventory identity (get candidate source))
       :map-error (lambda [why] (text/format (get candidate path) ": " why))))
+    (data (get checked inventory))
     (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
     (selected (try/result (result/of-option (array/find files (lambda [file]
       (text/= (get file path) (text/format "host/" id "/provider.json")))) "Missing selected provider manifest")))
@@ -303,14 +326,30 @@
     (paths (array/map (get data files) (lambda [file] (text/format (get file role) "\t" (get file path)))))]
     (variant _ Ok (text/format output "\n" encoded "\n" (text/join paths "\n")))))
 
+(fn/private pinned-files [(files (array/T Artifact)) (digests (array/T text/T))] (array/T PinnedArtifact)
+  (array/init (array/length files) (lambda [i]
+    (let file (array/get files i)
+      (new PinnedArtifact (get file role) (get file path) (array/get digests i))))))
+
 (fn/private address-provider-artifacts [(source text/T) (prefix text/T) (pin (option/T GitPin))]
   (result/T text/T text/T)
   (let/* [
-    (data (try/result ((json/read-as Inventory) source) :map-error text/of))
+    ([inventory digest-lines] (match pin
+      ((Some _)
+        (match (text/split-once source "\n")
+          ((Some parts) parts)
+          (_ (raise "Missing SHA-256 digests for the pinned provider publication"))))
+      (_ (pair/make source ""))))
+    (data (try/result ((json/read-as Inventory) inventory) :map-error text/of))
     (files (array/map (get data files) (lambda [file]
       (new Artifact (get file role) (text/format prefix "/" (get file path))))))]
     (result/map-error (match pin
-      ((Some git) (json/write (new PinnedInventory "dx-pinned-artifacts-v1" (get data provider) git files)))
+      ((Some git)
+        (let/* [
+          (digests (try/result (array/try-map (text/split (text/trim digest-lines) "\n") artifact-digest)))
+          (_ (if (= (array/length digests) (array/length files)) ()
+            (raise "Expected one SHA-256 digest per pinned provider artifact")))]
+          (json/write (new PinnedInventory "dx-pinned-artifacts-v1" (get data provider) git (pinned-files files digests)))))
       (_ (json/write (new Inventory (get data format) (get data provider) files))))
       (lambda [_] "Cannot encode published provider inventory"))))
 
@@ -322,7 +361,7 @@
 (struct/private PublishedDependencyArtifacts [(id text/T) (dependency PublishedDependency) (build ProviderIdentity)
   (inventory text/T) (files (array/T Artifact))] :derive [json/Encode])
 (struct/private PublishedPinnedArtifacts [(id text/T) (git GitPin) (build ProviderIdentity)
-  (inventory text/T) (files (array/T Artifact))] :derive [json/Encode])
+  (inventory text/T) (files (array/T PinnedArtifact))] :derive [json/Encode])
 (struct/private PublishedTarget [(target text/T) (pin (option/T GitPin))])
 
 (fn/private optional-pin [(repository text/T) (commit text/T) (digest text/T)] (option/T GitPin)
@@ -378,13 +417,17 @@
     (dir (text/format prefix local "/"))
     (inventory (text/format dir "artifacts.json"))
     (identity (new ProviderIdentity target triple profile local))
-    (data (try/result (check-inventory identity (text/join-iter input "\n") :pin pin)
+    (checked (try/result (check-inventory identity (text/join-iter input "\n") :pin pin)
       :map-error (lambda [why] (text/format inventory ": " why))))
-    (files (get data files))
-    (paths (array/map files (lambda [file] (text/format (get file role) "\t" (get file path)))))
+    (files (get (get checked inventory) files))
+    (digests (get checked digests))
+    (paths (match pin
+      ((Some _) (array/map (pinned-files files digests) (lambda [file]
+        (text/format (get file role) "\t" (get file path) "\t" (get file sha256)))))
+      (_ (array/map files (lambda [file] (text/format (get file role) "\t" (get file path)))))))
     (prefixed (array/map files (lambda [file] (new Artifact (get file role) (text/format dir (get file path))))))
     (output (try/result (match pin
-      ((Some git) (json/write (new PublishedPinnedArtifacts id git identity inventory prefixed)))
+      ((Some git) (json/write (new PublishedPinnedArtifacts id git identity inventory (pinned-files prefixed digests))))
       (_ (if (text/= directory "")
         (json/write (new PublishedArtifacts id inventory prefixed))
         (json/write (new PublishedDependencyArtifacts id (new PublishedDependency nickname directory)

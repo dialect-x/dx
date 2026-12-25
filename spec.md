@@ -139,6 +139,7 @@ Repeat `--provider-dependency NAME` with `--resolve` to [compare editable, pinne
 Use `--provider-target NAME TARGET` with `--artifacts TRIPLE PROFILE` to [verify published files owned by a selected dependency](docs/spec/providers.md#locating-published-artifacts).
 Use the same dependency and build target flags with [`dx build --compose-providers`](docs/spec/providers.md#composing-a-guest) and [`dx run --compose-providers`](docs/spec/providers.md#running-a-composed-guest) to use those components.
 Use [`dx build --publish-pinned-provider`](docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish checked files for a Git pin from the consuming package before composing with them.
+Pinned provider artifact reports and composition verify the per-file digests recorded at publication.
 
 Git snapshots now include [root WIT and provider manifests](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` or `host/<id>/provider.json` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -158,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Record file digests when publishing artifacts for pinned providers.
-Recheck the exact bytes used for reporting and composition against the published inventory.
+Rehearse the Linux amd64 release with the latest compiler, package commands and pinned providers.
+Rebuild from the pinned seed and verify the installed workflows and live upgrades without Node in the new installation.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
