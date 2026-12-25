@@ -134,13 +134,13 @@ Use `dx run --target NAME --compose-providers ... --invoke CALL` to [invoke a co
 The [component export reader](docs/spec/sections.md) checks the exact instance name in provider binaries before validating WIT signatures.
 The same [binary section reader](docs/spec/sections.md) now checks provider and composed guest imports directly.
 The [component composer](docs/spec/providers.md#composing-a-guest) now writes its binary wrapper in dX for exact selected providers.
-Use `dx deps --json --wit --provider-dependency NAME` to [index providers owned by an editable dependency](docs/spec/providers.md#indexing-an-editable-dependency).
+Use `dx deps --json --wit --provider-dependency NAME` to [index providers owned by an editable or pinned dependency](docs/spec/providers.md#indexing-a-dependency).
 Repeat `--provider-dependency NAME` with `--resolve` to [compare editable dependencies and local providers](docs/spec/providers.md#resolving-providers-from-dependencies) and choose a dependency provider as `NAME/ID`.
 Use `--provider-target NAME TARGET` with `--artifacts TRIPLE PROFILE` to [verify published files owned by a selected dependency](docs/spec/providers.md#locating-published-artifacts).
 Use the same dependency and build target flags with [`dx build --compose-providers`](docs/spec/providers.md#composing-a-guest) and [`dx run --compose-providers`](docs/spec/providers.md#running-a-composed-guest) to use those components.
 
-Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
-If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
+Git snapshots now include [root WIT and provider manifests](docs/spec/dependencies.md) alongside dX sources.
+If the same commit was locked without its `wit/*.wit` or `host/<id>/provider.json` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
 
 Library discovery now reads [`lib.dx`](docs/spec/dependencies.md#checking-a-library-declaration) beside the entry file.
 Rename `dx.lib` to `lib.dx`, update Git pins to migrated providers and run `dx fetch` to rebuild the lockfile.
@@ -157,8 +157,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Include provider manifests from pinned Git dependencies in the verified package snapshot and make them available to dependency provider indexing.
-Check manifest identity and file digests during offline reads while keeping builder execution and artifact deployment separate from fetching.
+Resolve application imports against provider manifests from pinned Git dependencies alongside editable and local implementations.
+Keep exact version and grant checks, qualify candidates with their dependency nickname and verify the lock before using their manifests.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

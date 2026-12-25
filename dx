@@ -1489,25 +1489,32 @@ component_target() {
 }
 # Resolves an editable provider relative to the caller's granted workspace.
 provider_dependency_location() (
-  local run_module dependency entry_relative library directory destination
-  local compiler=$1 root=$2 dir=$3 provider_dependency=$4 work=
+  local run_module dependency entry_relative library directory destination kind
+  local compiler=$1 root=$2 dir=$3 provider_dependency=$4 query=${5:---editable-provider} work=
   entry_relative=.
   if [[ $dir != "$root" ]]; then entry_relative=${dir#"${root%/}/"}; fi
   # Cache the checkout helper even when the caller supplies the compiler explicitly.
   compiler_choice=default prepare_manifest_tool "$compiler" dependency-report || { echo 'Cannot prepare dependency reporter.' >&2; exit 1; }
   dependency=$("${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" \
-    --editable-provider "$provider_dependency")
-  library=${dependency%%$'\n'*}
-  directory=${dependency#*$'\n'}
+    "$query" "$provider_dependency")
+  {
+    if [[ $query == --provider-index ]]; then IFS= read -r kind; fi
+    IFS= read -r library
+    IFS= read -r directory
+  } <<<"$dependency"
   lexical_source "${root%/}/$directory"
   destination=$resolved
   if [[ ( $destination != "$root" && $destination != "${root%/}/"* ) ||
         ! -f $destination/lib.dx || -L $destination/lib.dx ]] ||
      [[ $(cd -P -- "$destination" && pwd -P) != "$destination" ]]; then
-    echo 'Expected an editable provider library inside the workspace without symlinks.' >&2
+    echo 'Expected a provider library inside the workspace without symlinks.' >&2
     exit 1
   fi
-  printf '%s\n' "$library" "$directory" "$destination"
+  if [[ $query == --provider-index ]]; then
+    printf '%s\n' "$destination" "$dependency"
+  else
+    printf '%s\n' "$library" "$directory" "$destination"
+  fi
 )
 
 # Records an editable dependency once for resolution or composition.
@@ -1694,12 +1701,30 @@ dependencies() {
     exit 1
   fi
   if [[ -n $provider_dependency ]]; then
-    local dependency library directory destination
-    dependency=$(provider_dependency_location "$compiler" "$root" "$dir" "$provider_dependency")
-    { IFS= read -r library; IFS= read -r directory; IFS= read -r destination; } <<<"$dependency"
+    local dependency library directory destination kind repository commit digest wit provider_index_fd
+    dependency=$(provider_dependency_location "$compiler" "$root" "$dir" "$provider_dependency" --provider-index)
+    exec {provider_index_fd}<<<"$dependency"
+    {
+      IFS= read -r destination
+      IFS= read -r kind
+      IFS= read -r library
+      IFS= read -r directory
+    } <&"$provider_index_fd"
     cd -P -- "$destination"
-    component_target "$compiler" "$root" "" "" "$query" "" \
-      --provider-dependency "$provider_dependency" "$library" "$directory" -- "" wit
+    if [[ $kind == git ]]; then
+      {
+        IFS= read -r repository
+        IFS= read -r commit
+        IFS= read -r digest
+        IFS= read -r wit
+      } <&"$provider_index_fd"
+      component_target "$compiler" "$root" "" "" "$query" "" \
+        --pinned-provider-dependency "$provider_index_fd" "$provider_dependency" "$library" "$directory" \
+        "$repository" "$commit" "$digest" -- "" "$wit"
+    else
+      component_target "$compiler" "$root" "" "" "$query" "" \
+        --provider-dependency "$provider_dependency" "$library" "$directory" -- "" wit
+    fi
     exit
   fi
   if [[ $query == wit* && -z $name ]]; then

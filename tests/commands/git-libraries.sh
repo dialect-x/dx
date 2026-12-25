@@ -30,10 +30,14 @@ exercise() (
   fixture_git init -q --object-format="$format" "$lib"
   cd "$work/app-$format"
   entry=$PWD/main.dx
-  mkdir -p "$lib/src" "$lib/wit/examples"
+  mkdir -p "$lib/src" "$lib/wit/examples" "$lib/host/default/examples" "$lib/host/compact"
   printf '%s\n' 'package dx:messages@1.0.0;' 'interface greeting { message: func() -> string; }' > "$lib/wit/api.wit"
   printf '%s\n' 'world app { export greeting; }' > "$lib/wit/app.wit"
   printf '\xff' > "$lib/wit/examples/ignored.wit"
+  printf '%s\n' '{"id":"default","module":"dx:messages/greeting@1.0.0","platform":"linux-x86-64","abi":"component","features":[],"functions":[{"name":"message","signature":"() -> string","grant":"greeting"}]}' > "$lib/host/default/provider.json"
+  sed 's/"default"/"compact"/' "$lib/host/default/provider.json" > "$lib/host/compact/provider.json"
+  printf '\xff' > "$lib/host/default/build.json"
+  printf '\xff' > "$lib/host/default/examples/provider.json"
   printf %s '(library "messages" (source "src") (expose api))' > "$lib/lib.dx"
   printf %s '(import value) (fn message [] text/T (value/get-message))' > "$lib/src/api.dx"
   settings='src/labels 🌱.json'
@@ -70,7 +74,8 @@ pin = lock['libraries']['messages']
 assert lock['roots']['n'] == 'messages'
 assert pin['commit'] == sys.argv[1]
 assert re.fullmatch('[a-f0-9]{64}', pin['digest'])
-assert pin['files'] == sorted(['lib.dx', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2],
+assert pin['files'] == sorted(['host/compact/provider.json', 'host/default/provider.json',
+                               'lib.dx', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2],
                                'wit/api.wit', 'wit/app.wit'])
 cache = pathlib.Path('_build/dx-deps') / pin['digest']
 lines = ''.join(f"{hashlib.sha256((cache / name).read_bytes()).hexdigest()}  {name}\n" for name in pin['files'])
@@ -86,6 +91,9 @@ PY
   cmp "$lib/wit/api.wit" "$cached/wit/api.wit"
   cmp "$lib/wit/app.wit" "$cached/wit/app.wit"
   test ! -e "$cached/wit/examples/ignored.wit"
+  cmp "$lib/host/default/provider.json" "$cached/host/default/provider.json"
+  test ! -e "$cached/host/default/build.json"
+  test ! -e "$cached/host/default/examples/provider.json"
   cp ../altered dx.lock
   reject 'differs from dx.lock' fetch
   cmp ../altered dx.lock
@@ -94,6 +102,32 @@ PY
   check 0 fetch --locked .
   cmp ../original dx.lock
   mv "$lib" "$lib.offline"
+  # Only the lock inventory can contribute an implementation to the offline index.
+  mkdir "$cached/host/unlisted"
+  sed 's/"default"/"unlisted"/' "$cached/host/default/provider.json" > "$cached/host/unlisted/provider.json"
+  index=(deps --json --wit --provider-dependency n)
+  check 0 "${index[@]}"
+  python3 -I - "$cached" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+report = json.loads(Path('../out').read_bytes())
+entry = json.loads(Path('dx.lock').read_bytes())['libraries']['messages']
+assert report == {
+    'dependency': {'nickname': 'n', 'library': 'messages', 'directory': sys.argv[1]},
+    'git': {key: entry[key] for key in ('repository', 'commit', 'digest')},
+    'package': 'dx:messages@1.0.0', 'interfaces': ['dx:messages/greeting@1.0.0'],
+    'worlds': ['dx:messages/app@1.0.0'], 'providers': ['compact', 'default'],
+}
+PY
+  printf changed > "$cached/host/compact/provider.json"
+  reject 'differs from dx.lock' "${index[@]}"
+  rm "$cached/host/compact/provider.json"
+  ln -s ../default/provider.json "$cached/host/compact/provider.json"
+  reject 'host/compact/provider.json' "${index[@]}"
+  rm "$cached/host/compact/provider.json"
+  cp "$lib.offline/host/compact/provider.json" "$cached/host/compact/provider.json"
   check 0 check "$entry"
   check 0 build "$entry" -o app.wasm --source-map
   python3 -I - "$value" "$cached/$settings" <<'PY'
@@ -119,6 +153,7 @@ PY
 
   # Offline verification covers both WIT files even for a pure dX consumer.
   printf changed > "$cached/wit/api.wit"
+  reject 'differs from dx.lock' "${index[@]}"
   reject 'differs from dx.lock' check "$entry"
   cp "$lib.offline/wit/api.wit" "$cached/wit/api.wit"
   rm "$cached/wit/app.wit"
@@ -174,7 +209,8 @@ PY
   cp dx.lock ../updated
   python3 -I -c 'import json, sys
 assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
-    "lib.dx", "src/api.dx", "src/unused.dx", "src/value.dx", "wit/api.wit", "wit/app.wit"]' < dx.lock
+    "host/compact/provider.json", "host/default/provider.json", "lib.dx",
+    "src/api.dx", "src/unused.dx", "src/value.dx", "wit/api.wit", "wit/app.wit"]' < dx.lock
   printf %s '(library "app")' > lib.dx
   reject 'stale dx.lock' deps
   cp ../source "$lib/src/value.dx"

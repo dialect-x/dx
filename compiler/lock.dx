@@ -43,8 +43,22 @@
 ; Lists staged files in lock order with the digest of their UTF-8 inventory.
 (struct Inventory [(files (array/T text/T)) (digest text/T)] :derive [json/Encode])
 
+; Encodes the root WIT filenames and digests from a verified snapshot for the launcher.
+; The directory in the output is relative to the launcher while the base identifies stored source keys.
+(fn snapshot-wit [(snapshot Snapshot) (base text/T) (directory text/T) (nickname text/T)] (result/T text/T text/T)
+  (let/* [
+    (files (array/filter (get (get snapshot entry) files) (lambda [file] (text/ends-with file ".wit"))))
+    (_ (if (= (array/length files) 0) (raise (text/format "No locked WIT files for dependency '" nickname "'")) ()))
+    (items (try/result (array/try-map files (lambda [(file text/T)] (result/T text/T text/T)
+      (let/* [
+        (source (match (map/get (get snapshot sources) (path/join base file))
+          ((Some value) value)
+          (_ (trap))))
+        (leaf (match (path/file-name file) ((Some part) part) (_ (trap))))]
+        (variant _ Ok (text/format (try/result (hash source)) ":" leaf)))))))]
+    (variant _ Ok (text/format ":pin:" directory ":" (text/join items ":")))))
+
 ; Encodes the verified WIT filenames and their digests for a single launcher argument.
-; Snapshot paths exclude colons and line breaks.
 (fn wit-package [(plan Plan) (dep manifest/WitPackage)] (result/T text/T text/T)
   (match dep
     ((Local dir) (variant _ Ok dir))
@@ -54,17 +68,8 @@
         (base (path/resolve (get plan directory) (path/parent dir)))
         (snapshot (match (map/get (get plan snapshots) base)
           ((Some item) item)
-          (_ (raise (text/format "Missing locked WIT dependency '" name "'")))))
-        (files (array/filter (get (get snapshot entry) files) (lambda [file] (text/ends-with file ".wit"))))
-        (_ (if (= (array/length files) 0) (raise (text/format "No locked WIT files for dependency '" name "'")) ()))
-        (items (try/result (array/try-map files (lambda [(file text/T)] (result/T text/T text/T)
-          (let/* [
-            (source (match (map/get (get snapshot sources) (path/join base file))
-              ((Some value) value)
-              (_ (trap))))
-            (leaf (match (path/file-name file) ((Some part) part) (_ (trap))))]
-            (variant _ Ok (text/format (try/result (hash source)) ":" leaf)))))))]
-        (variant _ Ok (text/format ":pin:" dir ":" (text/join items ":")))))))
+          (_ (raise (text/format "Missing locked WIT dependency '" name "'")))))]
+        (snapshot-wit snapshot base dir name)))))
 
 (fn/private fingerprint [(dir text/T) (files (array/T text/T)) (load source/Loader)
   (sources (option/T (map/T text/T text/T)))] (result/T text/T text/T)

@@ -65,17 +65,19 @@ With `--target NAME`, discovery still starts at `DIR/host` when the selected WIT
 Plain `--wit` leaves the host tree untouched.
 Neither form selects an implementation or grants runtime permissions.
 
-## Indexing an editable dependency
+## Indexing a dependency
 
-From the caller's package directory, use `dx deps --json --wit --provider-dependency NAME` to index the providers owned by a direct path dependency.
+From the caller's package directory, use `dx deps --json --wit --provider-dependency NAME` to index the providers owned by a direct path or pinned Git dependency.
 `NAME` is the dependency nickname from the caller's `lib.dx`.
 Use `--workspace DIR` before `--json` when the dependency is a sibling inside the granted workspace.
 
-The launcher reads the dependency's root `wit/` and its `host/<id>/provider.json` files.
+For an editable dependency, the launcher reads its root `wit/` and its `host/<id>/provider.json` files.
 The response includes the dependency's `nickname`, declared `library` name and workspace-relative `directory` alongside the WIT package and sorted provider IDs.
 Each ID belongs to its declaring package, so separate dependencies can both declare an implementation called `default`.
-The command reads only the selected dependency's declarations and leaves its builders and artifacts untouched.
-Git pins and transitive dependencies are outside this query.
+For a pinned dependency, the compiler checks the lock before indexing the selected manifest bytes and WIT files from its verified snapshot.
+The report adds a `git` object with the repository, full commit and inventory digest.
+Refresh older locks with `dx fetch` if their inventories predate provider manifests.
+Indexing leaves builders and artifacts untouched.
 
 ## Checking an application
 
@@ -143,7 +145,7 @@ A dependency provider's candidate ID is `NAME/ID`, while a local provider keeps 
 For example, `--select-provider display/default` selects provider `default` from dependency `display`.
 Exact interface versions, signatures, runtime features and grants are checked as for local providers.
 The command reads provider manifests and does not build either package.
-Use [the dependency index](#indexing-an-editable-dependency) first to see the IDs owned by one dependency.
+Use [the dependency index](#indexing-a-dependency) first to see the IDs owned by one dependency.
 Use [published artifact lookup](#locating-published-artifacts) to inspect builds owned by the dependency.
 Use [composition](#composing-a-guest) to link and run the selected builds.
 

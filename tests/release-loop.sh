@@ -1385,6 +1385,7 @@ JSON
 
 # Fetch a provider with imported data under the installed launcher's Node blocker.
 check_git_fetch() (
+  local source=${BASH_SOURCE[0]%/*}/..
   mkdir "$work/git workspace"
   cd "$work/git workspace"
   mkdir app child 'pin λ'
@@ -1392,6 +1393,9 @@ check_git_fetch() (
   echo '(library "pin" (expose api))' > 'pin λ/lib.dx'
   echo '(import "labels.json" :as cfg) (fn value [] i32/T (cfg/count))' > 'pin λ/api.dx'
   echo '{"count":42}' > 'pin λ/labels.json'
+  mkdir -p 'pin λ/wit' 'pin λ/host/viewport-wasmtime'
+  cp "$source/app/viewport/wit/"*.wit 'pin λ/wit/'
+  cp "$source/host/viewport-native.json" 'pin λ/host/viewport-wasmtime/provider.json'
   git -C 'pin λ' add .
   git -C 'pin λ' -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false \
     -c core.hooksPath=/dev/null commit -qm provider
@@ -1415,6 +1419,9 @@ check_git_fetch() (
   cmp original app/dx.lock
   cmp 'pin λ/labels.json' app/_build/dx-deps/*/labels.json
   mv 'pin λ' offline
+  dx deps --workspace . --json --wit --provider-dependency p app > pinned-providers.json
+  grep -Fq "\"repository\":\"../pin λ\",\"commit\":\"$commit\"" pinned-providers.json
+  grep -Fq '"providers":["viewport-wasmtime"]' pinned-providers.json
   if dx fetch --workspace . app > stdout 2> stderr; then exit 1; else [[ $? == 1 ]]; fi
   cmp original app/dx.lock
   [[ ! -e dx.lock && ! -s stdout ]]

@@ -1,12 +1,16 @@
+(import git-tree)
 (import library)
 (import lock)
 (import manifest)
 (import std/array)
+(import std/base64)
 (import std/cli)
+(import std/map)
 (import std/option)
 (import std/path)
 (import std/result)
 (import std/text)
+(import std/utf8)
 
 ; Formats a file error for the compiler and its dependency reporter.
 (fn read-error [(error cli/TextReadError)] text/T
@@ -59,12 +63,13 @@
               (1 (get world id))
               (_ (array/get packages (- i 2))))))))))))
 
-; Locates a direct editable dependency and reads its library name within the workspace preopen.
-(fn editable-provider-lines [(dir text/T) (nickname text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+(fn/private provider-root [(dir text/T) (workspace text/T)] (result/T manifest/T text/T)
+  (let file (path/join dir "lib.dx")
+    (manifest/read (try/result (read file) :map-error (lambda [why] (text/format file ": " why))) :directory workspace)))
+
+(fn/private editable-provider [(data manifest/T) (dir text/T) (nickname text/T) (workspace text/T)]
+  (result/T (array/T text/T) text/T)
   (let/* [
-    (file (path/join dir "lib.dx"))
-    (input (try/result (read file) :map-error (lambda [why] (text/format file ": " why))))
-    (data (try/result (manifest/read input :directory workspace)))
     (edge (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) nickname)))
       ((Some edge) edge)
       (_ (raise (text/format "Expected a direct editable dependency named " nickname)))))
@@ -76,6 +81,48 @@
     (source (try/result (read manifest) :map-error (lambda [why] (text/format manifest ": " why))))
     (provider (try/result (manifest/read source :directory workspace)))]
     (variant _ Ok (array/literal text/T (get provider name) owner))))
+
+; Locates a direct editable dependency and reads its library name within the workspace preopen.
+(fn editable-provider-lines [(dir text/T) (nickname text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+  (editable-provider (try/result (provider-root dir workspace)) dir nickname workspace))
+
+(fn/private pinned-provider [(data manifest/T) (dir text/T) (nickname text/T) (workspace text/T)]
+  (result/T (array/T text/T) text/T)
+  (let/* [
+    (input (try/result (lockfile (path/join dir "dx.lock"))))
+    (plan (try/result (lock/resolve dir data input (lambda [file]
+      (result/map-error (cli/read-file-text file :follow false) read-error)) workspace)))
+    (edge (match (array/find (get (get plan root) dependencies) (lambda [item] (text/= (get item nickname) nickname)))
+      ((Some item) item)
+      (_ (trap))))
+    (base (path/resolve dir (get edge directory)))
+    (snapshot (match (map/get (get plan snapshots) base)
+      ((Some item) item)
+      (_ (trap))))
+    (pin (get snapshot entry))
+    (wit (try/result (lock/snapshot-wit snapshot base "wit" nickname)))
+    (paths (array/filter (get pin files) git-tree/provider-path))
+    (_ (if (= (array/length paths) 0) (raise (text/format "No locked provider manifests for dependency '" nickname "'")) ()))
+    (rows (try/result (array/try-map paths (lambda [file] (result/T text/T text/T)
+      (let/* [
+        (source (match (map/get (get snapshot sources) (path/join base file))
+          ((Some value) value)
+          (_ (trap))))
+        (bytes (try/result (utf8/encode source) :map-error (lambda [_] "Invalid UTF-8 in locked provider manifest")))]
+        (variant _ Ok (text/format (base64/encode bytes) "\t" file)))))))
+    (header (array/literal text/T "git" (get (get snapshot manifest) name) base
+      (get pin repository) (get pin commit) (get pin digest) wit))]
+    (match (array/concat (array/literal _ header rows))
+      ((Some lines) (variant _ Ok lines))
+      (_ (raise "Too many locked provider manifests")))))
+
+; Frames the owner identity and carries verified manifest bytes for a direct Git dependency.
+(fn provider-index-lines [(dir text/T) (nickname text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+  (let root (try/result (provider-root dir workspace))
+    (if (array/any (get root git) (lambda [pin] (text/= (get pin nickname) nickname)))
+      (pinned-provider root dir nickname workspace)
+      (let fields (try/result (editable-provider root dir nickname workspace))
+        (variant _ Ok (array/literal text/T "editable" (array/get fields 0) (array/get fields 1)))))))
 
 ; Describes the current dependency graph in either supported output format.
 (fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)

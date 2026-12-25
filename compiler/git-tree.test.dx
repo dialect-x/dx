@@ -27,6 +27,14 @@
       (_ false))
       (result/is-err (sources (text/format (row "lib.dx") (row "wit/link.wit" "120000")))))))
 
+(test "the source pass takes provider manifests for each implementation"
+  (let tree (text/format (row "lib.dx") (row "host/compact/provider.json") (row "host/rust/provider.json")
+    (row "host/rust/build.json") (row "host/rust/examples/provider.json") (row "out/provider.json"))
+    (and (match (sources tree)
+      ((Ok (:array {path "lib.dx"} {path "host/compact/provider.json"} {path "host/rust/provider.json"})) true)
+      (_ false))
+      (result/is-err (sources (text/format (row "lib.dx") (row "host/link/provider.json" "120000")))))))
+
 (test "tree data requests preserve import order with full SHA-256 object IDs"
   (let/* [
     (id "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")

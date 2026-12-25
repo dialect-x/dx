@@ -438,7 +438,7 @@ component_command() (
     decoder=$run_module
   fi
   if [[ $artifact == wit* ]]; then
-    local header action=--index candidate= publish= builder= id= build_dir=
+    local header action=--index candidate= publish= builder= id= build_dir= index_fd=
     local -a plan=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -476,6 +476,11 @@ component_command() (
       action=--index-dependency
       plan=("${selection[@]:1}")
       component_discover
+    elif [[ ${selection[0]-} == --pinned-provider-dependency ]]; then
+      action=--index-pinned-dependency
+      index_fd=${selection[1]}
+      plan=("${selection[@]:2}")
+      selection=()
     elif [[ ${selection[0]-} == --discover-providers ]]; then
       action=--discover-providers
       component_discover
@@ -483,7 +488,12 @@ component_command() (
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"
     {
-      for path in "${selection[@]}"; do component_manifest "$path"; done
+      if [[ -n $index_fd ]]; then
+        cat <&"$index_fd"
+        printf '\n'
+      else
+        for path in "${selection[@]}"; do component_manifest "$path"; done
+      fi
       component_tool component wit --no-docs --json "$work/wit"
     } >"$work/graph"
     if [[ -n $builder ]]; then

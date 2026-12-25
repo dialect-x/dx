@@ -24,12 +24,15 @@
     (_ (raise "Incomplete component report input"))))
 
 ; Matches the UTF-8 decoder of the portable host, including one optional leading byte order mark.
-(fn/private manifest [(path text/T) (input (iter/T text/T))] (result/T provider/File text/T)
+(fn/private manifest-bytes [(path text/T) (encoded text/T)] (result/T provider/File text/T)
   (let/* [
-    (bytes (try/result (base64/decode (try/result (line input))) :map-error (lambda [_] "Invalid Base64 provider input")))
+    (bytes (try/result (base64/decode encoded) :map-error (lambda [_] "Invalid Base64 provider input")))
     (value (try/result (utf8/decode bytes) :map-error (lambda [_] "The encoded data was not valid for encoding utf-8")))
     (source (if (text/starts-with value "\ufeff") (text/slice-code-units value 1 (text/code-unit-length value)) value))]
     (variant _ Ok (new provider/File path source))))
+
+(fn/private manifest [(path text/T) (input (iter/T text/T))] (result/T provider/File text/T)
+  (manifest-bytes path (try/result (line input))))
 
 (fn/private selection [(args (array/T text/T)) (input (iter/T text/T)) (files (vector/T provider/File))
   (dependencies (vector/T provider/ScopedFile))] (result/T (option/T provider/Target) text/T)
@@ -84,10 +87,14 @@
 (struct/private DependencyOwner [(nickname text/T) (library text/T) (directory text/T)] :derive [json/Encode])
 (struct/private DependencyIndex [(dependency DependencyOwner) (package text/T) (interfaces (array/T text/T))
   (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
+(struct/private GitPin [(repository text/T) (commit text/T) (digest text/T)] :derive [json/Encode])
+(struct/private PinnedDependencyIndex [(dependency DependencyOwner) (git GitPin) (package text/T)
+  (interfaces (array/T text/T)) (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
 
 (fn/private index-report [(header text/T) (world text/T) (source text/T) (structured bool/T)
   (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)
-  (owner (option/T DependencyOwner) :default (variant _ None))] (result/T text/T text/T)
+  (owner (option/T DependencyOwner) :default (variant _ None))
+  (pin (option/T GitPin) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     ({:graph :info} (try/result (read-index header world source)))
     (root (get info package))
@@ -95,7 +102,10 @@
     (plain (= (array/length ids) 0))]
     (if structured
       (result/map-error (match owner
-        ((Some dependency) (json/write (new DependencyIndex dependency root (get info interfaces) (get info worlds) ids)))
+        ((Some dependency)
+          (match pin
+            ((Some git) (json/write (new PinnedDependencyIndex dependency git root (get info interfaces) (get info worlds) ids)))
+            (_ (json/write (new DependencyIndex dependency root (get info interfaces) (get info worlds) ids)))))
         (_ (if plain (json/write info)
           (json/write (new Checked root (get info interfaces) (get info worlds) ids))))) (lambda [_] "Invalid WIT index"))
       (variant _ Ok (text/format "(package " (json/quote root)
@@ -385,6 +395,19 @@
         (owner (variant option/T Some (new DependencyOwner nickname library directory)))
         (output (try/result (index-report header "" (text/join-iter input "\n") true
           :files files :discovered true :owner owner)))]
+        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--index-pinned-dependency" "wit-json" header "" nickname library directory repository commit digest)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (rows (array/of-iter (iter/take-while input (lambda [row] (! (text/= row ""))))))
+        (files (try/result (array/try-map rows (lambda [row] (result/T provider/File text/T)
+          (match (text/split-once row "\t")
+            ((Some [encoded path]) (manifest-bytes path encoded))
+            (_ (raise "Invalid locked provider input")))))))
+        (owner (variant option/T Some (new DependencyOwner nickname library directory)))
+        (pin (variant option/T Some (new GitPin repository commit digest)))
+        (output (try/result (index-report header "" (text/join-iter input "\n") true
+          :files files :discovered true :owner owner :pin pin)))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--check-provider-artifacts" "wit-json" header world target triple profile id path :rest paths)
       (let/* [

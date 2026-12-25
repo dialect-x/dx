@@ -64,7 +64,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
         deps) printf '%s\n' \
           'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
           'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
-          'Use --json --wit --provider-dependency NAME to index providers owned by an editable dependency.' \
+          'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
           'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
           'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
           'Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.' \
@@ -356,7 +356,7 @@ Use --stdio FILE.dx to send test or list on separate lines and read one JSON rep
 describe deps 'List dependencies.' \
 'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.
 The index excludes dependency packages and does not require the guest source.
-Use --json --wit --provider-dependency NAME to index providers owned by an editable dependency.
+Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.
 Use --wit with --provider FILE or --discover-providers to check complete implementations.
 Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.
 Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files.

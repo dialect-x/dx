@@ -13,9 +13,15 @@
 ; Pairs a checked relative path with the full object ID to request from Git.
 (struct Blob [(path text/T) (id text/T)] :derive [json/Decode])
 
-; Selects dX sources and the files of the root WIT package before data import discovery.
+; Recognizes a provider manifest directly inside an implementation directory.
+(fn provider-path [(path text/T)] bool/T
+  (match (text/split path "/")
+    ((:array "host" _ "provider.json") true)
+    (_ false)))
+
+; Selects dX sources, root WIT files and provider manifests before data import discovery.
 (fn source-path [(path text/T)] bool/T
-  (or (text/ends-with path ".dx")
+  (or (text/ends-with path ".dx") (provider-path path)
     (and (text/ends-with path ".wit")
       (match (text/split path "/")
         ((:array "wit" _) true)

@@ -586,8 +586,8 @@ def check_dependency_index(root):
             'worlds': ['dx:viewport/widget@0.1.0'], 'providers': ['default'],
         }
     assert not (workspace / 'app/out').exists()
-    for missing in ('pinned', 'unknown'):
-        assert 'Expected a direct editable dependency' in run(1, *query, missing, app, invalid=True)
+    assert 'missing dx.lock' in run(1, *query, 'pinned', app, invalid=True)
+    assert 'Expected a direct editable dependency' in run(1, *query, 'unknown', app, invalid=True)
     assert 'without symlinks' in run(1, *query, 'linked', app, invalid=True)
     outside = ['deps', '--workspace', app, '--json', '--wit', '--provider-dependency', 'narrow', app]
     assert 'inside the workspace' in run(1, *outside, invalid=True)
