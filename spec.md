@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/run-wasm.sh cli-recovery-session` to check [seven successive edits](tests/wasm/cli-recovery-session/edits.sh) in [one compiler session](tests/wasm/cli-recovery-session/run.sh) without Node.
-The Wasm clients exercise packed fields, SIMD data, typed callbacks, null traps, table updates and array copies.
+Run `tests/run-wasm.sh cli-array-recovery cli-callback-recovery` to check [packed 16-bit arrays](tests/wasm/cli-array-recovery/word.wast) and [null exception references](tests/wasm/cli-callback-recovery/exceptions.sh) without Node.
+Each fixture pairs an original module with a recovered one in both directions.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the packed 16-bit array exchange in `tests/cli-recovery.mjs` to Wasmtime.
-Check both directions between original and recovered modules, signed and unsigned reads, mutations, incompatible byte arrays and bounds traps.
+Move the 64-bit table diagnostics and cross-module checks in `tests/cli-recovery.mjs` to Wasmtime.
+Check operand widths, re-exported table identity, growth, overlapping operations and out-of-bounds traps without narrowing indices.
 
 ## Bootstrap details
 

@@ -91,7 +91,8 @@ Use `cli-recovery-pipeline` for [Wasm and WAT pipes, export selection and launch
 Use `cli-recovery-session` for [successive edits of a recovered module](../../../../../tests/wasm/cli-recovery-session/run.sh) and [typed callbacks, tables and arrays](../../../../../tests/wasm/cli-recovery-session/edits.sh).
 Use `cli-recovery-input` for [long UTF-8 labels, empty export names and exact byte offsets](../../../../../tests/wasm/cli-recovery-input/run.sh).
 The [dX fixture](../../../../../tests/wasm/cli-recovery-input/check.dx) changes SIMD lane and atomic fence operands in valid modules and computes the expected offsets independently of the reader.
-Use `cli-array-recovery` for [recursive arrays and independently recovered records](../../../../../tests/wasm/cli-array-recovery/run.sh).
+Use `cli-array-recovery` for [recursive arrays and independently recovered records](../../../../../tests/wasm/cli-array-recovery/run.sh) and [packed array exchange](../../../../../tests/wasm/cli-array-recovery/word.wast).
+Use `cli-callback-recovery` to [link null exception references](../../../../../tests/wasm/cli-callback-recovery/exceptions.sh) across original and recovered modules in both directions.
 Add `cli-recovery` for the remaining file-based recovery checks.
 For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.

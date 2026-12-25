@@ -38,3 +38,18 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/records.wast"
 source "$fixtures/subtype.sh"
 source "$fixtures/cyclic.sh"
 source "$fixtures/packed.sh"
+
+# Share the same two instances across both directions of the packed array exchange.
+wasm-tools parse "$fixtures/word.wat" -o "$work/word.wasm"
+recover_module word recovered-word
+[[ $(grep -Fo 'u16-array/T' "$work/recovered-word.dx" | wc -l) -eq 1 ]]
+grep -Fq 'byte-array/T' "$work/recovered-word.dx"
+{
+  binary_module word '$original'
+  binary_module recovered-word '$rebuilt'
+  echo '(register "make" $original) (register "use" $rebuilt)'
+  cat "$fixtures/word.wast"
+  echo '(register "make" $rebuilt) (register "use" $original)'
+  cat "$fixtures/word.wast"
+} >"$work/word.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/word.wast"
