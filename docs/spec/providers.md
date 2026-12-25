@@ -264,6 +264,19 @@ If verification succeeds, the bundle records the plan from the current staged in
 The publisher replaces the inventory after both artifacts are available and keeps earlier files available to readers of the previous inventory.
 A failed composition or verification leaves the previous inventory and its files usable.
 
+### Inspecting a published bundle
+
+On Linux amd64, use `dx deps --bundle DIR --json` to verify a published bundle and print the captured plan.
+
+```sh
+dx deps --bundle dist/widget --json
+```
+
+Inspection checks both artifact digests, verifies that the plan describes the captured component and validates the component with wasm-tools.
+The original guest and provider sources and builds can be absent.
+Paths in the report describe the inputs at composition time.
+Invalid artifacts produce a diagnostic and no JSON output.
+
 ## Inspecting a composition plan
 
 On Linux amd64, add `--composition-plan` to a `dx deps --json --target NAME --resolve PLATFORM component --artifacts TRIPLE PROFILE` request.

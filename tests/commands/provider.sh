@@ -1162,16 +1162,24 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
         assert artifact.stem == role + '-' + hashlib.sha256(artifact.read_bytes()).hexdigest()
     bundle_paths = set(bundle.iterdir())
     invoke_bundle = ['--bundle', bundle, '--invoke', 'answer()']
+    inspect_bundle = ['--bundle', bundle, '--json']
+
+    def reject_bundle(message):
+        invoked = run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
+        inspected = run(1, 'deps', *inspect_bundle, cwd=app, invalid=True)
+        assert message in invoked and message in inspected, (invoked, inspected)
+
     assert run(0, 'run', *invoke_bundle, cwd=app).strip() == '85'
+    assert run(0, 'deps', *inspect_bundle, cwd=app).encode() == bundle_plan.read_bytes()
     for role, file in zip(('component', 'composition-plan'), (bundle_component, bundle_plan)):
         original = file.read_bytes()
         file.write_bytes(original + b' ')
-        assert 'Bundle artifact digest differs: ' + role in run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
+        reject_bundle('Bundle artifact digest differs: ' + role)
         file.write_bytes(original)
     saved = bundle_plan.with_suffix('.saved')
     bundle_plan.rename(saved)
     bundle_plan.symlink_to(saved.name)
-    assert 'Expected a regular bundle file' in run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
+    reject_bundle('Expected a regular bundle file')
     bundle_plan.unlink()
     saved.rename(bundle_plan)
     run(0, 'build', *compose, *pick, *verify, *bundle_args, cwd=app)
@@ -1218,17 +1226,18 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     updated_inventory = manifest.read_bytes()
     assert run(0, 'run', *invoke_bundle, cwd=app).strip() == '86'
     manifest.write_text(json.dumps({**published, 'files': [updated[0], published['files'][1]]}))
-    assert 'Composition plan does not describe the bundled component' in run(
-        1, 'run', *invoke_bundle, cwd=app, invalid=True)
-    guest_digest = plan['guestSha256']
-    guest_file = bundle / f'component-{guest_digest}.wasm'
-    guest_file.write_bytes(guest.read_bytes())
-    open_plan = json.dumps({**report, 'composition': {**plan, 'composedSha256': guest_digest}}).encode()
-    open_file = bundle / f'composition-plan-{hashlib.sha256(open_plan).hexdigest()}.json'
-    open_file.write_bytes(open_plan)
-    manifest.write_text(json.dumps({**published, 'files': [
-        {'role': 'component', 'path': guest_file.name}, {'role': 'composition-plan', 'path': open_file.name}]}))
-    assert 'Component still imports' in run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
+    reject_bundle('Composition plan does not describe the bundled component')
+    for candidate, diagnostic in [(guest.read_bytes(), 'Component still imports'),
+                                  (binary + b'\x04\x01\x00', 'unexpected end-of-file')]:
+        digest = hashlib.sha256(candidate).hexdigest()
+        component_file = bundle / f'component-{digest}.wasm'
+        component_file.write_bytes(candidate)
+        candidate_plan = json.dumps({**report, 'composition': {**plan, 'composedSha256': digest}}).encode()
+        plan_file = bundle / f'composition-plan-{hashlib.sha256(candidate_plan).hexdigest()}.json'
+        plan_file.write_bytes(candidate_plan)
+        manifest.write_text(json.dumps({**published, 'files': [
+            {'role': 'component', 'path': component_file.name}, {'role': 'composition-plan', 'path': plan_file.name}]}))
+        reject_bundle(diagnostic)
     manifest.write_bytes(updated_inventory)
     assert bundle_component.read_bytes() == binary and json.loads(bundle_plan.read_bytes()) == report
     editable.write_bytes(editable_bytes)
@@ -1270,6 +1279,8 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     detached = bundle.rename(root / 'detached bundle')
     app.rename(root / 'retired package')
     assert run(0, 'run', '--bundle', detached, '--invoke', 'answer()', cwd=root).strip() == '86'
+    assert run(0, 'deps', '--bundle', detached, '--json', cwd=root).encode() == updated_report
+    assert run(0, 'deps', '--json', '--bundle', detached, cwd=root).encode() == updated_report
 
     pure = workspace / 'pure'
     (pure / 'wit').mkdir(parents=True)

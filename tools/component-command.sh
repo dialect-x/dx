@@ -787,19 +787,25 @@ invoke_component() {
   return "$status"
 }
 
-# Verifies the published artifacts before making the captured component executable.
-run_component_bundle() (
+# Verifies the published artifacts before reporting the plan or invoking the component.
+use_component_bundle() (
   set -eo pipefail
-  local bundle work run_module
-  type -P wasmtime wasm-tools >/dev/null || { echo 'Running a component bundle requires Wasmtime and wasm-tools on PATH.' >&2; exit 1; }
+  local bundle work run_module request=$2
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
+    { echo 'Component bundles require the native Linux amd64 launcher.' >&2; exit 2; }
+  type -P wasmtime wasm-tools >/dev/null || { echo 'Component bundles require Wasmtime and wasm-tools on PATH.' >&2; exit 1; }
   bundle=$(cd -P -- "$1" && pwd -P)
   [[ $bundle != *::* ]] || { echo 'Expected a bundle directory without :: in its path.' >&2; exit 1; }
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
   prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
-  "${wasm_runner[@]}" --dir "$bundle::." "$run_module" --bundle-component </dev/null >"$work/component.wasm"
+  mkdir -- "$work/verified"
+  "${wasm_runner[@]}" --dir "$work/verified::." --dir "$bundle::bundle" "$run_module" "$request" \
+    </dev/null >"$work/component.wasm"
   wasm-tools validate "$work/component.wasm"
-  invoke_component "$work/component.wasm" "$2"
+  if [[ $request == --bundle-report ]]; then cat "$work/verified/plan.json"
+  else invoke_component "$work/component.wasm" "$3"
+  fi
 )
 
 # Recognizes the header written by the bundle publisher.

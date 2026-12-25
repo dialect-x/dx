@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Inspect a published composed bundle with `dx deps --bundle DIR --json`.
-Verify both artifacts and report the stored deployment plan without rebuilding the package or invoking the guest.
+Report the WIT of a verified composed bundle so callers can discover its exported interfaces and functions before invoking it.
+Use the captured component and keep its package sources and provider builds outside the inspection.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -178,6 +178,7 @@ A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) repor
 Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).
 A [composed bundle](docs/spec/providers.md#publishing-a-composed-bundle) publishes the component and its plan from the same staged inputs and switches the inventory after both files are available.
 [Direct bundle runs](docs/spec/providers.md#running-a-published-bundle) verify the inventory, plan and captured component bytes before invoking an export on Linux amd64.
+[Bundle inspection](docs/spec/providers.md#inspecting-a-published-bundle) uses the same verification to report the captured plan without invoking the component.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text, packed arrays and arrays of `i32/T`, `i64/T` or `bool/T`.

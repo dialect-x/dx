@@ -584,8 +584,8 @@
 (struct/private BundleInventory [(format text/T) (files (array/T Artifact))] :derive [json/Decode])
 
 (fn/private bundle-file [(path text/T) (limit i32/T)] (result/T byte-array/T text/T)
-  (match (cli/path-kind-at 3 path)
-    ((Ok (File)) (result/map-error (cli/read-file-bytes path limit :follow false)
+  (match (cli/path-kind-at 4 path)
+    ((Ok (File)) (result/map-error (cli/read-file-bytes-at 4 path limit :follow false)
       (lambda [_] (text/format "Cannot read bundle file: " path))))
     (_ (raise (text/format "Expected a regular bundle file: " path)))))
 
@@ -607,7 +607,9 @@
     (if (text/= (sha256/hex bytes) digest) (variant _ Ok (pair/make bytes digest))
       (raise (text/format "Bundle artifact digest differs: " role)))))
 
-(fn/private bundle-component [] (result/T byte-array/T text/T)
+(struct/private BundleSnapshot [(component byte-array/T) (plan byte-array/T)])
+
+(fn/private bundle-snapshot [] (result/T BundleSnapshot text/T)
   (let/* [
     (inventory (try/result (bundle-file "artifacts.json" 1048576)))
     (document (try/result (bundle-json "artifacts.json" inventory)))
@@ -626,7 +628,16 @@
     (data (try/result ((json/decode CompositionPlan) entry) :map-error text/of))
     (_ (if (text/= (get data composedSha256) digest) () (raise "Composition plan does not describe the bundled component")))
     (_ (try/result (check-closed bytes)))]
-    (variant _ Ok bytes)))
+    (variant _ Ok (new BundleSnapshot bytes plan-bytes))))
+
+(fn/private stage-bundle [(save-plan bool/T)] (result/T byte-array/T text/T)
+  (let snapshot (try/result (bundle-snapshot))
+    (do
+      (if save-plan
+        (try/result (cli/with-create-new "plan.json" (lambda [writer] (cli/write-chunk writer (get snapshot plan))))
+          :map-error (lambda [_] "Cannot stage the bundled composition plan"))
+        ())
+      (variant _ Ok (get snapshot component)))))
 
 ; Reads one report frame and dispatches the requested component or package operation.
 (fn process [(args (array/T text/T)) (source text/T)
@@ -809,8 +820,8 @@
             ((Ok _) ())
             ((Err message) (fail message))))
           (_ (fail "Cannot read composed component"))))
-      ((:array "--bundle-component")
-        (match (bundle-component)
+      ((:array (:as (:or "--bundle-component" "--bundle-report") action))
+        (match (stage-bundle (text/= action "--bundle-report"))
           ((Ok bytes) (cli/write-bytes bytes))
           ((Err message) (fail message))))
       (_ (main-report args)))))
