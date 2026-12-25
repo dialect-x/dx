@@ -706,7 +706,7 @@ def scalar_import_declarations(root):
       }
       world unsupported {
         include guest;
-        import non-scalar: func(value: list<u16>);
+        import non-scalar: func(value: list<list<u16>>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--import-declarations")
@@ -759,7 +759,7 @@ def scalar_export_adapters(root):
         export signal: func(value: bool);
       }
       world complex {
-        export show: func(value: list<u16>);
+        export show: func(value: list<list<u16>>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--export-adapters", "impl/logic")
@@ -1352,6 +1352,171 @@ def record_result_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
+def scalar_list_adapters(root):
+    cases = {
+        "s8": ("i32", "[-128, 127, -1, 0]", "[0,-1,127,-128]"),
+        "s16": ("i32", "[-32768, 32767, -129, 1]", "[1,-129,32767,-32768]"),
+        "u16": ("i32", "[0, 65535, 32768, 256]", "[256,32768,65535,0]"),
+        "s32": ("i32", "[-2147483648, 2147483647, 0]", "[0,2147483647,-2147483648]"),
+        "u32": ("i32", "[4294967295, 2147483648, 0]", "[0,2147483648,4294967295]"),
+        "s64": ("i64", "[-9223372036854775808, 9223372036854775807, -1]", "[-1,9223372036854775807,-9223372036854775808]"),
+        "u64": ("i64", "[18446744073709551615, 9223372036854775808, 0]", "[0,9223372036854775808,18446744073709551615]"),
+        "f32": ("f32", "[1.25, -2.5, 3.75]", "[3.75,-2.5,1.25]"),
+        "f64": ("f64", "[1.125, -2.25, 3.5]", "[3.5,-2.25,1.125]"),
+        "bool": ("bool", "[true, false, false]", "[false,false,true]"),
+        "char": ("i32", "['a', '🧪']", "['🧪','a']"),
+    }
+    declarations = "\n".join(f"turn-{tag}: func(value: list<{tag}>) -> list<{tag}>;" for tag in cases)
+    exports = "\n".join(f"export {line}" for line in declarations.splitlines())
+    fields = ", ".join(f"values-{tag}: list<{tag}>" for tag in cases)
+    contract = f'''package demo:array@1.0.0;
+      interface values {{
+        {declarations}
+        record payload {{ {fields} }}
+        record packet {{ left: u32, inner: payload, right: u32 }}
+        wide: func(value: packet) -> packet;
+      }}
+      world provider {{ export values; }}
+      world bridge {{
+        import values;
+        {exports}
+        export check: func() -> u32;
+      }}'''.encode()
+    packages = {}
+    for target in ("provider", "bridge"):
+        folder = root / target
+        (folder / "wit").mkdir(parents=True)
+        put(folder / "wit/api.wit", contract)
+        put(folder / "lib.dx", f'''(library "arrays-{target}"
+          (target entry (component "adapter.dx") (world "demo:array/{target}@1.0.0")))'''.encode())
+        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(folder / "cache")})
+        command = ("deps", "--wit", "--target", "entry")
+        types = generate(0, *command, "--type-declarations")
+        assert "(import std/array)" in types and "std/byte-array" not in types and "std/utf8" not in types, types
+        put(folder / "wit-type.dx", types.encode())
+        put(folder / "adapter.dx", generate(0, *command, "--export-adapters", "logic").encode())
+        packages[target] = (folder, generate)
+
+    provider, serve = packages["provider"]
+    definitions = "\n".join(
+        f"(fn values--turn-{tag} [(value (array/T {typ}/T))] (array/T {typ}/T) (reversed value))"
+        for tag, (typ, _, _) in cases.items())
+    put(provider / "logic.dx", f'''(import std/array)
+(import wit-type)
+(fn/private (reversed T) [(items (array/T T))] (array/T T)
+  (let count (array/length items)
+    (array/init count (lambda [index] (array/get items (- (- count 1) index))))))
+{definitions}
+(fn values--wide [(value wit-type/record--packet)] wit-type/record--packet
+  (new wit-type/record--packet (get value right) (get value inner) (get value left)))'''.encode())
+    bridge, run = packages["bridge"]
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    definitions = "\n".join(
+        f"(fn root--turn-{tag} [(value (array/T {typ}/T))] (array/T {typ}/T) (incoming/values--turn-{tag} value))"
+        for tag, (typ, _, _) in cases.items())
+    empty_fields = " ".join(
+        "values" if tag == "s16" else f"(array/literal {typ}/T)" for tag, (typ, _, _) in cases.items())
+    put(bridge / "logic.dx", f'''(import incoming)
+(import wit-type)
+{definitions}
+(fn/private packet [(values (array/T i32/T))] wit-type/record--packet
+  (new wit-type/record--packet 17 (new wit-type/record--payload {empty_fields}) 29))
+(fn root--check [] i32/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (input (array/literal i32/T -32768 32767))
+    (first (incoming/values--wide (packet input)))
+    (_ (array/set input 0 -257))
+    (second (incoming/values--wide (packet input)))
+    (empty (incoming/values--wide (packet (array/literal i32/T))))]
+    (if (and (= mark (wit-type/area-mark))
+             (= (get first left) 29) (= (get first right) 17)
+             (= (array/get (get (get first inner) values-s16) 0) -32768)
+             (= (array/get (get (get first inner) values-s16) 1) 32767)
+             (= (array/get (get (get second inner) values-s16) 0) -257)
+             (= (array/length (get (get empty inner) values-s16)) 0))
+      61 (trap))))'''.encode())
+    serve(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
+    run(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
+    stage = root / "stage"
+    stage.mkdir()
+    serve(0, "build", "--target", "entry", "-o", stage / "values.wasm")
+    (bridge / "host/values").mkdir(parents=True)
+    payload = f"record payload {{ {fields} }}"
+    packet = f"record packet {{ left: u32, inner: {payload}, right: u32 }}"
+    functions = [(f"turn-{tag}", f"(value: list<{tag}>) -> list<{tag}>") for tag in cases]
+    functions.append(("wide", f"(value: {packet}) -> {packet}"))
+    put(bridge / "host/values/provider.json", json.dumps({
+        "id": "values", "module": "demo:array/values@1.0.0", "platform": "linux-x86-64",
+        "abi": "component", "features": [],
+        "functions": [{"name": name, "signature": sig, "grant": "values"} for name, sig in functions],
+    }).encode())
+    triple = "wasm32-unknown-unknown"
+    inventory = stage / "values.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "entry", "triple": triple, "profile": "release", "id": "values"},
+        "files": [{"role": "component", "path": "values.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "entry", "--publish-provider", triple, "release", "values", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", triple, "release",
+        "--grant", "values", "-o", binary)
+    assert exec_checked("wasmtime", "run", "--invoke", "check()", binary).strip() == b"61"
+    for tag, (_, values, expected) in cases.items():
+        for argument, result in ((values, expected), ("[]", "[]")):
+            output = exec_checked("wasmtime", "run", "--invoke", f"turn-{tag}({argument})", binary)
+            assert output.decode().replace(" ", "").strip() == result, (tag, output, result)
+
+    serve(0, "build", "--module", "--target", "entry")
+    image = "".join(f"\\{byte:02x}" for byte in (provider / "adapter.core.wasm").read_bytes())
+    wast = root / "list-ranges.wast"
+    put(wast, f'''(module binary "{image}")
+(assert_trap (invoke "demo:array/values@1.0.0#turn-u64" (i32.const 1) (i32.const 0)) "unreachable")
+(assert_trap (invoke "demo:array/values@1.0.0#turn-u64" (i32.const 65528) (i32.const 2)) "unreachable")
+(assert_trap (invoke "demo:array/values@1.0.0#turn-u64" (i32.const 0) (i32.const 536870912)) "unreachable")
+(assert_trap (invoke "demo:array/values@1.0.0#turn-u64" (i32.const 0) (i32.const -1)) "unreachable")
+(assert_return (invoke "demo:array/values@1.0.0#turn-u64" (i32.const 65536) (i32.const 0)) (i32.const 0))
+(assert_return (invoke "cabi_post_demo:array/values@1.0.0#turn-u64" (i32.const 0)))
+(register "scalar-lists")
+(module
+  (import "scalar-lists" "memory" (memory 1))
+  (import "scalar-lists" "demo:array/values@1.0.0#turn-bool" (func $bool (param i32 i32) (result i32)))
+  (import "scalar-lists" "demo:array/values@1.0.0#turn-char" (func $char (param i32 i32) (result i32)))
+  (import "scalar-lists" "demo:array/values@1.0.0#turn-f32" (func $f32 (param i32 i32) (result i32)))
+  (import "scalar-lists" "demo:array/values@1.0.0#turn-f64" (func $f64 (param i32 i32) (result i32)))
+  (import "scalar-lists" "cabi_post_demo:array/values@1.0.0#turn-bool" (func $post-bool (param i32)))
+  (import "scalar-lists" "cabi_post_demo:array/values@1.0.0#turn-f32" (func $post-f32 (param i32)))
+  (import "scalar-lists" "cabi_post_demo:array/values@1.0.0#turn-f64" (func $post-f64 (param i32)))
+  (func (export "nonzero-bool") (result i32)
+    (local $descriptor i32)
+    i32.const 1024 i32.const 2 i32.store8
+    i32.const 1024 i32.const 1 call $bool local.tee $descriptor
+    i32.load i32.load8_u
+    local.get $descriptor call $post-bool)
+  (func (export "invalid-char") (result i32)
+    i32.const 1024 i32.const 55296 i32.store
+    i32.const 1024 i32.const 1 call $char)
+  (func (export "nan32-bits") (result i32)
+    (local $descriptor i32)
+    i32.const 1024 i32.const -4194303 i32.store
+    i32.const 1024 i32.const 1 call $f32 local.tee $descriptor
+    i32.load i32.load
+    local.get $descriptor call $post-f32)
+  (func (export "nan64-bits") (result i64)
+    (local $descriptor i32)
+    i32.const 1024 i64.const -2251799813685247 i64.store
+    i32.const 1024 i32.const 1 call $f64 local.tee $descriptor
+    i32.load i64.load
+    local.get $descriptor call $post-f64))
+(assert_return (invoke "nonzero-bool") (i32.const 1))
+(assert_trap (invoke "invalid-char") "unreachable")
+(assert_return (invoke "nan32-bits") (i32.const 2143289344))
+(assert_return (invoke "nan64-bits") (i64.const 9221120237041090560))
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
+
+
 def byte_list_adapters(root):
     contract = b'''package demo:bytes@1.0.0;
       interface data {
@@ -1685,4 +1850,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     record_result_adapters(directory / "record result adapters")
     string_export_adapters(directory / "string export adapters")
     byte_list_adapters(directory / "byte list adapters")
+    scalar_list_adapters(directory / "scalar list adapters")
 PYTHON

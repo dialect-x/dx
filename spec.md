@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Generate WIT list adapters for fixed-width scalar elements beyond bytes.
-Verify element widths, alignment and bounds across a composed component boundary.
+Generate WIT option and result adapters for supported payloads.
+Verify discriminants, joined flat slots and payload ownership across a composed component boundary.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -190,7 +190,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Exported record results](docs/spec/components.md#record-results) use a direct core value or an aligned result buffer that is released by the canonical post-return hook.
 [Imported record results](docs/spec/components.md#record-results) use caller-owned return areas in the same canonical memory as exports.
 [Exported strings](docs/spec/components.md#strings) use dX text with checked UTF-8 conversion and canonical post-return storage.
-[Byte lists](docs/spec/components.md#byte-lists) use dX byte arrays with independent storage across calls.
+[Scalar lists](docs/spec/components.md#scalar-lists) use byte arrays or typed dX arrays with independent storage across calls.
 [Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.
 [Provider composition](docs/spec/providers.md#composing-a-guest) binds world-level WIT aliases to exact versioned provider types and preserves their identity in public function signatures.
 Provider publication checks type-only exports against the selected WIT contract before it switches the inventory.

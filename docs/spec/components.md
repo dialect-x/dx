@@ -166,13 +166,20 @@ The generated component entry uses its canonical allocator for both incoming exp
 Each import frame releases its temporary allocations after the call.
 The adapters trap on invalid UTF-8 and on dX text that cannot be encoded as UTF-8.
 
-### Byte lists
+### Scalar lists
 
 A WIT `list<u8>` maps to `byte-array/T` in generated import and export adapters.
 Byte lists can appear on their own or in supported records.
 Their canonical descriptor holds a pointer and an element count, including zero for an empty list.
 The adapters copy every byte into the destination storage and preserve all 256 byte values.
 Lifted arrays own their bytes, so subsequent calls and canonical post-return can reuse temporary memory without changing earlier arrays.
+
+Other fixed-width scalar lists map to `array/T` of the scalar's dX type.
+List elements use `bool/T`, `f32/T`, `f64/T`, `i64/T` for 64-bit integers and `i32/T` for the remaining integers and Unicode scalar values.
+Unsigned integers that fill the dX width preserve their bits.
+The descriptor length counts elements, and the payload uses each scalar's canonical alignment and stride.
+Adapters check the alignment, byte limit and memory range before lifting a list.
+Character lists trap on invalid Unicode scalar values, and floating-point lists use the canonical NaN representation.
 
 ## Component output directories
 

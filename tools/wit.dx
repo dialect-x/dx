@@ -253,7 +253,8 @@
             (variant _ Ok (variant _ Nominal (try/result (named-type graph id item tag body)))))
           ((Object (:array {key "list" value element}))
             (match (try/result (resolve-alias graph element 0))
-              ((String "u8") (variant _ Ok (variant _ Bytes)))
+              ((String (:as (:or "s8" "u8" "s16" "u16" "s32" "u32" "s64" "u64" "char" "f32" "f64" "bool") tag))
+                (variant _ Ok (variant _ List tag)))
               (_ (raise "unsupported scalar WIT type list"))))
           ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported scalar WIT type " tag)))
           (_ (raise "invalid WIT type")))))
@@ -348,7 +349,7 @@
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
-(struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut payloads bool/T) (mut payload-result bool/T) (mut strings bool/T)])
+(struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut payloads bool/T) (mut payload-result bool/T) (mut strings bool/T) (elements (map/T text/T bool/T))])
 
 (fn/private size-abi-area [(graph Graph) (item json/T) (area AbiArea)] unit/T
   (let/* [
@@ -359,6 +360,8 @@
     (result (wit-binding/result-size value))
     (frame (wit-binding/frame-size parameters result))]
     (do
+      (wit-binding/collect-list-elements (get area elements) value)
+      (array/for-each params (lambda [param] (wit-binding/collect-list-elements (get area elements) param)))
       (if (> frame (get area frame)) (set area frame frame) ())
       (if (> parameters (get area parameters)) (set area parameters parameters) ())
       (if (or payload-result (array/any params wit-binding/has-payload)) (set area payloads true) ())
@@ -550,12 +553,13 @@
       (items (try/result (adapter-functions graph world "exports")))
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
-      (incoming (try/result (abi-area doc selected "imports")))]
+      (incoming (try/result (abi-area doc selected "imports" ((map/create text/T bool/T)))))]
       (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads)) (get incoming payload-result)))
     (raise "Expected a dX implementation module name")))
 
-(fn/private abi-area [(doc Graph) (world json/T) (side text/T)] (result/T AbiArea text/T)
-  (let area (new AbiArea 0 0 0 false false false)
+(fn/private abi-area [(doc Graph) (world json/T) (side text/T)
+  (elements (map/T text/T bool/T))] (result/T AbiArea text/T)
+  (let area (new AbiArea 0 0 0 false false false elements)
     (do
       (try/result (collect-world doc world (variant _ AbiMemory area) :side side))
       (variant _ Ok area))))
@@ -569,13 +573,14 @@
     (out (variant Collect NominalTypes items))
     (_ (try/result (collect-world doc selected out)))
     (_ (try/result (collect-world doc selected out :side "exports")))
-    (incoming (try/result (abi-area doc selected "imports")))
-    (outgoing (try/result (abi-area doc selected "exports")))
+    (elements ((map/create text/T bool/T)))
+    (incoming (try/result (abi-area doc selected "imports" elements)))
+    (outgoing (try/result (abi-area doc selected "exports" elements)))
     (caller (get incoming frame))
     (callee (get outgoing parameters))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
       (if (> caller callee) caller callee) (get outgoing result)
-      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings))))))
+      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings)) elements))))
 
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)
