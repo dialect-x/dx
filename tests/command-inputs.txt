@@ -58,6 +58,7 @@ app/web-fetch/main.dx web-fetch
 app/web-fetch/wit-type.dx web-fetch
 app/web-fetch/wit/command.wit web-fetch
 docs/guide/component.md component-guide
+docs/spec/components.md component
 host/README.md provider
 host/solver/provider.json provider
 host/viewport-browser.json component-imports provider

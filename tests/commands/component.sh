@@ -2637,6 +2637,175 @@ def received_futures(root):
     assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
 
 
+def created_streams(root):
+    functions = [
+        ("sink", "sink: async func(data: stream<u8>, limit: u32) -> future<u32>;", "async (data: stream<u8>, limit: u32) -> future<u32>"),
+        ("sum", "sum: func() -> u32;", "() -> u32"),
+    ]
+    contract = f'''package demo:drain@1.0.0;
+      interface wire {{ {" ".join(source for _, source, _ in functions)} }}
+      world peer {{ export wire; }}
+      world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
+    packages = adapter_pair(root, "drain", contract, ("bridge",))
+    wire = "demo:drain/wire@1.0.0"
+    # The reader returns a future at once and then takes at most four bytes at a time.
+    # It drops the stream after the limit and reports how many bytes it read.
+    core = exec_checked("wasm-tools", "parse", "-", input=f'''(module
+  (import "[export]{wire}" "[async-lower][stream-read-0]sink" (func $read (param i32 i32 i32) (result i32)))
+  (import "[export]{wire}" "[stream-drop-readable-0]sink" (func $drop (param i32)))
+  (import "[export]{wire}" "[future-new-1]sink" (func $new (result i64)))
+  (import "[export]{wire}" "[async-lower][future-write-1]sink" (func $write (param i32 i32) (result i32)))
+  (import "[export]{wire}" "[task-return]sink" (func $return (param i32)))
+  (import "$root" "[waitable-set-new]" (func $set (result i32)))
+  (import "$root" "[waitable-join]" (func $join (param i32 i32)))
+  (memory (export "memory") 1)
+  (global $stream (mut i32) (i32.const 0))
+  (global $future (mut i32) (i32.const 0))
+  (global $waiting (mut i32) (i32.const 0))
+  (global $limit (mut i32) (i32.const 0))
+  (global $total (mut i32) (i32.const 0))
+  (global $sum (mut i32) (i32.const 0))
+  (func $finish (result i32)
+    (call $join (global.get $stream) (i32.const 0))
+    (call $drop (global.get $stream))
+    (i32.store (i32.const 32) (global.get $total))
+    (drop (call $write (global.get $future) (i32.const 32)))
+    (i32.const 0))
+  (func $advance (param $status i32) (result i32) (local $at i32) (local $count i32)
+    (loop $next
+      (if (i32.ne (local.get $status) (i32.const -1)) (then
+        (local.set $count (i32.shr_u (local.get $status) (i32.const 4)))
+        (global.set $total (i32.add (global.get $total) (local.get $count)))
+        (local.set $at (i32.const 0))
+        (block $added (loop $add
+          (br_if $added (i32.eq (local.get $at) (local.get $count)))
+          (global.set $sum (i32.add (global.get $sum) (i32.load8_u offset=16 (local.get $at))))
+          (local.set $at (i32.add (local.get $at) (i32.const 1)))
+          (br $add)))
+        (if (i32.or (i32.and (local.get $status) (i32.const 15)) (i32.ge_u (global.get $total) (global.get $limit)))
+          (then (return (call $finish))))
+        (local.set $status (call $read (global.get $stream) (i32.const 16) (i32.const 4)))
+        (br $next))))
+    (i32.or (i32.const 2) (i32.shl (global.get $waiting) (i32.const 4))))
+  (func (export "[async-lift]{wire}#sink") (param $data i32) (param $limit i32) (result i32) (local $ends i64)
+    (global.set $stream (local.get $data))
+    (global.set $limit (local.get $limit))
+    (global.set $total (i32.const 0))
+    (global.set $sum (i32.const 0))
+    (global.set $waiting (call $set))
+    (call $join (local.get $data) (global.get $waiting))
+    (local.set $ends (call $new))
+    (global.set $future (i32.wrap_i64 (i64.shr_u (local.get $ends) (i64.const 32))))
+    (call $return (i32.wrap_i64 (local.get $ends)))
+    (call $advance (i32.const 0)))
+  (func (export "[callback][async-lift]{wire}#sink") (param $event i32) (param $handle i32) (param $status i32) (result i32)
+    (call $advance (local.get $status)))
+  (func (export "{wire}#sum") (result i32) (global.get $sum)))'''.encode())
+    stage = root / "stage"
+    stage.mkdir()
+    put(stage / "peer.wit", contract)
+    put(stage / "peer.core.wasm", core)
+    exec_checked("wasm-tools", "component", "embed", stage / "peer.wit", stage / "peer.core.wasm", "--world", "peer",
+                 "-o", stage / "peer.embedded.wasm")
+    exec_checked("wasm-tools", "component", "new", stage / "peer.embedded.wasm", "-o", stage / "peer.wasm")
+    bridge, run = packages["bridge"]
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/byte-array)
+(import incoming)
+(import wit-type)
+(fn/private bytes [] byte-array/T (byte-array/of-array (array/literal _ 1 2 3 4 5 6 7 8 9 10)))
+(fn root--check [(mode i32/T)] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (count (incoming/wire--sink reader (if (= mode 1) 12 1000)))
+    (first (wit-type/write--stream--u8 writer (bytes)))
+    (second (wit-type/write--stream--u8 writer (bytes)))
+    (third (wit-type/write--stream--u8 writer (byte-array/repeat 0 0)))
+    (_ (wit-type/close--stream--u8 writer))
+    (_ (if (= mode 2) (wit-type/close--stream--u8 writer) ()))
+    (total (wit-type/await--future--u32 count))
+    (sum (incoming/wire--sum))]
+    (if (= mode 1)
+      (if (and first (! second) (! third) (= total 14) (= sum 65)) 73 (trap))
+      (if (and first second third (= total 20) (= sum 110)) 74 (trap)))))''')
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    publish_component(bridge, run, stage / "peer.wasm", "wire", wire, [(name, signature) for name, _, signature in functions])
+    binary = compose_bridge(root, run)
+    check_invocations(binary, (("check(0)", "74"), ("check(1)", "73")))
+    # A stream can only be closed once.
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(2)", binary), capture_output=True)
+    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+
+
+def written_streams(root, contract):
+    (root / "wit").mkdir(parents=True)
+    put(root / "wit/cli.wit", contract)
+    put(root / "lib.dx", b'''(library "writer"
+  (target writer (component "adapter.dx")
+    (world "wasi:cli/writer@0.3.0" (path "wit"))))''')
+    put(root / "main.dx", b'''(import std/byte-array)
+(import std/pair)
+(import std/result)
+(import incoming)
+(import wit-type)
+(fn/private numbered [(size i32/T)] byte-array/T
+  (let bytes (byte-array/repeat 0 size)
+    (do (fill bytes 0) bytes)))
+(fn/private fill [(bytes byte-array/T) (at i32/T)] unit/T
+  (if (= at (byte-array/length bytes)) ()
+    (do (byte-array/set bytes at (i32/& (+ at (i32/>>> at 8)) 255)) (fill bytes (+ at 1)))))
+; Stops early once the reader is gone.
+(fn/private repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] bool/T
+  (or (= left 0) (and (wit-type/write--stream--u8 writer bytes) (repeat writer bytes (- left 1)))))
+(fn run--run [] (result/T unit/T unit/T)
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (finished (incoming/stdout--write-via-stream reader))
+    (accepted (and (repeat writer (numbered 3) 2) (wit-type/write--stream--u8 writer (numbered 0))
+      (repeat writer (numbered 300000) 4)))
+    (_ (wit-type/close--stream--u8 writer))
+    (saved (wit-type/await--future--result--unit--enum--error-code finished))]
+    (match (pair/make accepted saved)
+      ([true (Ok _)] (variant _ Ok ()))
+      (_ (variant _ Err ())))))''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    run(0, "deps", "--wit", "--target", "writer", "--write-adapters", "main")
+    run(0, "fmt", "--check", "wit-type.dx")
+    binary = root / "writer.wasm"
+    run(0, "build", "--target", "writer", "-o", binary)
+    command = ("wasmtime", "run", "-S", "p3", "-W", "gc=y,tail-call=y,function-references=y", binary)
+    written = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True)
+    numbered = bytes((at + (at >> 8)) & 255 for at in range(300000))
+    assert written.returncode == 0 and written.stdout == numbered[:3] * 2 + numbered * 4, (written.returncode, len(written.stdout), written.stderr)
+    # A closed pipe makes the host drop the readable end.
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "wb") as output:
+        stopped = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.PIPE, timeout=60)
+    assert stopped.returncode == 1 and b"trap" not in stopped.stderr, stopped
+
+
+def documented_streams(root, contract):
+    """Builds and runs each complete WASI 0.3 program in the component reference."""
+    page = Path("docs/spec/components.md").read_text()
+    programs = [text for text in re.findall(r"^```lisp\n(.*?)^```$", page, re.MULTILINE | re.DOTALL) if "--write-via-stream" in text]
+    for index, (program, world, source, expected) in enumerate(zip(
+            programs, ("writer", "filter"), (b"", b"one\ntwo\n"), (b"hello\n", b"one\ntwo\n"), strict=True)):
+        package = root / str(index)
+        (package / "wit").mkdir(parents=True)
+        put(package / "wit/cli.wit", contract)
+        put(package / "lib.dx", f'''(library "documented"
+  (target command (component "adapter.dx")
+    (world "wasi:cli/{world}@0.3.0" (path "wit"))))'''.encode())
+        put(package / "main.dx", ("(import std/result)\n(import std/utf8)\n(import incoming)\n(import wit-type)\n" + program).encode())
+        run = launcher(package, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+        run(0, "deps", "--wit", "--target", "command", "--write-adapters", "main")
+        run(0, "build", "--target", "command", "-o", package / "program.wasm")
+        printed = subprocess.run(("wasmtime", "run", "-S", "p3", "-W", "gc=y,tail-call=y,function-references=y", package / "program.wasm"),
+                                 input=source, capture_output=True)
+        assert printed.returncode == 0 and printed.stdout == expected, printed
+
+
 def wasi_streams(root):
     # These declarations are the subset of WASI 0.3.0 that a filter needs.
     result = "future<result<_, error-code>>"
@@ -2645,12 +2814,15 @@ def wasi_streams(root):
       interface stdin {{ use types.{{error-code}}; read-via-stream: func() -> tuple<stream<u8>, {result}>; }}
       interface stdout {{ use types.{{error-code}}; write-via-stream: func(data: stream<u8>) -> {result}; }}
       interface run {{ run: async func() -> result; }}
-      world filter {{ import stdin; import stdout; export run; }}'''.encode()
+      world filter {{ import stdin; import stdout; export run; }}
+      world writer {{ import stdout; export run; }}'''.encode()
     (root / "wit").mkdir(parents=True)
     put(root / "wit/cli.wit", contract)
     put(root / "lib.dx", b'''(library "filter"
   (target filter (component "adapter.dx")
     (world "wasi:cli/filter@0.3.0" (path "wit"))))''')
+    written_streams(root / "writer", contract)
+    documented_streams(root / "documented", contract)
     put(root / "main.dx", b'''(import std/byte-array)
 (import std/option)
 (import std/result)
@@ -3330,6 +3502,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     async_functions(directory / "async functions")
     byte_streams(directory / "byte streams")
     received_futures(directory / "received futures")
+    created_streams(directory / "created streams")
     wasi_streams(directory / "wasi streams")
     adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")

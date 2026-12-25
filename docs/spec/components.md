@@ -339,7 +339,33 @@ A stream that has reached its end can only be dropped.
 Using a released stream traps.
 
 Only an [asynchronous export](#asynchronous-functions) can wait for bytes.
-A component cannot create a stream yet, and only `u8` elements are supported.
+Only `u8` elements are supported.
+
+A component can also create a stream and write to it.
+
+| Function | Purpose |
+| --- | --- |
+| `(create--stream--u8)` | Returns a pair with a `wit-type/writer--stream--u8` and the stream to pass on |
+| `(write--stream--u8 writer bytes)` | Waits until the reader accepts all the bytes, or returns `false` if it drops the stream first |
+| `(close--stream--u8 writer)` | Tells the reader that no more bytes follow |
+
+This program writes a line to standard output through WASI 0.3.
+It passes the stream on before writing because each write waits for a reader.
+
+```lisp
+(fn run--run [] (result/T unit/T unit/T)
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (finished (incoming/stdout--write-via-stream reader))
+    (line (try/result (utf8/encode "hello\n") :map-error (lambda [_] ())))
+    (_ (wit-type/write--stream--u8 writer line))
+    (_ (wit-type/close--stream--u8 writer))]
+    (result/map-error (wit-type/await--future--result--unit--enum--error-code finished) (lambda [_] ()))))
+```
+
+The function that takes the stream has to return before it reads to the end, as this one does by returning a future.
+If it reads the whole stream first, the component waits for its result and never gets to write.
+For the same reason, an export cannot return a stream and then write to it.
 
 ### Futures
 
@@ -354,7 +380,8 @@ The value can have any type that the adapters support, including text, lists, re
 
 You can also pass a future to an import or return it from an export.
 Using a released future traps.
-As with streams, only an [asynchronous export](#asynchronous-functions) can wait and a component cannot create a future yet.
+As with streams, only an [asynchronous export](#asynchronous-functions) can wait.
+A component cannot create a future yet.
 
 WASI 0.3 pairs a stream with a future that reports whether the transfer succeeded.
 This program copies standard input to standard output and fails if either side does.

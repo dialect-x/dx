@@ -1124,8 +1124,8 @@
       "\n; Moves a handle into a set, or out of its set if the set is zero.\n" (waitable "join-waitable-set" "waitable-join" "i32/T i32/T" "unit/T")
       "\n; Waits for the next event and stores its handle and status.\n" (waitable "wait-waitable-set" "waitable-set-wait" "i32/T i32/T" "i32/T")
       "\n; Drops an empty set.\n" (waitable "drop-waitable-set" "waitable-set-drop" "i32/T" "unit/T")
-      "\n; Returns the status of a read and waits for it if it has only started.\n"
-      "(fn/private finish-read [(handle i32/T) (status i32/T) (area i32/T)] i32/T\n"
+      "\n; Returns the status of a read or write and waits for it if it has only started.\n"
+      "(fn/private finish-copy [(handle i32/T) (status i32/T) (area i32/T)] i32/T\n"
       "  (if (= status -1)\n    (let set (create-waitable-set)\n      (do\n        (join-waitable-set handle set)\n"
       "        (wait-waitable-set set area)\n        (join-waitable-set handle 0)\n        (drop-waitable-set set)\n"
       "        (memory/load-i32 abi-memory :offset 4 area)))\n    status))\n"))))
@@ -1155,10 +1155,34 @@
       "    (_ (if (or (= handle 0) (<= limit 0) (> limit 268435455)) (trap) ()))\n"
       "    (_ (if (get value ended) (return (variant _ None)) ()))\n"
       "    (size (+ 8 (i32/& (+ limit 7) -8)))\n    (area (acquire-area size))\n"
-      "    (status (finish-read handle (start-read--" name " handle (+ area 8) limit) area))\n"
+      "    (status (finish-copy handle (start-read--" name " handle (+ area 8) limit) area))\n"
       "    (count (i32/>>> status 4))\n    (bytes (read-bytes (+ area 8) count))]\n    (do\n"
       "      (release-area area size)\n      (if (= (i32/& status 15) 0) () (set value ended true))\n"
-      "      (if (> count 0) (variant _ Some bytes) (read--" name " value limit)))))\n"))))
+      "      (if (> count 0) (variant _ Some bytes) (read--" name " value limit)))))\n"
+      "\n; Holds the writable end of a WIT `stream<u8>` until it is closed.\n"
+      "(struct/opaque writer--" name " [(mut handle i32/T) (mut stopped bool/T)])\n"
+      "\n; Creates a raw stream with the readable end in the low half.\n" (asynchronous-import "create-ends" "[stream-new" item module position "" "i64/T")
+      "\n; Drops a raw writable end.\n" (asynchronous-import "release-writer" "[stream-drop-writable" item module position "i32/T" "unit/T")
+      "\n; Starts a write from canonical memory and returns -1 if it has to wait.\n"
+      (asynchronous-import "start-write" "[async-lower][stream-write" item module position "i32/T i32/T i32/T" "i32/T")
+      "\n; Creates a stream and returns its writable and readable ends.\n(fn create--" name " [] (pair/T writer--" name " " name ")\n"
+      "  (let ends (create-ends--" name ")\n"
+      "    (pair/make (new writer--" name " (i64/low-bits (i64/>>> ends (i64/from-i32 32))) false) (of-own--" name " (i64/low-bits ends)))))\n"
+      "\n; Closes a stream, which tells the reader that no more bytes follow, and traps if it was already closed.\n"
+      "(fn close--" name " [(writer writer--" name ")] unit/T\n"
+      "  (let handle (get writer handle)\n    (if (= handle 0) (trap) (do (set writer handle 0) (release-writer--" name " handle)))))\n"
+      "\n(fn/private write-from--" name " [(writer writer--" name ") (area i32/T) (start i32/T) (left i32/T)] unit/T\n"
+      "  (if (or (= left 0) (get writer stopped)) ()\n    (let/* [\n      (handle (get writer handle))\n"
+      "      (limit (if (> left 268435455) 268435455 left))\n"
+      "      (status (finish-copy handle (start-write--" name " handle start limit) area))\n"
+      "      (count (i32/>>> status 4))]\n      (do\n"
+      "        (if (= (i32/& status 15) 0) () (set writer stopped true))\n"
+      "        (write-from--" name " writer area (+ start count) (- left count))))))\n"
+      "\n; Waits until the reader accepts all bytes and returns false if it drops the stream first.\n"
+      "(fn write--" name " [(writer writer--" name ") (bytes byte-array/T)] bool/T\n"
+      "  (if (= (get writer handle) 0) (trap)\n    (let/* [\n      (mark (area-mark))\n      (area (acquire-area 8))\n"
+      "      ({:start :size} (lower-bytes bytes))]\n      (do\n"
+      "        (write-from--" name " writer area start size)\n        (restore-areas mark)\n        (! (get writer stopped))))))\n"))))
 
 (fn/private write-future [(out text/Builder) (item NominalType) (payload Value) (module text/T) (position text/T)] unit/T
   (let/* [
@@ -1181,7 +1205,7 @@
       "  (let/* [\n    (handle (take--" name " value))\n    (mark (area-mark))\n"
       "    (area (acquire-area " (+ 8 (align (get layout size) 8)) "))\n    (address (+ area 8))\n"
       (if allocates "    (_ (begin-import))\n" "")
-      "    (status (finish-read handle (start-read--" name " handle address) area))\n"
+      "    (status (finish-copy handle (start-read--" name " handle address) area))\n"
       (if allocates "    (_ (end-import))\n" "")
       "    (_ (if (= (i32/& status 15) 0) () (trap)))\n    (item " (load-result layout 0 :prefix "") ")]\n    (do\n"
       "      (restore-areas mark)\n      (release-handle--" name " handle)\n      item)))\n"))))
@@ -1288,7 +1312,7 @@
       (if listed (text/append out "\n(import std/enum)\n") ())
       (if enumerated (text/append out "\n(import std/equal)\n(import std/hash)\n") ())
       (if states (text/append out "\n(import wit-state)\n") ())
-      (if (used has-pair) (text/append out "\n(import std/pair)\n") ())
+      (if (or streams (used has-pair)) (text/append out "\n(import std/pair)\n") ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]
         (match (get item kind)
           ((Enumeration cases) (write-enum out item cases))
