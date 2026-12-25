@@ -695,6 +695,11 @@
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
+    ((:array "--import-declarations" "wit" header world)
+      (let/* [
+        ({:graph} (try/result (read-index header world source)))
+        (output (try/result (wit/scalar-imports graph world)))]
+        (variant _ Ok (new provider-report/Reply true output))))
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
@@ -831,7 +836,7 @@
         ((Ok {:ready :output})
           (do
             (match args
-              ((:array "--provider-build-frame" :rest _) (cli/print output))
+              ((:array (:or "--provider-build-frame" "--import-declarations") :rest _) (cli/print output))
               (_ (if (text/= output "") () (cli/println output))))
             (if ready () (cli/exit 1))))
         ((Err message) (fail message))))

@@ -621,7 +621,10 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --publish-pinned-provider ]]; then
+    if [[ ${selection[0]-} == --import-declarations ]]; then
+      action=--import-declarations
+      selection=()
+    elif [[ ${selection[0]-} == --publish-pinned-provider ]]; then
       action=--check-pinned-provider-artifacts
       index_fd=${selection[1]}
       pin=("${selection[@]:2:3}")

@@ -292,6 +292,7 @@
         "Use --bundle DIR --json to verify a composed bundle and print its stored plan."
         "Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph."
         "Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME."
+        "Use --wit --target NAME --import-declarations to generate dX imports for scalar WIT functions."
         "Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency."
         "Use --wit with --provider FILE or --discover-providers to check complete implementations."
         "With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths."

@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json)
+(import std/map)
 (import std/option)
 (import std/pair)
 (import std/result)
@@ -195,14 +196,59 @@
       (_ (raise "Expected a WIT interface map")))))]
     (variant _ Ok (array/of-vector rows))))
 
-(enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function)))
+(struct/private ScalarImport [(module text/T) (prefix text/T) (label text/T)
+  (params (array/T text/T)) (result text/T)])
+
+(fn/private scalar-type [(graph Graph) (value json/T) (depth i32/T)] (result/T text/T text/T)
+  (match value
+    ((String (:or "s8" "u8" "s16" "u16" "s32" "u32" "char")) (variant _ Ok "i32/T"))
+    ((String (:or "s64" "u64")) (variant _ Ok "i64/T"))
+    ((String (:as (:or "f32" "f64" "bool") tag)) (variant _ Ok (text/format tag "/T")))
+    ((Number _)
+      (let/* [
+        (_ (if (>= depth 64) (raise "WIT type nesting too deep") ()))
+        (item (try/result (lookup (get graph types) value)))]
+        (match (field item "kind")
+          ((Object (:array {key "type" value inner})) (scalar-type graph inner (+ depth 1)))
+          ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported scalar WIT type " tag)))
+          (_ (raise "invalid WIT type")))))
+    ((String tag) (raise (text/format "unsupported scalar WIT type " tag)))
+    (_ (raise "invalid scalar WIT type"))))
+
+(fn/private scalar-declaration [(graph Graph) (module text/T) (prefix text/T) (label text/T) (item json/T)]
+  (result/T ScalarImport text/T)
+  (let/* [
+    (_ (match (field item "kind")
+      ((String "freestanding") ())
+      (_ (raise "expected a freestanding scalar WIT function"))))
+    (_ (if (and (wit-id/is-identifier prefix) (wit-id/is-identifier label)) () (raise "invalid WIT import name")))
+    (params (match (field item "params")
+      ((Array rows) (try/result (array/try-map rows (lambda [row] (scalar-type graph (field row "type") 0)))))
+      (_ (raise "expected WIT parameters"))))
+    (output (field item "result"))
+    (result (match output
+      ((Null) "unit/T")
+      (_ (try/result (scalar-type graph output 0)))))]
+    (variant _ Ok (new ScalarImport module prefix label params result))))
+
+(fn/private add-scalar [(graph Graph) (rows (vector/T ScalarImport)) (module text/T) (prefix text/T) (item json/T)]
+  (result/T unit/T text/T)
+  (let/* [
+    (label (try/result (name item)))
+    (entry (try/result (scalar-declaration graph module prefix label item)
+      :map-error (lambda [why] (text/format module "#" label ": " why))))]
+    (variant _ Ok (vector/push rows entry))))
+
+(enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function))
+  (ScalarImports (vector/T ScalarImport)))
 
 (fn/private visit [(graph Graph) (out Collect) (entry json/Member)] (result/T unit/T text/T)
   (match (get entry value)
     ((Object (:array {key "function" value item}))
       (match out
         ((Interfaces _) (variant _ Ok ()))
-        ((Functions rows) (add graph rows "$root" item))))
+        ((Functions rows) (add graph rows "$root" item))
+        ((ScalarImports rows) (add-scalar graph rows "$root" "root" item))))
     ((Object (:array {key "type"})) (variant _ Ok ()))
     ((Object (:array {key "interface" value ref}))
       (let/* [
@@ -211,7 +257,12 @@
         (match out
           ((Interfaces names) (variant _ Ok (vector/push names module)))
           ((Functions rows)
-            (add-interface graph rows module item)))))
+            (add-interface graph rows module item))
+          ((ScalarImports rows)
+            (let prefix (match (field item "name") ((String value) value) (_ (get entry key)))
+              (match (field item "functions")
+                ((Object members) (array/try-for-each members (lambda [row] (add-scalar graph rows module prefix (get row value)))))
+                (_ (raise "expected WIT interface functions"))))))))
     (_ (raise "unsupported WIT import"))))
 
 (fn/private exported-interface [(doc Graph) (entries (array/T json/Member)) (wanted text/T) (at i32/T)]
@@ -245,12 +296,13 @@
     (_ (try/result (add-interface doc rows wanted item)))]
     (variant _ Ok (array/of-vector rows))))
 
-(fn/private declared-interface [(doc Graph) (module text/T) (at i32/T)] (result/T json/T text/T)
-  (match (array/maybe-get (get doc interfaces) at)
+(fn/private named-member [(doc Graph) (items (array/T json/T)) (id text/T) (at i32/T)]
+  (result/T (option/T json/T) text/T)
+  (match (array/maybe-get items at)
     ((Some candidate)
-      (if (text/= (try/result (module-name doc candidate "")) module) (variant _ Ok candidate)
-        (declared-interface doc module (+ at 1))))
-    (_ (raise (text/format "no declared WIT interface " module)))))
+      (if (text/= (try/result (module-name doc candidate "")) id) (variant _ Ok (variant _ Some candidate))
+        (named-member doc items id (+ at 1))))
+    (_ (variant _ Ok (variant _ None)))))
 
 (struct/private TypeComparison [(expected Graph) (actual Graph) (seen (set/T text/T))])
 
@@ -310,7 +362,8 @@
   (let/* [
     (expected (try/result ((json/decode Graph) contract) :map-error text/of))
     (actual (try/result ((json/decode Graph) artifact) :map-error text/of))
-    (declared (try/result (declared-interface expected module 0)))
+    (declared (try/option (try/result (named-member expected (get expected interfaces) module 0))
+      :error (text/format "no declared WIT interface " module)))
     (implemented (try/result (exported actual module)))
     (types (try/result (json/decode-object (field declared "types")) :map-error text/of))
     (table (field implemented "types"))
@@ -327,11 +380,51 @@
 (fn/private collect [(graph json/T) (out Collect)] (result/T unit/T text/T)
   (let doc (try/result ((json/decode Graph) graph) :map-error text/of)
     (match (get doc worlds)
-      ((:array world)
-        (match (field world "imports")
-          ((Object fields) (array/try-for-each fields (lambda [row] (visit doc out row))))
-          (_ (raise "expected WIT imports"))))
+      ((:array world) (collect-world doc world out))
       (_ (raise "expected one component world")))))
+
+(fn/private collect-world [(doc Graph) (world json/T) (out Collect)] (result/T unit/T text/T)
+  (match (field world "imports")
+    ((Object fields) (array/try-for-each fields (lambda [row] (visit doc out row))))
+    (_ (raise "expected WIT imports"))))
+
+(fn/private local-import [(item ScalarImport)] text/T
+  (text/format (get item prefix) "--" (get item label)))
+
+(fn/private render-imports [(world text/T) (items (array/T ScalarImport))] text/T
+  (let/* [
+    (out (text/builder))
+    (counts ((map/create text/T i32/T)))
+    (ordinals ((map/create text/T i32/T)))
+    (sorted (array/sorted-by items (lambda [item] (text/format (get item module) "\u0000" (get item label)))))]
+    (do
+      (array/for-each sorted (lambda [item]
+        (let label (local-import item)
+          (map/put counts label (+ 1 (option/value-or (map/get counts label) 0))))))
+      (text/append out (text/format "; @module\n; Declares scalar imports for `" world "`.\n"))
+      (array/for-each sorted (lambda [item]
+        (let/* [
+          (base (local-import item))
+          (label (if (> (option/value-or (map/get counts base) 0) 1)
+            (let ordinal (+ 1 (option/value-or (map/get ordinals base) 0))
+              (do (map/put ordinals base ordinal) (text/format base "--" ordinal)))
+            base))
+          (module (get item module))
+          (field (get item label))]
+          (text/append out (text/format "\n; Imports `" module "#" field "`.\n(import/fn " label " "
+            (json/quote module) " " (json/quote field) " [" (text/join (get item params) " ") "] " (get item result) ")\n")))))
+      (text/of-builder out))))
+
+; Generates dX scalar host import declarations for one named WIT world.
+; Preserves canonical core module and field names and returns an error for unsupported WIT types.
+(fn scalar-imports [(graph json/T) (world text/T)] (result/T text/T text/T)
+  (let/* [
+    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (selected (try/option (try/result (named-member doc (get doc worlds) world 0))
+      :error (text/format "Expected WIT world " world)))
+    (rows ((vector/create ScalarImport)))
+    (_ (try/result (collect-world doc selected (variant _ ScalarImports rows))))]
+    (variant _ Ok (render-imports world (array/of-vector rows)))))
 
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)

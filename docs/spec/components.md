@@ -57,6 +57,23 @@ The target form additionally requires the selected world to occur in the root li
 
 Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
 
+## Generating scalar import declarations
+
+Run `dx deps --wit --target NAME --import-declarations [DIR]` to print a dX module for the selected world's function imports.
+The command reads the target contract and its WIT dependencies before the guest source is needed.
+
+```sh
+dx deps --wit --target guest --import-declarations > host-import.dx
+```
+
+Import the generated module from the guest.
+Named and inline interfaces use `INTERFACE--FUNCTION` for local declarations and world-level imports use `root--FUNCTION`.
+Collisions receive numeric suffixes in canonical module order, and each declaration keeps its exact core module and function name.
+The generator follows scalar aliases through WIT dependencies.
+Integers up to 32 bits and characters use `i32/T`, 64-bit integers use `i64/T` and floats and Boolean values use their corresponding dX types.
+A function without a result uses `unit/T`.
+An unsupported function or type fails the command before it writes declarations.
+
 ## Component output directories
 
 `dx build --target NAME --out-dir DIR` creates a directory for one named component build.

@@ -1801,7 +1801,10 @@ dependencies() {
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
   local -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
-  if [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
+  if [[ $query == wit && -n $name && ${1-} == --import-declarations ]]; then
+    selection=(--import-declarations --)
+    shift
+  elif [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     provider_dependency=$2
     shift 2

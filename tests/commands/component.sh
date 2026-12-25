@@ -596,6 +596,7 @@ def pinned_wit_directories(root):
     put(provider / "interfaces/api/world.wit", b"""package demo:api@1.0.0;
 world guest {
   use demo:types/values@1.0.0.{count};
+  import tick: func(value: count);
   export answer: func(value: count) -> s32;
 }
 """)
@@ -612,9 +613,14 @@ world guest {
     scope = ("--workspace", "..")
     target = (*scope, "--target", "run")
     inspect = (*scope, "--json", "--wit", "--target", "run")
+    bindings = (*scope, "--wit", "--target", "run", "--import-declarations")
     index = (*scope, "--json", "--package-index")
     output = app / "answer.component.wasm"
     editable = run(0, "deps", *inspect)
+    declarations = run(0, "deps", *bindings)
+    assert [line for line in declarations.splitlines() if line.startswith("(import/fn ")] == [
+        '(import/fn root--tick "$root" "tick" [i32/T] unit/T)',
+    ], declarations
     editable_index = json.loads(run(0, "deps", *index))["packages"]
     expected_target = {"world": "demo:api/guest@1.0.0", "contract": {
         "package": "demo:api@1.0.0", "interfaces": [], "worlds": ["demo:api/guest@1.0.0"],
@@ -642,6 +648,7 @@ world guest {
     cache = app / "_build/dx-deps" / pin["digest"]
     put(cache / "interfaces/api/extra.wit", b"not part of the lock")
     assert run(0, "deps", *inspect) == editable
+    assert run(0, "deps", *bindings) == declarations
     assert json.loads(run(0, "deps", *index))["packages"] == editable_index
     run(0, "check", *target)
     run(0, "build", *target)
@@ -665,9 +672,75 @@ world guest {
     cached = cache / "interfaces/types/world.wit"
     cached.write_bytes(cached.read_bytes() + b"\n")
     matches(r"differs from dx.lock", run(1, "deps", *inspect))
+    matches(r"differs from dx.lock", run(1, "deps", *bindings))
     matches(r"differs from dx.lock", run(1, "deps", *index))
     matches(r"differs from dx.lock", run(1, "build", *target))
     assert output.read_bytes() == binary
+
+
+def scalar_import_declarations(root):
+    root.mkdir()
+    (root / "wit").mkdir()
+    (root / "first").mkdir()
+    (root / "second").mkdir()
+    put(root / "lib.dx", b'''(library "scalar"
+      (target guest (component "guest.dx")
+        (world "demo:scalar/guest@1.0.0" (depend (path "first")) (depend (path "second"))))
+      (target unsupported (component "missing.dx")
+        (world "demo:scalar/unsupported@1.0.0" (depend (path "first")) (depend (path "second")))))''')
+    put(root / "first/api.wit", b'''package demo:metrics@1.2.3;
+      interface verify {
+        type small = u8;
+        both: func(sample: small, position: s16, ordinal: u32, ticks: u64, ratio: f32, time: f64, enabled: bool) -> bool;
+      }''')
+    put(root / "second/api.wit", b'''package demo:metrics@2.0.0;
+      interface verify { both: func() -> bool; }''')
+    put(root / "wit/guest.wit", b'''package demo:scalar@1.0.0;
+      world guest {
+        import demo:metrics/verify@2.0.0;
+        import demo:metrics/verify@1.2.3;
+        import local: interface { echo: func(value: char) -> char; }
+        import tick: func(ticks: s64);
+        export answer: func(sample: u8, position: s16, ordinal: u32, ticks: u64,
+          ratio: f32, time: f64, enabled: bool, letter: char) -> bool;
+      }
+      world unsupported {
+        include guest;
+        import non-scalar: func(value: string);
+      }''')
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    flags = ("--wit", "--target", "guest", "--import-declarations")
+    generated = run(0, "deps", *flags)
+    declarations = [line for line in generated.splitlines() if line.startswith("(import/fn ")]
+    assert declarations == [
+        '(import/fn root--tick "$root" "tick" [i64/T] unit/T)',
+        '(import/fn verify--both--1 "demo:metrics/verify@1.2.3" "both" [i32/T i32/T i32/T i64/T f32/T f64/T bool/T] bool/T)',
+        '(import/fn verify--both--2 "demo:metrics/verify@2.0.0" "both" [] bool/T)',
+        '(import/fn local--echo "local" "echo" [i32/T] i32/T)',
+    ], generated
+    assert run(0, "deps", *flags) == generated
+    assert '$root#non-scalar: unsupported scalar WIT type string' in run(
+        1, "deps", "--wit", "--target", "unsupported", "--import-declarations")
+    run(2, "deps", "--json", *flags)
+    put(root / "import.dx", generated.encode())
+    run(0, "fmt", "--check", "import.dx")
+    put(root / "guest.dx", b'''(import import)
+(fn answer [(sample i32/T) (position i32/T) (ordinal i32/T) (ticks i64/T)
+  (ratio f32/T) (time f64/T) (enabled bool/T) (letter i32/T)] bool/T
+  (do
+    (import/root--tick ticks)
+    (and (= (import/local--echo letter) letter)
+      (import/verify--both--1 sample position ordinal ticks ratio time enabled)
+      (import/verify--both--2))))''')
+    binary = root / "guest.wasm"
+    run(0, "build", "--target", "guest", "-o", binary)
+    graph = json.loads(exec_checked("wasm-tools", "component", "wit", "--json", binary))
+    imports = graph["worlds"][0]["imports"]
+    modules = {(graph["packages"][item["package"]]["name"], item["name"])
+               for entry in imports.values() if "interface" in entry
+               for item in [graph["interfaces"][entry["interface"]["id"]]] if item["name"] is not None}
+    assert modules == {("demo:metrics@1.2.3", "verify"), ("demo:metrics@2.0.0", "verify")}, imports
+    assert "local" in imports and "tick" in imports, imports
 
 
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
@@ -685,4 +758,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     pinned_target(directory / "pinned", wit, world, component)
     package_wit_dependencies(directory / "package WIT dependencies")
     pinned_wit_directories(directory / "pinned WIT directories")
+    scalar_import_declarations(directory / "scalar imports")
 PYTHON

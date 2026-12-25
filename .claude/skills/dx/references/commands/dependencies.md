@@ -88,6 +88,7 @@ Use [`(wit (depend NAME))`](../../../../../docs/spec/components.md#declaring-wit
 Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
+Add `--import-declarations` after `--wit --target NAME` to [generate dX scalar imports](../../../../../docs/spec/components.md#generating-scalar-import-declarations) from that world.
 The guest source can be absent.
 Repeat [`--provider FILE`](../../../../../docs/spec/providers.md#checking-a-provider) after the optional target to check complete manifests against the indexed interfaces.
 Use [`--discover-providers`](../../../../../docs/spec/providers.md#discovering-implementations) in place of explicit files to check every `DIR/host/<id>/provider.json`.
