@@ -55,5 +55,12 @@ for branch in upcast downcast; do
   rebuild "$branch"
   exchange "$branch" >>"$work/check.wast"
 done
+rebuild any
+grep -Fq 'any/of-ref' "$work/any-rebuilt.dx"
+grep -Fq 'Nullable any/T' "$work/any-rebuilt.dx"
+{
+  echo '(module (func (export "echo") (param anyref) (result anyref) local.get 0)) (register "host")'
+  exchange any
+} >>"$work/check.wast"
 source "$fixtures/branches.sh"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"
