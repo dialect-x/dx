@@ -13,6 +13,33 @@
   (result/T symbol/T symbol/Error)
   (symbol/collect program (lambda [_ _ _ _ _ _] (trap)) previous))
 
+(test "library declarations keep their syntax without loading targets or collecting code"
+  (let code "; Package.\n(library \"demo\" (depend util (path \"../util\")) (target app (command \"app.dx\")))"
+    (match (source/load "pkg/lib.dx" (lambda [path]
+      (if (text/= path "pkg/lib.dx") (variant _ Ok code) (trap))))
+      ((Ok {document {roots (:array _)} units (:array {body {declarations (:array) imports (:array)}})}) true)
+      (_ false))))
+
+(test "the same lib.dx snapshot can switch between metadata and code"
+  (let/* [
+    (cache (source/cache))
+    (parse (lambda [code] (source/single (source/create "lib.dx" code) :reuse (variant _ Some cache))))
+    (data "(library \"demo\")")]
+    (and
+      (result/is-ok (parse data))
+      (result/is-err (parse (text/format data " (import missing)")))
+      (result/is-err (parse "(library \"std\")"))
+      (match (parse "(fn answer [] i32/T 42)")
+        ((Ok {units (:array {body {declarations (:array _)}})}) true)
+        (_ false))
+      (result/is-ok (parse data)))))
+
+(test "library declarations cannot be imported as ordinary source modules"
+  (match (source/load "main.dx" (lambda [path]
+    (variant _ Ok (if (text/= path "main.dx") "(import lib)" "(library \"demo\")"))))
+    ((Err error) (text/= (source/format-error error) "main.dx:1:1: lib.dx: cannot import a library declaration"))
+    (_ false)))
+
 (test "in-memory edits share unchanged roots and retain the last complete revision after a read error"
   (let/* [
     (cache (source/cache))

@@ -12,6 +12,19 @@ Library cycles and conflicting identities report the dependency chains.
 The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root.
 Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
 
+## Checking a declaration before migration
+
+Use `dx check lib.dx` to validate a proposed library declaration before creating its targets or fetching dependencies.
+When the first form in a file named `lib.dx` starts with `library`, the compiler requires exactly one data-only declaration.
+The checker validates the same fields as the dependency resolver and keeps the original syntax for editor requests.
+It rejects extra forms and attempts to import the declaration or build it as a Wasm module.
+A file named `lib.dx` that starts with an ordinary function or import still behaves as a source module.
+
+Dependency and target discovery still use `dx.lib` until the lookup migration lands.
+Keep that filename for active libraries during this step.
+
+## Resolving dependencies
+
 [`dx deps`](../../.claude/skills/dx/references/commands/dependencies.md) uses the compiler resolver and presents the graph as an S-expression or JSON.
 It reads manifests and verifies pinned inputs without compiling source files.
 A trailing slash on a directory preserves its identity.

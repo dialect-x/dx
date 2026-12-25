@@ -75,7 +75,7 @@
 (test "target paths cannot escape the library or introduce additional output lines"
   (array/all (array/literal text/T "../tool.dx" "src/tool.dx" "/tool.dx" ".dx" "tool" "a\\nb.dx" "a\\\\b.dx")
     (lambda [file] (rejects (text/format "(library \"app\" (target tool (command \"" file "\")))")
-      "expected a .dx file beside dx.lib"))))
+      "expected a .dx file beside the manifest"))))
 
 (fn/private component [(id text/T) (dir text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\") (world \"" id "\" (path \"" dir "\"))))"))

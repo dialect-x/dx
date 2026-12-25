@@ -1,4 +1,5 @@
 (import content)
+(import manifest)
 (import module)
 (import std/reader)
 (import std/array)
@@ -36,7 +37,7 @@
 ; Diagnoses source loading.
 ; Distinguishes file access, parsing and namespace failures.
 (enum Error (Read Source reader/Error) (Module Source module/Error) (Content Source content/Error)
-  (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
+  (Manifest text/T) (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
 
 ; Creates a source snapshot without scanning its text for line boundaries.
 (fn create [(path text/T) (input text/T)] Source
@@ -73,6 +74,7 @@
     ((Read s e) (reader/format-error (get s path) (get s text) e))
     ((Content s {at at message message}) (reader/diagnostic (get s path) (get s text) at message))
     ((Module s e) (module/format-error (get s path) (get s text) e))
+    ((Manifest why) why)
     ((InvalidEntry file) (text/format "expected a relative path to a .dx, .json or .csv file or script: " file))
     ((Unavailable file why) (text/format file ": " why))
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
@@ -108,11 +110,26 @@
 (fn/private new-state [(standard bool/T) (resolver (option/T Resolver)) (revision (option/T Revision))] State
   (new State resolver standard (map/create) (vector/create) revision))
 
+; Recognizes a data-only library declaration while allowing ordinary modules named lib.dx.
+(fn declaration [(file text/T) (doc reader/Document)] bool/T
+  (and (or (text/= file "lib.dx") (text/ends-with file "/lib.dx"))
+    (match (get doc roots)
+      ((:array {value (Group 40 (:array {value (Symbol "library")} :rest))} :rest) true)
+      (_ false))))
+
 (fn/private collect [(resolver (option/T Resolver)) (owner text/T) (source Source) (doc reader/Document)
   (snapshot (option/T reader/Snapshot))]
   (result/T Registered Error)
   (let/* [
-    (file (try/result (module/collect owner (get doc roots) (option/map resolver (lambda [r] (get r target))))
+    (path (get source path))
+    ; Retain the written forms for tooling without treating metadata as executable code.
+    (roots (if (declaration path doc)
+      (do
+        (try/result (manifest/from-document (get source text) doc :directory (path/parent path))
+          :map-error (lambda [why] (variant Error Manifest (manifest/diagnostic path why))))
+        (array/literal reader/Form))
+      (get doc roots)))
+    (file (try/result (module/collect owner roots (option/map resolver (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
     (unit (lambda [(body module/T)] (new Unit source body (get doc roots) snapshot)))]
     (variant _ Ok (new Registered (unit (get file entry)) doc (array/map (get file namespaces) unit)
@@ -263,7 +280,10 @@
               (apply (get resolver read) target file load))
             (_ (apply load file)))
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
-          (variant _ Ok (get (try/result (register state (create file content) target)) unit)))))))
+          (let loaded (try/result (register state (create file content) target))
+            (if (declaration file (get loaded document))
+              (raise (variant Error Import source (get (get binding form) start) file "cannot import a library declaration"))
+              (variant _ Ok (get loaded unit)))))))))
 
 ; Identifies standard namespaces whose members are supplied entirely by the compiler.
 (fn intrinsic [(target text/T)] bool/T

@@ -70,6 +70,32 @@ connect() {
   printf '(library "app" (depend numbers (path "../%s")))' "$1" > dx.lib
 }
 
+# A declaration can be checked before its dependencies or targets exist.
+mkdir declaration
+printf '%s\n' '(library "demo" (target t (command "missing.dx")))' > declaration/lib.dx
+scoped 0 check declaration/lib.dx
+scoped 1 build --module declaration/lib.dx -o declaration/module.wasm
+grep -Fq 'cannot build a library declaration as a module' ../err
+test ! -e declaration/module.wasm
+printf '%s\n' '(test "ordinary suite" true)' > declaration/normal.test.dx
+scoped 0 test --list declaration
+printf '%s\n' 'declaration/normal.test.dx:1:24 ordinary suite' | cmp - ../out
+"$repo/dx" check "${scope[@]}" --stdio declaration/lib.dx > ../out <<'EOF'
+check
+check-source "(library \"app\" (target t (command \"../bad.dx\")))"
+check-source "(fn answer [] i32/T 42)"
+check
+EOF
+cat <<EOF | cmp - ../out
+$ok
+{"ok":false,"diagnostic":"$PWD/declaration/lib.dx:1:35: expected a .dx file beside the manifest"}
+$ok
+$ok
+EOF
+printf '%s\n' '(fn answer [] i32/T 42)' > declaration/lib.dx
+printf '%s\n' '(import lib) (fn value [] i32/T (lib/answer))' > declaration/caller.dx
+scoped 0 check declaration/caller.dx
+
 invoke 0 deps -h
 grep -Fq 'dx deps' ../out
 scoped 2 deps --unknown

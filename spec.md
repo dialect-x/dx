@@ -120,8 +120,8 @@ The [viewport package](wit/viewport/0.1.0) defines its interface and world in se
 Named component builds support [output directories](docs/spec/components.md#component-output-directories) with `--out-dir DIR`.
 The launcher publishes the adapted core and component together through `artifacts.json` and reuses identical files.
 
-The [reference recovery checks](tests/wasm/reference-recovery/run.sh) exercise branch tables, loop inputs and conditional reference conversions without Node.
-V8 uses the same input fixtures for JavaScript object and function identity.
+Use [`dx check lib.dx`](docs/spec/dependencies.md#checking-a-declaration-before-migration) to validate a library declaration without fetching dependencies or opening targets.
+Keep `dx.lib` for dependency and target discovery until the lookup migration lands.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -135,8 +135,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Prepare the migration from `dx.lib` to `lib.dx` by checking data-only library declarations through `dx check lib.dx`.
-Verify manifest diagnostics, source discovery and ordinary module behavior before switching dependency lookup and tracked manifests together.
+Switch manifest lookup and tracked library declarations from `dx.lib` to `lib.dx` together.
+Cover dependency resolution, Git snapshots, test discovery, packaging and editor sessions.
 Resume portable typed table recovery after the package milestone.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

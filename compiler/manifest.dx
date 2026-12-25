@@ -123,7 +123,7 @@
             (raise (error pos (text/format "duplicate target '" name "'")))))
           (_ (if (and (module/valid-path file) (! (text/contains file "/")) (text/ends-with file ".dx")
             (> (text/code-unit-length file) 3) (single-line file)) ()
-            (raise (error at "expected a .dx file beside dx.lib"))))
+            (raise (error at "expected a .dx file beside the manifest"))))
           (world (match items
             ((:array _ _ _) :when (text/= kind "command") (variant (option/T World) None))
             ((:array _ _ _ {value (Group 40 (:as (:array {value (Symbol "world")} {value (Text id) start id-at}
@@ -184,20 +184,25 @@
 ; @returns the declared paths or a diagnostic relative to the manifest.
 (fn read [(input text/T) (origin text/T :default ".") (directory text/T :default ".")] (result/T T text/T)
   (let doc (try/result (reader/read input) :map-error (lambda [error] (reader/format-error "manifest" input error)))
-    (match (get doc roots)
-      ((:array {value (Group 40 (:as (:array {value (Symbol "library")} {value (Text name)} :rest) items))})
-        :when (name-valid name)
-        (let/* [
-          (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)
-            input directory (vector/create) (set/create)))
-          (_ (try/result (collect fields items 2)))
-          (exposed (set/values (get fields exposed)))
-          (dir (get fields source))]
-          (match (array/find exposed (lambda [path] (set/contains (get fields names) (array/get (text/split path "/") 0))))
-            ((Some path) (raise (text/format "exposed namespace '" path "' overlaps a dependency prefix")))
-            (_ (variant _ Ok (new T name (if (text/= dir "") "." dir) exposed (array/of-vector (get fields dependencies))
-              (array/of-vector (get fields git)) (set/values (get fields allowed)) (array/of-vector (get fields targets))))))))
-      (_ (raise "expected (library \"name\" ...)")))))
+    (from-document input doc origin directory)))
+
+; Validates a library declaration using the source reader's existing syntax tree.
+(fn from-document [(input text/T) (doc reader/Document) (origin text/T :default ".")
+  (directory text/T :default ".")] (result/T T text/T)
+  (match (get doc roots)
+    ((:array {value (Group 40 (:as (:array {value (Symbol "library")} {value (Text name)} :rest) items))})
+      :when (name-valid name)
+      (let/* [
+        (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)
+          input directory (vector/create) (set/create)))
+        (_ (try/result (collect fields items 2)))
+        (exposed (set/values (get fields exposed)))
+        (dir (get fields source))]
+        (match (array/find exposed (lambda [path] (set/contains (get fields names) (array/get (text/split path "/") 0))))
+          ((Some path) (raise (text/format "exposed namespace '" path "' overlaps a dependency prefix")))
+          (_ (variant _ Ok (new T name (if (text/= dir "") "." dir) exposed (array/of-vector (get fields dependencies))
+            (array/of-vector (get fields git)) (set/values (get fields allowed)) (array/of-vector (get fields targets))))))))
+    (_ (raise "expected (library \"name\" ...)"))))
 
 ; Resolves a target without reading its source or interface.
 (fn target [(input text/T) (name text/T) (directory text/T :default ".")] (result/T Target text/T)

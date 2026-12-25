@@ -76,6 +76,9 @@ Place a data-only `dx.lib` next to the entry file.
 A script without one keeps its ordinary file imports.
 The compiler checks this directory only.
 
+Use [`dx check lib.dx`](../../../../../docs/spec/dependencies.md#checking-a-declaration-before-migration) to validate a proposed declaration in isolation.
+Keep `dx.lib` for dependency and target discovery during the migration.
+
 For example, start with two sibling checkouts.
 In `numbers/dx.lib`, expose one namespace.
 

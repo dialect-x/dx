@@ -95,6 +95,9 @@
   (result/T byte-array/T text/T)
   (let/* [
     (start (get input entry))
+    (file (get (get (get items entry) source) path))
+    (_ (if (source/declaration file (get input document))
+      (raise (text/format file ": cannot build a library declaration as a module")) ()))
     (declared (try/result (pipeline/explicit-exports input index false)))
     (exports ((vector/create graph/Export)))
     (entry (get (get items entry) body))]
