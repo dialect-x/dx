@@ -2298,6 +2298,74 @@ def wrapped_resources(root):
     check_invocations(compose_bridge(root, run), (("check()", "73"),))
 
 
+def async_functions(root):
+    functions = [
+        ("[constructor]store", "constructor(name: string);", "(name: string) -> own<resource store>"),
+        ("[method]store.read", "read: async func(key: string) -> result<string, u32>;",
+         "async (self: borrow<resource store>, key: string) -> result<string, u32>"),
+        ("[static]store.open", "open: static async func(name: string) -> store;", "async (name: string) -> own<resource store>"),
+        ("double", "double: async func(values: list<u32>) -> list<u32>;", "async (values: list<u32>) -> list<u32>"),
+        ("size", "size: func(value: string) -> u32;", "(value: string) -> u32"),
+    ]
+    members = " ".join(source for name, source, _ in functions if name.startswith("["))
+    others = " ".join(source for name, source, _ in functions if not name.startswith("["))
+    contract = f'''package demo:later@1.0.0;
+      interface wire {{ resource store {{ {members} }} {others} }}
+      world provider {{ export wire; }}
+      world bridge {{
+        import wire;
+        export check: async func() -> u32;
+        export blocked: func() -> u32;
+        export plain: func() -> u32;
+      }}'''.encode()
+    packages = adapter_pair(root, "later", contract)
+    provider, _ = packages["provider"]
+    bridge, run = packages["bridge"]
+    put(provider / "wit-state.dx", b"(struct store [(name text/T)])")
+    put(provider / "logic.dx", b'''(import std/array)
+(import std/result)
+(import std/text)
+(import wit-state)
+(import wit-type)
+(fn wire--store--constructor [(name text/T)] wit-type/resource--store (wit-type/new--store (new wit-state/store name)))
+(fn wire--store--open [(name text/T)] wit-type/resource--store (wire--store--constructor (text/format name "?")))
+(fn wire--store--destructor [(state wit-state/store)] unit/T ())
+(fn wire--store--read [(self wit-type/resource--store) (key text/T)] (result/T text/T i32/T)
+  (if (text/= key "") (variant _ Err 7) (variant _ Ok (text/format (get (wit-type/state--store self) name) "/" key))))
+(fn wire--double [(values (array/T i32/T))] (array/T i32/T) (array/map values (lambda [value] (* value 2))))
+(fn wire--size [(value text/T)] i32/T (text/code-unit-length value))''')
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/pair)
+(import std/result)
+(import incoming)
+(import wit-type)
+(fn root--check [] i32/T
+  (let/* [
+    (store (incoming/wire--store--open "a"))
+    (read (incoming/wire--store--read store "b"))
+    (missing (incoming/wire--store--read store ""))
+    (doubled (incoming/wire--double (array/literal _ 1 2 3)))
+    (_ (wit-type/drop--store store))]
+    (match (pair/make read missing)
+      ([(Ok "a?/b") (Err 7)] :when (= (array/fold doubled 0 (lambda [sum value] (+ sum value))) 12) 73)
+      (_ (trap)))))
+(fn root--blocked [] i32/T (array/length (incoming/wire--double (array/literal _ 1))))
+(fn root--plain [] i32/T (incoming/wire--size "four"))''')
+    binary = compose_pair(root, "later", packages, [(name, signature) for name, _, signature in functions])
+    check_invocations(binary, (("check()", "73"), ("plain()", "4")))
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "blocked()", binary), capture_output=True)
+    assert failed.returncode == 134 and b"cannot block a synchronous task before returning" in failed.stderr, failed
+    # A provider that declares a synchronous function does not satisfy the asynchronous contract or the reverse.
+    manifest = bridge / "host/wire/provider.json"
+    original = manifest.read_text()
+    for name, old, new in (("double", "async (values", "(values"), ("size", '"(value: string)', '"async (value: string)')):
+        assert original.count(old) == 1, original
+        manifest.write_text(original.replace(old, new))
+        message = run(1, "deps", "--wit", "--target", "entry", "--discover-providers")
+        assert f"signature of {name} must be" in message, message
+
+
 def adapter_files(root):
     app = root / "app"
     (app / "wit").mkdir(parents=True)
@@ -2942,6 +3010,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     resource_adapters(directory / "resource adapters")
     exported_resources(directory / "exported resources")
     wrapped_resources(directory / "wrapped resources")
+    async_functions(directory / "async functions")
     adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")
 PYTHON

@@ -414,9 +414,15 @@
   (read "\"load\":{\"function\":{\"name\":\"load\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}"
     :types types))
 
+(test "a signature distinguishes asynchronous functions"
+  (match (read (text/format "\"load\":{\"function\":{\"name\":\"load\",\"kind\":\"freestanding\",\"params\":[],\"result\":\"u8\"}},"
+    "\"open\":{\"function\":{\"name\":\"open\",\"kind\":\"async-freestanding\",\"params\":[],\"result\":\"u8\"}}"))
+    ((Ok (:array {signature "() -> u8"} {signature "async () -> u8"})) true)
+    (_ false)))
+
 (test "unsupported required types and invalid references fail before producing a report"
   (and
-    (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":\"async-freestanding\",\"params\":[]}}")
+    (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":\"other\",\"params\":[]}}")
       ((Err "$root#open: unsupported WIT function kind") true) (_ false))
     (match (root "{\"kind\":{\"stream\":\"u8\"}}")
       ((Err "$root#load: unsupported WIT type stream") true) (_ false))

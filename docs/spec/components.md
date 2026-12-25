@@ -295,6 +295,27 @@ Declare the state as `export--file` in `wit-state.dx` and keep the imported reso
 To give an imported resource back to its owner, move it out of the state before dropping the exported resource.
 Otherwise the destructor drops it.
 
+### Asynchronous functions
+
+A WIT `async func` has the same generated declaration as a synchronous function.
+Call an import and wait for its result as usual, or return the result of an export directly.
+
+```wit
+interface wire {
+  double: async func(values: list<u32>) -> list<u32>;
+}
+```
+
+The adapters use the synchronous form of the canonical ABI, so a component runs one call at a time.
+While an import waits, the host can run other components but this one does not continue.
+
+Only an asynchronous export can wait for an asynchronous import.
+Wasmtime traps with `cannot block a synchronous task before returning` if a synchronous export calls one.
+Declare each export that reaches an asynchronous import as `async func`.
+
+A signature in a provider manifest starts with `async`, such as `async (values: list<u32>) -> list<u32>`.
+A provider with a synchronous function does not satisfy an asynchronous contract, and the reverse is also an error.
+
 ### WASI command
 
 The [line counter](../../app/line-count/main.dx) uses generated adapters for WASI streams, files and arguments.

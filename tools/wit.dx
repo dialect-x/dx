@@ -199,12 +199,16 @@
 (fn/private render-optional [(scope Scope) (value json/T) (depth i32/T)] (result/T unit/T text/T)
   (match value ((Null) (emit scope "_")) (_ (render scope value depth))))
 
+; Tells whether a supported WIT function is asynchronous.
+(fn/private is-async [(kind json/T)] (result/T bool/T text/T)
+  (match kind
+    ((:or (String "freestanding") (Object (:array {key (:or "method" "static" "constructor")}))) (variant _ Ok false))
+    ((:or (String "async-freestanding") (Object (:array {key (:or "async-method" "async-static")}))) (variant _ Ok true))
+    (_ (raise "unsupported WIT function kind"))))
+
 (fn/private signature [(scope Scope) (item json/T)] (result/T text/T text/T)
   (do
-    (match (field item "kind")
-      ((:or (String "freestanding") (Object (:array {key (:or "method" "static" "constructor")}))) ())
-      (_ (raise "unsupported WIT function kind")))
-    (try/result (emit scope "("))
+    (try/result (emit scope (if (try/result (is-async (field item "kind"))) "async (" "(")))
     (try/result (members scope (field item "params") 0 false))
     (try/result (emit scope ")"))
     (match (json/field item "result")
@@ -435,9 +439,7 @@
 ; Replaces the bracketed ABI spelling with a dX name such as `file--read`.
 (fn/private function-label [(label text/T) (kind json/T)] (result/T text/T text/T)
   (do
-    (match kind
-      ((:or (String "freestanding") (Object (:array {key (:or "method" "static" "constructor")}))) ())
-      (_ (raise "unsupported WIT function kind")))
+    (try/result (is-async kind))
     (if (wit-id/is-function-name label) () (raise "invalid WIT function name"))
     (variant _ Ok (match (text/split-once label "]")
       ((Some ["[constructor" resource]) (text/format resource "--constructor"))
