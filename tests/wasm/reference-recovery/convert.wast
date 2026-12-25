@@ -1,0 +1,7 @@
+(assert_trap (invoke "load") "null reference")
+(assert_return (invoke "store" (ref.extern 5)))
+(assert_return (invoke "load") (ref.extern 5))
+(assert_return (invoke "store" (ref.null extern)))
+(assert_return (invoke "load") (ref.null extern))
+(assert_return (invoke "store" (ref.extern 6)))
+(assert_return (invoke "load") (ref.extern 6))

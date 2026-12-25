@@ -83,6 +83,7 @@ record-recovery module
 array-global-recovery module
 aggregate-recovery module
 table-recovery module
+reference-recovery module
 float-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module

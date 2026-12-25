@@ -155,6 +155,8 @@ The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all
 Use `record-recovery` for [shared global fields](../../../../../tests/wasm/record-recovery/cell.dx), [nested defaults and float bits](../../../../../tests/wasm/record-recovery/nested.wast) and removal of unused callbacks.
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
+Use `reference-recovery` for [external reference storage](../../../../../tests/wasm/reference-recovery/storage.wast), null traps and [conversion through a record](../../../../../tests/wasm/reference-recovery/convert.wat).
+Keep the JavaScript boundary calls in `gc-recovery` to check host object identity and `TypeError` for null arguments to non-null parameters.
 Use `table-recovery` for [equality reference identity](../../../../../tests/wasm/table-recovery/identity.wast), [signed packed integers](../../../../../tests/wasm/table-recovery/i31-client.wast) and [invalid table operations](../../../../../tests/wasm/table-recovery/check.dx).
 [External table checks](../../../../../tests/wasm/table-recovery/external.wast) exchange opaque tokens with the host and check that the exported table is the original import.
 Use `aggregate-recovery` for [record and array identity across conversions](../../../../../tests/wasm/aggregate-recovery/identity.wast).

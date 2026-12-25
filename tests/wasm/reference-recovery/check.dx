@@ -1,0 +1,18 @@
+(import std/cli)
+(import std/text)
+
+(fn/private reject [(name text/T) (input text/T) (output text/T) (body text/T) (index i32/T)] unit/T
+  (cli/println (text/format name "|" index "|(module (func (export \"bad\") (param "
+    input ") (result " output ") " body "))")))
+
+; Emits invalid uses of external and internal references with the first rejected instruction.
+(fn main [] unit/T
+  (do
+    (reject "external-eq" "externref" "eqref" "local.get 0" 1)
+    (reject "external-null" "externref" "externref" "ref.null none" 1)
+    (reject "external-required" "externref" "(ref extern)" "local.get 0" 1)
+    (reject "external-compare" "externref" "i32" "local.get 0 local.get 0 ref.eq" 2)
+    (reject "internal-compare" "anyref" "i32" "local.get 0 local.get 0 ref.eq" 2)
+    (reject "internal-null" "anyref" "i32" "ref.null any ref.null any ref.eq" 2)
+    (reject "internal-integer" "anyref" "i32" "local.get 0 i31.get_s" 1)
+    (reject "internal-length" "anyref" "i32" "local.get 0 array.len" 1)))

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [external table checks](tests/wasm/table-recovery/external.sh) verify re-export identity, host updates and traps after dropping a passive segment without Node.
-With the Wasmtime C SDK installed, the [shared host](tests/wasm/opaque.c) supplies opaque objects to both nullable and non-null imports in their declared order.
+The [reference recovery group](tests/wasm/reference-recovery/run.sh) checks external reference storage, aliasing and conversions without Node.
+The JavaScript boundary tests retain object identity and non-null argument checks.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move external reference storage and conversion checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Check opaque tokens, null traps and aliasing while retaining JavaScript boundary checks that require V8.
+Move the packed i31 global round trip to the shared Wasm runner.
+Check initialization from an imported seed and mutations through the exported global.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
