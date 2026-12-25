@@ -106,11 +106,14 @@
   (array/all (text/split value "-") (lambda [part]
     (and (> (text/code-unit-length part) 0) (segment-units part 0)))))
 
+(fn/private target-triple [(value text/T)] bool/T
+  (and (segment value) (text/contains value "-")))
+
 (fn/private plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
   (profile text/T) (files (array/T provider/File))] (result/T Plan text/T)
   (let/* [
     (_ (if (segment target) () (raise "Invalid provider build target name")))
-    (_ (if (and (segment triple) (text/contains triple "-")) () (raise "Invalid provider build target triple")))
+    (_ (if (target-triple triple) () (raise "Invalid provider build target triple")))
     (_ (if (wit-id/is-identifier profile) () (raise "Invalid provider build profile")))
     ({:graph :info} (try/result (read-index header world source)))
     (ids (try/result (provider/validate graph info files :discovered true)))
@@ -137,6 +140,40 @@
 (fn/private artifact-path [(value text/T)] bool/T
   (array/all (text/split value "/") (lambda [part]
     (and (! (text/= part "")) (! (text/= part ".")) (! (text/= part "..")) (path-units part 0)))))
+
+(struct/private Builder [(triple text/T) (program text/T) (args (array/T text/T))] :derive [json/Decode])
+(struct/private BuildDeclaration [(targets (array/T Builder))] :derive [json/Decode])
+(struct/private BuildPlan [(target text/T) (triple text/T) (profile text/T) (id text/T) (cwd text/T)
+  (program text/T) (args (array/T text/T)) (stage-parent text/T) (stage-inventory text/T) (inventory text/T)]
+  :derive [json/Encode])
+
+(fn/private builder-program [(value text/T)] bool/T
+  (if (text/starts-with value "./")
+    (artifact-path (text/slice value 2 (text/code-unit-length value)))
+    (segment value)))
+
+(fn/private build-command [(source text/T) (triple text/T)] (result/T Builder text/T)
+  (let/* [
+    (value (try/result (json/read source) :map-error (lambda [_] "Invalid provider build JSON")))
+    (data (try/result ((json/decode BuildDeclaration) value) :map-error text/of))
+    (_ (match value
+      ((Object (:array _)) ())
+      (_ (raise "Expected only targets in provider build declaration"))))
+    (_ (match (json/field value "targets")
+      ((Some (Array items)) :when (and (> (array/length items) 0) (array/all items (lambda [item]
+        (match item ((Object (:array _ _ _)) true) (_ false))))) ())
+      (_ (raise "Expected one or more triple, program and args declarations"))))
+    (targets (get data targets))
+    (seen ((set/create text/T)))
+    (_ (try/result (array/try-for-each targets (lambda [(row Builder)] (result/T unit/T text/T)
+      (do
+        (if (target-triple (get row triple)) () (raise (text/format "Invalid builder triple " (json/quote (get row triple)))))
+        (if (set/insert seen (get row triple)) () (raise (text/format "Duplicate builder triple " (get row triple))))
+        (if (builder-program (get row program)) () (raise "Expected a builder program name or a local ./path"))
+        (if (array/any (get row args) (lambda [arg] (text/contains arg "\u0000")))
+          (raise "Builder argument contains a NUL byte") (variant _ Ok ())))))))]
+    (result/of-option (array/find targets (lambda [row] (text/= (get row triple) triple)))
+      (text/format "No builder declared for " triple))))
 
 (fn/private ancestor-file [(paths (set/T text/T)) (prefix text/T) (path text/T)] bool/T
   (match (text/split-once path "/")
@@ -210,6 +247,20 @@
         (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
         (paths (array/map (get data files) (lambda [file] (get file path))))]
         (variant _ Ok (new provider-report/Reply true (text/format output "\n" (text/join paths "\n"))))))
+    ((:array "--plan-provider-build" "wit-json" header world target triple profile id path :rest paths)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (declaration (try/result (manifest path input)))
+        (files (try/result (array/try-map paths (lambda [file] (manifest file input)))))
+        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
+        (dest (try/result (result/of-option (array/find (get build providers) (lambda [item] (text/= (get item id) id)))
+          (text/format "Unknown planned provider " (json/quote id)))))
+        (command (try/result (build-command (get declaration source) triple)
+          :map-error (lambda [why] (text/format path ": " why))))
+        (output (try/result (json/write (new BuildPlan target triple profile id (text/format "host/" id)
+          (get command program) (get command args) (get dest directory) "artifacts.json" (get dest inventory)))
+          :map-error (lambda [_] "Cannot encode provider builder plan")))]
+        (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--address-provider-artifacts" prefix)
       (let/* [
         (data (try/result ((json/read-as Inventory) source) :map-error text/of))

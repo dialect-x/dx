@@ -51,7 +51,8 @@ host/
 
 Discovery reads only the manifests.
 The build files illustrate how sources can coexist in the package.
-Automatic builder selection remains planned.
+Add `build.json` beside a manifest to declare build commands for that implementation.
+See [planning a provider builder](components.md#planning-a-provider-builder).
 
 Every immediate directory under `DIR/host` must have a regular `provider.json`.
 Ordinary files beside the directories are ignored.

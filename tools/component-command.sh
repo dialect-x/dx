@@ -309,7 +309,7 @@ component_command() (
     decoder=$run_module
   fi
   if [[ $artifact == wit* ]]; then
-    local header action=--index candidate= publish=
+    local header action=--index candidate= publish= builder= id=
     local -a plan=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -319,6 +319,22 @@ component_command() (
       plan=("$target" "${selection[@]:1}")
       candidate=${selection[4]}
       component_discover
+    elif [[ ${selection[0]-} == --plan-provider-build ]]; then
+      action=--plan-provider-build
+      id=${selection[3]}
+      plan=("$target" "${selection[@]:1}")
+      component_discover
+      for path in "${selection[@]}"; do
+        if [[ $path == "host/$id/provider.json" ]]; then
+          builder=${path%/*}/build.json
+          break
+        fi
+      done
+      if [[ -z $builder ]]; then
+        printf 'Unknown planned provider %q\n' "$id" >&2
+        exit 1
+      fi
+      plan+=("$builder")
     elif [[ ${selection[0]-} == --plan-providers ]]; then
       action=--plan-providers
       plan=("$target" "${selection[1]}" "${selection[2]}")
@@ -332,6 +348,7 @@ component_command() (
     IFS= read -r header <"$work/header"
     {
       if [[ -n $candidate ]]; then component_manifest "$candidate" "provider inventory"; fi
+      if [[ -n $builder ]]; then component_manifest "$builder" "provider build declaration"; fi
       for path in "${selection[@]}"; do component_manifest "$path"; done
       component_tool component wit --no-docs --json "$work/wit"
     } >"$work/graph"

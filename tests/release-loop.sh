@@ -1446,6 +1446,11 @@ check_component_target() (
   printf '\000asm\015\000\001\000' > lib/math.wasm
   dx deps --workspace ../.. --json --wit --target widget \
     --check-provider-artifacts x86_64-unknown-linux-gnu release viewport-wasmtime candidate.json | cmp - candidate.json
+  printf '%s\n' '{"targets":[{"triple":"x86_64-unknown-linux-gnu","program":"./build-provider.sh","args":["--features","small runtime"]}]}' \
+    > host/viewport-wasmtime/build.json
+  dx deps --workspace ../.. --json --wit --target widget \
+    --plan-provider-build x86_64-unknown-linux-gnu release viewport-wasmtime > builder.json
+  grep -Fq '"program":"./build-provider.sh","args":["--features","small runtime"]' builder.json
   test ! -e out
   dx build --workspace ../.. --target widget \
     --publish-provider x86_64-unknown-linux-gnu release viewport-wasmtime candidate.json

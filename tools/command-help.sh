@@ -5,7 +5,7 @@ command_forms() {
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
-    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --check-provider-artifacts TRIPLE PROFILE ID FILE] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE]... [--select-provider ID]... [--grant NAME]...]] [DIR]'
+    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE]... [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
@@ -63,6 +63,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
           'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
           'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
+          'Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.' \
           'Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files.' \
           'Use --target NAME to report declared and retained host functions of a component.' \
           'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' ;;
@@ -343,6 +344,7 @@ describe deps 'List dependencies.' \
 'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.
 The index excludes dependency packages and does not require the guest source.
 Use --wit with --provider FILE or --discover-providers to check complete implementations.
+Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.
 Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files.
 Use --target NAME to check a component and report declared and retained host functions.
 With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.

@@ -85,12 +85,12 @@
         "aux/math.wasm" "builds/one/aux/math.wasm")))
       (_ false))))
 
-(fn/private inventory-line [(source text/T)] text/T
+(fn/private encoded-line [(source text/T)] text/T
   (match (utf8/encode source)
     ((Ok bytes) (base64/encode bytes))
     (_ (trap))))
 
-(test "a planned provider receives an inventory only for its own destination"
+(test "provider inventories and builder declarations must match the planned destination"
   (let/* [
     (args (array/literal _ "--check-provider-artifacts" "wit-json" "package dx:view@1.0.0;"
       "" "draw" "wasm32-unknown-unknown" "release" "web" "candidate.json" "host/web/provider.json"))
@@ -101,9 +101,21 @@
     (source (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
       "\"triple\":\"wasm32-unknown-unknown\",\"profile\":\"release\",\"id\":\"web\"},"
       "\"files\":[{\"role\":\"core\",\"path\":\"canvas.wasm\"},{\"role\":\"core\",\"path\":\"aux/math.wasm\"}]}"))
+    (builder-args (array/literal _ "--plan-provider-build" "wit-json" "package dx:view@1.0.0;"
+      "" "draw" "wasm32-unknown-unknown" "release" "web" "host/web/build.json" "host/web/provider.json"))
+    (builder (text/format "{\"targets\":[{\"triple\":\"wasm32-unknown-unknown\",\"program\":\"./compile.sh\","
+      "\"args\":[\"--example\",\"small runtime\",\"\"]}]}"))
+    (check-builder (lambda [(data text/T)] (component-report/process builder-args
+      (text/format (encoded-line data) "\n" (encoded-line provider) "\n" contract))))
     (check (lambda [(data text/T)] (component-report/process args
-      (text/format (inventory-line data) "\n" (inventory-line provider) "\n" contract))))]
+      (text/format (encoded-line data) "\n" (encoded-line provider) "\n" contract))))]
     (and
       (match (check source) ((Ok {ready true :output}) (text/= output (text/format source "\ncanvas.wasm\naux/math.wasm"))) (_ false))
       (result/is-err (check (text/replace source "\"release\"" "\"debug\"")))
-      (result/is-err (check (text/replace source "aux/math.wasm" "canvas.wasm"))))))
+      (result/is-err (check (text/replace source "aux/math.wasm" "canvas.wasm")))
+      (match (check-builder builder)
+        ((Ok {ready true :output}) (text/contains output "\"args\":[\"--example\",\"small runtime\",\"\"]"))
+        (_ false))
+      (match (check-builder (text/replace builder "wasm32-unknown-unknown" "wasm32-wasip2"))
+        ((Err "host/web/build.json: No builder declared for wasm32-unknown-unknown") true)
+        (_ false)))))

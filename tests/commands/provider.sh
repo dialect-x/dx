@@ -107,6 +107,42 @@ def check_providers(root):
 
     stage = root / 'stage with spaces'
     stage.mkdir()
+    builder_plan = ['deps', '--json', '--wit', '--target', 'widget', '--plan-provider-build', triple, 'release']
+    declarations = {}
+    for id, flag in [('alternate', 'minimal runtime'), ('viewport-wasmtime', 'full runtime')]:
+        path = host / id / 'build.json'
+        row = {'triple': triple, 'program': 'cargo', 'args': ['build', '--features', flag, '', '$literal']}
+        data = {'targets': [row, {'triple': 'wasm32-unknown-unknown', 'program': './build-wasm.sh', 'args': []}]}
+        path.write_text(json.dumps(data))
+        declarations[id] = (path, data)
+        actual = json.loads(run(0, *builder_plan, id, package))
+        directory = f'out/widget/{triple}/release/{id}'
+        assert actual == {
+            'target': 'widget', 'triple': triple, 'profile': 'release', 'id': id, 'cwd': f'host/{id}',
+            'program': row['program'], 'args': row['args'], 'stage-parent': directory,
+            'stage-inventory': 'artifacts.json', 'inventory': f'{directory}/artifacts.json',
+        }
+
+    assert not (package / 'out').exists()
+    check_build = [*builder_plan, 'alternate', package]
+    path, data = declarations['alternate']
+    row = data['targets'][0]
+    for rows, message in [
+        ([row, row], 'Duplicate builder triple'),
+        ([data['targets'][1]], 'No builder declared'),
+        ([{**row, 'program': '../outside'}], 'Expected a builder program name or a local ./path'),
+        ([{**row, 'args': ['bad\0arg']}], 'Builder argument contains a NUL byte'),
+        ([{**row, 'triple': '../../bad'}], 'Invalid builder triple'),
+        ([{**row, 'extra': []}], 'Expected one or more triple, program and args declarations'),
+    ]:
+        path.write_text(json.dumps({'targets': rows}))
+        assert message in run(1, *check_build, invalid=True)
+    path.write_text(json.dumps(data))
+    wasm = [*builder_plan[:6], 'wasm32-unknown-unknown', 'release', 'alternate', package]
+    assert json.loads(run(0, *wasm))['program'] == './build-wasm.sh'
+    assert 'Unknown planned provider' in run(1, *builder_plan, 'unknown', package, invalid=True)
+    assert 'regular provider build declaration' in run(1, *builder_plan, 'viewport-browser', package, invalid=True)
+
     inventory = stage / 'candidate.json'
     core = stage / 'runtime.wasm'
     core.write_bytes(b'\x00asm\x01\x00\x00\x00')

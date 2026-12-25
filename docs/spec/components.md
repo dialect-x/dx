@@ -86,6 +86,40 @@ Symbolic links below the stage and references to the candidate inventory itself 
 Files ending in `.wasm` must be valid binary WebAssembly modules or components.
 Other files receive the regular-file and readability checks.
 The command prints the inventory only after all checks pass.
+## Planning a provider builder
+
+Put `build.json` beside `host/<id>/provider.json` when an implementation has a package-provided build recipe.
+Keep a provider's WIT contract and runtime platform in `provider.json`.
+Each entry in `build.json` names one exact output triple.
+
+```json
+{
+  "targets": [
+    {
+      "triple": "x86_64-unknown-linux-gnu",
+      "program": "./build-provider.sh",
+      "args": ["--features", "small runtime"]
+    }
+  ]
+}
+```
+
+The program is a tool name on `PATH` such as `cargo` or `zig` or an explicit `./` path relative to the implementation directory.
+The plan preserves each argument as one literal string, including empty strings and strings with spaces.
+NUL characters are invalid and every triple in a declaration must be unique.
+
+```sh
+dx deps --json --wit --target widget \
+  --plan-provider-build x86_64-unknown-linux-gnu release display-full DIR
+```
+
+The JSON plan contains the exact `target`, `triple`, `profile` and `id` with a package-relative `cwd` and the selected `program` and `args`.
+The `stage-parent` names the parent for a private build stage and `stage-inventory` names the inventory file inside that stage.
+The final published inventory path is `inventory`.
+The command checks the WIT contract and reads only the selected implementation's build declaration.
+Planning requires no installed builder and creates no directories.
+Use separate declarations for two implementations even when they use the same tool and triple.
+
 ## Publishing a provider build
 
 Run `dx build` in the package directory to publish files from a completed stage.
