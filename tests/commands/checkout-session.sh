@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Checks individual replies across live edits in a portable checkout test session.
+set -euo pipefail
+source "$(dirname -- "$0")/tool-checkout.sh"
+"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
+source "$repo/tests/commands/query-fixture.sh"
+cp "$compiler" lib/dx.wasm
+unset DX_COMPILER
+export DX_CACHE_DIR="$work/cache"
+# Count compiler sessions separately from the short-lived wrapper and test processes.
+{
+  echo '#!/usr/bin/env bash'
+  echo 'case " $* " in *" session -- tests "*) echo worker >> workers ;; esac'
+  printf 'exec %q "$@"\n' "$(type -P wasmtime)"
+} >bin/wasmtime
+chmod +x bin/wasmtime
+export PATH="$work/bin:$PATH"
+mkdir consumer provider
+printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/dx.lib
+printf '%s\n' '(library "numbers" (expose api))' >provider/dx.lib
+printf '%s\n' '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' >consumer/use.test.dx
+change() {
+  printf '(fn answer [] i32/T %s)\n' "$1" >provider/api.dx
+  touch -d @1 provider/api.dx
+}
+printf 'list\ntest\ntest\n' >initial.requests
+printf 'invalid\ntest\n' >changed.requests
+printf 'test\n' >restored.requests
+cat >initial.expected <<'EOF'
+{"status":0,"stdout":"consumer/use.test.dx:1:37 dependency\n","stderr":""}
+{"status":0,"stdout":"ok consumer/use.test.dx · dependency\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+{"status":0,"stdout":"ok consumer/use.test.dx · dependency\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+EOF
+cat >changed.expected <<'EOF'
+{"status":2,"stdout":"","stderr":"expected test or list\n"}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"consumer/use.test.dx:1:37: FAIL dependency (returned false)\n  (= (compile (api/answer)) 42)\n  expected: 42\n    actual: 43\n"}
+EOF
+tail -1 initial.expected >restored.expected
+exercise() {
+  : >workers
+  change 42
+  start_session "$query_dx" test "$@" --workspace . --stdio consumer/use.test.dx
+  check_replies initial
+  change 43
+  check_replies changed
+  change 42
+  check_replies restored
+  stop_session
+  printf 'worker\n' | cmp - workers
+  [[ ! -e node-called && ! -e lib/session-line.wasm && ! -e lib/test-wrapper.wasm ]]
+}
+exercise
+exercise --compiler "$compiler"

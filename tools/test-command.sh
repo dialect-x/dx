@@ -103,7 +103,6 @@ test_request() {
       [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && ! -e $repo/lib/test-host ]] &&
         type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
-        (( ! resident )) || return 1
         portable_checkout=1
       else
         [[ -f $repo/lib/test-wrapper.wasm && ! -L $repo/lib/test-wrapper.wasm &&
@@ -468,7 +467,7 @@ session_test() {
   fi
   if (( portable_tests )); then
     (( resident )) || return 2
-    local standalone=$test_compiler workspace=$test_workspace test_label=$label
+    local standalone=$session_image local_seed= workspace=$test_workspace test_label=$label
     try_portable_session
     return 2
   fi

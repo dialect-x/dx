@@ -1363,7 +1363,8 @@ session_compiler() {
 # The checker, publisher and test runner pin the same compiler and directory grants.
 try_portable_session() {
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && -z $local_seed && -f $standalone &&
-        -f $repo/lib/session-line.wasm && -f $repo/tools/portable-session.sh && ! -L $repo/tools &&
+        ( -f $repo/lib/session-line.wasm || ( $mode == test && ${portable_checkout-} == 1 ) ) &&
+        -f $repo/tools/portable-session.sh && ! -L $repo/tools &&
         -d /proc/self/fd && -d ${entry%/*} && $entry != *::* && $repo != *::* ]] &&
       stream_arguments "$entry" "$repo" "$workspace" "${output-}"; then
     source "$repo/tools/portable-session.sh"

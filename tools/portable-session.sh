@@ -1,4 +1,4 @@
-# Runs the installed compiler with one Wasmtime process per stable set of directory grants.
+# Runs the selected compiler with one Wasmtime process per stable set of directory grants.
 # Loaded by the Linux launcher after native session selection.
 close_session() {
   if [[ -n $worker ]]; then
@@ -97,8 +97,18 @@ portable_session() {
   cp -- "$standalone" "$work/dx.wasm"
   exec {image}<"$work/dx.wasm"
   if [[ $mode == check ]]; then release_stream_tool; fi
-  if [[ $mode == test ]]; then mkdir -- "$work/table" || exit 1; fi
+  local framer=$repo/lib/session-line.wasm
+  if [[ $mode == test ]]; then
+    if (( portable_checkout )); then
+      local run_module compiler_choice=default
+      prepare_compiler_tool "/proc/self/fd/$image" session-line tools </dev/null || { release_stream_tool; return 0; }
+      framer=$run_module
+      prepare_compiler_tool "/proc/self/fd/$image" test-wrapper </dev/null || { release_stream_tool; return 0; }
+      portable_wrapper=$run_module
+    fi
+    mkdir -- "$work/table" || exit 1
+  fi
   set -o pipefail
-  "${wasm_runner[@]}" "$repo/lib/session-line.wasm" | session_loop
+  "${wasm_runner[@]}" "$framer" | session_loop
   exit
 }

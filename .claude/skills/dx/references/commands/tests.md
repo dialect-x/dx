@@ -180,7 +180,7 @@ Exit status is 0 on success, 1 on test or file errors or no matches and 2 for in
 
 On Linux amd64, dX compiles and runs tests with Wasmtime on native installations.
 With Bash 5, the [portable runner](../../../../../docs/spec/tests.md#portable-test-execution) also handles saved tests, stdin and Markdown pages, including tests that print or exit through `std/cli`.
-With procfs available, portable Linux amd64 packages can also keep a compiler worker open for `dx test --stdio`.
+With procfs available, portable Linux amd64 packages and seed-only checkouts can also keep a compiler worker open for `dx test --stdio`.
 Both runners report missing host imports directly, including in resident sessions.
 Tests can exercise `std/cli` filesystem errors without Node.
 The runner grants no directories to the guest, even when the compiler reads sources from a workspace.

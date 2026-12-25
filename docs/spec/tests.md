@@ -208,6 +208,8 @@ Multiple failing fences in one Markdown page count as one file error.
 Valid Preview 1 functions outside the adapter's subset still use the general runner.
 
 For `dx test --stdio FILE`, the [portable session](../../tools/portable-session.sh) pins the compiler image and opens the project and standard library by directory descriptor.
+A seed-only checkout builds the [line reader](../../tools/session-line.dx) and [test wrapper](../../compiler/test-wrapper.dx) with that same image before accepting requests.
+Run `tests/commands.sh checkout-session` to verify [one compiler worker across provider edits and recovery](../../tests/commands/checkout-session.sh).
 The compiler retains source locations and sends a counted `DXTEST1` module for a new revision.
 A zero byte count asks the host to rerun the previous module with fresh instances.
 Before invoking a case, the wrapper records its arity in bit zero and whether it occupies the last table slot in bit one.
