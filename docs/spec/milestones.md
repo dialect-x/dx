@@ -36,6 +36,20 @@ Median first replies took 0.3–0.8 ms longer and median edit times changed by l
 Both installations listed and passed the same 5,680 tests from the v0.4.0 tag.
 Across three warm runs the median suite time was 2.164 s compared with 2.161 s for the tagged candidate.
 
+### Package and provider rehearsal on Linux amd64
+
+At [`643a1ecf`](https://github.com/dialect-x/dx/commit/643a1ecf8e91bdcc493854b252982a81af7a16eead36cc0fd2312716933841e2), independent rebuilds from the published v0.3.0 seed produced identical compiler, adapter and package bytes.
+The clean native checks passed all 6,004 dX tests.
+The managed installation and external-project checks exercised Git fetching, pinned provider publication and offline composition with Node blocked in the new installation.
+Live upgrades from published v0.3.0 and the archived v0.4.0 tag candidate preserved the original build sessions.
+The old sessions rebuilt an edited dependency and emitted the same Wasm as fresh sessions in the new installation.
+
+Ten paired rounds on linux.local compared resident checks, command builds, module builds, large module builds and tests against v0.4.0.
+The replies and emitted Wasm matched through edits and recovery.
+Median first replies were 1.4–5.6 ms slower and median edits were within 0.03 ms across the five workloads.
+Both packages listed and passed the same 5,680 tests from the v0.4.0 fixture tree with the manifest filenames available to both versions.
+Across three warm runs the median suite time was 2.147 s for the candidate and 2.161 s for v0.4.0.
+
 ## Removing Node and non-browser JavaScript
 
 Keep JavaScript only for browser host integration such as the [frame host](../../host/gpu/web/frame.mjs) and [viewport adapter](../../host/viewport.mjs).

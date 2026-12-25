@@ -34,7 +34,7 @@ The Node-free bootstrap builds the driver and evaluation helpers in one compiler
 If an existing checkout has recursive evaluation helpers from before labeled rows, rebuild both with `./dx build tools/eval-tree.dx -o lib/eval-tree.wasm` and `./dx build tools/eval-tree-array.dx -o lib/eval-tree-array.wasm`.
 The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm section layout before the bootstrap publishes the directory.
 
-The [v0.5.0 lint rehearsal](docs/spec/milestones.md#v050-release-milestone) on Linux amd64 passed live upgrades from published v0.3.0 and tagged v0.4.0.
+The [v0.5.0 release rehearsal](docs/spec/milestones.md#package-and-provider-rehearsal-on-linux-amd64) on Linux amd64 reproduced the compiler and package and passed live upgrades from published v0.3.0 and the v0.4.0 tag candidate.
 The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a unit mismatch in a timeout.
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Rehearse the Linux amd64 release with the latest compiler, package commands and pinned providers.
-Rebuild from the pinned seed and verify the installed workflows and live upgrades without Node in the new installation.
+Profile the increase in resident first-reply latency measured in the Linux amd64 release rehearsal.
+Reduce launcher and compiler setup time while preserving replies, emitted Wasm and recovery across edits.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
