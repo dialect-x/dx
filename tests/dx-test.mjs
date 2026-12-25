@@ -158,26 +158,8 @@ async function checkCachedSession(compiler, entry) {
   assert.deepEqual(readArtifact(path).bytes, bytes)
 }
 
-function checkInput() {
-  const source = `(test "skip" false)
-(test "probe" [seed] (= seed -2))`
-  const result = runInput(0, source, '--filter', 'probe', '--seed', '-2', '--cases', '1', '-')
-  assert.match(result.stdout, /ok <stdin> · probe \(1 case\)\n1 passed, 0 failed/)
-  assert.equal(runInput(0, source, '--list', '-').stdout, '<stdin>:1:14 skip\n<stdin>:2:22 probe\n')
-  assert.match(runInput(1, source, '--filter', 'probe', '-').stderr, /<stdin>:2:22: FAIL probe .*replay with --seed 0 --cases 1/s)
-  assert.match(runInput(1, Buffer.from([255]), '-').stderr, /<stdin>: invalid UTF-8/)
-  for (const args of [['-', '-'], ['-', '.'], ['--stdin-file'], ['--stdin-file', 'a.txt'],
-    ['--stdin-file', 'a.md', 'b.md'], ['--stdin-file', 'a.md', '--stdin-file', 'b.dx'],
-    ['--stdin-file', 'a.dx', '-'], ['a.dx', '--stdin-file', 'b.dx']]) {
-    assert.match(runInput(2, source, ...args).stderr, /Usage: dx test/)
-  }
-  // Only an explicit workspace can expose loose dependencies to an anonymous suite.
+function checkVirtualInput() {
   mkdirSync(join(cwd, '.input'))
-  write('.input/value.dx', '(fn two [] i32/T 2)')
-  const loose = '(import value) (test "two" (= (value/two) 2))'
-  assert.match(runInput(1, loose, '-').stderr, /value\.dx/)
-  assert.match(runInput(0, loose, '--workspace', '.input', '-').stdout, /1 passed/)
-
   // A virtual entry keeps the same library and workspace boundaries as a saved test.
   mkdirSync(join(cwd, '.input/app'))
   mkdirSync(join(cwd, '.input/provider'))
@@ -206,7 +188,7 @@ function checkInput() {
   assert.equal(readFileSync(join(cwd, path), 'utf8'), saved)
   assert.equal(statSync(cache(path)).mtimeMs, 100000)
 }
-// Reuse the saved library from checkInput with a separate cache for the session.
+// Reuse the saved library from checkVirtualInput with a separate cache for the session.
 async function checkSession() {
   const file = '.input/app/probe.test.dx'
   const helper = '.input/provider/math.dx'
@@ -1095,7 +1077,7 @@ try {
   else {
     assert.match(run(1).stderr, /No tests found/)
     assert.match(run(2, '--filter').stderr, /Usage: dx test/)
-    checkInput()
+    checkVirtualInput()
     if (bootstrapJobs() === 1) {
       await checkSession()
       checkSuites()

@@ -140,6 +140,7 @@ Once execution starts, the [reporter](../../compiler/test-output.dx) combines re
 
 The Linux amd64 test host runs unsaved suites from `dx test -`, `dx test --stdin-file FILE.dx` and `dx test --stdin-file FILE.md`.
 An anonymous suite sees an empty import directory unless the caller supplies `--workspace`.
+Run `tests/commands.sh test-stdin` to check [anonymous suite input](../../tests/commands/test-stdin.sh), listing positions, seed replay and invalid argument combinations.
 A named suite can replace the source of an existing test in memory.
 A loose entry resolves imports beside the entry.
 A library reads the manifest beside the entry and can import siblings under an explicit workspace.

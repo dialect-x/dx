@@ -146,6 +146,7 @@ all size script tests/commands/size.sh
 all rename-edits script tests/commands/rename-edits.sh
 all offline-help script tests/offline-help.sh
 all completion script tests/completion.bash
+all test-stdin script tests/commands/test-stdin.sh --compiler
 all dx-test wasi tests/dx-test.mjs
 all documentation script tests/commands/documentation.sh
 all manual script tests/commands/manual.sh
