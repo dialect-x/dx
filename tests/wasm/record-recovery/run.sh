@@ -36,15 +36,16 @@ for module in numeric edit; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
   wasm-tools validate "$work/$module.wasm"
   recover_source "$module" "$module-all"
-  test "$(grep -Fo '(struct/private ' "$work/$module-all.dx" | wc -l)" -eq 2
 done
 recover_source numeric numeric-order order
-test "$(grep -Fo '(struct/private ' "$work/numeric-order.dx" | wc -l)" -eq 1
-grep -Fq '(field1 i64/T)' "$work/numeric-order.dx"
-grep -Fq '(field4 v128/T)' "$work/numeric-order.dx"
-grep -Fq '(mut field0 i32/T)' "$work/edit-all.dx"
+source "$fixtures/layout.sh"
+groups=()
+prepare_layouts
+"${engine[@]}" --dir "$work::." "$work/check.wasm" --layouts
 compile_recovered cell-run cell-all nested-run nested-all "${heaps[@]/%/-row}" answer \
-  numeric-all numeric-order edit-all
+  numeric-all numeric-order edit-all \
+  graph-empty graph-all leaf-all client-run client-all multi-run multi-all chain-depth "${groups[@]/%/-run}"
+recover_module client-all client-again
 
 {
   for module in cell cell-run cell-all; do
@@ -100,6 +101,7 @@ WAST
     binary_module "$module"
     cat "$fixtures/edit.wast"
   done
+  layout_checks
   inspect answer answer
   binary_module answer
   echo '(assert_return (get "answer") (i32.const 42))'

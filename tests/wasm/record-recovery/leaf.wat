@@ -1,0 +1,10 @@
+(module
+  (type $leaf (struct (field i32)))
+  (type $items (array (mut (ref $leaf))))
+  (type $rows (array (mut (ref null $items))))
+  (func $first (param (ref $rows)) (result (ref $leaf))
+    local.get 0 i32.const 0 array.get $rows i32.const 0 array.get $items)
+  (func (export "new") (param i32) (result (ref $leaf))
+    local.get 0 struct.new $leaf array.new_fixed $items 1 array.new_fixed $rows 1 call $first)
+  (func (export "id") (param (ref null $leaf)) (result (ref null $leaf)) local.get 0)
+  (func (export "value") (param (ref $leaf)) (result i32) local.get 0 struct.get $leaf 0))

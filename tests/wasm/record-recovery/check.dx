@@ -1,11 +1,49 @@
 (import std/array)
 (import std/cli)
+(import std/iter)
 (import std/list)
+(import std/text)
 (import std/wasm)
+
+; Builds a parent chain deeper than the usual recovery fixtures.
+(fn/private chain [] unit/T
+  (do
+    (cli/println "(module (type (struct))")
+    (iter/for-each (iter/range 0 132) (lambda [i]
+      (cli/println (text/format "(type (struct (field (ref null " i "))))"))))
+    (cli/println "(func (export \"depth\") (result i32) struct.new_default 132 struct.get 132 0 ref.is_null))")))
+
+(fn/private occurrences [(file text/T) (fragment text/T) (expected i32/T)] unit/T
+  (let/* [
+    (source (match (cli/read-file-text file) ((Ok data) data) (_ (do (cli/eprintln file) (trap)))))
+    (count (- (array/length (text/split source fragment)) 1))]
+    (if (= count expected) ()
+      (do
+        (cli/eprintln (text/format file ": expected " expected " occurrences of " fragment ", found " count))
+        (cli/exit 1)))))
+
+(fn/private layouts [] unit/T
+  (do
+    (occurrences "numeric-all.dx" "(struct/private " 2)
+    (occurrences "numeric-order.dx" "(struct/private " 1)
+    (occurrences "numeric-order.dx" "(field1 i64/T)" 1)
+    (occurrences "numeric-order.dx" "(field4 v128/T)" 1)
+    (occurrences "edit-all.dx" "(struct/private " 2)
+    (occurrences "edit-all.dx" "(mut field0 i32/T)" 1)
+    (occurrences "graph-empty.dx" "(struct/private " 2)
+    (occurrences "graph-empty.dx" "(type/alias/private " 1)
+    (occurrences "graph-all.dx" "(struct/private " 3)
+    (occurrences "leaf-all.dx" "(type/alias " 2)
+    (occurrences "client-run.dx" "(struct leaf [(field0 i32/T)] :wasm/structural)" 1)
+    (occurrences "client-run.dx" "(struct/private wrapper [(field0 leaf)])" 1)
+    (occurrences "callback-first.dx" ":wasm/structural" 1)
+    (occurrences "chain-depth.dx" "(struct/private " 133)))
 
 ; Checks the selected interface and verifies that unused callback definitions were removed.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "--chain") (chain))
+    ((:array "--layouts") (layouts))
     ((:array file :rest names)
       (let/* [
         (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
