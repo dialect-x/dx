@@ -1,0 +1,31 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private check [(name text/T) (index i32/T) (expected i32/T) (trace i32/T)] unit/T
+  (let call (text/format "(invoke \"" name "\" (i32.const " index "))")
+    (do
+      (cli/println (if (< expected 0)
+        (text/format "(assert_trap " call " \"cast failure\")")
+        (text/format "(assert_return " call " (i32.const " expected "))")))
+      (cli/println (text/format "(assert_return (get $host \"trace\") (i32.const " trace "))")))))
+
+(fn/private cases [(index i32/T) (hit bool/T)] unit/T
+  (do
+    (check "test" index (if hit 1 0) 1)
+    (check "branch" index (if hit 1 0) 1)
+    (check "cast" index (if hit 1 -1) 1)
+    (check "discard" index (if hit 42 -1) (if hit 12 1))))
+
+; Checks null, two signed i31 values, a record and an array against the target type.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array heap mode)
+      (let any (text/= heap "eq")
+        (do
+          (cases 0 (text/= mode "nullable"))
+          (cases 1 (or any (text/= heap "i31")))
+          (cases 2 (or any (text/= heap "i31")))
+          (cases 3 (or any (text/= heap "struct")))
+          (cases 4 (or any (text/= heap "array"))))))
+    (_ (trap))))

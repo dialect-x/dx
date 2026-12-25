@@ -155,6 +155,10 @@ The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all
 Use `record-recovery` for [shared global fields](../../../../../tests/wasm/record-recovery/cell.dx), [nested defaults and float bits](../../../../../tests/wasm/record-recovery/nested.wast) and removal of unused callbacks.
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
+Use `cast-recovery` for [reference tests, casts and branches](../../../../../tests/wasm/cast-recovery/check.dx), [array length traps](../../../../../tests/wasm/cast-recovery/length.wast) and [reference equality](../../../../../tests/wasm/cast-recovery/compare.wast).
+The [host](../../../../../tests/wasm/cast-recovery/host.wast) checks the input identity and records 1 after reading it and 12 after completing a discarded cast.
+Failed casts must leave the trace at 1.
+
 Use `reference-recovery` for [external reference storage](../../../../../tests/wasm/reference-recovery/storage.wast), null traps and [conversion through a record](../../../../../tests/wasm/reference-recovery/convert.wat).
 The [nullable local checks](../../../../../tests/wasm/reference-recovery/local.wast) compare identity with `ref.eq` across the original module and three independently recovered exports.
 The [selection host](../../../../../tests/wasm/reference-recovery/select-host.wast) records calls to the left operand, right operand and flag as digits 1, 2 and 3.

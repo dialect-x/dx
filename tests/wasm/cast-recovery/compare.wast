@@ -1,0 +1,13 @@
+;; Compare identical records, distinct records, two nulls and null against i31 zero.
+(invoke $pair "prepare" (i32.const 0))
+(assert_return (invoke "same") (i32.const 1))
+(assert_return (get $pair "calls") (i32.const 2))
+(invoke $pair "prepare" (i32.const 1))
+(assert_return (invoke "same") (i32.const 0))
+(assert_return (get $pair "calls") (i32.const 2))
+(invoke $pair "prepare" (i32.const 2))
+(assert_return (invoke "same") (i32.const 1))
+(assert_return (get $pair "calls") (i32.const 2))
+(invoke $pair "prepare" (i32.const 3))
+(assert_return (invoke "same") (i32.const 0))
+(assert_return (get $pair "calls") (i32.const 2))

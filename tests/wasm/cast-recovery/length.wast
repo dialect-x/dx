@@ -1,0 +1,18 @@
+(module
+  (type $s (struct))
+  (type $a (array i32))
+  (import "length" "length" (func $length (param eqref) (result i32)))
+  (import "dropLength" "dropLength" (func $drop (param arrayref) (result i32)))
+  (func (export "both") (param i32) (result i32 i32)
+    (local $items (ref $a))
+    local.get 0 array.new_default $a local.tee $items call $length
+    local.get $items call $drop)
+  (func (export "wrong") (result i32) struct.new $s call $length)
+  (func (export "null") (result i32) ref.null none call $length)
+  (func (export "discard") (result i32) ref.null none call $drop))
+(assert_return (invoke "both" (i32.const 0)) (i32.const 0) (i32.const 42))
+(assert_return (invoke "both" (i32.const 3)) (i32.const 3) (i32.const 42))
+(assert_return (invoke "both" (i32.const 257)) (i32.const 257) (i32.const 42))
+(assert_trap (invoke "wrong") "cast failure")
+(assert_trap (invoke "null") "null reference")
+(assert_trap (invoke "discard") "null reference")
