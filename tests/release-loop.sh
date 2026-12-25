@@ -1447,6 +1447,12 @@ check_component_target() (
   dx deps --workspace ../.. --json --wit --target widget \
     --check-provider-artifacts x86_64-unknown-linux-gnu release viewport-wasmtime candidate.json | cmp - candidate.json
   test ! -e out
+  dx build --workspace ../.. --target widget \
+    --publish-provider x86_64-unknown-linux-gnu release viewport-wasmtime candidate.json
+  local publication=out/widget/x86_64-unknown-linux-gnu/release/viewport-wasmtime
+  test -s "$publication/artifacts.json"
+  cmp runtime.wasm "$publication"/builds/*/runtime.wasm
+  cmp lib/math.wasm "$publication"/builds/*/lib/math.wasm
   cp "$source/app/viewport/widget.dx" .
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget

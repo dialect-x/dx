@@ -210,6 +210,14 @@
         (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
         (paths (array/map (get data files) (lambda [file] (get file path))))]
         (variant _ Ok (new provider-report/Reply true (text/format output "\n" (text/join paths "\n"))))))
+    ((:array "--address-provider-artifacts" prefix)
+      (let/* [
+        (data (try/result ((json/read-as Inventory) source) :map-error text/of))
+        (files (array/map (get data files) (lambda [file]
+          (new Artifact (get file role) (text/format prefix "/" (get file path))))))
+        (output (try/result (json/write (new Inventory (get data format) (get data provider) files))
+          :map-error (lambda [_] "Cannot encode published provider inventory")))]
+        (variant _ Ok (new provider-report/Reply true output))))
     ((:array artifact target world entry :rest flags)
       (let/* [
         (input (iter/of-array (text/split source "\n")))

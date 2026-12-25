@@ -122,6 +122,7 @@ Use [`--discover-providers`](docs/spec/providers.md#discovering-implementations)
 Repeat `--provider FILE` instead to check a subset.
 Use `--plan-providers TRIPLE PROFILE` with `--json --wit --target NAME` to list [package-relative output destinations](docs/spec/components.md#component-output-directories).
 Use `--check-provider-artifacts TRIPLE PROFILE ID FILE` to validate a staged inventory and its files against one destination.
+Use `dx build --target NAME --publish-provider TRIPLE PROFILE ID FILE` to [publish a completed stage](docs/spec/components.md#publishing-a-provider-build) without invalidating earlier inventories.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -141,8 +142,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Publish a validated provider stage to its planned destination and replace the inventory atomically.
-Preserve relative paths within a build and keep files reachable from earlier inventories available to their readers.
+Define provider build declarations for a named implementation and explicit target triple.
+Plan the builder's executable, arguments and stage location from package metadata with two implementations that share a toolchain.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

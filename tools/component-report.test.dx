@@ -76,6 +76,15 @@
       (result/is-err (component-report/index "package dx:type;" "" (package-graph "") true))
       (result/is-err (component-report/index "package dx:absent@1.0.0;" "" (package-graph "") true)))))
 
+(test "addressing a provider inventory preserves nested paths and artifact roles"
+  (let source (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
+    "\"triple\":\"wasm32-unknown-unknown\",\"profile\":\"release\",\"id\":\"web\"},"
+    "\"files\":[{\"role\":\"core\",\"path\":\"canvas.wasm\"},{\"role\":\"core\",\"path\":\"aux/math.wasm\"}]}")
+    (match (component-report/process (array/literal _ "--address-provider-artifacts" "builds/one") source)
+      ((Ok {ready true :output}) (text/= output (text/replace (text/replace source "canvas.wasm" "builds/one/canvas.wasm")
+        "aux/math.wasm" "builds/one/aux/math.wasm")))
+      (_ false))))
+
 (fn/private inventory-line [(source text/T)] text/T
   (match (utf8/encode source)
     ((Ok bytes) (base64/encode bytes))

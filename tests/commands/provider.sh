@@ -20,8 +20,8 @@ def features(*names):
     return [arg for name in names for arg in ('--feature', name)]
 
 
-def run(status, *args, invalid=False):
-    result = subprocess.run([dx, *args], input=b'', capture_output=True)
+def run(status, *args, invalid=False, cwd=None):
+    result = subprocess.run([dx, *args], input=b'', capture_output=True, cwd=cwd)
     assert result.returncode == status, (args, result.returncode, result.stdout, result.stderr)
     if invalid:
         assert not result.stdout, (args, result.stdout)
@@ -173,6 +173,46 @@ def check_providers(root):
     inventory.write_text(json.dumps(write_inventory(files)).replace('"format":', '"format":"ignored","format":', 1))
     error = run(1, *check, invalid=True)
     assert 'Expected exactly format, provider and files' in error, error
+
+    publish = ['build', '--target', 'widget', '--publish-provider', triple, 'release', 'alternate', inventory]
+    output = package / f'out/widget/{triple}/release/alternate'
+    published = output / 'artifacts.json'
+    write_inventory([*files, {'role': 'config', 'path': 'config.json'}])
+
+    def read_publication():
+        data = json.loads(published.read_bytes())
+        assert data['provider'] == identity and data['format'] == 'dx-artifacts-v1'
+        paths = [Path(f['path']) for f in data['files']]
+        prefix = paths[0].parts[:2]
+        assert prefix[0] == 'builds' and all(p.parts[:2] == prefix for p in paths)
+        assert [str(Path(*p.parts[2:])) for p in paths] == ['runtime.wasm', 'lib/math.wasm', 'config.json']
+        return paths
+
+    assert run(0, *publish, cwd=package) == ''
+    older = read_publication()
+    stage_config = stage / 'config.json'
+    stage_config.write_text('{"reply": 2}')
+    assert run(0, *publish, cwd=package) == ''
+    newer = read_publication()
+    assert newer != older
+    assert (output / older[2]).read_text() == '{}'
+    assert (output / newer[2]).read_text() == '{"reply": 2}'
+    assert all((output / p).is_file() for p in [*older, *newer])
+    previous = published.read_bytes()
+    component.write_text('(component)')
+    assert 'Expected a binary Wasm artifact' in run(1, *publish, invalid=True, cwd=package)
+    assert published.read_bytes() == previous
+    assert len(list((output / 'builds').iterdir())) == 2
+    component.write_bytes(saved)
+
+    # Independent successful publishers may finish in either order.
+    writers = [subprocess.Popen([dx, *publish], cwd=package, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+               for _ in range(2)]
+    for writer in writers:
+        stdout, stderr = writer.communicate()
+        assert writer.returncode == 0 and stdout == b'' and stderr == b'', stderr
+    assert len(list((output / 'builds').iterdir())) == 4
+    assert all((output / p).is_file() for p in [*older, *newer, *read_publication()])
 
     def widget(status, *options):
         ready = status == 'ready'

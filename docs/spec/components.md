@@ -86,7 +86,24 @@ Symbolic links below the stage and references to the candidate inventory itself 
 Files ending in `.wasm` must be valid binary WebAssembly modules or components.
 Other files receive the regular-file and readability checks.
 The command prints the inventory only after all checks pass.
-Builder execution and publication remain planned.
+## Publishing a provider build
+
+Run `dx build` in the package directory to publish files from a completed stage.
+
+```sh
+dx build --target widget --publish-provider x86_64-unknown-linux-gnu release display-full candidate.json
+```
+
+Keep the stage unchanged until the command returns.
+The launcher copies only listed files into a fresh `builds/<key>/` directory at the planned destination and verifies Wasm using those copies.
+The published inventory prefixes each artifact path with that generation directory, preserving relative paths between the files.
+The launcher replaces `artifacts.json` by atomic rename after all copies pass.
+A failed check leaves the previous inventory available.
+Readers that already opened that inventory can continue to use its files after a successful update.
+If two publishers succeed concurrently, the inventory from the last rename is current.
+The launcher retains all published generations.
+Remove earlier generations only after their readers have finished.
+Automatic builder invocation remains planned.
 
 Read the inventory once and use its paths because the directory can also contain files from earlier builds.
 An unchanged build reuses identical files and a failed build leaves the previous inventory usable.

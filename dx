@@ -1461,8 +1461,8 @@ resolve_target() {
       echo 'Build a component with dx build --target and invoke it through a component host.' >&2
       exit 2
     fi
-  elif [[ $mode == deps ]]; then
-    echo 'dx deps --target expects a component target.' >&2
+  elif [[ $mode == deps || ${3-} == wit* ]]; then
+    echo "dx $mode --target expects a component target." >&2
     exit 2
   elif (( ${#module_flags[@]} )); then
     usage
@@ -1779,6 +1779,15 @@ if [[ ${1-} == --target ]]; then
     if check_command_target "$2"; then exit 0
     elif [[ $? == 1 ]]; then exit 1
     fi
+  fi
+  if [[ $mode == build && ${3-} == --publish-provider ]]; then
+    [[ $# == 7 && ${#module_flags[@]} == 0 && -n $4 && -n $5 && -n $6 && -n $7 && $7 != -* ]] || { usage; exit 2; }
+    inventory=$7
+    [[ $inventory == /* ]] || inventory=$PWD/$inventory
+    resolve_target "$standalone" "$2" wit-json
+    component_target "$standalone" "$workspace" "$entry" "" wit-json "$2" \
+      --publish-provider "$4" "$5" "$6" "$inventory" -- "${component[@]}"
+    exit
   fi
   resolve_target "$standalone" "$2"
   shift 2

@@ -29,6 +29,7 @@ command_forms() {
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --out-dir DIR'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
@@ -307,6 +308,7 @@ describe build 'Compile a command or library with optional Wasm or WAT output to
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
 Use --module --target NAME for the validated core of a component target.
 Use --target NAME --out-dir DIR for both Wasm files and artifacts.json.
+Use --target NAME --publish-provider TRIPLE PROFILE ID FILE to publish a completed provider stage.
 Wasm and WAT go to stdout unless -o FILE is given.\
  Native output needs -o FILE.
 Use --workspace DIR for local imports.\

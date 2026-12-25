@@ -153,7 +153,7 @@ component_manifest() {
 
 # The dX checker supplies one validated relative artifact path per line after the JSON.
 component_artifacts() (
-  local inventory=$1 stage output path parent file magic
+  local inventory=$1 copy_to=${3-} stage output path parent file magic copied
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
   IFS= read -r output
@@ -171,6 +171,12 @@ component_artifacts() (
       echo "Expected a readable regular provider artifact: $file" >&2
       return 1
     fi
+    if [[ -n $copy_to ]]; then
+      copied=$copy_to/$path
+      mkdir -p -- "${copied%/*}"
+      cp -p -- "$file" "$copied"
+      file=$copied
+    fi
     if [[ $path == *.wasm ]]; then
       magic=$(od -An -N4 -tx1 <"$file")
       if [[ ${magic//[[:space:]]/} != 0061736d ]]; then
@@ -185,6 +191,41 @@ component_artifacts() (
   done
   printf '%s\n' "$output"
 ) <"$2"
+
+# Switch inventories only after copying and checking all the versioned files.
+component_publish() (
+  local inventory=$1 report=$2 output=$3 decoder=$4 dir name key generation= transaction
+  local source_json prefix folder
+  local -a folders
+  IFS= read -r source_json <"$report"
+  prefix=${source_json%\"files\":*}
+  dir=$PWD
+  IFS=/ read -r -a folders <<<"$output/builds"
+  for name in "${folders[@]}"; do
+    dir=$dir/$name
+    if [[ ! -d $dir && ! -L $dir ]]; then mkdir -p -- "$dir"; fi
+    if [[ -L $dir || ! -d $dir ]]; then
+      echo "Expected a local provider output directory: $dir" >&2
+      return 1
+    fi
+  done
+  dir=${dir%/builds}
+  if ! component_inventory "$dir/artifacts.json" "$prefix"; then
+    echo "Invalid provider output inventory: $dir/artifacts.json" >&2
+    return 1
+  fi
+  transaction=$(mktemp -d -- "$dir/.dx-provider-XXXXXXXX")
+  trap 'if [[ -n $generation ]]; then rm -rf -- "$generation"; fi; rm -rf -- "$transaction"' EXIT
+  key=$(printf '%s' "${transaction##*-}" | od -An -tx1 | tr -d '[:space:]')
+  folder=$dir/builds/$key
+  mkdir -- "$folder"
+  generation=$folder
+  component_artifacts "$inventory" "$report" "$generation" >"$transaction/checked"
+  "${wasm_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" \
+    <"$transaction/checked" >"$transaction/artifacts.json"
+  generation=
+  mv -f -- "$transaction/artifacts.json" "$dir/artifacts.json"
+)
 
 # The package author owns DIR/host even when a target uses a dependency's WIT.
 component_discover() {
@@ -268,9 +309,12 @@ component_command() (
     decoder=$run_module
   fi
   if [[ $artifact == wit* ]]; then
-    local header action=--index candidate=
+    local header action=--index candidate= publish=
     local -a plan=()
-    if [[ ${selection[0]-} == --check-provider-artifacts ]]; then
+    if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
+      if [[ ${selection[0]} == --publish-provider ]]; then
+        publish=out/$target/${selection[1]}/${selection[2]}/${selection[3]}
+      fi
       action=--check-provider-artifacts
       plan=("$target" "${selection[@]:1}")
       candidate=${selection[4]}
@@ -294,7 +338,11 @@ component_command() (
     if [[ -n $candidate ]]; then
       "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" \
         <"$work/graph" >"$work/report"
-      component_artifacts "$candidate" "$work/report"
+      if [[ -n $publish ]]; then
+        component_publish "$candidate" "$work/report" "$publish" "$decoder"
+      else
+        component_artifacts "$candidate" "$work/report"
+      fi
     else
       "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"
     fi
