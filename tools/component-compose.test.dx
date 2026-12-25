@@ -24,7 +24,7 @@
           (_ false))))
     (_ false)))
 
-(test "composition requires exact instance imports and closed providers"
+(test "composition requires exact instance imports and rejects duplicate providers"
   (and
     (result/is-err (component-compose/compose (guest) (array/literal component-compose/Provider)))
     (result/is-err (component-compose/compose (guest) (array/literal _ (provider) (provider))))

@@ -994,6 +994,137 @@ world guest {
     assert result.strip() == '7'
 
 
+def check_transitive_composition(root):
+    workspace = root / 'transitive providers'
+    app = workspace / 'app'
+    remote = workspace / 'remote'
+    wit = app / 'wit'
+    wit.mkdir(parents=True)
+    package = 'demo:chain'
+    version = '1.0.0'
+
+    def module(name):
+        return f'{package}/{name}@{version}'
+
+    (wit / 'chain.wit').write_text(f"""package {package}@{version};
+interface leaf {{ read: func() -> s32; }}
+interface top {{ read: func() -> s32; }}
+interface other {{ read: func() -> s32; }}
+world leaf-provider {{ export leaf; }}
+world top-provider {{ import leaf; export top; }}
+world other-provider {{ import leaf; export other; }}
+world cycle-top {{ import other; export top; }}
+world cycle-other {{ import top; export other; }}
+world guest {{ import top; import other; export answer: func() -> s32; }}
+""")
+    shutil.copytree(wit, remote / 'wit')
+    (remote / 'lib.dx').write_text('(library "leaf-library")')
+    (app / 'answer.dx').write_text(f"""(import/fn top "{module('top')}" "read" [] i32/T)
+(import/fn other "{module('other')}" "read" [] i32/T)
+(fn answer [] i32/T (+ (top) (other)))
+""")
+
+    def manifest(directory, id, interface):
+        host = directory / 'host' / id
+        host.mkdir(parents=True)
+        (host / 'provider.json').write_text(json.dumps({
+            'id': id, 'module': module(interface), 'platform': 'linux-x86-64', 'abi': 'component',
+            'features': ['component-model'],
+            'functions': [{'name': 'read', 'signature': '() -> s32', 'grant': interface}],
+        }))
+
+    manifest(remote, 'leaf', 'leaf')
+    manifest(app, 'alternative', 'leaf')
+    manifest(app, 'top', 'top')
+    manifest(app, 'other', 'other')
+    subprocess.run(['git', 'init', '-q', '--template=', remote], check=True)
+    subprocess.run(['git', '-C', remote, 'add', '.'], check=True)
+    subprocess.run(['git', '-C', remote, '-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
+                    '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                    'commit', '-qm', 'leaf provider'], check=True)
+    commit = subprocess.check_output(['git', '-C', remote, 'rev-parse', 'HEAD'], text=True).strip()
+    (app / 'lib.dx').write_text(
+        f'(library "chain" (target chain (component "answer.dx") (world "{module("guest")}")) '
+        f'(depend remote (git "../remote" "{commit}")))')
+    run(0, 'fetch', '--workspace', workspace, app)
+    lock = json.loads((app / 'dx.lock').read_bytes())['libraries']['leaf-library']
+    remote.rename(workspace / 'offline')
+    triple = 'wasm32-unknown-unknown'
+
+    def stage(id, world, code):
+        directory = workspace / world
+        directory.mkdir()
+        core = subprocess.check_output(['wasm-tools', 'parse', '-'], input=code.encode())
+        embedded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', world, wit, '-'], input=core)
+        subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', directory / 'code.wasm'], input=embedded, check=True)
+        inventory = directory / 'artifacts.json'
+        inventory.write_text(json.dumps({
+            'format': 'dx-artifacts-v1',
+            'provider': {'id': id, 'target': 'chain', 'triple': triple, 'profile': 'release'},
+            'files': [{'role': 'component', 'path': 'code.wasm'}],
+        }))
+        return inventory
+
+    def link(interface, dependency):
+        return (f'(module (import "{module(dependency)}" "read" (func $read (result i32))) '
+                f'(func (export "{module(interface)}#read") (result i32) call $read i32.const 1 i32.add))')
+
+    def publish(id, world, code):
+        inventory = stage(id, world, code)
+        run(0, 'build', '--target', 'chain', '--publish-provider', triple, 'release', id, inventory, cwd=app)
+
+    leaf = stage('leaf', 'leaf-provider', f"""(module
+      (global $counter (mut i32) (i32.const 40))
+      (func (export "{module('leaf')}#read") (result i32)
+        global.get $counter i32.const 1 i32.add global.set $counter global.get $counter))""")
+    scope = ['--workspace', workspace]
+    run(0, 'build', *scope, '--publish-pinned-provider', 'remote', 'chain', triple, 'release', 'leaf', leaf, cwd=app)
+    publish('top', 'top-provider', link('top', 'leaf'))
+    publish('other', 'other-provider', link('other', 'leaf'))
+
+    compose = [*scope, '--target', 'chain', '--compose-providers', 'linux-x86-64', triple, 'release',
+               '--feature', 'component-model', '--discover-providers', '--provider-dependency', 'remote',
+               '--provider-target', 'remote', 'chain', '--grant', 'top', '--grant', 'other']
+    pick = ['--select-provider', 'remote/leaf']
+    output = app / 'composed.wasm'
+    path = ['-o', output]
+    output.write_bytes(b'older output')
+    denial = json.loads(run(1, 'build', *compose, *pick, *path, cwd=app))
+    binding = next(row for row in denial['resolution']['bindings'] if row['module'] == module('leaf'))
+    assert binding['status'] == 'ungranted' and binding['selected'] == 'remote/leaf'
+    assert output.read_bytes() == b'older output'
+    compose += ['--grant', 'leaf']
+    ambiguity = json.loads(run(1, 'build', *compose, *path, cwd=app))
+    binding = next(row for row in ambiguity['resolution']['bindings'] if row['module'] == module('leaf'))
+    assert binding['status'] == 'ambiguous'
+    assert [item['id'] for item in binding['candidates']] == ['alternative', 'remote/leaf']
+    assert output.read_bytes() == b'older output'
+    run(0, 'build', *compose, *pick, *path, cwd=app)
+    binary = output.read_bytes()
+    assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'answer()', output], text=True).strip() == '85'
+    assert run(0, 'run', *compose, *pick, '--invoke', 'answer()', cwd=app).strip() == '85'
+    run(0, 'build', *compose, *pick, *path, cwd=app)
+    assert output.read_bytes() == binary
+    (app / 'host/alternative').rename(workspace / 'alternative')
+    run(0, 'build', *compose, *path, cwd=app)
+    assert output.read_bytes() == binary
+
+    key = hashlib.sha256('\0'.join(lock[name] for name in ('repository', 'commit', 'digest')).encode()).hexdigest()
+    published = app / '_build/dx-provider-artifacts' / key / 'out/chain' / triple / 'release/leaf'
+    artifact = published / json.loads((published / 'artifacts.json').read_bytes())['files'][0]['path']
+    original = artifact.read_bytes()
+    artifact.write_bytes(original + b' ')
+    assert 'Published provider artifact digest mismatch' in run(1, 'build', *compose, *pick, *path, cwd=app, invalid=True)
+    assert output.read_bytes() == binary
+    artifact.write_bytes(original)
+
+    publish('top', 'cycle-top', link('top', 'other'))
+    publish('other', 'cycle-other', link('other', 'top'))
+    assert 'implements an unused interface' in run(1, 'build', *compose, *pick, *path, cwd=app, invalid=True)
+    assert 'Component provider cycle' in run(1, 'build', *compose, *path, cwd=app, invalid=True)
+    assert output.read_bytes() == binary
+
+
 with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
     root = Path(directory)
     check_providers(root)
@@ -1001,4 +1132,5 @@ with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:
     check_dependency_index(root)
     check_pinned_resolution(root)
     check_package_index(root)
+    check_transitive_composition(root)
 PY

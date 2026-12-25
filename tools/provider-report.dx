@@ -4,6 +4,7 @@
 (import std/json)
 (import std/option)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/transfer)
 (import std/wit-id)
@@ -43,15 +44,24 @@
             " (component imports " (if (= (array/length names) 0) "none" (text/join names ", ")) ")"))))))))
 
 (fn/private plan [(data Request) (discovered bool/T :default false)
-  (dependencies (array/T provider/ScopedFile) :default (array/literal _))] (result/T (option/T provider/Plan) text/T)
+  (dependencies (array/T provider/ScopedFile) :default (array/literal _))
+  (required (array/T wit/Function) :default (array/literal _)) (pending bool/T :default false)]
+  (result/T (option/T provider/Plan) text/T)
   (let/* [
     (_ (try/result (check-versions (get data imports) (get data graph))))
     (target (match (get data target)
       ((Some value) value)
       ((None) (return (variant _ Ok (variant _ None))))))
     (functions (try/result (wit/imports (get data graph))))
-    (_ (try/result (check-imports (get data imports) functions)))]
-    (result/map (provider/resolve target (get data files) functions :discovered discovered :dependencies dependencies) (lambda [value] (variant _ Some value)))))
+    (_ (try/result (check-imports (get data imports) functions)))
+    (all (if (= (array/length required) 0) functions
+      (let/* [
+        (items (try/result (result/of-option (array/concat (array/literal _ functions required)) "Too many component imports")))
+        (seen ((set/create text/T)))]
+        (array/filter items (lambda [f]
+          (set/insert seen (text/format (get f module) "\u0000" (get f name) "\u0000" (get f signature))))))))]
+    (result/map (provider/resolve target (get data files) all :discovered discovered :dependencies dependencies :pending pending)
+      (lambda [value] (variant _ Some value)))))
 
 ; Prints the same decisions alongside the component's import locations.
 (fn/private details [(value provider/Plan)] text/T
@@ -106,7 +116,8 @@
 ; Checks the encoded component and formats dependency requests in the selected representation.
 (fn report [(artifact text/T) (target text/T) (world text/T) (entry text/T) (hosts text/T)
   (selection (option/T provider/Target)) (files (array/T provider/File)) (graph text/T) (discovered bool/T :default false)
-  (dependencies (array/T provider/ScopedFile) :default (array/literal _))]
+  (dependencies (array/T provider/ScopedFile) :default (array/literal _))
+  (required (array/T wit/Function) :default (array/literal _)) (pending bool/T :default false)]
   (result/T Reply text/T)
   (let/* [
     (items (try/result ((json/read-as (array/T Declaration)) hosts) :map-error text/of))
@@ -114,7 +125,8 @@
       (array/any items (lambda [item] (and (get item retained) (text/contains (get item module) "@"))))))
     (resolution (if check
       (let wit-graph (try/result (json/read graph) :map-error (lambda [_] "Invalid component WIT graph"))
-        (try/result (plan (new Request selection files items wit-graph) :discovered discovered :dependencies dependencies)))
+        (try/result (plan (new Request selection files items wit-graph) :discovered discovered :dependencies dependencies
+          :required required :pending pending)))
       (variant (option/T provider/Plan) None)))
     (ready (match resolution ((Some value) (get value ready)) (_ true)))
     (output (match artifact

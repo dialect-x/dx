@@ -7,7 +7,7 @@
 (import std/wit-id)
 
 ; Identifies a required WIT function by its core module, field and resolved signature.
-(struct Function [(module text/T) (name text/T) (signature text/T)])
+(struct Function [(module text/T) (name text/T) (signature text/T)] :derive [json/Decode json/Encode])
 
 (struct/private Graph [(worlds (array/T json/T)) (interfaces (array/T json/T))
   (packages (array/T json/T)) (types (array/T json/T))] :derive [json/Decode])

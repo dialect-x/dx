@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Let a published provider component import another provider's interface and compose both through an explicit selection.
-Check the exact interfaces, grants and locked artifacts before linking and verify that the composed guest has no unresolved imports.
+Expose a complete machine-readable composition plan for direct and transitive provider imports.
+Identify the consuming component, selected implementation and published artifact on each resolved edge without publishing or running the guest.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -171,6 +171,7 @@ Loose-file runs, checks, builds, inspections, dependency queries, search and sel
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
+[Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text, packed arrays and arrays of `i32/T`, `i64/T` or `bool/T`.

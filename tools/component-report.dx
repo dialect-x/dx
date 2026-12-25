@@ -5,6 +5,7 @@
 (import std/base64)
 (import std/cli)
 (import std/iter)
+(import std/list)
 (import std/json)
 (import std/map)
 (import std/wasm)
@@ -488,7 +489,9 @@
     ((Link first _) (raise (text/format "Component still imports " (get first name))))))
 
 ; Reads one report frame and dispatches the requested component or package operation.
-(fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
+(fn process [(args (array/T text/T)) (source text/T)
+  (required (array/T wit/Function) :default (array/literal _)) (pending bool/T :default false)]
+  (result/T provider-report/Reply text/T)
   (match args
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)
       (let/* [
@@ -556,12 +559,19 @@
         (bytes (try/result (base64/decode (try/result (line input))) :map-error (lambda [_] "Invalid Base64 component input")))
         (graph (try/result (json/read (text/join-iter input "\n")) :map-error text/of))
         (_ (try/result (provider/check-component file bytes graph) :map-error (lambda [why] (text/format path ": " why))))
-        (_ (match flags
-          ((:array) ())
-          ((:array "--closed") (try/result (check-closed bytes)
-            :map-error (lambda [why] (text/format path ": " why))))
+        (output (match flags
+          ((:array) "")
+          ((:array "--imports")
+            (let/* [
+              (imports (try/result (wasm/component-imports bytes) :map-error (lambda [_] "Cannot read component imports")))
+              (_ (try/result (list/try-for-each imports (lambda [item] (result/T unit/T text/T)
+                (match (get item kind)
+                  ((Instance) (variant _ Ok ()))
+                  (_ (raise (text/format path ": Cannot compose non-instance import " (get item name)))))))))
+              (required (try/result (wit/imports graph) :map-error (lambda [why] (text/format path ": " why))))]
+              (try/result (json/write required) :map-error (lambda [_] "Cannot encode component imports"))))
           (_ (raise "Invalid provider component check option"))))]
-        (variant _ Ok (new provider-report/Reply true ""))))
+        (variant _ Ok (new provider-report/Reply true output))))
     ((:array (:as (:or "--plan-provider-build" "--provider-build-frame") action)
       "wit-json" header world target triple profile id path :rest paths)
       (let/* [
@@ -602,7 +612,8 @@
         (dependencies ((vector/create provider/ScopedFile)))
         (selected (try/result (selection flags input files dependencies)))]
         (provider-report/report artifact target world entry hosts selected (array/of-vector files)
-          (text/join-iter input "\n") :dependencies (array/of-vector dependencies) :discovered (match flags
+          (text/join-iter input "\n") :dependencies (array/of-vector dependencies) :required required :pending pending
+          :discovered (match flags
             ((:array _ _ "--discover-providers" "" :rest) true)
             (_ false)))))
     (_ (raise "Invalid component report arguments"))))
@@ -610,10 +621,22 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private main-report [(args (array/T text/T))] unit/T
+(fn/private composition-report [(args (array/T text/T)) (input text/T) (pending bool/T)]
+  (result/T provider-report/Reply text/T)
+  (let/* [
+    (lines (iter/of-array (text/split input "\n")))
+    (rows (array/of-iter (iter/take-while lines (lambda [line] (! (text/= line ""))))))
+    (imports (try/result (array/try-map rows (lambda [line]
+      (result/map-error ((json/read-as (array/T wit/Function)) line) text/of)))))
+    (required (try/result (result/of-option (array/concat imports) "Too many published component imports")))]
+    (process args (text/join-iter lines "\n") :required required :pending pending)))
+
+(fn/private main-report [(args (array/T text/T)) (compose (option/T bool/T) :default (variant _ None))] unit/T
   (match (cli/read-stdin-text)
     ((Ok input)
-      (match (process args input)
+      (match (match compose
+        ((Some pending) (composition-report args input pending))
+        (_ (process args input)))
         ((Ok {:ready :output})
           (do
             (match args
@@ -627,6 +650,8 @@
 (fn main [] unit/T
   (let args (cli/args)
     (match args
+      ((:array "--compose-round" (:as (:or "pending" "complete") phase) :rest request)
+        (main-report request :compose (variant _ Some (text/= phase "pending"))))
       ((:array "--compose-component")
         (match (cli/read-stdin-text)
           ((Ok source) (match (compose-component source)

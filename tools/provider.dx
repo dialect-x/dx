@@ -213,7 +213,8 @@
     (_ module)))
 
 ; Resolves explicit choices once and rejects mistakes before constructing a partial plan.
-(fn/private selections [(ids (array/T text/T)) (providers (array/T Manifest)) (modules (set/T text/T))]
+(fn/private selections [(ids (array/T text/T)) (providers (array/T Manifest)) (modules (set/T text/T))
+  (pending bool/T)]
   (result/T (map/T text/T text/T) text/T)
   (let/* [
     (choices ((map/create text/T text/T)))
@@ -224,7 +225,7 @@
           (_ (raise (text/format "unknown provider " id)))))
         (module (get data module))]
         (do
-          (if (set/contains modules module) ()
+          (if (or pending (set/contains modules module)) ()
             (raise (text/format "provider " id " implements an unused interface " module)))
           (match (map/get choices module)
             ((Some other) (raise (text/format "conflicting providers " other " and " id " for " module)))
@@ -261,8 +262,10 @@
 ; Resolves each imported interface against exactly the supplied provider files.
 ; Qualifies editable dependency candidates by nickname before matching explicit choices.
 ; A provider must cover every imported function on its interface with an exact signature.
+; @param pending Defers rejection of unused choices while discovering transitive component requirements.
 (fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))
-  (discovered bool/T :default false) (dependencies (array/T ScopedFile) :default (array/literal _))] (result/T Plan text/T)
+  (discovered bool/T :default false) (dependencies (array/T ScopedFile) :default (array/literal _))
+  (pending bool/T :default false)] (result/T Plan text/T)
   (let/* [
     (target (with requested {features (unique (get requested features)) grants (unique (get requested grants))
       choices (unique (get requested choices))}))
@@ -274,7 +277,7 @@
         (lambda [item] (get item id)))))
     (modules ((set/create text/T)))
     (_ (array/for-each items (lambda [item] (do (set/insert modules (get item module)) ()))))
-    (choices (try/result (selections (get target choices) providers modules)))
+    (choices (try/result (selections (get target choices) providers modules pending)))
     (bindings (array/map (set/values modules) (lambda [module] (bind target module items providers (map/get choices module)))))
     (ready (array/all bindings (lambda [item] (match (get item status) ((Ready) true) (_ false)))))]
     (variant _ Ok (new Plan target ready bindings))))

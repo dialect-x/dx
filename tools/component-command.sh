@@ -155,9 +155,8 @@ component_manifest() {
 component_artifacts() (
   set -eo pipefail
   local inventory=$1 decoder=$3 copy_to=${4-} stage output manifest role path parent file header copied
-  local record_digests=${6-} expected digest
-  local -a export_check=()
-  if [[ ${5-} == --closed ]]; then export_check+=(--closed); fi
+  local requirements=${5-} record_digests=${6-} expected digest imports
+  local -a inspect
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
   IFS= read -r output
@@ -212,12 +211,22 @@ component_artifacts() (
           echo "Expected a core Wasm artifact: $file" >&2
           return 1
         fi
+        inspect=()
+        imports=/dev/null
+        if [[ $role == component && -n $requirements ]]; then
+          if [[ -e $requirements ]]; then
+            echo "Expected exactly one component artifact in $inventory" >&2
+            return 1
+          fi
+          inspect=(--imports)
+          imports=$requirements
+        fi
         {
           printf '%s\n' "$manifest"
           base64 <"$file" | tr -d '\n'
           printf '\n'
           wasm-tools component wit --no-docs --json "$file"
-        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" "${export_check[@]}"
+        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" "${inspect[@]}" >"$imports"
       fi
     fi
   done
@@ -352,13 +361,18 @@ component_report() {
 # The resolver has already checked the selected IDs and provided their exact manifest bytes.
 component_published() {
   local decoder=$1 resolution=$2 target=$3 triple=$4 profile=$5 copy_to=${6-}
-  local output id inventory dir item separator= role path digest provider_stage build_target nickname base relative
-  local -a items=() closed=() git=()
+  local output id key inventory dir item separator= role path digest provider_stage build_target nickname base relative requirements
+  local -a items=() git=()
   IFS= read -r output <"$resolution"
   "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" "${build_targets[@]}" \
     <"$resolution" >"$work/locations"
   while IFS=$'\t' read -r id build_target inventory; do
     [[ -n $id ]] || continue
+    key=${id/\//:}
+    if [[ -n $copy_to && -f $work/staged/$key ]]; then
+      items+=("$(<"$work/staged/$key")")
+      continue
+    fi
     base=$PWD
     relative=
     git=("" "" "")
@@ -389,9 +403,10 @@ component_published() {
     cat "$work/provider-frames/${id/\//:}" "$inventory" |
       "${wasm_runner[@]}" "$decoder" --published-inventory "$build_target" "$triple" "$profile" "$id" "$relative" "${git[@]}" >"$work/published"
     provider_stage=
+    requirements=
     if [[ -n $copy_to ]]; then
       provider_stage=$copy_to/$id
-      closed=(--closed)
+      requirements=$work/requirements/$key
       sources+=("$inventory")
       {
         IFS= read -r item
@@ -401,7 +416,15 @@ component_published() {
     elif [[ -n ${git[0]} ]]; then
       provider_stage=$work/inspected/$id
     fi
-    item=$(component_artifacts "$inventory" "$work/published" "$decoder" "$provider_stage" "${closed[@]}")
+    item=$(component_artifacts "$inventory" "$work/published" "$decoder" "$provider_stage" "$requirements")
+    if [[ -n $copy_to ]]; then
+      if [[ ! -f $requirements ]]; then
+        echo "Expected exactly one component artifact for provider $id" >&2
+        return 1
+      fi
+      if [[ $(<"$requirements") == '[]' ]]; then rm -- "$requirements"; fi
+      printf '%s\n' "$item" >"$work/staged/$key"
+    fi
     items+=("$item")
   done <"$work/locations"
   printf '%s,"artifacts":[' "${output%\}}"
@@ -410,6 +433,47 @@ component_published() {
     separator=,
   done
   printf ']}\n'
+}
+
+# Reports failed composition with the same locations and output channels as guest resolution.
+component_report_failure() {
+  if [[ -s $work/diagnostic ]]; then
+    source_error "$root" "$entry" 'Component report failed.' <"$work/diagnostic"
+  elif [[ -n $invocation ]]; then
+    echo 'Guest provider resolution failed.' >&2
+    cat "$work/resolution" >&2
+  elif [[ -n $published_triple ]]; then
+    cat "$work/resolution"
+  fi
+  exit 1
+}
+
+# Stages each selected component once and expands requirements from its exact staged WIT.
+component_closure() {
+  local phase=complete graph i
+  local -a before after
+  for (( i=2; i<${#selection[@]}; i+=2 )); do
+    if [[ ${selection[i]} == --select-provider ]]; then phase=pending; break; fi
+  done
+  mkdir -- "$work/staged" "$work/requirements"
+  while :; do
+    before=("$work/requirements/"*)
+    if ! {
+      for graph in "${before[@]}"; do cat "$graph" || exit 1; done
+      printf '\n'
+      cat "$work/request"
+    } | "${wasm_runner[@]}" "$run_module" --compose-round "$phase" deps-json \
+      "$target" "$world" "$entry" "${selection[@]}" >"$work/resolution" 2>"$work/diagnostic"; then
+      component_report_failure
+    fi
+    component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile" \
+      "$work/providers" >"$work/deployment"
+    after=("$work/requirements/"*)
+    if (( ${#after[@]} == ${#before[@]} )); then
+      if [[ $phase == complete ]]; then return; fi
+      phase=complete
+    fi
+  done
 }
 
 component_command() (
@@ -629,41 +693,29 @@ component_command() (
   fi
   if [[ $artifact == deps* || $artifact == compose || $hosts != '[]' ]]; then
     prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
-    local report_fd=1 report_kind=$artifact
-    if [[ $artifact == compose ]]; then report_kind=deps-json; fi
-    if [[ -n $published_triple ]]; then
-      mkdir -- "$work/provider-frames"
-      exec {report_fd}>"$work/resolution"
-    fi
+    local report_fd=1
+    if [[ -n $published_triple ]]; then mkdir -- "$work/provider-frames"; fi
     component_report >"$work/request"
-    if ! "${wasm_runner[@]}" "$run_module" "$report_kind" "$target" "$world" "$entry" "${selection[@]}" \
-        <"$work/request" >&"$report_fd" 2>"$work/diagnostic"; then
-      if [[ -s $work/diagnostic ]]; then
-        source_error "$root" "$entry" 'Component report failed.' <"$work/diagnostic"
-      elif [[ -n $invocation ]]; then
-        echo 'Guest provider resolution failed.' >&2
-        cat "$work/resolution" >&2
-      elif [[ -n $published_triple ]]; then
-        cat "$work/resolution"
+    if [[ $artifact == compose ]]; then
+      component_closure
+      "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component \
+        <"$work/deployment" >"$work/compose"
+      component_tool validate "$work/compose"
+      "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
+      if [[ -n $invocation ]]; then
+        local guest_status=0
+        wasmtime run "--invoke=$invocation" "$work/compose" || guest_status=$?
+        if (( guest_status )); then echo 'Guest invocation failed.' >&2; fi
+        exit "$guest_status"
       fi
-      exit 1
-    fi
-    if [[ -n $published_triple ]]; then
-      exec {report_fd}>&-
-      if [[ $artifact == compose ]]; then
-        component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile" \
-          "$work/providers" >"$work/deployment"
-        "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component \
-          <"$work/deployment" >"$work/compose"
-        component_tool validate "$work/compose"
-        "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
-        if [[ -n $invocation ]]; then
-          local guest_status=0
-          wasmtime run "--invoke=$invocation" "$work/compose" || guest_status=$?
-          if (( guest_status )); then echo 'Guest invocation failed.' >&2; fi
-          exit "$guest_status"
-        fi
-      else
+    else
+      if [[ -n $published_triple ]]; then exec {report_fd}>"$work/resolution"; fi
+      if ! "${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" "${selection[@]}" \
+          <"$work/request" >&"$report_fd" 2>"$work/diagnostic"; then
+        component_report_failure
+      fi
+      if [[ -n $published_triple ]]; then
+        exec {report_fd}>&-
         component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile"
       fi
     fi

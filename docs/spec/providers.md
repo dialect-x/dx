@@ -231,15 +231,19 @@ dx build --workspace ../.. --target widget --compose-providers linux-x86-64 wasm
 ```
 
 Each selected implementation must have exactly one published artifact with the `component` role.
-The launcher copies and verifies the published bytes and wires each exact guest import to its selected provider export.
-Each provider and the final guest must have no remaining imports.
-The command builds the guest and leaves the selected provider builds untouched.
-It writes the composed output only after checking the complete component.
+The launcher copies and verifies the published bytes, then uses the staged component's WIT to check its imported functions.
+A selected provider may import functions from another versioned interface.
+Supply candidates for those interfaces through the same discovery or dependency flags and use `--select-provider` to resolve any ambiguity.
+The same signature, platform, ABI, feature and grant checks apply to direct and transitive imports.
+Selections naming an unused provider are rejected after dependency discovery.
+Each exact interface has one selected provider instance, shared by every component that imports it.
+
+The [dX writer](../../tools/component-compose.dx) instantiates providers in dependency order, binds instances by exact import names and re-exports the guest's original external names.
+Cycles and imports without a corresponding selected instance fail composition.
+The launcher validates the wrapper and checks that it has no remaining imports before publishing it or passing it to Wasmtime.
+The command leaves the selected provider builds untouched.
 An unresolved selection prints its resolution report and exits with status 1.
 A failed composition leaves the existing output file in place.
-The [dX writer](../../tools/component-compose.dx) emits the wrapper directly.
-It embeds the selected providers and the guest, binds their instances by exact names and re-exports the guest's original external names.
-The launcher validates the wrapper before publishing it or passing it to Wasmtime.
 
 ## Running a composed guest
 
@@ -256,7 +260,7 @@ dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown r
 The launcher uses a temporary composed component and returns Wasmtime's output and exit status.
 An unresolved selection prints its report to stderr with a provider resolution diagnostic.
 An invalid call or guest trap reports an invocation failure.
-The selected provider builds must already be published.
+Publish the selected providers' builds before invoking the guest, including builds used only by another provider.
 
 ## Choosing an implementation
 
