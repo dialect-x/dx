@@ -14,6 +14,26 @@ Each invocation still resolves the target and validates the current WIT packages
 Declare each local WIT dependency inside the selected `world` with `(depend (path "..."))`.
 The [component checks](../../tests/commands/component.sh) revisit a transitive include after edits even on a core cache hit.
 
+## Component output directories
+
+`dx build --target NAME --out-dir DIR` creates a directory for one named component build.
+Use this option without `--module` or `-o`.
+The launcher validates both outputs from the same build and publishes `DIR/artifacts.json` last by atomic rename.
+The JSON object has three fields.
+
+- `format` is `dx-artifacts-v1`.
+- `component` holds the target, world, workspace-relative entry and imports from `dx deps --json --target NAME`.
+- `files` lists objects with a `role` and a `path` relative to the inventory directory.
+
+The `core` role identifies the adapted module and `component` identifies the encoded component.
+Each file name contains its role and the lowercase SHA-256 digest of its bytes.
+Read the inventory once and use its paths because the directory can also contain files from earlier builds.
+An unchanged build reuses identical files and a failed build leaves the previous inventory usable.
+The launcher retains earlier files for readers that opened the previous inventory.
+Remove a dedicated build directory when its readers have finished to reclaim space.
+
+## Named commands
+
 The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `dx.lib`.
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
 The compiler resolves the name to a sibling file and the launcher applies the ordinary library and workspace rules.

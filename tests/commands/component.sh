@@ -5,6 +5,7 @@ unset CDPATH
 cd -- "$(dirname -- "$0")/../.."
 
 exec python3 -I - <<'PYTHON'
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -104,6 +105,43 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     hit(0, "build", *flags)
     good = component.read_bytes()
     assert output.read_bytes() == good, output
+    bundle = app / "nested dir" / "bundle"
+    inventory = bundle / "artifacts.json"
+    both = (*flags, "--out-dir", "nested dir/bundle")
+    module = ("--workspace", "..", "--module", "--target", "motion")
+    hit(0, "build", *module, "-o", "individual.wasm")
+    assert not hit(0, "build", *both)
+    snapshot = inventory.read_bytes()
+    expected = {"core": (app / "individual.wasm").read_bytes(), "component": good}
+    files = [
+        {"role": role, "path": f"{role}-{hashlib.sha256(data).hexdigest()}.wasm"}
+        for role, data in expected.items()
+    ]
+    assert json.loads(snapshot) == {
+        "format": "dx-artifacts-v1",
+        "component": {"target": "motion", "world": world, "entry": "app/motion.dx", "imports": []},
+        "files": files,
+    }
+    paths = {item["role"]: bundle / item["path"] for item in files}
+    for role, path in paths.items():
+        assert path.read_bytes() == expected[role]
+        exec_checked("wasm-tools", "validate", path)
+    before = {path: path.stat().st_ino for path in bundle.iterdir()}
+    hit(0, "build", *both)
+    assert before == {path: path.stat().st_ino for path in bundle.iterdir()}
+    for args in ((*module, "--out-dir", bundle), (*both, "-o", "bad"), (*flags, "-o", "bad", "--out-dir", bundle),
+                 (*both, "--out-dir", bundle), (*flags, "--out-dir", "-"), ("motion.dx", "--out-dir", bundle)):
+        run(2, "build", *args)
+    other = app / "other"
+    other.mkdir()
+    put(other / "artifacts.json", b"unrelated")
+    matches("Invalid output path", hit(1, "build", *flags, "--out-dir", other))
+    assert (other / "artifacts.json").read_bytes() == b"unrelated"
+    put(other / paths["component"].name, b"collision")
+    (other / "artifacts.json").unlink()
+    matches("Cannot publish", hit(1, "build", *flags, "--out-dir", other))
+    assert (other / paths["component"].name).read_bytes() == b"collision"
+    assert not (other / "artifacts.json").exists()
     matches(r"component host", run(2, "run", *flags))
     for extra in (("--format", "native"), ("--format", "wat"), ("--source-map",)):
         matches(r"Component targets", run(2, "build", *flags, *extra))
@@ -117,6 +155,9 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     mismatch = r"type mismatch[^\r\n\u2028\u2029]*position"
     wrong_type = definition.replace(b"ticks: s32", b"ticks: s64", 1)
     contract.write_bytes(wrong_type)
+    matches(mismatch, hit(1, "build", *both))
+    assert inventory.read_bytes() == snapshot
+    assert set(bundle.iterdir()) == set(before)
     for mode in ("check", "build", "deps"):
         matches(mismatch, hit(1, mode, *flags))
     assert output.read_bytes() == good, output
@@ -136,6 +177,15 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     run(0, "build", *flags, "-o", "repaired.wasm")
     repaired = app / "repaired.wasm"
     assert repaired.read_bytes() == good, repaired
+    source.write_bytes(program.replace(b") -1\n", b") -2\n", 1))
+    run(0, "build", *both)
+    updated = json.loads(inventory.read_bytes())
+    assert updated["files"] != files
+    for item in updated["files"]:
+        exec_checked("wasm-tools", "validate", bundle / item["path"])
+    for role, path in paths.items():
+        assert path.read_bytes() == expected[role]
+    source.write_bytes(program)
 
     # Resolves a transitive include using the directories listed by this target.
     view = root / "view"

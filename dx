@@ -2055,6 +2055,7 @@ if [[ $mode == check ]]; then
   exec node "${runner[@]}"
 fi
 output=
+out_dir=
 case $mode in
   run) ;;
   build)
@@ -2062,7 +2063,13 @@ case $mode in
       if [[ $1 == --source-map ]]; then map_flags=(--source-map); shift; continue; fi
       [[ $# -ge 2 || ${1-} == test ]] || { usage; exit 2; }
       case $1 in
-        -o) output=$2 ;;
+        -o) [[ -z $out_dir && -n $2 ]] || { usage; exit 2; }; output=$2 ;;
+        --out-dir)
+          if [[ -n $output || -n $out_dir || -z $2 || $2 == - || ${#component[@]} == 0 || ${#module_flags[@]} != 0 ]]; then
+            echo 'Use --out-dir DIR once with a component target, without -o or --module.' >&2
+            exit 2
+          fi
+          out_dir=$2 ;;
         --format) format=$2 ;;
         *) usage; exit 2 ;;
       esac
@@ -2109,6 +2116,11 @@ case $mode in
     if (( stdio )) && [[ $format == native || ${#map_flags[@]} != 0 ]]; then
       echo 'Build sessions support wasm and wat output without source maps.' >&2
       exit 2
+    fi
+    if [[ -n $out_dir ]]; then
+      source "$repo/tools/component-command.sh"
+      component_bundle "$out_dir" "$standalone" "$workspace" "$entry" "$target_name" "${component[@]}"
+      exit
     fi
     if [[ $output == - ]]; then
       if [[ $format == native ]] || (( stdio || ${#map_flags[@]} || ${#component[@]} )); then

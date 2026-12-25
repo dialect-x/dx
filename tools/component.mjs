@@ -6,7 +6,9 @@ import {fileURLToPath} from 'node:url'
 import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout, toolModule} from './standalone.mjs'
 import {transfer} from './transfer.mjs'
 
-const [compiler, workspace, entry, output, artifact, target, ...args] = process.argv.slice(2)
+const [compiler, workspace, entry, output, requested, target, ...args] = process.argv.slice(2)
+const bundle = requested === 'bundle'
+const artifact = bundle ? 'deps-json' : requested
 const boundary = args.indexOf('--')
 const [world, directory, ...dependencies] = args.slice(boundary + 1)
 
@@ -74,12 +76,15 @@ function checkImports(bytes, imports) {
   return plan ?? undefined
 }
 
-function publish(bytes, files) {
-  const previous = lstatSync(output, {bigint: true, throwIfNoEntry: false})
+function checkOutput(destination, files) {
+  const previous = lstatSync(destination, {bigint: true, throwIfNoEntry: false})
   if (previous && (!previous.isFile() || files.some(file => {
     const input = statSync(file, {bigint: true})
     return previous.dev === input.dev && previous.ino === input.ino
-  }))) throw new Error('Invalid output path: ' + output)
+  }))) throw new Error('Invalid output path: ' + destination)
+}
+
+function publish(bytes) {
   const work = mkdtempSync(join(dirname(output), '.dx-component-'))
   try {
     const file = join(work, 'component.wasm')
@@ -113,6 +118,16 @@ try {
   if (!Array.isArray(hosts)) throw new Error('This compiler does not report component imports.')
   const check = boundary > 0 || hosts.some(item => item.retained && item.module.includes('@'))
   const resolution = check ? checkImports(bytes, hosts) : undefined
+  if (output) {
+    for (const [path, digest] of inputs) {
+      if (digest !== null) files.push(definitionPath(path, layout))
+    }
+    checkOutput(bundle ? join(output, '..', 'artifacts.json') : output, files)
+    if (bundle) {
+      writeFileSync(join(output, 'core'), core, {flag: 'wx'})
+      writeFileSync(join(output, 'component'), bytes, {flag: 'wx'})
+    }
+  }
   if (artifact === 'deps-json' || artifact === 'deps') {
     if (artifact === 'deps-json') {
       console.log(JSON.stringify({target, world, entry: layout.file, imports: hosts, resolution}))
@@ -125,11 +140,8 @@ try {
       console.log('(component ' + quote(target) + ' (world ' + quote(world) + ') (entry ' + quote(layout.file) + ')' + rows.join('') + ')')
     }
   } else if (output) {
-    for (const [path, digest] of inputs) {
-      if (digest !== null) files.push(definitionPath(path, layout))
-    }
     // A core adapter consumes the same module whose WIT boundary was just validated.
-    publish(artifact === 'core' ? core : bytes, files)
+    publish(artifact === 'core' ? core : bytes)
   }
 } catch (error) {
   let message = error.syscall === 'spawnSync wasm-tools' && error.code === 'ENOENT'

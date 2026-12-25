@@ -1433,6 +1433,10 @@ check_component_target() (
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget
   dx build --compiler "$1" --workspace ../.. --module --target widget
+  dx build --workspace ../.. --target widget --out-dir "built widget"
+  cmp widget.core.wasm "built widget"/core-*.wasm
+  cmp widget.component.wasm "built widget"/component-*.wasm
+  test -s "built widget/artifacts.json"
   wasm-tools component embed --world "$world" "$wit" widget.core.wasm |
     wasm-tools component new --merge-imports-based-on-semver=false - > expected.wasm
   cmp widget.component.wasm expected.wasm

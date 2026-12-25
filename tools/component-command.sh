@@ -143,7 +143,7 @@ component_command() (
   unset GLOBIGNORE
   shopt -s nullglob dotglob
   local compiler=$1 root entry=${3##*/} output=$4 artifact=$5 target=$6 world resolved dest path
-  local work stage= run_module decoder hosts
+  local work stage= run_module decoder hosts bundle=
   local -a original=("$@") selection=() packages=() sources=()
   if ! type -P wasm-tools >/dev/null; then echo 'Component targets require wasm-tools on PATH.' >&2; exit 1; fi
   cd -P -- .
@@ -180,6 +180,11 @@ component_command() (
   component_tool component embed --world "$world" "$work/wit" - <"$work/core" >"$work/embedded"
   component_tool component new --merge-imports-based-on-semver=false - <"$work/embedded" >"$work/component"
   component_tool validate - <"$work/component"
+  if [[ $artifact == bundle ]]; then
+    bundle=$output
+    output=$bundle/../artifacts.json
+    artifact=deps-json
+  fi
   if [[ $artifact == deps* || $hosts != '[]' ]]; then
     prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
     component_report >"$work/request"
@@ -196,8 +201,61 @@ component_command() (
         exit 1
       fi
     done
+    if [[ -n $bundle ]]; then
+      cat "$work/core" >"$bundle/core"
+      cat "$work/component" >"$bundle/component"
+      exit 0
+    fi
     stage=$(mktemp -d -- "$(dirname -- "$output")/.dx-component-XXXXXXXX")
     cat "$work/$artifact" >"$stage/result"
     mv -fT -- "$stage/result" "$output"
+  fi
+)
+
+# Recognizes the header written by the bundle publisher.
+component_inventory() {
+  local previous
+  [[ ! -L $1 ]] || return 1
+  [[ -e $1 ]] || return 0
+  [[ -f $1 ]] && IFS= read -r -n "${#2}" previous <"$1" && [[ $previous == "$2" ]]
+}
+
+# Publishes immutable Wasm files before switching readers to the new inventory.
+component_bundle() (
+  set -eo pipefail
+  local dir=$1 compiler=$2 workspace=$3 entry=$4 target=$5
+  local stage inventory role digest file prefix='{"format":"dx-artifacts-v1",'
+  shift 5
+  while [[ $dir == */ && $dir != / ]]; do dir=${dir%/}; done
+  [[ $dir == /* ]] || dir=$PWD/$dir
+  mkdir -p -- "$dir"
+  inventory=$dir/artifacts.json
+  if [[ -L $dir ]] || ! component_inventory "$inventory" "$prefix"; then
+    echo "Invalid output path: $inventory" >&2
+    exit 1
+  fi
+  stage=$(mktemp -d -- "$dir/.dx-component-XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  (component_target "$compiler" "$workspace" "$entry" "$stage" bundle "$target" -- "$@") >"$stage/metadata"
+  {
+    printf '%s"component":%s,"files":[' "$prefix" "$(<"$stage/metadata")"
+    for role in core component; do
+      if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$stage/$role")
+      else digest=$(shasum -a 256 <"$stage/$role")
+      fi
+      file=$role-${digest%% *}.wasm
+      if [[ -e $dir/$file || -L $dir/$file ]] || ! ln "$stage/$role" "$dir/$file" 2>/dev/null; then
+        if [[ -L $dir/$file || ! -f $dir/$file ]] || ! cmp -s "$stage/$role" "$dir/$file"; then
+          echo "Cannot publish component output: $dir/$file" >&2
+          exit 1
+        fi
+      fi
+      if [[ $role != core ]]; then printf ','; fi
+      printf '{"role":"%s","path":"%s"}' "$role" "$file"
+    done
+    printf ']}\n'
+  } >"$stage/artifacts.json"
+  if ! cmp -s "$stage/artifacts.json" "$inventory"; then
+    mv -f -- "$stage/artifacts.json" "$inventory"
   fi
 )
