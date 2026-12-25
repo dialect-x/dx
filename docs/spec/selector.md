@@ -188,6 +188,8 @@ The host slices the original source at those offsets so overlapping forms retain
 Source-only edits return the count and revised text without reporting individual ranges.
 The [source output checks](../../tests/commands/select-source.sh) verify line endings, workspace imports and empty stdout on rejected edits.
 [Projection tests](../../tests/commands/select-output.sh) check quoted file names, ordered output, partial failures and closed pipes.
+Run `tests/commands.sh select-calls` for [field shorthand, optional form names and nested call edits](../../tests/commands/select-calls.sh).
+The [dX fixture](../../tests/fixtures/select-call.dx) checks UTF-16 ranges separately from scalar columns after a supplementary character.
 Run `tests/commands.sh select-output` to check large source files, JSON and CSV projections and a query split inside a surrogate pair without Node.
 The same group checks the JSON path and point results inside a supplementary character and rejects invalid offsets before producing output.
 Both the handbook file and its containing directory must yield the same fence under the selected heading.

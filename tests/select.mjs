@@ -19,12 +19,6 @@ function command(...args) {
   if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)
   return spawnSync(dx, args, {cwd: dir, encoding: 'utf8'})
 }
-function query(...args) {
-  const rows = []
-  const count = run(['--json', ...args, path], session, line => rows.push(JSON.parse(line)))
-  assert.equal(count, rows.length)
-  return rows
-}
 function checkReplacementPermissions() {
   for (const [tool, before, after, mode, ...args] of [
     ['fix', '(f x', '(f x)', 0o751],
@@ -397,10 +391,7 @@ try {
   checkViewCache()
   await checkSession()
   await checkFileSession()
-  writeFileSync(path, '(new Box {:field}) (with box {:field}) {:field} [01] (f "\\u0061") (f "a")')
-  assert.deepEqual(query('(exact {:field})').map(row => row.text), Array(3).fill('{:field}'))
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
-  assert.deepEqual(query('(form f)').map(hit => hit.name), ['g', 'k', undefined, undefined, undefined, undefined, '🙂'])
   {
     const calls = []
     const traced = {...session, document(label, source, options) {
@@ -448,35 +439,9 @@ try {
     '',
   ].join('\r\n')
   writeFileSync(path, src)
-  assert.deepEqual(query('(nth (form fn f) 2 0 0)').map(m => m.text), ['x'])
-  assert.equal(query('(child (form fn f) (form g))').length, 0)
-  assert.equal(query('(child (form fn f) (form do) (form g))').length, 1)
-  assert.equal(query('(inside (form fn f) (child (form g) (atom x)))').length, 1)
-  assert.equal(query('(inside (form fn/private h) (form g))').length, 1)
-  assert.equal(query('(inside (form fn f) (atom list))').length, 0)
-  assert.equal(query('(child (form fn f) (form) (form x))').length, 1)
-  assert.equal(query('(replace (inside (form fn f) (atom g)) z)').length, 2)
-  assert.equal(read(), src)
-  assert.throws(() => query('--write', '(replace (form g) x)'), /Overlapping/)
-  assert.throws(() => query('--write', '(replace (form fn f) x y)'), /Expected/)
-  assert.throws(() => query('--write', '(replace (form fn f) ('), /unclosed/)
-  assert.throws(() => query('(unknown g)'), /selector/)
-  assert.throws(() => query('--write', '(form fn)'), /requires/)
-  assert.equal(read(), src)
   const link = join(dir, 'link.dx')
   symlinkSync(path, link)
   assert.throws(() => run(['--write', '(replace (atom g) z)', link], session), /link/)
-  assert.equal(query('--write', '(replace (inside (form fn f) (atom g)) z)').length, 2)
-  assert.equal(read(), src.replace('(g (g x))', '(z (z x))'))
-  const literal = command('select', '--write', '(replace (inside (form fn/private h) (atom 1)) "🙂")', 'code.dx')
-  assert.equal(literal.status, 0, literal.stderr)
-  assert.equal(read(), src.replace('(g (g x))', '(z (z x))').replace('(g 1)', '(g "🙂")'))
-  assert.throws(() => query('(form fn) (form g)'), /one selector/)
-  assert.equal(query('(atom g)').length, 1)
-  writeFileSync(path, '(a(b)c)')
-  assert.throws(() => query('--write', '(replace (form b) x)'), /merge/)
-  assert.equal(read(), '(a(b)c)')
-
   checkReplacementPermissions()
 } finally {
   rmSync(dir, {recursive: true, force: true})

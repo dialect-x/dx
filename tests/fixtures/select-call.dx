@@ -1,0 +1,52 @@
+(import query-file :as file)
+(import span/example :as example)
+(import std/json)
+(import std/text)
+
+; Uses independently specified UTF-16 boundaries and scalar columns.
+(fn/private hit [(source text/T) (line i32/T) (column i32/T) (start i32/T) (end i32/T)
+  (head text/T :default "") (name text/T :default "") (replacement text/T :default "")] text/T
+  (text/format "{\"path\":\"code.dx\",\"line\":" line ",\"column\":" column
+    ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote (text/slice-code-units source start end))
+    (if (text/= head "") "" (text/format ",\"head\":" (json/quote head)))
+    (if (text/= name "") "" (text/format ",\"name\":" (json/quote name)))
+    (if (text/= replacement "") "" (text/format ",\"replacement\":" (json/quote replacement))) "}\n"))
+
+(fn/private fields [] unit/T
+  (let/* [
+    (fields (example/source "fields"))
+    (heads (example/source "heads"))]
+    (do
+      (file/save "fields" fields)
+      (file/save "heads" heads)
+      (file/save "shorthand" (text/format
+        (hit fields 1 10 9 17) (hit fields 1 30 29 37) (hit fields 1 40 39 47)))
+      (file/save "names" (text/format
+        (hit heads 1 1 0 7 :head "f" :name "g")
+        (hit heads 1 9 8 17 :head "f" :name "k")
+        (hit heads 1 19 18 30 :head "f")
+        (hit heads 1 32 31 45 :head "f")
+        (hit heads 1 47 46 52 :head "f")
+        (hit heads 1 54 53 60 :head "f")
+        (hit heads 1 62 61 69 :head "f" :name "🙂"))))))
+
+; Writes the expected source after each edit and the exact JSON Lines for each query.
+(fn main [] unit/T
+  (let/* [
+    (source (example/source "calls"))
+    (edited (text/replace source "(g (g x))" "(z (z x))"))
+    (literal (text/replace edited "(g 1)" "(g \"🙂\")"))]
+    (do
+      (fields)
+      (file/save "calls" source)
+      (file/save "edited" edited)
+      (file/save "literal" literal)
+      (file/save "parameter" (hit source 2 13 28 29))
+      (file/save "outer" (hit source 3 15 52 61 :head "g" :name "g"))
+      (file/save "argument" (hit source 3 21 58 59))
+      (file/save "private" (hit source 4 24 88 93 :head "g" :name "1"))
+      (file/save "binding" (hit source 2 12 27 32 :head "x" :name "T"))
+      (file/save "preview" (text/format
+        (hit source 3 16 53 54 :replacement "z")
+        (hit source 3 19 56 57 :replacement "z")))
+      (file/save "remaining" (hit literal 4 25 89 90)))))
