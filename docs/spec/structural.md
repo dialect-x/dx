@@ -78,5 +78,9 @@ The [selector library](../../std/selector.dx) indexes a document once and return
 The standalone command uses the same matcher for source queries, patch previews and replacement targets.
 It retains indexed documents in WasmGC across session requests.
 [Structural editing](../../.claude/skills/dx/references/commands/patch.md) uses `selector/try-replace-many` to reject overlaps and check the boundaries of each edited range after reparsing.
+Use `selector/try-replace-many-detailed` to identify both sites of an overlap without selecting the targets again.
+The first conflicting pair follows source order, preserving rule order for duplicate targets.
+Each site records the zero-based rule index and a half-open UTF-16 span in the original document.
+Pass the document and error to `selector/format-edit-error` for the same diagnostic as `selector/try-replace-many`.
 The host handles file filters, permission checks, concurrent edits and atomic file replacement.
 The [command checks](../../tests/select.mjs) verify that the complete source transformation passes `:effects []`.

@@ -1219,6 +1219,26 @@
 ; Holds the validated result and its edits in original source order.
 (struct Batch [(source text/T) (edits (array/T Edit))])
 
+; Identifies a zero-based rule and its half-open UTF-16 range in the original document.
+(struct EditSite [(rule i32/T) (span Span)])
+
+; Reports the first overlapping pair in source order or a diagnostic for another edit failure.
+; Matches starting at the same offset keep rule order.
+(enum EditError (Overlap EditSite EditSite) (Diagnostic text/T))
+
+; Formats an edit failure with the document label used by `try-replace-many`.
+(fn format-edit-error [(doc Document) (error EditError)] text/T
+  (match error
+    ((Overlap _ _) (text/format "Overlapping matches in " (get doc label)))
+    ((Diagnostic reason) reason)))
+
+(fn/private diagnostic [(reason text/T)] EditError
+  (variant _ Diagnostic reason))
+
+(fn/private site [(edit Edit)] EditSite
+  (let form (get edit form)
+    (new EditSite (get edit rule) (new Span (get form start) (get form end)))))
+
 (struct/private Cursor [(before i32/T) (after i32/T) (index i32/T)])
 
 ; Keep references until the entire replacement fits the UTF-16 budget.
@@ -1278,7 +1298,7 @@
 
 (fn/private splice [(doc Document) (edits (array/T Edit)) (spans (vector/T Span)) (limit i32/T)
   (rules (array/T Rule))]
-  (result/T text/T text/T)
+  (result/T text/T EditError)
   (let/* [
     (source (get doc source))
     (pieces ((vector/create text/T)))
@@ -1286,8 +1306,10 @@
       (let/* [
         (form (get edit form))
         (gap (- (get form start) (get pos before)))
-        (_ (if (< gap 0) (raise (text/format "Overlapping matches in " (get doc label))) ()))
-        (_ (if (> gap (- limit (get pos after))) (raise "Replacement result too large") ()))
+        (_ (if (< gap 0)
+          (raise (variant _ Overlap (site (array/get edits (- (get pos index) 1))) (site edit)))
+          ()))
+        (_ (if (> gap (- limit (get pos after))) (raise (diagnostic "Replacement result too large")) ()))
         (start (+ (get pos after) gap))
         (room (- limit start))
         ; Siblings share the original gap but there is no single form around them.
@@ -1300,11 +1322,11 @@
         (value (if (= (array/length rules) 0) (get edit replacement)
           (match (get (array/get rules (get edit rule)) replacement)
             ((Rewrite template)
-              (let rendered (try/result (expand doc form template spans start room))
+              (let rendered (try/result (expand doc form template spans start room) :map-error diagnostic)
                 (do (array/set edits (get pos index) (with edit {replacement rendered})) rendered)))
             (_ (get edit replacement)))))
         (width (text/code-unit-length value))
-        (_ (if (> width room) (raise "Replacement result too large") ()))
+        (_ (if (> width room) (raise (diagnostic "Replacement result too large")) ()))
         (end (+ start width))]
         (do
           (vector/push pieces (text/slice-code-units source (get pos before) (get form start)))
@@ -1313,7 +1335,7 @@
           (variant _ Ok (new Cursor (get form end) end (+ (get pos index) 1)))))))))
     (end (text/code-unit-length source))]
     (if (> (- end (get cursor before)) (- limit (get cursor after)))
-      (raise "Replacement result too large")
+      (raise (diagnostic "Replacement result too large"))
       (do
         (vector/push pieces (text/slice-code-units source (get cursor before) end))
         (variant _ Ok (text/join (array/of-vector pieces) ""))))))
@@ -1336,18 +1358,18 @@
                 (intact source written spans (+ i 1) (+ j 1))))))))))
 
 (fn/private apply-edits [(doc Document) (edits (array/T Edit)) (limit i32/T)
-  (rules (array/T Rule))] (result/T text/T text/T)
-  (if (< limit 0) (raise "Replacement result too large")
+  (rules (array/T Rule))] (result/T text/T EditError)
+  (if (< limit 0) (raise (diagnostic "Replacement result too large"))
     (if (= (array/length edits) 0)
-      (if (> (text/code-unit-length (get doc source)) limit) (raise "Replacement result too large")
+      (if (> (text/code-unit-length (get doc source)) limit) (raise (diagnostic "Replacement result too large"))
         (variant _ Ok (get doc source)))
       (let/* [
         (spans ((vector/create Span)))
         (updated (try/result (splice doc edits spans limit rules)))
-        (parsed (try/result (parse (get doc label) updated)))]
+        (parsed (try/result (parse (get doc label) updated) :map-error diagnostic))]
         (if (intact updated (get parsed written) (array/of-vector spans) 0 0)
           (variant _ Ok updated)
-          (raise "Replacement would merge with adjacent syntax"))))))
+          (raise (diagnostic "Replacement would merge with adjacent syntax")))))))
 
 ; Applies all rules simultaneously and rejects overlapping matches, including duplicate targets.
 ; Each rule sees only the original document.
@@ -1356,24 +1378,24 @@
 ; Every capture must exist at every match and a splice must preserve the boundaries of its siblings.
 ; @param limit Maximum UTF-16 length of the final document.
 ; @param max-matches Maximum number of original occurrences across all rules.
-; @returns The edited source and original matches in source order or a diagnostic.
-(fn try-replace-many [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
+; @returns The edited source and matches in source order or an error with both sites of any detected overlap.
+(fn try-replace-many-detailed [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
   (max-matches i32/T :default 2147483647)]
-  (result/T Batch text/T)
+  (result/T Batch EditError)
   (let/* [
     (out ((vector/create Edit)))
     (_ (try/result (array/try-fold rules 0 (lambda [index rule]
       (let/* [
         (value (match (get rule replacement)
-          ((Literal raw) (try/result (replacement-form raw)))
+          ((Literal raw) (try/result (replacement-form raw) :map-error diagnostic))
           (_ "")))
-        (forms (try/result (try-select-forms (get rule query) doc)))
+        (forms (try/result (try-select-forms (get rule query) doc) :map-error diagnostic))
         (count (array/length forms))]
         (match (get rule expect)
-          (_ :when (> count (- max-matches (vector/length out))) (raise "Too many matches"))
+          (_ :when (> count (- max-matches (vector/length out))) (raise (diagnostic "Too many matches")))
           ((Some n) :when (!= n count)
-            (raise (text/format (get doc label) ": edit " (+ index 1) " expected " n
-              (if (= n 1) " match, found " " matches, found ") count)))
+            (raise (diagnostic (text/format (get doc label) ": edit " (+ index 1) " expected " n
+              (if (= n 1) " match, found " " matches, found ") count))))
           (_ (do
             (array/for-each forms (lambda [form] (vector/push out (new Edit form value index))))
             (variant _ Ok (+ index 1))))))))))
@@ -1383,6 +1405,13 @@
         (array/sort-with edits (lambda [a b] (order/compare (get (get a form) start) (get (get b form) start))))
         ())
       (variant _ Ok (new Batch (try/result (apply-edits doc edits limit rules)) edits)))))
+
+; Applies simultaneous edits with the same limits as `try-replace-many-detailed` and returns diagnostics as text.
+(fn try-replace-many [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
+  (max-matches i32/T :default 2147483647)]
+  (result/T Batch text/T)
+  (result/map-error (try-replace-many-detailed rules doc :limit limit :max-matches max-matches)
+    (lambda [e] (format-edit-error doc e))))
 
 ; Replaces every match with one written form and checks the resulting syntax.
 ; Ignores trivia around the replacement and preserves all input outside matched ranges.
@@ -1394,5 +1423,6 @@
     (value (try/result (replacement-form replacement)))
     (forms (try/result (try-select-forms query doc)))
     (edits (array/map forms (lambda [form] (new Edit form value 0))))
-    (updated (try/result (apply-edits doc edits limit (array/literal Rule))))]
+    (updated (try/result (apply-edits doc edits limit (array/literal Rule))
+      :map-error (lambda [e] (format-edit-error doc e))))]
     (variant _ Ok (new Patch updated forms value))))
