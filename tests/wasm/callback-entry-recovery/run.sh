@@ -1,4 +1,6 @@
 source "$work/recovery.sh"
+source "$fixtures/cycle.sh"
+prepare_cycles
 # Both branches widen the first value, so the fallthrough call needs a cast.
 for name in branch fail; do
   op=br_on_cast
@@ -20,10 +22,16 @@ recover_source pair pair-read read
 recover_source cast cast-all
 recover_source read read-all
 cp "$fixtures"/{api,direct}.dx "$work/"
-compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all
+compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all self-all mutual-all self-run mutual-run
 recover_source mark-all mark-again
 recover_source direct direct-all
-compile_recovered mark-again direct-all
+for name in self mutual; do
+  recover_source "$name-all" "$name-again"
+  recover_source "$name-all" "$name-all-run" run
+done
+compile_recovered mark-again direct-all self-again mutual-again self-all-run mutual-all-run
+for name in self mutual; do recover_source "$name-again" "$name-again-run" run; done
+compile_recovered self-again-run mutual-again-run
 
 build_checker
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
@@ -92,4 +100,5 @@ for name in branch fail branch-all fail-all read read-all; do
   } >"$work/$name.wast"
   scripts+=("$work/$name.wast")
 done
+check_cycles
 wasmtime wast "${scripts[@]}"

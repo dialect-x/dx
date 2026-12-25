@@ -4,19 +4,22 @@
 (import std/text)
 (import std/wasm)
 
-; Each entry fixture imports a single function at index zero.
-(fn/private imported [(ops (list/T wasm/Instruction))] bool/T
+(fn/private reference [(ops (list/T wasm/Instruction)) (target i32/T)] bool/T
   (match ops
-    ((Link (RefFunc index) (Link (End) (Empty))) (= index 0))
+    ((Link (RefFunc index) (Link (End) (Empty))) (= index target))
     (_ false)))
 
-(fn/private slot [(bytes byte-array/T)] bool/T
+(fn/private slot [(bytes byte-array/T) (target i32/T)] bool/T
   (let segments (match (wasm/element-segments bytes) ((Ok items) items) (_ (trap)))
     (match (list/filter segments (lambda [segment]
       (match (get segment mode) ((Active _ _) true) (_ false))))
       ((Link {mode (Active table (Link (I32Const offset) (Link (End) (Empty))))
-        items (Expressions (Link ops (Empty)))} (Empty))
-        (and (= table 0) (= offset 0) (imported ops)))
+        items entries} (Empty))
+        (and (= table 0) (= offset 0)
+          (match entries
+            ((Expressions (Link ops (Empty))) (reference ops target))
+            ((Functions (Link index (Empty))) (= index target))
+            (_ false))))
       (_ false))))
 
 (fn/private identity [(bytes byte-array/T) (name text/T)] bool/T
@@ -26,15 +29,15 @@
     (match entry
       ((Some {kind (Global) index i})
         (match (wasm/defined-globals bytes)
-          ((Ok items) (imported (get (array/get (array/of-list items) i) initializer)))
+          ((Ok items) (reference (get (array/get (array/of-list items) i) initializer) 0))
           (_ false)))
       ((Some {kind (Function) index i})
-        (if (text/= name "read") (slot bytes)
+        (if (text/= name "read") (slot bytes 0)
           (let bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap)))
             (match (wasm/body-instructions bytes (array/get bodies (- i 1)))
-              ((Ok ops) (imported ops))
+              ((Ok ops) (reference ops 0))
               (_ false)))))
-      ((Some {kind (Table) index i}) (and (text/= name "slots") (= i 0) (slot bytes)))
+      ((Some {kind (Table) index i}) (and (text/= name "slots") (= i 0) (slot bytes 0)))
       (_ false))))
 
 (fn/private check [(file text/T) (name text/T) (host text/T)] unit/T
@@ -95,7 +98,42 @@
     (if (and known maybe) ()
       (do (cli/eprintln (text/format "Unexpected cast result identity in " file)) (cli/exit 1)))))
 
-; Verifies that entries and casts preserve function identity.
+; A tail call must use its argument even when another instance exports the same type.
+(fn/private cycle [(file text/T) (mutual bool/T) (selected bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (body (lambda [(name text/T)] (list/T wasm/Instruction)
+      (match (wasm/body-instructions bytes (array/get bodies (function-index exports name)))
+        ((Ok ops) (list/filter ops (lambda [op] (match op ((LocalTee _) false) (_ true)))))
+        (_ (trap)))))
+    (tail (match (body "run")
+      ((Link (LocalGet i) (Link (ReturnCallRef _ _) (Link (End) (Empty)))) (= i 0))
+      (_ false)))
+    (links (if selected (= (list/length exports) 1)
+      (let/* [
+        (left (function-index exports "left"))
+        (next (if mutual (function-index exports "right") left))]
+        (and (reference (body "left") next)
+          (or (! mutual) (reference (body "right") left))
+          (slot bytes left)
+          (match (body "slot")
+            ((Link (I32Const offset) (Link (CallIndirect _ _ table) (Link (End) (Empty))))
+              (and (= offset 0) (= table 0)))
+            (_ false))))))]
+    (if (and tail links) ()
+      (do (cli/eprintln (text/format "Unexpected recursive callback identity in " file)) (cli/exit 1)))))
+
+(fn/private cycles [(name text/T) (mutual bool/T)] unit/T
+  (array/for-each (array/literal text/T "" "-all" "-again")
+    (lambda [suffix]
+      (do
+        (cycle (text/format name suffix ".wasm") mutual false)
+        (cycle (text/format name suffix "-run.wasm") mutual true)))))
+
+; Verifies that entries, casts and recursive calls preserve function identity.
 (fn main [] unit/T
   (do
     (check "mark.wasm" "seed" "mark")
@@ -114,4 +152,6 @@
     (inventory "fail.wasm" false)
     (inventory "fail-all.wasm" false)
     (inventory "read.wasm" true)
-    (inventory "read-all.wasm" true)))
+    (inventory "read-all.wasm" true)
+    (cycles "self" false)
+    (cycles "mutual" true)))

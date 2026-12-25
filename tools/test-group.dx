@@ -96,7 +96,7 @@
       (new Row "continuation-bind-recovery" (variant Area Wasm) "Continuation binding and recursive type identity")
       (new Row "float-recovery" (variant Area Wasm) "Float round trips")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
-      (new Row "callback-entry-recovery" (variant Area Wasm) "Imported callback identity and native results")
+      (new Row "callback-entry-recovery" (variant Area Wasm) "Callback identity, casts and recursive calls")
       (new Row "callback-recovery" (variant Area Wasm) "Nested typed function reference round trips")
       (new Row "atomic-recovery" (variant Area Wasm) "Atomic memory round trips")
       (new Row "continuation-recovery" (variant Area Wasm) "GC continuation storage and inherited field exchange")

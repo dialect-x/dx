@@ -18,7 +18,6 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkRecursiveMembers(compile, assemble, recover, recoverAll)
   checkEarlierMembers(compile, assemble, recover, recoverAll)
   checkEarlierStorage(compile, assemble, recover, recoverAll)
-  checkFunctionCycles(compile, assemble, recover, recoverAll)
   checkGroupSubtypes(compile, assemble, recover, recoverAll)
   checkRecordGroupSubtypes(compile, assemble, recover, recoverAll)
   checkGroupVariance(compile, assemble, recover, recoverAll)
@@ -1042,43 +1041,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkFunctionCycles(compile, assemble, recover, recoverAll) {
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  for (const [types, next] of [
-    ['(type $left (func (result (ref $left))))', 'left'],
-    ['(rec (type $left (func (result (ref $right)))) (type $right (func (result (ref $left)))))', 'right'],
-  ]) {
-    const raw = assemble(`(module ${types} ${types.replaceAll('$', '$peer-')}
-      (func $left (export "left") (type $left) ref.func $${next})
-      ${next === 'left' ? '' : '(func $right (export "right") (type $peer-right) ref.func $left)'}
-      (table 1 funcref) (elem (i32.const 0) func $left)
-      (func (export "run") (param (ref $left)) (result (ref $${next})) local.get 0 return_call_ref $peer-left)
-      (func (export "slot") (result (ref $${next})) i32.const 0 call_indirect (type $peer-left)))`)
-    const provider = load(raw)
-    const source = recoverAll(raw)
-    assert.equal(source.match(/\(fn\/type /g)?.length, next === 'left' ? 1 : 2)
-    const rebuilt = compile(source)
-    for (const bytes of [raw, rebuilt, compile(recoverAll(rebuilt))]) {
-      const api = load(bytes)
-      assert.equal(api.left()(), api.left)
-      assert.equal(api.slot(), api[next])
-      for (const {run} of [api, load(compile(recover(bytes, 'run')))]) {
-        assert.equal(run(provider.left), provider[next])
-        if (next === 'right') assert.throws(() => run(provider.right), TypeError)
-      }
-    }
-  }
-
-  // An anonymous wrapper must preserve the same identity checks as its named result.
-  const hidden = assemble(`(module
-    (type $data (struct (field i32)))
-    (type $inner (func (param (ref $data)) (result (ref null $inner))))
-    (type $outer (func (result (ref null $inner))))
-    (func (export "run") (param funcref) (result i32) local.get 0 ref.test (ref $outer)))`)
-  assert.ok(WebAssembly.validate(hidden))
-  assert.equal(recover(hidden, 'run'), 'invalid')
 }
 
 function checkSubtypeBoundaries(compile, assemble, recover, recoverAll) {
