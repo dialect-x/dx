@@ -86,14 +86,19 @@ test_request() {
     fi
   fi
   if (( ! list )); then
-    [[ -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
     if [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
-      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
-         ! -e $repo/lib/test-host && ! -e $repo/tools/bootstrap.sh && -f $repo/lib/test-wrapper.wasm ]] &&
-         type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
+      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && ! -e $repo/lib/test-host ]] &&
+        type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
+      if [[ -f $repo/tools/bootstrap.sh ]]; then
+        [[ $unsaved == stdin || $unsaved == block ]] || return 1
+      else
+        [[ -f $repo/lib/test-wrapper.wasm && ! -L $repo/lib/test-wrapper.wasm &&
+           -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
+        DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/portable
+      fi
       source "$repo/tools/test-portable.sh"
       portable_tests=1
-      DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/portable
+    elif [[ ! -f $repo/lib/test-output.wasm || -L $repo/lib/test-output.wasm ]]; then return 1
     fi
     if [[ -n $unsaved || $resident == 1 ]]; then return 0; fi
     if [[ -n $label && $test_jobs == 0 ]]; then
@@ -207,6 +212,15 @@ run_input_test() (
   fi
   if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
   stdin_workspace "$test_workspace" || exit 2
+  if (( portable_tests )) && [[ -f $repo/tools/bootstrap.sh ]]; then
+    local compiler_choice=default run_module image=$session_image
+    # The input proof hashes filenames, so refer to the inherited descriptor without the owning PID.
+    if [[ $image == /proc/$BASHPID/fd/* ]]; then image=/proc/self/fd/${image##*/}; fi
+    prepare_compiler_tool "$image" test-wrapper </dev/null || exit 2
+    portable_wrapper=$run_module
+    prepare_compiler_tool "$image" test-output </dev/null || exit 2
+    portable_output=$run_module
+  fi
   mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
   prepare_stream_suite "$root" || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi

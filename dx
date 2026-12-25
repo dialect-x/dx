@@ -1365,6 +1365,12 @@ try_portable_session() {
     portable_session
   fi
 }
+# Verify each compiler helper in the caller's private directory before using it.
+prepare_compiler_tool() {
+  local standalone=$1 entry=$repo/compiler/$2.dx mode=run local_seed=
+  run_module=$work/$2.wasm
+  cached_entry || { refresh_file && cached_inputs; }
+}
 if [[ $mode == test ]]; then
   # Test requests have their own compiler, workspace and option parser.
   standalone= workspace=
@@ -1391,16 +1397,10 @@ if [[ $mode == test ]]; then
   fi
   test_fallback
 fi
-# Verify the helper against the selected checkout compiler or use the bundled command.
 prepare_manifest_tool() {
-  local standalone=$1 entry=$repo/compiler/$2.dx mode=run local_seed=
   run_module=$repo/lib/$2.wasm
   if [[ -f $repo/tools/bootstrap.sh ]]; then
-    stream_work || return 1
-    run_module=$work/$2.wasm
-    if ! cached_entry; then
-      refresh_file && cached_inputs || return 1
-    fi
+    stream_work && prepare_compiler_tool "$1" "$2" || return 1
   fi
   [[ -f $run_module && ! -L $run_module ]]
 }

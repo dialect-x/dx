@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh test-stdin` to check [anonymous test suites](tests/commands/test-stdin.sh) with and without a workspace.
-The focused group checks seed replay, listing positions, invalid UTF-8 and option errors independently of virtual files and resident tests.
+On Linux amd64 with Bash 5, `./dx test -` and `./dx test --stdin-file FILE.dx` can [run without Node](docs/spec/tests.md#portable-test-execution) in a checkout with only the compiler seed in `lib/`.
+Use `tests/commands.sh checkout-stdin` to check helper builds, reuse and source changes.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Run anonymous stdin suites without Node in a Linux amd64 source checkout that has a compiler seed and no native test host.
-Reuse the [portable test runner](tools/test-portable.sh), check changes to the helper sources and retain the native path when installed.
+Extend the checkout [portable test runner](tools/test-portable.sh) to a saved loose `.test.dx` file without a native test host.
+Check filtered runs, changed dependencies and result reporting while keeping portable and native records separate.
 
 ## Bootstrap details
 

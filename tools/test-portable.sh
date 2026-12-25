@@ -1,3 +1,6 @@
+portable_wrapper=$repo/lib/test-wrapper.wasm
+portable_output=$repo/lib/test-output.wasm
+
 # Runs test tables with an isolated Wasmtime instance per case.
 portable_case() {
   local index=$1 seed=$first_seed step=0 property=false reason= kind= actual= expected= code
@@ -85,7 +88,7 @@ portable_case() {
 prepare_table() (
   cd -- "$1" || exit 2
   shift
-  "${wasm_runner[@]}" --dir .::. "$repo/lib/test-wrapper.wasm" "$@" < "$repo/tools/test-case.wat" 2>/dev/null
+  "${wasm_runner[@]}" --dir .::. "$portable_wrapper" "$@" < "$repo/tools/test-case.wat" 2>/dev/null
 )
 
 # A resident table has no listing and signals its last slot in the case header.
@@ -183,5 +186,5 @@ portable_report() {
   for suite in "$@"; do
     plan=$(prepare_table "$suite") && portable_rows "$suite" "$plan" >> "$stage/rows" || return 2
   done
-  "${wasm_runner[@]}" --dir "$stage::." "$repo/lib/test-output.wasm" "${report[@]}" < "$stage/rows"
+  "${wasm_runner[@]}" --dir "$stage::." "$portable_output" "${report[@]}" < "$stage/rows"
 }

@@ -159,6 +159,12 @@ An error in a sibling module retains the module location after the page label, a
 
 ## Portable test execution
 
+On Linux amd64 with Bash 5, a source checkout with only the compiler seed in `lib/` can run `dx test -` and `dx test --stdin-file FILE.dx` without Node.
+The launcher uses the native test host when installed.
+Otherwise it verifies the [table adapter generator](../../compiler/test-wrapper.dx) and [reporter](../../compiler/test-output.dx) against the selected compiler before consuming stdin.
+It retains verified builds in the command cache and runs private copies without installing files into `lib/`.
+Run `tests/commands.sh checkout-stdin` for [cold builds, warm reuse and reporter edits](../../tests/commands/checkout-stdin.sh).
+
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.
 It keeps compiled modules under a separate `portable` cache directory because these suites need their literal data inside the module.
