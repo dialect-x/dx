@@ -4,8 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkGroupVariance(compile, assemble, recover, recoverAll)
-  checkGroupParents(compile, assemble, recover)
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
   checkSubtypeTables(compile, assemble, recover, recoverAll)
   checkSubtypeGlobals(compile, assemble, recover, recoverAll)
@@ -1024,103 +1022,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkGroupVariance(compile, assemble, recover, recoverAll) {
-  // The child widens the argument and narrows the result along a concrete parent chain.
-  for (const [layout, make, setup = ''] of [
-    ['(struct)', 'struct.new $b'],
-    ['(array i32)', 'i32.const 0 array.new_default $b'],
-    ['(func)', 'ref.func $make', '(func $make (type $b)) (elem declare func $make)'],
-  ]) {
-    // An earlier use can intern an equivalent parent with a different index.
-    const aliases = `(type $a (sub ${layout})) (type $copy (sub ${layout})) (type $b (sub final $copy ${layout}))`
-    const parent = '(type $parent (sub (func (param (ref $b)) (result (ref null $a)))))'
-    const child = '(type $child (sub final $parent (func (param (ref null $a)) (result (ref $b)))))'
-    const pair = `${parent} ${child}`
-    const groups = [`${aliases} (rec ${pair})`]
-    // The inherited field narrows to its own sibling even when the callback switches position.
-    const root = '(type $owner (sub (struct (field (ref $parent)))))'
-    const leaf = '(type (sub final $owner (struct (field (ref $child)))))'
-    groups.push(`${aliases} (rec ${parent} ${root}) (rec ${leaf} ${child})`,
-      `${aliases} (rec ${root} ${parent}) (rec ${child} ${leaf})`)
-    // A later sibling must be checked without reentering the unfinished group.
-    if (layout === '(func)') groups.push(`(rec ${pair} (type $a (sub (func))) (type $b (sub final $a (func))))`)
-    for (const types of groups) {
-      const original = assemble(`(module ${types} ${setup}
-        (func (export "prime") (param (ref $a)))
-        (func (export "produce") (type $child) ${make}))`)
-      const client = new WebAssembly.Module(assemble(`(module ${types}
-        (import "api" "produce" (func $produce (type $parent)))
-        (import "api" "produce" (func $exact (type $child)))
-        ${setup}
-        (func (export "run") (result i32) ${make} call $produce ref.test (ref $b)))`))
-      const rebuild = source => {
-        assert.match(source, /:wasm\/parent /)
-        return compile(source)
-      }
-      for (const bytes of [original, rebuild(recover(original, 'produce')), rebuild(recoverAll(original))]) {
-        const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-        assert.equal(new WebAssembly.Instance(client, {api}).exports.run(), 1)
-        assert.notEqual(api.produce(null), null)
-      }
-    }
-  }
-}
-
-function checkGroupParents(compile, assemble, recover) {
-  const typed = types => assemble(`(module (rec ${types}) (func (export "run") (type 0) unreachable))`)
-  for (const types of [
-    '(type (func)) (type (sub final 0 (func)))',
-    '(type (sub (func))) (type (sub final 1 (func)))',
-    '(type (sub (func))) (type (sub final 2 (func))) (type (sub (func)))',
-    '(type (sub (func))) (type (sub final 0 (func))) ' +
-      '(type (sub (func (param (ref 0))))) (type (sub final 2 (func (param (ref 1)))))',
-    '(type (sub (func))) (type (sub final 0 (func))) ' +
-      '(type (sub (func (result (ref 0))))) (type (sub final 2 (func (result (ref null 1)))))',
-    '(type (sub (func))) (type (sub final 65535 (func)))',
-    '(type (sub (func (param (ref null 0))))) (type (sub final 0 (func (param (ref null 1)))))',
-    '(type (sub (func (param anyref)))) (type (sub final 0 (func (param eqref))))',
-    '(type (sub (func (result eqref)))) (type (sub final 0 (func (result anyref))))',
-  ]) {
-    const bad = typed(types)
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'run'), 'signature')
-  }
-  const dataParent = assemble(`(module (type $data (sub (struct)))
-    (rec (type $f (func)) (type (sub final $data (func)))) (func (export "run") (type $f)))`)
-  assert.equal(WebAssembly.validate(dataParent), false)
-  assert.equal(recover(dataParent, 'run'), 'signature')
-
-  // A valid Wasm signature can close a cycle through its child's parent edge.
-  const cycle = typed('(type (sub (func (param (ref 1))))) (type (sub final 0 (func (param funcref))))')
-  assert.ok(WebAssembly.validate(cycle))
-  assert.ok(WebAssembly.validate(compile(recover(cycle, 'run'))))
-
-  // A child inherits identity requirements even from a sibling of its parent.
-  const hidden = `(type $record (struct (field i32)))
-    (rec (type $base (sub (func))) (type (func (param (ref $record)))))
-    (type $child (sub final $base (func)))`
-  for (const [body, error] of [
-    ['(import "api" "run" (func $f (type $child))) (export "run" (func $f))', 'signature'],
-    ['(table 1 funcref) (func (export "run") i32.const 0 call_indirect (type $base))', 'unsupported call'],
-    ['(func (export "run") (param funcref) (result i32) local.get 0 ref.test (ref $base))', 'invalid'],
-  ]) {
-    const bytes = assemble(`(module ${hidden} ${body})`)
-    assert.ok(WebAssembly.validate(bytes))
-    assert.equal(recover(bytes, 'run'), error)
-  }
-
-  const chain = count => typed(Array.from({length: count}, (_, i) =>
-    `(type (sub ${i ? i - 1 : ''} (func)))`).join(' '))
-  assert.equal(recover(chain(16), 'run').match(/:wasm\/parent /g)?.length, 15)
-  assert.equal(recover(chain(17), 'run'), 'depth 16')
-  // Expanding three declarations and their ancestors costs six copies of one node and 681 parameters.
-  const shape = `(func (param ${'i32 '.repeat(681)}))`
-  const wide = n => typed(`(type (sub ${shape})) (type (sub 0 ${shape})) (type (sub final 1 ${shape}))
-    (type (func (param ${'i32 '.repeat(n)})))`)
-  assert.equal(recover(wide(3), 'run').match(/:wasm\/parent /g)?.length, 2)
-  assert.equal(recover(wide(4), 'run'), 'size 4096')
 }
 
 function checkRecursiveSignatures(compile, assemble, recover, recoverAll) {

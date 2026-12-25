@@ -3,6 +3,7 @@
 (import std/list)
 (import std/text)
 (import std/wasm)
+(import variance)
 
 (fn/private expect [(name text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "Unexpected recursive group in " name)) (cli/exit 1))))
@@ -64,9 +65,10 @@
           (_ false)))))]
     (expect name (and (identity "up") (identity "cast")))))
 
-; Checks the recovered type declarations and the public surface of selected functions.
-(fn main [] unit/T
+(fn/private check [] unit/T
   (do
+    (count "parents-ok" ":wasm/parent " 15)
+    (count "width-ok" ":wasm/parent " 2)
     (count "subtype-all" "(wasm/rec " 3)
     (count "subtype-other" "(wasm/rec " 2)
     (selected "subtype-indirect" "indirect")
@@ -102,3 +104,10 @@
     (selected "mixed-run" "run")
     (selected "mixed-wrong" "wrong")
     (selected "consumer-sum" "sum")))
+
+; Generates variance fixtures or checks the recovered types and selected exports.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "generate") (variance/generate))
+    ((:array) (check))
+    (_ (cli/exit 2))))

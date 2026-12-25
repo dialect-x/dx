@@ -1,0 +1,88 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (let/* [
+    (path (text/format name ".wat"))
+    (bytes (match (utf8/encode source) ((Ok data) data) (_ (trap))))]
+    (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+      ((Ok _) ())
+      (_ (do (cli/eprintln (text/format "Cannot create " path)) (cli/exit 1))))))
+
+; The parent consumes a non-null child while the child also accepts a null parent.
+(fn/private emit [(name text/T) (types text/T) (setup text/T) (make text/T)] unit/T
+  (do
+    (save name (text/format "(module " types " " setup
+      " (func (export \"prime\") (param (ref $a)))"
+      " (func (export \"produce\") (type $child) " make "))"))
+    (save (text/format name "-client") (text/format "(module " types
+      " (import \"api\" \"produce\" (func $produce (type $parent)))"
+      " (import \"api\" \"produce\" (func $exact (type $child))) " setup
+      " (func (export \"run\") (result i32) " make " call $produce ref.test (ref $b)))"))
+    (save (text/format name "-null") (text/format "(module " types
+      " (import \"api\" \"produce\" (func $exact (type $child)))"
+      " (func (export \"run\") (result i32) ref.null $a call $exact ref.test (ref $b)))"))))
+
+(fn/private layouts [(name text/T) (shape text/T) (make text/T) (setup text/T)] unit/T
+  (let/* [
+    (aliases (text/format "(type $a (sub " shape ")) (type $copy (sub " shape ")) (type $b (sub final $copy " shape "))"))
+    (parent "(type $parent (sub (func (param (ref $b)) (result (ref null $a)))))")
+    (child "(type $child (sub final $parent (func (param (ref null $a)) (result (ref $b)))))")
+    (root "(type $owner (sub (struct (field (ref $parent)))))")
+    (leaf "(type (sub final $owner (struct (field (ref $child)))))")]
+    (do
+      (emit (text/format name "-pair") (text/format aliases " (rec " parent child ")") setup make)
+      (emit (text/format name "-first") (text/format aliases " (rec " parent root ") (rec " leaf child ")") setup make)
+      (emit (text/format name "-last") (text/format aliases " (rec " root parent ") (rec " child leaf ")") setup make)
+      (if (text/= name "func")
+        (emit "func-later" (text/format "(rec " parent child " (type $a (sub (func))) (type $b (sub final $a (func))))") setup make)
+        ()))))
+
+(fn/private typed [(name text/T) (types text/T)] unit/T
+  (save name (text/format "(module (rec " types ") (func (export \"run\") (type 0) unreachable))")))
+
+(fn/private hidden [(name text/T) (body text/T)] unit/T
+  (save name (text/format "(module (type $record (struct (field i32)))"
+    " (rec (type $base (sub (func))) (type (func (param (ref $record)))))"
+    " (type $child (sub final $base (func))) " body ")")))
+
+(fn/private chain [(size i32/T)] unit/T
+  (let entries (array/init size (lambda [i]
+    (if (= i 0) "(type (sub (func)))" (text/format "(type (sub " (- i 1) " (func)))"))))
+    (typed (text/format "parents-" size) (text/join entries " "))))
+
+; The first three declarations expand to six copies of a node with 681 parameters.
+(fn/private wide [(size i32/T)] unit/T
+  (let shape (text/format "(func (param " (text/repeat "i32 " 681) "))")
+    (typed (text/format "width-" size) (text/format
+      "(type (sub " shape ")) (type (sub 0 " shape ")) (type (sub final 1 " shape "))"
+      " (type (func (param " (text/repeat "i32 " size) ")))"))))
+
+; Generates parent chains and recursive groups with varying record and callback positions.
+(fn generate [] unit/T
+  (let pair "(type (sub (func))) (type (sub final 0 (func))) "
+    (do
+      (layouts "struct" "(struct)" "struct.new $b" "")
+      (layouts "array" "(array i32)" "i32.const 0 array.new_default $b" "")
+      (layouts "func" "(func)" "ref.func $make" "(func $make (type $b)) (elem declare func $make)")
+      (typed "final-parent" "(type (func)) (type (sub final 0 (func)))")
+      (typed "self-parent" "(type (sub (func))) (type (sub final 1 (func)))")
+      (typed "later-parent" "(type (sub (func))) (type (sub final 2 (func))) (type (sub (func)))")
+      (typed "narrow-arg" (text/format pair "(type (sub (func (param (ref 0))))) (type (sub final 2 (func (param (ref 1)))))"))
+      (typed "nullable-result" (text/format pair "(type (sub (func (result (ref 0))))) (type (sub final 2 (func (result (ref null 1)))))"))
+      (typed "absent-parent" "(type (sub (func))) (type (sub final 65535 (func)))")
+      (typed "recursive-arg" "(type (sub (func (param (ref null 0))))) (type (sub final 0 (func (param (ref null 1)))))")
+      (typed "narrow-any" "(type (sub (func (param anyref)))) (type (sub final 0 (func (param eqref))))")
+      (typed "wide-any" "(type (sub (func (result eqref)))) (type (sub final 0 (func (result anyref))))")
+      (save "data-parent" (text/format "(module (type $data (sub (struct)))"
+        " (rec (type $f (func)) (type (sub final $data (func)))) (func (export \"run\") (type $f)))"))
+      (typed "parent-cycle" "(type (sub (func (param (ref 1))))) (type (sub final 0 (func (param funcref))))")
+      (hidden "hidden-import" "(import \"api\" \"run\" (func $f (type $child))) (export \"run\" (func $f))")
+      (hidden "hidden-table" "(table 1 funcref) (func (export \"run\") i32.const 0 call_indirect (type $base))")
+      (hidden "hidden-cast" "(func (export \"run\") (param funcref) (result i32) local.get 0 ref.test (ref $base))")
+      (chain 16)
+      (chain 17)
+      (wide 3)
+      (wide 4))))
