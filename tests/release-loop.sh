@@ -1519,6 +1519,8 @@ SH
     grep -Fq 'metrics-component.wasm' ready-provider.json
     dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
       --feature wasmtime-48 --feature component-model --grant width --select-provider compact -o compact-widget.wasm
+    [[ $(dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+      --feature wasmtime-48 --feature component-model --grant width --select-provider compact --invoke 'center(50)') == 175 ]]
   else
     wasm-tools compose --quiet -d "$compact"/builds/*/metrics-component.wasm widget.component.wasm -o compact-widget.wasm
   fi

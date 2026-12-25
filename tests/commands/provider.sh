@@ -477,6 +477,10 @@ def check_package(package, root):
         compose = ['build', *target, '--compose-providers', 'linux-x86-64', triple, 'release',
                    '--feature', 'component-model', '--feature', 'wasmtime-48']
         picked = ['--select-provider', id]
+        invoke = ['run', *compose[1:], *picked]
+        assert run(0, *invoke, *allow, '--invoke', 'center(50)', cwd=package).strip() == str(expected[0])
+        blocked_run = run(1, *invoke, '--invoke', 'center(50)', cwd=package, invalid=True)
+        assert 'Guest provider resolution failed.' in blocked_run and '"status":"ungranted"' in blocked_run
         output = ['-o', prepared]
         assert run(0, *compose, *picked, *allow, *output, cwd=package) == ''
         previous_guest = prepared.read_bytes()
@@ -487,6 +491,8 @@ def check_package(package, root):
         assert ambiguous['resolution']['bindings'][0]['status'] == 'ambiguous'
         assert prepared.read_bytes() == previous_guest
         if id == 'compact':
+            wrong_type = run(1, *invoke, *allow, '--invoke', 'center("50")', cwd=package, invalid=True)
+            assert 'Guest invocation failed.' in wrong_type, wrong_type
             previous = inventory.read_bytes()
             inventory.write_text(json.dumps({**report, 'provider': {**report['provider'], 'id': 'wide'}}))
             assert 'does not match the planned destination' in run(1, *deploy, cwd=package, invalid=True)

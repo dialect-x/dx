@@ -371,7 +371,12 @@ component_command() (
   unset GLOBIGNORE
   shopt -s nullglob dotglob
   local compiler=$1 root entry=${3##*/} output=$4 artifact=$5 target=$6 world resolved dest path
-  local work stage= run_module decoder hosts bundle= published_triple= published_profile=
+  local work stage= run_module decoder hosts bundle= published_triple= published_profile= invocation=
+  if [[ $artifact == invoke ]]; then
+    invocation=$output
+    output=
+    artifact=compose
+  fi
   local -a original=("$@") selection=() packages=() sources=() locked=()
   if ! type -P wasm-tools >/dev/null; then echo 'Component targets require wasm-tools on PATH.' >&2; exit 1; fi
   cd -P -- .
@@ -527,6 +532,9 @@ component_command() (
         <"$work/request" >&"$report_fd" 2>"$work/diagnostic"; then
       if [[ -s $work/diagnostic ]]; then
         source_error "$root" "$entry" 'Component report failed.' <"$work/diagnostic"
+      elif [[ -n $invocation ]]; then
+        echo 'Guest provider resolution failed.' >&2
+        cat "$work/resolution" >&2
       elif [[ -n $published_triple ]]; then
         cat "$work/resolution"
       fi
@@ -548,6 +556,12 @@ component_command() (
         component_tool validate "$work/compose"
         component_tool component wit --no-docs --json "$work/compose" |
           "${wasm_runner[@]}" "$run_module" --check-composed-imports
+        if [[ -n $invocation ]]; then
+          local guest_status=0
+          wasmtime run "--invoke=$invocation" "$work/compose" || guest_status=$?
+          if (( guest_status )); then echo 'Guest invocation failed.' >&2; fi
+          exit "$guest_status"
+        fi
       else
         component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile"
       fi

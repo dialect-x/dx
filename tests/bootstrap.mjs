@@ -104,7 +104,7 @@ async function verify() {
     hostChecks.add(manifest)
     for (const line of readFileSync(manifest, 'utf8').split('\n')) {
       const [input] = line.split(' ')
-      if (input.startsWith('tests/fixtures/')) hostChecks.add(join(repo, input))
+      if (input.startsWith('tests/fixtures/') || input.startsWith('app/')) hostChecks.add(join(repo, input))
     }
     hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
     // The Wasm runner and the V8 boundary checks share templates and case tables.

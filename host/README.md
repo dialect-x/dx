@@ -166,14 +166,11 @@ On Linux amd64 with `wasm-tools` and `wasmtime` on `PATH`, run the following fro
 ```sh
 (
   export PATH="$PWD:$PATH"
-  work=$(mktemp -d) || exit 1
-  trap 'rm -r -- "$work"' EXIT
   cd app/viewport
   for id in compact wide; do
     dx build --target widget --build-provider wasm32-unknown-unknown release "$id"
-    dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
-      --feature component-model --feature wasmtime-48 --grant width --select-provider "$id" -o "$work/widget-$id.wasm"
-    wasmtime run --invoke 'center(50)' "$work/widget-$id.wasm"
+    dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+      --feature component-model --feature wasmtime-48 --grant width --select-provider "$id" --invoke 'center(50)'
   done
 )
 ```

@@ -1815,7 +1815,7 @@ if [[ ${1-} == --target ]]; then
     elif [[ $? == 1 ]]; then exit 1
     fi
   fi
-  if [[ $mode == build && ${3-} == --compose-providers ]]; then
+  if [[ ( $mode == build || $mode == run ) && ${3-} == --compose-providers ]]; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
       { echo 'Provider composition requires the native Linux amd64 launcher.' >&2; exit 2; }
     [[ $# -ge 8 && ${#module_flags[@]} == 0 && -n $4 && $4 != -* && -n $5 && $5 != -* && -n $6 && $6 != -* ]] ||
@@ -1828,13 +1828,23 @@ if [[ ${1-} == --target ]]; then
       compose_flags+=("$1" "$2")
       shift 2
     done
-    [[ $# == 2 && $1 == -o && -n $2 && $2 != -* ]] || { usage; exit 2; }
+    compose_action=compose
+    if [[ $mode == run ]]; then
+      [[ $# == 2 && $1 == --invoke && -n $2 ]] || { usage; exit 2; }
+      if ! type -P wasmtime >/dev/null; then
+        echo 'Running a composed guest requires Wasmtime on PATH.' >&2
+        exit 2
+      fi
+      compose_action=invoke
+    else
+      [[ $# == 2 && $1 == -o && -n $2 && $2 != -* ]] || { usage; exit 2; }
+    fi
     resolve_target "$standalone" "$compose_target" wit-json
     if [[ $entry != *.dx || $entry == */* || -L $entry || ! -f $entry ]]; then
       echo "lib.dx: expected a regular command entry beside the manifest: $entry" >&2
       exit 1
     fi
-    component_target "$standalone" "$workspace" "$entry" "$2" compose "$compose_target" \
+    component_target "$standalone" "$workspace" "$entry" "$2" "$compose_action" "$compose_target" \
       "${compose_flags[@]}" -- "${component[@]}"
     exit
   fi

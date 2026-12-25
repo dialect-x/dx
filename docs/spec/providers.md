@@ -163,6 +163,22 @@ A failed composition leaves the existing output file in place.
 The launcher uses the [wasm-tools composition configuration](https://raw.githubusercontent.com/bytecodealliance/wasm-tools/main/crates/wasm-compose/src/config.rs) to wire the selected bindings.
 The underlying `wasm-tools compose` subcommand is deprecated upstream.
 
+## Running a composed guest
+
+On Linux amd64, use `dx run --compose-providers` with `--invoke CALL` to compose the same selection and invoke a component export.
+The call is a Wasmtime WAVE expression and its argument values are checked against the export's component types.
+For example, `center(50)` calls `center` with an integer.
+
+```sh
+dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+  --feature component-model --feature wasmtime-48 --grant width --select-provider compact --invoke 'center(50)'
+```
+
+The launcher uses a temporary composed component and returns Wasmtime's output and exit status.
+An unresolved selection prints its report to stderr with a provider resolution diagnostic.
+An invalid call or guest trap reports an invocation failure.
+The selected provider builds must already be published.
+
 ## Choosing an implementation
 
 Several providers can implement the same WIT interface on the same target, even in the same language.
