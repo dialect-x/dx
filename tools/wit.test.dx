@@ -122,6 +122,25 @@
           (_ false)))
       (_ false))))
 
+(test "string exports use flat UTF-8 input pairs and an indirect result"
+  (let source (text/format "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},"
+    "\"exports\":{\"echo\":{\"function\":{\"name\":\"echo\",\"kind\":\"freestanding\","
+    "\"params\":[{\"name\":\"value\",\"type\":\"string\"}],\"result\":\"string\"}}}}],"
+    "\"interfaces\":[],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"types\":[]}")
+    (match (json/read source)
+      ((Ok graph)
+        (let world "demo:fixture/guest@1.0.0"
+          (match (array/literal _ (wit/type-declarations graph world) (wit/export-adapters graph world "implementation"))
+            ((:array (Ok types) (Ok exports))
+              (and (text/contains types "(memory abi-memory 1)")
+                (text/contains types "(fn read-text [(start i32/T) (size i32/T)] text/T")
+                (text/contains exports "(fn/private root--echo [(argument-0-0 i32/T) (argument-0-1 i32/T)] i32/T")
+                (text/contains exports "(wit-types/read-text argument-0-0 argument-0-1)")
+                (text/contains exports "(wit-types/write-text 0 value)")
+                (text/contains exports "(export/values \"cabi_post_echo\" wit-post--root--echo)")))
+            (_ false))))
+      (_ false))))
+
 (fn/private read [(imports text/T) (interfaces text/T :default "") (packages text/T :default "")
   (types text/T :default "")] (result/T (array/T wit/Function) text/T)
   (let source (text/format "{\"worlds\":[{\"imports\":{" imports "}}],\"interfaces\":[" interfaces

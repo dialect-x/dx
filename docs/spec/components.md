@@ -92,7 +92,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when generated adapters use WIT records, enums or flags.
+Generate the companion module when generated adapters use WIT records, enums, flags or exported strings.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -153,6 +153,15 @@ The generated adapters share `wit-type/abi-memory` and keep indirect parameter a
 The generated export entry publishes this memory as `memory`, including when only its imports require it.
 If you write the entry yourself and call an indirect import, import `wit-type` and add `(export "memory" (memory wit-type/abi-memory))`.
 The record can contain supported scalars, enums, flags and nested records.
+
+### Strings
+
+An exported WIT `string` maps to `text/T` in the dX implementation.
+The adapter decodes UTF-8 inputs and returns its own UTF-8 bytes in a canonical pointer and byte-length descriptor.
+Exported strings can appear on their own or as fields in records, including records passed through an indirect parameter block.
+The input bytes are available until the adapter lifts the arguments, and result bytes are available to the caller until canonical post-return.
+The adapter traps on invalid UTF-8 input and on output text that cannot be encoded as UTF-8.
+String imports can use hand-written canonical adapters.
 
 ## Component output directories
 

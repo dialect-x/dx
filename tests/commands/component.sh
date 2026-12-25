@@ -759,7 +759,7 @@ def scalar_export_adapters(root):
         export signal: func(value: bool);
       }
       world complex {
-        export show: func(value: string);
+        export show: func(value: list<u8>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--export-adapters", "impl/logic")
@@ -774,7 +774,7 @@ def scalar_export_adapters(root):
     assert 'Expected a dX implementation module name' in run(
         1, "deps", *flags[:-1], "impl/(logic)")
     assert 'Expected a dX implementation module name' in run(1, "deps", *flags[:-1], "../logic")
-    assert '$root#show: unsupported scalar WIT type string' in run(
+    assert '$root#show: unsupported scalar WIT type list' in run(
         1, "deps", "--wit", "--target", "complex", "--export-adapters", "impl/logic")
     run(2, "deps", *flags[:-1])
     put(root / "adapter.dx", source.encode())
@@ -1352,6 +1352,136 @@ def record_result_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
+def string_export_adapters(root):
+    (root / "wit").mkdir(parents=True)
+    (root / "host/text").mkdir(parents=True)
+    (root / "stage").mkdir()
+    put(root / "lib.dx", b'''(library "strings"
+      (target direct (component "direct.dx") (world "demo:strings/direct@1.0.0"))
+      (target guest (component "guest.dx") (world "demo:strings/guest@1.0.0"))
+      (target provider (component "service.dx") (world "demo:strings/provider@1.0.0")))''')
+    extra = ", ".join(f"extra-a{index}: u32" for index in range(11))
+    put(root / "wit/api.wit", f'''package demo:strings@1.0.0;
+      interface text-api {{ join: func(first: string, second: string) -> string; }}
+      world direct {{
+        type label = string;
+        record envelope {{ label: label, sequence: u64, note: string, active: bool }}
+        export join: func(first: string, second: string) -> string;
+        export identity: func(value: label) -> label;
+        export measure: func(value: label) -> u32;
+        export mirror: func(value: envelope) -> envelope;
+        export broken: func() -> envelope;
+        export bulk: func(value: envelope, {extra}) -> envelope;
+      }}
+      world guest {{ import text-api; export check: func() -> u32; }}
+      world provider {{ export text-api; }}'''.encode())
+    run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
+    direct = ("--wit", "--target", "direct")
+    provider = ("--wit", "--target", "provider")
+    put(root / "wit-type.dx", run(0, "deps", *direct, "--type-declarations").encode())
+    put(root / "direct.dx", run(0, "deps", *direct, "--export-adapters", "logic").encode())
+    put(root / "service.dx", run(0, "deps", *provider, "--export-adapters", "logic").encode())
+    run(0, "fmt", "--check", "wit-type.dx", "direct.dx", "service.dx")
+    assert "unsupported scalar WIT type string" in run(1, "deps", "--wit", "--target", "guest", "--import-declarations")
+    parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(11))
+    put(root / "logic.dx", f'''(import std/text)
+(import wit-type)
+(fn root--join [(first text/T) (second text/T)] text/T (text/format second "/" first))
+(fn root--identity [(value text/T)] text/T value)
+(fn text-api--join [(first text/T) (second text/T)] text/T (root--join first second))
+(fn root--measure [(value text/T)] i32/T (text/code-unit-length value))
+(fn root--mirror [(value wit-type/record--envelope)] wit-type/record--envelope
+  (new wit-type/record--envelope (get value note) (get value sequence) (get value label) (get value active)))
+(fn root--broken [] wit-type/record--envelope
+  (new wit-type/record--envelope "first payload" (i64/from-i32 7) (text/slice-code-units "🧪" 0 1) true))
+(fn root--bulk [(value wit-type/record--envelope) {parameters}] wit-type/record--envelope
+  (new wit-type/record--envelope (get value note) (i64/from-i32 (+ extra-a0 extra-a10)) (get value label) (get value active)))'''.encode())
+    direct_binary = root / "direct.wasm"
+    run(0, "build", "--target", "direct", "-o", direct_binary)
+    for first, second in (("déjà 🧪", "東京"), ("", "é"), ("", ""), ("a\0b", "é")):
+        arguments = ", ".join(json.dumps(value, ensure_ascii=False).replace(r"\u0000", r"\u{0}") for value in (first, second))
+        result = exec_checked("wasmtime", "run", "--invoke", f"join({arguments})", direct_binary)
+        assert json.loads(result.replace(br"\u{0}", br"\u0000")) == f"{second}/{first}", result
+    assert json.loads(exec_checked("wasmtime", "run", "--invoke", 'identity("")', direct_binary)) == ""
+    record = '{label: "東京", sequence: 4294967299, note: "é🧪", active: true}'
+    extra_values = ", ".join(str(index + 1) for index in range(11))
+    for invocation, sequence in ((f"mirror({record})", 4294967299), (f"bulk({record}, {extra_values})", 12)):
+        result = exec_checked("wasmtime", "run", "--invoke", invocation, direct_binary).decode().strip()
+        assert result.replace(" ", "") == f'{{label:"é🧪",sequence:{sequence},note:"東京",active:true}}', result
+
+    module = "demo:strings/text-api@1.0.0"
+    triple = "wasm32-unknown-unknown"
+    put(root / "host/text/provider.json", json.dumps({
+        "id": "text", "module": module, "platform": "linux-x86-64", "abi": "component", "features": [],
+        "functions": [{"name": "join", "signature": "(first: string, second: string) -> string", "grant": "text"}],
+    }).encode())
+    put(root / "guest.dx", f'''(module/exports explicit)
+(memory page 1 1)
+(export "memory" (memory page))
+(global/private (mut cursor) i32/T 128)
+(import/fn join "{module}" "join" [i32/T i32/T i32/T i32/T i32/T] unit/T)
+(fn/private allocate [(old i32/T) (old-size i32/T) (alignment i32/T) (length i32/T)] i32/T
+  (let start (global/get cursor)
+    (if (and (= old 0) (= old-size 0) (= alignment 1) (<= length (- 65536 start)))
+      (do (global/set cursor (+ start length)) start)
+      (trap))))
+(export "cabi_realloc" allocate)
+(fn/private check [] i32/T
+  (do
+    (memory/store-i16 page 0 43459)
+    (memory/store-i32 page 16 -1431855120)
+    (join 0 2 16 4 64)
+    (join 0 0 0 2 72)
+    (if (and (= (memory/load-i32 page 68) 7) (= (memory/load-i32 page 76) 3)
+             (= (memory/load-i32 page (memory/load-i32 page 64)) -1431855120)
+             (= (memory/load-u16 page (+ (memory/load-i32 page 64) 5)) 43459)
+             (= (memory/load-byte page (+ (memory/load-i32 page 72) 2)) 47))
+      73 (trap))))
+(export "check" check)'''.encode())
+    inventory = root / "stage/artifacts.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "guest", "triple": triple, "profile": "release", "id": "text"},
+        "files": [{"role": "component", "path": "text.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "provider", "-o", root / "stage/text.wasm")
+    run(0, "build", "--target", "guest", "--publish-provider", triple, "release", "text", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "guest", "--compose-providers", "linux-x86-64", triple, "release", "--grant", "text", "-o", binary)
+    assert exec_checked("wasmtime", "run", "--invoke", "check()", binary).strip() == b"73"
+
+    run(0, "build", "--module", "--target", "direct")
+    image = "".join(f"\\{byte:02x}" for byte in (root / "direct.core.wasm").read_bytes())
+    wast = root / "utf8-ownership.wast"
+    put(wast, f'''(module binary "{image}")
+(assert_return (invoke "join" (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)) (i32.const 0))
+(assert_trap (invoke "cabi_realloc" (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 1)) "unreachable")
+(assert_trap (invoke "cabi_post_join" (i32.const 4)) "unreachable")
+(assert_return (invoke "cabi_post_join" (i32.const 0)))
+(assert_trap (invoke "measure" (i32.const -1) (i32.const 1)) "unreachable")
+(assert_trap (invoke "broken") "unreachable")
+(register "utf8-core")
+(module
+  (import "utf8-core" "memory" (memory 1))
+  (import "utf8-core" "cabi_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
+  (import "utf8-core" "measure" (func $measure (param i32 i32) (result i32)))
+  (func (export "bad-utf8") (result i32)
+    (local $address i32)
+    i32.const 0 i32.const 0 i32.const 1 i32.const 1 call $realloc local.tee $address
+    i32.const 255 i32.store8
+    local.get $address i32.const 1 call $measure)
+  (func (export "valid-utf8") (result i32)
+    (local $address i32)
+    i32.const 0 i32.const 0 i32.const 1 i32.const 1 call $realloc local.tee $address
+    i32.const 32 i32.ne if unreachable end
+    local.get $address i32.const 97 i32.store8
+    local.get $address i32.const 1 call $measure))
+(assert_trap (invoke "bad-utf8") "unreachable")
+(assert_return (invoke "valid-utf8") (i32.const 1))
+'''.encode())
+    exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit_index(directory)
@@ -1373,4 +1503,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     flags_adapters(directory / "flags adapters")
     record_adapters(directory / "record adapters")
     record_result_adapters(directory / "record result adapters")
+    string_export_adapters(directory / "string export adapters")
 PYTHON
