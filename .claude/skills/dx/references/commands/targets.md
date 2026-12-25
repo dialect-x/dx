@@ -145,6 +145,7 @@ For a completed provider stage, see [publishing a provider build](../../../../..
 Use `dx build --target NAME --compose-providers PLATFORM TRIPLE PROFILE ... -o OUTPUT` to [compose the guest](../../../../../docs/spec/providers.md#composing-a-guest) with selected published components.
 Use `--out-dir DIR` in place of `-o OUTPUT` to [publish the composed component and its verified plan](../../../../../docs/spec/providers.md#publishing-a-composed-bundle) together.
 Use [`dx deps --bundle DIR --json`](../../../../../docs/spec/providers.md#inspecting-a-published-bundle) to verify both artifacts and read the stored plan.
+Use `dx deps --bundle DIR --wit` to see the verified component's exports and add `--json` for the WIT graph.
 Pass `--provider-dependency NAME --provider-target NAME TARGET` to compose with a dependency's published build.
 Use [`dx build --publish-pinned-provider`](../../../../../docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish a stage for a verified Git pin from its consumer.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.

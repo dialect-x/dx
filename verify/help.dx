@@ -290,6 +290,7 @@
         "List the libraries and dependency names resolved from DIR/lib.dx (default current directory)."
         "Use --json --package-index to check every package in the offline library graph."
         "Use --bundle DIR --json to verify a composed bundle and print its stored plan."
+        "Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph."
         "Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME."
         "Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency."
         "Use --wit with --provider FILE or --discover-providers to check complete implementations."

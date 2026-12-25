@@ -1167,7 +1167,8 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     def reject_bundle(message):
         invoked = run(1, 'run', *invoke_bundle, cwd=app, invalid=True)
         inspected = run(1, 'deps', *inspect_bundle, cwd=app, invalid=True)
-        assert message in invoked and message in inspected, (invoked, inspected)
+        wit = run(1, 'deps', '--bundle', bundle, '--wit', cwd=app, invalid=True)
+        assert all(message in result for result in (invoked, inspected, wit)), (invoked, inspected, wit)
 
     assert run(0, 'run', *invoke_bundle, cwd=app).strip() == '85'
     assert run(0, 'deps', *inspect_bundle, cwd=app).encode() == bundle_plan.read_bytes()
@@ -1286,15 +1287,41 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     (pure / 'wit').mkdir(parents=True)
     (pure / 'lib.dx').write_text(
         '(library "pure" (target pure (component "answer.dx") (world "demo:pure/guest@1.0.0")))')
-    (pure / 'answer.dx').write_text('(fn answer [] i32/T 9)')
-    (pure / 'wit/answer.wit').write_text('package demo:pure@1.0.0; world guest { export answer: func() -> s32; }')
+    (pure / 'answer.dx').write_text('''(module/exports explicit)
+(fn answer [] i32/T 9)
+(fn twice [(value i32/T)] i32/T (* 2 value))
+(export "answer" answer)
+(export "demo:pure/metrics@1.0.0#twice" twice)
+''')
+    (pure / 'wit/answer.wit').write_text('''package demo:pure@1.0.0;
+interface metrics { twice: func(value: s32) -> s32; }
+world guest { export answer: func() -> s32; export metrics; }
+''')
     target = ['--target', 'pure']
     plan_text = run(0, 'deps', '--json', *target, '--resolve', 'linux-x86-64', 'component',
                     '--artifacts', triple, 'release', '--composition-plan', cwd=pure)
     assert json.loads(plan_text)['composition']['providerSha256'] == {}
     recorded.write_text(plan_text)
-    assert run(0, 'run', *target, '--compose-providers', 'linux-x86-64', triple, 'release',
-               *verify, '--invoke', 'answer()', cwd=pure).strip() == '9'
+    pure_compose = [*target, '--compose-providers', 'linux-x86-64', triple, 'release', *verify]
+    assert run(0, 'run', *pure_compose, '--invoke', 'answer()', cwd=pure).strip() == '9'
+    pure_bundle = root / 'bundle with an exported interface'
+    run(0, 'build', *pure_compose, '--out-dir', pure_bundle, cwd=pure)
+    pure.rename(root / 'retired pure package')
+    bundle_wit = run(0, 'deps', '--bundle', pure_bundle, '--wit', cwd=root)
+    assert 'export answer: func() -> s32;' in bundle_wit
+    assert 'export demo:pure/metrics@1.0.0;' in bundle_wit
+    assert 'twice: func(value: s32) -> s32;' in bundle_wit
+    assert run(0, 'deps', '--wit', '--bundle', pure_bundle, cwd=root) == bundle_wit
+    graph = json.loads(run(0, 'deps', '--bundle', pure_bundle, '--wit', '--json', cwd=root))
+    assert json.loads(run(0, 'deps', '--json', '--wit', '--bundle', pure_bundle, cwd=root)) == graph
+    world, = graph['worlds']
+    assert world['exports']['answer']['function']['result'] == 's32'
+    interface_id, = [item['interface']['id'] for item in world['exports'].values() if 'interface' in item]
+    metrics = graph['interfaces'][interface_id]
+    assert metrics['name'] == 'metrics'
+    twice = metrics['functions']['twice']
+    assert twice['params'] == [{'name': 'value', 'type': 's32'}] and twice['result'] == 's32'
+    assert run(0, 'run', '--bundle', pure_bundle, '--invoke', 'answer()', cwd=root).strip() == '9'
 
 
 with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:

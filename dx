@@ -1706,11 +1706,22 @@ dependencies() {
     workspace=$2
     shift 2
   fi
-  if [[ $mode == deps && $# == 3 && $1 == --json && $2 == --bundle ]]; then set -- "$2" "$3" "$1"; fi
+  case "$mode:$#:${1-}:${2-}:${3-}" in
+    deps:3:--json:--bundle:*) set -- "$2" "$3" --json ;;
+    deps:3:--wit:--bundle:*) set -- "$2" "$3" --wit ;;
+    deps:4:--json:--wit:--bundle) set -- "$3" "$4" --wit --json ;;
+  esac
   if [[ $mode == deps && ${1-} == --bundle ]]; then
-    [[ $# == 3 && -n $2 && $3 == --json && -z $workspace ]] || { usage; exit 2; }
+    [[ -n ${2-} && -z $workspace ]] || { usage; exit 2; }
+    local bundle_action
+    case "$#:${3-}:${4-}" in
+      3:--json:) bundle_action=plan ;;
+      3:--wit:) bundle_action=wit ;;
+      4:--wit:--json|4:--json:--wit) bundle_action=wit-json ;;
+      *) usage; exit 2 ;;
+    esac
     source "$repo/tools/component-command.sh"
-    use_component_bundle "$2" --bundle-report
+    use_component_bundle "$2" "$bundle_action"
     exit
   fi
   query=deps
@@ -1965,7 +1976,7 @@ fi
 if [[ $mode == run && ${1-} == --bundle ]]; then
   [[ $# == 4 && -n $2 && $3 == --invoke && -n $4 && -z $workspace ]] || { usage; exit 2; }
   source "$repo/tools/component-command.sh"
-  use_component_bundle "$2" --bundle-component "$4"
+  use_component_bundle "$2" invoke "$4"
   exit
 fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.

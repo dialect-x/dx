@@ -277,6 +277,17 @@ The original guest and provider sources and builds can be absent.
 Paths in the report describe the inputs at composition time.
 Invalid artifacts produce a diagnostic and no JSON output.
 
+Use `--wit` to see the interfaces and functions exported by the verified component.
+
+```sh
+dx deps --bundle dist/widget --wit
+dx deps --bundle dist/widget --wit --json
+```
+
+The text view shows the WIT reconstructed from the captured component.
+Add `--json` for the wasm-tools WIT graph, including the world, interface and function types.
+Both views verify the bundle before reading the captured component.
+
 ## Inspecting a composition plan
 
 On Linux amd64, add `--composition-plan` to a `dx deps --json --target NAME --resolve PLATFORM component --artifacts TRIPLE PROFILE` request.

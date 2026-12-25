@@ -787,10 +787,10 @@ invoke_component() {
   return "$status"
 }
 
-# Verifies the published artifacts before reporting the plan or invoking the component.
+# Verifies the published artifacts before inspecting or invoking the captured component.
 use_component_bundle() (
   set -eo pipefail
-  local bundle work run_module request=$2
+  local bundle work run_module action=$2 request=--bundle-component
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
     { echo 'Component bundles require the native Linux amd64 launcher.' >&2; exit 2; }
   type -P wasmtime wasm-tools >/dev/null || { echo 'Component bundles require Wasmtime and wasm-tools on PATH.' >&2; exit 1; }
@@ -800,12 +800,20 @@ use_component_bundle() (
   trap 'rm -rf -- "$work"' EXIT
   prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
   mkdir -- "$work/verified"
+  if [[ $action == plan ]]; then request=--bundle-report; fi
   "${wasm_runner[@]}" --dir "$work/verified::." --dir "$bundle::bundle" "$run_module" "$request" \
     </dev/null >"$work/component.wasm"
   wasm-tools validate "$work/component.wasm"
-  if [[ $request == --bundle-report ]]; then cat "$work/verified/plan.json"
-  else invoke_component "$work/component.wasm" "$3"
-  fi
+  case $action in
+    plan) cat "$work/verified/plan.json" ;;
+    invoke) invoke_component "$work/component.wasm" "$3" ;;
+    wit|wit-json)
+      local -a options=(--no-docs --color never)
+      if [[ $action == wit-json ]]; then options+=(--json); fi
+      wasm-tools component wit "${options[@]}" <"$work/component.wasm" >"$work/wit"
+      cat "$work/wit"
+      ;;
+  esac
 )
 
 # Recognizes the header written by the bundle publisher.
