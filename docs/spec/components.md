@@ -316,6 +316,31 @@ Declare each export that reaches an asynchronous import as `async func`.
 A signature in a provider manifest starts with `async`, such as `async (values: list<u32>) -> list<u32>`.
 A provider with a synchronous function does not satisfy an asynchronous contract, and the reverse is also an error.
 
+### Starting a call without waiting
+
+Add `--start` to the name of an asynchronous import to start it and continue.
+It returns a `wit-type/call` with the type of the result, which `wit-type/await-call` waits for.
+
+```lisp
+(fn/private measured [(bytes byte-array/T)] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (call (incoming/wire--measure--start reader))
+    (_ (wit-type/write--stream--u8 writer bytes))
+    (_ (wit-type/close--stream--u8 writer))]
+    (wit-type/await-call call)))
+```
+
+Here `measure` reads the whole [stream](#byte-streams) before it returns, so waiting for it before writing would never finish.
+You can start several calls and wait for them in any order.
+Await each call once because its arguments and result stay in memory until then, and a second attempt traps.
+
+A dX component runs one call at a time, so further calls to it queue until the current one returns.
+Do not wait for a queued call while the current one still needs something from your component, such as the rest of a stream.
+
+The form is available when the result contains no text or lists.
+Started calls need the same grants as ordinary ones.
+
 ### Byte streams
 
 A `stream<u8>` that a component receives has the dX type `wit-type/stream--u8`.
@@ -363,9 +388,9 @@ It passes the stream on before writing because each write waits for a reader.
     (result/map-error (wit-type/await--future--result--unit--enum--error-code finished) (lambda [_] ()))))
 ```
 
-The function that takes the stream has to return before it reads to the end, as this one does by returning a future.
-If it reads the whole stream first, the component waits for its result and never gets to write.
-For the same reason, an export cannot return a stream and then write to it.
+This function returns a future before it reads to the end, so the component can call it and then write.
+If a function reads the whole stream before it returns, [start the call without waiting](#starting-a-call-without-waiting).
+An export cannot return a stream and then write to it.
 
 ### Futures
 

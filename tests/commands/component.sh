@@ -2637,6 +2637,106 @@ def received_futures(root):
     assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
 
 
+def started_calls(root):
+    functions = [
+        ("total", "total: async func(data: stream<u8>, scale: u32) -> result<u32, string>;",
+         "async (data: stream<u8>, scale: u32) -> result<u32, string>"),
+        ("measure", "measure: async func(data: stream<u8>, label: string, scale: option<u32>) -> tuple<u32, u32>;",
+         "async (data: stream<u8>, label: string, scale: option<u32>) -> tuple<u32, u32>"),
+        ("add", "add: async func(left: u32, right: u32) -> u32;", "async (left: u32, right: u32) -> u32"),
+        ("note", "note: async func(data: option<stream<u8>>);", "async (data: option<stream<u8>>)"),
+    ]
+    contract = f'''package demo:begin@1.0.0;
+      interface wire {{ {" ".join(source for _, source, _ in functions)} }}
+      world provider {{ export wire; }}
+      world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
+    packages = adapter_pair(root, "begin", contract)
+    provider, _ = packages["provider"]
+    bridge, run = packages["bridge"]
+    put(provider / "logic.dx", b'''(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import wit-type)
+(fn/private length [(data wit-type/stream--u8) (sum i32/T)] i32/T
+  (match (wit-type/read--stream--u8 data 1000)
+    ((Some bytes) (length data (+ sum (byte-array/length bytes))))
+    (_ (do (wit-type/drop--stream--u8 data) sum))))
+(fn wire--total [(data wit-type/stream--u8) (scale i32/T)] (result/T i32/T text/T) (variant _ Ok (* (length data 0) scale)))
+(fn wire--measure [(data wit-type/stream--u8) (label text/T) (scale (option/T i32/T))] (pair/T i32/T i32/T)
+  (pair/make (* (length data 0) (option/value-or scale 1)) (text/code-unit-length label)))
+(fn wire--add [(left i32/T) (right i32/T)] i32/T (+ left right))
+(fn wire--note [(data (option/T wit-type/stream--u8))] unit/T
+  (match data ((Some stream) (do (length stream 0) ())) (_ ())))''')
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    generated = (bridge / "incoming.dx").read_text()
+    # A result with text has only the form that waits.
+    assert "(fn wire--total [" in generated and "wire--total--start" not in generated
+    assert '"[async-lower]measure" [i32/T i32/T] i32/T' in generated and '"[async-lower]add" [i32/T i32/T i32/T] i32/T' in generated
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import incoming)
+(import wit-type)
+(fn/private repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] unit/T
+  (if (= left 0) ()
+    (do (if (wit-type/write--stream--u8 writer bytes) () (trap)) (repeat writer bytes (- left 1)))))
+; Writes to a component that reads to the end before it returns.
+(fn/private measured [] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (call (incoming/wire--measure--start reader "label" (variant _ Some 2)))
+    (_ (repeat writer (byte-array/repeat 7 5000) 20))
+    (_ (wit-type/close--stream--u8 writer))
+    ([bytes size] (wit-type/await-call call))]
+    (if (and (= bytes 200000) (= size 5)) 73 (trap))))
+; Queues calls behind one that is still reading and awaits them out of order.
+(fn/private overlapping [(left i32/T)] i32/T
+  (if (= left 0) 74
+    (let/* [
+      ([writer reader] (wit-type/create--stream--u8))
+      ([unused empty] (wit-type/create--stream--u8))
+      (outer (incoming/wire--measure--start reader "outer" (variant _ None)))
+      (queued (incoming/wire--measure--start empty "waiting" (variant _ Some 3)))
+      (first (incoming/wire--add--start left 1))
+      (_ (repeat writer (byte-array/repeat 255 90) 2))
+      (_ (wit-type/close--stream--u8 unused))
+      (_ (wit-type/close--stream--u8 writer))
+      (second (incoming/wire--add--start left 2))
+      (one (wit-type/await-call first))
+      (third (incoming/wire--add--start left 3))
+      (sum (+ (wit-type/await-call third) (wit-type/await-call second)))
+      ([bytes size] (wit-type/await-call outer))
+      ([none waiting] (wit-type/await-call queued))]
+      (if (and (= one (+ left 1)) (= sum (+ (* left 2) 5)) (= bytes 180) (= size 5) (= none 0) (= waiting 7))
+        (overlapping (- left 1))
+        (trap)))))
+(fn/private finished [] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (call (incoming/wire--note--start (variant _ Some reader)))
+    (_ (wit-type/close--stream--u8 writer))
+    (_ (wit-type/await-call call))]
+    (do (wit-type/await-call (incoming/wire--note--start (variant _ None))) 75)))
+(fn root--check [(mode i32/T)] i32/T
+  (match mode
+    (0 (measured))
+    (1 (overlapping 3000))
+    (2 (finished))
+    (_ (let call (incoming/wire--add--start 1 2)
+      (+ (wit-type/await-call call) (wit-type/await-call call))))))''')
+    binary = compose_pair(root, "begin", packages, [(name, signature) for name, _, signature in functions])
+    check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75")))
+    # A result can only be read once.
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(3)", binary), capture_output=True)
+    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+    # Finished calls give their memory back, so thousands of them fit in a few pages.
+    limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=262144", "--invoke", "check(1)", binary), capture_output=True)
+    assert limited.returncode == 0 and limited.stdout.strip() == b"74", limited
+
+
 def created_streams(root):
     functions = [
         ("sink", "sink: async func(data: stream<u8>, limit: u32) -> future<u32>;", "async (data: stream<u8>, limit: u32) -> future<u32>"),
@@ -3502,6 +3602,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     async_functions(directory / "async functions")
     byte_streams(directory / "byte streams")
     received_futures(directory / "received futures")
+    started_calls(directory / "started calls")
     created_streams(directory / "created streams")
     wasi_streams(directory / "wasi streams")
     adapter_files(directory / "adapter files")

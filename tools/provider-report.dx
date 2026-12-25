@@ -28,9 +28,13 @@
   (match (text/split-once (get item name) "]")
     ((Some ["[async-lower" path]) (array/any (array/literal _ "[stream-read-" "[stream-write-" "[future-read-") (lambda [start] (text/starts-with path start))))
     ((Some [operation _]) :when (array/any (array/literal _ "[stream-new-" "[stream-drop-readable-" "[stream-drop-writable-" "[future-drop-readable-") (lambda [start] (text/starts-with operation start))) true)
-    ((Some [(:or "[waitable-set-new" "[waitable-join" "[waitable-set-wait" "[waitable-set-drop") ""])
+    ((Some [(:or "[subtask-drop" "[waitable-set-new" "[waitable-join" "[waitable-set-wait" "[waitable-set-drop") ""])
       (text/= (get item module) "$root"))
     (_ false)))
+
+; Removes the marker of a call that starts without waiting, which needs the same grant as an ordinary call.
+(fn/private function-name [(name text/T)] text/T
+  (match (text/split-once name "]") ((Some ["[async-lower" path]) path) (_ name)))
 
 ; Requires a handle to pass through a function that needs its own provider declaration and grant.
 ; Every resource reference in a signature closes an `own` or `borrow` type.
@@ -51,7 +55,7 @@
     (if (or (! (get item retained))
       (and component (or (stream-operation item) (resource-operation item functions)))
       (array/any functions (lambda [f]
-        (and (text/= (get item module) (get f module)) (text/= (get item name) (get f name))))))
+        (and (text/= (get item module) (get f module)) (text/= (function-name (get item name)) (get f name))))))
       (variant _ Ok ())
       (raise (text/format "no exact WIT function for retained core import " (get item module) "#" (get item name)))))))
 

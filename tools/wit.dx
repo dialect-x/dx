@@ -477,8 +477,9 @@
     (local (try/result (function-label label (field item "kind"))))
     (_ (if (wit-id/is-identifier prefix) () (raise "invalid WIT function name")))
     (params (try/result (adapter-parameters graph defined item)))
-    (result (try/result (adapter-result graph defined item)))]
-    (variant _ Ok (new wit-binding/Function module label prefix local params result))))
+    (result (try/result (adapter-result graph defined item)))
+    (asynchronous (try/result (is-async (field item "kind"))))]
+    (variant _ Ok (new wit-binding/Function module label prefix local params result asynchronous))))
 
 (fn/private add-adapter [(graph Graph) (defined Defined) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
@@ -821,8 +822,9 @@
       (items (try/result (adapter-functions graph world "exports")))
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
-      (incoming (try/result (abi-area doc selected "imports" ((map/create text/T wit-binding/Value)))))]
-      (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads)) (get incoming payload-result)))
+      (incoming (try/result (abi-area doc selected "imports" ((map/create text/T wit-binding/Value)))))
+      (calls (array/any (try/result (adapter-functions graph world "imports")) wit-binding/startable))]
+      (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads) calls) (get incoming payload-result)))
     (raise "Expected a dX implementation module name")))
 
 (fn/private abi-area [(doc Graph) (world json/T) (side text/T)
@@ -845,10 +847,11 @@
     (incoming (try/result (abi-area doc selected "imports" elements)))
     (outgoing (try/result (abi-area doc selected "exports" elements)))
     (caller (get incoming frame))
-    (callee (get outgoing parameters))]
+    (callee (get outgoing parameters))
+    (calls (array/any (try/result (adapter-functions graph world "imports")) wit-binding/startable))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
       (if (> caller callee) caller callee) (get outgoing result)
-      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings)) elements))))
+      (or (get incoming payloads) (get outgoing payloads) calls) (or (get incoming strings) (get outgoing strings)) elements calls))))
 
 ; Generates every module that a component entry needs, with the file name of each module.
 ; Omits the import module without imported functions and the type module when neither adapter uses it.

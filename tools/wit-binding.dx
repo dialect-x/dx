@@ -42,7 +42,7 @@
 
 ; Identifies a WIT function and its typed dX adapter signature.
 ; The ABI field keeps the bracketed resource names that the dX label replaces.
-(struct Function [(module text/T) (field text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value)])
+(struct Function [(module text/T) (field text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value) (asynchronous bool/T)])
 
 ; Describes a WIT option with the given payload.
 (fn optional [(some Value)] Value
@@ -271,7 +271,7 @@
     ()))
 
 (fn/private type-import [(out text/Builder) (items (array/T Function))] unit/T
-  (if (array/any items adapted) (text/append out "\n(import wit-type :as wit-types)\n") ()))
+  (if (array/any items (lambda [item] (or (adapted item) (startable item)))) (text/append out "\n(import wit-type :as wit-types)\n") ()))
 
 (fn/private argument [(at i32/T)] text/T
   (text/format "argument-" at))
@@ -382,8 +382,8 @@
       (array/fold fields 0 (lambda [count field] (+ count (flat-count (get field value))))))
     (_ 1)))
 
-(fn/private indirect-parameters [(params (array/T Value))] bool/T
-  (> (array/fold params 0 (lambda [count value] (+ count (flat-count value)))) 16))
+(fn/private indirect-parameters [(params (array/T Value)) (limit i32/T :default 16)] bool/T
+  (> (array/fold params 0 (lambda [count value] (+ count (flat-count value)))) limit))
 
 (fn/private parameter-layout [(params (array/T Value))] Layout
   (fields-layout (variant Value Primitive "unit") (array/map-indexed params (lambda [at value] (new RecordField (argument at) value)))))
@@ -727,6 +727,49 @@
             (text/append out (text/format "  " (lift-result result (call raw arguments)) ")\n"))))
         ()))))
 
+; Tests whether an import has a form that starts the call without waiting for it.
+; Text and lists in a result would be allocated while the component is doing something else.
+(fn startable [(item Function)] bool/T
+  (and (get item asynchronous) (! (has-payload (get item result)))))
+
+(fn/private write-start [(out text/Builder) (item Function) (label text/T)] unit/T
+  (let/* [
+    (module (get item module))
+    (field (get item field))
+    (params (get item params))
+    (result (get item result))
+    (returns (! (unit-value result)))
+    (indirect (indirect-parameters params :limit 4))
+    (parameters (parameter-layout (if indirect params (array/literal _))))
+    (offset (align (get parameters size) 8))
+    (layout (memory-layout result))
+    (size (frame-size (get parameters size) (get layout size)))
+    (flat (if indirect (array/literal _) (flat-arguments params)))
+    (arguments (if indirect (array/literal _ "area")
+      (array/map flat (lambda [arg] (convert (get arg value) (get arg source) true)))))
+    (raw-params (if indirect (array/literal _ "i32/T") (array/map flat (lambda [arg] (raw-type (get arg value))))))
+    (raw (text/format "raw--" label "--start"))]
+    (do
+      (text/append out (text/format "\n; Starts `" module "#" field "` and returns its status.\n(import/fn " raw " "
+        (json/quote module) " " (json/quote (text/format "[async-lower]" field)) " ["
+        (text/join (if returns (append-slot raw-params "i32/T") raw-params) " ") "] i32/T)\n"
+        "\n; Starts `" module "#" field "` without waiting for its result.\n(fn " label "--start [" (bindings params) "] (wit-types/call "
+        (typed-type result) ")\n  (let/* ["))
+      (array/for-each (payload-arguments params) (lambda [item]
+        (text/append out (text/format "\n    (payload--" (get item slot) " " (get item source) ")"))))
+      (text/append out "\n    (mark (wit-types/area-mark))")
+      (if (> size 0) (text/append out (text/format "\n    (area (wit-types/acquire-area " size "))")) ())
+      (if returns (text/append out (text/format "\n    (address (+ area " offset "))")) ())
+      (if indirect ()
+        (iter/for-each (iter/enumerate (iter/of-array params)) (lambda [[at value]]
+          (let slot (argument at) (write-flat-bindings out value slot slot "    " false)))))
+      (text/append out "]\n    (do")
+      (array/for-each (get parameters fields) (lambda [item]
+        (write-stores out (get item layout) (get item name) "area" (get item offset) "      " :prepared (get item name))))
+      (text/append out (text/format "\n      (wit-types/start-call mark "
+        (call raw (if returns (append-slot arguments "address") arguments))
+        " (lambda [] " (load-result layout 0) ")))))\n")))))
+
 ; Prints the declarations and any nominal wrappers for the world's imports.
 (fn imports [(world text/T) (items (array/T Function))] text/T
   (let out (text/builder)
@@ -737,7 +780,10 @@
       (if (array/any items (lambda [item] (or (uses item has-pair) (array/any (get item params) has-choice))))
         (text/append out "(import std/pair)\n")
         ())
-      (visit-functions items (lambda [item label] (write-import out item label)))
+      (visit-functions items (lambda [item label]
+        (do
+          (write-import out item label)
+          (if (startable item) (write-start out item label) ()))))
       (text/of-builder out))))
 
 (struct/private ExportOutput [(source text/Builder) (mut owner i32/T)])
@@ -782,7 +828,7 @@
   (match (get resource kind)
     ((Defined _ field)
       (new Function module (text/format "[dtor]" field) prefix (text/format field "--destructor")
-        (array/literal _ (variant Value Handle (variant _ Own) resource)) (variant Value Primitive "unit")))
+        (array/literal _ (variant Value Handle (variant _ Own) resource)) (variant Value Primitive "unit") false))
     (_ (trap))))
 
 (fn/private write-export [(output ExportOutput) (item Function) (label text/T) (track-inputs bool/T)] unit/T
@@ -839,7 +885,7 @@
         "\n(fn/private wit-result-post [(pointer i32/T) (owner i32/T)] unit/T\n"
         "  (if (and (= pointer 0) (= (global/get wit-result-owner) owner))\n    " release "\n    (trap)))\n")))))
 
-(fn/private shared-memory [(out text/Builder) (incoming i32/T) (outgoing i32/T) (payloads bool/T)] unit/T
+(fn/private shared-memory [(out text/Builder) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (calls bool/T)] unit/T
   (let/* [
     (base (align (if (> outgoing 0) outgoing 8) 8))
     (pages (i32// (+ (+ base incoming) 65535) 65536))]
@@ -857,9 +903,9 @@
           "\n; Releases the most recent canonical area.\n(fn release-area [(offset i32/T) (size i32/T)] unit/T\n"
           "  (if (and (>= offset " base ") (> size 0) (= size (- (global/get area-cursor) offset)))\n"
           "    (global/set area-cursor offset)\n    (trap)))\n")) ())
-      (if payloads (write-payload-support out base) ()))))
+      (if payloads (write-payload-support out base calls) ()))))
 
-(fn/private write-payload-support [(out text/Builder) (base i32/T)] unit/T
+(fn/private write-payload-support [(out text/Builder) (base i32/T) (calls bool/T)] unit/T
   (text/append out (text/format
     "\n(global/private (mut import-depth) i32/T 0)\n"
     "\n; Marks a lowered import that can allocate a variable-length result.\n(fn begin-import [] unit/T\n"
@@ -869,7 +915,7 @@
     "\n; Tests whether canonical realloc serves an imported result.\n(fn import-active [] bool/T (> (global/get import-depth) 0))\n"
     "\n; Saves the current canonical allocation position.\n(fn area-mark [] i32/T (global/get area-cursor))\n"
     "\n; Releases all canonical areas allocated since the saved position.\n(fn restore-areas [(mark i32/T)] unit/T\n"
-    "  (if (and (>= mark " base ") (<= mark (global/get area-cursor)) (= (i32/& mark 7) 0))\n"
+    "  (if (and (>= mark " base ") (<= mark (global/get area-cursor)) (= (i32/& mark 7) 0)" (if calls " (! (blocked mark))" "") ")\n"
     "    (global/set area-cursor mark)\n    (trap)))\n"
     "\n; Holds a canonical payload address and its byte or element count.\n(struct PayloadSlice [(start i32/T) (size i32/T)])\n"
     "\n(fn/private store-descriptor [(descriptor i32/T) (value PayloadSlice)] unit/T\n"
@@ -1130,6 +1176,37 @@
       "        (wait-waitable-set set area)\n        (join-waitable-set handle 0)\n        (drop-waitable-set set)\n"
       "        (memory/load-i32 abi-memory :offset 4 area)))\n    status))\n"))))
 
+; A call can finish in any order, but memory is a stack.
+; Its block is reclaimed once it has finished and nothing lies above it.
+(fn/private write-calls [(out text/Builder)] unit/T
+  (text/append out (text/format
+    "\n(struct/private Block [(start i32/T) (end i32/T) (mut live bool/T) (outer (Nullable Block))])\n"
+    "(global/private (mut blocks) (Nullable Block) (ref/null Block))\n"
+    "\n; Tests whether a started call still uses memory above a saved position.\n(fn/private blocked [(mark i32/T)] bool/T\n"
+    "  (let top (global/get blocks)\n    (if (ref/is-null top) false\n"
+    "      (let {:end :live} (ref/require-non-null top) (and live (> end mark))))))\n"
+    "\n(fn/private reclaim-blocks [] unit/T\n  (let top (global/get blocks)\n    (if (ref/is-null top) ()\n"
+    "      (let {:start :end :live :outer} (ref/require-non-null top)\n"
+    "        (if (or live (! (= end (global/get area-cursor)))) ()\n"
+    "          (do (global/set area-cursor start) (global/set blocks outer) (reclaim-blocks)))))))\n"
+    "\n; Holds a started call until its result is read.\n"
+    "(struct/opaque (call Result) [(status i32/T) (block Block) (load (-> Result)) (mut finished bool/T)])\n"
+    "\n; Keeps the memory allocated since the saved position until the call finishes.\n"
+    "(fn (start-call Result) [(start i32/T) (status i32/T) (load (-> Result))] (call Result)\n"
+    "  (let block (new Block start (global/get area-cursor) true (global/get blocks))\n    (do\n"
+    "      (global/set blocks (ref/nullable block))\n      (new call status block load false))))\n"
+    "\n; Drops the raw handle of a finished call.\n(import/fn release-call \"$root\" \"[subtask-drop]\" [i32/T] unit/T)\n"
+    "\n(fn/private wait-returned [(set i32/T) (area i32/T)] unit/T\n  (do\n    (wait-waitable-set set area)\n"
+    "    (if (= (memory/load-i32 abi-memory :offset 4 area) 2) () (wait-returned set area))))\n"
+    "\n; Waits for a started call and returns its result, and traps if the result was already read.\n"
+    "(fn (await-call Result) [(value (call Result))] Result\n  (let/* [\n"
+    "    (_ (if (get value finished) (trap) (set value finished true)))\n    (status (get value status))\n"
+    "    (_ (if (= (i32/& status 15) 2) ()\n      (let/* [\n        (handle (i32/>>> status 4))\n"
+    "        (set (create-waitable-set))\n        (area (acquire-area 8))]\n        (do\n"
+    "          (join-waitable-set handle set)\n          (wait-returned set area)\n          (join-waitable-set handle 0)\n"
+    "          (drop-waitable-set set)\n          (release-area area 8)\n          (release-call handle)))))\n"
+    "    (result (apply (get value load)))]\n    (do\n      (set (get value block) live false)\n      (reclaim-blocks)\n      result)))\n")))
+
 ; Declares an operation on a stream or future, whose type is named by a function and its position there.
 (fn/private asynchronous-import [(label text/T) (operation text/T) (item NominalType) (module text/T) (position text/T) (params text/T) (result text/T)] text/T
   (text/format "(import/fn " label "--" (get item name) " " (json/quote module) " " (json/quote (text/format operation "-" position))
@@ -1288,7 +1365,7 @@
     ")\n")))
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
-(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value))] text/T
+(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (calls bool/T)] text/T
   (let/* [
     (out (text/builder))
     (streams (array/any items (lambda [item] (match (get item kind) ((ByteStream _ _) true) (_ false)))))
@@ -1324,10 +1401,11 @@
           ((Defined module field) (write-defined-resource out item module field))
           ((ByteStream module position) (write-byte-stream out item module position))
           ((Future payload module position) (write-future out item payload module position)))))
-      (if (or streams futures) (write-waiting out) ())
+      (if (or streams futures calls) (write-waiting out) ())
+      (if calls (write-calls out) ())
       (if (array/any items resource) (write-borrows out) ())
       (if states (write-slots out) ())
-      (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads) ())
+      (if (or payloads (> incoming 0) (> outgoing 0)) (shared-memory out (align incoming 8) outgoing payloads calls) ())
       (if bytes (write-byte-support out) ())
       (if strings (write-text-support out) ())
       (if (> (array/length lists) 0)
