@@ -1,0 +1,72 @@
+(import std/array)
+(import std/bool)
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Recognizes the label carrying the suspended worker and its integer payload.
+(fn/private capture [(types wasm/TypeSection) (signature wasm/FunctionType)] bool/T
+  (match (get signature results)
+    ((Link (Numeric (I32)) (Link (Reference {nullable false heap (TypeIndex index)}) (Empty)))
+      (match (get (array/get (get types types) index) composite)
+        ((Continuation callback)
+          (match (wasm/function-type-at types callback)
+            ((Ok reply)
+              (match (get reply parameters)
+                ((Link (Numeric (I32)) (Empty)) (pair-result reply))
+                (_ false)))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
+(fn/private pair-result [(signature wasm/FunctionType)] bool/T
+  (match (get signature results)
+    ((Link (Numeric (I32)) (Link (Numeric (I64)) (Empty))) true)
+    (_ false)))
+
+(fn/private invalid [(reason text/T)] i32/T
+  (do (cli/eprintln reason) (cli/exit 1) (trap)))
+
+; These fixtures use straight-line blocks with one handler targeting the innermost label.
+; Direct dX handlers join two results while the recovered handlers return from the block.
+(fn/private inspect [(types wasm/TypeSection) (body (list/T wasm/Instruction))
+  (direct bool/T) (caught bool/T) (joined bool/T)] i32/T
+  (list/fold body 0
+    (lambda [total instruction]
+      (match instruction
+        ((Block (TypeIndex index) nested)
+          (let signature (match (wasm/function-type-at types index) ((Ok value) value) (_ (trap)))
+            (if (and (! direct) (pair-result signature)) (invalid "Unexpected pair result block")
+              (+ total (inspect types nested direct (capture types signature) (or joined (pair-result signature)))))))
+        ((Resume _ (Link (OnLabel 0 0) (Empty)))
+          (if (and caught (bool/= joined direct)) (+ total 1) (invalid "Unexpected suspension target or result block")))
+        ((Resume _ (Empty)) total)
+        ((Resume _ _) (invalid "Unexpected handler list"))
+        ((Block _ _) (invalid "Unexpected block type"))
+        ((If _ _ _ _) (invalid "Unexpected conditional"))
+        ((Loop _ _ _) (invalid "Unexpected loop"))
+        ((StructNew _) (invalid "Unexpected allocation"))
+        ((StructNewDefault _) (invalid "Unexpected allocation"))
+        ((StructNewDesc _) (invalid "Unexpected allocation"))
+        ((StructNewDefaultDesc _) (invalid "Unexpected allocation"))
+        ((StructGetS _ _) (invalid "Unexpected field read"))
+        ((StructGetU _ _) (invalid "Unexpected field read"))
+        ((StructGet _ _) (invalid "Unexpected field read"))
+        (_ total)))))
+
+; Checks the three distinct handler bodies in a validated two-result module.
+(fn check [(path text/T) (direct bool/T)] bool/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes path 1048576) ((Ok data) data) (_ (trap))))
+    (types (match (wasm/type-section bytes) ((Ok value) value) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (count (array/fold bodies 0
+      (lambda [total body]
+        (match (wasm/body-instructions bytes body)
+          ((Ok code)
+            (match (inspect types code direct false false)
+              (0 total)
+              (1 (+ total 1))
+              (_ (trap))))
+          (_ (trap))))))]
+    (= count 3)))

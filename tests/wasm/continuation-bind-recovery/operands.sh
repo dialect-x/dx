@@ -1,4 +1,13 @@
-for name in order null nofunc; do
+for name in order locals helpers; do
+  {
+    echo '(module'
+    cat "$fixtures/continuation-types.wat" "$fixtures/$name-body.wat"
+    echo ')'
+  } | wasm-tools parse - -o "$work/$name.wasm"
+  "${validate_recovery[@]}" "$work/$name.wasm"
+done
+
+for name in null nofunc; do
   wasm-tools parse "$fixtures/$name.wat" -o "$work/$name.wasm"
   "${validate_recovery[@]}" "$work/$name.wasm"
 done

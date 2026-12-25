@@ -1,0 +1,11 @@
+  (func $pass (param (ref $two)) (result (ref $two)) local.get 0)
+  (func $maybe (param (ref null $two)) (result (ref null $two)) local.get 0)
+  (func $apply (param (ref null $two)) (result i32)
+    i32.const 4 i32.const 2 local.get 0 resume $two)
+  (func (export "via") (type $empty)
+    ref.func $digits cont.new $two call $pass call $maybe call $apply)
+  (func (export "absent") (type $empty)
+    ref.null $two call $maybe call $apply)
+  (func (export "reuse") (type $empty) (local $saved (ref $two))
+    ref.func $digits cont.new $two local.tee $saved call $pass call $apply drop
+    local.get $saved call $apply)

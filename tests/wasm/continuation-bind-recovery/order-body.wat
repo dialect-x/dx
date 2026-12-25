@@ -1,10 +1,3 @@
-(module
-  (type $binary (func (param i32 i32) (result i32)))
-  (type $unary (func (param i32) (result i32)))
-  (type $empty (func (result i32)))
-  (type $two (cont $binary)) (type $one (cont $unary)) (type $zero (cont $empty))
-  (func $digits (type $binary) local.get 0 i32.const 10 i32.mul local.get 1 i32.add)
-  (elem declare func $digits)
   (type $mixed (func (param i64 i32) (result i32)))
   (type $mix (cont $mixed))
   (func $add (type $mixed) local.get 0 i32.wrap_i64 local.get 1 i32.add)
@@ -21,4 +14,4 @@
     cont.bind $two $one resume $one)
   (func (export "all") (type $empty)
     i32.const 4 i32.const 2 ref.func $digits cont.new $two
-    cont.bind $two $two cont.bind $two $zero resume $zero))
+    cont.bind $two $two cont.bind $two $zero resume $zero)

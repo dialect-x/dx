@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [continuation binding group](tests/wasm/continuation-bind-recovery/generic.sh) checks generic callback specialization, inferred result slots and one-shot resumption without Node.
-It batches five dX fixtures with the command compiler and checks the same modules through the adapter.
+The [continuation binding group](tests/wasm/continuation-bind-recovery/run.sh) checks suspended multi-result handlers, zero-result calls and continuation locals without Node.
+The [dX checker](tests/wasm/continuation-bind-recovery/handler.dx) resolves capture and result block signatures from the Wasm type section.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move suspended multi-result continuations and direct handlers from `tests/continuation-recovery.mjs` to the shared Wasmtime group.
-Verify result order, handler block signatures, side effects and reuse traps.
+Move cross-module continuation parameters and nullable results from `tests/continuation-recovery.mjs` to Wasmtime.
+Link each original and rebuilt provider with both clients to expose mismatched signatures.
 
 ## Bootstrap details
 

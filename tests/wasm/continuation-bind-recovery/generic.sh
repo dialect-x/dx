@@ -1,4 +1,4 @@
-cases=(direct specialize slots immediate prefix)
+cases=(direct specialize slots immediate prefix handlers)
 for name in "${cases[@]}"; do cp "$fixtures/$name.dx" "$work/"; done
 if [[ $kind == --adapter ]]; then
   for name in "${cases[@]}"; do compile_provider "$name" std/*.dx; done

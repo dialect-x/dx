@@ -1,0 +1,30 @@
+(import std/pair)
+
+; Suspends with an integer payload and accepts the first result.
+(tag pause [i32/T] i32/T)
+
+; Counts resumed workers.
+(global (mut calls) i32/T 0)
+
+(fn/private work [] (pair/T i32/T i64/T)
+  (let n (cont/suspend pause 44)
+    (do (global/set calls (+ (global/get calls) 1))
+      (pair/make n (i64/literal "3")))))
+
+; Replaces both results without resuming the worker.
+(fn replace [] i32/T
+  (let [a b] (cont/resume (cont/new (ref/values work))
+    (:on pause [n _] (pair/make n (i64/literal "2"))))
+    (- (- a (i64/low-bits b)) (global/get calls))))
+
+; Resumes the worker and observes its increment.
+(fn resume [] i32/T
+  (let [a b] (cont/resume (cont/new (ref/values work))
+    (:on pause [n rest] (cont/resume rest n)))
+    (+ (- a (i64/low-bits b)) (global/get calls))))
+
+; Returns from a handler after updating the counter.
+(fn exit [] i32/T
+  (let [a b] (cont/resume (cont/new (ref/values work))
+    (:on pause [n _] (do (global/set calls 2) (return (- n (global/get calls))))))
+    (+ a (i64/low-bits b))))

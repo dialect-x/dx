@@ -1,3 +1,4 @@
+(import handler)
 (import std/array)
 (import std/cli)
 (import std/text)
@@ -66,6 +67,8 @@
 ; Checks type sharing and annotations in each recovered generation.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "handlers" path mode)
+      (if (handler/check path (match mode ("direct" true) ("recovered" false) (_ (trap)))) () (do (cli/eprintln path) (cli/exit 1))))
     ((:array kind path)
       (let/* [
         (source (match (cli/read-file-text path) ((Ok value) value) (_ (trap))))

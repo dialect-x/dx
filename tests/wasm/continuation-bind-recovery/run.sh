@@ -1,6 +1,6 @@
 source "$work/recovery.sh"
 validate_recovery+=(--features stack-switching)
-build_checker
+build_checker handler.dx
 
 expect_failure() {
   local name=$1 message=$2 entry=${3-run} status=0
@@ -50,5 +50,7 @@ check_generations variance 2
 source "$fixtures/limits.sh"
 source "$fixtures/variance.sh"
 source "$fixtures/operands.sh"
+source "$fixtures/locals.sh"
 source "$fixtures/generic.sh"
+source "$fixtures/suspension.sh"
 wasmtime wast -W stack-switching=y "$work/check.wast"

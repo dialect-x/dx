@@ -90,4 +90,6 @@ Exceptional resumption can inject a tagged payload or forward a caught exception
 Both forms preserve handlers for subsequent suspensions.
 Recovery also supports `switch` with a typed outgoing continuation.
 Both the replies to the switch and the final results of the enclosing computation can independently contain zero, one or multiple values in declaration order.
-[Round trips](../../tests/continuation-recovery.mjs) check execution order, nullable defaults and traps on null or repeated resumption in Wasmtime.
+The [handler checker](../../tests/wasm/continuation-bind-recovery/handler.dx) reads block signatures from the binary and checks the saved continuation’s input and result types.
+The [suspension fixtures](../../tests/wasm/continuation-bind-recovery/suspension.sh) observe the worker’s counter after early exits, normal resumption and reuse traps.
+[Local continuation checks](../../tests/wasm/continuation-bind-recovery/locals.sh) cover nullable defaults and traps on null or repeated resumption in Wasmtime.
