@@ -2,6 +2,12 @@
 # Runs a focused group with the same generated sources for either compiler interface.
 set -euCo pipefail
 group=$1
+case $group in
+  cli-diagnostics-traits|cli-diagnostics-calls|cli-diagnostics-patterns)
+    family=${group#cli-diagnostics-}
+    group=cli-diagnostics ;;
+  cli-diagnostics) family=names ;;
+esac
 kind=$2
 selected=$3
 work=$(mktemp -d)

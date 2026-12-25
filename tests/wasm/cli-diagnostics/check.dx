@@ -1,0 +1,16 @@
+(import std/cli)
+(import names)
+(import traits)
+(import calls)
+(import patterns)
+
+; Emits the ordered source revisions and checks for one isolated diagnostic project.
+(fn main [] unit/T
+  (do
+    (match (cli/args)
+      ((:array "names") (names/cases))
+      ((:array "traits") (traits/cases))
+      ((:array "calls") (calls/cases))
+      ((:array "patterns") (patterns/cases))
+      (_ (trap)))
+    (cli/print "end\u0000")))

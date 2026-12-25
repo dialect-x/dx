@@ -15,6 +15,7 @@ Repeat after changing a helper without changing its size or timestamp to verify 
 
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
+For generated fixtures, compare each source revision byte for byte even when the expected diagnostic still matches.
 When a launcher can retry an entire batch, include a supported file followed by one that needs the fallback.
 Check the [compiler invocation trace](../../../../tests/local-compiler.mjs) for duplicate work even when the output matches.
 When a dX helper replaces JavaScript, count its build, its execution and the compiler requests separately.

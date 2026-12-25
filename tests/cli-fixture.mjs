@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {mkdirSync, writeFileSync} from 'node:fs'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compilerArgs, sourceDiagnostic} from '../tools/standalone.mjs'
 
 const driver = process.argv[3]
+/** Names the private compiler copy shared by recovery checks. */
 export const selected = driver
-// Match the launcher's absolute diagnostic paths even with a relative workdir.
+/** Resolves the project root for absolute diagnostics. */
 export const root = resolve(process.argv[2], 'source project')
+/** Saves a source revision and returns its absolute path. */
 export function file(relative, source) {
   const path = join(root, relative)
   mkdirSync(dirname(path), {recursive: true})
@@ -26,60 +28,31 @@ export function launch(command, ...args) {
   return result
 }
 
+/** Compiles a module and resolves diagnostic paths. */
 export function dx(...args) {
-  const result = query(args, 'module')
+  const result = query(args)
   return {...result, stdout: result.stdout.toString(), stderr: sourceDiagnostic(result.stderr.toString(), {root})}
 }
-// The standalone checker reads a file graph under the entry directory.
-// Materialize inline sources and temporary overrides there and restore the fixture after each query.
-function query(args, kind) {
-  const overlay = args[0] === '--module-source' ? args[1] : null
-  const input = overlay ? args.slice(3) : args
-  const inline = input.length === 1
-  const entry = inline ? file('inline.dx', input[0]) : input[1]
-  if (!inline) {
-    assert.ok(['--file', '--check-file'].includes(input[0]))
-    assert.deepEqual(input.slice(2), input.length === 2 ? [] : ['--root', root])
+function query(args) {
+  if (args.length !== 1) {
+    assert.equal(args.length, 2)
+    assert.equal(args[0], '--file')
   }
-  const path = overlay && join(root, overlay + '.dx')
-  const saved = overlay && readFileSync(path)
-  try {
-    if (overlay) writeFileSync(path, args[2])
-    const result = spawnSync('wasmtime', compilerArgs(driver, {root, file: relative(root, entry)}, kind))
-    if (result.error) throw result.error
-    return result
-  } finally {
-    if (overlay) writeFileSync(path, saved)
-  }
+  const entry = args.length === 1 ? file('inline.dx', args[0]) : args[1]
+  const result = spawnSync('wasmtime', compilerArgs(driver, {root, file: relative(root, entry)}, 'module'))
+  if (result.error) throw result.error
+  return result
 }
 
+/** Saves a successfully compiled module for recovery. */
 export function compileFile(...args) {
-  const result = query(args, 'module')
+  const result = query(args)
   assert.equal(result.status, 0, result.stderr.toString())
   file('out.wasm', result.stdout)
   return result.stdout
 }
 
+/** Calls the compiled answer function. */
 export function run(...args) {
   return new WebAssembly.Instance(new WebAssembly.Module(compileFile(...args))).exports.answer()
-}
-export function rejected(args, expected) {
-  const result = query(args, 'check')
-  assert.equal(result.status, 1, result.stderr.toString())
-  assert.equal(result.stdout.length, 0)
-  const path = args[0] === '--module-source' ? args[1] : null
-  if (path && expected.startsWith(path + ':')) expected = path + '.dx' + expected.slice(path.length)
-  if (expected.startsWith(root + '/')) expected = expected.slice(root.length + 1)
-  assert.equal(result.stderr.toString().trimEnd(), expected.replace(/^<input>:/, 'inline.dx:'))
-}
-
-export function project() {
-  const main = '(import one/math :as a) (import two/math :as b) (fn answer [] i32/T (+ (a/n) (b/n)))'
-  const entry = file('main.dx', main)
-  file('one/math.dx', '(import common/base :as c) (fn n [] i32/T (c/identity 20))')
-  file('two/math.dx', '(import common/base :as c) (fn n [] i32/T (c/identity 22))')
-  file('common/base.dx', '(import std/order) (fn identity [(n i32/T)] i32/T (order/min n n))')
-  file('std/order.dx', 'this would fail if the embedded module were shadowed')
-  file('unreachable.dx', '(')
-  return {main, entry}
 }

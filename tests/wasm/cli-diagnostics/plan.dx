@@ -1,0 +1,40 @@
+(import std/cli)
+(import std/text)
+
+; Frames paths, source bytes and diagnostics independently of line endings.
+(fn/private emit [(operation text/T) (path text/T) (value text/T)] unit/T
+  (cli/print (text/format operation "\u0000" path "\u0000" value "\u0000")))
+
+; Saves a new revision in the current project.
+(fn save [(path text/T) (source text/T)] unit/T
+  (emit "save" path source))
+
+; Checks the complete diagnostic against the current sources.
+(fn reject [(entry text/T) (expected text/T)] unit/T
+  (emit "reject" entry expected))
+
+; Checks a standalone source with the conventional inline entry name.
+(fn inline [(source text/T) (expected text/T)] unit/T
+  (do (save "inline.dx" source) (reject "inline.dx" expected)))
+
+; Temporarily replaces the first imported module for one check.
+(fn override [(source text/T) (expected text/T)] unit/T
+  (emit "override" source expected))
+
+; Calls the compiled module's answer function.
+(fn answer [(entry text/T) (expected i32/T)] unit/T
+  (emit "answer" entry (text/format expected)))
+
+; Exercises the compiled classifier with host references and counts input evaluations.
+(fn classify [] unit/T
+  (emit "classify" "inline.dx" ""))
+
+; Creates a project with two imports sharing a dependency.
+(fn project [] unit/T
+  (do
+    (save "main.dx" "(import one/math :as a) (import two/math :as b) (fn answer [] i32/T (+ (a/n) (b/n)))")
+    (save "one/math.dx" "(import common/base :as c) (fn n [] i32/T (c/identity 20))")
+    (save "two/math.dx" "(import common/base :as c) (fn n [] i32/T (c/identity 22))")
+    (save "common/base.dx" "(import std/order) (fn identity [(n i32/T)] i32/T (order/min n n))")
+    (save "std/order.dx" "this would fail if the embedded module were shadowed")
+    (save "unreachable.dx" "(")))

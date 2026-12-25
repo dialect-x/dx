@@ -38,5 +38,5 @@ Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` to check the same cas
 Add `cli-imports` or `cli-recovery` to exercise more of the CLI with the same build.
 Each fixture uses a private scratch directory and the same read-only compiler snapshot.
 The [import checker](../tests/wasm/cli-imports/check.dx) runs compiled projects through Wasmtime.
-Use `tests/run-wasm.sh cli-imports` on its own to run without Node.
+Use `tests/run-wasm.sh cli-imports cli-diagnostics` to check project loading and all four diagnostic families without Node.
 If a fixture fails, the runner waits for the others before returning a nonzero status.

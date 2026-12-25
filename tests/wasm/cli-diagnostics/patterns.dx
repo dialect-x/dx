@@ -1,0 +1,97 @@
+(import plan)
+(import std/text)
+
+(fn/private model [(source text/T) (expected text/T)] unit/T
+  (do
+    (plan/save "patterns/model.dx" source)
+    (plan/reject "patterns.dx" (text/format "patterns/model.dx:" expected))))
+
+(fn/private binding [(pattern text/T) (expected text/T)] unit/T
+  (model (text/format "(fn read [] i32/T\n  (do \"🙂\" (let " pattern " 1 0)))") expected))
+
+; Checks match coverage, binding locations and errors inside type aliases.
+(fn cases [] unit/T
+  (do
+    (plan/save
+      "mutated.dx"
+      "(enum E (A) (B) (C (array/T bool/T)))\n(fn run [(e E)] i32/T\n  (match e\n    ((:or (A) (B) (C (:array true))) 1)\n    ((C (:as (:array false) xs)) :when (do (array/set xs 0 true) false) 2)\n    ((C (:array)) 3)\n    ((C (:array false)) 4)\n    ((C (:array _ _ :rest)) 5)))")
+    (plan/reject "mutated.dx" "mutated.dx:3:4: match on (array/T bool/T) is missing case (:array true)")
+    (plan/save "patterns.dx" "(import patterns/model)")
+    (model
+      "(enum Kind (A) (B))\n(struct R [(kind Kind)])\n(fn f [(r R)] i32/T\n  (match r\n    ({kind (A)} 0)\n    ({kind (:or (B)\n      (A))} 1)))"
+      "7:7: unreachable match pattern")
+    (plan/save
+      "inline.dx"
+      "\n    (import/fn next \"host\" \"next\" [] (Nullable any/T))\n    (fn classify [] i32/T\n      (match (next)\n        (null 0)\n        ((:is i31/T n) :when (> (i32/from-i31 n) 0) (i32/from-i31 n))\n        ((:is (array/T i32/T) (:array n)) (+ 1 n))\n        ((:is eq/T obj) (if (ref/same obj obj) -1 -2))\n        ((non-null _) -3)))\n    (fn items [] (array/T i32/T) (array/literal _ 42))")
+    (plan/classify)
+    (model
+      "(fn f [(n i32/T)] bool/T\n  (match n\n    ((:or (:or 1 2) (:or 3\n      2)) :when false true)\n    (_ false)))"
+      "4:7: unreachable match pattern")
+    (model
+      "(fn f [(xs (array/T i32/T))] i32/T\n  (match xs\n    ((:array x :rest\n      x) 1)\n    (_ 0)))"
+      "4:7: duplicate binding 'x'")
+    (model
+      "(fn f [(xs byte-array/T)] i32/T\n  (match xs\n    ((:bytes :rest\n      42) 1)\n    (_ 0)))"
+      "4:7: expected a binding name after :rest")
+    (model
+      "(fn f [(xs (array/T bool/T))] i32/T\n  (match xs\n    ((:array :rest\n      (:array x)) 1)\n    (_ 0)))"
+      "4:7: expected a binding name after :rest")
+    (model
+      "(fn f [(xs (array/T bool/T))] i32/T\n  (match xs\n    ((:array :rest tail) (array/length tail))\n    ((:array) 0)))"
+      "4:6: unreachable match pattern")
+    (model
+      "(enum Kind (A i32/T) (B i32/T))\n(struct R [(kind Kind)])\n(fn f [(v Kind)] i32/T\n  (match v ((:or (A n)\n      (B _)) 1)))"
+      "5:7: alternative does not bind 'n'")
+    (model
+      "(enum Kind (A i32/T) (B i32/T))\n(struct R [(kind Kind)])\n(fn f [(v R)] i32/T\n  (match v ({kind (:or (A _)\n      (B n))} 1)))"
+      "5:7: alternative introduces extra binding 'n'")
+    (model
+      "(enum Kind (A i32/T bool/T) (B i64/T bool/T))\n(struct R [(kind Kind)])\n(fn f [(r R)] i32/T\n  (match r\n    ({kind (:or (A n _)\n      (B _\n        n))} n)))"
+      "7:9: pattern binding 'n' has type bool/T, expected i32/T from the first alternative")
+    (model
+      "(struct Row [(n i32/T)])\n(fn bad [(r Row)] i32/T\n  (let {:n} r\n    (let {:n} n 0)))"
+      "4:10: pattern expects a record, got i32/T")
+    (model
+      "(struct Row [(n i32/T)])\n(fn bad [] i32/T\n  (do \"🙂\" (let {n [x y]} (new Row 42) x)))"
+      "3:19: pattern expects pair/T, got i32/T")
+    (model
+      "(struct Row [(x i32/T) (n i32/T)])\n(fn read [(r Row)] i32/T\n  (do \"🙂\" (let {x n :n} r 0)))"
+      "3:21: duplicate binding 'n'")
+    (model
+      "(struct Row [(x i32/T) (n i32/T)])\n(fn read [(r Row)] i32/T\n  (do \"🙂\" (let {n x :n} r 0)))"
+      "3:21: duplicate field 'n' in record pattern")
+    (binding "(list a :b)" "2:24: unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern")
+    (binding "(map x :y)" "2:21: field 'x' needs a binding. Use {:x} or {x name}")
+    (binding "{:true}" "2:17: expected a binding name after ':' in a record pattern")
+    (binding "[a 1]" "2:19: expected a binding name, _ or a nested pattern")
+    (binding "{42}" "2:17: expected a field name. Use {:field} or {field name}")
+    (binding "{x [a b c]}" "2:19: pair pattern expects two entries, got 3. Use [left right]")
+    (binding "[a :b]" "2:19: unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern")
+    (binding "{x :y}" "2:17: field 'x' needs a binding. Use {:x} or {x name}")
+    (model
+      "(fn bad [] i32/T (let/* [([a [b]] missing)] 1))"
+      "1:30: pair pattern expects two entries, got 1. Use [left right]")
+    (plan/save "aliases.dx" "(import pkg/left) (fn answer [] i32/T 0)")
+    (plan/save "pkg/left.dx" "(import pkg/right :as r)\r\n(type/alias A (array/T ; r/B\r\n  r/B))")
+    (plan/save "pkg/right.dx" "(import pkg/left :as l) (type/alias B l/A)")
+    (plan/reject "aliases.dx" "pkg/left.dx:3:3: cyclic type alias: pkg/right/B -> pkg/left/A -> pkg/right/B")
+    (plan/save "pkg/right.dx" "(type/alias (Items T) (array/T T))")
+    (plan/save
+      "pkg/left.dx"
+      "(import pkg/right :as r)\r\n(type/alias A (array/T ; r/Items\r\n  (r/Items i32/T bool/T)))")
+    (plan/reject "aliases.dx" "pkg/left.dx:3:4: type alias 'r/Items' expects 1 type argument, got 2")
+    (plan/save
+      "pkg/left.dx"
+      "(import pkg/right :as r)\r\n(fn (unused A) [(x A)] (array/T\r\n  r/Items) (trap))")
+    (plan/reject "aliases.dx" "pkg/left.dx:3:3: type alias 'r/Items' expects 1 type argument, got 0")
+    (plan/save "pkg/left.dx" "(import pkg/right :as r)\r\n(type/alias Names (array/T\r\n  (r/Items)))")
+    (plan/reject "aliases.dx" "pkg/left.dx:3:4: type alias 'r/Items' expects 1 type argument, got 0")
+    (plan/save "pkg/left.dx" "(import pkg/right :as r)\n(fn (copy A) [(x (r/Items A))] (r/Items A) x)")
+    (plan/save
+      "alias-use.dx"
+      "(import pkg/left :as l) (fn answer [] i32/T (array/get (l/copy (array/literal i32/T 42)) 0))")
+    (plan/answer "alias-use.dx" 42)
+    (plan/save
+      "inline.dx"
+      "\n  (type/alias Chain Node)\n  (enum Node (End) (Next Chain))\n  (fn answer [] i32/T\n    (match (variant Chain Next (variant Chain End))\n      ((Next (End)) 42)\n      (_ 0)))")
+    (plan/answer "inline.dx" 42)))

@@ -200,12 +200,18 @@ case $mode in
         fi
       done
       if [[ $native == yes ]]; then
-        if (( $# == 1 )); then
+        if (( $# == 1 )) && [[ $1 != cli-diagnostics ]]; then
           bash tests/wasm/group.sh "$1" "${selection[@]}"
           echo "$1 passed"
           exit 0
         fi
-        names=("$@")
+        names=()
+        for name in "$@"; do
+          names+=("$name")
+          if [[ $name == cli-diagnostics ]]; then
+            names+=(cli-diagnostics-traits cli-diagnostics-calls cli-diagnostics-patterns)
+          fi
+        done
         timings=false
         TIMEFORMAT=
         trap 'wait || true; rm -rf -- "$work"' EXIT

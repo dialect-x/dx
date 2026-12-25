@@ -162,4 +162,4 @@ The match evaluates its input once.
 A failed guard continues with the same reference and later projections see any mutations.
 The `struct`, `array` and `i31` arms together cover `eq/T`.
 They leave other non-null `any/T` values uncovered, so keep a fallback even when null has its own arm.
-See [checked pattern tests](../../../../../tests/standalone/any.test.dx) and the [host object cases](../../../../../tests/cli-diagnostics-patterns.mjs).
+See [checked pattern tests](../../../../../tests/standalone/any.test.dx) and the [host reference cases](../../../../../tests/wasm/cli-diagnostics/classify.wast).

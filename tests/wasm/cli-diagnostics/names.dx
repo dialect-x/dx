@@ -1,0 +1,92 @@
+(import plan)
+(import std/text)
+
+(fn/private visitor [(parameters text/T) (body text/T) (column i32/T)] unit/T
+  (let diagnostic (text/format "visitor.dx:4:" column ": lambda result expects unit/T, got i32/T")
+    (do
+      (plan/save "visitor.dx" (text/format
+        "(import std/iter)\n(fn visit [] unit/T\n  (iter/for-each (iter/range 0 0) (lambda "
+        parameters " ; result follows\r\n    " body ")))"))
+      (plan/reject "visitor.dx" diagnostic)
+      (plan/save "use-visitor.dx" "(import visitor) (fn run [] unit/T (visitor/visit))")
+      (plan/reject "use-visitor.dx" diagnostic))))
+
+; Checks positions in callbacks, imported names and nested applications.
+(fn cases [] unit/T
+  (do
+    (plan/project)
+    (visitor "[n]" "n" 5)
+    (visitor "[(n i32/T)] unit/T" "(+ n 1)" 5)
+    (visitor "[n]" "(return n)" 13)
+    (plan/inline
+      "(import std/iter)\n(iter/to-list (iter/range 0 3))"
+      "inline.dx:2:2: unbound name 'iter/to-list'")
+    (plan/inline
+      "(import std/iter)\n(iter/to-array (iter/range 0 3))"
+      "inline.dx:2:2: unbound name 'iter/to-array'")
+    (plan/inline "(fn f [(x i64)] unit/T ())" "inline.dx:1:11: unknown type 'i64'")
+    (plan/inline "(fn f [(x bool)] unit/T ())" "inline.dx:1:11: unknown type 'bool'")
+    (plan/inline "(fn f [(x unit)] unit/T ())" "inline.dx:1:11: unknown type 'unit'")
+    (plan/inline "(fn f [(x Bytes)] unit/T ())" "inline.dx:1:11: unknown type 'Bytes'")
+    (plan/inline "(fn f [(x (Array i32/T))] unit/T ())" "inline.dx:1:12: unknown type 'Array'")
+    (plan/inline
+      "(import std/bool :as b)\n(fn f [] b/T (b/&& false 1))"
+      "inline.dx:2:26: argument 2 of 'b/&&' expects bool/T, got i32/T")
+    (plan/inline
+      "(import std/bool :as b)\n(fn f [] b/T (b/|| true 1))"
+      "inline.dx:2:25: argument 2 of 'b/||' expects bool/T, got i32/T")
+    (plan/inline
+      "(import std/bool :as b)\n(fn f [] b/T (b/! 0))"
+      "inline.dx:2:19: argument 1 of 'b/!' expects bool/T, got i32/T")
+    (plan/inline
+      "(import std/iter) (import std/result)\n(fn bad [] (result/T unit/T bool/T) (iter/try-for-each (iter/range 0 0) (lambda [i] (variant result/T Ok i))))"
+      "inline.dx:2:106: argument 1 of 'Ok' expects unit/T, got i32/T")
+    (plan/inline
+      "(import std/iter) (import std/pair) (struct Item [])\n(fn run [(xs (iter/T Item))] (iter/T (pair/T Item i32/T)) (iter/enumerate xs))"
+      "inline.dx:2:59: function result expects (iter/T (pair/T Item i32/T)), got (iter/T (pair/T i32/T Item))")
+    (plan/save
+      "callback.dx"
+      "(import std/result :as r)\n(fn run [] unit/T\n  (let actions (array/literal (-> i32/T (r/T _ _))\n    (lambda [n] (variant r/T Ok n))\n    (lambda [n] (variant r/T Ok false))) ()))")
+    (plan/reject "callback.dx" "callback.dx:5:33: argument 1 of 'Ok' expects i32/T, got bool/T")
+    (plan/save "one/math.dx" "(fn n [] i32/T\r\n  (let amount 42 (do \"🙂 amout\" amout)))")
+    (plan/reject "main.dx" "one/math.dx:2:32: unbound name 'amout'. Did you mean 'amount'?")
+    (plan/save "shape.dx" "(struct (Box A) [(mut count A) (court A)])")
+    (plan/save "one/math.dx" "(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box coust 42))")
+    (plan/reject
+      "main.dx"
+      "one/math.dx:3:12: record '(s/Box i32/T)' has no field 'coust'. Did you mean 'count'?")
+    (plan/save "one/math.dx" "(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box court 42))")
+    (plan/reject "main.dx" "one/math.dx:3:12: field 'court' of record '(s/Box i32/T)' is immutable")
+    (plan/save "one/math.dx" "(import std/option :as o)\n(fn n [] (o/T i32/T)\n  (variant _ Smoe 42))")
+    (plan/reject "main.dx" "one/math.dx:3:14: unknown case 'Smoe' for (o/T i32/T). Did you mean 'Some'?")
+    (plan/save "local.dx" "(fn n [] i32/T\r\n  (do (let lost 1 lost) \"🙂 lost\" lost))")
+    (plan/reject "local.dx" "local.dx:2:34: unbound name 'lost'")
+    (plan/save "one/math.dx" "(fn n [] i32/T\r\n  (do (let lost 1 lost) \"🙂 lost\" lost))")
+    (plan/reject "main.dx" "one/math.dx:2:34: unbound name 'lost'")
+    (plan/override
+      "(fn n [] i32/T\r\n  (do (let lost 1 lost) \"🙂 lost\" lost))"
+      "one/math.dx:2:34: unbound name 'lost'")
+    (plan/inline
+      "(fn n [] i32/T\r\n  (do (let lost 1 lost) \"🙂 lost\" lost))"
+      "inline.dx:2:34: unbound name 'lost'")
+    (plan/save "lib/identity.dx" "(fn (id A) [(x A)] A x)")
+    (plan/save
+      "one/math.dx"
+      "(import lib/identity :as short)\r\n(fn n [] i32/T\r\n  ((short/id i32/T) ((short/absent i32/T) 42)))")
+    (plan/reject "main.dx" "one/math.dx:3:23: unbound name 'short/absent'")
+    (plan/override
+      "(import lib/identity :as short)\n(fn n [] i32/T (short/id (short/absent 42)))"
+      "one/math.dx:2:27: unbound name 'short/absent'")
+    (plan/override
+      "(import lib/identity :as short)\n(fn n [] i32/T\n  (short/id))"
+      "one/math.dx:3:4: 'short/id' expects 1 argument, got 0")
+    (plan/override
+      "(import lib/identity :as short)\n(fn n [] i32/T\n  ((short/id i32/T) 1 2))"
+      "one/math.dx:3:5: 'short/id' expects 1 argument, got 2")
+    (plan/override
+      "(import lib/identity :as short)\n(fn n [] i32/T\n  ((short/id i32/T bool/T) 1))"
+      "one/math.dx:3:5: 'short/id' expects 1 type argument, got 2")
+    (plan/save
+      "one/math.dx"
+      "(import lib/identity :as short)\r\n(fn n [] i32/T\r\n  ((short/id i32/T) ((short/id i32/T) 42)))")
+    (plan/answer "main.dx" 64)))

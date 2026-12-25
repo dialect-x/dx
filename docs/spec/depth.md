@@ -26,7 +26,7 @@ The compiler handles [deep field assignments, annotations and generic calls](../
 The tests cover 4,000 nested writes, 12,000 partial array annotations and 4,000 repeated applications of a generic function with one required parameter of its result type.
 The standalone checker handles direct calls and explicit `apply` in the same chain and retains the source location of each use.
 A written specialization such as `((id i32/T) value)` guides the inner call and checks the resulting argument against its own signature.
-The [diagnostic tests](../../tests/cli-diagnostics-calls.mjs) check the innermost operand through 4,000 calls and the final field after 4,000 projections.
+The [diagnostic tests](../../tests/wasm/cli-diagnostics/calls.dx) check the innermost operand through 4,000 calls and the final field after 4,000 projections.
 
 The checker infers nested immediately applied lambdas from the inside out when their single unannotated parameter supplies no argument hint.
 The emitter keeps simplified bindings on the same work list as calls whose bodies need a separate return scope.

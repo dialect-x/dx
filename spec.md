@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/run-wasm.sh cli-imports` for [project loading and launcher checks](bench/tests.md#cli-file-fixtures) without Node.
-A dX checker calls the compiled project before and after a temporary module override.
+Run `tests/run-wasm.sh cli-diagnostics` for [four diagnostic projects](bench/tests.md#cli-file-fixtures) generated in dX and checked by Wasmtime without Node.
+The pattern checks include eight runtime inputs and count each evaluation.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the four `cli-diagnostics` projects to Wasmtime while keeping their shared group and parallel execution.
-Check exact diagnostic bytes, executable answers and pattern evaluation counts.
+Extract the indirect dispatch cases from `cli-array-recovery` into a focused Wasmtime group.
+Check named and ordinary signatures, export selection and both mismatched and out-of-range table traps before and after recovery.
 
 ## Bootstrap details
 
