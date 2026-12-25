@@ -1,31 +1,21 @@
 import assert from 'node:assert/strict'
 import {recoveryFixtures, checkFloatRecovery} from './recovery-fixtures.mjs'
-import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
-import {dirname, join, resolve} from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {mkdirSync, readFileSync} from 'node:fs'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {moduleCompiler} from './fixture.mjs'
 
 const compiler = process.argv[3]
 const root = resolve(process.argv[2], 'source project')
 const compile = moduleCompiler(root, compiler, {precompile: true})
-function file(name, source) {
-  const path = join(root, name)
-  mkdirSync(dirname(path), {recursive: true})
-  writeFileSync(path, source)
-  return path
-}
 
 mkdirSync(root, {recursive: true})
 const binaryPath = join(root, 'out.wasm')
 execFileSync('bash', [fileURLToPath(new URL('./commands/recover-format.sh', import.meta.url)), '--compiler', compiler])
-const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
+const {recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
 
 checkContinuations()
-// A callback reference from a mixed group to an earlier group still prevents recovery.
-const opaqueRecord = `(type $prior (func))
-  (rec (type (array (ref null $prior))) (type $open (sub (func))))
-  (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
 // The protected body and every legacy handler share a result label.
@@ -213,63 +203,4 @@ for (const module of recoveredModules(`(module
 }
 for (const module of recoveredModules('(module (func (export "") (result i32) i32.const 19))')) {
   assert.equal(new WebAssembly.Instance(module).exports[''](), 19)
-}
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module
-  (func (export "ok") (result i32) i32.const 1)
-  ${opaqueRecord} (global (export "bad") (ref null $opaque) (ref.null $opaque)))`})
-const unsupported = reverse()
-assert.equal(unsupported.status, 1)
-assert.equal(unsupported.stdout, '')
-assert.match(unsupported.stderr, /unsupported global type/)
-assert.equal(reverse('ok').status, 0)
-// Element section with one segment and the invalid flags value 8.
-writeFileSync(binaryPath, Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 9, 2, 1, 8]))
-const malformedElements = reverse()
-assert.equal(malformedElements.status, 1)
-assert.equal(malformedElements.stdout, '')
-assert.match(malformedElements.stderr, /invalid Wasm element section/)
-
-for (const [field, message] of [
-  [opaqueRecord + ' (global (export "field") (ref null $opaque) (ref.null $opaque))', /unsupported global type at index 0/],
-  ['(global (export "field") funcref (ref.null extern))', /unsupported global type at index 0/],
-  [opaqueRecord + ' (table (export "field") 1 (ref null $opaque))', /unsupported table at index 0/],
-  ['(export "field" (global 7))', /unknown global index/],
-  ['(export "field" (memory 7))', /unsupported memory index/],
-  ['(export "field" (tag 7))', /unsupported Wasm tag at index 7/],
-]) {
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
-    input: `(module (func (export "valid") (result i32) i32.const 1) ${field})`,
-  })
-  const failed = reverse('valid', 'field')
-  assert.equal(failed.status, 1)
-  assert.equal(failed.stdout, '')
-  assert.match(failed.stderr, message)
-}
-const invalidSeed = file('invalid-seed.wat', `(module
-  (global (mut i64) (i64.const 7)) (global $copy i64 (global.get 0))
-  (func (export "read") (result i64) global.get $copy))`)
-execFileSync('wasm-tools', ['parse', invalidSeed, '-o', join(root, 'out.wasm')])
-const mutableSeed = reverse('read')
-assert.equal(mutableSeed.status, 1)
-assert.equal(mutableSeed.stdout, '')
-assert.match(mutableSeed.stderr, /expected an immutable global at index 0/)
-
-{
-  const dx = fileURLToPath(new URL('../dx', import.meta.url))
-  const formatter = ['fmt', '--compiler', compiler]
-  const input = [
-    '( ; trait/private&object in a comment',
-    '  trait/private&object Count :type T :pack pack (current [Self] i32/T))',
-    '(fn example [] text/T "(trait/private&object")',
-    '(trait/private&objects)',
-    '(trait/view&private T :of Read :pack pack)',
-    '',
-  ]
-  const source = file('format/sample.dx', input.join('\n'))
-  assert.equal(spawnSync(dx, [...formatter, '--check', source]).status, 1)
-  execFileSync(dx, [...formatter, source])
-  input[1] = input[1].replace('private&object', 'object&private')
-  input[4] = input[4].replace('view&private', 'private&view')
-  assert.equal(readFileSync(source, 'utf8'), input.join('\n'))
-  execFileSync(dx, [...formatter, '--check', source])
 }

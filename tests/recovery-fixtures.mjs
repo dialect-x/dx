@@ -32,7 +32,7 @@ export function recoveryFixtures(root, selectedCompiler, compileModule) {
     }
     return [original, rebuilt]
   }
-  return {reverse, recoveredModules, checkContinuations: () =>
+  return {recoveredModules, checkContinuations: () =>
     checkContinuations(binaryPath, reverse, compileModule)}
 }
 

@@ -65,3 +65,25 @@ printf 'duplicate Wasm export dup\n' | cmp - err
 printf '%s' '(module (export "bad" (func 42)))' >|'invalid interface.wat'
 reject 'invalid interface.wat'
 printf 'unknown Wasm function index 42\n' | cmp - err
+
+# Reorder trait modifiers only in complete form names.
+mkdir format
+cat >format/sample.dx <<'DX'
+( ; trait/private&object in a comment
+  trait/private&object Count :type T :pack pack (current [Self] i32/T))
+(fn example [] text/T "(trait/private&object")
+(trait/private&objects)
+(trait/view&private T :of Read :pack pack)
+DX
+status=0
+"$repo/dx" fmt --compiler "$compiler" --check format/sample.dx >format/out 2>format/err || status=$?
+[[ $status == 1 ]]
+"$repo/dx" fmt --compiler "$compiler" format/sample.dx
+cmp - format/sample.dx <<'DX'
+( ; trait/private&object in a comment
+  trait/object&private Count :type T :pack pack (current [Self] i32/T))
+(fn example [] text/T "(trait/private&object")
+(trait/private&objects)
+(trait/private&view T :of Read :pack pack)
+DX
+"$repo/dx" fmt --compiler "$compiler" --check format/sample.dx

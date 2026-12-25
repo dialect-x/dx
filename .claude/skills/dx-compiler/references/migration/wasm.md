@@ -117,6 +117,8 @@ The [two-pass fixtures](../../../../../tests/wasm/cli-callback-recovery/bindings
 Use `cli-recovery-pipeline` for [Wasm and WAT pipes, export selection and launcher failures](../../../../../tests/wasm/cli-recovery-pipeline/run.sh).
 Use `cli-recovery-session` for [successive edits of a recovered module](../../../../../tests/wasm/cli-recovery-session/run.sh) and [typed callbacks, tables and arrays](../../../../../tests/wasm/cli-recovery-session/edits.sh).
 Use `cli-recovery-input` for [long UTF-8 labels, empty export names and exact byte offsets](../../../../../tests/wasm/cli-recovery-input/run.sh).
+For [unsupported fields](../../../../../tests/wasm/cli-recovery-input/exports.sh), check for empty output even when the first selected export is valid.
+Keep the original selection when checking malformed sections because a missing export can take precedence over later diagnostics.
 The [start tests](../../../../../tests/wasm/cli-recovery-input/start.sh) check the host call count before and after a trapping instantiation as well as a local trap.
 The [dX fixture](../../../../../tests/wasm/cli-recovery-input/check.dx) changes SIMD lane and atomic fence operands in valid modules and computes the expected offsets independently of the reader.
 Use `cli-array-recovery` for [recursive arrays and independently recovered records](../../../../../tests/wasm/cli-array-recovery/run.sh) and [packed array exchange](../../../../../tests/wasm/cli-array-recovery/word.wast).

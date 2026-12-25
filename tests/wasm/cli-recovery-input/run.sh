@@ -62,3 +62,8 @@ malformed "$header"'\x01\x80\x80\x80\x80\x10' 'Wasm section length exceeds u32 a
 malformed "$header"'\x01\x02\x00' 'truncated Wasm section payload at byte 10'
 malformed "$header"'\x0e\x00' 'unknown Wasm section at byte 8'
 malformed "$header"'\x01\x01\x00\x01\x01\x00' 'duplicate or out-of-order Wasm section at byte 11'
+# An element section with one segment uses the invalid flags value eight.
+printf '%b' "$header"'\x09\x02\x01\x08' >"$work/elements.wasm"
+reject_recovery elements
+echo 'invalid Wasm element section' | cmp - "$work/elements.err"
+source "$fixtures/exports.sh"
