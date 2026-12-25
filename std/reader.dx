@@ -851,13 +851,52 @@
   (if (= i (get ranges count)) (variant _ Ok (array/of-vector out))
     (let/* [
       (range (array/get (get ranges data) i))
-      (items (new Pending (array/literal Form) 0 (ref/null Frame) (get range end) (ref/null Names)))
-      (root (new Frame (ref/null Frame) 0 0 0 false))
-      (doc (try/result (scan source (get range start) items root (vector/create) (variant _ Filter keep))))
+      (doc (try/result (read-range source range (variant _ Filter keep))))
       (found (get doc written))]
       (do
         (vector/append-range out found 0 (array/length found))
         (read-ranges source ranges (+ i 1) keep out)))))
+
+(fn/private read-range [(source text/T) (range Range) (mode Mode)] (result/T Document Error)
+  (let/* [
+    (items (new Pending (array/literal Form) 0 (ref/null Frame) (get range end) (ref/null Names)))
+    (root (new Frame (ref/null Frame) 0 0 0 false))]
+    (scan source (get range start) items root (vector/create) mode)))
+
+; Each run of closers can finish at most one top-level group.
+; A root brace can take its field context from earlier roots.
+(fn/private head-range [(s text/T) (heads (array/T text/T)) (ranges (vector/T Range))
+  (limit i32/T) (start i32/T) (end i32/T)] bool/T
+  (let wanted (match (text/code-unit-at s start)
+    (123 (return false))
+    (91 (array/any heads (lambda [word] (text/= word "list"))))
+    (_ (let at (skip-trivia s (+ start 1))
+      (array/any heads (lambda [word] (and (! (text/= word "")) (token-at s at word)))))))
+    (if wanted (do (vector/push ranges (new Range start end)) (< (vector/length ranges) limit)) true)))
+
+; Reads the top-level groups whose first child is a symbol in `heads`.
+; Preserves source order, nested forms, spans and the first error of `read-roots`.
+; Checks the whole document even when the list is empty.
+(fn read-headed-roots [(source text/T) (heads (array/T text/T))] (result/T (array/T Form) Error)
+  (let/* [
+    (limit (i32/>>> (text/code-unit-length source) 7))
+    (ranges ((vector/create Range)))
+    (closed (lambda [(at i32/T) (end i32/T) (stack (array/T i32/T)) (depth i32/T)] bool/T
+      (or (!= depth (- end at)) (head-range source heads ranges limit (array/get stack 0) end))))
+    ; Dense matches and pipelines with a receiver outside a `with` form need a single parse.
+    (sparse (and (> limit 0) (! (array/any heads (lambda [word] (text/= word "with"))))
+      (try/result (validate source (source-start source) (array/repeat 0 32) 0 (ref/nullable closed) (ref/null Atoms)))))
+    (roots (if sparse
+      (try/result (array/try-map (array/of-vector ranges) (lambda [(range Range)] (result/T Form Error)
+        (let doc (try/result (read-range source range (variant _ Roots)))
+          (variant _ Ok (array/get (get doc roots) 0))))))
+      (try/result (read-roots source))))]
+    ; A matching token can also be a literal or keyword.
+    (variant _ Ok (array/filter roots (lambda [form]
+      (match (get form value)
+        ((Group _ (:array {value (Symbol head)} :rest))
+          (array/any heads (lambda [word] (text/= word head))))
+        (_ false)))))))
 
 ; Reads at most one root with its written occurrences in closing order.
 ; Rejects the start of a second form before scanning its contents.
