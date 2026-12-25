@@ -248,6 +248,63 @@
       (if (= close -1) (array/literal _)
         (read-fields source (+ at 1) close limit (vector/create))))))
 
+(fn/private symbol-field [(s text/T) (field Field)] Field
+  (let at (get field start)
+    (if (!= (text/code-unit-at s at) 40) field
+      (match (array/maybe-get (fields s at :limit 1) 0)
+        ((Some first) first)
+        (_ (new Field at at))))))
+
+(fn/private inspect-public [(s text/T) (form Declaration)
+  (visit (-> Declaration Field (array/T Field) unit/T))] unit/T
+  (let/* [
+    (at (get form start))
+    ; The enclosing form is complete, so decide visibility before reading its body again.
+    (kind (match (fields s at :limit 1)
+      ((:array head) (text/slice s (get head start) (get head end)))
+      (_ (return ()))))
+    (items (match kind
+      ((:or "struct/opaque" "enum/opaque") (fields s at :limit 2))
+      ((:or "fn" "struct" "enum" "type/alias" "trait" "trait/view" "import/fn" "import/values" "memory")
+        (fields s at))
+      (_ (return ()))))
+    (size (array/length items))
+    (signature (if (text/= kind "fn")
+      (if (< size 4) (return ())
+        (match (array/slice items 0 (- size 1)) ((Some prefix) prefix) (_ (trap))))
+      items))]
+    (if (< size 2) () (visit form (symbol-field s (array/get items 1)) signature))))
+
+; Visits complete public declarations in source order without checking types or following imports.
+; Passes the whole declaration, the name token without generic parameters and the signature fields.
+; Function signatures omit the body and opaque types expose only their kind and name.
+; Stops at the first unbalanced form or bare token, like `declarations`.
+(fn for-each-public [(source text/T) (visit (-> Declaration Field (array/T Field) unit/T))] unit/T
+  (array/for-each (declarations source) (lambda [form] (inspect-public source form visit))))
+
+(fn/private append-fields [(out text/Builder) (s text/T) (items (array/T Field)) (i i32/T)] unit/T
+  (if (= i (array/length items)) ()
+    (let/* [
+      (field (array/get items i))
+      (at (get field start))
+      (end (get field end))]
+      (do
+        (if (= i 0) () (text/append out " "))
+        (match (text/code-unit-at s at)
+          ((:or 40 91 123)
+            (do
+              (text/append out (text/slice s at (+ at 1)))
+              (append-fields out s (fields s at) 0)
+              (text/append out (text/slice s (- end 1) end))))
+          (_ (text/append out (text/slice s at end))))
+        (append-fields out s items (+ i 1))))))
+
+; Joins fields from the same source with single spaces and no enclosing delimiters.
+; Keeps nested delimiters and token spellings, including whitespace in strings, and removes comments.
+(fn compact-fields [(source text/T) (fields (array/T Field))] text/T
+  (let out (text/builder)
+    (do (append-fields out source fields 0) (text/of-builder out))))
+
 ; Marks a half-open range of one-based source lines inside a runnable example.
 (struct Example [(start i32/T) (end i32/T)])
 

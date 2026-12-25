@@ -183,3 +183,37 @@
     (match (comment/maybe-example-source (text/format head "; (f)\n" tail))
       ((Some source) (text/= source (text/format head "  (f)\n" tail)))
       (_ false))))
+
+(test "the signature visitor retains source ranges while hiding private fields and bodies"
+  (let/* [
+    (s (text/format "(fn/private hidden [] unit/T ())\r\n"
+      "(enum/opaque (Key T) (Secret T))\n"
+      "(fn ( ; name below\n keep T) [(x T)] T :effects [] (secret x))\n"
+      "(struct/opaque Broken (Secret]) (memory unreachable 1)"))
+    (out (text/builder))]
+    (do
+      (comment/for-each-public s (lambda [form name fields]
+        (let last (array/get fields (- (array/length fields) 1))
+          (text/append out (text/format (text/slice s (get name start) (get name end)) " "
+            (text/slice s (get form start) (get last end)) ")\n")))))
+      (text/= (text/of-builder out)
+        "Key (enum/opaque (Key T))\nkeep (fn ( ; name below\n keep T) [(x T)] T :effects [])\n"))))
+
+(test "public declaration traversal exposes bare names and hides bodies and opaque layouts"
+  (let/* [
+    (source (text/format "; Copies a value.\n(fn (copy T) [(x T)] T (let body-only x body-only))\n"
+      "(fn/private hidden [] i32/T 1)\n(struct/opaque Handle [(layout-only i32/T)])\n(struct Plain [(value i32/T)])\n"))
+    (seen (text/builder))]
+    (do
+      (comment/for-each-public source (lambda [form name fields]
+        (let docs (match (get form leading) ((Some block) (get block markdown)) (_ ""))
+          (text/append seen (text/format (text/slice source (get name start) (get name end)) ":"
+            (comment/compact-fields source fields) ":" docs "\n")))))
+      (text/= (text/of-builder seen) (text/format
+        "copy:fn (copy T) [(x T)] T:Copies a value.\n"
+        "Handle:struct/opaque Handle:\nPlain:struct Plain [(value i32/T)]:\n")))))
+
+(test "compacted fields preserve nested groups, escaped strings and original tokens"
+  (let s "(shape , [ (value  text/T ; skip the rest of the line\r\n :default \"a  ; [ ] \\\"b\\\"\") ] { item , (+ 007 ; skip\n 2) })"
+    (text/= (comment/compact-fields s (comment/fields s 0))
+      "shape [(value text/T :default \"a  ; [ ] \\\"b\\\"\")] {item (+ 007 2)}")))
