@@ -28,7 +28,11 @@ It reports results in request order and finishes the other groups after a failur
 Use `tests/run-wasm.sh --jobs 1 bytes loops` for a serial trace or `tests/run-wasm.sh --jobs 2 bytes loops` to overlap the groups without Node.
 With two workers `wasm-interface` runs GC recovery separately.
 A third worker can run the remaining JavaScript callback checks separately.
-The parent runs the shared callback, atomic and SIMD drivers once even when you also request them explicitly.
+A mixed selection reserves one slot for the reader or up to three for `wasm-interface`.
+Spare slots run shared dX groups alongside the reader.
+A group selected both by name and through its parent runs once.
+Repeating a name explicitly runs it again in the serial loop.
+Compare wall times for the entire command because the reader can delay collection of worker exit times.
 Each worker builds its own reader, so use `--jobs 1 wasm-interface` for a single ordered trace or when other builds occupy the host.
 The full run only assigns extra workers when every other fixture has a slot.
 

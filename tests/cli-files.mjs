@@ -11,15 +11,6 @@ export const cliGroups = readFileSync(new URL('wasm-groups.txt', import.meta.url
   .filter(([name, scope]) => scope === 'command' && name.startsWith('cli-'))
   .map(([name]) => name)
 
-/** Maps each focused selection to the shared drivers also run by wasm-interface. */
-export const interfaceDrivers = {
-  'wasm-bodies': ['atomic-recovery', 'simd-recovery'],
-  'callback-recovery': [
-    'callback-entry-recovery', 'callback-subtype-recovery', 'callback-tail-recovery', 'callback-limit-recovery',
-  ],
-}
-const interfaceGroups = Object.values(interfaceDrivers).flat()
-
 /** Lists the shared dX groups after validating their entry points. */
 export function sharedGroups() {
   const runner = fileURLToPath(new URL('run-wasm.sh', import.meta.url))
@@ -36,8 +27,8 @@ export async function runFixtures(work, groups, compiler, requested) {
   const driver = join(work, 'cli-driver.wasm')
   copyFileSync(compiler, driver, constants.COPYFILE_EXCL)
 
-  // The interface worker already runs these shared recovery groups.
-  const drivers = jobs > 1 && groups.includes('runtime') ? sharedGroups().filter(name => !interfaceGroups.includes(name)) : []
+  // Schedule every shared group in the outer pool alongside the interface reader.
+  const drivers = jobs > 1 && groups.includes('runtime') ? sharedGroups() : []
   const fixtures = groups.flatMap(group => {
     if (group === 'cli-diagnostics') return [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls', 'cli-diagnostics-patterns']
     // Function interface recovery takes about as long as all other runtime checks together.
@@ -54,7 +45,7 @@ export async function runFixtures(work, groups, compiler, requested) {
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
     if (group === 'runtime-interface') {
       return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs',
-        '--compiler', driver, '--jobs', String(1 + extra), 'wasm-interface']
+        '--interface-worker', '--compiler', driver, '--jobs', String(1 + extra), 'wasm-interface']
     }
     if (group === 'runtime' || group === 'runtime-core') {
       const part = group === 'runtime-core' ? ['--core'] : []

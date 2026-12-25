@@ -189,19 +189,14 @@ try {
   ]
   const inventory = modules.map(name => name + ' module\n').join('')
   writeFileSync(join(cwd, 'tests/wasm-groups.txt'), inventory + 'second focused\nthird command\n', {flag: 'wx'})
-  // The dispatch check catches a second run of any driver owned by wasm-interface.
+  // The full scheduler owns each shared driver alongside its reader workers.
   for (const group of modules) {
     mkdirSync(join(cwd, 'tests/wasm', group), {recursive: true})
     for (const file of ['check.dx', 'run.sh']) writeFileSync(join(cwd, 'tests/wasm', group, file), '', {flag: 'wx'})
   }
-  writeFileSync(join(cwd, 'tests/wasm/group.sh'), `case "$1" in bytes|continuation-recovery) ;; *) exit 9 ;; esac
-    test "$2" = --compiler && test -f "$3" || exit 9
+  writeFileSync(join(cwd, 'tests/wasm/group.sh'), `test "$2" = --compiler && test -f "$3" || exit 9
     exec node tests/runtime.mjs ignored "$2" "$3" "$1"`, {flag: 'wx'})
-  for (const [jobs, parts] of [
-    ['1', [[]]],
-    ['2', [['--core'], ['--jobs', '1', 'wasm-interface'], ['bytes']]],
-    ['4', [['--core'], ['--jobs', '3', 'wasm-interface'], ['bytes']]],
-  ]) {
+  for (const jobs of ['1', '2', '4']) {
     const work = join(cwd, 'runtime ' + jobs)
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
       import {runFixtures} from './tests/cli-files.mjs'
@@ -210,7 +205,12 @@ try {
     `, work, compiler, jobs], {cwd, env, encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     const calls = result.stdout.split('\n').filter(line => line.startsWith('[')).map(line => JSON.parse(line))
-    assert.deepEqual(calls, parts.map(part => ['--compiler', join(work, 'cli-driver.wasm'), ...part]))
+    const command = ['--compiler', join(work, 'cli-driver.wasm')]
+    assert.deepEqual(calls, jobs === '1' ? [command] : [
+      [...command, '--core'],
+      ['--interface-worker', ...command, '--jobs', String(Number(jobs) - 1), 'wasm-interface'],
+      ...modules.map(name => [...command, name]),
+    ])
   }
   {
     // Continuation recovery must run even with no standalone CLI fixtures.
@@ -242,11 +242,25 @@ try {
     export function checkFunctionSections() {}
     export function checkTypeSection() {}
     export function checkWasmSections() {}`, {flag: 'wx'})
-  writeFileSync(join(cwd, 'tests/wasm/group.sh'), 'echo "driver $1"\n')
-  const nested = wasm(...selected, '--jobs', '3', 'wasm-interface', 'callback-recovery', 'callback-entry-recovery')
-  assert.equal(nested.status, 0, nested.stderr)
-  const dispatched = nested.stdout.split('\n').filter(line => line.startsWith('driver '))
-  assert.deepEqual(dispatched.sort(), modules.slice(1).map(name => 'driver ' + name).sort())
+  writeFileSync(join(cwd, 'tests/wasm/group.sh'), `echo "driver $1"
+    if [[ $TMPDIR == */"$1" ]]; then echo "pooled $1"; fi
+    if [[ $1 == "$FAIL_DRIVER" ]]; then exit 9; fi`)
+  for (const jobs of ['1', '3', '5']) {
+    const nested = wasm(...selected, '--jobs', jobs, 'wasm-interface', 'callback-recovery', 'callback-entry-recovery')
+    assert.equal(nested.status, 0, nested.stderr)
+    const dispatched = nested.stdout.split('\n').filter(line => line.startsWith('driver '))
+    assert.deepEqual(dispatched.sort(), modules.slice(1).map(name => 'driver ' + name).sort())
+    const pooled = nested.stdout.split('\n').filter(line => line.startsWith('pooled '))
+    assert.deepEqual(pooled.sort(), jobs === '5' ? modules.slice(1).map(name => 'pooled ' + name).sort() : [])
+  }
+  env.FAIL_DRIVER = 'callback-entry-recovery'
+  const failedDriver = wasm(...selected, '--jobs', '2', 'callback-recovery')
+  delete env.FAIL_DRIVER
+  assert.equal(failedDriver.status, 1, failedDriver.stderr)
+  assert.match(failedDriver.stderr, /callback-entry-recovery check failed with 9/)
+  const repeated = wasm(...selected, '--jobs', '2', 'callback-recovery', 'bytes', 'bytes')
+  assert.equal(repeated.status, 0, repeated.stderr)
+  assert.equal(repeated.stdout.match(/^driver bytes$/gm)?.length, 2)
   assert.equal(run('--list').stdout, listing.stdout)
   assert.match(run('environment').stderr, /tools\/seed\.sh/)
   delete env.NO_SEED

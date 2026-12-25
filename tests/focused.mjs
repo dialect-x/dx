@@ -1,6 +1,6 @@
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
 import {execFileSync} from 'node:child_process'
-import {cliGroups, interfaceDrivers, runFixtures, sharedGroups} from './cli-files.mjs'
+import {cliGroups, runFixtures, sharedGroups} from './cli-files.mjs'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -30,6 +30,13 @@ async function checkInterface(work, compile) {
   }
 }
 
+const interfaceDrivers = {
+  'wasm-bodies': ['atomic-recovery', 'simd-recovery'],
+  'callback-recovery': [
+    'callback-entry-recovery', 'callback-subtype-recovery', 'callback-tail-recovery', 'callback-limit-recovery',
+  ],
+}
+
 let recoveryFixture
 // The parent owns the shared drivers even when a child runs the callback reader.
 const interfaceWorker = process.argv[2] === '--interface-worker'
@@ -53,7 +60,7 @@ const selected = takeCompiler(names)
 const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
 const requested = names[0] === '--jobs' ? names.splice(0, 2)[1] : undefined
 // These groups only need the module compiler and never launch the command themselves.
-const available = interfaceWorker ? Object.keys(interfaceChecks)
+const available = interfaceWorker ? ['wasm-interface', ...Object.keys(interfaceChecks)]
   : adapter ? [...drivers, ...Object.keys(groups).filter(name => name !== 'wasm-sections')]
   : [...drivers, ...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
@@ -82,20 +89,36 @@ if (names.length === 1 && names[0] === '--list') {
     const included = fullInterface
       ? names.filter(name => Object.hasOwn(interfaceChecks, name))
       : []
-    for (const name of names) {
-      if (included.includes(name) || cliGroups.includes(name)) continue
-      const start = performance.now()
-      if (drivers.includes(name)) {
-        const selection = adapter ? ['--adapter', adapter] : ['--compiler', selected]
-        execFileSync('bash', ['tests/wasm/group.sh', name, ...selection, work], {stdio: 'inherit'})
-      } else {
-        compile ??= adapter ? memoryFixtures(adapter).compile : moduleCompiler(work, selected, {precompile})
-        if (name === 'wasm-interface' && included.length) {
-          console.log('wasm-interface includes ' + included.join(', '))
+    const selection = adapter ? ['--adapter', adapter] : ['--compiler', selected]
+    // The reader can occupy three slots when it splits GC and callback work.
+    const spare = bootstrapJobs(requested) - (fullInterface ? 3 : 1)
+    // Repeated requests stay in the serial loop because pool directories are keyed by name.
+    const parallel = spare > 0
+      ? names.filter(name => drivers.includes(name) && names.indexOf(name) === names.lastIndexOf(name))
+      : []
+    const tasks = parallel.map(name => [name, 'bash', 'tests/wasm/group.sh', name, ...selection, work])
+    const pending = tasks.length ? runChecks(tasks, spare, {
+      work: mkdtempSync(join(work, 'drivers-')), cwd: process.cwd(), env: process.env, timings: true,
+    }) : null
+    async function readers() {
+      for (const name of names) {
+        if (parallel.includes(name) || included.includes(name) || cliGroups.includes(name)) continue
+        const start = performance.now()
+        if (drivers.includes(name)) {
+          execFileSync('bash', ['tests/wasm/group.sh', name, ...selection, work], {stdio: 'inherit'})
+        } else {
+          compile ??= adapter ? memoryFixtures(adapter).compile : moduleCompiler(work, selected, {precompile})
+          if (name === 'wasm-interface' && included.length) {
+            console.log('wasm-interface includes ' + included.join(', '))
+          }
+          await groups[name](work, compile)
         }
-        await groups[name](work, compile)
+        console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
       }
-      console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
+    }
+    // Drain both sides before cleaning up their shared compiler and helper builds.
+    for (const result of await Promise.allSettled([pending, readers()])) {
+      if (result.status === 'rejected') throw result.reason
     }
     const cli = cliGroups.filter(name => names.includes(name))
     if (cli.length) await runFixtures(join(work, 'cli'), cli, selected, requested)
