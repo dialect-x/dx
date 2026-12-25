@@ -1,9 +1,15 @@
-// Declares the stream operations of WASI 0.2.6 used by dX examples.
+// Declares the stream and polling operations of WASI 0.2.6 used by dX examples.
 package wasi:io@0.2.6;
 
 interface error {
   resource error {
     to-debug-string: func() -> string;
+  }
+}
+
+interface poll {
+  resource pollable {
+    block: func();
   }
 }
 

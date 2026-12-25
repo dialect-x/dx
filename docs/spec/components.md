@@ -296,6 +296,15 @@ Drop the body stream before calling `outgoing-body.finish`.
 Drop an unfinished body after an error so that the client does not receive a complete response.
 The `web-echo` command group checks responses, a one-megabyte echo and a request that ends early.
 
+### WASI HTTP client
+
+The [fetch command](../../app/web-fetch/main.dx) sends a request through `wasi:http/outgoing-handler`.
+The call returns a pending response, and `subscribe` returns a pollable that blocks until the response or an error is ready.
+Drop the pollable before the pending response because it is a child resource.
+The `get` result nests an option and two results, which the adapters map to `(option/T (result/T (result/T RESPONSE ERROR) unit/T))`.
+The outer error means that the response was already taken and the inner error describes the failed request.
+The `web-fetch` command group checks URLs, error statuses, a truncated body and a refused connection.
+
 ### Options and results
 
 WIT `option<T>` maps to `option/T`, and WIT `result<T, E>` maps to `result/T`.

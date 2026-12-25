@@ -1,0 +1,140 @@
+; @module
+; Fetches one URL through the WASI HTTP client and writes the response body to standard output.
+
+(import incoming)
+(import wit-type)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; WASI accepts at most this many bytes in one flushed write.
+(global/private write-limit i32/T 4096)
+
+; Holds the parts of a URL that a request sends separately.
+(struct/private Url [(scheme wit-type/variant--scheme) (authority text/T) (path text/T)])
+
+; Consumes the resource inside a stream failure.
+(fn/private stream-message [(why wit-type/variant--stream-error)] text/T
+  (match why
+    ((case-closed) "stream closed")
+    ((case-last-operation-failed item)
+      (let message (incoming/error--error--to-debug-string item)
+        (do (wit-type/drop--error item) message)))))
+
+(fn/private error-message [(code wit-type/variant--error-code)] text/T
+  (match code
+    ((case-DNS-timeout) "name lookup timed out")
+    ((case-DNS-error _) "name lookup failed")
+    ((case-destination-not-found) "destination not found")
+    ((case-destination-unavailable) "destination unavailable")
+    ((case-connection-refused) "connection refused")
+    ((case-connection-terminated) "connection terminated")
+    ((case-connection-timeout) "connection timed out")
+    ((case-HTTP-request-denied) "request denied by the host")
+    ((case-HTTP-request-URI-invalid) "invalid URL")
+    ((case-HTTP-response-incomplete) "incomplete response")
+    ((case-HTTP-protocol-error) "invalid HTTP response")
+    ((case-internal-error (Some why)) why)
+    (_ "HTTP request failed")))
+
+; Splits an absolute URL and leaves out its fragment, which clients do not send.
+(fn/private parse-url [(source text/T)] (result/T Url text/T)
+  (let/* [
+    (url (match (text/split-once source "#") ((Some [before _]) before) (_ source)))
+    ([name rest] (try/option (text/split-once url "://") :error "expected an absolute URL"))
+    (scheme (match name
+      ("http" (variant wit-type/variant--scheme case-HTTP))
+      ("https" (variant wit-type/variant--scheme case-HTTPS))
+      (_ (raise "expected an http or https URL"))))
+    ([before query] (match (text/split-once rest "?") ((Some [head tail]) (pair/make head (text/format "?" tail))) (_ (pair/make rest ""))))
+    ([authority path] (match (text/split-once before "/") ((Some [head tail]) (pair/make head (text/format "/" tail))) (_ (pair/make before "/"))))]
+    (if (text/= authority "") (raise "expected a host name")
+      (variant _ Ok (new Url scheme authority (text/format path query))))))
+
+(fn/private build [(url Url)] (result/T wit-type/resource--outgoing-request text/T)
+  (let/* [
+    (request (incoming/types--outgoing-request--constructor (incoming/types--fields--constructor)))
+    (_ (try/result (incoming/types--outgoing-request--set-scheme request (variant _ Some (get url scheme)))
+      :map-error (lambda [_] "invalid scheme")))
+    (_ (try/result (incoming/types--outgoing-request--set-authority request (variant _ Some (get url authority)))
+      :map-error (lambda [_] "invalid host")))
+    (_ (try/result (incoming/types--outgoing-request--set-path-with-query request (variant _ Some (get url path)))
+      :map-error (lambda [_] "invalid path")))]
+    (variant _ Ok request)))
+
+; Blocks until the host has response headers or an error.
+(fn/private await [(pending wit-type/resource--future-incoming-response)] (result/T wit-type/resource--incoming-response text/T)
+  (let/* [
+    (ready (incoming/types--future-incoming-response--subscribe pending))
+    (_ (incoming/poll--pollable--block ready))
+    ; The pollable is a child of the pending response, so it is dropped first.
+    (_ (wit-type/drop--pollable ready))
+    (outcome (incoming/types--future-incoming-response--get pending))
+    (_ (wit-type/drop--future-incoming-response pending))]
+    (match outcome
+      ((Some (Ok (Ok response))) (variant _ Ok response))
+      ((Some (Ok (Err code))) (raise (error-message code)))
+      ((Some (Err _)) (raise "response already taken"))
+      ((None) (raise "response not ready")))))
+
+(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T) (start i32/T)] (result/T unit/T text/T)
+  (let left (- (byte-array/length bytes) start)
+    (if (= left 0) (variant _ Ok ())
+      (let/* [
+        (limit (global/get write-limit))
+        (end (+ start (if (> left limit) limit left)))
+        (chunk (try/option (byte-array/slice bytes start end) :error "invalid output range"))
+        (_ (try/result (incoming/streams--output-stream--blocking-write-and-flush out chunk) :map-error stream-message))]
+        (write-bytes out bytes end)))))
+
+(fn/private copy [(source wit-type/resource--input-stream) (target wit-type/resource--output-stream)] (result/T unit/T text/T)
+  (match (incoming/streams--input-stream--blocking-read source (i64/from-i32 65536))
+    ((Err (case-closed)) (variant _ Ok ()))
+    ((Err why) (raise (stream-message why)))
+    ((Ok bytes)
+      (do
+        (try/result (write-bytes target bytes 0))
+        (copy source target)))))
+
+; Copies the body and drops its stream and body whether or not reading succeeds.
+(fn/private write-response [(response wit-type/resource--incoming-response) (out wit-type/resource--output-stream)] (result/T unit/T text/T)
+  (let/* [
+    (body (try/result (incoming/types--incoming-response--consume response) :map-error (lambda [_] "response body already taken")))
+    (stream (try/result (incoming/types--incoming-body--stream body) :map-error (lambda [_] "response stream already taken")))
+    (copied (copy stream out))]
+    (do
+      (wit-type/drop--input-stream stream)
+      (wit-type/drop--incoming-body body)
+      copied)))
+
+(fn/private fetch [(source text/T) (out wit-type/resource--output-stream)] (result/T unit/T text/T)
+  (let/* [
+    (request (try/result (build (try/result (parse-url source)))))
+    (pending (try/result (incoming/outgoing-handler--handle request (variant _ None)) :map-error error-message))
+    (response (try/result (await pending)))
+    (status (incoming/types--incoming-response--status response))
+    (written (write-response response out))
+    (_ (wit-type/drop--incoming-response response))
+    (_ (try/result written))]
+    (if (< status 400) (variant _ Ok ()) (raise (text/format "HTTP status " status)))))
+
+; Writes the body to standard output and reports a failed request or an error status on standard error.
+(fn run--run [] (result/T unit/T unit/T)
+  (let/* [
+    (out (incoming/stdout--get-stdout))
+    (outcome (match (incoming/environment--get-arguments)
+      ((:array _ url) (fetch url out))
+      (_ (variant _ Err "expected one URL"))))
+    (_ (wit-type/drop--output-stream out))]
+    (match outcome
+      ((Ok _) (variant _ Ok ()))
+      ((Err why)
+        (let/* [
+          (errors (incoming/stderr--get-stderr))
+          (_ (match (utf8/encode (text/format "web-fetch: " why "\n")) ((Ok bytes) (write-bytes errors bytes 0)) (_ (variant _ Ok ()))))
+          (_ (wit-type/drop--output-stream errors))]
+          (variant _ Err ()))))))

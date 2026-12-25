@@ -50,6 +50,25 @@ curl --data-binary 'hello' http://127.0.0.1:8080/echo
 
 If the request body ends early, the response is cut off instead of ending normally, so clients can detect the failure.
 
+## Fetch a URL through WASI
+
+The [fetch command](web-fetch/main.dx) sends a `GET` request through the WASI HTTP client and writes the response body to standard output.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  (cd app/web-fetch && ../../dx build --workspace ../.. --target command -o "$work/web-fetch.wasm")
+  wasmtime run -W gc=y,tail-call=y,function-references=y -S http=y "$work/web-fetch.wasm" http://127.0.0.1:8080/
+)
+```
+
+This example reads from the [echo service](#serve-http-through-wasi) while it is running.
+The `-S http=y` option grants access to the network.
+A failed request, an incomplete body or a status of 400 or higher prints a message to standard error and exits with status 1.
+The command does not follow redirects.
+
 ## Inspect a synthetic price chart
 
 The [chart](chart/scene.dx) uses the same scene interface as Dusk.

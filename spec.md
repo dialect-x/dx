@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Send an HTTP request from a dX component through the WASI `outgoing-handler` interface.
-Wait for the response with a pollable and check the error result for a refused connection.
+Share generated WASI types and stream helpers between components through a library.
+The [WASI examples](docs/spec/components.md#wasi-command) each define the same resource types and repeat the functions that write bytes and describe stream errors.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -197,6 +197,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 One command [writes or checks all generated adapter modules](docs/spec/components.md#generating-all-adapter-modules) of a component target.
 The [WASI line counter](docs/spec/components.md#wasi-command) uses generated adapters for streams, files and arguments.
 The [WASI HTTP service](docs/spec/components.md#wasi-http-service) implements `incoming-handler` and streams request bodies back.
+The [WASI fetch command](docs/spec/components.md#wasi-http-client) sends requests through `outgoing-handler` and waits with a pollable.
 [Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.
 [Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.
 [Imported strings](docs/spec/components.md#strings) share the canonical allocator with exports and reclaim their argument and result buffers after each call.

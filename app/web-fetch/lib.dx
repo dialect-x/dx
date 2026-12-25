@@ -1,0 +1,7 @@
+; Writes the body of one HTTP response to standard output as a standalone WASI component.
+(library "web-fetch"
+  (target command (component "adapter.dx")
+    (world "dx:web-fetch/command@0.1.0" (path "wit")
+      (depend (path "../../wit/wasi/0.2.6/io"))
+      (depend (path "../../wit/wasi/0.2.6/cli"))
+      (depend (path "../../wit/wasi/0.2.6/http")))))

@@ -80,6 +80,36 @@
 (fn drop--fields [(value resource--fields)] unit/T
   (release-handle--fields (take--fields value)))
 
+; Holds a handle to WIT resource `future-incoming-response` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--future-incoming-response [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--future-incoming-response "wasi:http/types@0.2.6" "[resource-drop]future-incoming-response" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--future-incoming-response [(handle i32/T)] resource--future-incoming-response
+  (new resource--future-incoming-response handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--future-incoming-response [(handle i32/T)] resource--future-incoming-response
+  (let value (new resource--future-incoming-response handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--future-incoming-response handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--future-incoming-response [(value resource--future-incoming-response)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--future-incoming-response [(value resource--future-incoming-response)] i32/T
+  (let handle (borrow--future-incoming-response value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--future-incoming-response [(value resource--future-incoming-response)] unit/T
+  (release-handle--future-incoming-response (take--future-incoming-response value)))
+
 ; Holds a handle to WIT resource `incoming-body` until it is dropped, transferred or no longer lent.
 (struct/opaque resource--incoming-body [(mut handle i32/T) (owned bool/T)])
 
@@ -139,6 +169,36 @@
 ; Drops an owned handle and traps if it was already released or is only lent.
 (fn drop--incoming-request [(value resource--incoming-request)] unit/T
   (release-handle--incoming-request (take--incoming-request value)))
+
+; Holds a handle to WIT resource `incoming-response` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--incoming-response [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--incoming-response "wasi:http/types@0.2.6" "[resource-drop]incoming-response" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--incoming-response [(handle i32/T)] resource--incoming-response
+  (new resource--incoming-response handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--incoming-response [(handle i32/T)] resource--incoming-response
+  (let value (new resource--incoming-response handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--incoming-response handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--incoming-response [(value resource--incoming-response)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--incoming-response [(value resource--incoming-response)] i32/T
+  (let handle (borrow--incoming-response value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--incoming-response [(value resource--incoming-response)] unit/T
+  (release-handle--incoming-response (take--incoming-response value)))
 
 ; Holds a handle to WIT resource `input-stream` until it is dropped, transferred or no longer lent.
 (struct/opaque resource--input-stream [(mut handle i32/T) (owned bool/T)])
@@ -200,6 +260,36 @@
 (fn drop--outgoing-body [(value resource--outgoing-body)] unit/T
   (release-handle--outgoing-body (take--outgoing-body value)))
 
+; Holds a handle to WIT resource `outgoing-request` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--outgoing-request [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--outgoing-request "wasi:http/types@0.2.6" "[resource-drop]outgoing-request" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--outgoing-request [(handle i32/T)] resource--outgoing-request
+  (new resource--outgoing-request handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--outgoing-request [(handle i32/T)] resource--outgoing-request
+  (let value (new resource--outgoing-request handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--outgoing-request handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--outgoing-request [(value resource--outgoing-request)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--outgoing-request [(value resource--outgoing-request)] i32/T
+  (let handle (borrow--outgoing-request value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--outgoing-request [(value resource--outgoing-request)] unit/T
+  (release-handle--outgoing-request (take--outgoing-request value)))
+
 ; Holds a handle to WIT resource `outgoing-response` until it is dropped, transferred or no longer lent.
 (struct/opaque resource--outgoing-response [(mut handle i32/T) (owned bool/T)])
 
@@ -260,6 +350,36 @@
 (fn drop--output-stream [(value resource--output-stream)] unit/T
   (release-handle--output-stream (take--output-stream value)))
 
+; Holds a handle to WIT resource `pollable` until it is dropped, transferred or no longer lent.
+(struct/opaque resource--pollable [(mut handle i32/T) (owned bool/T)])
+
+; Drops a raw handle.
+(import/fn release-handle--pollable "wasi:io/poll@0.2.6" "[resource-drop]pollable" [i32/T] unit/T)
+
+; Wraps an owned handle received through the canonical ABI.
+(fn of-own--pollable [(handle i32/T)] resource--pollable
+  (new resource--pollable handle true))
+
+; Wraps a handle lent until the current export returns.
+(fn of-borrow--pollable [(handle i32/T)] resource--pollable
+  (let value (new resource--pollable handle false)
+    (do
+      (lend (lambda [] (do (set value handle 0) (release-handle--pollable handle))))
+      value)))
+
+; Returns a live handle without giving it up and traps on a released one.
+(fn borrow--pollable [(value resource--pollable)] i32/T
+  (let handle (get value handle) (if (= handle 0) (trap) handle)))
+
+; Gives up an owned handle and traps if it was already released or is only lent.
+(fn take--pollable [(value resource--pollable)] i32/T
+  (let handle (borrow--pollable value)
+    (if (get value owned) (do (set value handle 0) handle) (trap))))
+
+; Drops an owned handle and traps if it was already released or is only lent.
+(fn drop--pollable [(value resource--pollable)] unit/T
+  (release-handle--pollable (take--pollable value)))
+
 ; Holds a handle to WIT resource `response-outparam` until it is dropped, transferred or no longer lent.
 (struct/opaque resource--response-outparam [(mut handle i32/T) (owned bool/T)])
 
@@ -298,6 +418,9 @@
 
 ; Represents WIT variant `method` in case order.
 (enum variant--method (case-get) (case-head) (case-post) (case-put) (case-delete) (case-connect) (case-options) (case-trace) (case-patch) (case-other text/T))
+
+; Represents WIT variant `scheme` in case order.
+(enum variant--scheme (case-HTTP) (case-HTTPS) (case-other text/T))
 
 ; Represents WIT variant `stream-error` in case order.
 (enum variant--stream-error (case-last-operation-failed resource--error) (case-closed))

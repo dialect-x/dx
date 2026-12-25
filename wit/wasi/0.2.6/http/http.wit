@@ -1,13 +1,16 @@
-// Declares the incoming HTTP operations of WASI 0.2.6 used by dX examples.
+// Declares the HTTP operations of WASI 0.2.6 used by dX examples.
 package wasi:http@0.2.6;
 
 interface types {
   use wasi:io/streams@0.2.6.{input-stream, output-stream};
+  use wasi:io/poll@0.2.6.{pollable};
 
   variant method {
     get, head, post, put, delete, connect, options, trace, patch,
     other(string),
   }
+
+  variant scheme { HTTP, HTTPS, other(string) }
 
   // Component types match structurally, so this lists every case.
   variant error-code {
@@ -62,6 +65,7 @@ interface types {
   type field-value = list<u8>;
 
   resource fields {
+    constructor();
     from-list: static func(entries: list<tuple<field-name, field-value>>) -> result<fields, header-error>;
     get: func(name: field-name) -> list<field-value>;
   }
@@ -75,6 +79,20 @@ interface types {
     consume: func() -> result<incoming-body>;
   }
 
+  resource outgoing-request {
+    constructor(headers: headers);
+    set-path-with-query: func(path-with-query: option<string>) -> result;
+    set-scheme: func(scheme: option<scheme>) -> result;
+    set-authority: func(authority: option<string>) -> result;
+  }
+
+  resource request-options;
+
+  resource future-incoming-response {
+    subscribe: func() -> pollable;
+    get: func() -> option<result<result<incoming-response, error-code>>>;
+  }
+
   resource incoming-body {
     %stream: func() -> result<input-stream>;
   }
@@ -84,6 +102,11 @@ interface types {
   }
 
   type status-code = u16;
+
+  resource incoming-response {
+    status: func() -> status-code;
+    consume: func() -> result<incoming-body>;
+  }
 
   resource outgoing-response {
     constructor(headers: headers);
@@ -95,6 +118,12 @@ interface types {
     write: func() -> result<output-stream>;
     finish: static func(this: outgoing-body, trailers: option<trailers>) -> result<_, error-code>;
   }
+}
+
+interface outgoing-handler {
+  use types.{outgoing-request, request-options, future-incoming-response, error-code};
+  handle: func(request: outgoing-request, options: option<request-options>)
+    -> result<future-incoming-response, error-code>;
 }
 
 interface incoming-handler {

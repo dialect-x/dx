@@ -51,6 +51,12 @@ app/web-echo/lib.dx web-echo
 app/web-echo/main.dx web-echo
 app/web-echo/wit-type.dx web-echo
 app/web-echo/wit/service.wit web-echo
+app/web-fetch/adapter.dx web-fetch
+app/web-fetch/incoming.dx web-fetch
+app/web-fetch/lib.dx web-fetch
+app/web-fetch/main.dx web-fetch
+app/web-fetch/wit-type.dx web-fetch
+app/web-fetch/wit/command.wit web-fetch
 host/README.md provider
 host/solver/provider.json provider
 host/viewport-browser.json component-imports provider
@@ -229,7 +235,7 @@ verify/utf16-law.dx utf16-law
 verify/utf16.test.dx utf16-law
 wit/label/0.1.0/label.wit component-string
 wit/motion/0.1.0/simulation.wit component motion provider
-wit/wasi/0.2.6/cli/cli.wit line-count
+wit/wasi/0.2.6/cli/cli.wit line-count web-fetch
 wit/wasi/0.2.6/filesystem/filesystem.wit line-count
-wit/wasi/0.2.6/http/http.wit web-echo
-wit/wasi/0.2.6/io/io.wit line-count web-echo
+wit/wasi/0.2.6/http/http.wit web-echo web-fetch
+wit/wasi/0.2.6/io/io.wit line-count web-echo web-fetch
