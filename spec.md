@@ -120,6 +120,9 @@ The [viewport package](wit/viewport/0.1.0) defines its interface and world in se
 Named component builds support [output directories](docs/spec/components.md#component-output-directories) with `--out-dir DIR`.
 The launcher publishes the adapted core and component together through `artifacts.json` and reuses identical files.
 
+The [reference recovery checks](tests/wasm/reference-recovery/run.sh) exercise abstract reference arrays, exception payloads and nullable fields without Node.
+V8 checks JavaScript object identity and argument conversion against the same Wasm fixtures.
+
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
@@ -132,7 +135,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move portable abstract reference array checks from `tests/reference-array-recovery.mjs` to the Node-free Wasm runner.
+Move nested and recursive array checks from `tests/reference-array-recovery.mjs` to the Node-free Wasm runner.
+Preserve coverage of long alias chains and mismatched recursive types.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

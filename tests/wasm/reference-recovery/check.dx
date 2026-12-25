@@ -5,6 +5,12 @@
   (cli/println (text/format name "|" index "|(module (func (export \"bad\") (param "
     input ") (result " output ") " body "))")))
 
+(fn/private reject-storage [(name text/T) (body text/T) (index i32/T)] unit/T
+  (cli/println (text/format name "|" index "|(module "
+    "(type $box (struct (field (mut (ref i31))))) (type $field (struct (field i31ref))) "
+    "(type $full (array (mut (ref i31)))) (type $maybe (array (mut i31ref))) "
+    "(type $any (array (mut eqref))) (data \"\") (func (export \"bad\") " body "))")))
+
 ; Emits invalid uses of external and internal references with the first rejected instruction.
 (fn main [] unit/T
   (do
@@ -15,4 +21,19 @@
     (reject "internal-compare" "anyref" "i32" "local.get 0 local.get 0 ref.eq" 2)
     (reject "internal-null" "anyref" "i32" "ref.null any ref.null any ref.eq" 2)
     (reject "internal-integer" "anyref" "i32" "local.get 0 i31.get_s" 1)
-    (reject "internal-length" "anyref" "i32" "local.get 0 array.len" 1)))
+    (reject "internal-length" "anyref" "i32" "local.get 0 array.len" 1)
+    (reject-storage "field-default" "struct.new_default $box drop" 0)
+    (reject-storage "field-null" "ref.null i31 struct.new $box drop" 1)
+    (reject-storage "field-set" "i32.const 0 ref.i31 struct.new $box ref.null none struct.set $box 0" 4)
+    (reject-storage "field-kind" "ref.null array struct.new $field drop" 1)
+    (reject-storage "array-default" "i32.const 1 array.new_default $full drop" 1)
+    (reject-storage "array-repeat" "ref.null i31 i32.const 0 array.new $full drop" 2)
+    (reject-storage "array-fixed" "ref.null i31 array.new_fixed $full 1 drop" 1)
+    (reject-storage "array-set" "array.new_fixed $full 0 i32.const 0 ref.null none array.set $full" 3)
+    (reject-storage "array-fill" "array.new_fixed $full 0 i32.const 0 ref.null none i32.const 0 array.fill $full" 4)
+    (reject-storage "array-copy" "array.new_fixed $full 0 i32.const 0 array.new_fixed $maybe 0 i32.const 0 i32.const 0 array.copy $full $maybe" 5)
+    (reject-storage "array-widen" "array.new_fixed $maybe 0 i32.const 0 array.new_fixed $any 0 i32.const 0 i32.const 0 array.copy $maybe $any" 5)
+    (reject-storage "array-get" "array.new_fixed $maybe 0 i32.const 0 array.get $any drop" 2)
+    (reject-storage "array-kind" "ref.null struct array.new_fixed $maybe 1 drop" 1)
+    (reject-storage "array-data" "i32.const 0 i32.const 0 array.new_data $any 0 drop" 2)
+    (reject-storage "array-init" "array.new_fixed $any 0 i32.const 0 i32.const 0 i32.const 0 array.init_data $any 0" 4)))

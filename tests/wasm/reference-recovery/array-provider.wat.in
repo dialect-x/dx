@@ -1,0 +1,13 @@
+(module
+  (type $slots (array (mut (ref null @kind@))))
+  (type $full (array (mut (ref @kind@))))
+  (func (export "create") (param i32) (result (ref $slots))
+    local.get 0 array.new_default $slots)
+  (func (export "fixed") (param (ref @kind@)) (result (ref $slots))
+    ref.null @kind@ local.get 0 ref.null none array.new_fixed $slots 3)
+  (func (export "repeat") (param (ref null @kind@)) (result (ref $slots))
+    local.get 0 i32.const 3 array.new $slots)
+  (func (export "full") (param (ref @kind@)) (result (ref $full))
+    local.get 0 i32.const 2 array.new $full)
+  (func (export "read") (param (ref null $slots) i32) (result (ref null @kind@))
+    local.get 0 local.get 1 array.get $slots))

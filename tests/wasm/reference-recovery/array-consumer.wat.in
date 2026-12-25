@@ -1,0 +1,18 @@
+(module
+  (type $full (array (mut (ref @kind@))))
+  (type $slots (array (mut (ref null @kind@))))
+  (type $any (array (mut eqref)))
+  (import "p" "read" (func $read (param (ref null $slots) i32) (result (ref null @kind@))))
+  (func (export "swap") (param (ref null $slots) (ref null @kind@)) (result (ref null @kind@))
+    local.get 0 i32.const 1 call $read
+    local.get 0 i32.const 1 local.get 1 array.set $slots)
+  (func (export "fill") (param (ref null $slots) (ref null @kind@))
+    local.get 0 i32.const 0 local.get 1 i32.const 3 array.fill $slots)
+  (func (export "copy") (param (ref null $slots) (ref null $full))
+    local.get 0 i32.const 1 local.get 1 i32.const 0 i32.const 2 array.copy $slots $full)
+  (func (export "widen") (param (ref $slots)) (result eqref) (local (ref $any))
+    i32.const 1 array.new_default $any local.tee 1 i32.const 0
+    local.get 0 i32.const 1 i32.const 1 array.copy $any $slots
+    local.get 1 i32.const 0 array.get $any)
+  (func (export "clear") (param (ref null $slots))
+    local.get 0 i32.const 1 ref.null @kind@ array.set $slots))

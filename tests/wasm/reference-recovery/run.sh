@@ -28,7 +28,7 @@ WAT
   grep -Fq "] $name" "$work/$mode-echo.dx"
   grep -Fq "\"echo\" [$name] $name" "$work/$mode-relay.dx"
 done
-for module in storage convert; do
+for module in storage convert field; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
   recover_source "$module" "$module-all"
 done
@@ -45,6 +45,8 @@ done
 source "$fixtures/selection.sh"
 source "$fixtures/exchange.sh"
 source "$fixtures/alias.sh"
+source "$fixtures/array.sh"
+prepare_arrays
 prepare_aliases
 prepare_exchange
 for module in channels select; do
@@ -53,9 +55,9 @@ done
 recover_source channels select-channel channel
 recover_source select select-choose choose
 recover_source select select-maybe maybe
-compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packed packed-client \
+compile_recovered {required,nullable}-{echo,relay} storage-all convert-all field-all packed packed-client \
   "${locals[@]}" select-{channel,choose,maybe} swap-one "${exchange_names[@]/%/-one}" \
-  message "${alias_names[@]/%/-one}"
+  message "${alias_names[@]/%/-one}" "${array_names[@]}"
 
 {
   for mode in required nullable; do
@@ -74,6 +76,10 @@ compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packe
   for module in storage storage-all; do
     binary_module "$module" '$storage'
     cat "$fixtures/storage.wast"
+  done
+  for module in field field-all; do
+    binary_module "$module"
+    cat "$fixtures/field.wast"
   done
   for module in convert convert-all; do
     binary_module "$module"
@@ -97,6 +103,7 @@ compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packe
   selection_checks
   exchange_checks
   alias_checks
+  array_checks
   binary_module packed 'definition $packed'
   binary_module packed-client 'definition $client'
   while read -r seed expected; do
@@ -121,4 +128,4 @@ EOF
 2147483647 0
 CASES
 } >"$work/check.wast"
-wasmtime wast -W gc=y,function-references=y "$work/check.wast"
+wasmtime wast -W gc=y,function-references=y,exceptions=y "$work/check.wast"

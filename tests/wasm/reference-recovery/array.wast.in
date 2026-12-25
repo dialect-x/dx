@@ -1,0 +1,50 @@
+(module
+  (type $record (struct))
+  (type $buf (array (mut i8)))
+  (type $slots (array (mut (ref null @kind@))))
+  (type $full (array (mut (ref @kind@))))
+  (import "p" "create" (func $create (param i32) (result (ref $slots))))
+  (import "p" "fixed" (func $fixed (param (ref @kind@)) (result (ref $slots))))
+  (import "p" "repeat" (func $repeat (param (ref null @kind@)) (result (ref $slots))))
+  (import "p" "full" (func $full-array (param (ref @kind@)) (result (ref $full))))
+  (import "p" "read" (func $read (param (ref null $slots) i32) (result (ref null @kind@))))
+  (import "c" "swap" (func $swap (param (ref null $slots) (ref null @kind@)) (result (ref null @kind@))))
+  (import "c" "fill" (func $fill (param (ref null $slots) (ref null @kind@))))
+  (import "c" "copy" (func $copy (param (ref null $slots) (ref null $full))))
+  (import "c" "widen" (func $widen (param (ref $slots)) (result eqref)))
+  (import "c" "clear" (func $clear (param (ref null $slots))))
+  (func $check (param (ref $slots) eqref eqref eqref) (result i32)
+    local.get 0 i32.const 0 call $read local.get 1 ref.eq
+    local.get 0 i32.const 1 call $read local.get 2 ref.eq i32.and
+    local.get 0 i32.const 2 call $read local.get 3 ref.eq i32.and)
+  (func (export "run") (result i32)
+    (local $a (ref @kind@)) (local $b (ref @kind@)) (local $v (ref $slots))
+    @first@ local.set $a
+    @second@ local.set $b
+    i32.const 3 call $create ref.null eq ref.null eq ref.null eq call $check
+    ref.null none call $repeat ref.null eq ref.null eq ref.null eq call $check i32.and
+    local.get $b call $repeat local.get $b local.get $b local.get $b call $check i32.and
+    local.get $a call $fixed local.tee $v ref.null eq local.get $a ref.null eq call $check i32.and
+    local.get $v local.get $b call $swap local.get $a ref.eq i32.and
+    local.get $v call $widen local.get $b ref.eq i32.and
+    local.get $v call $clear
+    local.get $v call $widen ref.is_null i32.and
+    local.get $v local.get $b call $fill
+    local.get $v local.get $b local.get $b local.get $b call $check i32.and
+    local.get $v ref.null none call $fill
+    local.get $v ref.null eq ref.null eq ref.null eq call $check i32.and
+    local.get $v local.get $a call $full-array call $copy
+    local.get $v ref.null eq local.get $a local.get $a call $check i32.and)
+  (func (export "source") i32.const 3 call $create ref.null none call $copy)
+  (func (export "destination") ref.null none @first@ call $full-array call $copy)
+  (func (export "fill") ref.null none ref.null none call $fill)
+  (func (export "clear") ref.null none call $clear)
+  (func (export "read") ref.null none i32.const 0 call $read drop)
+  (func (export "bounds") i32.const 3 call $create i32.const 3 call $read drop))
+(assert_return (invoke "run") (i32.const 1))
+(assert_trap (invoke "source") "null reference")
+(assert_trap (invoke "destination") "null reference")
+(assert_trap (invoke "fill") "null reference")
+(assert_trap (invoke "clear") "null reference")
+(assert_trap (invoke "read") "null reference")
+(assert_trap (invoke "bounds") "out of bounds array access")

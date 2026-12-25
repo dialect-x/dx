@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+
+function arrayFixture(name, kind) {
+  const path = new URL('./wasm/reference-recovery/array-' + name + '.wat.in', import.meta.url)
+  return readFileSync(path, 'utf8').replaceAll('@kind@', kind)
+}
 
 function instance(bytes, imports) {
   return new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
 }
 
-export function checkReferenceArrayRecovery(compile, {assemble, recover, recoverAll}) {
+export function checkReferenceArrayRecovery(compile, {assemble, recoverAll}) {
   const make = instance(assemble(`(module
     (type $record (struct (field i32)))
     (type $buf (array (mut i8)))
@@ -16,37 +22,8 @@ export function checkReferenceArrayRecovery(compile, {assemble, recover, recover
     ['struct', make.record(), make.record()],
     ['array', make.buf(), make.buf()],
   ]) {
-    const provider = assemble(`(module
-      (type $slots (array (mut (ref null ${kind}))))
-      (type $full (array (mut (ref ${kind}))))
-      (func (export "create") (param i32) (result (ref $slots))
-        local.get 0 array.new_default $slots)
-      (func (export "fixed") (param (ref ${kind})) (result (ref $slots))
-        ref.null ${kind} local.get 0 ref.null none array.new_fixed $slots 3)
-      (func (export "repeat") (param (ref null ${kind})) (result (ref $slots))
-        local.get 0 i32.const 3 array.new $slots)
-      (func (export "full") (param (ref ${kind})) (result (ref $full))
-        local.get 0 i32.const 2 array.new $full)
-      (func (export "read") (param (ref null $slots) i32) (result (ref null ${kind}))
-        local.get 0 local.get 1 array.get $slots))`)
-    const consumer = assemble(`(module
-      (type $full (array (mut (ref ${kind}))))
-      (type $slots (array (mut (ref null ${kind}))))
-      (type $any (array (mut eqref)))
-      (import "p" "read" (func $read (param (ref null $slots) i32) (result (ref null ${kind}))))
-      (func (export "swap") (param (ref null $slots) (ref null ${kind})) (result (ref null ${kind}))
-        local.get 0 i32.const 1 call $read
-        local.get 0 i32.const 1 local.get 1 array.set $slots)
-      (func (export "fill") (param (ref null $slots) (ref null ${kind}))
-        local.get 0 i32.const 0 local.get 1 i32.const 3 array.fill $slots)
-      (func (export "copy") (param (ref null $slots) (ref null $full))
-        local.get 0 i32.const 1 local.get 1 i32.const 0 i32.const 2 array.copy $slots $full)
-      (func (export "widen") (param (ref $slots)) (result eqref) (local (ref $any))
-        i32.const 1 array.new_default $any local.tee 1 i32.const 0
-        local.get 0 i32.const 1 i32.const 1 array.copy $any $slots
-        local.get 1 i32.const 0 array.get $any)
-      (func (export "clear") (param (ref null $slots))
-        local.get 0 i32.const 1 ref.null ${kind} array.set $slots))`)
+    const provider = assemble(arrayFixture('provider', kind))
+    const consumer = assemble(arrayFixture('consumer', kind))
     assert.ok(WebAssembly.validate(provider), kind)
     assert.ok(WebAssembly.validate(consumer), kind)
     const providers = [provider, compile(recoverAll(provider))]
@@ -61,141 +38,25 @@ export function checkReferenceArrayRecovery(compile, {assemble, recover, recover
         const p = instance(bytes)
         const api = instance(client, {p})
         const values = p.fixed(first)
-        const read = a => [0, 1, 2].map(i => p.read(a, i))
-        const check = (a, expected) => read(a).forEach((value, i) => assert.equal(value, expected[i], kind))
-        check(p.create(3), [null, null, null])
-        check(p.repeat(null), [null, null, null])
-        check(p.repeat(second), [second, second, second])
-        check(values, [null, first, null])
+        // Check identity and argument conversion across the JavaScript boundary.
         assert.equal(api.swap(values, second), first)
         assert.equal(api.widen(values), second)
-        api.clear(values)
-        assert.equal(api.widen(values), null)
-        api.fill(values, second)
-        check(values, [second, second, second])
-        api.fill(values, null)
-        check(values, [null, null, null])
         api.copy(values, p.full(first))
-        check(values, [null, first, first])
-        assert.throws(() => api.copy(values, null), WebAssembly.RuntimeError)
-        assert.throws(() => api.copy(null, p.full(first)), WebAssembly.RuntimeError)
-        assert.throws(() => api.fill(null, null), WebAssembly.RuntimeError)
-        assert.throws(() => api.clear(null), WebAssembly.RuntimeError)
-        assert.throws(() => p.read(null, 0), WebAssembly.RuntimeError)
-        assert.throws(() => p.read(values, 3), WebAssembly.RuntimeError)
+        assert.equal(p.read(values, 2), first)
         assert.throws(() => p.read(p.full(first), 0), TypeError)
       }
     }
   }
-
-  // Keep exception references inside Wasm and compare tag plus payload.
-  const save = assemble(`(module
-    (type $slots (array (mut exnref)))
-    (func (export "save") (param (ref exn)) (result exnref) (local (ref $slots))
-      i32.const 1 array.new_default $slots local.tee 1
-      i32.const 0 local.get 0 array.set $slots
-      local.get 1 i32.const 0 array.get $slots))`)
-  const probe = assemble(`(module
-    (import "p" "save" (func $save (param (ref exn)) (result exnref)))
-    (tag $tag (param i32))
-    (func (export "probe") (result i32)
-      block (result i32)
-        try_table (catch $tag 0)
-          block (result (ref exn))
-            try_table (catch_all_ref 0) i32.const 42 throw $tag end unreachable
-          end
-          call $save throw_ref
-        end unreachable
-      end))`)
-  for (const bytes of [save, compile(recover(save, 'save'))]) {
-    assert.equal(instance(probe, {p: instance(bytes)}).probe(), 42)
-  }
-
-  const mixed = assemble(`(module
-    (type $nodes (array (mut eqref)))
-    (type $record (struct (field i32)))
-    (func (export "mixed") (result i32) (local (ref $nodes))
-      i32.const 5 struct.new $record ref.null i31 i32.const 1 ref.i31
-      array.new_fixed $nodes 3 local.tee 0 i32.const 1 local.get 0 array.set $nodes
-      local.get 0 local.get 0 i32.const 1 array.get $nodes ref.eq))`)
-  for (const bytes of [mixed, compile(recover(mixed, 'mixed'))]) {
-    assert.equal(instance(bytes).mixed(), 1)
-  }
-
-  for (const body of [
-    'i32.const 1 array.new_default $full drop',
-    'ref.null i31 i32.const 0 array.new $full drop',
-    'ref.null i31 array.new_fixed $full 1 drop',
-    'array.new_fixed $full 0 i32.const 0 ref.null none array.set $full',
-    'array.new_fixed $full 0 i32.const 0 ref.null none i32.const 0 array.fill $full',
-    'array.new_fixed $full 0 i32.const 0 array.new_fixed $maybe 0 i32.const 0 i32.const 0 array.copy $full $maybe',
-    'array.new_fixed $maybe 0 i32.const 0 array.new_fixed $any 0 i32.const 0 i32.const 0 array.copy $maybe $any',
-    'array.new_fixed $maybe 0 i32.const 0 array.get $any drop',
-    'ref.null struct array.new_fixed $maybe 1 drop',
-    'i32.const 0 i32.const 0 array.new_data $any 0 drop',
-    'array.new_fixed $any 0 i32.const 0 i32.const 0 i32.const 0 array.init_data $any 0',
-  ]) {
-    const invalid = assemble(`(module
-      (type $full (array (mut (ref i31))))
-      (type $maybe (array (mut i31ref)))
-      (type $any (array (mut eqref)))
-      (data "")
-      (func (export "bad") ${body}))`)
-    assert.equal(WebAssembly.validate(invalid), false, body)
-    assert.equal(recover(invalid, 'bad'), 'invalid', body)
-  }
 }
 
-export function checkReferenceFields(compile, {assemble, recover, recoverAll}) {
-  const module = assemble(`(module
-    (type $step (func (param i32) (result i32)))
-    (type $box (struct (field (mut eqref)) (field arrayref) (field structref)
-      (field (mut (ref null $step))) (field funcref) (field exnref)))
-    (type $required (struct (field (ref i31)) (field (ref $step))))
-    (type $leaf (struct))
-    (type $buf (array (mut i8)))
-    (func $inc (type $step) local.get 0 i32.const 1 i32.add)
-    (elem declare func $inc)
-    (func (export "defaults") (result i32) (local (ref $box))
-      struct.new_default $box local.tee 0 struct.get $box 0 ref.is_null
-      local.get 0 struct.get $box 1 ref.is_null i32.add
-      local.get 0 struct.get $box 2 ref.is_null i32.add
-      local.get 0 struct.get $box 3 ref.is_null i32.add
-      local.get 0 struct.get $box 4 ref.is_null i32.add
-      local.get 0 struct.get $box 5 ref.is_null i32.add)
-    (func (export "swap") (param eqref eqref) (result eqref) (local (ref $box))
-      local.get 0 array.new_fixed $buf 0 struct.new $leaf ref.null $step ref.func $inc ref.null exn
-      struct.new $box local.tee 2 struct.get $box 0
-      local.get 2 local.get 1 struct.set $box 0)
-    (func (export "call") (param i32) (result i32) (local (ref $box))
-      struct.new_default $box local.tee 1 ref.func $inc struct.set $box 3
-      local.get 0 local.get 1 struct.get $box 3 call_ref $step)
-    (func (export "nullCall") (result i32)
-      i32.const 0 struct.new_default $box struct.get $box 3 call_ref $step)
-    (func (export "present") (result i32) (local (ref $required))
-      i32.const 41 ref.i31 ref.func $inc struct.new $required local.tee 0
-      struct.get $required 0 i31.get_s local.get 0 struct.get $required 1 call_ref $step))`)
-  assert.ok(WebAssembly.validate(module))
+export function checkReferenceFields(compile, {assemble, recoverAll}) {
+  const path = new URL('./wasm/reference-recovery/field.wat', import.meta.url)
+  const module = assemble(readFileSync(path, 'utf8'))
   const marker = instance(assemble('(module (type (struct)) (func (export "new") (result eqref) struct.new 0))')).new()
   for (const bytes of [module, compile(recoverAll(module))]) {
     const api = instance(bytes)
-    assert.equal(api.defaults(), 6)
     assert.equal(api.swap(marker, null), marker)
     assert.equal(api.swap(null, marker), null)
-    assert.equal(api.call(13), 14)
-    assert.throws(api.nullCall, WebAssembly.RuntimeError)
-    assert.equal(api.present(), 42)
-  }
-  for (const body of [
-    'struct.new_default $box drop',
-    'ref.null i31 struct.new $box drop',
-    'i32.const 0 ref.i31 struct.new $box ref.null none struct.set $box 0',
-    'ref.null array struct.new $maybe drop',
-  ]) {
-    const invalid = assemble(`(module (type $box (struct (field (mut (ref i31)))))
-      (type $maybe (struct (field i31ref))) (func (export "bad") ${body}))`)
-    assert.equal(WebAssembly.validate(invalid), false, body)
-    assert.equal(recover(invalid, 'bad'), 'invalid', body)
   }
 }
 
