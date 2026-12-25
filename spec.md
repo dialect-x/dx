@@ -119,7 +119,7 @@ The [viewport package](wit/viewport/0.1.0) defines its interface and world in se
 
 A [component target](docs/spec/components.md) can select a world from `wit/` beside `lib.dx` without a path clause.
 Use `(path "...")` after the world name for a shared WIT package and list additional packages with `depend` in either form.
-Use `dx build --target NAME --out-dir DIR` to publish both guest artifacts and read [the inventory](docs/spec/components.md#component-output-directories) at `DIR/artifacts.json` to find each by role.
+The [viewport checks](tests/component-host.mjs) build once with `--out-dir` and use [the inventory](docs/spec/components.md#component-output-directories) to run the component on Wasmtime and the core module through the browser adapter.
 
 Library discovery now reads [`lib.dx`](docs/spec/dependencies.md#checking-a-library-declaration) beside the entry file.
 Rename `dx.lib` to `lib.dx`, update Git pins to migrated providers and run `dx fetch` to rebuild the lockfile.
@@ -136,8 +136,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Use a single component output inventory for the native and browser viewport hosts.
-Verify that each host runs the correct artifact and preserves the interface checks.
+Include package-local `wit/*.wit` sources in pinned Git library snapshots.
+Verify multi-file inventories, offline reuse and diagnostics for changed or missing WIT files.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

@@ -8,8 +8,7 @@ import {bindWidget} from '../host/viewport.mjs'
 const work = mkdtempSync(join(tmpdir(), 'dx viewport '))
 const sdk = process.env.WASMTIME_C_API || join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'dx/wasmtime-v48.0.11')
 const host = join(work, 'viewport')
-const guest = join(work, 'widget.wasm')
-const core = join(work, 'core.wasm')
+const bundle = join(work, 'guest')
 const metrics = 'dx:viewport/metrics@0.1.0'
 const newer = 'dx:viewport/metrics@0.1.1'
 
@@ -32,8 +31,11 @@ try {
   execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror',
     '-I' + join(sdk, 'include'), 'host/viewport.c', join(sdk, 'lib/libwasmtime.so'),
     '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
-  execFileSync(resolve('dx'), ['build', '--workspace', resolve('.'), '--target', 'widget', '-o', guest], {cwd: 'app/viewport'})
-  execFileSync(resolve('dx'), ['build', '--workspace', resolve('.'), '--module', '--target', 'widget', '-o', core], {cwd: 'app/viewport'})
+  execFileSync(resolve('dx'), ['build', '--workspace', resolve('.'), '--target', 'widget', '--out-dir', bundle], {cwd: 'app/viewport'})
+  const inventory = JSON.parse(readFileSync(join(bundle, 'artifacts.json'), 'utf8'))
+  assert.equal(inventory.format, 'dx-artifacts-v1')
+  assert.equal(inventory.component.target, 'widget')
+  const {component: guest, core} = Object.fromEntries(inventory.files.map(({role, path}) => [role, join(bundle, path)]))
   const module = new WebAssembly.Module(readFileSync(core))
   invoke([guest, 50], /imports instance .dx:viewport\/metrics@0\.1\.0./)
   assert.throws(() => bindWidget(module), /Missing allowWidth/)

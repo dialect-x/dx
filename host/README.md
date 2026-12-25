@@ -178,6 +178,10 @@ Expect a missing import diagnostic followed by `375`.
 An odd spare pixel stays on the right.
 A negative or oversized widget returns `-1`.
 
+To run both hosts from one build, use `(cd app/viewport && ../../dx build --workspace ../.. --target widget --out-dir out)`.
+Read [the inventory](../docs/spec/components.md#component-output-directories) at `app/viewport/out/artifacts.json` and resolve each file path relative to `app/viewport/out/`.
+The [host test](../tests/component-host.mjs) passes the `component` file to the C executable and the `core` file to the JavaScript adapter.
+
 ### Browser and headless JavaScript
 
 Build the same widget with `(cd app/viewport && ../../dx build --workspace ../.. --module --target widget)`.
