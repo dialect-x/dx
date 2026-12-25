@@ -99,7 +99,7 @@ def check_providers(root):
     run(2, *command, 'browser', invalid=True)
 
     # WIT signedness changes without a core type change.
-    wit = root / 'wit/viewport/0.1.0/widget.wit'
+    wit = root / 'wit/viewport/0.1.0/metrics.wit'
     wit.write_bytes(wit.read_bytes().replace(b'width: func() -> s32', b'width: func() -> u32', 1))
     mismatch = widget('incompatible', *web, '--provider', browser, *grant)
     reason = mismatch['candidates'][0]['reasons'][0]
@@ -115,8 +115,7 @@ def check_providers(root):
 
     # An imported resource can require host behavior without listing a freestanding function.
     wit.write_bytes(b'''package dx:viewport@0.1.0;
-    interface metrics { resource window; }
-    world widget { import metrics; export center: func(x: s32) -> s32; }''')
+    interface metrics { resource window; }''')
     entry.write_bytes(b'''(import/fn drop "dx:viewport/metrics@0.1.0" "[resource-drop]window" [i32/T] unit/T)
 (fn center [(x i32/T)] i32/T (do (drop x) x))''')
     error = run(1, *command, *linux, viewport, invalid=True)

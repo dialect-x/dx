@@ -27,6 +27,7 @@ The [motion example](../../wit/README.md#motion) wraps a core dX module in the `
 The standalone component test checks scalar results against the core module and rejects unknown worlds, incorrect versions and mismatched export signatures.
 
 [Named components](../../.claude/skills/dx/references/commands/targets.md#named-components) select one world from a local WIT package.
+The package directory can contain several WIT files, as in the [viewport example](../../wit/viewport/0.1.0).
 List additional package directories explicitly on the world, including transitive dependencies.
 The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.

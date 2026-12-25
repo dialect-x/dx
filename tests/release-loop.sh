@@ -1428,7 +1428,7 @@ check_component_target() (
   mkdir -p "$work/component workspace"/{app/viewport,wit/viewport/0.1.0}
   cd "$work/component workspace/app/viewport"
   cp "$source/app/viewport"/{dx.lib,widget.dx} .
-  cp "$source/wit/viewport/0.1.0/widget.wit" "$wit/"
+  cp "$source/wit/viewport/0.1.0/"*.wit "$wit/"
   cp "$source/host/viewport-native.json" provider.json
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget

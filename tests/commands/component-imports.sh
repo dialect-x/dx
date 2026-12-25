@@ -59,7 +59,9 @@ def requirements():
     (target tool (command "main.dx")))''')
     (app / 'widget.dx').write_text('(import layout/place) (fn center [(size i32/T)] i32/T (place/center size))')
     (app / 'main.dx').write_text('(fn main [] unit/T ())')
-    (app / 'widget.wit').write_bytes(Path('wit/viewport/0.1.0/widget.wit').read_bytes())
+    for contract in Path('wit/viewport/0.1.0').glob('*.wit'):
+        with (app / contract.name).open('xb') as target:
+            target.write(contract.read_bytes())
     (layout / 'dx.lib').write_text('(library "layout" (expose place) (depend metrics (path "../metrics")))')
     (layout / 'place.dx').write_text('(import metrics/screen) (fn center [(size i32/T)] i32/T (- (screen/width) size))')
     (metrics / 'dx.lib').write_text('(library "metrics" (expose screen))')
