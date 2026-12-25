@@ -1,0 +1,61 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/wasm)
+
+(fn/private read [(file text/T)] byte-array/T
+  (match (cli/read-file-bytes file 1048576) ((Ok bytes) bytes) (_ (trap))))
+
+(fn/private exports [(bytes byte-array/T)] (list/T wasm/Export)
+  (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+
+(fn/private find [(items (list/T wasm/Export)) (name text/T)] wasm/Export
+  (match (list/find items (lambda [item] (text/= (get item name) name)))
+    ((Some item) item)
+    (_ (trap))))
+
+(fn/private same [(a wasm/Export) (b wasm/Export)] bool/T
+  (and (text/= (get a name) (get b name))
+    (match (get a kind)
+      ((Function) (match (get b kind) ((Function) true) (_ false)))
+      ((Table) (match (get b kind) ((Table) true) (_ false)))
+      ((Global) (match (get b kind) ((Global) true) (_ false)))
+      (_ false))))
+
+; A direct re-export must point at the imported function itself.
+(fn/private identity [(bytes byte-array/T) (items (list/T wasm/Export)) (name text/T) (stored bool/T)] bool/T
+  (let/* [
+    (index (get (find items "again") index))
+    (imports (match (wasm/imports bytes) ((Ok entries) entries) (_ (trap))))
+    (functions (list/filter imports (lambda [item] (match (get item descriptor) ((Function _) true) (_ false)))))
+    (imported (array/get (array/of-list functions) index))]
+    (and (text/= (get imported name) name)
+      (text/= (get imported module) (if (text/= name "step") "api" "lib"))
+      (if stored
+        (and
+          (match (wasm/defined-globals bytes)
+            ((Ok (Link {initializer (Link (RefFunc i) (Link (End) (Empty)))} (Empty))) (= i index))
+            (_ false))
+          (match (wasm/defined-tables bytes)
+            ((Ok (Link {initializer (Some (Link (RefFunc i) (Link (End) (Empty))))} (Empty))) (= i index))
+            (_ false)))
+        true))))
+
+; Verifies ordered exports and the identities of callbacks forwarded through imports.
+(fn main [] unit/T
+  (let ok (match (cli/args)
+    ((:array "identity" file name)
+      (let bytes (read file) (identity bytes (exports bytes) name false)))
+    ((:array "stored" file)
+      (let bytes (read file) (identity bytes (exports bytes) "read" true)))
+    ((:array source target :rest names)
+      (let/* [
+        (before (exports (read source)))
+        (after (exports (read target)))
+        (expected (if (= (array/length names) 0) before
+          (list/map (list/of-array names) (lambda [name] (find before name)))))]
+        (and (= (list/length expected) (list/length after))
+          (list/all (list/zip-with expected after same) (lambda [ok] ok)))))
+    (_ false))
+    (if ok () (do (cli/eprintln "Unexpected callback exports or identity") (cli/exit 1)))))

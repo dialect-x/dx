@@ -84,6 +84,7 @@ Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading
 When an open and a final function type have identical slots, name both types explicitly in the [WAST client](../../../../../tests/wasm/cli-indirect-recovery/open.wast).
 An abbreviated parameter and result list can resolve to the open type.
 Check that the matching imports link and substituting the final function for the open one fails.
+Use `cli-callback-recovery` for grouped exports, record fields and multi-result callbacks before and after recovery.
 Add `cli-recovery cli-array-recovery` to cover the remaining file-based recovery checks.
 For recovered source formatting, start with `tests/commands.sh recover-format` to run the branch and loop round trips in isolation.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.

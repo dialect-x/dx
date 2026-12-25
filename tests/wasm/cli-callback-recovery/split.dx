@@ -1,0 +1,20 @@
+(import std/pair)
+
+; Returns an integer and its widened successor.
+(fn/type Split (FnRef i32/T [i32/T i64/T]))
+
+; Stores a multi-result callback in the same recursion group.
+(struct Box [(split Split)])
+(wasm/rec [Split Box])
+
+; Supplies both native results.
+(fn split [(n i32/T)] (pair/T i32/T i64/T) :wasm/type Split
+  (pair/make n (i64/from-i32 (+ n 1))))
+
+; Combines the direct first result with the second result from the stored reference.
+(fn read [(n i32/T)] i32/T
+  (let/* [
+    ([x _] (split n))
+    (box (new Box (ref/values split)))
+    ([_ y] (apply (get box split) n))]
+    (+ x (i64/low-bits y))))

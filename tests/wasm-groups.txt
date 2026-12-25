@@ -89,5 +89,6 @@ wasm-sections command
 cli-imports command
 cli-diagnostics command
 cli-indirect-recovery command
+cli-callback-recovery command
 cli-recovery command
 cli-array-recovery command

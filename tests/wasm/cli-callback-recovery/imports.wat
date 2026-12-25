@@ -1,0 +1,13 @@
+(module
+  (rec (type $box (struct (field (ref $cb)))) (type $cb (func (result externref))))
+  (type $plain (func (result externref)))
+  (import "lib" "read" (func $read (type $cb)))
+  (import "lib" "plain" (func $plain (type $plain)))
+  (export "again" (func $read))
+  (global (export "saved") (ref $cb) ref.func $read)
+  (table (export "slot") 1 (ref $cb) ref.func $read)
+  (func (export "dispatch") (result externref) i32.const 0 call_indirect (type $cb))
+  (func (export "wrong") (result externref) i32.const 0 call_indirect (type $plain))
+  (elem declare func $read)
+  (func (export "run") (result externref)
+    call $plain drop ref.func $read struct.new $box struct.get $box 0 call_ref $cb))

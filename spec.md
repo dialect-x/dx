@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use `tests/run-wasm.sh --list --changed` to [preview affected groups](docs/spec/compiler-tests.md) across CLI recovery entries and dX fixtures.
-The selector schedules each group once, including when an untracked file replaces a staged deletion.
+Run `tests/run-wasm.sh cli-callback-recovery` for [grouped callbacks and multiple results](docs/spec/recursive-types.md) under Wasmtime without Node.
+The checker verifies ordered exports, re-export identity and the function indices used to initialize a global and a table.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move grouped callbacks and multiple native results from `cli-array-recovery` to Wasmtime.
-Check direct calls, references stored in records and linking across independently compiled modules.
+Move explicit recursion group validation and separate record export recovery from `cli-array-recovery` to Wasmtime.
+Verify source order, invalid partial groups and linking independent selections against one consumer.
 
 ## Bootstrap details
 

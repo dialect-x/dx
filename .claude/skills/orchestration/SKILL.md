@@ -27,6 +27,7 @@ If a model is unavailable, use the primary agent or another permitted worker wit
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
 Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
+Run negative controls in a separate copy while a worker still owns its checkout, even after it reports a file ready for review.
 Use the [test migration checklist](references/test-migrations.md) for checkout isolation, command traces, resident sessions and Node removal.
 Have workers return their changes, verification results and unresolved assumptions to the primary agent.
 

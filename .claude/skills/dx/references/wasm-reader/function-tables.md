@@ -27,8 +27,8 @@ Expression-only recovery also reports this error because it has no table declara
 Match `(CallIndirect opcode-offset type-index table-index)` or `(ReturnCallIndirect opcode-offset type-index table-index)` for table calls.
 Recovery accepts a final, parentless singleton function type or a [named callback](../types/native.md).
 A recovered `table/call` or `table/call-values` carries `:wasm/type` for a named callback so its group identity survives even when the table stores erased references.
-The [mixed table test](../../../../../tests/cli-array-recovery.mjs) invokes both a grouped callback and an ordinary function of the same signature and checks that swapping slots traps.
-The [cross-module tests](../../../../../tests/cli-array-recovery.mjs) cover imported entries, ordinary dispatch and tail calls with zero or multiple results.
+The [mixed table test](../../../../../tests/wasm/cli-callback-recovery/imports.sh) invokes both a grouped callback and an ordinary function of the same signature and checks that dispatching with the wrong type traps.
+The [cross-module tests](../../../../../tests/wasm/cli-callback-recovery/results.sh) cover imported entries, ordinary dispatch and tail calls with zero or multiple results.
 Its parameters and results can mix i32, i64, f32, f64, supported abstract GC references, exception references and typed callbacks.
 Parameters and results can also reference arrays whose element types preserve identity across modules.
 An array alias used only inside the call stays private.

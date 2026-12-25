@@ -57,23 +57,23 @@ The [callback tests](../../tests/callback-recovery.mjs) link independent provide
 
 Use `:wasm/type` on [function imports](../../.claude/skills/dx/references/wasm-interop/imports.md) to preserve a named callback's group across modules.
 The annotation works with `import/fn` and `import/values` and retains host effect checks.
-The [linking tests](../../tests/cli-array-recovery.mjs) call a grouped import alongside an ordinary import of the same signature and reject swapped providers.
+The [linking tests](../../tests/wasm/cli-callback-recovery/imports.sh) call a grouped import alongside an ordinary import of the same signature and reject swapped providers.
 
 Bind a concrete function to a [named native callback](../../.claude/skills/dx/references/types/native.md) with `(fn empty [] (Nullable extern/T) :wasm/type Read (ref/null extern/T))`.
 The checker requires matching parameters and results.
 Use `ref/func` for a single native result and `ref/values` for zero or multiple results.
 A named export follows the declared result convention while ordinary dX calls continue to return unit or a pair.
-The [native result checks](../../tests/cli-array-recovery.mjs) distinguish zero results from a single unit, count side effects and preserve a 64-bit integer beyond JavaScript's safe integer range.
-The [recovery tests](../../tests/cli-array-recovery.mjs) exercise both group orders and select the function and its record constructor independently.
+The [native result checks](../../tests/wasm/cli-callback-recovery/results.sh) distinguish zero results from a single unit, count side effects and preserve a 64-bit integer beyond JavaScript's safe integer range.
+The [recovery tests](../../tests/wasm/cli-callback-recovery/order.sh) exercise both group orders and select the function and its record constructor independently.
 
 A record and its callback can now appear in either order in a two-member WasmGC group.
 A leading callback can also take its own record as a parameter.
 The [mixed group test](../../tests/gc-recovery.mjs) checks that opposite layouts remain distinct in one module.
-The [CLI checks](../../tests/cli-array-recovery.mjs) link the original and recovered exports against matching clients and reject clients expecting the opposite order.
+The [CLI checks](../../tests/wasm/cli-callback-recovery/order.sh) link the original and recovered exports against matching clients and reject clients expecting the opposite order.
 
 Use [named native callbacks](../../.claude/skills/dx/references/types/native.md) to keep a record field's function signature in an explicit WasmGC recursion group.
 Recovery preserves an independent callback after its record and distinguishes it from an ordinary signature with the same parameters and results.
-The [linking tests](../../tests/cli-array-recovery.mjs) invoke both signatures through an independent client and repeat the grouped call after selecting one export.
+The [linking tests](../../tests/wasm/cli-callback-recovery/order.sh) invoke both signatures through an independent client and repeat the grouped call after selecting one export.
 
 Use [`(wasm/rec [First Second])`](../../.claude/skills/dx/references/types/recursion.md#explicit-wasmgc-recursion-groups) to keep independent records, declared arrays, callbacks or continuations together in binary order.
 Selecting a single export preserves its complete group, including members that have no incoming field references.

@@ -58,13 +58,14 @@ The [callback table tests](../../tests/callback-recovery.mjs) compare original a
 Use `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` to select a [named callback](../../.claude/skills/dx/references/types/native.md) in an erased function table.
 The annotation also works on `table/call-values`.
 Recovery retains the named type and checks the written argument and result types.
-The [mixed table tests](../../tests/cli-array-recovery.mjs) check both directions of a runtime signature mismatch and distinguish a single unit from zero results.
+The [mixed table tests](../../tests/wasm/cli-indirect-recovery/unit.dx) check both directions of a runtime signature mismatch and distinguish a single unit from zero results.
 A literal anonymous callback requires matching written operands, stable signatures and storage without checked callback fields.
 This explicit dispatch retains the effects of an indirect call.
 An inferred or named call on a typed table still checks compatibility with its element type.
 
 Recovery preserves ordinary and tail calls through a table of [named callbacks](../../.claude/skills/dx/references/types/native.md).
-The [dispatch tests](../../tests/cli-array-recovery.mjs) exercise imported functions returning zero, one or several results.
+The [dispatch tests](../../tests/wasm/cli-callback-recovery/results.sh) exercise imported functions returning zero or two results.
+The [reference checks](../../tests/wasm/cli-callback-recovery/imports.sh) exercise a single external reference result.
 Calling a named table entry with a distinct ordinary signature still traps before invoking the host.
 
 The compiler compares table bounds as unsigned integers from zero through 2³²−1 or 2⁶⁴−1 according to the declared index type.

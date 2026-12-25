@@ -50,7 +50,7 @@ An ordinary signature outside the group stays separate even when its parameters 
 Local definitions and [host imports](../wasm-interop/imports.md) using that signature get a `:wasm/type` annotation.
 The reader checks each imported parameter and result for package identity before retaining the callback group.
 Selecting only the function still retains the entire group.
-The [linking tests](../../../../../tests/cli-array-recovery.mjs) invoke a recovered function through a record field and check that a client requiring the grouped type rejects the ordinary function.
+The [linking tests](../../../../../tests/wasm/cli-callback-recovery/order.sh) invoke a recovered function through a record field and check that a client requiring the grouped type rejects the ordinary function.
 For zero or multiple results, recovery emits `ref/values` for the named function and `export/values` for its exports.
 The tests check the exact i64 result and count side effects across direct and indirect calls.
 
