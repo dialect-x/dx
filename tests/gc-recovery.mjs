@@ -851,7 +851,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
 }
 
 export function checkNumericRecords(compile, {recover, recoverAll}) {
-  checkConcreteCallbacks(compile, recover, recoverAll)
   checkRecursiveCallbacks(compile, recover, recoverAll)
   checkCallbackResults(compile, recover, recoverAll)
   checkCallbackInputs(compile, recover, recoverAll)
@@ -879,125 +878,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkStructuralCycles(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   checkAbstractArrays(compile, recover, recoverAll)
-}
-
-function checkConcreteCallbacks(compile, recover, recoverAll) {
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  for (const [layout, make, read] of [
-    ['(struct (field i32))', 'struct.new $t', 'struct.get $t 0'],
-    ['(array (mut i32))', 'array.new_fixed $t 1', 'i32.const 0 array.get $t'],
-  ]) {
-    const types = `(type $t ${layout})
-      (type $read (func (param (ref $t)) (result i32)))
-      (type $maybe (func (param (ref null $t)) (result (ref null $t))))`
-    // Equivalent signatures may use distinct type indices for both the callback and its argument.
-    const original = assemble(`(module ${types}
-      (type $copy ${layout})
-      (type $alias (func (param (ref $copy)) (result i32)))
-      (func (export "produce") (param (ref $read)) (result i32)
-        i32.const 42 ${make} local.get 0 call_ref $read)
-      (func (export "invoke") (param (ref $read) (ref $t)) (result i32)
-        local.get 1 local.get 0 call_ref $alias)
-      (func (export "pass") (param (ref null $maybe) (ref null $t)) (result (ref null $t))
-        local.get 1 local.get 0 return_call_ref $maybe))`)
-    // An independent consumer catches changes to the callback's heap type or nullability.
-    const client = new WebAssembly.Module(assemble(`(module (type (func)) ${types}
-      (import "lib" "invoke" (func $invoke (param (ref $read) (ref $t)) (result i32)))
-      (import "lib" "pass" (func $pass (param (ref null $maybe) (ref null $t)) (result (ref null $t))))
-      (func $get (type $read) local.get 0 ${read})
-      (func $id (type $maybe) local.get 0)
-      (elem declare func $get $id)
-      (func (export "run") (result i32)
-        ref.func $get i32.const 42 ${make} call $invoke)
-      (func (export "same") (result i32) (local $x (ref $t))
-        ref.func $id i32.const 17 ${make} local.tee $x call $pass local.get $x ref.eq)
-      (func (export "none") (result i32)
-        ref.func $id ref.null $t call $pass ref.is_null)
-      (func (export "trap") ref.null $maybe ref.null $t call $pass drop))`))
-    const rebuilt = compile(recoverAll(original))
-    const single = compile(recover(original, 'invoke'))
-    for (const lib of [load(original), load(rebuilt), load(compile(recoverAll(rebuilt))),
-      {...load(original), ...load(single)}]) {
-      const api = new WebAssembly.Instance(client, {lib}).exports
-      assert.equal(api.run(), 42)
-      assert.equal(api.same(), 1)
-      assert.equal(api.none(), 1)
-      assert.throws(() => api.trap(), WebAssembly.RuntimeError)
-    }
-    const local = assemble(`(module ${types}
-      (func (export "empty") (result i32) (local (ref null $read))
-        local.get 0 ref.is_null))`)
-    const hidden = recover(local, 'empty')
-    assert.match(hidden, /\((struct|type\/alias)\/private /)
-    assert.equal(load(compile(hidden)).empty(), 1)
-
-    const nested = assemble(`(module ${types}
-      (type $factory (func (result (ref $read))))
-      (func (export "run") (param (ref $factory) (ref $t)) (result i32)
-        local.get 1 local.get 0 call_ref $factory call_ref $read))`)
-    const caller = new WebAssembly.Module(assemble(`(module ${types}
-      (type $factory (func (result (ref $read))))
-      (import "lib" "run" (func $run (param (ref $factory) (ref $t)) (result i32)))
-      (func $get (type $read) local.get 0 ${read})
-      (func $create (type $factory) ref.func $get)
-      (elem declare func $get $create)
-      (func (export "check") (result i32) ref.func $create i32.const 53 ${make} call $run))`))
-    for (const lib of [load(nested), load(compile(recover(nested, 'run')))]) {
-      assert.equal(new WebAssembly.Instance(caller, {lib}).exports.check(), 53)
-    }
-
-    // A native callback can return a concrete reference in either result position.
-    for (const first of [false, true]) {
-      const results = first ? '(ref $t) i32' : 'i32 (ref $t)'
-      const pair = `(type $pair (func (result ${results})))`
-      const consume = assemble(`(module ${types} ${pair}
-        (func (export "sum") (param (ref $pair)) (result i32) (local i32)
-          local.get 0 call_ref $pair
-          ${first ? 'local.set 1 ' + read + ' local.get 1' : read} i32.add))`)
-      const producer = new WebAssembly.Module(assemble(`(module ${types} ${pair}
-        (import "lib" "sum" (func $sum (param (ref $pair)) (result i32)))
-        (func $values (type $pair)
-          ${first ? 'i32.const 37 ' + make + ' i32.const 5' : 'i32.const 5 i32.const 37 ' + make})
-        (elem declare func $values)
-        (func (export "run") (result i32) ref.func $values call $sum))`))
-      for (const lib of [load(consume), load(compile(recover(consume, 'sum')))]) {
-        assert.equal(new WebAssembly.Instance(producer, {lib}).exports.run(), 42)
-      }
-    }
-
-    // Only the nested callback mentions the concrete type at this import boundary.
-    const imported = assemble(`(module ${types}
-      (import "lib" "produce" (func $produce (param (ref $read)) (result i32)))
-      (func $get (type $read) local.get 0 ${read})
-      (elem declare func $get)
-      (func (export "run") (result i32) ref.func $get call $produce))`)
-    const source = recover(imported, 'run')
-    if (layout.startsWith('(struct')) {
-      assert.equal(source, 'signature')
-    } else {
-      const bridge = new WebAssembly.Module(compile(source))
-      for (const lib of [load(original), load(rebuilt)]) {
-        const forwarded = new WebAssembly.Instance(bridge, {lib}).exports
-        assert.equal(forwarded.run(), 42)
-      }
-    }
-  }
-  // A mixed group's array element still cannot name a callback from an earlier group.
-  const bad = assemble(`(module (type $prior (func))
-    (rec (type (array (ref null $prior))) (type $open (sub (func)))) (type $root (sub (struct)))
-    (type $t (sub final $root (struct (field (ref null $open)))))
-    (type $f (func (param (ref $t))))
-    (func (export "run") (param (ref $f))))`)
-  assert.ok(WebAssembly.validate(bad))
-  assert.equal(recover(bad, 'run'), 'signature')
-
-  const types = '(type $t (sub (array exnref))) (type $f (func (param (ref $t))))'
-  const receiver = assemble(`(module ${types} (func (export "run") (param (ref $f))))`)
-  const caller = new WebAssembly.Module(assemble(`(module ${types}
-    (import "lib" "run" (func (param (ref $f)))))`))
-  for (const lib of [load(receiver), load(compile(recover(receiver, 'run')))]) {
-    new WebAssembly.Instance(caller, {lib})
-  }
 }
 
 function checkRecursiveCallbacks(compile, recover, recoverAll) {

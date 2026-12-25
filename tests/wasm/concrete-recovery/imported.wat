@@ -1,0 +1,7 @@
+(module (type $t (struct (field i32)))
+  (type $read (func (param (ref $t)) (result i32)))
+  (type $maybe (func (param (ref null $t)) (result (ref null $t))))
+  (import "lib" "produce" (func $produce (param (ref $read)) (result i32)))
+  (func $get (type $read) local.get 0 struct.get $t 0)
+  (elem declare func $get)
+  (func (export "run") (result i32) ref.func $get call $produce))

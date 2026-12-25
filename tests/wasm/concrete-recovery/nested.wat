@@ -1,0 +1,6 @@
+(module (type $t (struct (field i32)))
+  (type $read (func (param (ref $t)) (result i32)))
+  (type $maybe (func (param (ref null $t)) (result (ref null $t))))
+  (type $factory (func (result (ref $read))))
+  (func (export "run") (param (ref $factory) (ref $t)) (result i32)
+    local.get 1 local.get 0 call_ref $factory call_ref $read))

@@ -159,6 +159,9 @@ The [incompatible provider](../../../../../tests/wasm/record-recovery/wrong.wast
 The [numeric checks](../../../../../tests/wasm/record-recovery/numeric.wast) preserve the NaN payload and the [tick host](../../../../../tests/wasm/record-recovery/tick.wast) checks constructor argument order before a trap.
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
+Use `concrete-recovery` for [record and array callbacks](../../../../../tests/wasm/concrete-recovery/run.sh), nullable tail calls and equivalent type indices.
+The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts a concrete reference in each position of a two-result callback.
+
 Use `name-recovery` for [type name checks](../../../../../tests/wasm/name-recovery/check.dx) and [array interoperability](../../../../../tests/wasm/name-recovery/array.wast) across original, rebuilt, twice rebuilt and fallback modules.
 The [record client](../../../../../tests/wasm/name-recovery/record.wast) exchanges recursive records and the [field fixture](../../../../../tests/wasm/name-recovery/field.wat) checks duplicate, reserved and Unicode field names.
 A shared group needs both `check.dx` and `run.sh` for direct dispatch.

@@ -1,0 +1,42 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file (text/format name ".wat") bytes)
+      ((Ok _) ())
+      (_ (trap))))
+    (_ (trap))))
+
+(fn/private pair [(name text/T) (layout text/T) (make text/T) (read text/T) (first bool/T)] unit/T
+  (let/* [
+    (results (if first "(ref $t) i32" "i32 (ref $t)"))
+    (types (text/format "(module (type $t " layout ")\n"
+      "  (type $read (func (param (ref $t)) (result i32)))\n"
+      "  (type $maybe (func (param (ref null $t)) (result (ref null $t))))\n"
+      "  (type $pair (func (result " results ")))\n"))
+    (produce (text/format "i32.const 37 " make))
+    (tag "i32.const 5")]
+    (do
+      (save name (text/format types
+        "  (func (export \"sum\") (param (ref $pair)) (result i32) (local i32)\n"
+        "    local.get 0 call_ref $pair\n    "
+        (if first (text/format "local.set 1 " read " local.get 1") read) " i32.add))\n"))
+      (save (text/format name "-producer") (text/format types
+        "  (import \"lib\" \"sum\" (func $sum (param (ref $pair)) (result i32)))\n"
+        "  (func $values (type $pair)\n    "
+        (if first (text/format produce " " tag) (text/format tag " " produce)) ")\n"
+        "  (elem declare func $values)\n"
+        "  (func (export \"run\") (result i32) ref.func $values call $sum))\n")))))
+
+(fn/private both [(name text/T) (layout text/T) (make text/T) (read text/T)] unit/T
+  (do
+    (pair (text/format name "-first") layout make read true)
+    (pair (text/format name "-last") layout make read false)))
+
+; Generates independent callers with a concrete reference in each result position.
+(fn main [] unit/T
+  (do
+    (both "record" "(struct (field i32))" "struct.new $t" "struct.get $t 0")
+    (both "array" "(array (mut i32))" "array.new_fixed $t 1" "i32.const 0 array.get $t")))

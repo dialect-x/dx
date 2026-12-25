@@ -1,0 +1,5 @@
+(module (type $prior (func))
+  (rec (type (array (ref null $prior))) (type $open (sub (func)))) (type $root (sub (struct)))
+  (type $t (sub final $root (struct (field (ref null $open)))))
+  (type $f (func (param (ref $t))))
+  (func (export "run") (param (ref $f))))

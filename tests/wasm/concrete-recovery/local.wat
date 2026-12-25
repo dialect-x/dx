@@ -1,0 +1,5 @@
+(module (type $t (struct (field i32)))
+  (type $read (func (param (ref $t)) (result i32)))
+  (type $maybe (func (param (ref null $t)) (result (ref null $t))))
+  (func (export "empty") (result i32) (local (ref null $read))
+    local.get 0 ref.is_null))
