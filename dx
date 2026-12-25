@@ -1480,6 +1480,9 @@ component_target() {
   if [[ $5 == wit || $5 == wit-json || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
     source "$repo/tools/component-command.sh"
     component_command "$@"
+  elif [[ ${9-} == --discover-providers ]]; then
+    echo 'Component resolution with --discover-providers requires the native Linux amd64 launcher.' >&2
+    exit 2
   else
     exec node "$repo/tools/component.mjs" "$@"
   fi
@@ -1571,13 +1574,29 @@ dependencies() {
     [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
     selection=("$2" "$3")
     shift 3
-    while [[ ${1-} == --feature || ${1-} == --provider || ${1-} == --select-provider || ${1-} == --grant ]]; do
+    local discover=0 explicit=0
+    while [[ ${1-} == --feature || ${1-} == --provider || ${1-} == --select-provider ||
+        ${1-} == --grant || ${1-} == --discover-providers ]]; do
+      if [[ $1 == --discover-providers ]]; then
+        (( discover == 0 && explicit == 0 )) || { usage; exit 2; }
+        discover=1
+        shift
+        continue
+      fi
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-      if [[ $1 == --provider && $2 != /* ]]; then selection+=("$1" "$PWD/$2")
+      if [[ $1 == --provider ]]; then
+        (( discover == 0 )) || { usage; exit 2; }
+        explicit=1
+        if [[ $2 != /* ]]; then selection+=("$1" "$PWD/$2")
+        else selection+=("$1" "$2")
+        fi
       else selection+=("$1" "$2")
       fi
       shift 2
     done
+    if (( discover )); then
+      selection=("${selection[@]:0:2}" --discover-providers "" "${selection[@]:2}")
+    fi
     selection+=(--)
   fi
   [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }

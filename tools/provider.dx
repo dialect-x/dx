@@ -228,12 +228,13 @@
 
 ; Resolves each imported interface against exactly the supplied provider files.
 ; A provider must cover every imported function on its interface with an exact signature.
-(fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))] (result/T Plan text/T)
+(fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))
+  (discovered bool/T :default false)] (result/T Plan text/T)
   (let/* [
     (target (with requested {features (unique (get requested features)) grants (unique (get requested grants))
       choices (unique (get requested choices))}))
     (_ (try/result (check-target (get target platform) (get target abi))))
-    (providers (try/result (load files)))
+    (providers (try/result (load files :discovered discovered)))
     (modules ((set/create text/T)))
     (_ (array/for-each items (lambda [item] (do (set/insert modules (get item module)) ()))))
     (choices (try/result (selections (get target choices) providers modules)))

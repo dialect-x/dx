@@ -422,13 +422,38 @@ def check_package(package, root):
     run(0, 'build', *target, '-o', guest, cwd=package)
     plan = json.loads(run(0, 'deps', '--json', '--wit', *target, '--plan-providers', triple, 'release', cwd=package))
     resolve = ['deps', '--json', *target, '--resolve', 'linux-x86-64', 'component',
-               '--feature', 'component-model', '--feature', 'wasmtime-48',
-               '--provider', 'host/compact/provider.json', '--provider', 'host/wide/provider.json']
-    assert json.loads(run(1, *resolve, '--grant', 'width', cwd=package))['resolution']['bindings'][0]['status'] == 'ambiguous'
+               '--feature', 'component-model', '--feature', 'wasmtime-48']
+
+    def binding(status, *flags):
+        report = json.loads(run(0 if status == 'ready' else 1, *resolve, *flags, cwd=package))
+        result = report['resolution']['bindings'][0]
+        assert result['status'] == status, result
+        return result
+
+    discover = ['--discover-providers']
+    allow = ['--grant', 'width']
+    choice = ['--select-provider', 'compact']
+    binding('missing', *allow)
+    ambiguous = binding('ambiguous', *discover, *allow)
+    assert [item['id'] for item in ambiguous['candidates']] == ['compact', 'wide']
+    blocked = binding('ungranted', *choice, *discover)
+    assert blocked['selected'] == 'compact'
+    assert next(item for item in blocked['candidates'] if item['id'] == 'compact')['ungranted'] == ['width']
+    run(2, *resolve, *discover, '--provider', 'host/wide/provider.json', cwd=package, invalid=True)
+    run(2, *resolve, '--provider', 'host/wide/provider.json', *discover, cwd=package, invalid=True)
+    run(2, *resolve, *discover, *discover, cwd=package, invalid=True)
+    compact = package / 'host/compact/provider.json'
+    original = compact.read_text()
+    compact.write_text(original.replace('"compact"', '"unrelated"'))
+    assert 'directory must match provider ID unrelated' in run(1, *resolve, *discover, cwd=package, invalid=True)
+    compact.write_text(original.replace('metrics@0.1.0', 'metrics@0.1.1'))
+    assert 'implements an unused interface' in run(1, *resolve, *discover, *allow, *choice, cwd=package, invalid=True)
+    remaining = binding('ready', *discover, *allow)
+    assert remaining['selected'] == 'wide'
+    assert any('0.1.1' in reason for reason in remaining['candidates'][0]['reasons'])
+    compact.write_text(original)
     for item, id, expected in zip(plan['providers'], ('compact', 'wide'), ((175, -1), (375, 150)), strict=True):
-        picked = json.loads(run(0, *resolve, '--grant', 'width', '--select-provider', id,
-                               cwd=package))['resolution']['bindings'][0]
-        assert picked['selected'] == id and picked['status'] == 'ready'
+        assert binding('ready', *discover, *allow, '--select-provider', id)['selected'] == id
         assert item['id'] == id
         run(0, 'build', *target, '--build-provider', triple, 'release', id, cwd=package, env=env)
         inventory = package / item['inventory']

@@ -171,7 +171,7 @@ On Linux with `wasm-tools`, `wasmtime` and `jq` on `PATH`, run the following fro
   for id in compact wide; do
     dx deps --target widget --resolve linux-x86-64 component \
       --feature component-model --feature wasmtime-48 --grant width \
-      --provider host/compact/provider.json --provider host/wide/provider.json --select-provider "$id"
+      --discover-providers --select-provider "$id"
     dx build --target widget --build-provider wasm32-unknown-unknown release "$id"
     directory=out/widget/wasm32-unknown-unknown/release/$id
     artifact=$(jq -er '.files[] | select(.role == "component") | .path' "$directory/artifacts.json")

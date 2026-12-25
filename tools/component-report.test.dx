@@ -39,10 +39,15 @@
       "\"features\":[],\"module\":\"dx:view/size@1.0.0\","
       "\"functions\":[{\"name\":\"width\",\"signature\":\"() -> s32\",\"grant\":\"read\"}]}"))
     (encoded (match (utf8/encode source) ((Ok bytes) (base64/encode bytes)) (_ (trap))))
-    (request (lambda [(line text/T)] (component-report/process args (text/format (host true) line "\n" (graph)))))]
+    (request (lambda [(line text/T)] (component-report/process args (text/format (host true) line "\n" (graph)))))
+    (discovered (array/literal _ "deps" "view" "draw" "a.dx" "browser" "core"
+      "--discover-providers" "" "--provider" "host/wrong/provider.json"))]
     (and
       (match (request encoded)
         ((Ok {ready false :output}) (text/contains output "(provider \"local\" (ungranted \"read\"))"))
+        (_ false))
+      (match (component-report/process discovered (text/format (host true) encoded "\n" (graph)))
+        ((Err "host/wrong/provider.json: directory must match provider ID local") true)
         (_ false))
       (match (request "/w==")
         ((Err message) (text/contains message "utf-8"))

@@ -296,7 +296,7 @@ component_discover() {
   fi
 }
 
-# The dX report command receives explicit provider contents and the final public interface.
+# The dX report command receives provider contents and the final public interface.
 component_report() {
   local i
   printf '%s\n' "$hosts"
@@ -434,6 +434,13 @@ component_command() (
   if (( ${#packages[@]} > 1 )); then
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     "${wasm_runner[@]}" "$decoder" --world "$world" "${packages[0]}" <"$work/header"
+  fi
+  if [[ ${selection[2]-} == --discover-providers ]]; then
+    local -a requested=("${selection[@]}")
+    component_discover
+    local -a manifests=("${selection[@]}")
+    selection=("${requested[@]}")
+    for path in "${manifests[@]}"; do selection+=(--provider "$path"); done
   fi
   component_snapshot
   component_tool component embed --world "$world" "$work/wit" - <"$work/core" >"$work/embedded"

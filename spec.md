@@ -127,6 +127,7 @@ Use `dx build --target NAME --publish-provider TRIPLE PROFILE ID FILE` to [publi
 Use `--plan-provider-build TRIPLE PROFILE ID` to [plan an explicitly declared builder](docs/spec/components.md#planning-a-provider-builder) for an implementation and exact triple.
 Use `dx build --target NAME --build-provider TRIPLE PROFILE ID` to [run the builder and publish its validated stage](docs/spec/components.md#running-a-provider-builder).
 Published Wasm components must [export the exact advertised interface](docs/spec/components.md#component-output-directories) and function signatures.
+On Linux amd64, use `--resolve PLATFORM ABI --discover-providers` to [resolve a guest against the local implementations](docs/spec/providers.md#checking-an-application) without listing their manifests.
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -146,8 +147,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Resolve a guest against package-local implementations without listing each provider file.
-Keep ambiguity, explicit choices, exact version validation and grant diagnostics visible for discovered providers.
+Connect a ready local provider selection to its published artifacts for an explicit build triple and profile.
+Report the inventory and file paths for the selected implementations and diagnose missing or mismatched builds before any guest invocation.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

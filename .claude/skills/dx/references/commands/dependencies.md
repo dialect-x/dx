@@ -131,7 +131,8 @@ A pure component can have an empty list.
 This report covers function imports, including `$root` functions and imports in dependencies.
 It does not enumerate type declarations or grant permissions.
 
-Add [`--resolve PLATFORM ABI`](../../../../../docs/spec/providers.md) after `--target NAME` to check an explicit selection of local providers.
+Add [`--resolve PLATFORM ABI`](../../../../../docs/spec/providers.md) after `--target NAME` to check local providers.
+On Linux amd64, pass `--discover-providers` to check the implementations under `DIR/host` without repeating their manifest paths.
 Pass each `--feature NAME`, `--provider FILE` and `--grant NAME` before the library directory.
 When multiple implementations match, [choose one by ID](../../../../../docs/spec/providers.md#choosing-an-implementation) with `--select-provider ID`.
 Repeat the flag for different interfaces.

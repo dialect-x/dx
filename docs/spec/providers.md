@@ -78,6 +78,20 @@ Run from the checkout root with wasm-tools on `PATH`.
 Omit `--grant width` to see an available provider with a missing permission.
 Change the ABI to `component` to see why the same browser adapter is incompatible.
 Supply each feature, provider file and grant separately.
+
+On Linux amd64, pass `--discover-providers` after `--resolve PLATFORM ABI` to consider the manifests in the package's `host/` directory.
+For example, the widget can choose a package-local provider explicitly.
+
+```sh
+./dx deps --target widget --resolve linux-x86-64 component --discover-providers \
+  --feature wasmtime-48 --feature component-model --grant width --select-provider compact app/viewport
+```
+
+Use discovery or explicit `--provider FILE` arguments in the same request.
+Discovery checks that each directory matches its manifest ID.
+Resolution compares the discovered candidates with the guest's retained requirements, including exact interface versions.
+Use `--wit --discover-providers` separately to check complete manifests against the WIT package.
+Resolution does not build or load a provider.
 Provider files are explicit inputs relative to the caller's directory.
 The launcher accepts regular files and rejects symbolic links at the leaf.
 

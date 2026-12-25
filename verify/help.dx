@@ -294,7 +294,8 @@
         "Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it."
         "Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files."
         "Use --target NAME to report declared and retained host functions of a component."
-        "Use --resolve PLATFORM ABI to compare local providers with explicit features and grants."))
+        "Use --resolve PLATFORM ABI to compare local providers with explicit features and grants."
+        "With --resolve, use --discover-providers to consider implementations in DIR/host."))
       (direct "test" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag"
         "bad-search" "bad-module")

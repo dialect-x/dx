@@ -1503,6 +1503,11 @@ SH
 
   cp "$source/app/viewport/build-metrics.sh" .
   cp -R "$source/app/viewport/host/compact" host/
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    dx deps --json --target widget --resolve linux-x86-64 component --discover-providers \
+      --feature wasmtime-48 --feature component-model --grant width --select-provider compact > discovered.json
+    grep -Fq '"status":"ready","selected":"compact"' discovered.json
+  fi
   dx build --target widget --build-provider wasm32-unknown-unknown release compact
   local compact=out/widget/wasm32-unknown-unknown/release/compact
   grep -Fq '"id":"compact"' "$compact/artifacts.json"
