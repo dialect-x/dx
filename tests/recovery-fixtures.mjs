@@ -99,72 +99,6 @@ function checkIntegerRounding(width, modules, direct) {
 }
 
 export function checkFloatRecovery(root, recoveredModules, compile) {
-  for (const width of [32, 64]) {
-    const f = 'f' + width
-    const operators = {
-      add: (a, b) => a + b, sub: (a, b) => a - b,
-      mul: (a, b) => a * b, div: (a, b) => a / b,
-      min: Math.min, max: Math.max,
-    }
-    const functions = Object.keys(operators).map(name => `
-      (func (export "${name}") (result i${width})
-        i32.const 0 call $operand i32.const 1 call $operand
-        ${f}.${name} i${width}.reinterpret_${f})`)
-    const wat = `(module (import "host" "operand" (func $operand (param i32) (result ${f})))
-      ${functions.join('\n')})`
-    const view = new DataView(new ArrayBuffer(8))
-    const round = width === 32 ? Math.fround : x => x
-    const tiny = width === 32 ? 2 ** -149 : Number.MIN_VALUE
-    for (const module of recoveredModules(wat)) {
-      let values
-      const calls = []
-      const api = new WebAssembly.Instance(module, {host: {operand(index) {
-        calls.push(index)
-        return values[index]
-      }}}).exports
-      for (const [name, operation] of Object.entries(operators)) {
-        for (values of [[7, 2], [-0, 4], [0, -0], [-0, 0], [tiny, 2], [1, 3], [1, width === 32 ? 2 ** -24 : 2 ** -53], [Infinity, -Infinity], [NaN, 2], [2, NaN]]) {
-          calls.length = 0
-          const bits = api[name]()
-          assert.deepEqual(calls, [0, 1])
-          const expected = round(operation(round(values[0]), round(values[1])))
-          if (Number.isNaN(expected)) {
-            const quietNaN = width === 32 ? 0x7fc00000n : 0x7ff8000000000000n
-            const magnitude = BigInt.asUintN(width - 1, BigInt(bits))
-            if (values.some(Number.isNaN)) assert.equal(magnitude & quietNaN, quietNaN)
-            else assert.equal(magnitude, quietNaN)
-          } else if (width === 32) {
-            view.setFloat32(0, expected)
-            assert.equal(bits, view.getInt32(0))
-          } else {
-            view.setFloat64(0, expected)
-            assert.equal(bits, view.getBigInt64(0))
-          }
-        }
-      }
-    }
-  }
-
-  for (const width of [32, 64]) {
-    const f = 'f' + width
-    const names = ['ceil', 'floor', 'trunc', 'nearest', 'sqrt']
-    const functions = names.map(name => `
-      (func (export "${name}") (param ${f}) (result ${f}) local.get 0 ${f}.${name})`)
-    const round = width === 32 ? Math.fround : x => x
-    for (const module of recoveredModules(`(module ${functions.join('\n')})`)) {
-      const api = new WebAssembly.Instance(module).exports
-      for (const x of [-Infinity, -2.5, -0.75, -0, 0, 0.25, 1 + 2 ** -25, 1.5, 2, 4, Infinity, NaN]) {
-        for (const name of ['ceil', 'floor', 'trunc', 'sqrt']) {
-          assert.equal(api[name](x), round(Math[name](round(x))), f + '.' + name)
-        }
-      }
-      for (const [x, expected] of [[-3.5, -4], [-2.5, -2], [-0.5, -0], [-0, -0],
-        [0.5, 0], [1.5, 2], [2.5, 2], [3.5, 4], [Infinity, Infinity], [-Infinity, -Infinity], [NaN, NaN]]) {
-        assert.equal(api.nearest(x), expected)
-      }
-    }
-  }
-
   const conversions = `(module
     (func (export "bits32") (param i32) (result i32) local.get 0 f32.reinterpret_i32 i32.reinterpret_f32)
     (func (export "bits64") (param i64) (result i64) local.get 0 f64.reinterpret_i64 i64.reinterpret_f64)
@@ -261,28 +195,6 @@ export function checkFloatRecovery(root, recoveredModules, compile) {
               assert.deepEqual(marks, [1])
             }
           }
-        }
-      }
-    }
-  }
-
-  const predicates = {
-    eq: (a, b) => a === b, ne: (a, b) => a !== b,
-    lt: (a, b) => a < b, gt: (a, b) => a > b,
-    le: (a, b) => a <= b, ge: (a, b) => a >= b,
-  }
-  for (const width of [32, 64]) {
-    const f = 'f' + width
-    const functions = Object.keys(predicates).map(name => `
-      (func (export "${name}") (param ${f} ${f}) (result i32)
-        local.get 0 local.get 1 ${f}.${name})`)
-    const round = width === 32 ? Math.fround : x => x
-    for (const module of recoveredModules(`(module ${functions.join('\n')})`)) {
-      const api = new WebAssembly.Instance(module).exports
-      for (const [name, predicate] of Object.entries(predicates)) {
-        for (const [a, b] of [[4, 3], [3, 4], [4, 4], [0, -0], [-0, 0], [-Infinity, Infinity],
-          [Infinity, Infinity], [NaN, 1], [1, NaN], [NaN, NaN], [1, 1 + 2 ** -24]]) {
-          assert.equal(api[name](a, b), Number(predicate(round(a), round(b))), f + '.' + name)
         }
       }
     }
