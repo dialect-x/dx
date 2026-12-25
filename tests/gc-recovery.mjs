@@ -853,31 +853,6 @@ export function checkGcRecovery(compile, recover, recoverAll) {
     (func (export "record") (result eqref) struct.new $s)
     (func (export "array") (param i32) (result eqref) local.get 0 array.new_default $a))`)
   const make = new WebAssembly.Instance(new WebAssembly.Module(factory)).exports
-  for (const [type, value] of [['eqref', make.record()], ['i31ref', -7],
-    ['structref', make.record()], ['arrayref', make.array(3)]]) {
-    const original = assemble(`(module
-      (func (export "choose") (param ${type} i32) (result ${type})
-        (local $saved ${type})
-        local.get 1 if local.get 0 local.set $saved end
-        local.get $saved
-        ref.null none local.set $saved)
-      (func (export "pick") (param ${type} i32) (result ${type})
-        local.get 0 ref.null none local.get 1 select (result ${type}))
-      (func (export "tee") (param ${type}) (result ${type})
-        (local $saved ${type})
-        local.get 0 local.tee $saved
-        local.get $saved local.get 0 ref.eq i32.eqz if unreachable end
-        ref.null none local.set $saved))`)
-    for (const name of ['choose', 'tee', 'pick']) {
-      for (const bytes of [original, compile(recover(original, name))]) {
-        const f = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
-        if (name !== 'tee') {
-          assert.equal(f(value, 0), null)
-          assert.equal(f(value, 1), value)
-        } else assert.equal(f(value), value)
-      }
-    }
-  }
   const channels = assemble(`(module
     (import "m" "output" (global $out (ref eq)))
     (import "m" "input" (global $in (ref eq)))

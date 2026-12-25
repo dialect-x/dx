@@ -33,7 +33,17 @@ for module in storage convert; do
   recover_source "$module" "$module-all"
 done
 cp "$fixtures/packed.dx" "$fixtures/packed-client.dx" "$work/"
-compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packed packed-client
+types=(eqref i31ref structref arrayref)
+locals=()
+for type in "${types[@]}"; do
+  sed "s/eqref/$type/g" "$fixtures/local.wat" | wasm-tools parse - -o "$work/$type.wasm"
+  for name in choose pick tee; do
+    recover_source "$type" "$type-$name" "$name"
+    locals+=("$type-$name")
+  done
+done
+compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packed packed-client \
+  "${locals[@]}"
 
 {
   for mode in required nullable; do
@@ -56,6 +66,21 @@ compile_recovered {required,nullable}-{echo,relay} storage-all convert-all packe
   for module in convert convert-all; do
     binary_module "$module"
     cat "$fixtures/convert.wast"
+  done
+  for type in "${types[@]}"; do
+    case $type in
+      eqref|structref) value='struct.new $s' ;;
+      arrayref) value='i32.const 3 array.new_default $a' ;;
+      i31ref) value='i32.const -7 ref.i31' ;;
+    esac
+    for version in original recovered; do
+      if [[ $version == original ]]; then binary_module "$type"; fi
+      for name in choose pick tee; do
+        if [[ $version == recovered ]]; then binary_module "$type-$name"; fi
+        echo "(register \"$name\")"
+      done
+      sed -e "s/eqref/$type/g" -e 's/struct\.new \$s /'"$value"' /' "$fixtures/local.wast"
+    done
   done
   binary_module packed 'definition $packed'
   binary_module packed-client 'definition $client'
