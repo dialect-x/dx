@@ -3,7 +3,7 @@ source "$work/recovery.sh"
 build_checker
 rebuild() {
   wasm-tools parse "$fixtures/$1.wat" -o "$work/$1.wasm"
-  recover_module "$1" "$1-rebuilt"
+  recover_module "$1" "$1-rebuilt" "${@:2}"
   "${engine[@]}" --dir "$work::." "$work/check.wasm" "$1.wasm" "$1-rebuilt.wasm"
 }
 
@@ -63,4 +63,5 @@ grep -Fq 'Nullable any/T' "$work/any-rebuilt.dx"
   exchange any
 } >>"$work/check.wast"
 source "$fixtures/branches.sh"
+source "$fixtures/tables.sh"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"

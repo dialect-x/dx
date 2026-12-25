@@ -43,55 +43,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-for (const module of recoveredModules(`(module
-  (import "host" "current" (global $current (mut externref)))
-  (func (export "pair") (param (ref extern)) (result externref (ref extern))
-    global.get $current local.get 0))`)) {
-  const current = new WebAssembly.Global({value: 'externref', mutable: true}, null)
-  const {pair} = new WebAssembly.Instance(module, {host: {current}}).exports
-  const token = {}
-  assert.equal(pair(token)[0], null)
-  current.value = {}
-  const [first, second] = pair(token)
-  assert.equal(first, current.value)
-  assert.equal(second, token)
-  assert.throws(() => pair(null), TypeError)
-}
-
-{
-  const providers = recoveredModules(`(module
-    (import "host" "seed" (global $seed (ref extern)))
-    (table (export "slots") 2 3 externref (global.get $seed))
-    (global $empty externref (ref.null extern))
-    (elem (i32.const 1) externref (global.get $empty)))`, ['slots'])
-  const clients = recoveredModules(`(module
-    (import "m" "slots" (table 2 3 externref))
-    (func (export "read") (param i32) (result externref) local.get 0 table.get 0)
-    (func (export "write") (param externref) i32.const 1 local.get 0 table.set 0))`)
-  for (const [provider, client] of [[providers[0], clients[1]], [providers[1], clients[0]]]) {
-    const seed = {}
-    const m = new WebAssembly.Instance(provider, {host: {seed}}).exports
-    const {read, write} = new WebAssembly.Instance(client, {m}).exports
-    assert.equal(read(0), seed)
-    assert.equal(read(1), null)
-    write(seed)
-    assert.equal(m.slots.get(1), seed)
-  }
-}
-
-{
-  // Selecting only the table still needs the integer import in its initializer and the local global used by the active segment.
-  const providers = recoveredModules(`(module
-    (import "host" "seed" (global $seed i32))
-    (table (export "cells") 3 i31ref (ref.i31 (i32.mul (global.get $seed) (i32.const 2))))
-    (global $packed (ref i31) (ref.i31 (i32.const 0)))
-    (elem (i32.const 1) i31ref (global.get $packed) (ref.null none)))`, ['cells'])
-  for (const provider of providers) {
-    const {cells} = new WebAssembly.Instance(provider, {host: {seed: -21}}).exports
-    assert.deepEqual([cells.get(0), cells.get(1), cells.get(2)], [-42, 0, null])
-  }
-}
-
 for (const body of [
   opaqueRecord + ' (table 1 (ref null $opaque))',
   opaqueRecord + ' (func (param (ref null $opaque)) (result (ref null $opaque)) local.get 0)',

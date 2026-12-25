@@ -103,6 +103,7 @@ The [unpacked cases](../../../../../tests/wasm/cli-array-recovery/immutable.wast
 The [64-bit table cases](../../../../../tests/wasm/cli-callback-recovery/wide.sh) check index widths and [verify table identity](../../../../../tests/wasm/cli-callback-recovery/wide.wast) by writing through each alias.
 Use `cli-callback-recovery` to [link null exception references](../../../../../tests/wasm/cli-callback-recovery/exceptions.sh) across original and recovered modules in both directions.
 Use `cli-null-recovery` for [function, external and internal null references](../../../../../tests/wasm/cli-null-recovery/run.sh), including argument effects before a null call traps.
+The [table clients](../../../../../tests/wasm/cli-null-recovery/tables.sh) check initializers, active segments and writes through an imported table as well as updates to an external reference global.
 The [conversion client](../../../../../tests/wasm/cli-null-recovery/conversion.wast) checks the identity of external handles, arrays, boxed floating point values and the imported seed in both directions.
 The [upcast](../../../../../tests/wasm/cli-null-recovery/upcast.wast) and [downcast](../../../../../tests/wasm/cli-null-recovery/downcast.wast) clients compare object identity and branch behavior across parent and child types.
 The [anyref client](../../../../../tests/wasm/cli-null-recovery/any.wast) exchanges arrays, boxed values and opaque handles and checks that discarded and selected operands still trap.
