@@ -107,8 +107,11 @@ async function verify() {
       if (input.startsWith('tests/fixtures/')) hostChecks.add(join(repo, input))
     }
     hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
-    hostChecks.add(join(repo, 'tests/wasm/inputs.txt'))
-    hostChecks.add(join(repo, 'tests/wasm/record-recovery/invalid.txt'))
+    // The Wasm runner and the V8 boundary checks share templates and case tables.
+    const wasmFixtures = join(repo, 'tests/wasm')
+    for (const name of readdirSync(wasmFixtures, {recursive: true})) {
+      if (/\.(txt|was?t\.in)$/.test(name)) hostChecks.add(join(wasmFixtures, name))
+    }
   }
   // Quoted data imports are source inputs to the self-hosted test suites.
   const fixtures = join(repo, 'tests/fixtures')
