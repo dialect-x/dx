@@ -157,6 +157,9 @@ Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
 Use `reference-recovery` for [external reference storage](../../../../../tests/wasm/reference-recovery/storage.wast), null traps and [conversion through a record](../../../../../tests/wasm/reference-recovery/convert.wat).
 The [nullable local checks](../../../../../tests/wasm/reference-recovery/local.wast) compare identity with `ref.eq` across the original module and three independently recovered exports.
+The [selection host](../../../../../tests/wasm/reference-recovery/select-host.wast) records calls to the left operand, right operand and flag as digits 1, 2 and 3.
+The [selection checks](../../../../../tests/wasm/reference-recovery/selection.sh) expect 12 after the null trap and 123 on success.
+The [exchange checks](../../../../../tests/wasm/reference-recovery/exchange.sh) read the old value across writes to nullable and non-null globals.
 The [packed integer client](../../../../../tests/wasm/reference-recovery/packed-client.dx) imports ordinary dX unit results with [explicit function types](../../../../../docs/spec/external.md).
 Use `(ref.null none)` for an expected null internal reference in Wasmtime WAST checks.
 Wasmtime 48 rejects a null i31 result against `(ref.null i31)`.

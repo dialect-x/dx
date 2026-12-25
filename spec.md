@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [nullable reference checks](tests/wasm/reference-recovery/local.wast) verify identity and null handling for locals, typed selection and `local.tee` without Node.
-The runner links the same client to the original module and to three separately recovered exports.
+The [selection checks](tests/wasm/reference-recovery/selection.sh) verify imported reference identity and operand evaluation order through a null trap without Node.
+The [exchange checks](tests/wasm/reference-recovery/exchange.sh) cover nullable and non-null eq and i31 globals.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move imported reference selection checks from `tests/gc-recovery.mjs` into the shared Wasm runner.
-Verify imported global identity, operand evaluation order and the point of failure for a null operand.
+Move the text global and reference alias checks from `tests/gc-recovery.mjs` into the shared Wasm runner.
+Verify UTF-16 units, imported global identity, mutable updates and recovery errors for invalid aliases.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
