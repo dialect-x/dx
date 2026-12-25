@@ -168,6 +168,8 @@ Use `transfer-recovery` for [inherited global aliases](../../../../../tests/wasm
 The [export check](../../../../../tests/wasm/transfer-recovery/check.dx) verifies that selecting the alias keeps its initializer private.
 
 Use `inheritance-recovery` for [open records](../../../../../tests/wasm/inheritance-recovery/open.wast), [ancestor identity](../../../../../tests/wasm/inheritance-recovery/ancestor.wast) and recursive parent links.
+The [field checks](../../../../../tests/wasm/inheritance-recovery/fields.sh) exercise [recursive visitors](../../../../../tests/wasm/inheritance-recovery/visitor.wast), [exception payloads](../../../../../tests/wasm/inheritance-recovery/caught.wast) and arrays stored in inherited fields.
+Keep JavaScript function identity, tag inspection and incompatible argument checks in `gc-recovery`.
 When a Wasm client imports a setter with no results, use [`export/values`](../../../../../tests/wasm/inheritance-recovery/recursive-direct.dx) on the dX implementation.
 An ordinary `unit/T` export returns an i32 that JavaScript callers can silently discard.
 

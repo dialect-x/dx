@@ -1,0 +1,10 @@
+(module
+  (type $items (array (mut i32)))
+  (type $root (sub (struct (field anyref))))
+  (type $mid (sub $root (struct (field eqref))))
+  (type $view (sub $mid (struct (field arrayref))))
+  (type $leaf (sub final $view (struct (field (ref $items)))))
+  (func (export "make") (result (ref $leaf)) i32.const 1 array.new_default $items struct.new $leaf)
+  (func (export "root") (param (ref $root)) (result anyref) local.get 0 struct.get $root 0)
+  (func (export "view") (param (ref $view)) (result arrayref) local.get 0 struct.get $view 0)
+  (func (export "read") (param (ref $leaf)) (result (ref $items)) local.get 0 struct.get $leaf 0))

@@ -1,0 +1,10 @@
+(module
+  (rec (type $root (sub (struct (field (mut (ref null $visit))))))
+       (type $leaf (sub final $root (struct (field (mut (ref null $visit))) (field i32))))
+       (type $visit (func (param (ref $leaf)) (result i32))))
+  (func (export "make") (result (ref $leaf)) ref.null $visit i32.const 42 struct.new $leaf)
+  (func (export "read") (type $visit) local.get 0 struct.get $leaf 1)
+  (func (export "write") (param (ref $root) (ref null $visit))
+    local.get 0 local.get 1 struct.set $root 0)
+  (func (export "run") (type $visit)
+    local.get 0 local.get 0 struct.get $leaf 0 call_ref $visit))

@@ -1,0 +1,6 @@
+(mut funcref)|(mut (ref null $f))
+(mut (ref null $f))|(mut (ref $f))
+(ref $f)|(ref null $f)
+(ref $f)|(ref $g)
+(ref func)|funcref
+funcref|externref

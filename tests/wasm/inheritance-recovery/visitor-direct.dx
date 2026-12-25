@@ -1,0 +1,19 @@
+; Holds an optional visitor.
+(struct Root [(mut f (Nullable (FnRef Leaf i32/T)))] :wasm/open)
+
+; Adds the visited value.
+(struct Leaf [(mut f (Nullable (FnRef Leaf i32/T))) (n i32/T)] :wasm/parent Root)
+
+; Creates an empty visitor slot.
+(fn make [] Leaf (new Leaf (ref/null (FnRef Leaf i32/T)) 42))
+
+; Reads the visited value.
+(fn read [(l Leaf)] i32/T (get l n))
+
+(fn/private write [(r Root) (f (Nullable (FnRef Leaf i32/T)))] unit/T (set r f f))
+
+; Updates the visitor through the parent.
+(export/values "write" write)
+
+; Calls the stored visitor.
+(fn run [(l Leaf)] i32/T (apply (ref/require-non-null (get l f)) l))

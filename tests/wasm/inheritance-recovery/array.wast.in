@@ -1,0 +1,26 @@
+(module
+  (type $items (array @element@))
+  (type $root (sub (struct (field (ref null $items)) (field (mut (ref null $items))))))
+  (type $leaf (sub final $root (struct (field (ref $items)) (field (mut (ref null $items))))))
+  (import "writer" "items" (func $first (result (ref $items))))
+  (import "reader" "items" (func $next (result (ref $items))))
+  (import "reader" "make" (func $new (param (ref $items)) (result (ref $leaf))))
+  (import "writer" "first" (func $original (param (ref $root)) (result (ref null $items))))
+  (import "writer" "write" (func $write (param (ref $root) (ref null $items))))
+  (import "reader" "read" (func $read (param (ref $leaf)) (result (ref null $items))))
+  (import "single" "read" (func $single (param (ref $leaf)) (result (ref null $items))))
+  ;; words: (import "writer" "put" (func $put (param (ref $leaf))))
+  ;; words: (import "reader" "head" (func $head (param (ref $items)) (result i32)))
+  (func (export "exchange") (result i32) (local $a (ref $items)) (local $b (ref $items)) (local $x (ref $leaf))
+    call $first local.set $a call $next local.set $b
+    local.get $a call $new local.tee $x call $original local.get $a ref.eq
+    local.get $x call $single ref.is_null i32.and
+    local.get $x local.get $b call $write
+    local.get $x call $read local.get $b ref.eq i32.and
+    local.get $x call $single local.get $b ref.eq i32.and
+    ;; words: local.get $x call $put
+    ;; words: local.get $a call $head i32.const 42 i32.eq i32.and
+    ;; words: local.get $b call $head i32.eqz i32.and
+    local.get $x ref.null $items call $write
+    local.get $x call $read ref.is_null i32.and))
+(assert_return (invoke "exchange") (i32.const 1))

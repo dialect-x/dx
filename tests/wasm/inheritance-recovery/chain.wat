@@ -1,0 +1,11 @@
+(module
+  (type $base (sub (struct (field i32))))
+  (rec (type $mid (sub $base (struct (field i32) (field (ref $visit)))))
+       (type $child (sub final $mid (struct (field i32) (field (ref $visit)) (field i32))))
+       (type $visit (func (param (ref $mid) (ref $child)) (result i32))))
+  (func (export "sum") (type $visit)
+    local.get 0 struct.get $mid 0 local.get 1 struct.get $child 2 i32.add)
+  (func (export "make") (param (ref $visit)) (result (ref $child))
+    i32.const 40 local.get 0 i32.const 2 struct.new $child)
+  (func (export "call") (type $visit)
+    local.get 0 local.get 1 local.get 0 struct.get $mid 1 call_ref $visit))

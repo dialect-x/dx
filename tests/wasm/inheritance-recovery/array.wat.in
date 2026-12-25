@@ -1,0 +1,14 @@
+(module
+  (type $items (array @element@))
+  (type $root (sub (struct (field (ref null $items)) (field (mut (ref null $items))))))
+  (type $leaf (sub final $root (struct (field (ref $items)) (field (mut (ref null $items))))))
+  (func (export "items") (result (ref $items)) i32.const 1 array.new_default $items)
+  (func (export "make") (param (ref $items)) (result (ref $leaf))
+    local.get 0 ref.null $items struct.new $leaf)
+  (func (export "first") (param (ref $root)) (result (ref null $items)) local.get 0 struct.get $root 0)
+  (func (export "write") (param (ref $root) (ref null $items)) local.get 0 local.get 1 struct.set $root 1)
+  (func (export "read") (param (ref $leaf)) (result (ref null $items)) local.get 0 struct.get $leaf 1)
+  ;; words: (func (export "put") (param (ref $leaf)) local.get 0 struct.get $leaf 0
+  ;; words:   i32.const 0 i32.const 42 array.set $items)
+  ;; words: (func (export "head") (param (ref $items)) (result i32) local.get 0 i32.const 0 array.get $items)
+)

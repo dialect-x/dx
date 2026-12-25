@@ -1,0 +1,5 @@
+words|(mut i32)
+frozen|i32
+bytes|(mut i8)
+shorts|i16
+nested-items|(mut (ref null $items))

@@ -1,0 +1,16 @@
+; Links children through a shared array.
+(struct Leaf [(mut children (Nullable (array/T Leaf))) (value i32/T)] :wasm/parent Parent)
+
+; Defines the inherited edge.
+(struct Parent [(mut links (Nullable (array/T Leaf)))] :wasm/open)
+
+; Constructs a child without edges.
+(fn make [] Leaf (new Leaf (ref/null (array/T Leaf)) 0))
+
+(fn/private link [(p Parent) (x Leaf)] unit/T (set p links (ref/nullable (array/repeat x 1))))
+
+; Connects the parent to a child.
+(export/values "link" link)
+
+; Reads the first child.
+(fn head [(x Leaf)] Leaf (array/get (ref/require-non-null (get x children)) 0))

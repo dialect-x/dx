@@ -1,10 +1,13 @@
 source "$work/recovery.sh"
 build_checker
+source "$fixtures/fields.sh"
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 for file in "$fixtures/"*.wat "$work/"*.wat; do
   name=${file##*/}
   wasm-tools parse "$file" -o "$work/${name%.wat}.wasm"
-  if [[ $name == depth-64.wat ]]; then
+  if [[ $name == invalid-array.wat ]]; then
+    expect_invalid invalid-array "$signature" run
+  elif [[ $name == depth-64.wat ]]; then
     expect_invalid depth-64 'unsupported function signature or mismatched tail call results' up
   else
     wasm-tools validate "$work/${name%.wat}.wasm"
@@ -42,11 +45,14 @@ count_forms ancestor-all ':wasm/open :wasm/parent ' 2
 count_forms ancestor-make ':wasm/open' 2
 count_forms ancestor-make ':wasm/parent ' 2
 count_forms recursive-all '(struct ' 2
-compile_recovered "${groups[@]/%/-all}" open-read open-make up {parent,ancestor}-{only,make,direct} recursive-direct
-for name in parent ancestor recursive refined; do recover_source "$name-all" "$name-again"; done
-compile_recovered {parent,ancestor,recursive,refined}-again
+prepare_fields
+compile_recovered "${fields[@]/%/-all}" "${arrays[@]/%/-read}" chain-all nested-run callback-run graph-direct visitor-direct \
+  "${groups[@]/%/-all}" open-read open-make up {parent,ancestor}-{only,make,direct} recursive-direct
+for name in parent ancestor recursive refined "${fields[@]}"; do recover_source "$name-all" "$name-again"; done
+compile_recovered {parent,ancestor,recursive,refined}-again "${fields[@]/%/-again}"
 
 {
+  check_fields
   binary_module child
   echo '(register "child")'
   for method in make read; do

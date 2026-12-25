@@ -1,0 +1,6 @@
+(mut externref)|(mut (ref extern))
+(mut exnref)|(mut (ref null noexn))
+(ref extern)|externref
+externref|exnref
+anyref|externref
+eqref|exnref

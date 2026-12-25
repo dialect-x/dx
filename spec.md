@@ -117,6 +117,9 @@ Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implemen
 The report retains all candidates and checks the chosen provider against the target and grants.
 The [viewport package](wit/viewport/0.1.0) defines its interface and world in separate WIT files.
 
+The [inherited field checks](tests/wasm/inheritance-recovery/fields.sh) exercise typed callbacks, exception payloads and recursive arrays without Node.
+V8 still checks JavaScript function identity, host values and argument errors.
+
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
@@ -129,9 +132,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move inherited callback fields from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Verify typed calls, recursive references and incompatible fields across module boundaries.
-Keep JavaScript argument checks on V8.
+Support a directory of named component build outputs alongside the existing single-file `-o` mode.
+Start with the adapted core module, the validated component and a machine-readable inventory of their roles and relative paths.
+Verify both artifacts against individual builds and preserve the previous output on failure.
+Resume the portable reference array checks in `tests/reference-array-recovery.mjs` after the component milestone.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

@@ -1,0 +1,10 @@
+(module
+  (type $root (sub (struct)))
+  (type $data (sub final $root (struct (field exnref))))
+  (type $mid (func (param (ref $data))))
+  (type $outer (func (param (ref $mid))))
+  (import "writer" "supply" (func $supply (type $outer)))
+  (import "reader" "run" (func $run (param (ref $outer)) (result i32)))
+  (elem declare func $supply)
+  (func (export "nested") (result i32) ref.func $supply call $run))
+(assert_return (invoke "nested") (i32.const 42))

@@ -1,0 +1,18 @@
+(module
+  (rec (type $root (sub (struct (field (ref null $leaf)) (field (mut exnref)))))
+    (type $leaf (sub final $root (struct (field (ref null $leaf)) (field (mut exnref)) (field exnref)))))
+  (import "m" "event" (tag $event (param i32)))
+  (import "reader" "make" (func $new (result (ref $leaf))))
+  (import "writer" "save" (func $save (param (ref $root) i32)))
+  (import "writer" "rethrow" (func $before (param (ref $leaf))))
+  (import "reader" "rethrow" (func $after (param (ref $leaf))))
+  (global $item (mut (ref null $leaf)) ref.null $leaf)
+  (func (export "empty")
+    call $new global.set $item global.get $item ref.as_non_null call $before)
+  (func (export "catch") (result i32)
+    global.get $item ref.as_non_null i32.const 42 call $save
+    (block $caught (result i32)
+      (try_table (catch $event $caught) global.get $item ref.as_non_null call $after)
+      unreachable)))
+(assert_trap (invoke "empty") "null reference")
+(assert_return (invoke "catch") (i32.const 42))

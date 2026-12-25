@@ -28,17 +28,16 @@ function checkExternBoundary(compile, recover, recoverAll) {
 
 // V8 checks JavaScript arguments against the entire declared parent chain.
 function checkInheritedArguments(compile, recoverAll) {
-  const fixture = name => readFileSync(new URL('./wasm/inheritance-recovery/' + name, import.meta.url), 'utf8')
   const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const versions = (name, twice = false) => {
-    const original = assemble(fixture(name + '.wat'))
+    const original = assemble(inheritedFixture(name + '.wat'))
     const rebuilt = compile(recoverAll(original))
     const modules = [original, rebuilt]
     if (twice) modules.push(compile(recoverAll(rebuilt)))
     return modules.map(load)
   }
   const records = versions('open')
-  const child = load(assemble(fixture('child.wat'))).make()
+  const child = load(assemble(inheritedFixture('child.wat'))).make()
   for (const [make, use] of [records, records.toReversed()]) {
     const fixed = make.fixed(42)
     const open = make.make(42)
@@ -48,7 +47,7 @@ function checkInheritedArguments(compile, recoverAll) {
   }
   const parents = versions('parent', true)
   const distinct = parents.slice(0, 2).map(api => api.unrelated())
-  for (const api of [...parents, load(compile(fixture('parent-direct.dx')))]) {
+  for (const api of [...parents, load(compile(inheritedFixture('parent-direct.dx')))]) {
     for (const other of distinct) {
       assert.throws(() => api.read(other), TypeError)
       assert.throws(() => api.extra(other), TypeError)
@@ -85,138 +84,29 @@ function checkTransferArguments(compile, recoverAll) {
   }
 }
 
-function checkInheritedCallbacks(compile, recover, recoverAll) {
-  for (const [parent, child] of [
-    ['(mut funcref)', '(mut (ref null $f))'],
-    ['(mut (ref null $f))', '(mut (ref $f))'],
-    ['(ref $f)', '(ref null $f)'],
-    ['(ref $f)', '(ref $g)'],
-    ['(ref func)', 'funcref'],
-    ['funcref', 'externref'],
-  ]) {
-    const invalid = assemble(`(module
-      (type $f (func (result i32)))
-      (type $g (func (result i64)))
-      (type $root (sub (struct (field ${parent}))))
-      (type $leaf (sub final $root (struct (field ${child}))))
-      (func (export "run") (param (ref $leaf))))`)
-    assert.equal(WebAssembly.validate(invalid), false)
-    assert.equal(recover(invalid, 'run'), 'signature')
-  }
+function inheritedFixture(name) {
+  return readFileSync(new URL('./wasm/inheritance-recovery/' + name, import.meta.url), 'utf8')
+}
 
-  const raw = assemble(`(module
-    (type $f (func (param i32) (result i32)))
-    (type $root (sub (struct (field (mut (ref null $f))) (field (mut funcref)) (field funcref) (field funcref))))
-    (type $leaf (sub final $root (struct (field (mut (ref null $f))) (field (mut funcref))
-      (field (ref $f)) (field nullfuncref))))
-    (func (export "inc") (type $f) local.get 0 i32.const 1 i32.add)
-    (func (export "make") (param (ref $f)) (result (ref $leaf))
-      ref.null $f ref.null func local.get 0 ref.null nofunc struct.new $leaf)
-    (func (export "write") (param (ref $root) (ref null $f))
-      local.get 0 local.get 1 struct.set $root 0)
-    (func (export "erase") (param (ref $root) funcref)
-      local.get 0 local.get 1 struct.set $root 1)
-    (func (export "read") (param (ref $leaf)) (result funcref) local.get 0 struct.get $leaf 1)
-    (func (export "first") (param (ref $root)) (result funcref) local.get 0 struct.get $root 2)
-    (func (export "run") (param (ref $leaf)) (result i32)
-      i32.const 40 local.get 0 struct.get $leaf 0 call_ref $f local.get 0 struct.get $leaf 2 call_ref $f))`)
+// JavaScript observes the exact exported function object even after erasure.
+function checkInheritedCallbacks(compile, recoverAll) {
+  const raw = assemble(inheritedFixture('callback.wat'))
   const rebuilt = compile(recoverAll(raw))
   const modules = [raw, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
-  const selected = loadInherited(compile(recover(raw, 'run')))
-  for (const writer of modules) {
-    for (const reader of modules) {
-      const leaf = reader.make(writer.inc)
-      assert.equal(reader.first(leaf), writer.inc)
-      assert.throws(() => writer.run(leaf), WebAssembly.RuntimeError)
-      writer.write(leaf, reader.inc)
-      assert.equal(reader.run(leaf), 42)
-      assert.equal(selected.run(leaf), 42)
-      assert.throws(() => writer.write(leaf, writer.make), TypeError)
-      writer.erase(leaf, writer.make)
-      assert.equal(reader.read(leaf), writer.make)
-      writer.erase(leaf, null)
-      assert.equal(reader.read(leaf), null)
-      writer.write(leaf, null)
-      assert.throws(() => reader.run(leaf), WebAssembly.RuntimeError)
-    }
-  }
-
-  const chainSource = `(module
-    (type $base (sub (struct (field i32))))
-    (rec (type $mid (sub $base (struct (field i32) (field (ref $visit)))))
-         (type $child (sub final $mid (struct (field i32) (field (ref $visit)) (field i32))))
-         (type $visit (func (param (ref $mid) (ref $child)) (result i32))))
-    (func (export "sum") (type $visit)
-      local.get 0 struct.get $mid 0 local.get 1 struct.get $child 2 i32.add)
-    (func (export "make") (param (ref $visit)) (result (ref $child))
-      i32.const 40 local.get 0 i32.const 2 struct.new $child)
-    (func (export "call") (type $visit)
-      local.get 0 local.get 1 local.get 0 struct.get $mid 1 call_ref $visit))`
-  const chain = assemble(chainSource)
-  // A separate singleton with matching parameters would lose its distinct identity on recovery.
-  const separate = assemble(chainSource.replace('(export "call") (type $visit)',
-    '(export "call") (param (ref $mid) (ref $child)) (result i32)'))
-  assert.ok(WebAssembly.validate(separate))
-  assert.equal(recover(separate, 'call'), 'signature')
-  const source = loadInherited(chain)
-  const target = loadInherited(compile(recoverAll(chain)))
-  const child = source.make(target.sum)
-  assert.equal(target.call(child, target.make(source.sum)), 42)
-
-  const recursive = assemble(`(module
-    (rec (type $root (sub (struct (field (mut (ref null $visit))))))
-         (type $leaf (sub final $root (struct (field (mut (ref null $visit))) (field i32))))
-         (type $visit (func (param (ref $leaf)) (result i32))))
-    (func (export "make") (result (ref $leaf)) ref.null $visit i32.const 42 struct.new $leaf)
-    (func (export "read") (type $visit) local.get 0 struct.get $leaf 1)
-    (func (export "write") (param (ref $root) (ref null $visit))
-      local.get 0 local.get 1 struct.set $root 0)
-    (func (export "run") (type $visit)
-      local.get 0 local.get 0 struct.get $leaf 0 call_ref $visit))`)
-  const direct = compile(`
-    (struct Root [(mut f (Nullable (FnRef Leaf i32/T)))] :wasm/open)
-    (struct Leaf [(mut f (Nullable (FnRef Leaf i32/T))) (n i32/T)] :wasm/parent Root)
-    (fn make [] Leaf (new Leaf (ref/null (FnRef Leaf i32/T)) 42))
-    (fn read [(l Leaf)] i32/T (get l n))
-    (fn write [(r Root) (f (Nullable (FnRef Leaf i32/T)))] unit/T (set r f f))
-    (fn run [(l Leaf)] i32/T (apply (ref/require-non-null (get l f)) l))`)
-  const linked = compile(recoverAll(recursive))
-  const visitors = [recursive, direct, linked, compile(recoverAll(linked))].map(loadInherited)
-  for (const writer of visitors) {
-    for (const reader of visitors) {
-      const leaf = reader.make()
-      writer.write(leaf, reader.read)
-      assert.equal(writer.run(leaf), 42)
-      writer.write(leaf, null)
-      assert.throws(() => reader.run(leaf), WebAssembly.RuntimeError)
-    }
+  for (const writer of modules) for (const reader of modules) {
+    const leaf = reader.make(writer.inc)
+    assert.equal(reader.first(leaf), writer.inc)
+    writer.write(leaf, reader.inc)
+    assert.throws(() => writer.write(leaf, writer.make), TypeError)
+    writer.erase(leaf, writer.make)
+    assert.equal(reader.read(leaf), writer.make)
+    writer.erase(leaf, null)
+    assert.equal(reader.read(leaf), null)
   }
 }
 
 function checkInheritedHandles(compile, recover, recoverAll) {
-  for (const [base, child] of [
-    ['(mut externref)', '(mut (ref extern))'],
-    ['(mut exnref)', '(mut (ref null noexn))'],
-    ['(ref extern)', 'externref'],
-    ['externref', 'exnref'],
-    ['anyref', 'externref'],
-    ['eqref', 'exnref'],
-  ]) {
-    const invalid = assemble(`(module
-      (type $root (sub (struct (field ${base}))))
-      (type $leaf (sub final $root (struct (field ${child}))))
-      (func (export "run") (param (ref $leaf))))`)
-    assert.equal(WebAssembly.validate(invalid), false)
-    assert.equal(recover(invalid, 'run'), 'signature')
-  }
-
-  const callback = assemble(`(module
-    (type $root (sub (struct)))
-    (type $data (sub final $root (struct (field exnref))))
-    (type $mid (func (param (ref $data))))
-    (type $outer (func (param (ref $mid))))
-    (func (export "supply") (type $outer))
-    (func (export "run") (param (ref $outer)) (result i32) i32.const 42))`)
+  const callback = assemble(inheritedFixture('nested.wat'))
   const client = loadInherited(compile(recover(callback, 'run')))
   assert.equal(client.run(loadInherited(callback).supply), 42)
   assert.throws(() => client.run(null), TypeError)
@@ -257,18 +147,7 @@ function checkInheritedHandles(compile, recover, recoverAll) {
     }
   }
 
-  const caught = assemble(`(module
-    (import "m" "event" (tag $event (param i32)))
-    (rec (type $root (sub (struct (field (ref null $leaf)) (field (mut exnref)))))
-         (type $leaf (sub final $root (struct (field (ref null $leaf)) (field (mut exnref)) (field exnref)))))
-    (func (export "make") (result (ref $leaf)) struct.new_default $leaf)
-    (func (export "save") (param (ref $root) i32)
-      local.get 0
-      (block $caught (result exnref)
-        (try_table (catch_all_ref $caught) local.get 1 throw $event)
-        unreachable)
-      struct.set $root 1)
-    (func (export "rethrow") (param (ref $leaf)) local.get 0 struct.get $leaf 1 throw_ref))`)
+  const caught = assemble(inheritedFixture('caught.wat'))
   const event = new WebAssembly.Tag({parameters: ['i32']})
   const saved = compile(recoverAll(caught))
   const handlers = [caught, saved, compile(recoverAll(saved))].map(bytes =>
@@ -283,112 +162,29 @@ function checkInheritedHandles(compile, recover, recoverAll) {
   }
 }
 
-function checkInheritedArrays(compile, recover, recoverAll) {
+// A leaf from another element layout cannot be passed to a parent reader.
+function checkInheritedArrays(compile, recoverAll) {
   const roots = []
-  for (const element of ['(mut i32)', 'i32', '(mut i8)', 'i16', '(mut (ref null $items))']) {
-    // The first field narrows to non-null and the second field stays writable for every element type.
-    const raw = assemble(`(module
-      (type $items (array ${element}))
-      (type $root (sub (struct (field (ref null $items)) (field (mut (ref null $items))))))
-      (type $leaf (sub final $root (struct (field (ref $items)) (field (mut (ref null $items))))))
-      (func (export "items") (result (ref $items)) i32.const 1 array.new_default $items)
-      (func (export "make") (param (ref $items)) (result (ref $leaf))
-        local.get 0 ref.null $items struct.new $leaf)
-      (func (export "first") (param (ref $root)) (result (ref null $items)) local.get 0 struct.get $root 0)
-      (func (export "write") (param (ref $root) (ref null $items)) local.get 0 local.get 1 struct.set $root 1)
-      (func (export "read") (param (ref $leaf)) (result (ref null $items)) local.get 0 struct.get $leaf 1)
-      ${element === '(mut i32)' ? `
-        (func (export "put") (param (ref $leaf)) local.get 0 struct.get $leaf 0
-          i32.const 0 i32.const 42 array.set $items)
-        (func (export "head") (param (ref $items)) (result i32) local.get 0 i32.const 0 array.get $items)` : ''})`)
+  const template = inheritedFixture('array.wat.in')
+  for (const row of inheritedFixture('arrays.txt').trim().split('\n')) {
+    const [name, element] = row.split('|')
+    const source = template.replace('@element@', element)
+    const raw = assemble(name === 'words' ? source.replaceAll(';; words: ', '') : source)
     const rebuilt = compile(recoverAll(raw))
     const modules = [raw, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
-    const {read} = loadInherited(compile(recover(raw, 'read')))
     for (const writer of modules) {
-      for (const reader of modules) {
-        const first = writer.items()
-        const next = reader.items()
-        const leaf = reader.make(first)
-        assert.equal(writer.first(leaf), first)
-        assert.equal(read(leaf), null)
-        writer.write(leaf, next)
-        assert.equal(reader.read(leaf), next)
-        assert.equal(read(leaf), next)
-        if (element === '(mut i32)') {
-          writer.put(leaf)
-          assert.equal(reader.head(first), 42)
-          assert.equal(reader.head(next), 0)
-        }
-        writer.write(leaf, null)
-        assert.equal(reader.read(leaf), null)
-      }
       for (const other of roots) assert.throws(() => writer.first(other), TypeError)
     }
     roots.push(modules[0].make(modules[0].items()))
-  }
-
-  const refined = assemble(`(module
-    (type $items (array (mut i32)))
-    (type $root (sub (struct (field anyref))))
-    (type $mid (sub $root (struct (field eqref))))
-    (type $view (sub $mid (struct (field arrayref))))
-    (type $leaf (sub final $view (struct (field (ref $items)))))
-    (func (export "make") (result (ref $leaf)) i32.const 1 array.new_default $items struct.new $leaf)
-    (func (export "root") (param (ref $root)) (result anyref) local.get 0 struct.get $root 0)
-    (func (export "view") (param (ref $view)) (result arrayref) local.get 0 struct.get $view 0)
-    (func (export "read") (param (ref $leaf)) (result (ref $items)) local.get 0 struct.get $leaf 0))`)
-  const recovered = compile(recoverAll(refined))
-  const views = [refined, recovered, compile(recoverAll(recovered))].map(loadInherited)
-  for (const maker of views) {
-    const leaf = maker.make()
-    for (const reader of views) {
-      assert.equal(reader.view(leaf), maker.read(leaf))
-      assert.equal(reader.root(leaf), maker.read(leaf))
-    }
-  }
-
-  const invalid = assemble(`(module
-    (type $items (array (mut i32)))
-    (type $root (sub (struct (field (mut arrayref)))))
-    (type $leaf (sub final $root (struct (field (mut (ref $items))))))
-    (func (export "run") (param (ref $leaf))))`)
-  assert.equal(WebAssembly.validate(invalid), false)
-  assert.equal(recover(invalid, 'run'), 'signature')
-
-  // The array itself points back to the child, so all three types must share one group.
-  const graph = assemble(`(module
-    (rec (type $root (sub (struct (field (mut (ref null $links))))))
-         (type $child (sub final $root (struct (field (mut (ref null $links))) (field i32))))
-         (type $links (array (mut (ref $child)))))
-    (func (export "make") (result (ref $child)) struct.new_default $child)
-    (func (export "link") (param (ref $root) (ref $child))
-      local.get 0 local.get 1 i32.const 1 array.new $links struct.set $root 0)
-    (func (export "head") (param (ref $child)) (result (ref $child))
-      local.get 0 struct.get $child 0 i32.const 0 array.get $links))`)
-  const direct = compile(`
-    (struct Leaf [(mut children (Nullable (array/T Leaf))) (value i32/T)] :wasm/parent Parent)
-    (struct Parent [(mut links (Nullable (array/T Leaf)))] :wasm/open)
-    (fn make [] Leaf (new Leaf (ref/null (array/T Leaf)) 0))
-    (fn link [(p Parent) (x Leaf)] unit/T (set p links (ref/nullable (array/repeat x 1))))
-    (fn head [(x Leaf)] Leaf (array/get (ref/require-non-null (get x children)) 0))`)
-  const rebuilt = compile(recoverAll(graph))
-  const modules = [graph, direct, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
-  for (const writer of modules) {
-    for (const reader of modules) {
-      const leaf = reader.make()
-      const child = writer.make()
-      writer.link(leaf, child)
-      assert.equal(reader.head(leaf), child)
-    }
   }
 }
 
 export function checkGcRecovery(compile, recover, recoverAll) {
   checkInheritedArguments(compile, recoverAll)
   checkTransferArguments(compile, recoverAll)
-  checkInheritedCallbacks(compile, recover, recoverAll)
+  checkInheritedCallbacks(compile, recoverAll)
   checkInheritedHandles(compile, recover, recoverAll)
-  checkInheritedArrays(compile, recover, recoverAll)
+  checkInheritedArrays(compile, recoverAll)
   checkExternBoundary(compile, recover, recoverAll)
 }
 
