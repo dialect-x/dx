@@ -39,4 +39,4 @@ compile_edit() {
   wait "$compiler_pid"
   trap - EXIT
 )
-wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/check.wast"

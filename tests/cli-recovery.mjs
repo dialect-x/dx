@@ -43,38 +43,6 @@ const opaqueRecord = `(type $prior (func))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 checkFloatRecovery(root, recoveredModules, compile)
 
-const localFields = `
-  (import "env" "memory" (memory 1))
-  (import "env" "table" (table 0 funcref))
-  (import "env" "tag" (tag))
-  (memory $heap 1 2)
-  (table $callbacks 1 2 funcref (ref.func $inc))
-  (tag $problem (param i32 i64))
-  (func $inc (param i32) (result i32) local.get 0 i32.const 1 i32.add)
-  (elem declare func $inc)`
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${localFields})`})
-const localSource = reverse()
-assert.equal(localSource.status, 0, localSource.stderr)
-assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(localSource.stdout)), [])
-const localProbe = await buildRecovered(localSource.stdout + `
-  (export "heap" (memory heap)) (export "callbacks" (table callbacks)) (export "problem" (tag problem))`)
-execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${localFields}
-  (export "heap" (memory $heap)) (export "callbacks" (table $callbacks)) (export "problem" (tag $problem)))`})
-for (const module of [new WebAssembly.Module(readFileSync(binaryPath)), localProbe]) {
-  const env = {memory: new WebAssembly.Memory({initial: 1}),
-    table: new WebAssembly.Table({initial: 0, element: 'anyfunc'}), tag: new WebAssembly.Tag({parameters: []})}
-  const {heap, callbacks, problem} = new WebAssembly.Instance(module, {env}).exports
-  assert.equal(heap.grow(1), 1)
-  assert.throws(() => heap.grow(1), RangeError)
-  assert.equal(callbacks.get(0)(41), 42)
-  assert.equal(callbacks.grow(1), 1)
-  assert.throws(() => callbacks.grow(1), RangeError)
-  const error = new WebAssembly.Exception(problem, [-42, 9007199254740993n])
-  assert.equal(error.getArg(problem, 0), -42)
-  assert.equal(error.getArg(problem, 1), 9007199254740993n)
-  assert.equal(error.is(env.tag), false)
-}
-
 const privateGlobals = `
   (import "env" "seed" (global $seed i64))
   (global $base i32 (i32.const 2147483647))

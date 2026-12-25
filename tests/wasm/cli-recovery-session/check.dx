@@ -36,6 +36,7 @@
           (text/= (array/get imports 0) "std/pair.dx")
           (array/all imports (lambda [path] (text/starts-with path "std/")))
           (functions bytes names)))
+      ((:array _ "--empty") (and (= (array/length imports) 0) (functions bytes (array/literal text/T))))
       ((:array _) (= (array/length imports) 0))
       (_ false)))]
     (if valid
