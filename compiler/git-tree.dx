@@ -13,14 +13,22 @@
 ; Pairs a checked relative path with the full object ID to request from Git.
 (struct Blob [(path text/T) (id text/T)] :derive [json/Decode])
 
+; Selects dX sources and the files of the root WIT package before data import discovery.
+(fn source-path [(path text/T)] bool/T
+  (or (text/ends-with path ".dx")
+    (and (text/ends-with path ".wit")
+      (match (text/split path "/")
+        ((:array "wit" _) true)
+        (_ false)))))
+
 ; Checks a snapshot path and the expected Git object format before staging a file.
 (fn valid-blob [(path text/T) (id text/T) (width i32/T)] bool/T
   (and (or (= width 40) (= width 64)) (manifest/valid-hex id width)
-    (or (text/ends-with path ".dx") (module/data-path path))
+    (or (source-path path) (module/data-path path))
     (module/valid-path path) (! (text/contains path "\r")) (! (text/contains path "\n"))
     (! (array/any (text/split path "/") (lambda [part] (ascii/equal-ignore-case part ".git"))))))
 
-; Selects all dX sources and the root manifest or a nonempty list of requested data files.
+; Selects package sources or a nonempty list of requested data files.
 (fn blobs-for [(tree text/T) (width i32/T) (files (array/T text/T))] (result/T (array/T Blob) text/T)
   (let/* [
     (_ (if (text/= tree "") (raise "Pinned repository has no root lib.dx") ()))
@@ -36,7 +44,7 @@
           ((Some fields) fields)
           (_ (raise "Invalid Git tree entry"))))
         (path (get parts second))
-        (source (text/ends-with path ".dx"))]
+        (source (source-path path))]
         (do
           (if (or (text/= path "lib.dx")
             (if sources-only source (or (text/ends-with path ".json") (text/ends-with path ".csv"))))

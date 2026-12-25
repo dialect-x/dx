@@ -57,6 +57,8 @@
 
 (test "unsafe, unsorted and duplicate inventory paths fail before manifest parsing"
   (and (invalid (array/literal text/T "../api.dx") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "other.wit") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "wit/deps/api.wit") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx" "api.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx" "lib.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx") "content differs from dx.lock")))

@@ -49,8 +49,11 @@ The command ignores standard input and leaves the lockfile and dependency cache 
 Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
-Each snapshot contains the provider's `lib.dx`, its dX sources and the private data files imported from exposed namespaces or their local dependencies.
-The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects the manifest and dX sources before requesting their blobs.
+Each snapshot contains the provider's `lib.dx`, its dX sources, its root WIT package and the private data files imported from exposed namespaces or their local dependencies.
+The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects all `.dx` files and direct `.wit` children of the repository's `wit/` directory before requesting their blobs.
+The WIT selection is independent of the dX source directory and includes interfaces even when the consumer imports only dX code.
+Nested WIT packages and files selected by an explicit world path elsewhere stay outside this selection.
+Fetching preserves the WIT bytes and leaves world validation to the [component build](components.md).
 It checks each selected path, regular file mode and full object ID against the repository format.
 Only data files requested by the provider plan undergo the same checks in a second pass.
 The [batch reader](../../compiler/git-blob.dx) checks every Git response against the requested object ID, byte count, terminating newline and UTF-8 encoding before writing the batch.

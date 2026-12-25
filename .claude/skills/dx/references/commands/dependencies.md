@@ -140,10 +140,16 @@ Branches and tags are unsupported.
 Local working tree changes have no effect.
 Fetch reads Git objects in a temporary bare repository without checking out a worktree or running dependency scripts.
 Each provider must have a root `lib.dx`.
-The snapshot includes that manifest, all committed `.dx` files and data files imported by exposed namespaces or their local dependencies.
+The snapshot includes that manifest, all committed `.dx` files, the package's `wit/*.wit` files and data files imported by exposed namespaces or their local dependencies.
+Keep WIT files directly under `wit/` beside `lib.dx`, even when the dX source directory is `src/`.
 All selected files must be regular UTF-8 files.
 Each provider’s [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV tables](../../../../../docs/spec/csv-imports.md) are private and use its own source directory.
 Other files stay out of the snapshot.
+
+If a pinned commit already contained `wit/*.wit` files when you created a lock without them, fetching that same commit now reports a different digest.
+Keep the old lock for comparison and regenerate `dx.lock` with `dx fetch` in a clean copy without the old lock.
+Check that the repositories, commits and dependency bindings agree and that only the expected inventories and digests changed.
+Use the reviewed lock and run `dx fetch --locked` to install the snapshots.
 
 A pinned library may request other exact Git commits.
 A relative repository path starts at the declaring repository directory.

@@ -1,3 +1,4 @@
+(import git-tree)
 (import manifest)
 (import module)
 (import source)
@@ -36,7 +37,7 @@
 
 (fn/private valid [(previous text/T) (file text/T)] bool/T
   (and (match (order/compare previous file) ((Less) true) (_ false))
-    (module/valid-path file) (or (text/= file "lib.dx") (text/ends-with file ".dx") (module/data-path file))
+    (module/valid-path file) (or (git-tree/source-path file) (module/data-path file))
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
 
 ; Lists staged files in lock order with the digest of their UTF-8 inventory.

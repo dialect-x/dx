@@ -30,7 +30,10 @@ exercise() (
   fixture_git init -q --object-format="$format" "$lib"
   cd "$work/app-$format"
   entry=$PWD/main.dx
-  mkdir "$lib/src"
+  mkdir -p "$lib/src" "$lib/wit/examples"
+  printf '%s\n' 'package dx:messages@1.0.0;' 'interface greeting { message: func() -> string; }' > "$lib/wit/api.wit"
+  printf '%s\n' 'world app { export greeting; }' > "$lib/wit/app.wit"
+  printf '\xff' > "$lib/wit/examples/ignored.wit"
   printf %s '(library "messages" (source "src") (expose api))' > "$lib/lib.dx"
   printf %s '(import value) (fn message [] text/T (value/get-message))' > "$lib/src/api.dx"
   settings='src/labels 🌱.json'
@@ -55,6 +58,7 @@ exercise() (
   printf 'messages %s\n' "$first" | cmp - ../out
   cp dx.lock ../original
   digest=$(python3 -I - "$first" "$settings" <<'PY'
+import hashlib
 import json
 import pathlib
 import re
@@ -66,7 +70,11 @@ pin = lock['libraries']['messages']
 assert lock['roots']['n'] == 'messages'
 assert pin['commit'] == sys.argv[1]
 assert re.fullmatch('[a-f0-9]{64}', pin['digest'])
-assert pin['files'] == sorted(['lib.dx', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2]])
+assert pin['files'] == sorted(['lib.dx', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2],
+                               'wit/api.wit', 'wit/app.wit'])
+cache = pathlib.Path('_build/dx-deps') / pin['digest']
+lines = ''.join(f"{hashlib.sha256((cache / name).read_bytes()).hexdigest()}  {name}\n" for name in pin['files'])
+assert hashlib.sha256(lines.encode()).hexdigest() == pin['digest']
 pathlib.Path('../altered').write_bytes(raw.replace(pin['digest'].encode(), b'0' * 64, 1))
 print(pin['digest'])
 PY
@@ -75,6 +83,9 @@ PY
   value=$cached/src/value.dx
   cmp ../source "$value"
   cmp ../data "$cached/$settings"
+  cmp "$lib/wit/api.wit" "$cached/wit/api.wit"
+  cmp "$lib/wit/app.wit" "$cached/wit/app.wit"
+  test ! -e "$cached/wit/examples/ignored.wit"
   cp ../altered dx.lock
   reject 'differs from dx.lock' fetch
   cmp ../altered dx.lock
@@ -105,6 +116,14 @@ PY
   printf 'pinned 🙂\n' | cmp - ../out
   check 0 test app.test.dx
   grep -Fq '1 passed' ../out
+
+  # Offline verification covers both WIT files even for a pure dX consumer.
+  printf changed > "$cached/wit/api.wit"
+  reject 'differs from dx.lock' check "$entry"
+  cp "$lib.offline/wit/api.wit" "$cached/wit/api.wit"
+  rm "$cached/wit/app.wit"
+  reject 'wit/app.wit' deps
+  cp "$lib.offline/wit/app.wit" "$cached/wit/app.wit"
 
   # The full snapshot includes unused sources and imported data.
   printf changed > "$cached/src/unused.dx"
@@ -155,7 +174,7 @@ PY
   cp dx.lock ../updated
   python3 -I -c 'import json, sys
 assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
-    "lib.dx", "src/api.dx", "src/unused.dx", "src/value.dx"]' < dx.lock
+    "lib.dx", "src/api.dx", "src/unused.dx", "src/value.dx", "wit/api.wit", "wit/app.wit"]' < dx.lock
   printf %s '(library "app")' > lib.dx
   reject 'stale dx.lock' deps
   cp ../source "$lib/src/value.dx"
