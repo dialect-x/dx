@@ -53,6 +53,17 @@ expect_failure() {
   fi
 }
 
+# Checks validation and the exact recovery diagnostic for a malformed export.
+expect_invalid() {
+  local name=$1 status=0
+  "${validate_recovery[@]}" "$work/$name.wasm" 2>"$work/$name.validation" || status=$?
+  if [[ $status != 1 || ! -s $work/$name.validation ]]; then
+    echo "Expected validation failure for $name" >&2
+    exit 1
+  fi
+  expect_failure "$@"
+}
+
 reject_recovery() {
   local before=$1 status=0
   shift

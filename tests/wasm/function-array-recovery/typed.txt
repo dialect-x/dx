@@ -1,0 +1,8 @@
+unsupported operand type at instruction 2|(ref $other)|i32.const 0 i32.const 0 array.new_elem $dst 0 drop
+unsupported operand type at instruction 4|(ref $other)|array.new_fixed $dst 0 i32.const 0 i32.const 0 i32.const 0 array.init_elem $dst 0
+unsupported operand type at instruction 5|(ref $other)|array.new_fixed $dst 0 i32.const 0 array.new_fixed $src 0 i32.const 0 i32.const 0 array.copy $dst $src
+unsupported element segment at index 0|(ref null $step) (ref.null $other)|elem.drop 0
+unsupported element segment at index 0|(ref $step) (ref.func $wrong)|elem.drop 0
+unsupported operand type at instruction 2|(ref null $step)|i32.const 0 i32.const 0 array.new_elem $full 0 drop
+unsupported operand type at instruction 1|(ref $step)|ref.null $other array.new_fixed $dst 1 drop
+unsupported operand type at instruction 1|(ref $step)|i32.const 0 array.new_default $full drop

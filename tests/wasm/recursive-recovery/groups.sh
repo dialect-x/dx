@@ -28,8 +28,6 @@ prepare_groups() {
   count_forms self-all '(struct ' 2
   if grep -F '@self' "$work/self-all.dx"; then exit 1; fi
   count_forms required-links-all '(struct ' 2
-  expect_failure invalid-default 'unsupported operand type at instruction 0' bad
-  expect_failure invalid-forward 'unsupported source recovery for struct.new_default at instruction 0' bad
   recover_source larger larger-empty empty
   count_forms larger-empty '(struct ' 2
   recover_source masks masks-wrap wrap2

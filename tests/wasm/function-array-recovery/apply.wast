@@ -1,0 +1,7 @@
+(assert_return (invoke "apply" (i32.const 0) (i32.const 19)) (i32.const -19))
+(assert_trap (invoke "apply" (i32.const 1) (i32.const 19)) "null function reference")
+(assert_trap (invoke "apply" (i32.const 3) (i32.const 19)) "out of bounds array access")
+(assert_return (get $env "calls") (i32.const 0))
+(assert_return (invoke "apply" (i32.const 2) (i32.const 19)) (i32.const 20))
+(assert_return (get $env "calls") (i32.const 1))
+(assert_return (get $env "last") (i32.const 19))

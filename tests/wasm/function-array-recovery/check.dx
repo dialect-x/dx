@@ -1,0 +1,16 @@
+(import std/cli)
+(import std/text)
+
+(fn/private require [(file text/T) (first text/T) (second text/T)] unit/T
+  (let/* [
+    (source (match (cli/read-file-text file) ((Ok value) value) (_ (trap))))]
+    (if (and (text/contains source first) (text/contains source second)) ()
+      (do
+        (cli/eprintln (text/format file " must contain " first " and " second))
+        (cli/exit 1)))))
+
+; Checks the recovered segment names and nullable callback types.
+(fn main [] unit/T
+  (do
+    (require "erased-all.dx" "array/from-elements funcref fullList" "passive-elements present funcref")
+    (require "typed-all.dx" "passive-elements empty (Nullable (FnRef i32/T i32/T)) []" "ref/null (FnRef i32/T i32/T)")))

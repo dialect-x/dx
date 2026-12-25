@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {checkGcRecovery, checkNumericRecords, checkFunctionArrays, checkTypedArrays, checkArrayBoundary} from './gc-recovery.mjs'
+import {checkGcRecovery, checkNumericRecords, checkFunctionIdentity, checkArrayBoundary} from './gc-recovery.mjs'
 import {checkRecoveredWide} from './wide.mjs'
 
 const client = `(import std/array)
@@ -3612,8 +3612,7 @@ function checkGc(compile, fixture) {
   checkReferenceInputs(compile, fixture)
   checkReferenceDispatch(compile, fixture)
   checkNumericRecords(compile, fixture)
-  checkFunctionArrays(compile, fixture)
-  checkTypedArrays(compile, fixture)
+  checkFunctionIdentity(compile, fixture)
   checkArrayBoundary(compile, fixture)
   checkReferenceArrayRecovery(compile, fixture)
   checkReferenceFields(compile, fixture)

@@ -5,13 +5,8 @@ for file in "$work/"*.wat "$fixtures/"*.wat; do
   name=${file##*/}
   wasm-tools parse "$file" -o "$work/${name%.wat}.wasm"
   case $name in
-    invalid-*.wat)
-      status=0
-      wasm-tools validate "$work/${name%.wat}.wasm" 2>"$work/$name.err" || status=$?
-      if [[ $status != 1 || ! -s $work/$name.err ]]; then
-        echo "Expected validation failure for $name" >&2
-        exit 1
-      fi ;;
+    invalid-default.wat) expect_invalid invalid-default 'unsupported operand type at instruction 0' bad ;;
+    invalid-forward.wat) expect_invalid invalid-forward 'unsupported source recovery for struct.new_default at instruction 0' bad ;;
     *) wasm-tools validate "$work/${name%.wat}.wasm" ;;
   esac
 done

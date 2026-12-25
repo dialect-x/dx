@@ -66,15 +66,10 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/chec
 
 cases=0
 invalid_array() {
-  local name="invalid-$cases" status=0
+  local name="invalid-$cases"
   cases=$((cases + 1))
   wasm-tools parse -o "$work/$name.wasm" <<<"(module $1 (func (export \"bad\") $2))"
-  wasm-tools validate "$work/$name.wasm" 2>"$work/$name.err" || status=$?
-  if [[ $status != 1 || ! -s $work/$name.err ]]; then
-    echo "Expected validation failure for $1 $2" >&2
-    exit 1
-  fi
-  expect_failure "$name" "$message" bad
+  expect_invalid "$name" "$message" bad
 }
 
 while IFS='|' read -r message body; do

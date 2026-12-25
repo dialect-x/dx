@@ -988,41 +988,11 @@ function checkRecursiveArguments(compile, recoverAll) {
   assert.throws(() => links.required(empty), TypeError)
 }
 
-export function checkFunctionArrays(compile, {recover, recoverAll}) {
-  const module = assemble(`(module
-    (type $maybe (array (mut funcref)))
-    (type $full (array (mut (ref func))))
-    (func $one (result i32) i32.const 1)
-    (func $two (result i32) i32.const 2)
-    (elem $fullList func $one $two)
-    (elem $mixed funcref (ref.null func) (ref.func $one))
-    (elem $present funcref (ref.func $two))
-    (func (export "get") (param i32) (result funcref)
-      i32.const 0 i32.const 2 array.new_elem $maybe $mixed local.get 0 array.get $maybe)
-    (func (export "widen") (result funcref)
-      i32.const 1 i32.const 1 array.new_elem $maybe $fullList i32.const 0 array.get $maybe)
-    (func (export "copy") (result funcref) (local (ref $maybe))
-      i32.const 2 array.new_default $maybe local.tee 0 i32.const 0
-      i32.const 0 i32.const 2 array.new_elem $full $fullList i32.const 0 i32.const 2 array.copy $maybe $full
-      local.get 0 i32.const 0 array.get $maybe)
-    (func (export "init") (result funcref) (local (ref $maybe))
-      ref.null func i32.const 1 array.new $maybe local.tee 0
-      i32.const 0 i32.const 0 i32.const 1 array.init_elem $maybe $present
-      local.get 0 i32.const 0 array.get $maybe)
-    (func (export "fixed") (result (ref func))
-      ref.func $two ref.func $one array.new_fixed $full 2 i32.const 0 array.get $full)
-    (func (export "set") (param funcref) (result funcref) (local (ref $maybe))
-      i32.const 2 array.new_default $maybe local.tee 1 i32.const 0 local.get 0 array.set $maybe
-      local.get 1 i32.const 0 array.get $maybe)
-    (func (export "empty") (result i32) i32.const 0 i32.const 0 array.new_elem $maybe $mixed array.len)
-    (func (export "drop") elem.drop $mixed elem.drop $present))`)
-  assert.ok(WebAssembly.validate(module))
-  const source = recoverAll(module)
-  assert.match(source, /array\/from-elements funcref fullList/)
-  assert.match(source, /passive-elements present funcref/)
-  for (const bytes of [module, compile(source)]) {
+// JavaScript preserves function identity across array operations and export calls.
+export function checkFunctionIdentity(compile, {recoverAll}) {
+  const module = assemble(readFileSync(new URL('./wasm/function-array-recovery/erased.wat', import.meta.url)))
+  for (const bytes of [module, compile(recoverAll(module))]) {
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.equal(api.get(0), null)
     assert.equal(api.get(1)(), 1)
     assert.equal(api.widen()(), 2)
     assert.equal(api.copy(), api.get(1))
@@ -1030,109 +1000,6 @@ export function checkFunctionArrays(compile, {recover, recoverAll}) {
     assert.equal(api.fixed(), api.widen())
     assert.equal(api.set(api.get(1)), api.get(1))
     assert.equal(api.set(null), null)
-    assert.throws(() => api.get(2), WebAssembly.RuntimeError)
-    api.drop()
-    assert.equal(api.empty(), 0)
-    assert.throws(() => api.get(0), WebAssembly.RuntimeError)
-    assert.throws(api.init, WebAssembly.RuntimeError)
-    assert.equal(api.copy()(), 1)
-  }
-  const selected = compile(recover(module, 'widen'))
-  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(selected)).exports.widen()(), 2)
-  for (const [body, expected = 'invalid'] of [
-    ['i32.const 0 array.new_default 1 drop'],
-    ['ref.null func array.new_fixed 1 1 drop'],
-    ['i32.const 0 i32.const 0 array.new_elem 1 0 drop'],
-    ['i32.const 0 i32.const 0 array.new_elem 2 0 drop'],
-    ['i32.const 0 i32.const 0 array.new_elem 0 1 drop', '1'],
-    ['i32.const 0 i32.const 0 array.new_data 0 0 drop'],
-    ['array.new_fixed 1 0 i32.const 0 i32.const 0 i32.const 0 array.init_elem 1 0'],
-    ['array.new_fixed 1 0 i32.const 0 array.new_fixed 0 0 i32.const 0 i32.const 0 array.copy 1 0'],
-  ]) {
-    const invalid = assemble(`(module (type (array (mut funcref))) (type (array (mut (ref func))))
-      (type (array (mut i32))) (elem funcref (ref.null func)) (data "")
-      (func (export "bad") ${body}))`)
-    assert.equal(WebAssembly.validate(invalid), false, body)
-    assert.equal(recover(invalid, 'bad'), expected, body)
-  }
-}
-
-export function checkTypedArrays(compile, {recover, recoverAll}) {
-  const module = assemble(`(module
-    (type $step (func (param i32) (result i32)))
-    (type $same (func (param i32) (result i32)))
-    (type $full (array (mut (ref $step))))
-    (type $maybe (array (mut (ref null $same))))
-    (type $erased (array (mut funcref)))
-    (import "env" "inc" (func $inc (type $step)))
-    (func $neg (type $same) i32.const 0 local.get 0 i32.sub)
-    (elem $entries (ref $step) (ref.func $inc) (ref.func $neg))
-    (elem $options (ref null $same) (ref.func $neg) (ref.null $step) (ref.func $inc))
-    (elem $empty (ref null $step))
-    (func (export "apply") (param i32 i32) (result i32)
-      local.get 1 i32.const 0 i32.const 3 array.new_elem $maybe $options
-      local.get 0 array.get $maybe call_ref $step)
-    (func (export "init") (param i32) (result i32) (local (ref $maybe))
-      i32.const 2 array.new_default $maybe local.tee 1
-      i32.const 0 i32.const 0 i32.const 2 array.init_elem $maybe $entries
-      i32.const 41 local.get 1 local.get 0 array.get $maybe call_ref $same)
-    (func (export "copy") (result i32) (local (ref $maybe))
-      ref.null $step i32.const 1 array.new $maybe local.tee 0 i32.const 0
-      ref.func $inc array.new_fixed $full 1 i32.const 0 i32.const 1 array.copy $maybe $full
-      i32.const 20 local.get 0 i32.const 0 array.get $maybe call_ref $step)
-    (func (export "erased") (result funcref)
-      i32.const 0 i32.const 2 array.new_elem $erased $entries i32.const 1 array.get $erased)
-    (func (export "widen") (result i32)
-      i32.const 10 i32.const 0 i32.const 1 array.new_elem $maybe $entries i32.const 0 array.get $maybe call_ref $step)
-    (func (export "empty") (result i32)
-      i32.const 0 i32.const 0 array.new_elem $maybe $empty array.len)
-    (func (export "drop") elem.drop $options))`)
-  assert.ok(WebAssembly.validate(module))
-  const source = recoverAll(module)
-  assert.match(source, /passive-elements empty \(Nullable \(FnRef i32\/T i32\/T\)\) \[\]/)
-  assert.match(source, /ref\/null \(FnRef i32\/T i32\/T\)/)
-  const selected = compile(recover(module, 'apply'))
-  for (const bytes of [module, compile(source), selected]) {
-    const trace = []
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
-      env: {inc(x) { trace.push(x); return x + 1 }},
-    }).exports
-    assert.equal(api.apply(0, 19), -19)
-    assert.throws(() => api.apply(1, 19), WebAssembly.RuntimeError)
-    assert.throws(() => api.apply(3, 19), WebAssembly.RuntimeError)
-    assert.equal(api.apply(2, 19), 20)
-    assert.deepEqual(trace, [19])
-    if (bytes === selected) continue
-    assert.equal(api.empty(), 0)
-    assert.equal(api.init(0), 42)
-    assert.equal(api.init(1), -41)
-    assert.equal(api.copy(), 21)
-    assert.equal(api.erased()(6), -6)
-    assert.equal(api.widen(), 11)
-    api.drop()
-    assert.throws(() => api.apply(0, 3), WebAssembly.RuntimeError)
-    assert.equal(api.init(0), 42)
-  }
-  for (const sig of ['(param i64) (result i32)', '(param i32) (result i64)']) {
-    for (const [entry, body, expected = 'invalid'] of [
-      ['(ref $other)', 'i32.const 0 i32.const 0 array.new_elem $dst 0 drop'],
-      ['(ref $other)', 'array.new_fixed $dst 0 i32.const 0 i32.const 0 i32.const 0 array.init_elem $dst 0'],
-      ['(ref $other)', 'array.new_fixed $dst 0 i32.const 0 array.new_fixed $src 0 i32.const 0 i32.const 0 array.copy $dst $src'],
-      ['(ref null $step) (ref.null $other)', 'elem.drop 0', '0'],
-      ['(ref $step) (ref.func $wrong)', 'elem.drop 0', '0'],
-      ['(ref null $step)', 'i32.const 0 i32.const 0 array.new_elem $full 0 drop'],
-      ['(ref $step)', 'ref.null $other array.new_fixed $dst 1 drop'],
-      ['(ref $step)', 'i32.const 0 array.new_default $full drop'],
-    ]) {
-      const invalid = assemble(`(module
-        (type $step (func (param i32) (result i32))) (type $other (func ${sig}))
-        (type $dst (array (mut (ref null $step)))) (type $src (array (mut (ref $other))))
-        (type $full (array (mut (ref $step))))
-        (func $wrong (type $other) unreachable)
-        (elem ${entry}) (func (export "bad") ${body}))`)
-      assert.equal(WebAssembly.validate(invalid), false, body)
-      assert.equal(recover(invalid, 'bad'), expected, body)
-    }
   }
 }
 
