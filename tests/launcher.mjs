@@ -5,6 +5,7 @@ import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
 import {PassThrough, Readable} from 'node:stream'
 import {compileStandalone, compilerFeatures, compilerHeaps, projectHeap} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {chmodSync, closeSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
@@ -4097,9 +4098,16 @@ async function checkLauncher() {
   const helpers = list.trimEnd().split('\n').map(name => 'eval-' + name)
   assert.deepEqual(readdirSync(join(repo, 'tools')).filter(name => /^eval-[a-z0-9-]+\.dx$/.test(name)).sort(),
     helpers.map(name => name + '.dx').sort())
+  const binding = join(checkout, 'lib/resident-compiler.sha256')
+  const companion = existsSync(binding) ? ['resident-compiler.sha256', 'resident-compiler.wasm'] : []
+  if (companion.length) {
+    const digests = ['dx.wasm', 'resident-compiler.wasm'].map(name =>
+      createHash('sha256').update(readFileSync(join(checkout, 'lib', name))).digest('hex'))
+    assert.equal(readFileSync(binding, 'utf8'), digests.join('\n') + '\n')
+  }
   assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['check-flow.wasm', 'component-input.wasm', 'component-report.wasm',
     'dependency-report.wasm', 'documentation-reader.wasm', 'dx.wasm',
-    ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'lint-files.wasm', 'lint.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
+    ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'lint-files.wasm', 'lint.wasm', 'mapped.wasm', 'preview.wasm', ...companion, 'search.wasm', 'select.wasm',
     'session-line.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'test-files.wasm', 'test-output.wasm', 'test-wrapper.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),

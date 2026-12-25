@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Package a smaller compiler command for native resident sessions, paired with the exact general compiler generation.
-Measure package size and first-reply latency and verify diagnostics, emitted Wasm and recovery against the general compiler.
+Bring dependency identities, WIT contracts and provider implementations together in a single offline package index.
+Exercise the same package as an editable dependency and as a locked Git snapshot.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -228,6 +228,7 @@ Direct checks in `compiler/` keep the selected compiler running even when a save
 The checker can also reuse one previous unsaved import set for undo after validating its dependencies.
 Run `tests/commands.sh --native check-session` on Linux amd64 for isolated resident checker comparisons against fresh dX processes.
 The [native session host](docs/spec/sessions.md) retains installed and explicitly selected compilers in a sealed memory-backed file across worker restarts.
+Default installed sessions use a smaller resident worker when its digest and the general compiler's digest match the packaged pair.
 Use `tests/commands.sh --native --timings test-host` for setup and individual test durations across independent batches with private caches.
 The [offline help checks](verify/help.dx) cover command topics and direct help flags for tests, inspections, evaluation, recovery, dependency listing and fetching without Node, a usable compiler or a valid cache path in the launcher under test.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.

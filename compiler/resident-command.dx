@@ -1,0 +1,5 @@
+(import lookup)
+
+; Starts a native resident compiler worker.
+(fn main [] unit/T
+  (lookup/resident-main))

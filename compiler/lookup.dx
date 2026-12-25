@@ -2033,6 +2033,19 @@
           (cli/write-bytes data)))
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
 
+; Runs the installed native check or build worker on its framed session protocol.
+(fn resident-main [] unit/T
+  (match (cli/args)
+    ((:array "--std-preopen" "--entry" entry :rest args)
+      (let library (match args ((:array "--library" :rest) true) (_ false))
+        (match (match args ((:array "--library" :rest names) names) (_ args))
+          ((:array "session" (:as (:or "inspect" "publish") mode) root standard)
+            (session (new Input (variant _ Some entry) true true false library false (variant _ None)
+              (if (text/= mode "publish") (compile-host/open true) (variant _ None)))
+              (array/literal text/T mode root standard)))
+          (_ (cli/exit 2)))))
+    (_ (cli/exit 2))))
+
 ; Inspects a program during compiler migration.
 ; Resolves declarations, checks typed functions or emits selected Wasm exports.
 (fn main [] unit/T

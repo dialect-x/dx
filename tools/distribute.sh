@@ -62,6 +62,18 @@ compile_entry pkg help build > "$out/lib/help.wasm"
 compile_entry compiler test-wrapper build > "$out/lib/test-wrapper.wasm"
 compile_entry compiler test-output build > "$out/lib/test-output.wasm"
 
+# A companion is valid only for a compiler reproduced from these exact sources.
+if compile_entry compiler lookup build >"$work/lookup.wasm" 2>"$work/lookup-error" &&
+    cmp -s "$work/lookup.wasm" "$out/lib/dx.wasm"; then
+  compile_entry compiler resident-command build > "$out/lib/resident-compiler.wasm"
+  for image in dx resident-compiler; do
+    if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$out/lib/$image.wasm")
+    else digest=$(shasum -a 256 <"$out/lib/$image.wasm")
+    fi
+    printf '%s\n' "${digest%% *}"
+  done >"$out/lib/resident-compiler.sha256"
+fi
+
 entries=(test-files.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
 outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
 previous=

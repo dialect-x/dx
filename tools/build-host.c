@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #include "compiler-worker.h"
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <linux/if_alg.h>
 #include <ctype.h>
 
 static bool distinct(const struct stat *previous, const char *name) {
@@ -34,7 +36,7 @@ static bool write_bytes(int fd, const uint8_t *bytes, size_t size) {
 }
 
 // Keep the explicit compiler bytes across worker restarts and in-place edits to the original.
-static int pin_compiler(const char *path) {
+static int pin_compiler(const char *path, int *original) {
   int input = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   if (input < 0) return -1;
   struct stat info;
@@ -54,7 +56,8 @@ failed:
   close(pinned);
   pinned = -1;
 done:
-  close(input);
+  if (pinned >= 0 && original) *original = input;
+  else close(input);
   return pinned;
 }
 
@@ -110,7 +113,7 @@ done:
 }
 
 // The first argument selects a session or names the private proof for a one-shot build.
-enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
+enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, OTHER_COMPILER, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
 
 enum publication { BAD_PATH, PUBLISHED, REPORTED };
@@ -118,7 +121,7 @@ enum publication { BAD_PATH, PUBLISHED, REPORTED };
 // The output directory is pinned across staging, alias checks and rename.
 static enum publication publish(char **args, const struct grants *grants, int pinned,
                                 const char *names, size_t length, const uint8_t *bytes, size_t size) {
-  const char *path = args[OUTPUT], *compiler = args[COMPILER], *seed = args[SEED], *entry = args[ENTRY];
+  const char *path = args[OUTPUT], *compiler = args[COMPILER], *other = args[OTHER_COMPILER], *entry = args[ENTRY];
   const char *leaf = strrchr(path, '/');
   leaf = leaf ? leaf + 1 : path;
   int parent = pinned < 0 ? output_directory(path) : dup(pinned);
@@ -147,7 +150,7 @@ static enum publication publish(char **args, const struct grants *grants, int pi
   if (close(fd) || !written || (wat && !unchanged(args + ROOT, grants))) goto discard;
   struct stat previous;
   if (!fstatat(parent, leaf, &previous, AT_SYMLINK_NOFOLLOW)) {
-    if (!S_ISREG(previous.st_mode) || !distinct(&previous, compiler) || (*seed && !distinct(&previous, seed)) ||
+    if (!S_ISREG(previous.st_mode) || !distinct(&previous, compiler) || (*other && !distinct(&previous, other)) ||
         !distinct(&previous, entry) || !distinct(&previous, "/proc/self/exe")) goto discard;
     for (size_t i = 0; i < length; i += strlen(names + i) + 1)
       if (!distinct(&previous, names + i)) goto discard;
@@ -522,6 +525,74 @@ static bool read_source(int fd, char *bytes, size_t size) {
   return read(fd, &extra, 1) == 0;
 }
 
+// Hash the sealed bytes that the worker can actually open.
+static bool compiler_digest(int image, int algorithm, const char *expected) {
+  struct stat info;
+  if (fstat(image, &info) || info.st_size <= 0) return false;
+  size_t size = info.st_size;
+  const uint8_t *bytes = mmap(NULL, size, PROT_READ, MAP_PRIVATE, image, 0);
+  if (bytes == MAP_FAILED) return false;
+  int hash = accept4(algorithm, NULL, NULL, SOCK_CLOEXEC);
+  bool matches = false;
+  if (hash >= 0) {
+    size_t sent = 0;
+    while (sent < size) {
+      size_t left = size - sent;
+      ssize_t length = send(hash, bytes + sent, left < 65536 ? left : 65536, MSG_MORE);
+      if (length < 0 && errno == EINTR) continue;
+      if (length <= 0) break;
+      sent += length;
+    }
+    uint8_t digest[32];
+    if (sent == size && send(hash, "", 0, 0) == 0 && recv(hash, digest, sizeof digest, 0) == sizeof digest) {
+      const char hex[] = "0123456789abcdef";
+      char encoded[64];
+      for (size_t i = 0; i < sizeof digest; ++i) {
+        encoded[2*i] = hex[digest[i] >> 4];
+        encoded[2*i+1] = hex[digest[i] & 15];
+      }
+      matches = !memcmp(encoded, expected, sizeof encoded);
+    }
+    close(hash);
+  }
+  munmap((void *)bytes, size);
+  return matches;
+}
+
+// A missing companion, changed compiler or unavailable kernel hash leaves the general worker selected.
+static int paired_compiler(int general, const char *path, int *original) {
+  char manifest[PATH_MAX], peer[PATH_MAX];
+  char *directory = parent_path(path);
+  if (!directory) return -1;
+  int length = snprintf(manifest, sizeof manifest, "%sresident-compiler.sha256", directory);
+  int peer_length = snprintf(peer, PATH_MAX, "%sresident-compiler.wasm", directory);
+  free(directory);
+  if (length < 0 || length >= PATH_MAX || peer_length < 0 || peer_length >= PATH_MAX) return -1;
+  int file = open(manifest, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+  if (file < 0) return -1;
+  char digests[130];
+  struct stat info;
+  bool valid = !fstat(file, &info) && S_ISREG(info.st_mode) &&
+               read_source(file, digests, sizeof digests) && digests[64] == '\n' && digests[129] == '\n';
+  close(file);
+  if (!valid) return -1;
+  int algorithm = socket(AF_ALG, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+  if (algorithm < 0) return -1;
+  struct sockaddr_alg sha256 = {.salg_family = AF_ALG, .salg_type = "hash", .salg_name = "sha256"};
+  int worker = -1;
+  if (!bind(algorithm, (struct sockaddr *)&sha256, sizeof sha256) &&
+      compiler_digest(general, algorithm, digests)) {
+    worker = pin_compiler(peer, original);
+    if (worker >= 0 && !compiler_digest(worker, algorithm, digests + 65)) {
+      close(worker);
+      close(*original);
+      worker = -1;
+    }
+  }
+  close(algorithm);
+  return worker;
+}
+
 // Retry from offset zero after a partial write.
 static bool write_revision(const struct format_input *file) {
   int fd = file->destination;
@@ -726,17 +797,26 @@ int main(int argc, char **argv) {
   if (argc <= RUNNER) return 2;
   struct grants grants;
   char **runner = argv + RUNNER;
-  char compiler_path[64];
+  char compiler_path[64], peer_path[64];
   if (!once) {
     if (argc <= RUNNER + 2 || argv[ENTRY][0] != '/') return 2;
-    bool checker = !strcmp(argv[1], "--check");
-    if (!checker && strcmp(argv[1], "--publish")) return 2;
-    if (!*argv[SEED]) {
+    bool checker = !strcmp(argv[1], "--check") || !strcmp(argv[1], "--check-installed");
+    bool installed = !strcmp(argv[1], "--check-installed") || !strcmp(argv[1], "--publish-installed");
+    if (!checker && !installed && strcmp(argv[1], "--publish")) return 2;
+    if (!*argv[OTHER_COMPILER]) {
       // The host retains the sealed descriptor while each worker opens its procfs path.
-      int fd = pin_compiler(runner[0]);
+      int fd = pin_compiler(runner[0], NULL);
       if (fd < 0) {
         fprintf(stderr, "Cannot pin resident compiler: %s\n", runner[0]);
         return 1;
+      }
+      int original;
+      int peer = installed ? paired_compiler(fd, runner[0], &original) : -1;
+      if (peer >= 0) {
+        close(fd);
+        fd = peer;
+        snprintf(peer_path, sizeof peer_path, "/proc/%ld/fd/%d", (long)getpid(), original);
+        argv[OTHER_COMPILER] = peer_path;
       }
       snprintf(compiler_path, sizeof compiler_path, "/proc/%ld/fd/%d", (long)getpid(), fd);
       runner[0] = compiler_path;

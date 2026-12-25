@@ -1838,6 +1838,77 @@ SH
   wait "$pid"
 )
 
+# Check that the selected compiler image survives edits or falls back when the package pair changes.
+check_resident_companion() (
+  local installed=${1%/*}/.. bundle="$work/resident companion/package" reply pid input output
+  [[ -f $installed/lib/resident-compiler.sha256 ]] || exit 0
+  mkdir "$work/resident companion"
+  cd "$work/resident companion"
+  cp -a "$installed" "$bundle"
+  local -a digests
+  mapfile -t digests <"$bundle/lib/resident-compiler.sha256"
+  export DX_REAL_WASMTIME DX_RESIDENT_TRACE="$PWD/worker"
+  DX_REAL_WASMTIME=$(command -v wasmtime)
+  mkdir bin
+  cat > bin/wasmtime <<'SH'
+#!/usr/bin/env bash
+previous=
+for arg in "$@"; do
+  if [[ $arg == --std-preopen && $previous == /proc/*/fd/* ]]; then
+    digest=$(sha256sum <"$previous")
+    printf '%s\n' "${digest%% *}" >"$DX_RESIDENT_TRACE"
+    break
+  fi
+  previous=$arg
+done
+exec "$DX_REAL_WASMTIME" "$@"
+SH
+  chmod +x bin/wasmtime
+  export PATH="$PWD/bin:$bundle:$PATH"
+  unset DX_COMPILER
+  printf '%s\n' '(fn answer [] i32/T 42)' > sample.dx
+  cp "$bundle/lib/dx.wasm" general.wasm
+  cp "$bundle/lib/resident-compiler.wasm" companion.wasm
+  coproc Resident { dx build --module --stdio sample.dx -o result.wasm; }
+  pid=$Resident_PID input=${Resident[1]} output=${Resident[0]}
+  printf 'build\n' >&"$input"
+  IFS= read -r -t 30 reply <&"$output"
+  [[ $reply == '{"ok":true}' ]]
+  local selected=$(<"$DX_RESIDENT_TRACE")
+  [[ $selected == "${digests[0]}" || $selected == "${digests[1]}" ]]
+  if [[ ${DX_EXPECT_PAIRED_RESIDENT:-0} == 1 ]]; then [[ $selected == "${digests[1]}" ]]; fi
+  # The original files change while the session is open and a library grant forces a restart.
+  cp result.wasm saved.wasm
+  printf invalid >| "$bundle/lib/dx.wasm"
+  mv "$bundle/lib/resident-compiler.wasm" retired.wasm
+  printf '%s\n' '(library "sample")' > lib.dx
+  printf 'build\n' >&"$input"
+  IFS= read -r -t 30 reply <&"$output"
+  [[ $reply == '{"ok":true}' && $(<"$DX_RESIDENT_TRACE") == "$selected" ]]
+  cmp result.wasm saved.wasm
+  exec {input}>&-
+  wait "$pid"
+  cp general.wasm "$bundle/lib/dx.wasm"
+  # Either changed file prevents selecting the companion in a fresh session.
+  printf invalid > "$bundle/lib/resident-compiler.wasm"
+  expect '{"ok":true}' dx check --stdio sample.dx <<<check
+  [[ $(<"$DX_RESIDENT_TRACE") == "${digests[0]}" ]]
+  cp companion.wasm "$bundle/lib/resident-compiler.wasm"
+  printf '\000\002\001x' >>"$bundle/lib/dx.wasm"
+  expect '{"ok":true}' dx check --stdio sample.dx <<<check
+  local changed
+  changed=$(sha256sum <"$bundle/lib/dx.wasm")
+  [[ $(<"$DX_RESIDENT_TRACE") == "${changed%% *}" ]]
+  cp general.wasm "$bundle/lib/dx.wasm"
+  expect '{"ok":true}' dx check --compiler general.wasm --stdio sample.dx <<<check
+  [[ $(<"$DX_RESIDENT_TRACE") == "${digests[0]}" ]]
+  if [[ $selected == "${digests[1]}" ]]; then
+    ln "$bundle/lib/resident-compiler.wasm" alias.wasm
+    expect '{"ok":false,"diagnostic":"Invalid output path: alias.wasm"}' dx build --module --stdio sample.dx -o alias.wasm <<<build
+    cmp alias.wasm companion.wasm
+  fi
+)
+
 # Exercise tests with no portable runner or guest access to the session protocol.
 check_native_tests() (
   local compiler=$1 tools=${1%/*}/../tools file
@@ -1924,6 +1995,7 @@ check_release_loop() {
   check_uncached_commands "$1"
   check_session_layout "$1" check
   check_session_layout "$1" build
+  check_resident_companion "$1"
   check_native_tests "$1"
   check_search_inputs "$1"
   check_repair_preview "$1"

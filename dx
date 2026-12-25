@@ -2116,6 +2116,9 @@ resident_session() {
   local kind=$1
   local -a extra=()
   if [[ $kind == --publish ]]; then extra=(--env DX_SCALAR_HOST=binary); fi
+  if [[ $compiler_choice == default && -z $local_seed && -f $repo/lib/resident-compiler.sha256 ]]; then
+    kind+=-installed
+  fi
   exec "$host" "$kind" "$entry" "${output-}" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}" \
     "$session_root" "$repo/std" "${entry%/*}/lib.dx" "$repo/tools" "$session_image" "$repo" \
     "${plain_compiler[@]}" "${extra[@]}"
