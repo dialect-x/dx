@@ -142,9 +142,9 @@ component_snapshot() {
 }
 
 component_manifest() {
-  local file=$1
+  local file=$1 kind=${2:-provider file}
   if [[ -L $file || ! -f $file ]]; then
-    echo "Expected a regular provider file: $file" >&2
+    echo "Expected a regular $kind: $file" >&2
     return 1
   fi
   base64 <"$file" | tr -d '\n'
@@ -233,9 +233,14 @@ component_command() (
     decoder=$run_module
   fi
   if [[ $artifact == wit* ]]; then
-    local header action=--index
+    local header action=--index candidate=
     local -a plan=()
-    if [[ ${selection[0]-} == --plan-providers ]]; then
+    if [[ ${selection[0]-} == --check-provider-artifacts ]]; then
+      action=--check-provider-artifacts
+      plan=("$target" "${selection[@]:1}")
+      candidate=${selection[4]}
+      component_discover
+    elif [[ ${selection[0]-} == --plan-providers ]]; then
       action=--plan-providers
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
@@ -247,6 +252,7 @@ component_command() (
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"
     {
+      if [[ -n $candidate ]]; then component_manifest "$candidate" "provider inventory"; fi
       for path in "${selection[@]}"; do component_manifest "$path"; done
       component_tool component wit --no-docs --json "$work/wit"
     } >"$work/graph"

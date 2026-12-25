@@ -9,6 +9,7 @@
 (import std/wit-id)
 (import std/option)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/utf8)
 (import std/vector)
@@ -106,7 +107,7 @@
     (and (> (text/code-unit-length part) 0) (segment-units part 0)))))
 
 (fn/private plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
-  (profile text/T) (files (array/T provider/File))] (result/T text/T text/T)
+  (profile text/T) (files (array/T provider/File))] (result/T Plan text/T)
   (let/* [
     (_ (if (segment target) () (raise "Invalid provider build target name")))
     (_ (if (and (segment triple) (text/contains triple "-")) () (raise "Invalid provider build target triple")))
@@ -116,7 +117,68 @@
     (providers (array/map ids (lambda [id]
       (let dir (text/format "out/" target "/" triple "/" profile "/" id)
         (new Destination id dir (text/format dir "/artifacts.json"))))))]
-    (result/map-error (json/write (new Plan target triple profile providers)) (lambda [_] "Invalid provider build plan"))))
+    (variant _ Ok (new Plan target triple profile providers))))
+
+(struct/private ProviderIdentity [(target text/T) (triple text/T) (profile text/T) (id text/T)]
+  :derive [json/Decode json/Encode])
+(struct/private Artifact [(role text/T) (path text/T)] :derive [json/Decode json/Encode])
+(struct/private Inventory [(format text/T) (provider ProviderIdentity) (files (array/T Artifact))]
+  :derive [json/Decode json/Encode])
+
+(fn/private path-units [(part text/T) (at i32/T)] bool/T
+  (or (= at (text/code-unit-length part))
+    (and (match (text/code-unit-at part at)
+      ((:range 97 122) true)
+      ((:range 48 57) true)
+      ((:or 45 46 95) true)
+      (_ false))
+      (path-units part (+ at 1)))))
+
+(fn/private artifact-path [(value text/T)] bool/T
+  (array/all (text/split value "/") (lambda [part]
+    (and (! (text/= part "")) (! (text/= part ".")) (! (text/= part "..")) (path-units part 0)))))
+
+(fn/private ancestor-file [(paths (set/T text/T)) (prefix text/T) (path text/T)] bool/T
+  (match (text/split-once path "/")
+    ((Some [part rest])
+      (let dir (text/format prefix part)
+        (or (set/contains paths dir) (ancestor-file paths (text/format dir "/") rest))))
+    (_ false)))
+
+(fn/private check-inventory [(identity ProviderIdentity) (source text/T)] (result/T Inventory text/T)
+  (let/* [
+    (value (try/result (json/read source) :map-error (lambda [_] "Invalid provider inventory JSON")))
+    (data (try/result ((json/decode Inventory) value) :map-error text/of))
+    (_ (match value
+      ((Object (:array _ _ _)) ())
+      (_ (raise "Expected exactly format, provider and files in provider inventory"))))
+    (_ (match (json/field value "provider")
+      ((Some (Object (:array _ _ _ _))) ())
+      (_ (raise "Expected exactly target, triple, profile and id in provider inventory"))))
+    (_ (match (json/field value "files")
+      ((Some (Array items)) :when (and (> (array/length items) 0) (array/all items (lambda [item]
+        (match item ((Object (:array _ _)) true) (_ false))))) ())
+      (_ (raise "Expected one or more role and path pairs in provider inventory"))))
+    (_ (if (text/= (get data format) "dx-artifacts-v1") () (raise "Expected provider inventory format dx-artifacts-v1")))
+    (owner (get data provider))
+    (_ (if (and (text/= (get owner target) (get identity target)) (text/= (get owner triple) (get identity triple))
+      (text/= (get owner profile) (get identity profile)) (text/= (get owner id) (get identity id))) ()
+      (raise "Provider inventory does not match the planned destination")))
+    (paths ((set/create text/T)))
+    (_ (set/insert paths "artifacts.json"))
+    (_ (try/result (array/try-for-each (get data files) (lambda [(item Artifact)] (result/T unit/T text/T)
+      (let path (get item path)
+        (do
+          (if (wit-id/is-identifier (get item role)) () (raise "Invalid provider artifact role"))
+          (if (artifact-path path) () (raise (text/format "Invalid provider artifact path " (json/quote path))))
+          (if (set/insert paths path) (variant _ Ok ())
+            (raise (text/format "Duplicate provider artifact path " path)))))))))]
+    (do
+      (try/result (array/try-for-each (get data files) (lambda [(item Artifact)] (result/T unit/T text/T)
+        (if (ancestor-file paths "" (get item path))
+          (raise (text/format "Provider artifact path has a file ancestor " (get item path)))
+          (variant _ Ok ())))))
+      (variant _ Ok data))))
 
 ; Reads the WIT graph after any guest imports and one Base64 line per selected manifest.
 (fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
@@ -132,7 +194,20 @@
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (files (try/result (array/try-map paths (lambda [path] (manifest path input)))))
-        (output (try/result (plan header world (text/join-iter input "\n") target triple profile files)))]
+        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
+        (output (try/result (json/write build) :map-error (lambda [_] "Invalid provider build plan")))]
+        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--check-provider-artifacts" "wit-json" header world target triple profile id path :rest paths)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (candidate (try/result (manifest path input)))
+        (files (try/result (array/try-map paths (lambda [file] (manifest file input)))))
+        (build (try/result (plan header world (text/join-iter input "\n") target triple profile files)))
+        (_ (if (array/any (get build providers) (lambda [dest] (text/= (get dest id) id))) ()
+          (raise (text/format "Unknown planned provider " (json/quote id)))))
+        (data (try/result (check-inventory (new ProviderIdentity target triple profile id) (get candidate source))
+          :map-error (lambda [why] (text/format path ": " why))))
+        (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array artifact target world entry :rest flags)
       (let/* [

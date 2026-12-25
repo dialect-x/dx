@@ -1540,7 +1540,13 @@ dependencies() {
     shift 2
   fi
   local -a selection=(--)
-  if [[ $query == wit-json && -n $name && ${1-} == --plan-providers ]]; then
+  if [[ $query == wit-json && -n $name && ${1-} == --check-provider-artifacts ]]; then
+    [[ $# -ge 5 && -n $2 && -n $3 && -n $4 && -n $5 && $5 != -* ]] || { usage; exit 2; }
+    local inventory=$5
+    [[ $inventory == /* ]] || inventory=$PWD/$inventory
+    selection=(--check-provider-artifacts "$2" "$3" "$4" "$inventory" --)
+    shift 5
+  elif [[ $query == wit-json && -n $name && ${1-} == --plan-providers ]]; then
     [[ $# -ge 3 && -n $2 && -n $3 ]] || { usage; exit 2; }
     selection=(--plan-providers "$2" "$3" --)
     shift 3

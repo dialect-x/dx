@@ -66,10 +66,21 @@ The triple names a build destination and the manifest platform describes a runti
 The plan includes all discovered implementations so compatibility and selection can be checked separately.
 Planning creates no directories and runs no builders.
 
-Provider inventories will use the existing `dx-artifacts-v1` format with a `provider` object in place of the `component` object.
+Provider inventories use the existing `dx-artifacts-v1` format with a `provider` object in place of the `component` object.
+The `provider` object has the planned `target`, `triple`, `profile` and `id`.
 The `files` array can list one or more artifacts, including several Wasm files with the same role and distinct paths.
-Consumers should use the listed paths relative to the inventory directory.
-Publishing and checking provider inventories remain planned.
+A role is a lowercase WIT identifier and a path is relative to the inventory directory.
+Path components use lowercase ASCII letters, digits, periods, underscores and hyphens.
+Empty components, `.`, `..`, duplicate paths, path prefixes occupied by a file and the reserved root `artifacts.json` are invalid.
+
+```sh
+dx deps --json --wit --target widget \
+  --check-provider-artifacts x86_64-unknown-linux-gnu release display-full candidate.json DIR
+```
+
+The checker takes an explicit candidate file relative to the caller's directory and prints the validated JSON.
+It checks the inventory document against the provider plan and leaves the referenced artifact files untouched.
+Builder execution, artifact content checks and publication remain planned.
 
 Read the inventory once and use its paths because the directory can also contain files from earlier builds.
 An unchanged build reuses identical files and a failed build leaves the previous inventory usable.

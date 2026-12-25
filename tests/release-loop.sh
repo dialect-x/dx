@@ -1440,6 +1440,9 @@ check_component_target() (
   dx deps --workspace ../.. --json --wit --target widget \
     --plan-providers x86_64-unknown-linux-gnu release > plan.json
   grep -Fq '"inventory":"out/widget/x86_64-unknown-linux-gnu/release/viewport-wasmtime/artifacts.json"' plan.json
+  printf '%s\n' '{"format":"dx-artifacts-v1","provider":{"target":"widget","triple":"x86_64-unknown-linux-gnu","profile":"release","id":"viewport-wasmtime"},"files":[{"role":"core","path":"runtime.wasm"},{"role":"core","path":"lib/math.wasm"}]}' > candidate.json
+  dx deps --workspace ../.. --json --wit --target widget \
+    --check-provider-artifacts x86_64-unknown-linux-gnu release viewport-wasmtime candidate.json | cmp - candidate.json
   test ! -e out
   cp "$source/app/viewport/widget.dx" .
   dx check --workspace ../.. --target widget

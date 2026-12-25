@@ -75,3 +75,26 @@
       (result/is-err (check (package-graph "\"run\":2")))
       (result/is-err (component-report/index "package dx:type;" "" (package-graph "") true))
       (result/is-err (component-report/index "package dx:absent@1.0.0;" "" (package-graph "") true)))))
+
+(fn/private inventory-line [(source text/T)] text/T
+  (match (utf8/encode source)
+    ((Ok bytes) (base64/encode bytes))
+    (_ (trap))))
+
+(test "a planned provider receives an inventory only for its own destination"
+  (let/* [
+    (args (array/literal _ "--check-provider-artifacts" "wit-json" "package dx:view@1.0.0;"
+      "" "draw" "wasm32-unknown-unknown" "release" "web" "candidate.json" "host/web/provider.json"))
+    (provider (text/format "{\"id\":\"web\",\"module\":\"dx:view/size@1.0.0\",\"platform\":\"browser\","
+      "\"abi\":\"core\",\"features\":[],\"functions\":[{\"name\":\"width\",\"signature\":\"() -> s32\",\"grant\":\"width\"}]}"))
+    (contract (text/replace (graph) "\"name\":\"dx:view@1.0.0\""
+      "\"name\":\"dx:view@1.0.0\",\"interfaces\":{\"size\":0},\"worlds\":{}"))
+    (source (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
+      "\"triple\":\"wasm32-unknown-unknown\",\"profile\":\"release\",\"id\":\"web\"},"
+      "\"files\":[{\"role\":\"core\",\"path\":\"canvas.wasm\"},{\"role\":\"core\",\"path\":\"aux/math.wasm\"}]}"))
+    (check (lambda [(data text/T)] (component-report/process args
+      (text/format (inventory-line data) "\n" (inventory-line provider) "\n" contract))))]
+    (and
+      (match (check source) ((Ok {ready true :output}) (text/= output source)) (_ false))
+      (result/is-err (check (text/replace source "\"release\"" "\"debug\"")))
+      (result/is-err (check (text/replace source "aux/math.wasm" "canvas.wasm"))))))

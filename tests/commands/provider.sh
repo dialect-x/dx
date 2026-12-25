@@ -105,6 +105,44 @@ def check_providers(root):
     assert 'Invalid provider build target triple' in run(1, *plan, '../linux', 'release', package, invalid=True)
     assert 'Invalid provider build profile' in run(1, *plan, triple, '../../other', package, invalid=True)
 
+    inventory = package / 'staged inventory.json'
+    check = ['deps', '--json', '--wit', '--target', 'widget', '--check-provider-artifacts',
+             triple, 'release', 'alternate', inventory, package]
+    identity = {'target': 'widget', 'triple': triple, 'profile': 'release', 'id': 'alternate'}
+    files = [{'role': 'core', 'path': 'runtime.wasm'}, {'role': 'core', 'path': 'lib/math.wasm'}]
+
+    def write_inventory(rows, owner=identity, format='dx-artifacts-v1'):
+        data = {'format': format, 'provider': owner, 'files': rows}
+        inventory.write_text(json.dumps(data))
+        return data
+
+    for rows in (files[:1], files):
+        expected = write_inventory(rows)
+        assert json.loads(run(0, *check)) == expected
+    assert not (package / 'out').exists()
+    unknown = [*check[:8], 'unknown', *check[9:]]
+    assert 'Unknown planned provider' in run(1, *unknown, invalid=True)
+    write_inventory(files, {**identity, 'id': 'viewport-browser'})
+    assert 'does not match the planned destination' in run(1, *check, invalid=True)
+    write_inventory(files, format='future')
+    assert 'Expected provider inventory format' in run(1, *check, invalid=True)
+    for path, reason in [
+        ('../math.wasm', 'Invalid provider artifact path'),
+        ('lib//math.wasm', 'Invalid provider artifact path'),
+        ('/math.wasm', 'Invalid provider artifact path'),
+        ('lib/./math.wasm', 'Invalid provider artifact path'),
+        ('runtime.wasm', 'Duplicate provider artifact path'),
+        ('runtime.wasm/part.wasm', 'Provider artifact path has a file ancestor'),
+        ('artifacts.json/part.wasm', 'Provider artifact path has a file ancestor'),
+    ]:
+        write_inventory([files[0], {'role': 'core', 'path': path}])
+        assert reason in run(1, *check, invalid=True)
+    write_inventory([])
+    assert 'Expected one or more' in run(1, *check, invalid=True)
+    inventory.write_text(json.dumps(write_inventory(files)).replace('"format":', '"format":"ignored","format":', 1))
+    error = run(1, *check, invalid=True)
+    assert 'Expected exactly format, provider and files' in error, error
+
     def widget(status, *options):
         ready = status == 'ready'
         report = json.loads(run(0 if ready else 1, *command, *options, viewport))
