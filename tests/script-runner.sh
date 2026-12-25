@@ -134,6 +134,42 @@ printf 'second\nsilent\nsilent failed (9)\nslow\ntotal\n' | cmp - labels
 # Exercise the Wasm runner with a third group that releases the first worker.
 wasm="$work/sample suite/tests/run-wasm.sh"
 candidate="$work/candidate compiler.wasm"
+# Publish only completed helper builds and isolate copies and subsequent invocations.
+(
+  mkdir -p 'helper suite/tests/wasm/reuse'
+  cd 'helper suite'
+  cp "$repo/tests/"{run-wasm,group-runner}.sh tests/
+  cp "$repo/tests/wasm/group.sh" tests/wasm/
+  printf 'reuse module\n' >tests/wasm-groups.txt
+  : > tests/wasm/inputs.txt
+  : > tests/wasm/reuse/check.dx
+  cat > tests/wasm/reuse/run.sh <<'SH'
+produce() {
+  echo built >> builds
+  printf 'first'
+  if [[ -e fail ]]; then rm fail; return 7; fi
+  sleep 0.02
+  printf ' second'
+}
+build_helper sample produce
+[[ $(<"$work/sample.wasm") == 'first second' ]]
+echo changed >>"$work/sample.wasm"
+SH
+  for jobs in 1 2; do
+    bash tests/run-wasm.sh --compiler "$candidate" --jobs "$jobs" reuse reuse >"success-$jobs"
+    printf 'reuse passed\nreuse passed\n' | cmp - "success-$jobs"
+  done
+  expected=4
+  if command -v flock >/dev/null; then expected=2; fi
+  [[ $(wc -l < builds) -eq $expected ]]
+  : > fail
+  status=0
+  bash tests/run-wasm.sh --compiler "$candidate" --jobs 1 reuse reuse >retry 2>error || status=$?
+  [[ $status == 1 && $(wc -l < builds) -eq $((expected + 2)) ]]
+  printf 'reuse passed\n' | cmp - retry
+  printf 'reuse failed (7)\n' | cmp - error
+)
+
 for group in bytes calls new-group; do
   mkdir -p "sample suite/tests/wasm/$group"
   : > "sample suite/tests/wasm/$group/check.dx"

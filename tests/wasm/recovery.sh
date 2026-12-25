@@ -3,9 +3,9 @@ fixtures=tests/wasm/$group
 validate_recovery=(wasm-tools validate)
 if [[ $kind == --adapter ]]; then
   cp tools/recover.dx tools/recovery.dx "$work/"
-  compile_fixture --command recover.dx recovery.dx std/*.dx >"$work/recover.wasm"
+  build_helper recover compile_fixture --command recover.dx recovery.dx std/*.dx
 else
-  "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build >"$work/recover.wasm"
+  build_helper recover "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build
 fi
 
 recover_source() {

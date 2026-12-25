@@ -217,7 +217,7 @@ case $mode in
         trap 'wait || true; rm -rf -- "$work"' EXIT
         run_group() {
           local name=${names[$1]}
-          bash tests/wasm/group.sh "$name" "${selection[@]}" && echo "$name passed"
+          bash tests/wasm/group.sh "$name" "${selection[@]}" "$work" && echo "$name passed"
         }
         source tests/group-runner.sh
         run_groups

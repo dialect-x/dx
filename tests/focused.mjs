@@ -84,7 +84,7 @@ if (names.length === 1 && names[0] === '--list') {
       const start = performance.now()
       if (drivers.includes(name)) {
         const selection = adapter ? ['--adapter', adapter] : ['--compiler', selected]
-        execFileSync('bash', ['tests/wasm/group.sh', name, ...selection], {stdio: 'inherit'})
+        execFileSync('bash', ['tests/wasm/group.sh', name, ...selection, work], {stdio: 'inherit'})
       } else {
         compile ??= adapter ? memoryFixtures(adapter).compile : moduleCompiler(work, selected, {precompile})
         if (name === 'wasm-interface' && included.length) {

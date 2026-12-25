@@ -64,6 +64,8 @@ Executing the full suite still requires Node.
 Keep full integration checks for shared changes.
 
 Run `tests/run-wasm.sh --shared` for every `module` group in the [Wasm inventory](../../tests/wasm-groups.txt) without Node.
+When multiple groups use the same compiler selection, the [group runner](../../tests/wasm/group.sh) shares completed builds of the adapter driver, recovery command and batch unpacker within that run when `flock` is available.
+Each worker uses a private copy and builds helpers independently on systems without the lock command.
 Use `--shared --list` to validate the selection before building a compiler.
 Both `--shared --compiler FILE.wasm` and `--shared --adapter FILE.wasm` use the same groups in inventory order.
 Append `--jobs N` to limit concurrency.

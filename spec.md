@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [atomic recovery group](tests/wasm/atomic-recovery/run.sh) checks memory32 and memory64 round trips without Node.
-The [dX decoder checks](tests/wasm/atomic-recovery/encoding.dx) cover 804 inputs including truncated bodies and malformed immediates.
+The [Wasm group runner](tests/wasm/group.sh) shares the recovery command, adapter driver and batch unpacker within one test run when `flock` is available.
+Each group gets a private copy and a failed build leaves the next group free to retry.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Reduce repeated helper builds across shared Wasm recovery groups.
-Measure setup costs first, keep command and adapter builds isolated and verify that failed builds cannot leave usable partial outputs.
+Move SIMD recovery from `tests/simd-recovery.mjs` to the shared Wasm runner.
+Start with the lane opcode table and the padded instruction decoder checks, then compare rebuilt operations and memory effects.
 
 ## Bootstrap details
 

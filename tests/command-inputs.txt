@@ -168,6 +168,7 @@ tests/help-catalog.sh offline-help
 tests/median.dx median
 tests/select.mjs select
 tests/step-inference.test.dx local-inference
+tests/wasm/group.sh script-runner
 tools/check-docs.sh documentation
 tools/provider-matrix.dx provider
 tools/select-span.dx select-spans

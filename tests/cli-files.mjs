@@ -40,7 +40,7 @@ export async function runFixtures(work, groups, compiler, requested) {
   const checks = fixtures.map(group => {
     const entry = join(work, group)
     if (group.startsWith('cli-') || group === 'continuation-recovery') {
-      return [group, 'bash', 'tests/wasm/group.sh', group, '--compiler', driver]
+      return [group, 'bash', 'tests/wasm/group.sh', group, '--compiler', driver, work]
     }
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
     if (group === 'runtime-interface') {
@@ -53,7 +53,7 @@ export async function runFixtures(work, groups, compiler, requested) {
     }
     throw new Error('Unknown Wasm fixture ' + group)
   })
-  for (const name of drivers) checks.push([name, 'bash', 'tests/wasm/group.sh', name, '--compiler', driver])
+  for (const name of drivers) checks.push([name, 'bash', 'tests/wasm/group.sh', name, '--compiler', driver, work])
   const cwd = fileURLToPath(new URL('../', import.meta.url))
   await runChecks(checks, jobs - extra, {work, cwd, env: process.env, timings: true})
 }

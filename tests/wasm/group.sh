@@ -10,14 +10,41 @@ case $group in
 esac
 kind=$2
 selected=$3
+helper_root=${4-}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
 driver=$selected
 if [[ $kind == --adapter ]]; then driver=lib/dx.wasm; fi
 
+# A scheduler supplies a fresh directory for one compiler selection and removes it after all workers exit.
+# Each fixture gets a private copy and standalone invocations need no lock.
+build_helper() {
+  local name=$1
+  shift
+  if [[ -z $helper_root ]] || ! command -v flock >/dev/null; then
+    "$@" >"$work/$name.wasm"
+    return
+  fi
+  local file=$helper_root/$kind-$name.wasm
+  if [[ ! -f $file ]]; then
+    (
+      flock 8
+      if [[ ! -f $file ]]; then
+        stage=$(mktemp "$file.XXXXXX")
+        "$@" >|"$stage" || exit $?
+        mv "$stage" "$file"
+      fi
+    ) 8>>"$file.lock"
+  fi
+  cat "$file" >"$work/$name.wasm"
+}
+
+driver_bytes() {
+  "${engine[@]}" --dir tests/wasm::. --dir std::std "$driver" --std-preopen --entry "$1.dx" "${2-build}"
+}
 build_driver() {
-  "${engine[@]}" --dir tests/wasm::. --dir std::std "$driver" --std-preopen --entry "$1.dx" "${2-build}" >"$work/${1##*/}.wasm"
+  driver_bytes "$@" >"$work/${1##*/}.wasm"
 }
 compile_fixture() {
   if [[ $kind == --adapter ]]; then
@@ -58,7 +85,7 @@ compile_batch() {
   local -a inputs=("${@/%/.dx}") outputs=("${@/%/.wasm}")
   if [[ $group != "$suite" ]]; then mode=build; fi
   if [[ ! -f $work/unpack.wasm ]]; then
-    "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry unpack-builds.dx build >"$work/unpack.wasm"
+    build_helper unpack "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry unpack-builds.dx build
   fi
   "${engine[@]}" --dir "$work::." --dir std::std "$selected" --std-preopen --entry "${inputs[0]}" "$mode" -- --batch "${inputs[@]:1}" |
     "${engine[@]}" --dir "$work::." "$work/unpack.wasm" "${outputs[@]}"
@@ -126,7 +153,7 @@ if [[ ! $suite =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$suite/run.sh ]]; 
   echo "Unknown Wasm group $group" >&2
   exit 2
 fi
-if [[ $kind == --adapter ]]; then build_driver adapter; fi
+if [[ $kind == --adapter ]]; then build_helper adapter driver_bytes adapter; fi
 # Stage the same shared inputs that --changed uses to select consumers.
 while read -r -a row; do
   for consumer in "${row[@]:1}"; do
