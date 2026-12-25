@@ -166,6 +166,14 @@ The generated component entry uses its canonical allocator for both incoming exp
 Each import frame releases its temporary allocations after the call.
 The adapters trap on invalid UTF-8 and on dX text that cannot be encoded as UTF-8.
 
+### Byte lists
+
+A WIT `list<u8>` maps to `byte-array/T` in generated import and export adapters.
+Byte lists can appear on their own or in supported records.
+Their canonical descriptor holds a pointer and an element count, including zero for an empty list.
+The adapters copy every byte into the destination storage and preserve all 256 byte values.
+Lifted arrays own their bytes, so subsequent calls and canonical post-return can reuse temporary memory without changing earlier arrays.
+
 ## Component output directories
 
 `dx build --target NAME --out-dir DIR` creates a directory for one named component build.

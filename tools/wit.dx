@@ -251,6 +251,10 @@
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (variant _ Nominal (try/result (named-type graph id item tag body)))))
+          ((Object (:array {key "list" value element}))
+            (match (try/result (resolve-alias graph element 0))
+              ((String "u8") (variant _ Ok (variant _ Bytes)))
+              (_ (raise "unsupported scalar WIT type list"))))
           ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported scalar WIT type " tag)))
           (_ (raise "invalid WIT type")))))
     ((String tag) (raise (text/format "unsupported scalar WIT type " tag)))
@@ -344,21 +348,22 @@
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
-(struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut strings bool/T) (mut string-result bool/T)])
+(struct/private AbiArea [(mut frame i32/T) (mut parameters i32/T) (mut result i32/T) (mut payloads bool/T) (mut payload-result bool/T) (mut strings bool/T)])
 
 (fn/private size-abi-area [(graph Graph) (item json/T) (area AbiArea)] unit/T
   (let/* [
     (params (result/value-or (adapter-parameters graph item) (array/literal _)))
     (value (result/value-or (adapter-result graph item) (variant wit-binding/Value Primitive "unit")))
-    (string-result (wit-binding/has-string value))
+    (payload-result (wit-binding/has-payload value))
     (parameters (wit-binding/parameter-size params))
     (result (wit-binding/result-size value))
     (frame (wit-binding/frame-size parameters result))]
     (do
       (if (> frame (get area frame)) (set area frame frame) ())
       (if (> parameters (get area parameters)) (set area parameters parameters) ())
-      (if (or string-result (array/any params wit-binding/has-string)) (set area strings true) ())
-      (if string-result (set area string-result true) ())
+      (if (or payload-result (array/any params wit-binding/has-payload)) (set area payloads true) ())
+      (if payload-result (set area payload-result true) ())
+      (if (or (wit-binding/has-string value) (array/any params wit-binding/has-string)) (set area strings true) ())
       (if (> result (get area result)) (set area result result) ()))))
 
 (enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function))
@@ -546,11 +551,11 @@
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
       (incoming (try/result (abi-area doc selected "imports")))]
-      (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming strings)) (get incoming string-result)))
+      (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads)) (get incoming payload-result)))
     (raise "Expected a dX implementation module name")))
 
 (fn/private abi-area [(doc Graph) (world json/T) (side text/T)] (result/T AbiArea text/T)
-  (let area (new AbiArea 0 0 0 false false)
+  (let area (new AbiArea 0 0 0 false false false)
     (do
       (try/result (collect-world doc world (variant _ AbiMemory area) :side side))
       (variant _ Ok area))))
@@ -569,7 +574,8 @@
     (caller (get incoming frame))
     (callee (get outgoing parameters))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
-      (if (> caller callee) caller callee) (get outgoing result) (or (get incoming strings) (get outgoing strings))))))
+      (if (> caller callee) caller callee) (get outgoing result)
+      (or (get incoming payloads) (get outgoing payloads)) (or (get incoming strings) (get outgoing strings))))))
 
 ; Lists the actual imported interface names without restricting the types they use.
 (fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)

@@ -706,7 +706,7 @@ def scalar_import_declarations(root):
       }
       world unsupported {
         include guest;
-        import non-scalar: func(value: list<u8>);
+        import non-scalar: func(value: list<u16>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--import-declarations")
@@ -759,7 +759,7 @@ def scalar_export_adapters(root):
         export signal: func(value: bool);
       }
       world complex {
-        export show: func(value: list<u8>);
+        export show: func(value: list<u16>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--export-adapters", "impl/logic")
@@ -1352,6 +1352,100 @@ def record_result_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
+def byte_list_adapters(root):
+    contract = b'''package demo:bytes@1.0.0;
+      interface data {
+        type bytes = list<u8>;
+        record packet { prefix: u32, payload: bytes, suffix: u32 }
+        echo: func(value: bytes) -> bytes;
+        reflect: func(value: packet) -> packet;
+      }
+      world provider { export data; }
+      world bridge {
+        import data;
+        export echo: func(value: list<u8>) -> list<u8>;
+        export check: func() -> u32;
+      }'''
+    packages = {}
+    for target in ("provider", "bridge"):
+        folder = root / target
+        (folder / "wit").mkdir(parents=True)
+        put(folder / "wit/api.wit", contract)
+        put(folder / "lib.dx", f'''(library "bytes-{target}"
+          (target entry (component "adapter.dx") (world "demo:bytes/{target}@1.0.0")))'''.encode())
+        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(folder / "cache")})
+        command = ("deps", "--wit", "--target", "entry")
+        types = generate(0, *command, "--type-declarations")
+        assert "(import std/byte-array)" in types and "std/utf8" not in types, types
+        put(folder / "wit-type.dx", types.encode())
+        put(folder / "adapter.dx", generate(0, *command, "--export-adapters", "logic").encode())
+        packages[target] = (folder, generate)
+
+    provider, serve = packages["provider"]
+    put(provider / "logic.dx", b'''(import std/byte-array)
+(import wit-type)
+(fn data--echo [(value byte-array/T)] byte-array/T value)
+(fn data--reflect [(value wit-type/record--packet)] wit-type/record--packet
+  (new wit-type/record--packet (get value suffix) (get value payload) (get value prefix)))''')
+    bridge, run = packages["bridge"]
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    put(bridge / "logic.dx", b'''(import std/byte-array)
+(import incoming)
+(import wit-type)
+(fn root--echo [(value byte-array/T)] byte-array/T (incoming/data--echo value))
+(fn root--check [] i32/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (input (byte-array/repeat 255 3))
+    (_ (byte-array/set input 1 192))
+    (_ (byte-array/set input 2 0))
+    (first (incoming/data--reflect (new wit-type/record--packet 17 input 29)))
+    (_ (byte-array/set input 0 128))
+    (second (incoming/data--reflect (new wit-type/record--packet 31 input 43)))
+    (empty (incoming/data--reflect (new wit-type/record--packet 47 (byte-array/repeat 0 0) 53)))]
+    (if (and (= mark (wit-type/area-mark))
+             (= (get first prefix) 29) (= (get first suffix) 17)
+             (= (get second prefix) 43) (= (get second suffix) 31)
+             (= (get empty prefix) 53) (= (get empty suffix) 47)
+             (= (byte-array/length (get empty payload)) 0)
+             (= (byte-array/length (get first payload)) 3)
+             (= (byte-array/get (get first payload) 0) 255)
+             (= (byte-array/get (get first payload) 1) 192)
+             (= (byte-array/get (get first payload) 2) 0)
+             (= (byte-array/get (get second payload) 0) 128))
+      59 (trap))))''')
+    serve(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
+    run(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
+    stage = root / "stage"
+    stage.mkdir()
+    serve(0, "build", "--target", "entry", "-o", stage / "data.wasm")
+    (bridge / "host/data").mkdir(parents=True)
+    alias = "type bytes = list<u8>"
+    packet = f"record packet {{ prefix: u32, payload: {alias}, suffix: u32 }}"
+    put(bridge / "host/data/provider.json", json.dumps({
+        "id": "data", "module": "demo:bytes/data@1.0.0", "platform": "linux-x86-64",
+        "abi": "component", "features": [], "functions": [
+            {"name": "echo", "signature": f"(value: {alias}) -> {alias}", "grant": "data"},
+            {"name": "reflect", "signature": f"(value: {packet}) -> {packet}", "grant": "data"},
+        ],
+    }).encode())
+    triple = "wasm32-unknown-unknown"
+    inventory = stage / "data.json"
+    put(inventory, json.dumps({
+        "format": "dx-artifacts-v1",
+        "provider": {"target": "entry", "triple": triple, "profile": "release", "id": "data"},
+        "files": [{"role": "component", "path": "data.wasm"}],
+    }).encode())
+    run(0, "build", "--target", "entry", "--publish-provider", triple, "release", "data", inventory)
+    binary = root / "composed.wasm"
+    run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", triple, "release",
+        "--grant", "data", "-o", binary)
+    assert exec_checked("wasmtime", "run", "--invoke", "check()", binary).strip() == b"59"
+    for values in ([], [0, 255, 192, 128, 0, 127]):
+        output = exec_checked("wasmtime", "run", "--invoke", f"echo({values})", binary)
+        assert json.loads(output) == values, output
+
+
 def string_export_adapters(root):
     (root / "wit").mkdir(parents=True)
     (root / "host/text").mkdir(parents=True)
@@ -1590,4 +1684,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     record_adapters(directory / "record adapters")
     record_result_adapters(directory / "record result adapters")
     string_export_adapters(directory / "string export adapters")
+    byte_list_adapters(directory / "byte list adapters")
 PYTHON

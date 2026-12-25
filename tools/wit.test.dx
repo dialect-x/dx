@@ -154,7 +154,7 @@
             ((:array (Ok types) (Ok imports) (Ok exports))
               (and (text/contains types "(memory abi-memory 1)")
                 (text/contains imports "(import/fn raw--root--echo \"$root\" \"echo\" [i32/T i32/T i32/T] unit/T)")
-                (text/contains imports "(utf8--argument-0 (wit-types/encode-text argument-0))\n    (mark (wit-types/area-mark))")
+                (text/contains imports "(payload--argument-0 (wit-types/encode-text argument-0))\n    (mark (wit-types/area-mark))")
                 (text/contains imports "(wit-types/end-import)\n      (wit-types/restore-areas mark)\n      (wit-types/read-text")
                 (text/contains exports "(export \"memory\" (memory wit-types/abi-memory))")
                 (text/contains exports "(export \"cabi_realloc\" wit-realloc)")))
