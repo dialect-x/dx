@@ -1,0 +1,11 @@
+unsupported operand type at instruction 3|outer|local.get 0 i32.const 0 local.get 1 array.set $tree
+unsupported operand type at instruction 2|outer|local.get 1 i32.const 0 array.get $tree drop
+unsupported operand type at instruction 1|outer|local.get 1 array.new_fixed $tree 1 drop
+unsupported operand type at instruction 3|(ref null $a)|local.get 0 i32.const 0 ref.null $a array.set $a
+unsupported operand type at instruction 4|(ref null $a)|local.get 0 i32.const 0 ref.null $a i32.const 0 array.fill $a
+unsupported operand type at instruction 1|(ref $a)|i32.const 0 array.new_default $a drop
+unsupported operand type at instruction 5|(ref $a)|local.get 0 i32.const 0 local.get 0 i32.const 0 i32.const 0 array.copy $a $a
+unsupported operand type at instruction 1|(mut (ref $a))|i32.const 0 array.new_default $a drop
+unsupported operand type at instruction 1|(mut (ref $a))|ref.null $a array.new_fixed $a 1 drop
+unsupported operand type at instruction 2|(mut (ref $a))|ref.null $a i32.const 0 array.new $a drop
+unsupported operand type at instruction 3|(mut (ref $a))|local.get 0 i32.const 0 ref.null $a array.set $a

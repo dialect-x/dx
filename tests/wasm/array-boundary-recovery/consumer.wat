@@ -1,0 +1,26 @@
+(module
+  (type $buf (array (mut i8)))
+  (type $words (array (mut i32)))
+  (import "p" "make" (func $make (param i32) (result (ref $buf) (ref $words))))
+  (import "p" "swap" (func $swap (param (ref $buf) (ref $words)) (result (ref $words) (ref $buf))))
+  (import "p" "reset" (func $reset (param (ref null $buf)) (result (ref null $buf))))
+  (import "p" "clear" (func $clear (result (ref null $words))))
+  (export "again" (func $reset))
+  (func (export "sum") (param i32) (result i32) (local (ref $buf))
+    local.get 0 call $make call $swap local.set 1
+    i32.const 0 array.get $words
+    local.get 1 call $reset i32.const 0 array.get_u $buf i32.add)
+  (func (export "read") (param (ref null $words)) (result i32)
+    local.get 0 i32.const 0 array.get $words)
+  (func (export "set") (param (ref $words) i32)
+    local.get 0 i32.const 0 local.get 1 array.set $words)
+  (func (export "isBuf") (param eqref) (result i32) local.get 0 ref.test (ref $buf))
+  (func (export "maybeBuf") (param eqref) (result (ref null $buf)) local.get 0 ref.cast (ref null $buf))
+  (func (export "fromBuf") (param (ref $buf)) (result i32) local.get 0 ref.test (ref $words))
+  (func (export "checked") (param eqref) (result i32)
+    local.get 0 ref.cast (ref $words) i32.const 0 array.get $words)
+  (func (export "branch") (param eqref) (result i32)
+    block (result (ref $buf))
+      local.get 0 br_on_cast 0 (ref null eq) (ref $buf) drop i32.const -1 return
+    end i32.const 0 array.get_u $buf)
+  (func (export "nil") (result i32) call $clear ref.is_null))

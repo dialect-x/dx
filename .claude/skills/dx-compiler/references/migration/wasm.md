@@ -164,6 +164,9 @@ The [pair generator](../../../../../tests/wasm/concrete-recovery/check.dx) puts 
 The [recursive group checks](../../../../../tests/wasm/concrete-recovery/recursive.sh) reject incompatible record layouts and group orders.
 The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) counts callback entries so a missing callback must trap before the counter changes.
 
+Use `array-boundary-recovery` for [self-referencing arrays](../../../../../tests/wasm/array-boundary-recovery/tree.wast), [shared mutations](../../../../../tests/wasm/array-boundary-recovery/boundary.wast) and [two-result imports](../../../../../tests/wasm/array-boundary-recovery/check.dx).
+Link the matching constructor first and change only one result type for each rejection.
+
 Use `function-array-recovery` for [calls through erased references](../../../../../tests/wasm/function-array-recovery/erased.wast), [typed callback arrays](../../../../../tests/wasm/function-array-recovery/typed.wast) and element segment lifetime.
 Keep JavaScript function identity checks in `gc-recovery` using the same [array module](../../../../../tests/wasm/function-array-recovery/erased.wat).
 

@@ -187,6 +187,7 @@ try {
     'bytes', 'atomic-recovery', 'simd-recovery', 'record-recovery', 'array-global-recovery',
     'aggregate-recovery', 'catch-recovery', 'table-recovery', 'reference-recovery', 'cast-recovery', 'name-recovery', 'concrete-recovery',
     'signature-recovery', 'dependency-recovery', 'packed-recovery', 'boxed-recovery', 'private-recovery', 'layout-recovery', 'recursive-recovery', 'numeric-array-recovery', 'function-array-recovery',
+    'array-boundary-recovery',
     'callback-entry-recovery', 'callback-group-recovery', 'callback-subtype-recovery',
     'callback-field-recovery', 'callback-tail-recovery', 'callback-limit-recovery',
   ]
@@ -259,7 +260,7 @@ try {
   const aggregates = wasm(...selected, '--jobs', '2', 'gc-recovery')
   assert.equal(aggregates.status, 0, aggregates.stderr)
   assert.deepEqual(aggregates.stdout.split('\n').filter(line => line.startsWith('driver ')).sort(),
-    ['driver aggregate-recovery', 'driver array-global-recovery', 'driver boxed-recovery', 'driver cast-recovery', 'driver catch-recovery',
+    ['driver aggregate-recovery', 'driver array-boundary-recovery', 'driver array-global-recovery', 'driver boxed-recovery', 'driver cast-recovery', 'driver catch-recovery',
       'driver concrete-recovery', 'driver dependency-recovery', 'driver function-array-recovery', 'driver layout-recovery', 'driver name-recovery', 'driver numeric-array-recovery', 'driver packed-recovery',
       'driver private-recovery', 'driver record-recovery', 'driver recursive-recovery', 'driver reference-recovery', 'driver signature-recovery', 'driver table-recovery'])
   env.FAIL_DRIVER = 'callback-entry-recovery'

@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [function array checks](tests/wasm/function-array-recovery/run.sh) exercise typed and erased callbacks across element segment drops without Node.
-The runner checks 24 invalid modules and V8 still compares JavaScript function identities.
+The [array boundary checks](tests/wasm/array-boundary-recovery/run.sh) link separately recovered exports, verify shared mutations and reject each mismatched result type without Node.
+V8 still checks that passing a byte array to a word reader raises `TypeError`.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -128,8 +128,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move self-referencing arrays and array boundary checks from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Check separately recovered exports, array identity across mutations and import mismatches for each result position.
+Move open records and their parent layouts from `tests/gc-recovery.mjs` to the shared Wasm runner.
+Verify subtype exchange and incompatible imports with independent clients.
 Keep JavaScript argument checks on V8.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

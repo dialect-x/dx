@@ -1,0 +1,11 @@
+(module
+  (type $words (array (mut i32)))
+  (type $buf (array (mut i8)))
+  (type $more (array (mut i32)))
+  (func (export "make") (param i32) (result (ref $buf) (ref $words))
+    local.get 0 array.new_fixed $buf 1 local.get 0 array.new_fixed $words 1)
+  (func (export "swap") (param (ref $buf) (ref $words)) (result (ref $more) (ref $buf))
+    local.get 1 local.get 0)
+  (func (export "reset") (param (ref null $buf)) (result (ref null $buf))
+    local.get 0)
+  (func (export "clear") (result (ref null $words)) ref.null $more))
