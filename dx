@@ -2111,18 +2111,11 @@ if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
       ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout; then
   format=$mode
 fi
-# Keep an explicit compiler or release command alive even if its pathname is replaced.
+# Pass the compiler image and its original pathname for alias checks.
 resident_session() {
-  local kind=$1 work= fd
+  local kind=$1
   local -a extra=()
   if [[ $kind == --publish ]]; then extra=(--env DX_SCALAR_HOST=binary); fi
-  if [[ -z $local_seed ]]; then
-    stream_work || exit 1
-    cp -- "$session_image" "$work/dx.wasm"
-    exec {fd}<"$work/dx.wasm"
-    release_stream_tool
-    session_image=/proc/$BASHPID/fd/$fd
-  fi
   exec "$host" "$kind" "$entry" "${output-}" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}" \
     "$session_root" "$repo/std" "${entry%/*}/lib.dx" "$repo/tools" "$session_image" "$repo" \
     "${plain_compiler[@]}" "${extra[@]}"

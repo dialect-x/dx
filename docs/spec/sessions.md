@@ -68,6 +68,9 @@ The session stores the complete encoded replies for command builds and module bu
 The launcher [validates the Wasm and checks the output path](../../tests/build-session.mjs) on every publication, including a repeated build after an independent change to the output.
 Successful builds report distinct input paths before namespace expansion, including manifests and present lockfiles.
 On Linux amd64 the native publisher accepts local library command and module builds under the same grants as the native checker.
+For an installed or explicitly selected compiler, the native host copies its bytes into a sealed memory-backed file on startup.
+The host uses that copy when restarting a worker after a grant changes and continues to check output aliases against the original compiler path.
+The [installed session checks](../../tests/release-loop.sh) overwrite the compiler in place and replace the source directory while the session is live.
 With `--workspace DIR`, libraries can resolve sibling dependencies under that directory while loose files retain their own import root.
 The publisher verifies the directory identities and library layout before requesting a build and again before publishing the result.
 An output cannot alias a loaded input or occupy the reserved `dx.lock` path beside the entry manifest.

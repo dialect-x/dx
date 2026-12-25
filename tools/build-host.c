@@ -33,6 +33,31 @@ static bool write_bytes(int fd, const uint8_t *bytes, size_t size) {
   return true;
 }
 
+// Keep the explicit compiler bytes across worker restarts and in-place edits to the original.
+static int pin_compiler(const char *path) {
+  int input = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  if (input < 0) return -1;
+  struct stat info;
+  int pinned = -1;
+  if (fstat(input, &info) || !S_ISREG(info.st_mode)) goto done;
+  pinned = memfd_create("dx-compiler", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  if (pinned < 0) goto done;
+  for (;;) {
+    uint8_t buffer[65536];
+    ssize_t size = read(input, buffer, sizeof buffer);
+    if (!size) break;
+    if (size < 0 && errno == EINTR) continue;
+    if (size < 0 || !write_bytes(pinned, buffer, size)) goto failed;
+  }
+  if (fcntl(pinned, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) == 0) goto done;
+failed:
+  close(pinned);
+  pinned = -1;
+done:
+  close(input);
+  return pinned;
+}
+
 // Keep multiline tool diagnostics in a single reply, including embedded NULs.
 static void diagnostic(const char *prefix, const char *message, size_t length) {
   printf("{\"ok\":false,\"diagnostic\":\"%s", prefix);
@@ -701,10 +726,22 @@ int main(int argc, char **argv) {
   if (argc <= RUNNER) return 2;
   struct grants grants;
   char **runner = argv + RUNNER;
+  char compiler_path[64];
   if (!once) {
     if (argc <= RUNNER + 2 || argv[ENTRY][0] != '/') return 2;
-    if (!strcmp(argv[1], "--check")) return serve_checks(argv);
-    if (strcmp(argv[1], "--publish")) return 2;
+    bool checker = !strcmp(argv[1], "--check");
+    if (!checker && strcmp(argv[1], "--publish")) return 2;
+    if (!*argv[SEED]) {
+      // The host retains the sealed descriptor while each worker opens its procfs path.
+      int fd = pin_compiler(runner[0]);
+      if (fd < 0) {
+        fprintf(stderr, "Cannot pin resident compiler: %s\n", runner[0]);
+        return 1;
+      }
+      snprintf(compiler_path, sizeof compiler_path, "/proc/%ld/fd/%d", (long)getpid(), fd);
+      runner[0] = compiler_path;
+    }
+    if (checker) return serve_checks(argv);
   } else if (!capture(&grants, argv + ROOT, session_input(runner), argv[WORKSPACE])) return 1;
   int pinned = -1;
   if (once && *argv[OUTPUT]) {

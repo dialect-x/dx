@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Profile the increase in resident first-reply latency measured in the Linux amd64 release rehearsal.
-Reduce launcher and compiler setup time while preserving replies, emitted Wasm and recovery across edits.
+Profile the remaining Wasmtime worker startup cost after moving native compiler snapshots into the host.
+Compare first replies with the tagged v0.4.0 baseline while preserving replies, emitted Wasm and recovery across edits.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -227,6 +227,7 @@ Direct checks in `compiler/` keep the selected compiler running even when a save
 [Resident checks](docs/spec/sessions.md) preserve the saved graph and type-checking history across unsaved import changes and revalidate all saved inputs on return.
 The checker can also reuse one previous unsaved import set for undo after validating its dependencies.
 Run `tests/commands.sh --native check-session` on Linux amd64 for isolated resident checker comparisons against fresh dX processes.
+The [native session host](docs/spec/sessions.md) retains installed and explicitly selected compilers in a sealed memory-backed file across worker restarts.
 Use `tests/commands.sh --native --timings test-host` for setup and individual test durations across independent batches with private caches.
 The [offline help checks](verify/help.dx) cover command topics and direct help flags for tests, inspections, evaluation, recovery, dependency listing and fetching without Node, a usable compiler or a valid cache path in the launcher under test.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
