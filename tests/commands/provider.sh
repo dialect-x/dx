@@ -618,9 +618,58 @@ def check_dependency_index(root):
     assert withheld['candidates'][1]['ungranted'] == ['width']
     ready = binding(0, '--discover-providers', *allow, '--select-provider', 'narrow/default')
     assert ready['status'] == 'ready' and ready['selected'] == 'narrow/default'
-    assert 'Published artifacts for dependency provider narrow/default' in run(
+    triple = 'wasm32-unknown-unknown'
+    artifacts = ['--artifacts', triple, 'release']
+    picked = ['--select-provider', 'narrow/default', *allow]
+    build_target = ['--provider-target', 'narrow', 'metrics']
+    assert 'Specify --provider-target narrow TARGET' in run(
         1, *resolve, '--discover-providers', *allow, '--select-provider', 'narrow/default',
-        '--artifacts', 'wasm32-unknown-unknown', 'release', app, invalid=True)
+        *artifacts, app, invalid=True)
+    assert 'requires --provider-dependency unknown' in run(
+        2, *resolve, *artifacts, '--provider-target', 'unknown', 'metrics', app, invalid=True)
+    lookup = [*resolve, *picked, *artifacts, *build_target]
+    assert 'Expected a published provider inventory' in run(1, *lookup, app, invalid=True)
+    assert 'Invalid provider build target name' in run(
+        1, *resolve, *picked, *artifacts, '--provider-target', 'narrow', '../metrics', app, invalid=True)
+    owner = workspace / 'small package'
+    (owner / 'lib.dx').write_text('(library "small-package" (target metrics (component "metrics.dx") '
+                                  '(world "dx:viewport/widget@0.1.0" (path "wit"))))')
+    (owner / 'wit/widget.wit').write_text(
+        (owner / 'wit/widget.wit').read_text() + '\nworld provider { export metrics; }')
+    stage = workspace / 'stage'
+    stage.mkdir()
+    core = b'(module (func (export "dx:viewport/metrics@0.1.0#width") (result i32) i32.const 200))'
+    embedded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world',
+                                        'provider', owner / 'wit', '-'], input=core)
+    subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', stage / 'metrics.wasm'],
+                   input=embedded, check=True)
+    identity = {'target': 'metrics', 'triple': triple, 'profile': 'release', 'id': 'default'}
+    inventory = stage / 'artifacts.json'
+    inventory.write_text(json.dumps({'format': 'dx-artifacts-v1', 'provider': identity,
+                                     'files': [{'role': 'component', 'path': 'metrics.wasm'}]}))
+    run(0, 'build', '--target', 'metrics', '--publish-provider', triple, 'release', 'default', inventory, cwd=owner)
+    published = json.loads(run(0, *lookup, '--discover-providers', app))['artifacts']
+    assert json.loads(run(0, *lookup, app))['artifacts'] == published
+    prefix = f'out/metrics/{triple}/release/default'
+    record = owner / prefix / 'artifacts.json'
+    data = json.loads(record.read_bytes())
+    assert published == [{
+        'id': 'narrow/default', 'dependency': {'nickname': 'narrow', 'directory': 'small package'},
+        'build': identity, 'inventory': f'{prefix}/artifacts.json',
+        'files': [{'role': 'component', 'path': f"{prefix}/{data['files'][0]['path']}"}],
+    }]
+    component = owner / published[0]['files'][0]['path']
+    original = component.read_bytes()
+    component.unlink()
+    component.symlink_to(stage / 'metrics.wasm')
+    assert 'Expected a readable regular provider artifact' in run(1, *lookup, app, invalid=True)
+    component.unlink()
+    component.write_bytes(original)
+    data['provider']['id'] = 'narrow/default'
+    record.write_text(json.dumps(data))
+    assert 'Provider inventory does not match the planned destination' in run(1, *lookup, app, invalid=True)
+    unresolved = [*resolve, '--select-provider', 'narrow/default', *artifacts, *build_target]
+    assert 'artifacts' not in json.loads(run(1, *unresolved, app))
     assert 'Duplicate provider dependency: narrow' in run(
         2, *resolve, '--provider-dependency', 'narrow', app, invalid=True)
     manifest = workspace / 'small package/host/default/provider.json'
@@ -683,6 +732,21 @@ world guest {
     for call, expected in [('difference()', 7), ('right-value()', 2)]:
         result = subprocess.check_output(['wasmtime', 'run', '--invoke', call, composed], text=True)
         assert result.strip() == str(expected), (call, result)
+    dependency = root / 'remote-pair'
+    (dependency / 'host').mkdir(parents=True)
+    (dependency / 'lib.dx').write_text('(library "remote-pair")')
+    (package / 'host/first').rename(dependency / 'host/first')
+    relative = Path(f'out/pair/{triple}/release/first')
+    (dependency / relative.parent).mkdir(parents=True)
+    (package / relative).rename(dependency / relative)
+    manifest = package / 'lib.dx'
+    manifest.write_text(manifest.read_text()[:-1] + ' (depend remote (path "../remote-pair")))')
+    report = json.loads(run(0, 'deps', '--workspace', root, '--json', '--target', 'pair', '--resolve',
+                            'linux-x86-64', 'component', '--discover-providers', '--provider-dependency', 'remote',
+                            '--provider-target', 'remote', 'pair', '--artifacts', triple, 'release',
+                            '--grant', 'left', '--grant', 'right', package))
+    assert [row['id'] for row in report['artifacts']] == ['second', 'remote/first']
+    assert report['artifacts'][1]['dependency']['directory'] == 'remote-pair'
 
 
 with tempfile.TemporaryDirectory(prefix='dx providers ') as directory:

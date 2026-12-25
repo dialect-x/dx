@@ -298,7 +298,8 @@
         "Use --resolve PLATFORM ABI to compare local providers with explicit features and grants."
         "With --resolve, use --discover-providers to consider implementations in DIR/host."
         "Repeat --provider-dependency NAME with --resolve to include editable dependency providers."
-        "Use --json with --resolve, --discover-providers and --artifacts TRIPLE PROFILE to report published provider files."))
+        "Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files."
+        "Use --provider-target NAME TARGET to locate builds in a selected editable dependency."))
       (direct "test" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag"
         "bad-search" "bad-module")

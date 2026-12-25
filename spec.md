@@ -136,6 +136,7 @@ The same [binary section reader](docs/spec/sections.md) now checks provider and 
 The [component composer](docs/spec/providers.md#composing-a-guest) now writes its binary wrapper in dX for exact selected providers.
 Use `dx deps --json --wit --provider-dependency NAME` to [index providers owned by an editable dependency](docs/spec/providers.md#indexing-an-editable-dependency).
 Repeat `--provider-dependency NAME` with `--resolve` to [compare editable dependencies and local providers](docs/spec/providers.md#resolving-providers-from-dependencies) and choose a dependency provider as `NAME/ID`.
+Use `--provider-target NAME TARGET` with `--artifacts TRIPLE PROFILE` to [verify published files owned by a selected dependency](docs/spec/providers.md#locating-published-artifacts).
 
 Git snapshots now include the provider’s [root WIT package](docs/spec/dependencies.md) alongside dX sources.
 If the same commit was locked without its `wit/*.wit` files, [regenerate and compare the lock](.claude/skills/dx/references/commands/dependencies.md) before using `dx fetch --locked`.
@@ -155,8 +156,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Report published files for selected editable dependency providers by naming the build target in the owning package.
-Keep qualified selections, inventory identity, artifact checks and explicit build triples visible in the report.
+Compose a guest with verified artifacts owned by selected editable dependencies.
+Run the composed guest with either of two implementations of the same interface and keep file validation, import closure and grants on the build path.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details

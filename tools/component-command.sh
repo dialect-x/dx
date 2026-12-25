@@ -297,22 +297,26 @@ component_discover() {
 
 # The dX report command receives provider contents and the final public interface.
 component_report() {
-  local i file id
+  local i file id qualifier
   printf '%s\n' "$hosts"
   for (( i=2; i<${#selection[@]}; i+=2 )); do
     if [[ ${selection[i]} == --dependency-provider ]]; then
-      component_manifest "${selection[i+1]#*$'\t'}"
+      file=${selection[i+1]#*$'\t'}
+      qualifier=${selection[i+1]%%$'\t'*}:
     elif [[ ${selection[i]} == --provider ]]; then
       file=${selection[i+1]}
+      qualifier=
       if [[ $artifact == compose ]]; then sources+=("$file"); fi
-      if [[ -n $published_triple ]]; then
-        id=${file%/provider.json}
-        id=${id##*/}
-        component_manifest "$file" >"$work/provider-frames/$id"
-        cat "$work/provider-frames/$id"
-      else
-        component_manifest "$file"
-      fi
+    else
+      continue
+    fi
+    if [[ -n $published_triple ]]; then
+      id=${file%/provider.json}
+      id=$qualifier${id##*/}
+      component_manifest "$file" >"$work/provider-frames/$id"
+      cat "$work/provider-frames/$id"
+    else
+      component_manifest "$file"
     fi
   done
   component_tool component wit --json <"$work/component"
@@ -321,12 +325,22 @@ component_report() {
 # The resolver has already checked the selected IDs and provided their exact manifest bytes.
 component_published() {
   local decoder=$1 resolution=$2 target=$3 triple=$4 profile=$5 copy_to=${6-}
-  local output id inventory dir item separator= role path provider_stage
+  local output id inventory dir item separator= role path provider_stage build_target nickname base relative
   local -a items=() closed=()
   IFS= read -r output <"$resolution"
-  "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" \
+  "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" "${build_targets[@]}" \
     <"$resolution" >"$work/locations"
-  while IFS=$'\t' read -r id inventory; do
+  while IFS=$'\t' read -r id build_target inventory; do
+    [[ -n $id ]] || continue
+    base=$PWD
+    relative=
+    if [[ $id == */* ]]; then
+      nickname=${id%%/*}
+      base=${dependency_directories[$nickname]}
+      relative=.
+      if [[ $base != "$root" ]]; then relative=${base#"${root%/}/"}; fi
+    fi
+    inventory=${base%/}/$inventory
     dir=${inventory%/*}
     while [[ -n $dir ]]; do
       if [[ -L $dir ]]; then
@@ -340,8 +354,8 @@ component_published() {
       echo "Expected a published provider inventory: $inventory" >&2
       return 1
     fi
-    cat "$work/provider-frames/$id" "$inventory" |
-      "${wasm_runner[@]}" "$decoder" --published-inventory "$target" "$triple" "$profile" "$id" >"$work/published"
+    cat "$work/provider-frames/${id/\//:}" "$inventory" |
+      "${wasm_runner[@]}" "$decoder" --published-inventory "$build_target" "$triple" "$profile" "$id" "$relative" >"$work/published"
     provider_stage=
     if [[ -n $copy_to ]]; then
       provider_stage=$copy_to/$id
@@ -353,7 +367,7 @@ component_published() {
         while IFS=$'\t' read -r role path; do sources+=("${inventory%/*}/$path"); done
       } <"$work/published"
     fi
-    item=$(component_artifacts "$PWD/$inventory" "$work/published" "$decoder" "$provider_stage" "${closed[@]}")
+    item=$(component_artifacts "$inventory" "$work/published" "$decoder" "$provider_stage" "${closed[@]}")
     items+=("$item")
   done <"$work/locations"
   printf '%s,"artifacts":[' "${output%\}}"
@@ -375,7 +389,8 @@ component_command() (
     output=
     artifact=compose
   fi
-  local -a original=("$@") selection=() packages=() sources=() locked=()
+  local -a original=("$@") selection=() packages=() sources=() locked=() build_targets=()
+  local -A dependency_directories=()
   if ! type -P wasm-tools >/dev/null; then echo 'Component targets require wasm-tools on PATH.' >&2; exit 1; fi
   cd -P -- .
   root=$(cd -P -- "${2:-.}" && pwd -P)
@@ -386,10 +401,10 @@ component_command() (
   if [[ $root != "$PWD" ]]; then entry=${PWD#"${root%/}/"}/$entry; fi
   shift 6
   while [[ $1 != -- ]]; do selection+=("$1"); shift; done
-  if [[ ${selection[4]-} == --artifacts ]]; then
-    published_triple=${selection[5]}
-    published_profile=${selection[6]}
-    selection=("${selection[@]:0:4}" "${selection[@]:7}")
+  if [[ ${selection[2]-} == --artifacts ]]; then
+    published_triple=${selection[3]}
+    published_profile=${selection[4]}
+    selection=("${selection[@]:0:2}" "${selection[@]:5}")
   fi
   world=$2
   shift 2
@@ -520,10 +535,13 @@ component_command() (
       if [[ ${scanned[i]} == --dependency-directory ]]; then
         nickname=${scanned[i+1]%%$'\t'*}
         owner=${scanned[i+1]#*$'\t'}
+        dependency_directories[$nickname]=$owner
         component_discover "$owner"
         for path in "${selection[@]}"; do
           requested+=(--dependency-provider "$nickname"$'\t'"$owner/$path")
         done
+      elif [[ ${scanned[i]} == --dependency-target ]]; then
+        build_targets+=("${scanned[i+1]%%$'\t'*}" "${scanned[i+1]#*$'\t'}")
       else
         requested+=("${scanned[i]}" "${scanned[i+1]}")
       fi

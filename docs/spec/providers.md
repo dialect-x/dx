@@ -144,7 +144,8 @@ For example, `--select-provider display/default` selects provider `default` from
 Exact interface versions, signatures, runtime features and grants are checked as for local providers.
 The command reads provider manifests and does not build either package.
 Use [the dependency index](#indexing-an-editable-dependency) first to see the IDs owned by one dependency.
-Published artifact lookup and composition currently use the guest package's own providers.
+Use [published artifact lookup](#locating-published-artifacts) to inspect builds owned by the dependency.
+Composition currently uses providers owned by the guest package.
 
 ## Locating published artifacts
 
@@ -164,6 +165,21 @@ The report uses the paths in the inventory it opened and checks its identity, th
 Missing or mismatched artifacts produce a diagnostic before any artifact report is printed.
 An unresolved request keeps its normal resolution report and leaves the output directories untouched.
 The command never invokes builders or guests.
+
+For a selected dependency provider, pass `--provider-target NAME TARGET` alongside `--provider-dependency NAME` to name the output target in that dependency.
+Repeat the target option for each dependency whose providers are selected.
+Pass `--discover-providers` if the request should also consider providers owned by the guest package.
+
+```sh
+dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
+  --provider-dependency display --provider-target display metrics \
+  --feature wasmtime-48 --feature component-model --grant width --select-provider display/compact \
+  --artifacts wasm32-unknown-unknown release app/consumer
+```
+
+The dependency entry retains the qualified `id` and adds `dependency` with the nickname and workspace-relative directory.
+Its `build` records the checked inventory identity, including the owning target, triple, profile and unqualified ID.
+Resolve the `inventory` and file paths relative to the dependency directory.
 
 ## Composing a guest
 

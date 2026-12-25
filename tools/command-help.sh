@@ -5,7 +5,7 @@ command_forms() {
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
-    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers [--artifacts TRIPLE PROFILE]] [--provider-dependency NAME]... [--select-provider ID]... [--grant NAME]...]] [DIR]'
+    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]...] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
@@ -73,7 +73,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
           'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' \
           'With --resolve, use --discover-providers to consider implementations in DIR/host.' \
           'Repeat --provider-dependency NAME with --resolve to include editable dependency providers.' \
-          'Use --json with --resolve, --discover-providers and --artifacts TRIPLE PROFILE to report published provider files.' ;;
+          'Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.' \
+          'Use --provider-target NAME TARGET to locate builds in a selected editable dependency.' ;;
       esac
       return
     fi
@@ -362,7 +363,8 @@ With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list pro
 Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.
 With --resolve, use --discover-providers to consider implementations in DIR/host.
 Repeat --provider-dependency NAME with --resolve to include editable dependency providers.
-Use --json with --resolve, --discover-providers and --artifacts TRIPLE PROFILE to report published provider files.
+Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.
+Use --provider-target NAME TARGET to locate builds in a selected editable dependency.
 The ABI is component or core.
 Each --provider FILE, --feature NAME and --grant NAME adds one item to this comparison.
 Use --select-provider ID to choose one implementation of an imported interface.'

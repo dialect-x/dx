@@ -1528,6 +1528,13 @@ SH
       --artifacts wasm32-unknown-unknown release > ready-provider.json
     grep -Fq "\"inventory\":\"$compact/artifacts.json\"" ready-provider.json
     grep -Fq 'metrics-component.wasm' ready-provider.json
+    dx deps --workspace ../.. --json --target widget --resolve linux-x86-64 component \
+      --provider-dependency display --provider-target display widget \
+      --feature wasmtime-48 --feature component-model --grant width --select-provider display/compact \
+      --artifacts wasm32-unknown-unknown release ../../consumer > ready-dependency-provider.json
+    grep -Fq '"id":"display/compact","dependency":{"nickname":"display","directory":"app/viewport"}' ready-dependency-provider.json
+    grep -Fq "\"inventory\":\"$compact/artifacts.json\"" ready-dependency-provider.json
+    grep -Fq 'metrics-component.wasm' ready-dependency-provider.json
     dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
       --feature wasmtime-48 --feature component-model --grant width --select-provider compact -o compact-widget.wasm
     [[ $(dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \

@@ -88,8 +88,8 @@
     (and
       (match (component-report/process args source)
         ((Ok {ready true :output}) (text/= output (text/format
-          "compact\tout/draw/wasm32-unknown-unknown/release/compact/artifacts.json\n"
-          "wide\tout/draw/wasm32-unknown-unknown/release/wide/artifacts.json")))
+          "compact\tdraw\tout/draw/wasm32-unknown-unknown/release/compact/artifacts.json\n"
+          "wide\tdraw\tout/draw/wasm32-unknown-unknown/release/wide/artifacts.json")))
         (_ false))
       (result/is-err (component-report/process args (text/replace source "true" "false")))
       (result/is-err (component-report/process args (text/replace source "compact" "../outside"))))))

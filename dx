@@ -1566,6 +1566,7 @@ dependencies() {
   fi
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
+  local -A provider_targets=()
   if [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     provider_dependency=$2
@@ -1603,7 +1604,8 @@ dependencies() {
     shift 3
     local discover=0 explicit=0 artifact_triple= artifact_profile=
     while [[ ${1-} == --feature || ${1-} == --provider || ${1-} == --select-provider ||
-        ${1-} == --grant || ${1-} == --discover-providers || ${1-} == --artifacts || ${1-} == --provider-dependency ]]; do
+        ${1-} == --grant || ${1-} == --discover-providers || ${1-} == --artifacts ||
+        ${1-} == --provider-dependency || ${1-} == --provider-target ]]; do
       if [[ $1 == --artifacts ]]; then
         [[ $query == deps-json && -z $artifact_triple && $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] ||
           { usage; exit 2; }
@@ -1619,7 +1621,11 @@ dependencies() {
         continue
       fi
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-      if [[ $1 == --provider-dependency ]]; then
+      if [[ $1 == --provider-target ]]; then
+        [[ -n ${3-} && $3 != -* && $2 != *$'\t'* && -z ${provider_targets[$2]+set} ]] || { usage; exit 2; }
+        provider_targets[$2]=$3
+        shift
+      elif [[ $1 == --provider-dependency ]]; then
         if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
           echo 'Dependency provider resolution requires the native Linux amd64 launcher.' >&2
           exit 2
@@ -1643,8 +1649,19 @@ dependencies() {
       selection=("${selection[@]:0:2}" --discover-providers "" "${selection[@]:2}")
     fi
     if [[ -n $artifact_triple ]]; then
-      (( discover )) || { usage; exit 2; }
-      selection=("${selection[@]:0:4}" --artifacts "$artifact_triple" "$artifact_profile" "${selection[@]:4}")
+      (( discover || (!explicit && ${#provider_dependencies[@]}) )) || { usage; exit 2; }
+      selection=("${selection[@]:0:2}" --artifacts "$artifact_triple" "$artifact_profile" "${selection[@]:2}")
+    fi
+    if (( ${#provider_targets[@]} )); then
+      [[ -n $artifact_triple ]] || { usage; exit 2; }
+      local owner found
+      for owner in "${!provider_targets[@]}"; do
+        found=0
+        for nickname in "${provider_dependencies[@]}"; do
+          if [[ $owner == "$nickname" ]]; then found=1; break; fi
+        done
+        (( found )) || { echo "Provider build target requires --provider-dependency $owner" >&2; exit 2; }
+      done
     fi
     selection+=(--)
   fi
@@ -1677,6 +1694,9 @@ dependencies() {
         dependency_location=$(provider_dependency_location "$compiler" "$root" "$dir" "$nickname")
         destination=${dependency_location##*$'\n'}
         selection+=(--dependency-directory "$nickname"$'\t'"$destination")
+        if [[ -n ${provider_targets[$nickname]+set} ]]; then
+          selection+=(--dependency-target "$nickname"$'\t'"${provider_targets[$nickname]}")
+        fi
       done
       selection+=(--)
     fi
@@ -1877,7 +1897,7 @@ if [[ ${1-} == --target ]]; then
     [[ $# -ge 8 && ${#module_flags[@]} == 0 && -n $4 && $4 != -* && -n $5 && $5 != -* && -n $6 && $6 != -* ]] ||
       { usage; exit 2; }
     compose_target=$2
-    compose_flags=("$4" component --discover-providers "" --artifacts "$5" "$6")
+    compose_flags=("$4" component --artifacts "$5" "$6" --discover-providers "")
     shift 6
     while [[ ${1-} == --feature || ${1-} == --select-provider || ${1-} == --grant ]]; do
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
