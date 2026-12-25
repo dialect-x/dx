@@ -46,3 +46,11 @@ printf '%s\n' '```dx' '(import dep/api)' '(test "page" (= (api/answer) 42))' '``
   invoke 0 $'ok consumer/example.md · page\n1 passed, 0 failed, 0 file errors\n' \
     test --workspace . --stdin-file consumer/example.md
 [[ ! -e consumer/example.md && ! -s err ]]
+
+# Named entries also work with the portable scalar relay and a seed-only checkout.
+draft='(import dep/api) (fn answer [] i32/T (compile (api/answer)))'
+printf '%s' "$draft" | invoke 0 '' check --workspace . --stdin-file consumer/draft.dx
+[[ ! -s err ]]
+printf '%s' "$draft" | invoke 0 '' build --workspace . --module --stdin-file consumer/draft.dx -o draft.wasm
+[[ ! -s err && ! -e consumer/draft.dx ]]
+wasmtime run --invoke answer draft.wasm 2>invoke.err | grep -Fxq 42

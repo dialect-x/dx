@@ -12,6 +12,11 @@ The launcher discards the native artifact and publishes only the original bytes 
 WAT output still requires wasm-tools for printing.
 [Command tests](../../tests/launcher.mjs) check the entry point, local import grants, unused host imports and output preservation.
 
+For `dx check` and `dx build`, [named source buffers](../../.claude/skills/dx/references/commands/scripts.md#named-source-buffers) use the same entry and library roots as an unsaved test.
+The compiler replaces only the entry text through [source/load-entry](../../compiler/source.dx).
+The launcher skips saved entry proofs and supplies the buffer to the scalar relay for compile-time values.
+[Buffer tests](../../tests/commands/source-buffer.sh) compare saved and unsaved output, check diagnostics and exercise dependency changes.
+
 The [launcher](../../dx) runs single-source previews before reading the helper functions for project inspection.
 It loads the [stream helpers](../../tools/stream.sh) for directory queries, multiple files and staged edits.
 The [distribution checks](../../tests/launcher.mjs) exercise single-source commands with those helpers blocked.

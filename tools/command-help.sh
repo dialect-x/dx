@@ -24,13 +24,13 @@ command_forms() {
     syntax+=("${forms[@]}")
   done
   syntax+=(
-    'dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -)'
+    'dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | --stdin-file FILE.dx | -)'
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
-    'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
-    'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
 }
 if [[ $1 == direct || $1 == synopsis ]]; then
@@ -299,13 +299,15 @@ describe run 'Run a script, build target or Wasm command.' \
 Use a .dx filename or an extensionless name with a shebang.'
 describe build 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).' \
 "Use - for command source or --module - for module source on stdin.
+Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
 Use --module --target NAME for the validated core of a component target.
 Wasm and WAT go to stdout unless -o FILE is given.\
  Native output needs -o FILE.
 Use --workspace DIR for local imports.\
  Source maps require a source file."
 describe check 'Check types and diagnostics.' "$source_note" \
-'With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
+'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
+With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
 Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).
 Use rename POSITION NAME for a checked preview in the source field without writing a file.
 Use rename --edits POSITION NAME for UTF-16 spans and a replacement in the edits field.

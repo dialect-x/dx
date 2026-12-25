@@ -321,6 +321,8 @@
       (contains "topic-select" (array/literal _ "(exact FORM)"))
       (contains "topic-type" type)
       (contains "usage-type" type)
+      (contains "topic-build" (array/literal _ "--stdin-file FILE.dx"))
+      (includes "topic-check" "--stdin-file FILE.dx")
       (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
       (require (ordered test (array/literal _ "Use - to read one test suite from stdin" "--stdin-file FILE.dx" "--stdin-file FILE.md") 0) "test")
       (contains "topic-eval" (array/literal _ "i31/from-i32"))

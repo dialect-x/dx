@@ -125,6 +125,7 @@ all command-references script tests/commands/command-references.sh
 all compile-values script tests/commands/compile-values.sh
 all compile-refresh script tests/commands/compile-refresh.sh
 all compile-workspace script tests/commands/compile-workspace.sh
+all source-buffer script tests/commands/source-buffer.sh
 all compile-session script tests/commands/compile-session.sh
 all paths script tests/commands/paths.sh --native
 all display script tests/commands/display.sh --native

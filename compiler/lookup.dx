@@ -361,6 +361,7 @@
   (rename-format RenameFormat :default (variant _ QuotedSource))
   (test-filter text/T :default "")
   (group (option/T suite/Group) :optional)
+  (buffer bool/T :default false)
   (saved (option/T Listing) :default (variant _ None))]
   (result/T Output text/T)
   (let/* [
@@ -446,6 +447,9 @@
       (_ ())))
     (files ((vector/create InputFile)))
     (overlay (match query
+      ((:or (Check) (Build) (Plain)) :when buffer
+        (let code (try/result (stream-source request))
+          (if (text/= code "") (raise "<stdin>: empty source stream") (variant option/T Some code))))
       ; A saved snapshot keeps its owner and checks declarations even without any test forms.
       ((TestList) :when (and (option/is-some saved) (option/is-none example))
         (variant option/T Some (try/result (stream-source request))))
@@ -1426,6 +1430,10 @@
         (try/result (show-diagnostic entry (locations root standard false)
           (batch entry owner query (array/literal text/T))))
         (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
+    ((:array "--buffer" root standard)
+      :when (and (option/is-some (get entry entry)) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
+      (show-diagnostic entry (locations root standard false)
+        (batch entry owner query (array/literal text/T) :buffer true)))
     ((:array "--locations" root standard) :when (match query
       ((CheckSource) true)
       ((Check) (or (get entry library) (option/is-none (get entry entry))))
@@ -1816,12 +1824,13 @@
     (_ (cli/exit 2))))
 
 ; A native packager also needs the retained host imports for commands without cache proofs.
-(fn/private target-command [(entry Input) (root text/T) (repo text/T) (native bool/T)] unit/T
+(fn/private target-command [(entry Input) (root text/T) (repo text/T) (native bool/T)
+  (buffer bool/T :default false)] unit/T
   (let/* [
     (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
     (input (if binary (with entry {host (compile-host/open true)}) entry))
     (hosts ((vector/create emit/HostFunction)))
-    (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T) :command-hosts hosts))
+    (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T) :command-hosts hosts :buffer buffer))
     (locate (locations root repo (option/is-none (get entry entry))))]
     (if native
       (binary-reply entry locate (match reply
@@ -1872,9 +1881,13 @@
       (match names ((:array "--command" _ _) true) (_ false)))
       (target-command entry (array/get names 1) (array/get names 2) false))
     ((Build) :when (and (get entry separate) (! (get entry block)) (option/is-none owner)
-      (match names ((:array "--native" _ _) true) (_ false))
+      (match names
+        ((:array "--native" _ _) true)
+        ((:array "--native-buffer" _ _) (option/is-some (get entry entry)))
+        (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
-      (target-command entry (array/get names 1) (array/get names 2) true))
+      (target-command entry (array/get names 1) (array/get names 2) true
+        :buffer (text/= (array/get names 0) "--native-buffer")))
     ((Tests) :when (and (get entry table) (get entry separate) (! (get entry block)) (! (get entry library))
       (option/is-none owner) (match names ((:array "--siblings" _ _ _ _ _ :rest) true) (_ false)))
       (match names
@@ -1902,16 +1915,20 @@
           (_ reply)))]
         (binary-reply entry locate framed :tag "DXTEST1 ")))
     ((:or (Build) (Plain) (ComponentInputs)) :when (and (get entry separate) (! (get entry block))
-      (match query
-        ((ComponentInputs) (and (get entry library) (option/is-some (get entry entry))))
-        (_ (option/is-none (get entry entry))))
       (option/is-none owner)
-      (match names ((:array "--stream" _ _) true) (_ false))
+      (match names
+        ((:array "--stream" _ _) (match query
+          ((ComponentInputs) (and (get entry library) (option/is-some (get entry entry))))
+          (_ (option/is-none (get entry entry)))))
+        ((:array "--buffer" _ _) (and (option/is-some (get entry entry))
+          (match query ((ComponentInputs) false) (_ true))))
+        (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (let/* [
         (locate (locations (array/get names 1) (array/get names 2) (option/is-none (get entry entry))))
         (input (with entry {host (compile-host/open true)}))]
-        (binary-reply entry locate (batch input owner query (array/literal text/T)))))
+        (binary-reply entry locate (batch input owner query (array/literal text/T)
+          :buffer (text/= (array/get names 0) "--buffer")))))
     ((:or (Mapped) (MappedModule)) :when (and (get entry separate) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names

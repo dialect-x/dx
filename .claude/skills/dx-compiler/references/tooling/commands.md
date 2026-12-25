@@ -260,6 +260,7 @@ Use `tests/commands.sh test-stdin` for [anonymous stdin tests](../../../../../te
 Use `tests/commands.sh test-session test-replay` for [escaped filters](../../../../../tests/commands/test-session.sh), [seed boundaries and shrinking replays](../../../../../tests/commands/test-replay.sh).
 Use `tests/commands.sh test-filter` for [host import filtering](../../../../../tests/commands/test-filter.sh), including start functions, vector results and parallel batches.
 The general runner’s separate broad and selected Wasm artifacts remain covered by `dx-test`.
+Use `tests/commands.sh source-buffer` for [unsaved checks and builds](../../../../../tests/commands/source-buffer.sh).
 Use `tests/commands.sh test-buffer` to check [named buffers](../../../../../tests/commands/test-buffer.sh) independently of the general runner.
 The [test runner checks](../../../../../tests/dx-test.mjs) compare a saved library with the general runner before starting suite discovery alongside session and batch tests.
 Keep batch files outside the discovery workspace.

@@ -1601,7 +1601,7 @@ module_flags=()
 if [[ $mode == build && ${1-} == --module ]]; then
   module_flags=(--module)
   shift
-  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target || $1 == --source-map ) ]] || { usage; exit 2; }
+  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target || $1 == --stdin-file || $1 == --source-map ) ]] || { usage; exit 2; }
 fi
 stdio=0
 if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
@@ -1614,7 +1614,7 @@ if (( stdio )) && [[ -n $local_seed ]]; then
   standalone=
 fi
 if [[ $mode == check ]]; then
-  if [[ $1 == --target ]]; then
+  if [[ $1 == --target || $1 == --stdin-file ]]; then
     [[ $# == 2 ]] || { usage; exit 2; }
   elif [[ $# != 1 || $1 == --* ]]; then usage; exit 2; fi
 fi
@@ -1714,6 +1714,15 @@ check_command_target() (
   fi
   exit 2
 )
+# A named buffer follows the stdin path through compilation and publication.
+buffer_label=
+buffer_source=()
+if [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-file ]]; then
+  [[ ${2-} == *.dx && $2 != -* ]] || { usage; exit 2; }
+  buffer_label=$2
+  shift 2
+  set -- - "$@"
+fi
 component=()
 target_name=
 if [[ ${1-} == --target ]]; then
@@ -1909,9 +1918,30 @@ check_file() (
 )
 # Select a compiler and both import roots before consuming a source stream.
 prepare_stdin() {
-  local snapshot
-  [[ $entry == - && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
-    stdin_workspace "$workspace" || return 1
+  local snapshot requested=$workspace
+  [[ $entry == - ]] || return 1
+  if [[ -n $buffer_label ]]; then
+    local label entry compiler=$standalone dir heap resolved
+    local -a source=()
+    lexical_source "$buffer_label"
+    label=$resolved
+    stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
+      echo "Cannot resolve input buffer: $label" >&2
+      exit 1
+    }
+    buffer_source=("${source[@]}")
+    requested=$dir
+    if [[ $mode == build && -n $output ]]; then
+      local parent=.
+      if [[ $output == */* ]]; then parent=${output%/*}/; fi
+      if [[ $entry -ef $output || ( ${entry##*/} == "${output##*/}" && ${entry%/*}/ -ef $parent ) ]]; then
+        echo "Invalid output path: $output" >&2
+        exit 2
+      fi
+    fi
+  fi
+  [[ ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
+    stdin_workspace "$requested" || return 1
   if [[ -n $local_seed ]]; then
     if prepare_checkout "$work/dx.wasm"; then :
     elif [[ $? == 1 ]]; then exit 1
@@ -1925,7 +1955,8 @@ prepare_stdin() {
   case $standalone in /*) ;; *) standalone=$PWD/${standalone#./} ;; esac
 }
 query_stdin() {
-  local host=$repo/lib/build-host
+  local host=$repo/lib/build-host protocol=--stream
+  if [[ -n $buffer_label ]]; then protocol=--buffer; fi
   local -a relay=()
   if [[ $1 != check && $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -L $repo/tools ]]; then
     if [[ -x $host && -f $host && ! -L $host ]]; then
@@ -1947,7 +1978,7 @@ query_stdin() {
     fi
     if "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
         --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
-        "$standalone" --std-preopen "$1" -- --stream "$root" "$repo" >"$2" 2>"$work/error"; then
+        "$standalone" --std-preopen "${buffer_source[@]}" "$1" -- "$protocol" "$root" "$repo" >"$2" 2>"$work/error"; then
       return 0
     elif [[ $? == 1 && -s $work/error ]]; then cat "$work/error" >&2; exit 1
     fi
@@ -1959,7 +1990,13 @@ query_stream() {
   local prefix status message
   local -a args=("${plain_compiler[@]}")
   if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi
-  args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen "$1")
+  args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen "${buffer_source[@]}")
+  args+=("$1")
+  if [[ -n $buffer_label ]]; then
+    if "${args[@]}" -- --buffer "$root" "$repo" >"$2" 2>"$work/error"; then return 0; fi
+    cat "$work/error" >&2
+    exit 1
+  fi
   if [[ $1 == check ]]; then
     if "${args[@]}" -- --locations "$root" "$repo" >"$2" 2>"$work/error"; then return 0; else status=$?; fi
     if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
@@ -2005,6 +2042,7 @@ if [[ $mode == check ]]; then
   elif [[ $format == check ]] && reuse_file; then exit 0
   fi
   if prepare_stdin; then query_stdin check /dev/null; exit; fi
+  if [[ -n $buffer_label ]]; then echo "Cannot prepare input buffer: $buffer_label" >&2; exit 1; fi
   if [[ -n $native_once && $entry != - && ! -f ${entry%/*}/dx.lib ]]; then
     if check_file; then exit 0
     elif [[ $? == 1 ]]; then exit 1
@@ -2198,6 +2236,9 @@ stream=0
 if [[ $entry == - ]] && { [[ $format == wasm ]] || type -P wasm-tools >/dev/null; } &&
    check_destination && prepare_stdin; then
   stream=1
+elif [[ -n $buffer_label ]]; then
+  echo "Cannot prepare input buffer: $buffer_label" >&2
+  exit 1
 else
   stage_output || work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
@@ -2454,12 +2495,16 @@ native_destination() {
 }
 # Stdin and uncached sources need the same retained imports as a command proof.
 native_compile() {
-  local compiler=$standalone label=$entry dir heap status=0 tag kind host=$repo/lib/build-host
+  local compiler=$standalone label=$entry dir heap status=0 tag kind host=$repo/lib/build-host protocol=--native
   local -a source=() input=()
   [[ -x $host && ! -L $host && ! -L $repo/tools ]] || return 1
   if [[ $entry == - ]]; then
     (( stream )) || return 1
     dir=$root
+    if [[ -n $buffer_label ]]; then
+      source=("${buffer_source[@]}")
+      protocol=--native-buffer
+    fi
     mkdir -- "$work/stream" && cat >"$work/stream/input" || return 1
     input=(--dir "$work/stream::stream")
   else
@@ -2471,7 +2516,7 @@ native_compile() {
   fi
   "$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$dir::." --dir "$repo/std::std" "${input[@]}" "$compiler" --std-preopen \
-    "${source[@]}" build -- --native "$dir" "$repo" </dev/null >"$run_module" 2>"$work/error" || status=$?
+    "${source[@]}" build -- "$protocol" "$dir" "$repo" </dev/null >"$run_module" 2>"$work/error" || status=$?
   if (( status )); then
     if [[ -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
     return 1

@@ -105,10 +105,29 @@ Use `-o FILE` to save the result or to build a native command.
 Standard imports and inline namespaces work directly.
 For a loose local import such as `(import helper)`, use `dx build --workspace DIR --module -` with `DIR/helper.dx`.
 The virtual entry has no adjacent `dx.lib`.
-Use a file entry for manifest dependencies, source maps or a resident `--stdio` session.
+Use a named buffer or saved entry for manifest dependencies.
+Source maps and resident `--stdio` sessions require a file path without a stdin buffer.
 An empty stream or invalid UTF-8 fails before any module is written.
 The standalone compiler supports `--source-map` for portable builds and script runs.
 It maps instructions directly from the binary and requires no WAT assembler for source maps.
+
+## Named source buffers
+
+Use `--stdin-file FILE.dx` in place of `-` to check or build the text of an unsaved file in an existing directory.
+The file may be absent or have different contents on disk.
+For a library, the adjacent `dx.lib` resolves aliases and `--workspace` can include sibling dependencies.
+For a loose file, local imports start in its own directory.
+These commands use the same draft and write only the requested module.
+
+```sh
+./dx check --workspace . --stdin-file app/edited.dx < draft.dx
+./dx build --workspace . --module --stdin-file app/edited.dx -o module.wasm < draft.dx
+```
+
+Omit `--module` to build a command with a `main` function.
+Use [named test buffers](tests.md) to run tests in the draft.
+
+## Building commands and modules
 
 For a quick type check, put a single expression such as `(+ 40 2)` after any imports and run `./dx check FILE`.
 The expression must produce `i32/T`.
