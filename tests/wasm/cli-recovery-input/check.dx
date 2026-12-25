@@ -7,10 +7,31 @@
     ((Ok bytes) (match (cli/write-file file bytes) ((Ok _) ()) (_ (trap))))
     (_ (trap))))
 
-; Places a multibyte export name across the 64 KiB boundary.
+(fn/private operand [(bytes byte-array/T) (opcode byte-array/T) (i i32/T)] i32/T
+  (if (>= (+ i 2) (byte-array/length bytes)) (trap)
+    (if (and
+      (= (byte-array/get bytes i) (byte-array/get opcode 0))
+      (= (byte-array/get bytes (+ i 1)) (byte-array/get opcode 1))
+      (= (byte-array/get bytes (+ i 2)) (byte-array/get opcode 2)))
+      (+ i 2)
+      (operand bytes opcode (+ i 1)))))
+
+; Locates the immediate independently of the reader under test.
+(fn/private corrupt [(name text/T) (opcode byte-array/T) (value i32/T) (message text/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes (text/format name ".wasm") 4096) ((Ok data) data) (_ (trap))))
+    (offset (operand bytes opcode 0))]
+    (do
+      (byte-array/set bytes offset value)
+      (match (cli/write-file (text/format name "-bad.wasm") bytes) ((Ok _) ()) (_ (trap)))
+      (save (text/format name ".err") (text/format message " at byte " offset "\n")))))
+
+; Prepares invalid instructions and a multibyte label crossing the 64 KiB boundary.
 (fn main [] unit/T
   (let label (text/format "λx" (text/repeat "🙂" 16384))
     (do
+      (corrupt "lane" (byte-array/literal 253 22 15) 16 "invalid SIMD lane index")
+      (corrupt "fence" (byte-array/literal 254 3 0) 1 "invalid atomic fence flags")
       (save "labels.wat" (text/format "(module (func (export \"\") (export \"" label "\") (result i32) i32.const 42))"))
       (save "expected.dx" (text/format "(fn/private f0 [] i32/T\n  42)\n(export \"" label "\" f0)\n(export \"\" f0)\n"))
       (save "unknown.err" (text/format "unknown export " label "!\n"))

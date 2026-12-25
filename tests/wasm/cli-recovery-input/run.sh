@@ -1,5 +1,13 @@
 # Compare exact output and error streams, including the final newline.
 source "$work/recovery.sh"
+wasm-tools parse - -o "$work/lane.wasm" <<'WAT'
+(module
+  (func (export "lane") (param v128) (result i32) local.get 0 i8x16.extract_lane_u 15)
+  (func (export "ok") (result i32) i32.const 42))
+WAT
+wasm-tools parse - -o "$work/fence.wasm" <<'WAT'
+(module (func (export "sync") atomic.fence))
+WAT
 build_checker
 label=$("${engine[@]}" --dir "$work::." "$work/check.wasm")
 wasm-tools parse "$work/labels.wat" -o "$work/labels.wasm"
@@ -16,6 +24,20 @@ check_input() {
 }
 check_input "$work/labels.wasm" 0 "$work/expected.dx" /dev/null "$label" ''
 check_input "$work/labels.wasm" 1 /dev/null "$work/unknown.err" '' "$label!"
+
+# Invalid immediates in unselected functions must not prevent recovery.
+for name in lane fence; do
+  wasm-tools validate "$work/$name.wasm"
+  status=0
+  wasm-tools validate "$work/$name-bad.wasm" 2>"$work/$name.validation" || status=$?
+  [[ $status == 1 ]]
+done
+check_input "$work/lane-bad.wasm" 1 /dev/null "$work/lane.err" lane
+recover_module lane-bad unaffected ok
+binary_module unaffected >"$work/unaffected.wast"
+echo '(assert_return (invoke "ok") (i32.const 42))' >>"$work/unaffected.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/unaffected.wast"
+check_input "$work/fence-bad.wasm" 1 /dev/null "$work/fence.err" sync
 
 malformed() {
   printf '%b' "$1" >"$work/bad.wasm"

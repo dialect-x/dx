@@ -56,31 +56,6 @@ async function buildRecovered(source, path = privateEntry) {
 
 checkContinuations()
 {
-  const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (func (export "lane") (param v128) (result i32) local.get 0 i8x16.extract_lane_u 15)
-    (func (export "ok") (result i32) i32.const 42))`})
-  const opcode = binary.indexOf(Buffer.from([253, 22, 15]))
-  assert.ok(opcode >= 0)
-  binary[opcode + 2] = 16
-  assert.equal(WebAssembly.validate(binary), false)
-  writeFileSync(binaryPath, binary)
-  assert.deepEqual(reverse('lane'), {
-    status: 1, stdout: '', stderr: `invalid SIMD lane index at byte ${opcode + 2}\n`,
-  })
-  assert.equal(reverse('ok').status, 0)
-}
-{
-  const binary = execFileSync('wasm-tools', ['parse'], {input:
-    '(module (func (export "sync") atomic.fence))'})
-  const opcode = binary.indexOf(Buffer.from([254, 3, 0]))
-  assert.ok(opcode >= 0)
-  binary[opcode + 2] = 1
-  writeFileSync(binaryPath, binary)
-  assert.deepEqual(reverse('sync'), {
-    status: 1, stdout: '', stderr: `invalid atomic fence flags at byte ${opcode + 2}\n`,
-  })
-}
-{
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
     '(module (type $s (struct (field i32))) (func (export "run") (result i32) i32.const 42 struct.new $s struct.get $s 0))'})
   const record = reverse('run')
