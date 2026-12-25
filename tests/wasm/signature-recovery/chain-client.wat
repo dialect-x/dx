@@ -1,0 +1,10 @@
+(module
+  (rec (type $node (struct (field (ref $visit))))
+    (type $visit (func (param (ref $node)) (result i32))))
+  (rec (type $other (struct (field (ref $read))))
+    (type $read (func (param (ref $node) (ref $other)) (result i32))))
+  (import "lib" "read" (func $readBoth (type $read)))
+  (func $const (type $visit) i32.const 43)
+  (elem declare func $const $readBoth)
+  (func (export "check") (result i32)
+    ref.func $const struct.new $node ref.func $readBoth struct.new $other call $readBoth))

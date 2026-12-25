@@ -1,0 +1,13 @@
+(module
+  (rec (type $node (struct (field (ref $visit))))
+    (type $visit (func (param (ref $node)) (result i32))))
+  (rec (type $other (struct (field (ref $alias))))
+    (type $alias (func (param (ref $other)) (result i32))))
+  (type $factory (func (result (ref $visit))))
+  (func (export "produce") (param (ref $factory) (ref $node)) (result i32)
+    local.get 1 local.get 0 call_ref $factory call_ref $visit)
+  (func (export "dispatch") (param (ref $visit) (ref $node)) (result i32)
+    local.get 1 local.get 0 call_ref $alias)
+  (func (export "tail") (param (ref null $alias) (ref $node)) (result i32)
+    local.get 1 local.get 0 return_call_ref $visit)
+  (func (export "keep") (param (ref null $alias)) (result (ref null $visit)) local.get 0))

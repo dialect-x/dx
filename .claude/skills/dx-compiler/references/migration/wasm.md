@@ -166,6 +166,7 @@ The [dispatch client](../../../../../tests/wasm/concrete-recovery/step.wat) coun
 
 Use `signature-recovery` for [numeric, vector and reference callbacks](../../../../../tests/wasm/signature-recovery/check.dx) inside recursive records.
 The [linked consumers](../../../../../tests/wasm/signature-recovery/run.sh) use both ordinary and tail calls with whole modules and isolated exports.
+The [visitor checks](../../../../../tests/wasm/signature-recovery/visits.sh) combine independently recovered exports and verify that higher-order callbacks preserve record identity.
 Wasmtime accepted a WAST `(ref.func 1)` expectation when the returned function was at index zero.
 For [function reference round trips](../../../../../tests/wasm/signature-recovery/reference.sh), rule out other sources of function references and invoke a distinct callback with an observable effect.
 

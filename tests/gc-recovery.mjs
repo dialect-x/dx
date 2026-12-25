@@ -875,117 +875,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkAbstractArrays(compile, recover, recoverAll)
 }
 
-function checkVisitorParameters(compile, recover, recoverAll) {
-  const group = `(rec (type $node (struct (field (ref $visit))))
-    (type $visit (func (param (ref $node)) (result i32))))`
-  const copy = group.replaceAll('$node', '$other').replaceAll('$visit', '$alias')
-  const factory = '(type $factory (func (result (ref $visit))))'
-  const raw = assemble(`(module ${group} ${copy} ${factory}
-    (func (export "produce") (param (ref $factory) (ref $node)) (result i32)
-      local.get 1 local.get 0 call_ref $factory call_ref $visit)
-    (func (export "dispatch") (param (ref $visit) (ref $node)) (result i32)
-      local.get 1 local.get 0 call_ref $alias)
-    (func (export "tail") (param (ref null $alias) (ref $node)) (result i32)
-      local.get 1 local.get 0 return_call_ref $visit)
-    (func (export "keep") (param (ref null $alias)) (result (ref null $visit)) local.get 0))`)
-  const client = new WebAssembly.Module(assemble(`(module ${group} ${factory}
-    (import "lib" "produce" (func $produce (param (ref $factory) (ref $node)) (result i32)))
-    (import "lib" "dispatch" (func $dispatch (param (ref $visit) (ref $node)) (result i32)))
-    (import "lib" "tail" (func $tail (param (ref null $visit) (ref $node)) (result i32)))
-    (import "lib" "keep" (func $keep (param (ref null $visit)) (result (ref null $visit))))
-    (func $field (type $visit) i32.const 1)
-    (func $read (type $visit) i32.const 42)
-    (func $make (type $factory) ref.func $read)
-    (elem declare func $field $read $make)
-    (func (export "nested") (result i32)
-      ref.func $make ref.func $field struct.new $node call $produce)
-    (func (export "run") (result i32)
-      ref.func $read ref.func $field struct.new $node call $dispatch)
-    (func (export "next") (result i32)
-      ref.func $read call $keep ref.func $field struct.new $node call $tail)
-    (func (export "missing") (result i32)
-      ref.null $visit call $keep ref.func $field struct.new $node call $tail))`))
-  const source = recoverAll(raw)
-  assert.equal(source.match(/\(struct /g)?.length, 1, source)
-  const rebuilt = compile(source)
-  const selected = Object.fromEntries(['dispatch', 'tail', 'keep', 'produce'].map(name => {
-    const text = recover(raw, name)
-    assert.equal(text.match(/\(struct /g)?.length, 1, text)
-    const bytes = compile(text)
-    return [name, new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]]
-  }))
-  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  for (const lib of [load(raw), selected, load(rebuilt), load(compile(recoverAll(rebuilt)))]) {
-    const api = new WebAssembly.Instance(client, {lib}).exports
-    assert.equal(api.run(), 42)
-    assert.equal(api.next(), 42)
-    assert.equal(api.nested(), 42)
-    assert.throws(api.missing, WebAssembly.RuntimeError)
-    assert.equal(lib.keep(null), null)
-  }
-  const imported = assemble(`(module ${group}
-    (import "lib" "get" (func $get (result (ref $visit))))
-    (func (export "run") call $get drop))`)
-  assert.equal(recover(imported, 'run'), 'signature')
-}
-
-function checkCallbacksOverVisitors(compile, recover, recoverAll) {
-  const node = `(rec (type $node (struct (field (ref $visit))))
-    (type $visit (func (param (ref $node)) (result i32))))`
-  const types = `${node}
-    (type $keep (func (param (ref $node)) (result (ref $node))))`
-  const signature = '(param (ref $keep) (ref $node)) (result (ref $node))'
-  const raw = assemble(`(module ${types}
-    (func (export "dispatch") ${signature} local.get 1 local.get 0 call_ref $keep)
-    (func (export "tail") ${signature} local.get 1 local.get 0 return_call_ref $keep))`)
-  const client = new WebAssembly.Module(assemble(`(module ${types}
-    (import "lib" "dispatch" (func $dispatch ${signature}))
-    (func $id (type $keep) local.get 0)
-    (func $read (type $visit) i32.const 42)
-    (elem declare func $id $read)
-    (func (export "check") (result i32) (local $n (ref $node))
-      ref.func $id ref.func $read struct.new $node local.tee $n call $dispatch
-      local.get $n ref.eq i32.eqz if unreachable end
-      local.get $n local.get $n struct.get $node 0 call_ref $visit))`))
-  for (const whole of [true, false]) {
-    const rebuilt = compile(whole ? recoverAll(raw) : recover(raw, 'dispatch'))
-    for (const bytes of [raw, rebuilt, compile(recoverAll(rebuilt))]) {
-      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-      for (const dispatch of whole ? [api.dispatch, api.tail] : [api.dispatch]) {
-        assert.equal(new WebAssembly.Instance(client, {lib: {dispatch}}).exports.check(), 42)
-      }
-    }
-  }
-
-  // A second visitor can refer to the first record before its own record.
-  const both = `${node}
-    (rec (type $other (struct (field (ref $read))))
-      (type $read (func (param (ref $node) (ref $other)) (result i32))))`
-  const provider = assemble(`(module ${both}
-    (func (export "read") (type $read) local.get 0 local.get 0 struct.get $node 0 call_ref $visit))`)
-  const consumer = new WebAssembly.Module(assemble(`(module ${both}
-    (import "lib" "read" (func $readBoth (type $read)))
-    (func $const (type $visit) i32.const 43)
-    (elem declare func $const $readBoth)
-    (func (export "check") (result i32)
-      ref.func $const struct.new $node ref.func $readBoth struct.new $other call $readBoth))`))
-  for (const bytes of [provider, compile(recoverAll(provider))]) {
-    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.equal(new WebAssembly.Instance(consumer, {lib}).exports.check(), 43)
-  }
-
-  for (const [group, params] of [[node, '(ref $node)'], [both, '(ref $node) (ref $other)']]) {
-    for (const slot of ['$outside', '$nested']) {
-      const conflict = assemble(`(module ${group}
-        (type $outside (func (param ${params}) (result i32)))
-        (type $nested (func (result (ref $outside))))
-        (func (export "run") (param (ref ${slot})) (result i32) i32.const 0))`)
-      assert.equal(WebAssembly.validate(conflict), true)
-      assert.equal(recover(conflict, 'run'), 'signature')
-    }
-  }
-}
-
 function checkCallbackRecordGroups(compile, recover, recoverAll) {
   const records = `(rec (type $a (struct (field (ref null $b))))
     (type $b (sub (struct (field (ref null $a))))))`
@@ -1058,8 +947,6 @@ function checkCallbackRecordGroups(compile, recover, recoverAll) {
 }
 
 function checkCallbackDependencies(compile, recover, recoverAll) {
-  checkVisitorParameters(compile, recover, recoverAll)
-  checkCallbacksOverVisitors(compile, recover, recoverAll)
   checkCallbackRecordGroups(compile, recover, recoverAll)
   const group = `
     (type $point (struct (field i32)))
