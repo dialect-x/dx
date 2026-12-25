@@ -121,14 +121,6 @@ The input is seekable and stderr remains inherited.
 The argument byte count plus the input length must fit a signed i32.
 The 1 MiB argument limit applies only to the argument vector.
 
-The [session driver](../../../../../verify/stdio.dx) sends one batch to a resident command.
-Run this example from a checkout with the native hosts installed.
-On Linux amd64, substitute `compiler/lookup.dx` for `app/capture.dx` to check the compiler itself without Node.
-
-```sh
-./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check app/capture.dx check check
-```
-
 The inclusive byte limit ranges from 0 through 2147483643.
 Choose a small bound because the guest reserves space up front.
 One byte over the limit produces `(Err (OutputLimit))` and discards the output.
@@ -199,6 +191,17 @@ Preserve framing state for each stream across reads because a chunk can end anyw
 `Idle` means the read wait elapsed and the caller can try again.
 `Done` carries the existing `Exited` or `Signaled` status after both streams drain.
 Read through `Done` to verify the exit status and all remaining output.
+
+The [session driver](../../../../../verify/stdio.dx) waits for each complete reply before sending the next request.
+Pass one line per argument.
+The driver forwards the complete batch after EOF and rejects missing replies, extra output and diagnostics on stderr.
+It limits output to 1 MiB, waits up to 20 seconds between chunks and limits the session to one minute.
+Run this example from a checkout with the native hosts installed.
+On Linux amd64, substitute `compiler/lookup.dx` for `app/capture.dx` to check the compiler itself without Node.
+
+```sh
+./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check app/capture.dx check check
+```
 
 The host counts both streams together, including bytes buffered during writes.
 Exceeding the inclusive limit returns `OutputLimit`.

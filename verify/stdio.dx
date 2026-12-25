@@ -1,27 +1,61 @@
+(import std/byte-array)
 (import std/cli)
 (import std/process)
+(import std/result)
 (import std/text)
 (import std/utf8)
 
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
-; Sends one request per argument to a resident dX command and forwards the complete reply batch.
+; Reject any reply bytes beyond the first newline in a chunk.
+(fn/private complete [(part byte-array/T) (at i32/T)] bool/T
+  (if (= at (byte-array/length part)) false
+    (if (= (byte-array/get part at) 10)
+      (if (= (+ at 1) (byte-array/length part)) true
+        (do (fail "Unexpected extra reply") (trap)))
+      (complete part (+ at 1)))))
+
+(fn/private send [(child process/Child) (requests (array/T text/T)) (i i32/T)] (result/T unit/T process/Error)
+  (if (= i (array/length requests)) (process/close-input child)
+    (let request (array/get requests i)
+      (if (or (text/contains request "\n") (text/contains request "\r"))
+        (do (fail "Expected one line per request") (trap))
+        (match (utf8/encode (text/format request "\n"))
+          ((Ok input) (process/write child input))
+          (_ (do (fail "Invalid request text") (trap))))))))
+
+(fn/private receive [(child process/Child) (requests (array/T text/T)) (i i32/T)
+  (out byte-array/T) (size i32/T)] (result/T process/Status process/Error)
+  (match (try/result (process/read child 20000))
+    ((Stdout part)
+      (let/* [
+        (n (byte-array/length part))
+        (_ (if (= i (array/length requests)) (fail "Unexpected extra reply") ()))
+        (_ (byte-array/copy out size part 0 n))
+        (next (if (complete part 0) (+ i 1) i))]
+        (do (if (!= next i) (try/result (send child requests next)) ())
+          (receive child requests next out (+ size n)))))
+    ((Stderr part) (do (fail (utf8/decode-lossy part)) (trap)))
+    ((Idle) (do (fail "Timed out waiting for dX") (trap)))
+    ((Done status)
+      (do (if (!= i (array/length requests)) (fail "Missing dX reply") ())
+        (match (byte-array/slice out 0 size) ((Some data) (cli/write-bytes data)) (_ (trap)))
+        (variant _ Ok status)))))
+
+; Waits for each complete reply before sending the next request and publishes the batch after EOF.
 (fn main [] unit/T
   (match (cli/args)
     ((:array dx command file :rest requests) :when (> (array/length requests) 0)
       (let args (array/literal text/T command "--stdio" file)
-        (match (utf8/encode (text/format (text/join requests "\n") "\n"))
-          ((Err _) (fail "Invalid request text"))
-          ((Ok input)
-            (match (process/capture-input dx args input 1048576)
-              ((Ok out)
-                (do
-                  (cli/write-bytes (get out stdout))
-                  (match (get out status)
-                    ((Exited code) (cli/exit code))
-                    ((Signaled signal) (cli/exit (+ 128 signal))))))
-              ((Err (Denied)) (fail (text/format "Requires --allow-run " dx)))
-              ((Err (OutputLimit)) (fail "Replies exceed 1 MiB"))
-              ((Err _) (fail "Cannot start dX session")))))))
+        (match (process/with-child dx args 1048576 60000
+          (lambda [(child process/Child)] (result/T process/Status process/Error)
+            (do (try/result (send child requests 0))
+              (receive child requests 0 (byte-array/repeat 0 1048576) 0))))
+          ((Ok (Exited code)) (cli/exit code))
+          ((Ok (Signaled signal)) (cli/exit (+ 128 signal)))
+          ((Err (Denied)) (fail (text/format "Requires --allow-run " dx)))
+          ((Err (OutputLimit)) (fail "Replies exceed 1 MiB"))
+          ((Err (TimeLimit)) (fail "dX session exceeded one minute"))
+          ((Err _) (fail "Cannot run dX session")))))
     (_ (fail "Usage: stdio DX COMMAND FILE REQUEST..."))))

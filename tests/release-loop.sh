@@ -23,6 +23,47 @@ check_resident_replies() {
   fi | dx run "$verifier/check-replies.dx" "$PWD"
 }
 
+# Verify the driver waits for a reply with stdin open and publishes no incomplete batch.
+check_session_driver() {
+  local dir peer mode status
+  dir=$(mktemp -d "$work/interactive driver.XXXXXXXX")
+  peer="$dir/peer"
+  cat > "$peer" <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == check && $2 == --stdio ]]
+read -r first
+[[ $first == first ]]
+if read -r -t 0; then exit 3; fi
+case $3 in
+  exact|overflow)
+    head -c 1048574 /dev/zero
+    if [[ $3 == overflow ]]; then printf x; fi
+    printf '\n' ;;
+  missing) printf 'partial'; exit 0 ;;
+  *) printf 'first\n' ;;
+esac
+read -r second
+[[ $second == second ]]
+if [[ $3 == exact || $3 == overflow ]]; then printf '\n'; else printf 'second\n'; fi
+if read -r extra; then exit 4; fi
+if [[ $3 == extra ]]; then printf 'extra\n'; fi
+SH
+  chmod +x "$peer"
+  local driver=(dx run --allow-run "$peer" --env PATH "$work/native/stdio.dx" "$peer" check)
+  expect $'first\nsecond' "${driver[@]}" normal first second
+  "${driver[@]}" exact first second > "$dir/exact"
+  { head -c 1048574 /dev/zero; printf '\n\n'; } | cmp - "$dir/exact"
+  for mode in overflow missing extra; do
+    status=0
+    "${driver[@]}" "$mode" first second > "$dir/$mode" 2> "$dir/$mode.err" || status=$?
+    [[ $status == 2 && ! -s $dir/$mode ]]
+  done
+  grep -Fxq 'Replies exceed 1 MiB' "$dir/overflow.err"
+  grep -Fxq 'Missing dX reply' "$dir/missing.err"
+  grep -Fxq 'Unexpected extra reply' "$dir/extra.err"
+}
+
 # Write a loose project in a new directory owned by the caller.
 release_project() {
   cat > answer.dx <<'DX'
@@ -2265,6 +2306,7 @@ DX
     launcher=$(command -v dx)
     cp "${BASH_SOURCE[0]%/*}/../verify/stdio.dx" "$work/native/stdio.dx"
     local driver=(dx run --allow-run "$launcher" --env PATH --env HOME --env DX_CACHE_DIR "$work/native/stdio.dx" "$launcher")
+    check_session_driver
     check_resident_replies "${driver[@]}"
     expect "$listing"$'\n'"$result"$'\n'"$result" "${driver[@]}" test answer.test.dx list test test
     expect $'{"ok":true}\n{"ok":true,"type":"(-> bool/T)"}\n{"ok":true}' \
