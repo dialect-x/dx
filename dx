@@ -610,15 +610,14 @@ refresh_file() (
   if [[ $mode != check ]]; then
     type -P wasm-tools >/dev/null || exit 2
     local host=$repo/lib/build-host
-    local excluded=
+    local found=0
     if [[ ${1-} != --bootstrap && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
           -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
       evaluator=binary
-    else
-      excluded='(compile'
-    fi
-    if [[ -n $excluded && ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
-      file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
+    elif [[ ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
+      # A binding such as (compiler text/T) needs no compile-time evaluator.
+      LC_ALL=C grep -aEq '[(]compile([^[:alnum:]_-]|$)' "$entry" 2>/dev/null || found=$?
+      [[ $found == 1 ]] || exit 2
     fi
     if [[ $mode == run ]]; then
       query=build-inputs

@@ -181,7 +181,10 @@ Run `tests/commands.sh checkout-batch` to check [report order, file errors and e
 
 Use `dx test FILE.md` for a saved page, `dx test --stdin-file FILE.md` for an editor buffer and `dx test --markdown DIR` to include Markdown pages during discovery.
 Run `tests/commands.sh checkout-markdown` to check [filtered listings, block locations and buffer isolation](../../tests/commands/checkout-markdown.sh).
-Workspace batches still need additional helpers in a source checkout.
+
+Use `dx test --workspace DIR FILE` or `dx test --workspace DIR LIBRARY` when a suite imports a sibling library.
+The checkout builds the [record reader](../../compiler/test-record.dx) to verify cached library suites against the compiler, filter and imported sources.
+Run `tests/commands.sh checkout-workspace` to check [sibling imports, provider edits and warm reuse](../../tests/commands/checkout-workspace.sh).
 
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.

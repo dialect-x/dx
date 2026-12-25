@@ -20,8 +20,7 @@ test_needs_session() {
 # Resolve the page reader and directory walker before consuming test input.
 select_test_reader() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
-  if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]] &&
-     [[ -z $workspace || $stdin_page == 1 ]]; then
+  if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
     portable_checkout=1
   else
     [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
@@ -104,10 +103,7 @@ test_request() {
       [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && ! -e $repo/lib/test-host ]] &&
         type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
-        if [[ -z $unsaved ]]; then
-          [[ -z $workspace && $resident == 0 ]] || return 1
-          if [[ -n $label ]] && test_needs_session; then return 1; fi
-        fi
+        (( ! resident )) || return 1
         portable_checkout=1
       else
         [[ -f $repo/lib/test-wrapper.wasm && ! -L $repo/lib/test-wrapper.wasm &&
@@ -289,7 +285,7 @@ expand_module_examples() {
 }
 # Only the batch host runs tests, after all modules have passed preflight.
 prepare_library_suite() {
-  local compiler_sum=$1 reader=$repo/lib/test-record.wasm page_root=.
+  local compiler_sum=$1 reader=$test_record page_root=.
   local -a identity=("$dir" "${source[1]}" "$repo/std" "$compiler_sum" "$filter")
   if [[ -z $page_block || $page_block != "$work/stream/input" ]]; then
     mkdir -p -- "$work/stream" && cp -- "$work/source" "$work/stream/input" || return 2
@@ -508,6 +504,7 @@ test_request "$@" || test_fallback
 test_table_dir=dx-test-v1
 if (( portable_checkout )); then test_table_dir=portable/dx-test-v1; fi
 portable_reader=
+test_record=$repo/lib/test-record.wasm
 if [[ $listing == run && $discover == 0 && $unsaved != page ]]; then return 0; fi
 # The source and compiler snapshots identify the exact request that produced this listing.
 list_saved() (
@@ -724,11 +721,14 @@ prepare_test_reader() {
   fi
   prepare_compiler_tool "/proc/self/fd/$fd" test-files tools </dev/null || return 2
   portable_reader=$run_module
+  if (( discover && portable_tests )) && [[ -n $discovery_workspace ]]; then
+    prepare_compiler_tool "/proc/self/fd/$fd" test-record </dev/null || return 2
+    test_record=$run_module
+  fi
   if (( portable_tests )); then prepare_test_helpers "/proc/self/fd/$fd" </dev/null || return 2; fi
 }
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {
-  if (( portable_checkout )) && [[ -z $portable_reader ]]; then prepare_test_reader "$session_image" || return 2; fi
   "${wasm_runner[@]}" "${test_grants[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
   mapfile -d '' -t files <"$work/files" || return 2
@@ -899,7 +899,7 @@ cached_listings() {
     grants+=(--dir "$root::workspace")
     seen[$root]=1
   fi
-  [[ -n $digest && -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] || return 1
+  [[ -n $digest && -f $test_record && ! -L $test_record ]] || return 1
   for file in "${files[@]:1}"; do
     [[ $file == /* ]] || file=$PWD/${file#./}
     dir=${file%/*}
@@ -918,7 +918,7 @@ cached_listings() {
   local end
   local -a starts=() readers=() chunk=() ready=() result=("${files[0]}")
   local -a reader=("${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}"
-    "$repo/lib/test-record.wasm" "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
+    "$test_record" "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
   if (( count < 32 || limit == 1 )); then
     if "${reader[@]}" <"$work/files" >"$work/plan"; then
       mapfile -d '' -t files <"$work/plan"
@@ -1158,7 +1158,7 @@ run_pages() {
 }
 # Share import hashes within each reader and preserve the plan positions across readers.
 restore_suites() {
-  local root modules=$test_tables reader=$repo/lib/test-record.wasm
+  local root modules=$test_tables reader=$test_record
   local compiler=$test_compiler k entry dir
   local -a slots=() roots=() grants=()
   local -A seen=()
@@ -1328,6 +1328,7 @@ list_discovered() (
     cp -- "$session_image" "$work/dx.wasm" || exit 2
     session_image=$work/dx.wasm
   fi
+  if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
   if [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
       type -P sha256sum >/dev/null && digest=$(sha256sum <"$session_image"); then
     listing_grant=(--dir "$cache::cache")
