@@ -706,7 +706,7 @@ def scalar_import_declarations(root):
       }
       world unsupported {
         include guest;
-        import non-scalar: func(value: stream<u8>);
+        import non-scalar: func(value: stream<u16>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--import-declarations")
@@ -719,7 +719,7 @@ def scalar_import_declarations(root):
         '(import/fn local--echo "local" "echo" [i32/T] i32/T)',
     ], generated
     assert run(0, "deps", *flags) == generated
-    assert '$root#non-scalar: unsupported WIT adapter type stream' in run(
+    assert '$root#non-scalar: unsupported WIT stream element' in run(
         1, "deps", "--wit", "--target", "unsupported", "--import-declarations")
     run(2, "deps", "--json", *flags)
     put(root / "import.dx", generated.encode())
@@ -759,7 +759,7 @@ def scalar_export_adapters(root):
         export signal: func(value: bool);
       }
       world complex {
-        export show: func(value: stream<u8>);
+        export show: func(value: stream<u16>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--export-adapters", "impl/logic")
@@ -774,7 +774,7 @@ def scalar_export_adapters(root):
     assert 'Expected a dX implementation module name' in run(
         1, "deps", *flags[:-1], "impl/(logic)")
     assert 'Expected a dX implementation module name' in run(1, "deps", *flags[:-1], "../logic")
-    assert '$root#show: unsupported WIT adapter type stream' in run(
+    assert '$root#show: unsupported WIT stream element' in run(
         1, "deps", "--wit", "--target", "complex", "--export-adapters", "impl/logic")
     run(2, "deps", *flags[:-1])
     put(root / "adapter.dx", source.encode())
@@ -2366,6 +2366,141 @@ def async_functions(root):
         assert f"signature of {name} must be" in message, message
 
 
+def byte_streams(root):
+    functions = [
+        ("source", "source: async func(count: u32) -> stream<u8>;", "async (count: u32) -> stream<u8>"),
+        ("measure", "measure: async func(rest: option<stream<u8>>) -> tuple<u32, u32>;",
+         "async (rest: option<stream<u8>>) -> tuple<u32, u32>"),
+        ("stopped", "stopped: func() -> u32;", "() -> u32"),
+    ]
+    contract = f'''package demo:flow@1.0.0;
+      interface wire {{ {" ".join(source for _, source, _ in functions)} }}
+      interface idle {{ unused: func() -> stream<u8>; }}
+      world peer {{ export wire; }}
+      world wrapper {{ import idle; import wire; export wire; }}
+      world bridge {{ import idle; import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
+    packages = adapter_pair(root, "flow", contract, ("wrapper", "bridge"))
+    wire = "demo:flow/wire@1.0.0"
+    # The producer returns the stream first and writes it from its callback, where a partial write continues.
+    # Each writable end keeps its remaining count at eight times its handle.
+    core = exec_checked("wasm-tools", "parse", "-", input=f'''(module
+  (import "[export]{wire}" "[stream-new-0]source" (func $new (result i64)))
+  (import "[export]{wire}" "[async-lower][stream-write-0]source" (func $write (param i32 i32 i32) (result i32)))
+  (import "[export]{wire}" "[stream-drop-writable-0]source" (func $close (param i32)))
+  (import "[export]{wire}" "[task-return]source" (func $return (param i32)))
+  (import "$root" "[waitable-set-new]" (func $set (result i32)))
+  (import "$root" "[waitable-join]" (func $join (param i32 i32)))
+  (memory (export "memory") 4)
+  (global $stopped (mut i32) (i32.const 0))
+  (func $advance (param $end i32) (param $status i32) (result i32) (local $left i32) (local $set i32)
+    (local.set $left (i32.load (i32.mul (local.get $end) (i32.const 8))))
+    (loop $next
+      (if (i32.ne (local.get $status) (i32.const -1)) (then
+        (local.set $left (i32.sub (local.get $left) (i32.shr_u (local.get $status) (i32.const 4))))
+        (i32.store (i32.mul (local.get $end) (i32.const 8)) (local.get $left))
+        (if (i32.and (local.get $status) (i32.const 15)) (then
+          (global.set $stopped (i32.add (global.get $stopped) (i32.const 1)))
+          (local.set $left (i32.const 0))))
+        (if (i32.eqz (local.get $left)) (then
+          (call $join (local.get $end) (i32.const 0))
+          (call $close (local.get $end))
+          (return (i32.const 0))))
+        (local.set $status (call $write (local.get $end) (i32.const 65536) (local.get $left)))
+        (br $next))))
+    (local.set $set (i32.load offset=4 (i32.mul (local.get $end) (i32.const 8))))
+    (i32.or (i32.const 2) (i32.shl (local.get $set) (i32.const 4))))
+  (func (export "[async-lift]{wire}#source") (param $count i32) (result i32) (local $ends i64) (local $end i32)
+    (memory.fill (i32.const 65536) (i32.const 1) (i32.const 131072))
+    (local.set $ends (call $new))
+    (local.set $end (i32.wrap_i64 (i64.shr_u (local.get $ends) (i64.const 32))))
+    (i32.store (i32.mul (local.get $end) (i32.const 8)) (local.get $count))
+    (i32.store offset=4 (i32.mul (local.get $end) (i32.const 8)) (call $set))
+    (call $join (local.get $end) (i32.load offset=4 (i32.mul (local.get $end) (i32.const 8))))
+    (call $return (i32.wrap_i64 (local.get $ends)))
+    (call $advance (local.get $end) (i32.const 0)))
+  (func (export "[callback][async-lift]{wire}#source") (param $event i32) (param $end i32) (param $status i32) (result i32)
+    (call $advance (local.get $end) (local.get $status)))
+  (func (export "{wire}#measure") (param i32 i32) (result i32) unreachable)
+  (func (export "{wire}#stopped") (result i32) (global.get $stopped)))'''.encode())
+    stage = root / "stage"
+    stage.mkdir()
+    put(stage / "peer.wit", contract)
+    put(stage / "peer.core.wasm", core)
+    exec_checked("wasm-tools", "component", "embed", stage / "peer.wit", stage / "peer.core.wasm", "--world", "peer",
+                 "-o", stage / "peer.embedded.wasm")
+    exec_checked("wasm-tools", "component", "new", stage / "peer.embedded.wasm", "-o", stage / "peer.wasm")
+
+    wrapper, wrap = packages["wrapper"]
+    put(wrapper / "logic.dx", b'''(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import incoming)
+(import wit-type)
+(fn wire--source [(count i32/T)] wit-type/stream--u8 (incoming/wire--source count))
+(fn/private measure [(rest wit-type/stream--u8) (bytes i32/T) (reads i32/T)] (pair/T i32/T i32/T)
+  (match (wit-type/read--stream--u8 rest 1000)
+    ((Some chunk) (measure rest (+ bytes (byte-array/length chunk)) (+ reads 1)))
+    (_ (do (wit-type/drop--stream--u8 rest) (pair/make bytes reads)))))
+(fn wire--measure [(rest (option/T wit-type/stream--u8))] (pair/T i32/T i32/T)
+  (match rest ((Some stream) (measure stream 0 0)) (_ (pair/make 0 0))))
+(fn wire--stopped [] i32/T (incoming/wire--stopped))''')
+    bridge, run = packages["bridge"]
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import incoming)
+(import wit-type)
+(fn/private size [(stream wit-type/stream--u8) (limit i32/T)] i32/T
+  (match (wit-type/read--stream--u8 stream limit)
+    ((Some bytes) (if (= (byte-array/get bytes (- (byte-array/length bytes) 1)) 1) (byte-array/length bytes) (trap)))
+    (_ -1)))
+(fn/private transferred [] i32/T
+  (let/* [
+    (stream (incoming/wire--source 100000))
+    (first (size stream 7))
+    ([bytes reads] (incoming/wire--measure (variant _ Some stream)))]
+    (if (and (= first 7) (= bytes 99993) (= reads 100) (= (incoming/wire--stopped) 0)) 73 (trap))))
+(fn/private ended [] i32/T
+  (let/* [
+    (stream (incoming/wire--source 5))
+    (sizes (array/literal _ (size stream 3) (size stream 100000) (size stream 1) (size stream 1)))
+    (_ (wit-type/drop--stream--u8 stream))]
+    (match sizes ((:array 3 2 -1 -1) 74) (_ (trap)))))
+(fn/private abandoned [] i32/T
+  (let/* [
+    (stream (incoming/wire--source 5))
+    (read (size stream 2))
+    (_ (wit-type/drop--stream--u8 stream))
+    (other (incoming/wire--source 1))
+    (last (size other 9))
+    (closed (size other 9))]
+    (if (and (= read 2) (= last 1) (= closed -1) (= (incoming/wire--stopped) 1)) 75 (trap))))
+(fn root--check [(mode i32/T)] i32/T
+  (match mode
+    (0 (transferred))
+    (1 (ended))
+    (2 (abandoned))
+    (_ (let stream (incoming/wire--source 5)
+      (do (wit-type/drop--stream--u8 stream) (size stream 1))))))''')
+    for package, build in (packages["wrapper"], packages["bridge"]):
+        put(package / "incoming.dx", build(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+        build(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
+    # The stream operations are named after the first function, but no program calls it or imports its interface.
+    assert '"demo:flow/idle@1.0.0" "[async-lower][stream-read-0]unused"' in (bridge / "wit-type.dx").read_text()
+    signatures = [(name, signature) for name, _, signature in functions]
+    publish_component(wrapper, wrap, stage / "peer.wasm", "wire", wire, signatures)
+    (stage / "outer.wasm").write_bytes(compose_bridge(root, wrap).read_bytes())
+    (root / "composed.wasm").unlink()
+    publish_component(bridge, run, stage / "outer.wasm", "wire", wire, signatures)
+    binary = compose_bridge(root, run)
+    check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75")))
+    assert b"demo:flow" not in exec_checked("wasm-tools", "component", "wit", binary)
+    # Reading a stream after dropping it traps.
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(3)", binary), capture_output=True)
+    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+
+
 def adapter_files(root):
     app = root / "app"
     (app / "wit").mkdir(parents=True)
@@ -3011,6 +3146,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     exported_resources(directory / "exported resources")
     wrapped_resources(directory / "wrapped resources")
     async_functions(directory / "async functions")
+    byte_streams(directory / "byte streams")
     adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")
 PYTHON

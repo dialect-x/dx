@@ -1,6 +1,7 @@
 (import wit)
 (import std/array)
 (import std/json)
+(import std/pair)
 (import std/result)
 (import std/text)
 
@@ -122,6 +123,18 @@
           (text/contains imports "(wit-types/of-own--file--3 ")
           (text/contains exports "(wit-implementation/root--save (wit-types/of-borrow--file--0 argument-0))")
           (text/contains exports "(wit-types/release-borrows borrows)")))
+      (_ false))))
+
+(test "stream operations are declared once and named after the first function that uses them"
+  (let/* [
+    (world "demo:fixture/guest@1.0.0")
+    (types (lambda [(element text/T)] (wit/type-declarations (variant-contract (text/format
+      "{\"kind\":{\"stream\":" element "}},{\"kind\":{\"option\":0}},{\"kind\":{\"list\":0}},"
+      "{\"kind\":{\"tuple\":{\"types\":[1,2]}}},{\"kind\":{\"option\":3}}")) world)))]
+    (match (pair/make (apply types "\"u8\"") (apply types "\"u16\""))
+      ([(Ok source) (Err "unsupported WIT stream element")]
+        (and (= (array/length (text/split source "(import/fn start-read--stream--u8 \"$root\" \"[async-lower][stream-read-0]load\"")) 2)
+          (= (array/length (text/split source "(struct/opaque stream--u8 ")) 2)))
       (_ false))))
 
 (test "an exported resource keeps its state and destructor when no function mentions it"
@@ -424,8 +437,8 @@
   (and
     (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":\"other\",\"params\":[]}}")
       ((Err "$root#open: unsupported WIT function kind") true) (_ false))
-    (match (root "{\"kind\":{\"stream\":\"u8\"}}")
-      ((Err "$root#load: unsupported WIT type stream") true) (_ false))
+    (match (root "{\"kind\":{\"map\":[\"u8\",\"u8\"]}}")
+      ((Err "$root#load: unsupported WIT type map") true) (_ false))
     (match (root "{\"kind\":{\"tuple\":{\"types\":[]}}}")
       ((Err "$root#load: expected nonempty WIT tuple types") true) (_ false))
     (match (root "{\"kind\":{\"tuple\":{\"types\":[\"u8\",1]}}},{\"kind\":{\"tuple\":{\"types\":[\"string\"]}}}")

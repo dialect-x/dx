@@ -403,6 +403,15 @@ JSON
     error = run(1, *command, *linux, viewport, invalid=True)
     assert re.search(r'no exact WIT function.*resource-drop', error), error
 
+    # A stream operation needs an imported function that carries a stream.
+    wit.write_bytes(b'''package dx:viewport@0.1.0;
+    interface metrics { width: func() -> s32; }''')
+    for operation in ('[stream-drop-readable-0]width', '[async-lower][stream-read-0]width'):
+        entry.write_bytes(f'''(import/fn drop "dx:viewport/metrics@0.1.0" "{operation}" [i32/T] unit/T)
+(fn center [(x i32/T)] i32/T (do (drop x) x))'''.encode())
+        error = run(1, *command, *linux, viewport, invalid=True)
+        assert operation in error, error
+
     # Type-only world imports do not require a second provider or permission.
     solver = ['deps', '--workspace', '.', '--json', '--target', 'verify', '--resolve', *linux,
               *features('gc', 'tail-call', 'function-references', 'z3'), '--provider', 'host/solver/provider.json']

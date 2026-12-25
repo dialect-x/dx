@@ -21,6 +21,17 @@
 (struct/private Request [(target (option/T provider/Target)) (files (array/T provider/File))
   (imports (array/T Declaration)) (graph json/T)] :derive [json/Decode])
 
+; Recognizes operations on a received stream, which grant no access of their own.
+; A component can only use a stream that one of its functions received, and the encoder checks each name against the world.
+; The named function supplies the stream type and does not have to be imported.
+(fn/private stream-operation [(item Declaration)] bool/T
+  (match (text/split-once (get item name) "]")
+    ((Some ["[stream-drop-readable-0" _]) true)
+    ((Some ["[async-lower" path]) (text/starts-with path "[stream-read-0]"))
+    ((Some [(:or "[waitable-set-new" "[waitable-join" "[waitable-set-wait" "[waitable-set-drop") ""])
+      (text/= (get item module) "$root"))
+    (_ false)))
+
 ; Requires a handle to pass through a function that needs its own provider declaration and grant.
 ; Every resource reference in a signature closes an `own` or `borrow` type.
 ; Operations on a resource exported by the component itself stay inside that component.
@@ -38,7 +49,7 @@
 (fn/private check-imports [(items (array/T Declaration)) (functions (array/T wit/Function)) (component bool/T)] (result/T unit/T text/T)
   (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
     (if (or (! (get item retained))
-      (and component (resource-operation item functions))
+      (and component (or (stream-operation item) (resource-operation item functions)))
       (array/any functions (lambda [f]
         (and (text/= (get item module) (get f module)) (text/= (get item name) (get f name))))))
       (variant _ Ok ())
@@ -49,7 +60,7 @@
 (fn/private check-versions [(items (array/T Declaration)) (names (array/T text/T))] (result/T unit/T text/T)
   (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
     (let name (get item module)
-      (if (or (! (get item retained)) (option/is-none (wit-id/parse name))
+      (if (or (! (get item retained)) (stream-operation item) (option/is-none (wit-id/parse name))
         (array/any names (lambda [actual] (text/= name actual))))
         (variant _ Ok ())
         (raise (text/format (get item path) ":" (get item line) ":" (get item column)

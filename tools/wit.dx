@@ -185,6 +185,18 @@
                   (if (> at 0) (try/result (emit scope ", ")) ())
                   (render scope element next)))))
               (emit scope ">")))
+          ((Object (:array {key "stream" value inner}))
+            (do
+              (match (field item "name")
+                ((Null) ())
+                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (match inner
+                ((Null) (emit scope "stream"))
+                (_
+                  (do
+                    (try/result (emit scope "stream<"))
+                    (try/result (render scope inner next))
+                    (emit scope ">"))))))
           ((String "resource") (emit scope (text/format "resource " (try/result (type-name scope item)))))
           ((Object (:array {key "handle" value (Object (:array {key (:as (:or "own" "borrow") kind) value inner}))}))
             (do
@@ -421,6 +433,14 @@
               (ok (try/result (optional-payload graph budget (field body "ok") (+ depth 1))))
               (err (try/result (optional-payload graph budget (field body "err") (+ depth 1))))]
               (variant _ Ok (wit-binding/outcome ok err))))
+          ((Object (:array {key "stream" value body}))
+            (match (try/result (resolve-alias graph body (+ depth 1)))
+              ((String "u8")
+                (do
+                  (try/result (take-slot budget))
+                  ; The function that names the stream operations is filled in when the type is collected.
+                  (variant _ Ok (variant _ Handle (variant _ Own) (new wit-binding/NominalType (variant _ ByteStream "" "") "stream--u8")))))
+              (_ (raise "unsupported WIT stream element"))))
           ((Object (:array {key "variant" value body})) (named-variant graph budget id item body depth))
           (_ (scalar-slot graph budget index)))))
     ((:as _ leaf) (scalar-slot graph budget leaf))))
@@ -502,7 +522,7 @@
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
             (variant _ Ok (remember-type items (try/result (named-type graph id item tag body)))))
-          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list" "handle")}))
+          ((Object (:array {key (:or "record" "tuple" "option" "result" "variant" "list" "handle" "stream")}))
             (variant _ Ok (remember-value items (try/result (adapter-value graph (record-budget defined) index 0)))))
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
@@ -522,7 +542,9 @@
       (array/for-each params (lambda [param] (wit-binding/collect-list-elements (get area elements) param)))
       (if (> frame (get area frame)) (set area frame frame) ())
       (if (> parameters (get area parameters)) (set area parameters parameters) ())
-      (if (or payload-result (array/any params wit-binding/has-payload)) (set area payloads true) ())
+      (if (or payload-result (wit-binding/has-stream value) (array/any params wit-binding/has-payload) (array/any params wit-binding/has-stream))
+        (set area payloads true)
+        ())
       (if payload-result (set area payload-result true) ())
       (if (or (wit-binding/has-string value) (array/any params wit-binding/has-string)) (set area strings true) ())
       (if (> result (get area result)) (set area result result) ()))))
@@ -531,7 +553,15 @@
   (AdapterFunctions (vector/T wit-binding/Function)) (NominalTypes (map/T text/T wit-binding/NominalType))
   (AbiMemory AbiArea))
 
-(fn/private visit-function [(graph Graph) (defined Defined) (out Collect) (module text/T) (prefix text/T) (item json/T)]
+; Names the operations of a byte stream after the function just visited if it is the first to use one.
+(fn/private name-stream [(items (map/T text/T wit-binding/NominalType)) (module text/T) (item json/T)] (result/T unit/T text/T)
+  (match (map/get items "stream--u8")
+    ((Some {kind (ByteStream "" _)})
+      (variant _ Ok (map/put items "stream--u8"
+        (new wit-binding/NominalType (variant _ ByteStream module (try/result (name item))) "stream--u8"))))
+    (_ (variant _ Ok ()))))
+
+(fn/private visit-function [(graph Graph) (defined Defined) (out Collect) (module text/T) (prefix text/T) (item json/T) (exported bool/T)]
   (result/T unit/T text/T)
   (match out
     ((Interfaces _) (variant _ Ok ()))
@@ -543,7 +573,8 @@
         (try/result (match (field item "params")
           ((Array rows) (array/try-for-each rows (lambda [row] (collect-type graph defined items (field row "type")))))
           (_ (raise "expected WIT parameters"))))
-        (collect-type graph defined items (field item "result"))))))
+        (try/result (collect-type graph defined items (field item "result")))
+        (name-stream items (if exported (text/format "[export]" module) module) item)))))
 
 (fn/private owned-resources [(graph Graph) (defined Defined) (interface json/T)] (result/T (array/T wit-binding/NominalType) text/T)
   (match (field interface "types")
@@ -605,7 +636,7 @@
 (fn/private visit [(graph Graph) (defined Defined) (out Collect) (entry json/Member) (exported bool/T)] (result/T unit/T text/T)
   (match (get entry value)
     ((Object (:array {key "function" value item}))
-      (visit-function graph ((map/create text/T bool/T)) out "$root" "root" item))
+      (visit-function graph ((map/create text/T bool/T)) out "$root" "root" item exported))
     ((Object (:array {key "type"})) (variant _ Ok ()))
     ((Object (:array {key "interface" value ref}))
       (let/* [
@@ -618,7 +649,7 @@
           (_
             (match (field item "functions")
               ((Object members) (array/try-for-each members
-                (lambda [row] (visit-function graph defined out module prefix (get row value)))))
+                (lambda [row] (visit-function graph defined out module prefix (get row value) exported))))
               (_ (raise "expected WIT interface functions")))))))
     (_ (raise "unsupported WIT import"))))
 

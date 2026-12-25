@@ -316,6 +316,31 @@ Declare each export that reaches an asynchronous import as `async func`.
 A signature in a provider manifest starts with `async`, such as `async (values: list<u32>) -> list<u32>`.
 A provider with a synchronous function does not satisfy an asynchronous contract, and the reverse is also an error.
 
+### Byte streams
+
+A `stream<u8>` that a component receives has the dX type `wit-type/stream--u8`.
+It arrives as a parameter of an export or as the result of an import, and it can be inside a record, variant, option, tuple or list.
+
+| Function | Purpose |
+| --- | --- |
+| `(read--stream--u8 stream limit)` | Waits for the next bytes and returns at most `limit` of them, or `None` after the writer closes the stream |
+| `(drop--stream--u8 stream)` | Releases the stream and tells the writer to stop |
+
+```lisp
+(fn/private total [(stream wit-type/stream--u8) (sum i32/T)] i32/T
+  (match (wit-type/read--stream--u8 stream 65536)
+    ((Some bytes) (total stream (+ sum (byte-array/length bytes))))
+    (_ (do (wit-type/drop--stream--u8 stream) sum))))
+```
+
+Drop a stream after reading its end or when you no longer need the rest.
+You can also pass it to an import or return it from an export, which gives it up even if part of it has been read.
+A stream that has reached its end can only be dropped.
+Using a released stream traps.
+
+Only an [asynchronous export](#asynchronous-functions) can wait for bytes.
+A component cannot create a stream yet, and only `u8` elements are supported.
+
 ### WASI command
 
 The [line counter](../../app/line-count/main.dx) uses generated adapters for WASI streams, files and arguments.
