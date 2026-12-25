@@ -104,3 +104,29 @@ invoke 0 "$listing" test --list example.dx
 invoke 0 "$both" test example.dx
 invoke 0 "$both" test --compiler "$compiler" example.dx
 [[ ! -e lib/test-files.wasm && ! -s err ]]
+
+# Walk overlapping roots once in argument order and refresh the list after edits.
+mkdir -p group/sub
+printf '%s\n' '(test "alpha" true)' >group/sub/a.test.dx
+printf '%s\n' '(test "beta" true)' >group/b.test.dx
+printf '%s\n' '(test "ignored" true)' >group/plain.dx
+alpha=$'group/sub/a.test.dx:1:15 alpha\n'
+beta=$'group/b.test.dx:1:14 beta\n'
+invoke 0 "$beta$alpha" test --list group
+invoke 0 "$alpha$beta" test --list group/sub group group/b.test.dx
+invoke 0 "$beta" test --compiler "$compiler" --list --filter beta group
+helpers=("$DX_CACHE_DIR"/dx-run-v1/*.wasm)
+[[ -f ${helpers[0]} ]]
+mkdir originals
+ln "${helpers[@]}" originals/
+invoke 0 "$beta$alpha" test --compiler "$compiler" --list group
+for file in "${helpers[@]}"; do [[ $file -ef originals/${file##*/} ]]; done
+touch -d @1 group/sub/a.test.dx
+invoke 0 "$alpha" test --list --filter alpha group
+printf '%s\n' '(test "gamma" true)' >group/sub/a.test.dx
+touch -d @1 group/sub/a.test.dx
+invoke 1 '' test --list --filter alpha group
+grep -Fxq 'No tests match "alpha"' err
+rm group/b.test.dx
+invoke 0 $'group/sub/a.test.dx:1:15 gamma\n' test --list group
+[[ ! -e lib/test-files.wasm && ! -s err ]]

@@ -117,8 +117,13 @@ test_request() {
   elif [[ -n $unsaved ]]; then return 0
   fi
   # Give the dX walker one preopen per directory and explicit files as labels only.
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/test-files.wasm &&
-     ! -L $repo/lib/test-files.wasm && ! -L $repo/std && ! -L $repo/tools ]] || return 1
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -L $repo/std && ! -L $repo/tools ]] || return 1
+  if (( list && BASH_VERSINFO >= 5 && ! ${#test_selection[@]} )) &&
+     [[ -z $workspace && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
+    portable_checkout=1
+  else
+    [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
+  fi
   stream_arguments "$PWD" "${test_roots[@]}" || return 1
   (( ${#test_roots[@]} )) || test_roots=(.)
   action=--discover
@@ -126,6 +131,8 @@ test_request() {
   if (( ! list )); then action=--selected; fi
   for path in "${!test_roots[@]}"; do
     root=${test_roots[path]}
+    # Linked inputs need the host path resolver before any discovery work starts.
+    if (( portable_checkout )) && [[ -L $root || ( $root == */* && -L ${root%/*} ) ]]; then return 1; fi
     if [[ -d $root && $root != *::* ]]; then
       test_grants+=(--dir "$root::root$path")
       test_roots[path]+=/
@@ -137,6 +144,7 @@ test_request() {
     fi
   done
   if (( has_page )); then
+    (( ! portable_checkout )) || return 1
     label=${test_roots[0]} unsaved=page
     if (( list )); then listing=page; fi
     return 0
@@ -701,7 +709,17 @@ list_test_file() (
 )
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {
-  "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
+  local walker=$repo/lib/test-files.wasm
+  if (( portable_checkout )); then
+    local compiler_choice=default run_module fd
+    # The proof needs a stable name for both a session descriptor and a private compiler copy.
+    if [[ $session_image == /proc/$$/fd/* ]]; then fd=${session_image##*/}
+    else exec {fd}<"$session_image" || return 2
+    fi
+    prepare_compiler_tool "/proc/self/fd/$fd" test-files tools </dev/null || return 2
+    walker=$run_module
+  fi
+  "${wasm_runner[@]}" "${test_grants[@]}" "$walker" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
   mapfile -d '' -t files <"$work/files" || return 2
   (( ${#files[@]} )) || return 2

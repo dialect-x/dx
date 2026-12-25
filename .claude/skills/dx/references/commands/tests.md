@@ -4,12 +4,13 @@
 
 Use `./dx test [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
-The same checkout can run a loose suite with `./dx test --filter TEXT FILE.test.dx`.
+The same checkout can list suites with `./dx test --list DIR` and run a loose suite with `./dx test --filter TEXT FILE.test.dx`.
+Directory listings build the walker on demand and reuse it while its inputs match.
 With no paths the runner searches the working directory.
 By default it walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
 Installed distributions use a bundled dX module for traversal.
 The Node host passes filenames through the [WebAssembly string builtins](https://www.w3.org/TR/wasm-js-api/Overview.html) and preserves their UTF-16 ordering.
-Prepare the same walker for a source checkout with `node tools/test-discovery.mjs`.
+For directory execution through the Node host, prepare the walker with `node tools/test-discovery.mjs`.
 Directory tests reuse the prepared module while its inputs match and use the host walker on a cache miss.
 An explicit source file can have any name.
 A `.md` path selects [documentation tests](#testing-markdown).

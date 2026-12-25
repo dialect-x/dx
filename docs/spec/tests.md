@@ -173,7 +173,10 @@ Run `tests/commands.sh checkout-suite` to check [two warm filter selections and 
 For a loose module containing `@example`, the compiler expands the examples directly when listing.
 Execution builds the [example reader](../../tools/test-files.dx) from checkout sources and verifies its inputs before reuse.
 Both paths preserve the original source positions.
-Discovery and workspace batches still need additional helpers in a source checkout.
+
+For `dx test --list DIR`, the checkout builds the dX file walker on demand.
+Multiple roots keep their argument order and overlapping roots list each suite once.
+Directory execution, Markdown discovery and workspace batches still need additional helpers in a source checkout.
 
 Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.
