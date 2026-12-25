@@ -108,19 +108,31 @@
             (raise (text/format (get file path) ": duplicate provider " (get data id))))))))))]
     (variant _ Ok (array/sorted-by items (lambda [item] (get item id))))))
 
-(fn/private check-offers [(rows (array/T wit/Function)) (data Manifest)] (result/T unit/T text/T)
-  (let/* [
-    (expected (array/filter rows (lambda [row] (text/= (get row module) (get data module)))))
-    (offers (get data functions))
-    (_ (try/result (array/try-for-each expected (lambda [(row wit/Function)] (result/T unit/T text/T)
-      (match (array/find offers (lambda [item] (text/= (get row name) (get item name))))
+(fn/private check-signatures [(expected (array/T Function)) (actual (array/T Function))] (result/T unit/T text/T)
+  (do
+    (try/result (array/try-for-each expected (lambda [(row Function)] (result/T unit/T text/T)
+      (match (array/find actual (lambda [item] (text/= (get row name) (get item name))))
         ((None) (raise (text/format "missing function " (get row name))))
         ((Some item)
           (if (text/= (get row signature) (get item signature)) (variant _ Ok ())
-            (raise (text/format "signature of " (get row name) " must be " (get row signature))))))))))]
-    (array/try-for-each offers (lambda [(item Offer)] (result/T unit/T text/T)
+            (raise (text/format "signature of " (get row name) " must be " (get row signature)))))))))
+    (array/try-for-each actual (lambda [(item Function)] (result/T unit/T text/T)
       (if (array/any expected (lambda [row] (text/= (get row name) (get item name)))) (variant _ Ok ())
         (raise (text/format "unexpected function " (get item name))))))))
+
+(fn/private advertised [(data Manifest)] (array/T Function)
+  (array/map (get data functions) (lambda [item] (new Function (get item name) (get item signature)))))
+
+(fn/private wit-functions [(rows (array/T wit/Function))] (array/T Function)
+  (array/map rows (lambda [row] (new Function (get row name) (get row signature)))))
+
+; Checks that a component exports the interface and functions advertised by one provider.
+(fn check-component [(file File) (graph json/T)] (result/T unit/T text/T)
+  (let/* [
+    (data (try/result (read (get file source))))
+    (rows (try/result (wit/exports graph (get data module))))]
+    (result/map-error (check-signatures (advertised data) (wit-functions rows))
+      (lambda [why] (text/format "component exports differ from provider " (get data id) ": " why)))))
 
 ; Checks complete provider declarations independently of a guest's retained imports or runtime grants.
 (fn validate [(graph json/T) (info wit/Index) (files (array/T File))
@@ -134,7 +146,9 @@
     (rows (try/result (wit/declarations graph info modules)))]
     (array/try-map items (lambda [(item Manifest)] (result/T text/T text/T)
       (do
-        (try/result (check-offers rows item) :map-error (lambda [why] (text/format (get item id) ": " why)))
+        (try/result (check-signatures
+          (wit-functions (array/filter rows (lambda [row] (text/= (get row module) (get item module)))))
+          (advertised item)) :map-error (lambda [why] (text/format (get item id) ": " why)))
         (variant _ Ok (get item id)))))))
 
 (fn/private compare [(target Target) (module text/T) (functions (array/T Function)) (data Manifest)] Candidate

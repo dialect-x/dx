@@ -245,8 +245,18 @@
         (data (try/result (check-inventory (new ProviderIdentity target triple profile id) (get candidate source))
           :map-error (lambda [why] (text/format path ": " why))))
         (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
-        (paths (array/map (get data files) (lambda [file] (get file path))))]
-        (variant _ Ok (new provider-report/Reply true (text/format output "\n" (text/join paths "\n"))))))
+        (selected (try/result (result/of-option (array/find files (lambda [file]
+          (text/= (get file path) (text/format "host/" id "/provider.json")))) "Missing selected provider manifest")))
+        (encoded (base64/encode (try/result (utf8/encode (get selected source)) :map-error (lambda [_] "Invalid provider text"))))
+        (paths (array/map (get data files) (lambda [file] (text/format (get file role) "\t" (get file path)))))]
+        (variant _ Ok (new provider-report/Reply true (text/format output "\n" encoded "\n" (text/join paths "\n"))))))
+    ((:array "--check-provider-component" path)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (file (try/result (manifest path input)))
+        (graph (try/result (json/read (text/join-iter input "\n")) :map-error text/of))
+        (_ (try/result (provider/check-component file graph) :map-error (lambda [why] (text/format path ": " why))))]
+        (variant _ Ok (new provider-report/Reply true ""))))
     ((:array (:as (:or "--plan-provider-build" "--provider-build-frame") action)
       "wit-json" header world target triple profile id path :rest paths)
       (let/* [

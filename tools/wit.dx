@@ -206,6 +206,34 @@
             (add-interface graph rows module item)))))
     (_ (raise "unsupported WIT import"))))
 
+(fn/private exported-interface [(doc Graph) (entries (array/T json/Member)) (wanted text/T) (at i32/T)]
+  (result/T json/T text/T)
+  (if (= at (array/length entries)) (raise (text/format "no exact exported WIT interface " wanted))
+    (let entry (array/get entries at)
+      (match (get entry value)
+        ((Object (:array {key "interface" value ref}))
+          (let/* [
+            (item (try/result (lookup (get doc interfaces) (field ref "id"))))
+            (module (try/result (module-name doc item (get entry key))))]
+            (match (field item "name")
+              ((String _) :when (text/= module wanted) (variant _ Ok item))
+              (_ (exported-interface doc entries wanted (+ at 1))))))
+        (_ (exported-interface doc entries wanted (+ at 1)))))))
+
+; Reads the functions of one exact named interface exported from a validated component.
+(fn exports [(graph json/T) (wanted text/T)] (result/T (array/T Function) text/T)
+  (let/* [
+    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (entries (match (get doc worlds)
+      ((:array world) (match (field world "exports")
+        ((Object items) items)
+        (_ (raise "expected WIT exports"))))
+      (_ (raise "expected one component world"))))
+    (item (try/result (exported-interface doc entries wanted 0)))
+    (rows ((vector/create Function)))
+    (_ (try/result (add-interface doc rows wanted item)))]
+    (variant _ Ok (array/of-vector rows))))
+
 (fn/private collect [(graph json/T) (out Collect)] (result/T unit/T text/T)
   (let doc (try/result ((json/decode Graph) graph) :map-error text/of)
     (match (get doc worlds)

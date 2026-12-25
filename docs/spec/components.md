@@ -84,6 +84,10 @@ Keep the stage unchanged during the check.
 Every listed path must name a readable regular file in the stage.
 Symbolic links below the stage and references to the candidate inventory itself are rejected.
 Files ending in `.wasm` must be valid binary WebAssembly modules or components.
+The `core` and `component` roles require a core module and a component respectively.
+Every Wasm component must export an instance for the exact versioned WIT interface advertised by the provider.
+Its function names and signatures must match that interface.
+An encoded WIT package describes types and cannot supply an instance.
 Other files receive the regular-file and readability checks.
 The command prints the inventory only after all checks pass.
 ## Planning a provider builder

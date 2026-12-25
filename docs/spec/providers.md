@@ -26,6 +26,7 @@ Omitting all provider files leaves that field out.
 
 This check reads declarations without building or running an implementation.
 Use `--resolve` to choose a provider for the functions a particular guest retains and check the proposed grants.
+[Provider artifact checks](components.md#component-output-directories) also verify the exported interface of each component before publication.
 
 ## Discovering implementations
 

@@ -149,7 +149,7 @@ def check_providers(root):
     lib = stage / 'lib'
     lib.mkdir()
     component = lib / 'math.wasm'
-    component.write_bytes(b'\x00asm\x0d\x00\x01\x00')
+    component.write_bytes(b'\x00asm\x01\x00\x00\x00')
     (stage / 'config.json').write_text('{}')
     check = ['deps', '--json', '--wit', '--target', 'widget', '--check-provider-artifacts',
              triple, 'release', 'alternate', inventory, package]
@@ -266,7 +266,7 @@ set -euo pipefail
 if IFS= read -r input; then exit 27; fi
 mkdir "$DX_PROVIDER_STAGE/lib"
 printf '\\000asm\\001\\000\\000\\000' > "$DX_PROVIDER_STAGE/runtime.wasm"
-printf '\\000asm\\015\\000\\001\\000' > "$DX_PROVIDER_STAGE/lib/math.wasm"
+printf '\\000asm\\001\\000\\000\\000' > "$DX_PROVIDER_STAGE/lib/math.wasm"
 printf '%s' "$DX_PROVIDER_STAGE" > "$DX_PROVIDER_STAGE/config.json"
 cat > "$DX_PROVIDER_STAGE/artifacts.json" <<'JSON'
 {"format":"dx-artifacts-v1","provider":{"target":"widget","triple":"x86_64-unknown-linux-gnu","profile":"release","id":"alternate"},"files":[{"role":"core","path":"runtime.wasm"},{"role":"core","path":"lib/math.wasm"},{"role":"config","path":"config.json"}]}
@@ -441,6 +441,36 @@ def check_package(package, root):
         composed = subprocess.run(['wasm-tools', 'compose', '-d', files['component'], guest, '-o', prepared],
                                   capture_output=True)
         assert composed.returncode == 0, composed.stderr.decode()
+        if id == 'compact':
+            previous = inventory.read_bytes()
+            stage = root / 'bad-exports'
+            stage.mkdir()
+            candidate = stage / 'artifacts.json'
+            candidate.write_text(json.dumps({**report, 'files': [{'role': 'component', 'path': 'provider.wasm'}]}))
+            malformed = stage / 'provider.wasm'
+            check = ['deps', '--json', '--wit', *target, '--check-provider-artifacts', triple, 'release', id, candidate]
+            publish = ['build', *target, '--publish-provider', triple, 'release', id, candidate]
+            text = subprocess.check_output(['wasm-tools', 'print', files['component']])
+            for old, new, message in [
+                (b'"dx:viewport/metrics@0.1.0" (instance', b'"dx:viewport/metrics@0.1.1" (instance',
+                 'no exact exported WIT interface dx:viewport/metrics@0.1.0'),
+                (b'"dx:viewport/metrics@0.1.0" (instance', b'"metrics" (instance',
+                 'no exact exported WIT interface dx:viewport/metrics@0.1.0'),
+                (b'(result s32)', b'(result u32)', 'signature of width must be () -> s32'),
+            ]:
+                assert old in text
+                subprocess.run(['wasm-tools', 'parse', '-', '-o', malformed], input=text.replace(old, new), check=True)
+                subprocess.run(['wasm-tools', 'validate', malformed], check=True)
+                assert message in run(1, *check, cwd=package, invalid=True)
+                assert message in run(1, *publish, cwd=package, invalid=True)
+                assert inventory.read_bytes() == previous
+            wit = stage / 'contract.wit'
+            wit.write_text('package dx:viewport@0.1.0; interface metrics { width: func() -> s32; } '
+                           'world provider { export metrics; }')
+            subprocess.run(['wasm-tools', 'component', 'wit', '--wasm', wit, '-o', malformed], check=True)
+            assert 'Expected a component with an exported instance' in run(1, *check, cwd=package, invalid=True)
+            shutil.copyfile(files['core'], malformed)
+            assert 'Expected a Wasm component artifact' in run(1, *check, cwd=package, invalid=True)
         for size, offset in zip((50, 500), expected, strict=True):
             guest_result = subprocess.check_output(['wasmtime', 'run', '--invoke', f'center({size})', prepared],
                                                    text=True)

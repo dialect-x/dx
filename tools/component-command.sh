@@ -151,13 +151,14 @@ component_manifest() {
   printf '\n'
 }
 
-# The dX checker supplies one validated relative artifact path per line after the JSON.
+# The dX checker supplies the inventory, selected manifest and validated role and path pairs.
 component_artifacts() (
-  local inventory=$1 copy_to=${3-} stage output path parent file magic copied
+  local inventory=$1 decoder=$3 copy_to=${4-} stage output manifest role path parent file header copied
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
   IFS= read -r output
-  while IFS= read -r path; do
+  IFS= read -r manifest
+  while IFS=$'\t' read -r role path; do
     file="${stage%/}/$path"
     parent=${file%/*}
     while [[ $parent != "${stage%/}" ]]; do
@@ -177,15 +178,37 @@ component_artifacts() (
       cp -p -- "$file" "$copied"
       file=$copied
     fi
-    if [[ $path == *.wasm ]]; then
-      magic=$(od -An -N4 -tx1 <"$file")
-      if [[ ${magic//[[:space:]]/} != 0061736d ]]; then
+    if [[ $path == *.wasm || $role == component || $role == core ]]; then
+      header=$(od -An -N8 -tx1 <"$file")
+      header=${header//[[:space:]]/}
+      if [[ $header != 0061736d* ]]; then
         echo "Expected a binary Wasm artifact: $file" >&2
         return 1
       fi
       if ! wasm-tools validate "$file"; then
         echo "Invalid Wasm artifact: $file" >&2
         return 1
+      fi
+      if [[ $header == 0061736d01000000 ]]; then
+        if [[ $role == component ]]; then
+          echo "Expected a Wasm component artifact: $file" >&2
+          return 1
+        fi
+      else
+        if [[ $role == core ]]; then
+          echo "Expected a core Wasm artifact: $file" >&2
+          return 1
+        fi
+        # Encoded WIT packages export types, so their graph alone does not prove an instance is present.
+        if ! wasm-tools print --skeleton --indent 2 "$file" |
+          LC_ALL=C grep -E '^  \(export [^"]*"([^"\\]|\\.)*" \(instance ' >/dev/null; then
+          echo "Expected a component with an exported instance: $file" >&2
+          return 1
+        fi
+        {
+          printf '%s\n' "$manifest"
+          wasm-tools component wit --no-docs --json "$file"
+        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file"
       fi
     fi
   done
@@ -245,7 +268,7 @@ component_publish() (
   folder=$dir/builds/$key
   mkdir -- "$folder"
   generation=$folder
-  component_artifacts "$inventory" "$report" "$generation" >"$transaction/checked"
+  component_artifacts "$inventory" "$report" "$decoder" "$generation" >"$transaction/checked"
   "${wasm_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" \
     <"$transaction/checked" >"$transaction/artifacts.json"
   generation=
@@ -401,7 +424,7 @@ component_command() (
       if [[ -n $publish ]]; then
         component_publish "$candidate" "$work/report" "$publish" "$decoder"
       else
-        component_artifacts "$candidate" "$work/report"
+        component_artifacts "$candidate" "$work/report" "$decoder"
       fi
     else
       "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"
