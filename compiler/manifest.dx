@@ -18,7 +18,7 @@
 (struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
 
 ; Distinguishes a local WIT directory from a Git nickname awaiting lock resolution.
-(enum WitPackage (Local text/T) (Pinned text/T))
+(enum WitPackage (Local text/T) (Pinned text/T text/T))
 
 ; Lists the package defining the selected world first, followed by its dependencies.
 (struct World [(id text/T) (packages (array/T WitPackage))])
@@ -112,32 +112,43 @@
       (wit-path fields seen raw pos))
     (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected a local WIT (path ...)")))))
 
-(fn/private named-wit [(fields Fields) (seen (set/T text/T)) (name text/T) (pos i32/T)] (result/T WitPackage text/T)
-  (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
-    ((Some edge)
-      (variant _ Ok (variant _ Local (try/result (wit-path fields seen (path/join (get edge directory) "wit") pos)))))
-    (_ :when (vector/any (get fields git) (lambda [pin] (text/= (get pin nickname) name)))
-      (if (set/insert seen (text/format "git:" name))
-        (variant _ Ok (variant _ Pinned name))
-        (raise (reader/diagnostic "lib.dx" (get fields input) pos "duplicate WIT directory"))))
-    (_ (raise (reader/diagnostic "lib.dx" (get fields input) pos
-      (text/format "expected a dependency named '" name "'"))))))
+(fn/private named-wit [(fields Fields) (seen (set/T text/T)) (name text/T) (pos i32/T)
+  (raw text/T :default "wit")] (result/T WitPackage text/T)
+  (let directory (path/normalize raw)
+    (if (and (relative raw) (single-line raw) (or (text/= directory ".") (module/valid-path directory)))
+      (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
+        ((Some edge)
+          (variant _ Ok (variant _ Local (try/result (wit-path fields seen (path/join (get edge directory) directory) pos)))))
+        (_ :when (vector/any (get fields git) (lambda [pin] (text/= (get pin nickname) name)))
+          (if (set/insert seen (text/format "git:" name "\u0000" directory))
+            (variant _ Ok (variant _ Pinned name directory))
+            (raise (reader/diagnostic "lib.dx" (get fields input) pos "duplicate WIT directory"))))
+        (_ (raise (reader/diagnostic "lib.dx" (get fields input) pos
+          (text/format "expected a dependency named '" name "'")))))
+      (raise (reader/diagnostic "lib.dx" (get fields input) pos "expected a WIT directory inside the dependency")))))
 
 (fn/private world-package [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "from")} {value (Symbol name) start pos}))
       (named-wit fields seen name pos))
+    ((Group 40 (:array {value (Symbol "from")} {value (Symbol name)}
+      {value (Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))}))
+      (named-wit fields seen name pos raw))
     ((Group 40 (:array {value (Symbol "from")} :rest))
-      (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (from NAME)")))
+      (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (from NAME) or (from NAME (path ...))")))
     (_ (variant _ Ok (variant _ Local (try/result (wit-directory fields seen item)))))))
 
 (fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name) start pos}))
       (named-wit fields seen name pos))
+    ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
+      {value (Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))}))
+      (named-wit fields seen name pos raw))
     ((Group 40 (:array {value (Symbol "depend")} path))
       (variant _ Ok (variant _ Local (try/result (wit-directory fields seen path)))))
-    (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (depend NAME) or (depend (path ...))")))))
+    (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start)
+      "expected (depend NAME), (depend (path ...)) or (depend NAME (path ...))")))))
 
 (fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
@@ -243,6 +254,25 @@
 (fn read [(input text/T) (origin text/T :default ".") (directory text/T :default ".")] (result/T T text/T)
   (let doc (try/result (reader/read input) :map-error (lambda [error] (reader/format-error "manifest" input error)))
     (from-document input doc origin directory)))
+
+; Lists the WIT directories owned by a pinned package.
+; Rejects literal filesystem paths that leave the pinned tree and leaves named Git dependencies to the graph resolver.
+(fn pinned-wit-directories [(data T)] (result/T (set/T text/T) text/T)
+  (let directories ((set/create text/T))
+    (do
+      (set/insert directories "wit")
+      (try/result (array/try-for-each (get data targets) (lambda [target] (result/T unit/T text/T)
+        (match (get target world)
+          ((Some world)
+            (array/try-for-each (get world packages) (lambda [dep] (result/T unit/T text/T)
+              (match dep
+                ((Local dir)
+                  (if (or (text/= dir ".") (module/valid-path dir))
+                    (do (set/insert directories dir) (variant _ Ok ()))
+                    (raise (text/format "WIT directory outside the pinned package: " dir))))
+                (_ (variant _ Ok ()))))))
+          (_ (variant _ Ok ()))))))
+      (variant _ Ok directories))))
 
 ; Validates a library declaration using the source reader's existing syntax tree.
 (fn from-document [(input text/T) (doc reader/Document) (origin text/T :default ".")

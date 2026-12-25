@@ -77,6 +77,15 @@
     ((Ok {entry "sub/tool.dx" world (None)}) true)
     (_ false)))
 
+(test "pinned world paths stay inside the package"
+  (and
+    (match (manifest/read "(library \"app\" (target api (component \"api.dx\") (world \"demo:app/api@1.0.0\" (path \"../external\"))))")
+      ((Ok data) (result/is-err (manifest/pinned-wit-directories data)))
+      (_ false))
+    (rejects (text/format "(library \"app\" (depend other (path \"../other\")) (target api (component \"api.dx\")"
+      " (world \"demo:app/api@1.0.0\" (from other (path \"../outside\")))))")
+      "expected a WIT directory inside the dependency")))
+
 (test "target paths cannot escape the library or introduce additional output lines"
   (array/all (array/literal text/T "../tool.dx" "src/../tool.dx" "src//tool.dx" "src/.dx" "/tool.dx" ".dx" "tool" "a\\nb.dx" "a\\\\b.dx")
     (lambda [file] (rejects (text/format "(library \"app\" (target tool (command \"" file "\")))")
@@ -142,7 +151,7 @@
     " (world \"dx:motion/step@1.0.0\" (depend clock)))"
     " (depend clock (git \"../time\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
     (match (manifest/target declaration "step")
-      ((Ok {world (Some {packages (:array (Local "wit") (Pinned "clock"))})}) true)
+      ((Ok {world (Some {packages (:array (Local "wit") (Pinned "clock" "wit"))})}) true)
       (_ false))))
 
 (test "world nicknames require distinct declared dependency directories"
@@ -163,7 +172,7 @@
   (and (array/all (array/literal text/T "" "/wit" "x:y" "x\\ny" "x\\ry" "x\\\\y" "x\\u0000y")
     (lambda [dir] (rejects (with-packages (text/format "(depend (path \"" dir "\"))")) "relative WIT directory")))
     (rejects (with-packages "(depend (git \"repo\"))") "local WIT (path")
-    (rejects (with-packages "(depend name (path \"../a\"))") "expected (depend")
+    (rejects (with-packages "(depend name (path \"../a\"))") "expected a WIT directory inside the dependency")
     (rejects (with-packages "(path \"../b\")") "expected (depend")))
 
 (test "component declarations reject ambiguous interfaces and invalid paths"

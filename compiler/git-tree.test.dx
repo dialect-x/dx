@@ -1,6 +1,7 @@
 (import git-tree)
 (import std/array)
 (import std/result)
+(import std/set)
 (import std/text)
 
 (fn/private row [(path text/T) (mode text/T :default "100644") (id text/T :default "0123456789abcdef0123456789abcdef01234567")] text/T
@@ -26,6 +27,20 @@
       ((Ok (:array {path "lib.dx"} {path "wit/api.wit"} {path "wit/widget world.wit"})) true)
       (_ false))
       (result/is-err (sources (text/format (row "lib.dx") (row "wit/link.wit" "120000")))))))
+
+(test "additional WIT directories select their direct children without flattening filenames"
+  (let/* [
+    (dirs ((set/create text/T)))
+    (_ (set/insert dirs "contracts/api"))
+    (_ (set/insert dirs "contracts/types"))
+    (tree (text/format (row "lib.dx") (row "wit/api.wit") (row "contracts/api/api.wit")
+      (row "contracts/types/api.wit") (row "contracts/types/ignored/more.wit" "120000")))]
+    (and
+      (match (git-tree/blobs-for tree 40 (array/literal text/T) :wit (variant _ Some dirs))
+        ((Ok (:array {path "contracts/api/api.wit"} {path "contracts/types/api.wit"})) true)
+        (_ false))
+      (result/is-err (git-tree/blobs-for (text/format tree (row "contracts/api/link.wit" "120000"))
+        40 (array/literal text/T) :wit (variant _ Some dirs))))))
 
 (test "the source pass takes provider manifests for each implementation"
   (let tree (text/format (row "lib.dx") (row "host/compact/provider.json") (row "host/rust/provider.json")

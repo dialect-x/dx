@@ -86,13 +86,13 @@
   (let relative (path/relative-from dir)
     (array/try-map (library/wit-paths graph roots) (lambda [file] (result/T text/T text/T)
       (let/* [
-        (owner (path/parent file))
         (location (try/result (result/of-option (apply relative file) "cannot resolve WIT path")))
         (_ (if (or (text/contains location "\n") (text/contains location "\r"))
           (raise "expected a single-line WIT path") ()))]
-        (match (library/snapshot graph owner)
-          ((Some snapshot) :when (text/= (path/join owner "wit") file)
-            (lock/snapshot-wit snapshot owner location (get (get snapshot manifest) name)))
+        (match (library/snapshot-owner graph file)
+          ((Some [owner snapshot])
+            (let local (try/result (result/of-option (path/maybe-relative owner file) "cannot resolve locked WIT path"))
+              (lock/snapshot-wit snapshot owner location (get (get snapshot manifest) name) :local local)))
           (_ (variant _ Ok location))))))))
 
 ; Describes the root WIT directory and its explicit dependencies when the directory owns a library.
@@ -111,7 +111,7 @@
 
 (fn/private package-world [(data manifest/T) (dep manifest/WitPackage)] bool/T
   (match dep
-    ((Pinned _) true)
+    ((Pinned _ _) true)
     ((Local wit)
       (or (and (text/= wit "wit") (> (array/length (get data wit-dependencies)) 0))
         (array/any (get data dependencies) (lambda [edge]

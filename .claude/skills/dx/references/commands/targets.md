@@ -106,6 +106,8 @@ If the world offers only a different version, update the WIT declaration or the 
 Each word starts with a letter and may contain digits.
 Keep each package in regular `.wit` files in its own directory.
 For a world that includes another package, declare it inside `world` with `(depend NAME)` or `(depend (path "..."))`.
+Use `(from NAME (path "..."))` and `(depend NAME (path "..."))` to select a nondefault WIT directory inside a direct dependency.
+A pinned dependency declares those directories on its own targets so fetch can capture them.
 A nickname selects the `wit/` directory of a direct editable or pinned dependency.
 For example, this declaration reads the preview world from `wit/` and its motion package from `../simulation/wit/`.
 

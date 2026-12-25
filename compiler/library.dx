@@ -40,6 +40,14 @@
 (fn snapshot [(graph Graph) (directory text/T)] (option/T lock/Snapshot)
   (map/get (get graph snapshots) directory))
 
+; Finds the verified snapshot that contains a workspace-relative path.
+(fn snapshot-owner [(graph Graph) (directory text/T)] (option/T (pair/T text/T lock/Snapshot))
+  (match (snapshot graph directory)
+    ((Some verified) (variant _ Some (pair/make directory verified)))
+    (_
+      (let parent (path/parent directory)
+        (if (text/= parent directory) (variant _ None) (snapshot-owner graph parent))))))
+
 (fn/private add-wit [(graph Graph) (dir text/T) (seen (set/T text/T)) (paths (vector/T text/T))] unit/T
   (if (set/insert seen dir)
     (do

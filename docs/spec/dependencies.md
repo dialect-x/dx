@@ -49,15 +49,17 @@ The command ignores standard input and leaves the lockfile and dependency cache 
 Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
-Each snapshot contains the provider's `lib.dx`, its dX sources, its root WIT package, its provider manifests and the private data files imported from exposed namespaces or their local dependencies.
+Each snapshot contains the provider's `lib.dx`, its dX sources, its declared WIT files, its provider manifests and the private data files imported from exposed namespaces or their local dependencies.
 The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects all `.dx` files, direct `.wit` children of `wit/` and files at `host/<id>/provider.json` before requesting their blobs.
+After reading the provider's manifest, it adds direct `.wit` children of in-package directories selected by the provider's own component targets.
+Package-relative WIT paths stay inside the pinned tree and the lock records their full path so different directories can use the same filename.
 The WIT selection is independent of the dX source directory and includes interfaces even when the consumer imports only dX code.
-Nested WIT packages and files selected by an explicit world path elsewhere stay outside this selection.
+Rerun `dx fetch` to capture declared WIT directories in an existing pin.
 Fetching preserves the WIT bytes and leaves world validation to the [component build](components.md).
 The [provider index](providers.md#indexing-a-dependency) checks locked provider manifests against the versioned WIT declarations.
 Provider builders and published build outputs stay outside provider discovery during fetching.
 It checks each selected path, regular file mode and full object ID against the repository format.
-Only data files requested by the provider plan undergo the same checks in a second pass.
+The second pass checks the additional WIT files and the data files requested by the provider plan.
 The [batch reader](../../compiler/git-blob.dx) checks every Git response against the requested object ID, byte count, terminating newline and UTF-8 encoding before writing the batch.
 It [creates parent directories](../../.claude/skills/dx/references/commands/directories.md#creating-directories) inside the private snapshot and writes the original bytes with exclusive file creation.
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.

@@ -37,17 +37,19 @@
 
 (fn/private valid [(previous text/T) (file text/T)] bool/T
   (and (match (order/compare previous file) ((Less) true) (_ false))
-    (module/valid-path file) (or (git-tree/source-path file) (module/data-path file))
+    (module/valid-path file) (or (git-tree/source-path file) (module/data-path file) (text/ends-with file ".wit"))
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
 
 ; Lists staged files in lock order with the digest of their UTF-8 inventory.
 (struct Inventory [(files (array/T text/T)) (digest text/T)] :derive [json/Encode])
 
-; Encodes the root WIT filenames and digests from a verified snapshot for the launcher.
+; Encodes one directory of WIT filenames and digests from a verified snapshot for the launcher.
 ; The directory in the output is relative to the launcher while the base identifies stored source keys.
-(fn snapshot-wit [(snapshot Snapshot) (base text/T) (directory text/T) (nickname text/T)] (result/T text/T text/T)
+(fn snapshot-wit [(snapshot Snapshot) (base text/T) (directory text/T) (nickname text/T)
+  (local text/T :default "wit")] (result/T text/T text/T)
   (let/* [
-    (files (array/filter (get (get snapshot entry) files) (lambda [file] (text/ends-with file ".wit"))))
+    (files (array/filter (get (get snapshot entry) files) (lambda [file]
+      (and (text/ends-with file ".wit") (text/= (path/parent file) local)))))
     (_ (if (= (array/length files) 0) (raise (text/format "No locked WIT files for dependency '" nickname "'")) ()))
     (items (try/result (array/try-map files (lambda [(file text/T)] (result/T text/T text/T)
       (let/* [
@@ -62,14 +64,14 @@
 (fn wit-package [(plan Plan) (dep manifest/WitPackage)] (result/T text/T text/T)
   (match dep
     ((Local dir) (variant _ Ok dir))
-    ((Pinned name)
+    ((Pinned name local)
       (let/* [
         (dir (wit-path (get plan root) dep))
-        (base (path/resolve (get plan directory) (path/parent dir)))
+        (base (path/resolve (get plan directory) (wit-owner (get plan root) name)))
         (snapshot (match (map/get (get plan snapshots) base)
           ((Some item) item)
           (_ (raise (text/format "Missing locked WIT dependency '" name "'")))))]
-        (snapshot-wit snapshot base dir name)))))
+        (snapshot-wit snapshot base dir name :local local)))))
 
 (fn/private fingerprint [(dir text/T) (files (array/T text/T)) (load source/Loader)
   (sources (option/T (map/T text/T text/T)))] (result/T text/T text/T)
@@ -108,7 +110,11 @@
       :map-error (lambda [why] (manifest/diagnostic file why))))]
     (if (or (> (array/length (get data dependencies)) 0) (> (array/length (get data allowed)) 0))
       (raise (text/format file ": pinned libraries cannot declare editable paths or grant repository access"))
-      (variant _ Ok (new Snapshot entry data sources)))))
+      (let wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why)))
+        (if (array/any (get entry files) (lambda [name]
+          (and (text/ends-with name ".wit") (! (set/contains wit (path/parent name))))))
+          (raise (text/format file ": undeclared WIT directory in Git inventory"))
+          (variant _ Ok (new Snapshot entry data sources)))))))
 
 (struct/private State [(file text/T) (cache text/T) (load source/Loader) (workspace text/T)
   (entries (map/T text/T Entry))
@@ -143,14 +149,16 @@
         (variant _ Ok (list/prepend item stack))
         (raise (text/format (get state file) ": multiple pins for Git repository " repo))))))
 
+(fn/private wit-owner [(data manifest/T) (name text/T)] text/T
+  (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) name)))
+    ((Some edge) (get edge directory))
+    (_ (trap))))
+
 ; Returns a package directory relative to a manifest whose Git edges have been bound.
 (fn wit-path [(data manifest/T) (dep manifest/WitPackage)] text/T
   (match dep
     ((Local dir) dir)
-    ((Pinned name)
-      (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) name)))
-        ((Some edge) (path/join (get edge directory) "wit"))
-        (_ (trap))))))
+    ((Pinned name local) (path/resolve (wit-owner data name) local))))
 
 ; Different nicknames or a literal path can select the same locked package.
 (fn/private distinct-wit [(data manifest/T) (file text/T) (workspace text/T)] (result/T unit/T text/T)

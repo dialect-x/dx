@@ -159,8 +159,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Capture manifest-selected WIT directories inside pinned Git packages.
-Verify their files through the lock inventory and check that offline builds resolve the same worlds as editable builds.
+Extend the offline package index to report the WIT contracts selected by package targets.
+Compare editable and locked indexes for libraries that declare more than one WIT directory.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
@@ -173,6 +173,7 @@ Checks and tests can [find the enclosing library](docs/spec/commands.md#finding-
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 Package [WIT dependencies](docs/spec/components.md#declaring-wit-dependencies) work transitively in component builds and indexes for editable libraries and locked Git snapshots.
+[Manifest-selected WIT directories](docs/spec/components.md#named-commands) inside pinned packages are captured and verified by the lock before offline builds.
 [Provider composition](docs/spec/providers.md#composing-a-guest) verifies and links published providers in dependency order and shares the selected instance for each exact interface.
 A [composition plan](docs/spec/providers.md#inspecting-a-composition-plan) reports the verified artifacts, binding edges and instantiation order without running the guest.
 Builds and runs can compare the staged guest and every selected implementation against a [recorded composition plan](docs/spec/providers.md#verifying-a-recorded-composition-plan).

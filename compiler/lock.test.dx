@@ -40,7 +40,7 @@
       ((Ok data)
         (match (lock/resolve "app" data (variant _ Some (document false)) load)
           ((Ok plan)
-            (match (lock/wit-package plan (variant _ Pinned "dep"))
+            (match (lock/wit-package plan (variant _ Pinned "dep" "wit"))
               ((Err why) (text/= why "No locked WIT files for dependency 'dep'"))
               (_ false)))
           (_ false)))
@@ -74,11 +74,23 @@
 
 (test "unsafe, unsorted and duplicate inventory paths fail before manifest parsing"
   (and (invalid (array/literal text/T "../api.dx") "invalid dx.lock file inventory")
-    (invalid (array/literal text/T "other.wit") "invalid dx.lock file inventory")
-    (invalid (array/literal text/T "wit/deps/api.wit") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "../other.wit") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx" "api.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx" "lib.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx") "content differs from dx.lock")))
+
+(test "locked WIT files must be direct children of directories declared by the package"
+  (array/all (array/literal text/T "other.wit" "wit/deps/api.wit") (lambda [name]
+    (let/* [
+      (load (lambda [(path text/T)] (result/T text/T text/T)
+        (variant _ Ok (if (text/= path "provider/lib.dx") "(library \"provider\")" "package demo:api@1.0.0;"))))
+      (candidate (lock/inventory "provider" (array/literal text/T "lib.dx" name) load))]
+      (match candidate
+        ((Ok inventory)
+          (match (lock/verify "provider" (new lock/Entry "repo" "" (get inventory digest) (get inventory files) (map/create)) load)
+            ((Err why) (text/contains why "undeclared WIT directory"))
+            (_ false)))
+        (_ false))))))
 
 ; Each digest covers a single lib.dx with no trailing newline.
 (fn/private rejects-grant [(input text/T) (digest text/T)] bool/T

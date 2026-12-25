@@ -579,6 +579,76 @@ world api {
     assert output.read_bytes() == original
 
 
+def pinned_wit_directories(root):
+    app = root / "app"
+    provider = root / "provider"
+    app.mkdir(parents=True)
+    for directory in ("interfaces/api", "interfaces/types", "interfaces/api/unused"):
+        (provider / directory).mkdir(parents=True)
+    source = b"(fn answer [(value i32/T)] i32/T (+ value 1))"
+    put(provider / "answer.dx", source)
+    put(app / "answer.dx", source)
+    put(provider / "lib.dx", b'''(library "contracts"
+      (target schema (component "answer.dx")
+        (world "demo:api/guest@1.0.0" (path "interfaces/api") (depend (path "interfaces/types")))))''')
+    put(provider / "interfaces/api/world.wit", b"""package demo:api@1.0.0;
+world guest {
+  use demo:types/values@1.0.0.{count};
+  export answer: func(value: count) -> s32;
+}
+""")
+    put(provider / "interfaces/types/world.wit", b"package demo:types@1.0.0; interface values { type count = s32; }")
+    put(provider / "interfaces/api/unused/unlisted.wit", b"unrelated")
+    declaration = '''(library "app"
+      (target run (component "answer.dx")
+        (world "demo:api/guest@1.0.0" (from contracts (path "interfaces/api"))
+          (depend contracts (path "interfaces/types"))))
+      (depend contracts %s))'''
+    manifest = app / "lib.dx"
+    put(manifest, (declaration % '(path "../provider")').encode())
+    run = launcher(app, os.environ)
+    scope = ("--workspace", "..")
+    target = (*scope, "--target", "run")
+    inspect = (*scope, "--json", "--wit", "--target", "run")
+    output = app / "answer.component.wasm"
+    editable = run(0, "deps", *inspect)
+    run(0, "build", *target)
+    binary = output.read_bytes()
+    git = ("git", "-C", provider, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false")
+    exec_checked(*git, "init", "-q", "--template=")
+    exec_checked(*git, "add", ".")
+    exec_checked(*git, "commit", "-qm", "Selected WIT directories")
+    revision = exec_checked(*git, "rev-parse", "HEAD").decode("ascii").strip()
+    manifest.write_text(declaration % f'(git "../provider" "{revision}")')
+    run(0, "fetch", *scope)
+    lockfile = app / "dx.lock"
+    original_lock = lockfile.read_bytes()
+    pin = json.loads(original_lock)["libraries"]["contracts"]
+    assert pin["files"] == ["answer.dx", "interfaces/api/world.wit", "interfaces/types/world.wit", "lib.dx"]
+    run(0, "fetch", *scope, "--locked")
+    assert lockfile.read_bytes() == original_lock
+    provider.rename(root / "offline")
+    cache = app / "_build/dx-deps" / pin["digest"]
+    put(cache / "interfaces/api/extra.wit", b"not part of the lock")
+    assert run(0, "deps", *inspect) == editable
+    run(0, "check", *target)
+    run(0, "build", *target)
+    assert output.read_bytes() == binary
+    assert exec_checked("wasmtime", "run", "--invoke", "answer(41)", output).strip() == b"42"
+    (cache / "interfaces/api/unused").mkdir()
+    put(cache / "interfaces/api/unused/world.wit", (cache / "interfaces/api/world.wit").read_bytes())
+    locked_manifest = manifest.read_text()
+    manifest.write_text(locked_manifest.replace('(path "interfaces/api")', '(path "interfaces/api/unused")'))
+    matches(r"No locked WIT files", run(1, "deps", *inspect))
+    manifest.write_text(locked_manifest)
+    cached = cache / "interfaces/types/world.wit"
+    cached.write_bytes(cached.read_bytes() + b"\n")
+    matches(r"differs from dx.lock", run(1, "deps", *inspect))
+    matches(r"differs from dx.lock", run(1, "build", *target))
+    assert output.read_bytes() == binary
+
+
 with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     directory = Path(name)
     wit_index(directory)
@@ -593,4 +663,5 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     targets(directory, wit, world, component)
     pinned_target(directory / "pinned", wit, world, component)
     package_wit_dependencies(directory / "package WIT dependencies")
+    pinned_wit_directories(directory / "pinned WIT directories")
 PYTHON

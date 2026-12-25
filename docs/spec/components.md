@@ -216,6 +216,9 @@ The standalone component test checks scalar results against the core module and 
 The world defaults to the `wit/` directory beside the declaring `lib.dx`.
 To select a different package, put `(from NAME)` or `(path "...")` immediately after the world identifier.
 The first form selects the `wit/` package of a direct library dependency and the second resolves a directory relative to the manifest.
+Use `(from NAME (path "..."))` to select another WIT directory inside a direct dependency.
+Use `(depend NAME (path "..."))` for a supporting directory in the same dependency or another one.
+A pinned package must declare these nondefault directories on its own targets so `dx fetch` can capture their files.
 A named root uses the same resolution and snapshot checks as a named WIT dependency.
 Additional packages cannot repeat the root directory.
 The package directory can contain several WIT files, as in the [viewport example](../../app/viewport/wit).
