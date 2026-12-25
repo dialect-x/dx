@@ -89,6 +89,7 @@ The [worker checks](../../../../../tests/wasm/continuation-link-recovery/workers
 Pass export names explicitly to `expect_failure` and omit them to recover the whole module.
 The [continuation global checks](../../../../../tests/wasm/continuation-bind-recovery/globals.sh) distinguish a consumed slot from a cleared one and check that a local cell disappears from rebuilt Wasm.
 The [reply checks](../../../../../tests/wasm/continuation-bind-recovery/replies.sh) distinguish escaping exceptions from null references and consumed continuations with separate Wasmtime assertions.
+The [handoff checks](../../../../../tests/wasm/continuation-bind-recovery/handoff.sh) count switch clauses separately from switch instructions because an unused clause can disappear without changing the result.
 The [continuation group](../../../../../tests/continuation-recovery.mjs) still uses the JavaScript reader host.
 Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.

@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Code generation](index.md#code-generation) · [Glossary](../glossary.md)
 
 The [emitter](../../compiler/emit.dx) lets a suspension branch directly to an enclosing block when every argument including the captured continuation reaches the matching native slot unchanged.
-[Continuation tests](../../tests/continuation-recovery.mjs) check direct transfers, computed handlers and switch clauses without labels.
+[Continuation tests](../../tests/wasm/continuation-bind-recovery/handoff.sh) check direct transfers, computed handlers and switch clauses without labels.
 
 The [emitter](../../compiler/emit.dx) forwards exception payloads straight to matching block labels when every arm passes its binders in order.
 The [handler tests](../../tests/wasm/exceptions/ordered/ordered-forward.dx) check aliased tags, ordered pairs, outer values and labels with different result counts.

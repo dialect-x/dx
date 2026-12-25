@@ -48,31 +48,48 @@
         ((Block _ _) (invalid "Unexpected block type"))
         ((If _ _ _ _) (invalid "Unexpected conditional"))
         ((Loop _ _ _) (invalid "Unexpected loop"))
-        ((StructNew _) (invalid "Unexpected allocation"))
-        ((StructNewDefault _) (invalid "Unexpected allocation"))
-        ((StructNewDesc _) (invalid "Unexpected allocation"))
-        ((StructNewDefaultDesc _) (invalid "Unexpected allocation"))
-        ((StructGetS _ _) (invalid "Unexpected field read"))
-        ((StructGetU _ _) (invalid "Unexpected field read"))
-        ((StructGet _ _) (invalid "Unexpected field read"))
-        (_ total)))))
+        (_ (unboxed instruction total))))))
+
+(fn/private unboxed [(instruction wasm/Instruction) (total i32/T)] i32/T
+  (match instruction
+    ((StructNew _) (invalid "Unexpected allocation"))
+    ((StructNewDefault _) (invalid "Unexpected allocation"))
+    ((StructNewDesc _) (invalid "Unexpected allocation"))
+    ((StructNewDefaultDesc _) (invalid "Unexpected allocation"))
+    ((StructGetS _ _) (invalid "Unexpected field read"))
+    ((StructGetU _ _) (invalid "Unexpected field read"))
+    ((StructGet _ _) (invalid "Unexpected field read"))
+    (_ total)))
+
+; Count the switch clause and the handoff separately, including both arms of the reply check.
+(fn/private switches [(body (list/T wasm/Instruction)) (clause bool/T)] i32/T
+  (list/fold body 0
+    (lambda [total instruction]
+      (match instruction
+        ((Resume _ (Link (OnSwitch 0) (Empty))) (if clause (+ total 1) total))
+        ((Switch _ 0) (if clause total (+ total 1)))
+        ((If _ _ yes no)
+          (+ total (+ (switches yes clause) (match no ((Some arm) (switches arm clause)) (_ 0)))))
+        ((:or (Block _ _) (Loop _ _ _) (TryTable _ _ _)) (invalid "Unexpected switch label"))
+        (_ (unboxed instruction total))))))
 
 ; Checks the capture and reply signatures and counts distinct handler bodies in a validated module.
 (fn check [(path text/T) (mode text/T)] bool/T
   (let/* [
     (direct (text/= mode "direct"))
     (payload (text/= mode "payload"))
-    (expected (match mode ("payload" 2) ("direct" 3) ("recovered" 3) (_ (trap))))
+    (expected (match mode ("clause" 0) ("handoff" 1) ("payload" 2) ("direct" 3) ("recovered" 3) (_ (trap))))
+    (switching (or (text/= mode "clause") (text/= mode "handoff")))
     (bytes (match (cli/read-file-bytes path 1048576) ((Ok data) data) (_ (trap))))
     (types (match (wasm/type-section bytes) ((Ok value) value) (_ (trap))))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
-    (count (array/fold bodies 0
-      (lambda [total body]
-        (match (wasm/body-instructions bytes body)
-          ((Ok code)
-            (match (inspect types code direct payload false false)
-              (0 total)
-              (1 (+ total 1))
-              (_ (trap))))
-          (_ (trap))))))]
-    (= count expected)))
+    (decoded (array/map bodies
+      (lambda [body] (match (wasm/body-instructions bytes body) ((Ok code) code) (_ (trap))))))
+    (count (lambda [(clause bool/T)]
+      (array/fold decoded 0
+        (lambda [total code]
+          (match (if switching (switches code clause) (inspect types code direct payload false false))
+            (0 total)
+            (1 (+ total 1))
+            (_ (trap)))))))]
+    (and (= (count false) expected) (or (! switching) (= (count true) 1)))))

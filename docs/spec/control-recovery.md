@@ -6,7 +6,7 @@ The [Wasm reader](../../.claude/skills/dx/references/wasm-reader.md) recovers le
 The [execution checks](../../tests/wasm/catch-recovery/legacy.sh) cover block arguments, tag payloads and exceptions that escape a handler.
 Legacy `delegate` and `rethrow` remain unsupported.
 
-Wasm recovery preserves a [continuation switch](../../tests/continuation-recovery.mjs) even when its reply is empty.
+Wasm recovery preserves a [continuation switch](../../tests/wasm/continuation-bind-recovery/handoff.sh) even when its reply is empty.
 Folding a null test keeps the producer of the reference and any traps from computing it.
 Dropping an operand above a live reference preserves its type and the order of evaluation.
 [Round trips](../../tests/wasm/cli-null-recovery/any.wast) compare these results, traps and reference identities with the original module.

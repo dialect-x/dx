@@ -1,0 +1,11 @@
+(module
+  (type $base (func (result i32 i64))) (type $start (cont $base))
+  (type $reply (func (param i32) (result i32 i64))) (type $back (cont $reply))
+  (type $peer (func (param (ref $back)) (result i32 i64))) (type $target (cont $peer))
+  (tag $move (result i32 i64))
+  (global $seen (mut i32) (i32.const 0))
+  (func $peer-fn (type $peer) i32.const 44 local.get 0 resume $back)
+  (func $work (type $base) ref.func $peer-fn cont.new $target switch $target $move i64.const 2)
+  (elem declare func $peer-fn $work)
+  (func (export "run") (result i32)
+    ref.func $work cont.new $start resume $start (on $move switch) i32.wrap_i64 i32.sub))

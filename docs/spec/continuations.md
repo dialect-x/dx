@@ -19,7 +19,7 @@ The compiler checks the reply inputs and native results before using that type f
 A bare name or `_` still infers the original type.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader.md) writes a typed suspension binder when a label changes the captured continuation's signature.
-The [recovery tests](../../tests/continuation-recovery.mjs) distinguish fresh captures from ordinary payload values and exercise nullable destinations.
+The [recovery tests](../../tests/wasm/continuation-bind-recovery/replies.sh) distinguish fresh captures from ordinary payload values and exercise nullable destinations.
 
 [Named continuations](../../.claude/skills/dx/references/types/native.md#named-continuations) can refer to an inline signature or a declared callback.
 They preserve their own open or final status and can share a `wasm/rec` group with the callback.
