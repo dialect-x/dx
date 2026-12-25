@@ -155,6 +155,8 @@ The [driver](../../../../../tests/wasm/callback-tail-recovery/run.sh) builds all
 Use `record-recovery` for [shared global fields](../../../../../tests/wasm/record-recovery/cell.dx), [nested defaults and float bits](../../../../../tests/wasm/record-recovery/nested.wast) and removal of unused callbacks.
 Use `array-global-recovery` for [literal size limits](../../../../../tests/wasm/array-global-recovery/check.dx), [shared nested arrays](../../../../../tests/wasm/array-global-recovery/row.dx) and [packed initializers](../../../../../tests/wasm/array-global-recovery/packed.wast).
 The [initializer callback client](../../../../../tests/wasm/array-global-recovery/hooks.wast) varies the imported offset and calls both entries through the exported alias.
+Use `aggregate-recovery` for [record and array identity across conversions](../../../../../tests/wasm/aggregate-recovery/identity.wast).
+The group checks null and externalized records on every run and uses the Wasmtime C SDK when installed to [supply an opaque host reference](../../../../../tests/wasm/aggregate-recovery/opaque.c) to an immutable global.
 Use `callback-field-recovery` for [callbacks stored in arrays and records](../../../../../tests/wasm/callback-field-recovery/check.dx).
 The [mutation checks](../../../../../tests/wasm/callback-field-recovery/mutation.wast) keep one object alive while an independent client clears the callback and the provider restores it.
 The [record field limits](../../../../../tests/wasm/callback-limit-recovery/record-field.dx) show where records stop inline expansion and where repeated references count separately.

@@ -55,7 +55,9 @@ The [body check](../../../../tests/wasm/callback-group-recovery/check.dx) must r
 For function identity, substitute a different function with the same body and verify that the [identity check](../../../../tests/wasm/cli-recovery-session/check.dx) still rejects it.
 For [imported aliases](../../../../tests/wasm/cli-callback-recovery/reexports.sh), try a forwarding wrapper that passes every call and observation.
 Verify that the identity check rejects the wrapper even with a non-function import between functions.
+Read [table entries](../../../../tests/wasm/aggregate-recovery/identity.wast) after the same mutations as the original test and check that an unintended write to a neighboring slot fails.
 When an externalized Wasm struct supplies an initializer, also pass an opaque host reference through the reader and writer.
+For an immutable import that WAST cannot initialize with `ref.extern`, use the [native host](../../../../tests/wasm/aggregate-recovery/opaque.c) to check opaque identity and verify that replacing the result with null fails.
 A cast to `eqref` can succeed for the struct and fail for the host value.
 If the script runner cannot pass a null-only argument, [construct it inside Wasm](../../../../tests/wasm/cli-null-recovery/external.wast) and import the exact signature.
 When migrating function identity checks, [inspect the referenced function index](../../../../tests/wasm/callback-entry-recovery/check.dx) and call the linked function.

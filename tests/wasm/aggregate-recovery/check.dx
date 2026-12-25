@@ -1,0 +1,11 @@
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Checks all six payloads and emits every unordered identity comparison.
+(fn main [] unit/T
+  (iter/for-each (iter/range 0 6) (lambda [i]
+    (do
+      (cli/println (text/format "(assert_return (invoke \"read\" (i32.const " i ")) (i32.const 42))"))
+      (iter/for-each (iter/range 0 i) (lambda [j]
+        (cli/println (text/format "(assert_return (invoke \"same\" (i32.const " i ") (i32.const " j ")) (i32.const 0))"))))))))

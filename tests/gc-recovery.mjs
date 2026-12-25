@@ -13,79 +13,7 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
-function checkConvertedAllocations(compile, recover, recoverAll) {
-  for (const [shape, make] of [
-    ['(struct (field i32))', '(struct.new $box (i32.const 42))'],
-    ['(array i32)', '(array.new_fixed $box 1 (i32.const 42))'],
-  ]) {
-    const outside = `(extern.convert_any ${make})`
-    const inside = `(any.convert_extern ${outside})`
-    const original = assemble(`(module
-      (type $box ${shape})
-      (global $g (export "object") (ref extern) ${outside})
-      (global (export "another") anyref ${inside})
-      (table $t (export "slots") 5 externref ${outside})
-      (elem (table $t) (i32.const 2) (ref extern) ${outside} (global.get $g))
-      (elem $passive (ref extern) (extern.convert_any ${inside}))
-      (func (export "reset") (result externref)
-        i32.const 4 i32.const 0 i32.const 1 table.init $t $passive
-        i32.const 4 table.get $t))`)
-    const consume = assemble(`(module
-      (type $box ${shape})
-      (func (export "read") (param externref) (result i32)
-        local.get 0 any.convert_extern ref.cast (ref $box)
-        ${shape.startsWith('(array') ? 'i32.const 0 array.get $box' : 'struct.get $box 0'}))`)
-    const {read} = new WebAssembly.Instance(new WebAssembly.Module(consume)).exports
-    for (const bytes of [original, compile(recoverAll(original))]) {
-      const module = new WebAssembly.Module(bytes)
-      const load = () => new WebAssembly.Instance(module).exports
-      const {object, another, slots, reset} = load()
-      const saved = reset()
-      assert.equal(reset(), saved)
-      assert.equal(slots.get(0), slots.get(1))
-      assert.equal(slots.get(3), object.value)
-      const distinct = [object.value, another.value, slots.get(0), slots.get(2), saved, load().object.value]
-      assert.equal(new Set(distinct).size, distinct.length)
-      for (const value of distinct) assert.equal(read(value), 42)
-    }
-    for (const name of ['object', 'slots', 'reset']) {
-      const api = new WebAssembly.Instance(new WebAssembly.Module(compile(recover(original, name)))).exports
-      assert.equal(read(name === 'object' ? api.object.value : name === 'slots' ? api.slots.get(3) : api.reset()), 42)
-    }
-  }
-  const nested = assemble(`(module
-    (type $box (array anyref))
-    (import "env" "seed" (global $seed externref))
-    (global $g (ref extern) (extern.convert_any
-      (array.new_fixed $box 1 (any.convert_extern (global.get $seed)))))
-    (func (export "get") (result externref)
-      global.get $g any.convert_extern ref.cast (ref $box)
-      i32.const 0 array.get $box extern.convert_any))`)
-  for (const bytes of [nested, compile(recover(nested, 'get')), compile(recoverAll(nested))]) {
-    for (const seed of [null, {}]) {
-      const {get} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {seed}}).exports
-      assert.equal(get(), seed)
-    }
-  }
-  for (const init of [
-    'anyref (any.convert_extern (struct.new $s))',
-    'externref (extern.convert_any (extern.convert_any (struct.new $s)))',
-    'anyref (extern.convert_any (struct.new $s))',
-  ]) {
-    const bad = assemble(`(module (type $s (struct)) (global (export "bad") ${init}))`)
-    assert.equal(WebAssembly.validate(bad), false)
-    assert.equal(recover(bad, 'bad'), 'unsupported global type', init)
-  }
-  const types = '(type $s (struct))'
-  checkInvalidTables(recover, [
-    [types + ' (table 1 anyref (any.convert_extern (struct.new $s)))', 'table.size 0 drop'],
-    [types + ' (table 1 externref (extern.convert_any (extern.convert_any (struct.new $s))))', 'table.size 0 drop'],
-    [types + ' (table 1 anyref (extern.convert_any (struct.new $s)))', 'table.size 0 drop'],
-  ])
-}
-
 function checkAggregateGlobals(compile, recover, recoverAll) {
-  checkConvertedAllocations(compile, recover, recoverAll)
   for (const [layout, make, read, write] of [
     ['(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'i32.const 42 struct.set $box 0'],
     ['(array (mut i32))', 'i32.const 1 array.new $box', 'i32.const 0 array.get $box', 'i32.const 0 i32.const 42 array.set $box'],

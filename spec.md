@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [initializer callback checks](tests/wasm/array-global-recovery/hooks.wast) exercise a callback that reads the array containing it and calls an imported function through a record.
-The [dX checker](tests/wasm/array-global-recovery/check.dx) verifies that each selected export retains the required callback once and omits unused functions and globals.
+The [aggregate recovery group](tests/wasm/aggregate-recovery/run.sh) checks object identity across conversions, active and passive segments and fresh instances without Node.
+With the Wasmtime C SDK installed it also checks [opaque host references](tests/wasm/aggregate-recovery/opaque.c) in immutable globals.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move converted record and array allocations from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Preserve identity across conversions, table initialization and passive segment reuse.
+Move the remaining aggregate global checks from `tests/gc-recovery.mjs` to `aggregate-recovery`.
+Check shared writes through tables, cross-module aliases, nullable local roots and invalid initializers.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
