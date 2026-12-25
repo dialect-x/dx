@@ -2771,6 +2771,68 @@ def started_calls(root):
         assert limited.returncode == 0 and limited.stdout.strip() == expected, limited
 
 
+def created_futures(root):
+    record = "record label { text: string, ids: list<u32> }"
+    functions = [
+        ("relay", "relay: async func(value: future<label>, extra: future<result<_, string>>, done: future) -> string;",
+         f"async (value: future<{record}>, extra: future<result<_, string>>, done: future) -> string"),
+        ("ignore", "ignore: async func(value: future<label>);", f"async (value: future<{record}>)"),
+    ]
+    contract = f'''package demo:supply@1.0.0;
+      interface wire {{ {record} {" ".join(source for _, source, _ in functions)} }}
+      world provider {{ export wire; }}
+      world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
+    packages = adapter_pair(root, "supply", contract)
+    provider, _ = packages["provider"]
+    bridge, run = packages["bridge"]
+    label, extra = "wit-type/future--record--label", "wit-type/future--result--unit--string"
+    put(provider / "logic.dx", f'''(import std/array)
+(import std/result)
+(import std/text)
+(import wit-type)
+(fn wire--relay [(value {label}) (extra {extra}) (done wit-type/future--unit)] text/T
+  (let/* [
+    ({{:text :ids}} (wit-type/await--future--record--label value))
+    (more (match (wit-type/await--future--result--unit--string extra) ((Ok _) "ok") ((Err why) why)))
+    (_ (wit-type/await--future--unit done))]
+    (text/format text ":" (text/join (array/map ids text/of) ",") ":" more)))
+(fn wire--ignore [(value {label})] unit/T (wit-type/drop--future--record--label value))'''.encode())
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    put(bridge / "logic.dx", b'''(import std/array)
+(import std/result)
+(import std/text)
+(import incoming)
+(import wit-type)
+(fn/private supplied [(left i32/T)] i32/T
+  (if (= left 0) 73
+    (let/* [
+      ([value first] (wit-type/create--future--record--label))
+      ([extra second] (wit-type/create--future--result--unit--string))
+      ([done third] (wit-type/create--future--unit))
+      (call (incoming/wire--relay--start first second third))
+      (one (wit-type/write--future--record--label value (new wit-type/record--label "late" (array/literal _ left 5))))
+      (two (wit-type/write--future--result--unit--string extra (variant _ Err "gone")))
+      (three (wit-type/write--future--unit done ()))
+      (reply (wit-type/await-call call))]
+      (if (and one two three (text/= reply (text/format "late:" left ",5:gone"))) (supplied (- left 1)) (trap)))))
+(fn/private write [(value wit-type/writer--future--record--label)] bool/T
+  (wit-type/write--future--record--label value (new wit-type/record--label "unread" (array/literal _))))
+(fn root--check [(mode i32/T)] i32/T
+  (if (= mode 0) (supplied 5000)
+    (let/* [
+      ([value reader] (wit-type/create--future--record--label))
+      (_ (incoming/wire--ignore reader))
+      (taken (write value))]
+      (if taken (trap) (if (= mode 1) 74 (if (write value) 75 76))))))''')
+    binary = compose_pair(root, "supply", packages, [(name, signature) for name, _, signature in functions])
+    check_invocations(binary, (("check(0)", "73"), ("check(1)", "74")))
+    # A future takes one value.
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(2)", binary), capture_output=True)
+    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+    limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=131072", "--invoke", "check(0)", binary), capture_output=True)
+    assert limited.returncode == 0 and limited.stdout.strip() == b"73", limited
+
+
 def created_streams(root):
     functions = [
         ("sink", "sink: async func(data: stream<u8>, limit: u32) -> future<u32>;", "async (data: stream<u8>, limit: u32) -> future<u32>"),
@@ -3638,6 +3700,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     received_futures(directory / "received futures")
     started_calls(directory / "started calls")
     created_streams(directory / "created streams")
+    created_futures(directory / "created futures")
     wasi_streams(directory / "wasi streams")
     adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")

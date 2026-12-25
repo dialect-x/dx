@@ -1294,26 +1294,43 @@
     (name (get item name))
     (layout (memory-layout payload))
     (allocates (has-payload payload))]
-    (text/append out (text/format
-      "\n; Holds the readable end of a WIT future until its value is read or it is dropped or transferred.\n"
-      "(struct/opaque " name " [(mut handle i32/T)])\n"
-      "\n; Drops a raw readable end.\n" (asynchronous-import "release-handle" "[future-drop-readable" item module position "i32/T" "unit/T")
-      "\n; Starts to read the value into canonical memory and returns -1 if it has to wait.\n"
-      (asynchronous-import "start-read" "[async-lower][future-read" item module position "i32/T i32/T" "i32/T")
-      "\n; Wraps a readable end received through the canonical ABI.\n(fn of-own--" name " [(handle i32/T)] " name "\n"
-      "  (new " name " handle))\n"
-      "\n; Gives up a readable end and traps if it was already released.\n(fn take--" name " [(value " name ")] i32/T\n"
-      "  (let handle (get value handle) (if (= handle 0) (trap) (do (set value handle 0) handle))))\n"
-      "\n; Drops a future without reading its value and traps if it was already released.\n(fn drop--" name " [(value " name ")] unit/T\n"
-      "  (release-handle--" name " (take--" name " value)))\n"
-      "\n; Waits for the value, returns it and releases the future.\n(fn await--" name " [(value " name ")] " (typed-type payload :prefix "") "\n"
-      "  (let/* [\n    (handle (take--" name " value))\n    (mark (area-mark))\n"
-      "    (area (acquire-area " (+ 8 (align (get layout size) 8)) "))\n    (address (+ area 8))\n"
-      (if allocates "    (_ (begin-import))\n" "")
-      "    (status (finish-copy handle (start-read--" name " handle address) area))\n"
-      (if allocates "    (_ (end-import))\n" "")
-      "    (_ (if (= (i32/& status 15) 0) () (trap)))\n    (item " (load-result layout 0 :prefix "") ")]\n    (do\n"
-      "      (restore-areas mark)\n      (release-handle--" name " handle)\n      item)))\n"))))
+    (do
+      (text/append out (text/format
+        "\n; Holds the readable end of a WIT future until its value is read or it is dropped or transferred.\n"
+        "(struct/opaque " name " [(mut handle i32/T)])\n"
+        "\n; Drops a raw readable end.\n" (asynchronous-import "release-handle" "[future-drop-readable" item module position "i32/T" "unit/T")
+        "\n; Starts to read the value into canonical memory and returns -1 if it has to wait.\n"
+        (asynchronous-import "start-read" "[async-lower][future-read" item module position "i32/T i32/T" "i32/T")
+        "\n; Wraps a readable end received through the canonical ABI.\n(fn of-own--" name " [(handle i32/T)] " name "\n"
+        "  (new " name " handle))\n"
+        "\n; Gives up a readable end and traps if it was already released.\n(fn take--" name " [(value " name ")] i32/T\n"
+        "  (let handle (get value handle) (if (= handle 0) (trap) (do (set value handle 0) handle))))\n"
+        "\n; Drops a future without reading its value and traps if it was already released.\n(fn drop--" name " [(value " name ")] unit/T\n"
+        "  (release-handle--" name " (take--" name " value)))\n"
+        "\n; Waits for the value, returns it and releases the future.\n(fn await--" name " [(value " name ")] " (typed-type payload :prefix "") "\n"
+        "  (let/* [\n    (handle (take--" name " value))\n    (mark (area-mark))\n"
+        "    (area (acquire-area " (+ 8 (align (get layout size) 8)) "))\n    (address (+ area 8))\n"
+        (if allocates "    (_ (begin-import))\n" "")
+        "    (status (finish-copy handle (start-read--" name " handle address) area))\n"
+        (if allocates "    (_ (end-import))\n" "")
+        "    (_ (if (= (i32/& status 15) 0) () (trap)))\n    (item " (load-result layout 0 :prefix "") ")]\n    (do\n"
+        "      (restore-areas mark)\n      (release-handle--" name " handle)\n      item)))\n"
+        "\n; Holds the writable end of a WIT future until its value is written.\n(struct/opaque writer--" name " [(mut handle i32/T)])\n"
+        "\n; Creates a raw future with the readable end in the low half.\n" (asynchronous-import "create-ends" "[future-new" item module position "" "i64/T")
+        "\n; Drops a raw writable end.\n" (asynchronous-import "release-writer" "[future-drop-writable" item module position "i32/T" "unit/T")
+        "\n; Starts to write the value from canonical memory and returns -1 if it has to wait.\n"
+        (asynchronous-import "start-write" "[async-lower][future-write" item module position "i32/T i32/T" "i32/T")
+        "\n; Creates a future and returns its writable and readable ends.\n(fn create--" name " [] (pair/T writer--" name " " name ")\n"
+        "  (let ends (create-ends--" name ")\n"
+        "    (pair/make (new writer--" name " (i64/low-bits (i64/>>> ends (i64/from-i32 32)))) (of-own--" name " (i64/low-bits ends)))))\n"
+        "\n; Waits until the reader takes the value and returns false if it drops the future first.\n; Traps if a value was already written.\n"
+        "(fn write--" name " [(writer writer--" name ") (item " (typed-type payload :prefix "") ")] bool/T\n"
+        "  (let/* [\n    (handle (get writer handle))\n    (_ (if (= handle 0) (trap) (set writer handle 0)))\n"
+        "    (mark (area-mark))\n    (area (acquire-area " (+ 8 (align (get layout size) 8)) "))\n    (address (+ area 8))]\n    (do"))
+      (write-stores out layout "item" "address" 0 "      " :prefix "")
+      (text/append out (text/format
+        "\n      (let status (finish-copy handle (start-write--" name " handle address) area)\n        (do\n"
+        "          (restore-areas mark)\n          (release-writer--" name " handle)\n          (= (i32/& status 15) 0))))))\n")))))
 
 (fn/private write-slots [(out text/Builder)] unit/T
   (text/append out (text/format
@@ -1417,7 +1434,7 @@
       (if listed (text/append out "\n(import std/enum)\n") ())
       (if enumerated (text/append out "\n(import std/equal)\n(import std/hash)\n") ())
       (if states (text/append out "\n(import wit-state)\n") ())
-      (if (or streams (used has-pair)) (text/append out "\n(import std/pair)\n") ())
+      (if (or streams futures (used has-pair)) (text/append out "\n(import std/pair)\n") ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]
         (match (get item kind)
           ((Enumeration cases) (write-enum out item cases))

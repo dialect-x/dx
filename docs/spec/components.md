@@ -407,7 +407,17 @@ The value can have any type that the adapters support, including text, lists, re
 You can also pass a future to an import or return it from an export.
 Using a released future traps.
 As with streams, only an [asynchronous export](#asynchronous-functions) can wait.
-A component cannot create a future yet.
+
+A component can also create a future and give it a value later.
+
+| Function | Purpose |
+| --- | --- |
+| `(create--future--u32)` | Returns a pair with a `wit-type/writer--future--u32` and the future to pass on |
+| `(write--future--u32 writer value)` | Waits until the reader takes the value, or returns `false` if it drops the future first |
+
+Write each future once because the canonical ABI does not allow a writer to give up without a value.
+Pass the future on before writing, and [start the call without waiting](#starting-a-call-without-waiting) if the function needs the value before it returns.
+Resources in a value that nobody takes stay open until the component exits.
 
 WASI 0.3 pairs a stream with a future that reports whether the transfer succeeded.
 This program copies standard input to standard output and fails if either side does.
