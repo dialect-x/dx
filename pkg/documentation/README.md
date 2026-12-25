@@ -11,8 +11,9 @@ Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract pub
   Each entry retains zero-based UTF-16 offsets for the opening delimiter and name token, one-based declaration and comment lines, leading Markdown and tail text.
   Function signatures omit the body and opaque types show only their kind and name.
   The reader uses source syntax and does not perform a visibility or type check.
-- `declaration/for-each` visits the complete form, name token and visible signature fields in source order.
+- `comment/for-each-public` in [`std/comment`](../../std/comment.dx) visits the complete form, name token and visible signature fields in source order.
   The token and field offsets refer to the original source so a reader can filter by name or Markdown before formatting the signature.
+  Use `comment/compact-fields` to join the fields as in `dx help`, without the outer parentheses.
 - `location/create` starts a line counter for one source.
   Pass nondecreasing UTF-16 offsets to `location/offset` to count preceding line endings, treating CRLF as a single break.
 - `formatter/format-examples` in [`std/formatter`](../../std/formatter.dx) formats only closed `dx` and `lisp` bodies.

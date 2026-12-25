@@ -195,6 +195,13 @@ Use `(comment/fields source start :limit 3)` to inspect a function's head, name 
 A limited read stops at the last requested child and leaves the suffix unchecked.
 Use the default when you need the entire group checked.
 
+Use `comment/for-each-public` to read public signatures in source order without checking types or following imports.
+The visitor receives a `Declaration`, the bare name as a `Field` and an array of signature fields.
+The fields omit function bodies and opaque layouts.
+Filter by name or leading Markdown before formatting.
+Pass fields from the same source to `comment/compact-fields` to remove comments and normalize the spacing between tokens.
+Add parentheses if you want to display the whole signature.
+
 Pass the opening semicolon's offset to `comment/maybe-replace-block`.
 It preserves the exact surrounding text, reuses indentation and keeps each existing line separator.
 An unrelated offset or multiline tail replacement returns `None`.
@@ -202,6 +209,16 @@ Read fresh ranges after an edit.
 
 ```dx
 (import std/comment)
+(import std/text)
+
+(test "format the public signature of a generic function"
+  (let/* [
+    (source "(fn (copy T) [ (x T) ] T x)")
+    (out (text/builder))]
+    (do
+      (comment/for-each-public source (lambda [_ _ fields]
+        (text/append out (text/format "(" (comment/compact-fields source fields) ")"))))
+      (text/= (text/of-builder out) "(fn (copy T) [(x T)] T)"))))
 
 (test "rewrite a tail note without affecting the form"
   (match (comment/maybe-replace-block "(x) ; Short." 4 "Longer.")

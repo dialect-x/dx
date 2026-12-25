@@ -17,38 +17,6 @@
 (fn/private value [(s text/T) (field comment/Field)] text/T
   (text/slice s (get field start) (get field end)))
 
-(fn/private symbol [(s text/T) (field comment/Field)] comment/Field
-  (let at (get field start)
-    (if (!= (text/code-unit-at s at) 40) field
-      (match (array/maybe-get (comment/fields s at :limit 1) 0)
-        ((Some first) first)
-        (_ (new comment/Field at at))))))
-
-(fn/private inspect [(s text/T) (form comment/Declaration)
-  (visit (-> comment/Declaration comment/Field (array/T comment/Field) unit/T))] unit/T
-  (let/* [
-    (at (get form start))
-    ; The enclosing form is complete, so decide visibility before reading its body again.
-    (kind (match (comment/fields s at :limit 1)
-      ((:array head) (value s head))
-      (_ (return ()))))
-    (fields (match kind
-      ((:or "struct/opaque" "enum/opaque") (comment/fields s at :limit 2))
-      ((:or "fn" "struct" "enum" "type/alias" "trait" "trait/view" "import/fn" "import/values" "memory")
-        (comment/fields s at))
-      (_ (return ()))))
-    (size (array/length fields))
-    (signature (if (text/= kind "fn")
-      (if (< size 4) (return ())
-        (match (array/slice fields 0 (- size 1)) ((Some prefix) prefix) (_ (trap))))
-      fields))]
-    (if (< size 2) () (visit form (symbol s (array/get fields 1)) signature))))
-
-; Visits each public declaration with its name token and visible signature fields.
-; The fields exclude function bodies and opaque layouts.
-(fn for-each [(source text/T) (visit (-> comment/Declaration comment/Field (array/T comment/Field) unit/T))] unit/T
-  (array/for-each (comment/declarations source) (lambda [form] (inspect source form visit))))
-
 ; Lists public functions, host imports, memories, data types, aliases and traits in source order.
 ; Reads complete top-level forms without type checking or following imports.
 (fn entries [(source text/T)] (array/T T)
@@ -56,7 +24,7 @@
     (cursor (location/create source))
     (out ((vector/create T)))]
     (do
-      (for-each source (lambda [form name fields]
+      (comment/for-each-public source (lambda [form name fields]
         (let/* [
           (at (get form start))
           (items (array/map fields (lambda [field] (value source field))))
