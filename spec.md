@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-The [reference global checks](tests/wasm/global-recovery/reference.sh) verify nullability, declared heap types and mutable aliases on both compiler interfaces without Node.
-The [relay test](tests/wasm/global-recovery/relay.wast) observes writes through both exports and checks the initial value of a fresh instance.
+The [segment checks](tests/wasm/global-recovery/segment.sh) verify name collisions and independent fallback for malformed data and element names without Node.
+Both compiler interfaces distinguish a repeated memory initialization from a separate attempt to reuse a dropped element segment.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move data and element segment name recovery from `tests/gc-recovery.mjs` to the shared Wasm runner.
-Check name collisions, independent fallback for malformed name maps and traps after dropped segments.
+Move record global initializers from `tests/gc-recovery.mjs` to a focused shared Wasm group.
+Check shared fields, fresh instances, nested defaults, exact float bits and removal of unused callbacks.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
 ## Bootstrap details
