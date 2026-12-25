@@ -1,5 +1,16 @@
 source "$work/recovery.sh"
-for name in provider foreign mark pair cast; do
+# Both branches widen the first value, so the fallthrough call needs a cast.
+for name in branch fail; do
+  op=br_on_cast
+  if [[ $name == fail ]]; then op=br_on_cast_fail; fi
+  sed "s/br_on_cast/$op/" "$fixtures/branch.wat" >"$work/$name.wat"
+  sed 's/ref.cast (ref $t) //' "$work/$name.wat" | wasm-tools parse -o "$work/$name-invalid.wasm"
+  reject_recovery "$name-invalid" run
+  echo 'unsupported operand type at instruction 4' | cmp - "$work/$name-invalid.err"
+  wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"
+  recover_source "$name" "$name-all"
+done
+for name in provider foreign mark pair cast read; do
   wasm-tools parse "$fixtures/$name.wat" -o "$work/$name.wasm"
 done
 recover_source mark mark-all
@@ -7,8 +18,9 @@ recover_source pair pair-all
 recover_source mark mark-test test
 recover_source pair pair-read read
 recover_source cast cast-all
+recover_source read read-all
 cp "$fixtures"/{api,direct}.dx "$work/"
-compile_recovered mark-all pair-all mark-test pair-read api direct cast-all
+compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all
 recover_source mark-all mark-again
 recover_source direct direct-all
 compile_recovered mark-again direct-all
@@ -55,7 +67,7 @@ WAST
   binary_module api
   cat "$fixtures/calls.wast"
 } >"$work/check.wast"
-wasmtime wast "$work/check.wast"
+scripts=("$work/check.wast")
 
 for name in cast direct cast-all direct-all; do
   {
@@ -69,5 +81,15 @@ for name in cast direct cast-all direct-all; do
     echo '(assert_return (get $source "calls") (i32.const 8))'
     echo '(assert_return (get $source "marks") (i32.const 1))'
   } >"$work/$name.wast"
+  scripts+=("$work/$name.wast")
 done
-wasmtime wast "$work"/{cast,direct,cast-all,direct-all}.wast
+
+for name in branch fail branch-all fail-all read read-all; do
+  {
+    if [[ $name == read* ]]; then cat "$fixtures/read-host.wast"; fi
+    binary_module "$name"
+    if [[ $name == read* ]]; then cat "$fixtures/read.wast"; else cat "$fixtures/branch.wast"; fi
+  } >"$work/$name.wast"
+  scripts+=("$work/$name.wast")
+done
+wasmtime wast "${scripts[@]}"

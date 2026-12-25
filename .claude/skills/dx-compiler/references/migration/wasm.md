@@ -112,7 +112,8 @@ Tree shaking can remove earlier entries without changing the result.
 Run `wasm-interface` for all these recovery groups plus deep tail calls across modules.
 The [callback entry checker](../../../../../tests/wasm/callback-entry-recovery/check.dx) follows the global initializer, active table element and procedure body to the imported function.
 The [cast observer](../../../../../tests/wasm/callback-entry-recovery/cast.wast) calls returned functions and checks nullness, call counts and trap ordering.
-Use `callback-entry-recovery` for entries and erased casts or `callback-recovery` to include the remaining typed function reference cases.
+The [branch observer](../../../../../tests/wasm/callback-entry-recovery/branch.wast) distinguishes both returned functions by signature after the checker excludes additional functions.
+Use `callback-entry-recovery` for entries, erased casts and cast branches or `callback-recovery` to include the remaining typed function reference cases.
 Use `cli-imports cli-diagnostics cli-indirect-recovery` to check project loading, diagnostics and indirect dispatch without Node.
 When an open and a final function type have identical slots, name both types explicitly in the [WAST client](../../../../../tests/wasm/cli-indirect-recovery/open.wast).
 An abbreviated parameter and result list can resolve to the open type.

@@ -53,6 +53,26 @@
     ((Link (:or (LocalTee _) (RefCast _)) rest) (unchanged rest))
     (_ false)))
 
+(fn/private function-index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+  (match (list/find exports (lambda [item] (text/= (get item name) name)))
+    ((Some {kind (Function) index i}) i)
+    (_ (trap))))
+
+; The observer links every function and distinguishes the returned references by signature.
+; An additional function of the same type would make that test ambiguous.
+(fn/private inventory [(file text/T) (reader bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) (array/length items)) (_ (trap))))
+    (valid (match (wasm/imports bytes)
+      ((Ok (Empty)) (and (! reader) (= bodies 2)))
+      ((Ok (Link {descriptor (Function _)} (Empty)))
+        (let exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap)))
+          (and reader (= bodies 3)
+            (!= (function-index exports "known") (function-index exports "run")))))
+      (_ false)))]
+    (if valid () (do (cli/eprintln (text/format "Unexpected function inventory in " file)) (cli/exit 1)))))
+
 (fn/private casts [(file text/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
@@ -61,17 +81,13 @@
         (if (and (text/= n "next") (text/= m "mark")) 2 (trap)))
       (_ (trap))))
     (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
-    (index (lambda [(name text/T)] i32/T
-      (match (list/find exports (lambda [item] (text/= (get item name) name)))
-        ((Some {kind (Function) index i}) i)
-        (_ (trap)))))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
     (body (lambda [(name text/T)] (list/T wasm/Instruction)
-      (match (wasm/body-instructions bytes (array/get bodies (- (index name) imports)))
+      (match (wasm/body-instructions bytes (array/get bodies (- (function-index exports name) imports)))
         ((Ok ops) ops)
         (_ (trap)))))
     (known (match (body "known")
-      ((Link (RefFunc i) rest) (and (= i (index "answer")) (unchanged rest)))
+      ((Link (RefFunc i) rest) (and (= i (function-index exports "answer")) (unchanged rest)))
       (_ false)))
     (maybe (match (body "maybe")
       ((Link (Call _ i) rest) (and (= i 0) (unchanged rest)))
@@ -92,4 +108,10 @@
     (casts "cast.wasm")
     (casts "direct.wasm")
     (casts "cast-all.wasm")
-    (casts "direct-all.wasm")))
+    (casts "direct-all.wasm")
+    (inventory "branch.wasm" false)
+    (inventory "branch-all.wasm" false)
+    (inventory "fail.wasm" false)
+    (inventory "fail-all.wasm" false)
+    (inventory "read.wasm" true)
+    (inventory "read-all.wasm" true)))

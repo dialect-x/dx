@@ -1,0 +1,13 @@
+(module
+  (type $left (func (result i32)))
+  (type $right (func (param i32)))
+  (import "host" "read" (func $read (result (ref null $left))))
+  (func $answer (export "answer") (type $left) i32.const 42)
+  (func (export "known") (result funcref)
+    (block (result (ref $right))
+      ref.func $answer br_on_cast 0 funcref (ref $right) return)
+    drop ref.null func)
+  (func (export "run") (result funcref)
+    (block (result (ref func))
+      call $read br_on_cast_fail 0 funcref (ref null $right)
+      drop ref.null func return)))

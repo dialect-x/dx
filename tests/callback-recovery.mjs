@@ -4,7 +4,6 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
-  checkCastBranches(compile, assemble, recover, recoverAll)
   checkSubtypeBoundaries(compile, assemble, recover, recoverAll)
   checkLocalSubtypes(compile, assemble, recover, recoverAll)
   checkContravariantCalls(compile, assemble, recover)
@@ -1043,50 +1042,6 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
   `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
-}
-
-function checkCastBranches(compile, assemble, recover, recoverAll) {
-  // The label widens the first argument on both paths, even when the branch is skipped.
-  for (const op of ['br_on_cast', 'br_on_cast_fail']) {
-    const fixture = cast => assemble(`(module
-      (type $t (func))
-      (func $value (export "value") (type $t))
-      (func (export "run") (param funcref) (result funcref funcref)
-        ref.func $value local.get 0 ${op} 0 funcref (ref $t)
-        drop ${cast} call_ref $t
-        ref.func $value local.get 0))`)
-    const invalid = fixture('')
-    assert.equal(WebAssembly.validate(invalid), false)
-    assert.equal(recover(invalid, 'run'), 'invalid')
-    const valid = fixture('ref.cast (ref $t)')
-    for (const bytes of [valid, compile(recoverAll(valid))]) {
-      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-      for (const value of [null, api.value, api.run]) assert.deepEqual(api.run(value), [api.value, value])
-    }
-  }
-
-  const raw = assemble(`(module
-    (type $left (func (result i32)))
-    (type $right (func (param i32)))
-    (import "host" "read" (func $read (result (ref null $left))))
-    (func $answer (export "answer") (type $left) i32.const 42)
-    (func (export "known") (result funcref)
-      (block (result (ref $right))
-        ref.func $answer br_on_cast 0 funcref (ref $right) return)
-      drop ref.null func)
-    (func (export "run") (result funcref)
-      (block (result (ref func))
-        call $read br_on_cast_fail 0 funcref (ref null $right)
-        drop ref.null func return)))`)
-  for (const bytes of [raw, compile(recoverAll(raw))]) {
-    let calls = 0
-    const host = {read: () => ++calls === 1 ? api.answer : null}
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
-    assert.equal(api.known(), api.answer)
-    assert.equal(api.run(), api.answer)
-    assert.equal(api.run(), null)
-    assert.equal(calls, 2)
-  }
 }
 
 function checkFunctionCycles(compile, assemble, recover, recoverAll) {
