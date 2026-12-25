@@ -1,0 +1,119 @@
+; @module
+; Declares imports for `dx:web-echo-p3/service@0.1.0`.
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+(import std/pair)
+
+; Imports `wasi:http/types@0.3.0#[method]fields.get`.
+(import/fn raw--types--fields--get "wasi:http/types@0.3.0" "[method]fields.get" [i32/T i32/T i32/T i32/T] unit/T)
+
+; Calls `wasi:http/types@0.3.0#[method]fields.get` with typed values.
+(fn types--fields--get [(argument-0 wit-types/resource--fields) (argument-1 text/T)] (array/T byte-array/T)
+  (let/* [
+    (payload--argument-1 (wit-types/encode-text argument-1))
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))
+    (lowered--argument-1 (wit-types/lower-bytes payload--argument-1))]
+    (do
+      (wit-types/begin-import)
+      (raw--types--fields--get (wit-types/borrow--fields argument-0) (get lowered--argument-1 start) (get lowered--argument-1 size) address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (wit-types/read-list--list--u8 (memory/load-i32 wit-types/abi-memory :offset 0 address) (memory/load-i32 wit-types/abi-memory :offset 4 address)))))
+
+; Imports `wasi:http/types@0.3.0#[method]request.get-headers`.
+(import/fn raw--types--request--get-headers "wasi:http/types@0.3.0" "[method]request.get-headers" [i32/T] i32/T)
+
+; Calls `wasi:http/types@0.3.0#[method]request.get-headers` with typed values.
+(fn types--request--get-headers [(argument-0 wit-types/resource--request)] wit-types/resource--fields
+  (wit-types/of-own--fields (raw--types--request--get-headers (wit-types/borrow--request argument-0))))
+
+; Imports `wasi:http/types@0.3.0#[method]request.get-method`.
+(import/fn raw--types--request--get-method "wasi:http/types@0.3.0" "[method]request.get-method" [i32/T i32/T] unit/T)
+
+; Calls `wasi:http/types@0.3.0#[method]request.get-method` with typed values.
+(fn types--request--get-method [(argument-0 wit-types/resource--request)] wit-types/variant--method
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 16))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--types--request--get-method (wit-types/borrow--request argument-0) address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant wit-types/variant--method case-get)) (1 (variant wit-types/variant--method case-head)) (2 (variant wit-types/variant--method case-post)) (3 (variant wit-types/variant--method case-put)) (4 (variant wit-types/variant--method case-delete)) (5 (variant wit-types/variant--method case-connect)) (6 (variant wit-types/variant--method case-options)) (7 (variant wit-types/variant--method case-trace)) (8 (variant wit-types/variant--method case-patch)) (9 (variant wit-types/variant--method case-other (wit-types/read-text (memory/load-i32 wit-types/abi-memory :offset 4 address) (memory/load-i32 wit-types/abi-memory :offset 8 address)))) (_ (trap))))))
+
+; Imports `wasi:http/types@0.3.0#[method]request.get-path-with-query`.
+(import/fn raw--types--request--get-path-with-query "wasi:http/types@0.3.0" "[method]request.get-path-with-query" [i32/T i32/T] unit/T)
+
+; Calls `wasi:http/types@0.3.0#[method]request.get-path-with-query` with typed values.
+(fn types--request--get-path-with-query [(argument-0 wit-types/resource--request)] (option/T text/T)
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 16))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--types--request--get-path-with-query (wit-types/borrow--request argument-0) address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (option/T text/T) None)) (1 (variant (option/T text/T) Some (wit-types/read-text (memory/load-i32 wit-types/abi-memory :offset 4 address) (memory/load-i32 wit-types/abi-memory :offset 8 address)))) (_ (trap))))))
+
+; Imports `wasi:http/types@0.3.0#[method]response.set-status-code`.
+(import/fn raw--types--response--set-status-code "wasi:http/types@0.3.0" "[method]response.set-status-code" [i32/T i32/T] i32/T)
+
+; Calls `wasi:http/types@0.3.0#[method]response.set-status-code` with typed values.
+(fn types--response--set-status-code [(argument-0 wit-types/resource--response) (argument-1 i32/T)] (result/T unit/T unit/T)
+  (match (raw--types--response--set-status-code (wit-types/borrow--response argument-0) argument-1) (0 (variant (result/T unit/T unit/T) Ok ())) (1 (variant (result/T unit/T unit/T) Err ())) (_ (trap))))
+
+; Imports `wasi:http/types@0.3.0#[static]fields.from-list`.
+(import/fn raw--types--fields--from-list "wasi:http/types@0.3.0" "[static]fields.from-list" [i32/T i32/T i32/T] unit/T)
+
+; Calls `wasi:http/types@0.3.0#[static]fields.from-list` with typed values.
+(fn types--fields--from-list [(argument-0 (array/T (pair/T text/T byte-array/T)))] (result/T wit-types/resource--fields wit-types/variant--header-error)
+  (let/* [
+    (payload--argument-0 argument-0)
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 24))
+    (address (+ area 0))
+    (lowered--argument-0 (wit-types/lower-list--tuple--2--string--list--u8 payload--argument-0))]
+    (do
+      (wit-types/begin-import)
+      (raw--types--fields--from-list (get lowered--argument-0 start) (get lowered--argument-0 size) address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T wit-types/resource--fields wit-types/variant--header-error) Ok (wit-types/of-own--fields (memory/load-i32 wit-types/abi-memory :offset 4 address)))) (1 (variant (result/T wit-types/resource--fields wit-types/variant--header-error) Err (match (memory/load-byte wit-types/abi-memory :offset 4 address) (0 (variant wit-types/variant--header-error case-invalid-syntax)) (1 (variant wit-types/variant--header-error case-forbidden)) (2 (variant wit-types/variant--header-error case-immutable)) (3 (variant wit-types/variant--header-error case-size-exceeded)) (4 (variant wit-types/variant--header-error case-other (match (memory/load-byte wit-types/abi-memory :offset 8 address) (0 (variant (option/T text/T) None)) (1 (variant (option/T text/T) Some (wit-types/read-text (memory/load-i32 wit-types/abi-memory :offset 12 address) (memory/load-i32 wit-types/abi-memory :offset 16 address)))) (_ (trap))))) (_ (trap))))) (_ (trap))))))
+
+; Imports `wasi:http/types@0.3.0#[static]request.consume-body`.
+(import/fn raw--types--request--consume-body "wasi:http/types@0.3.0" "[static]request.consume-body" [i32/T i32/T i32/T] unit/T)
+
+; Calls `wasi:http/types@0.3.0#[static]request.consume-body` with typed values.
+(fn types--request--consume-body [(argument-0 wit-types/resource--request) (argument-1 wit-types/future--result--unit--variant--error-code)] (pair/T wit-types/stream--u8 wit-types/future--result--option--own--fields--variant--error-code)
+  (let/* [
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (raw--types--request--consume-body (wit-types/take--request argument-0) (wit-types/take--future--result--unit--variant--error-code argument-1) address)
+      (wit-types/release-area area 8)
+      (new pair/T (wit-types/of-own--stream--u8 (memory/load-i32 wit-types/abi-memory :offset 0 address)) (wit-types/of-own--future--result--option--own--fields--variant--error-code (memory/load-i32 wit-types/abi-memory :offset 4 address))))))
+
+; Imports `wasi:http/types@0.3.0#[static]response.new`.
+(import/fn raw--types--response--new "wasi:http/types@0.3.0" "[static]response.new" [i32/T i32/T i32/T i32/T i32/T] unit/T)
+
+; Calls `wasi:http/types@0.3.0#[static]response.new` with typed values.
+(fn types--response--new [(argument-0 wit-types/resource--fields) (argument-1 (option/T wit-types/stream--u8)) (argument-2 wit-types/future--result--option--own--fields--variant--error-code)] (pair/T wit-types/resource--response wit-types/future--result--unit--variant--error-code)
+  (let/* [
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))
+    ([flat--argument-1-0 flat--argument-1-1] (match argument-1
+      ((None) (pair/make 0 0))
+      ((Some case-value) (pair/make 1 (wit-types/take--stream--u8 case-value)))))]
+    (do
+      (raw--types--response--new (wit-types/take--fields argument-0) flat--argument-1-0 flat--argument-1-1 (wit-types/take--future--result--option--own--fields--variant--error-code argument-2) address)
+      (wit-types/release-area area 8)
+      (new pair/T (wit-types/of-own--response (memory/load-i32 wit-types/abi-memory :offset 0 address)) (wit-types/of-own--future--result--unit--variant--error-code (memory/load-i32 wit-types/abi-memory :offset 4 address))))))

@@ -493,7 +493,17 @@ Declare every case of an imported variant because component types must match exa
 Send the response with `response-outparam.set` before writing more body than the host can buffer.
 Drop the body stream before calling `outgoing-body.finish`.
 Drop an unfinished body after an error so that the client does not receive a complete response.
-The `web-echo` command group checks responses, a one-megabyte echo and a request that ends early.
+
+The [WASI 0.3 service](../../app/web-echo-p3/main.dx) exports `wasi:http/handler`.
+Build it with the same target in `app/web-echo-p3` and run it with `wasmtime serve -S p3`.
+For `POST /echo`, pass the stream and trailers future from `request.consume-body` directly to `response.new`.
+This lets the host stream the upload back while the component handles another request.
+Copy the `Trailer` declarations into the response so the HTTP/1.1 host sends those fields to clients that accept trailers.
+The handler signals successful handoff through the request completion future and drops the separate transmission future because it needs no delivery receipt.
+For fixed replies, write the bytes, close the stream and finish the trailers future in `after-return`.
+
+The `web-echo` command group checks both services against the same routes, a one-megabyte echo and a request that ends early.
+On WASI 0.3 it also checks that a client can read a chunk and get a separate greeting before sending the final trailer.
 
 ### WASI HTTP client
 

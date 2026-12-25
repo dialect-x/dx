@@ -5,18 +5,22 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx echo XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
-cd "$repo/app/web-echo"
-"$repo/dx" deps --workspace "$repo" --wit --target service --check-adapters main
-"$repo/dx" build --workspace "$repo" --target service -o "$work/service.wasm"
+check_service() {
+  local app=$1
+  cd "$repo/app/$app"
+  "$repo/dx" deps --workspace "$repo" --wit --target service --check-adapters main
+  "$repo/dx" build --workspace "$repo" --target service -o "$work/$app.wasm"
 
-python3 -I - "$work/service.wasm" <<'PYTHON'
+  python3 -I - "$work/$app.wasm" "$app" <<'PYTHON'
 import http.client
 import re
 import socket
 import subprocess
 import sys
 
-server = subprocess.Popen(("wasmtime", "serve", "-W", "gc=y,tail-call=y,function-references=y",
+p3 = sys.argv[2] == "web-echo-p3"
+options = ("-S", "p3") if p3 else ()
+server = subprocess.Popen(("wasmtime", "serve", *options, "-W", "gc=y,tail-call=y,function-references=y",
                            "--addr", "127.0.0.1:0", sys.argv[1]), stderr=subprocess.PIPE)
 try:
     # Wasmtime reports the port it chose before it accepts requests.
@@ -53,6 +57,21 @@ try:
     assert request("POST", "/echo", b"a", demo * 2) == (200, binary, None, b"a")
     assert request("POST", "/echo", b"a", [("content-type", b"\xff")]) == (200, binary, None, b"a")
 
+    if p3:
+        # Keep the upload open until the first chunk and a separate greeting arrive.
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as client:
+            client.sendall(b"POST /echo HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n"
+                           b"trailer: x-check\r\nte: trailers\r\nconnection: close, te\r\n\r\n3\r\nabc\r\n")
+            response = http.client.HTTPResponse(client)
+            response.begin()
+            assert response.status == 200 and response.chunked
+            assert response.read(3) == b"abc"
+            assert request("GET", "/")[0] == 200
+            client.sendall(b"0\r\nx-check: passed\r\n\r\n")
+            # HTTPResponse.read discards trailers, so inspect the final chunk directly.
+            assert response.fp.read().lower() == b"\r\n0\r\nx-check: passed\r\n\r\n"
+            response.close()
+
     # A request body that ends early must not produce a complete response.
     with socket.create_connection(("127.0.0.1", port), timeout=20) as client:
         client.sendall(b"POST /echo HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\npartial")
@@ -66,4 +85,8 @@ finally:
     server.kill()
     server.communicate()
 PYTHON
-echo 'WASI HTTP service checks passed'
+  echo "$app service checks passed"
+}
+
+check_service web-echo
+check_service web-echo-p3

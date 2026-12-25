@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Build the HTTP echo service for WASI 0.3 from generated adapters.
-Pass the request body and trailers through as a stream and a future, and compare the service with the WASI 0.2 version.
+Build the HTTP fetch command for WASI 0.3 from generated adapters.
+Compare streaming, error reporting and truncated responses with the WASI 0.2 client.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
@@ -201,6 +201,7 @@ The [WASI HTTP service](docs/spec/components.md#wasi-http-service) implements `i
 The [WASI fetch command](docs/spec/components.md#wasi-http-client) sends requests through `outgoing-handler` and waits with a pollable.
 [Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.
 A component can [import and export the same interface](docs/spec/components.md#interfaces-on-both-sides-of-a-world) to wrap another implementation.
+The [WASI 0.3 echo service](app/web-echo-p3/main.dx) forwards the request stream and trailers future directly to the response.
 An asynchronous export can [continue after it returns](docs/spec/components.md#continuing-after-an-export-returns) to write a stream or future that it handed out.
 Generated adapters [call and export asynchronous functions](docs/spec/components.md#asynchronous-functions) one at a time.
 A component can [read a byte stream](docs/spec/components.md#byte-streams) from another component or pass it on.

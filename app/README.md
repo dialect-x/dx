@@ -42,6 +42,9 @@ It greets `GET /` and streams the body of `POST /echo` back with its content typ
 )
 ```
 
+The [WASI 0.3 service](web-echo-p3/main.dx) serves the same routes and forwards request trailers.
+To run it with Wasmtime 48, change the build directory to `app/web-echo-p3` and add `-S p3` after `wasmtime serve`.
+
 Send it a request from another terminal.
 
 ```sh

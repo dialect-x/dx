@@ -1,0 +1,91 @@
+; @module
+; Serves a greeting and an echo endpoint through the WASI HTTP handler.
+
+(import incoming)
+(import wit-type)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Labels the fixed text responses.
+(fn/private plain [] Header (pair/make "content-type" (encoded "text/plain; charset=utf-8")))
+
+; Pairs a response header name with its value.
+(type/alias Header (pair/T text/T byte-array/T))
+
+(fn/private encoded [(value text/T)] byte-array/T
+  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
+
+; Represents the result of handling one request.
+(type/alias Response (result/T wit-type/resource--response wit-type/variant--error-code))
+
+(fn/private fields [(headers (array/T Header))] wit-type/resource--fields
+  (match (incoming/types--fields--from-list headers) ((Ok value) value) (_ (trap))))
+
+; Sends fixed content once the host can read the response.
+(fn/private reply [(request wit-type/resource--request) (status i32/T) (message text/T) (headers (array/T Header))] Response
+  (let/* [
+    (_ (wit-type/drop--request request))
+    ([writer body] (wit-type/create--stream--u8))
+    ([finish trailers] (wit-type/create--future--result--option--own--fields--variant--error-code))
+    ([response sent] (incoming/types--response--new (fields headers) (variant _ Some body) trailers))
+    (_ (match (incoming/types--response--set-status-code response status) ((Ok _) ()) (_ (trap))))]
+    (do
+      (wit-type/drop--future--result--unit--variant--error-code sent)
+      (wit-type/after-return (lambda []
+        (do
+          (wit-type/write--stream--u8 writer (encoded message))
+          (wit-type/close--stream--u8 writer)
+          (wit-type/write--future--result--option--own--fields--variant--error-code finish (variant _ Ok (variant _ None)))
+          ())))
+      (variant _ Ok response))))
+
+; Preserves a single UTF-8 content type and declares the trailers for HTTP/1.1.
+(fn/private echo-headers [(request wit-type/resource--request)] wit-type/resource--fields
+  (let/* [
+    (headers (incoming/types--request--get-headers request))
+    (values (incoming/types--fields--get headers "content-type"))
+    (names (incoming/types--fields--get headers "trailer"))
+    (_ (wit-type/drop--fields headers))
+    (fallback (encoded "application/octet-stream"))
+    (content (match values
+      ((:array value) (match (utf8/decode value) ((Ok _) value) (_ fallback)))
+      (_ fallback)))
+    (declarations (array/map names (lambda [name] (pair/make "trailer" name))))]
+    (fields (array/prepend (pair/make "content-type" content) declarations))))
+
+; Transfers both readable handles to the response without copying body bytes.
+(fn/private echo [(request wit-type/resource--request)] Response
+  (let/* [
+    (headers (echo-headers request))
+    ([finish received] (wit-type/create--future--result--unit--variant--error-code))
+    ([body trailers] (incoming/types--request--consume-body request received))
+    ([response sent] (incoming/types--response--new headers (variant _ Some body) trailers))]
+    (do
+      (wit-type/drop--future--result--unit--variant--error-code sent)
+      (wit-type/after-return (lambda []
+        (do
+          (wit-type/write--future--result--unit--variant--error-code finish (variant _ Ok ()))
+          ())))
+      (variant _ Ok response))))
+
+; Routes a WASI HTTP request and transfers ownership of the response to the host.
+(fn handler--handle [(request wit-type/resource--request)] Response
+  (let/* [
+    (target (match (incoming/types--request--get-path-with-query request) ((Some value) value) (_ "/")))
+    (path (match (text/split-once target "?") ((Some [before _]) before) (_ target)))
+    (method (incoming/types--request--get-method request))
+    (refuse (lambda [(allowed text/T)]
+      (reply request 405 "Method not allowed\n" (array/literal Header (plain) (pair/make "allow" (encoded allowed))))))]
+    (match path
+      ("/" (match method
+        ((:or (case-get) (case-head)) (reply request 200 "Hello from dX\n" (array/literal Header (plain))))
+        (_ (refuse "GET, HEAD"))))
+      ("/echo" (match method
+        ((case-post) (echo request))
+        (_ (refuse "POST"))))
+      (_ (reply request 404 "Not found\n" (array/literal Header (plain)))))))
