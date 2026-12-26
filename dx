@@ -3072,10 +3072,10 @@ else
       optimization=-O0
     fi
     [[ -f $runtime ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
-    write_grants "${grants[@]}" | xxd -i -n dx_env_names > "$work/env-names.h"
+    write_grants ${grants[@]+"${grants[@]}"} | xxd -i -n dx_env_names > "$work/env-names.h"
     printf '%s\0' "$grant_dir" | xxd -i -n dx_directory > "$work/directory.h"
     printf 'static const bool dx_writable = %s;\n' "$dir_writable" >> "$work/directory.h"
-    write_grants "${programs[@]}" | xxd -i -n dx_paths > "$work/run-paths.h"
+    write_grants ${programs[@]+"${programs[@]}"} | xxd -i -n dx_paths > "$work/run-paths.h"
     if [[ $format == native ]]; then
       xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
     fi

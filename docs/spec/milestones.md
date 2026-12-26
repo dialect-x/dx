@@ -9,6 +9,7 @@ Use the [release example](../../releases/v0.5.1.md) in an empty directory outsid
 
 - Discover tests without arguments and apply a checked edit with Apple's Bash on Apple Silicon macOS.
 - Check that launcher cleanup preserves the caller's directory on Bash 3.2.
+- Reject a mismatched archive or a failed smoke test before switching the installed launcher.
 - Cancel a running expression immediately after submission and run the next expression on Linux amd64.
 - Compare resident tests with fresh runs across a long sequence of edits and verify that a stalled reply still times out.
 - Install the same Linux-built archive on both platforms and check the tagged and latest downloads after publication.

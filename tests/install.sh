@@ -48,16 +48,17 @@ dx help --sexp std/array/map | grep -F '(member "std/array/map"'
 dx upgrade --help | grep -F 'dx upgrade'
 dx upgrade
 [[ $(readlink "$bin") == "$current" ]]
+mkdir caller
 for fault in offline invalid mismatch; do
-  if FAULT=$fault dx upgrade; then exit 1; fi
-  [[ $(readlink "$bin") == "$current" ]]
+  if env FAULT="$fault" work="$PWD/caller" stage="$PWD/caller" link="$PWD/caller" dx upgrade; then exit 1; fi
+  [[ -d caller && $(readlink "$bin") == "$current" ]]
 done
 # A valid archive checksum cannot establish that the packaged compiler works.
 mkdir broken
 tar -xzf "$RELEASE/dx-tools.tar.gz" -C broken
 printf invalid >| broken/dx-tools/lib/dx.wasm
-(
-  cd broken
+pack_fixture() (
+  cd "$1"
   tar -czf dx-tools.tar.gz dx-tools
   if [[ $(uname -s) == Darwin ]]; then
     shasum -a 256 dx-tools.tar.gz > dx-tools.tar.gz.sha256
@@ -65,9 +66,30 @@ printf invalid >| broken/dx-tools/lib/dx.wasm
     sha256sum dx-tools.tar.gz > dx-tools.tar.gz.sha256
   fi
 )
+pack_fixture broken
 if RELEASE="$work/broken" dx upgrade 2> broken.log; then exit 1; fi
 [[ -s broken.log && $(readlink "$bin") == "$current" ]]
 [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
+# The toolchain must also run the smoke program before replacing the old launcher.
+mkdir rejected
+mv broken/dx-tools rejected/
+cp "$RELEASE/dx.wasm" rejected/dx-tools/lib/dx.wasm
+mv rejected/dx-tools/dx rejected/dx-tools/original
+cat > rejected/dx-tools/dx <<'FAIL'
+#!/usr/bin/env bash
+if [[ $1 == run && $2 == smoke.dx ]]; then
+  echo 'Simulated smoke failure' >&2
+  exit 1
+fi
+exec "${0%/*}/original" "$@"
+FAIL
+chmod +x rejected/dx-tools/dx
+pack_fixture rejected
+if RELEASE="$work/rejected" dx upgrade 2> rejected.log; then exit 1; fi
+grep -Fxq 'Simulated smoke failure' rejected.log
+[[ $(readlink "$bin") == "$current" && -x $current ]]
+[[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
+dx help run >/dev/null
 # Make the installed checksum stale while keeping a running process on the old tree.
 echo old >| "${current%/*}/archive.sha256"
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then

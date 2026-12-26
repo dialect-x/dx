@@ -60,6 +60,7 @@ The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 The [archive test](../../tests/release.sh) checks both published digests and the release channel before running two independent checks.
 The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
+Verify that a wrong checksum and a failed sample program leave the existing launcher working and preserve the caller's directories.
 On Linux amd64 with multiple CPUs, both jobs run at once with separate temporary homes and caches.
 Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to request parallel execution.
 The project check covers source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
