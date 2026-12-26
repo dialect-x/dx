@@ -96,7 +96,7 @@ expression_reply() {
   if [[ $size == preview ]]; then
     exec 3>&-
     : >"$work/preview"
-    if [[ -n $native ]]; then
+    if [[ -n $native || ! -f $repo/tools/eval-runtime.mjs ]]; then
       cat >/dev/null
       echo 'missing native display helper' >&2
       return 1
@@ -397,8 +397,8 @@ expression_query() {
     expression_usage "$@"
   fi
   local lines= terminal=
-  if [[ ! -f $repo/tools/bootstrap.sh && ( $OSTYPE == darwin* ||
-        ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -x $repo/lib/test-host ) ) ]] &&
+  if [[ ! -f $repo/tools/bootstrap.sh ]] &&
+      { apple_tools || { linux_tools && [[ ! -x $repo/lib/test-host ]]; }; } &&
       commands_available head od wc mkfifo; then portable=1; fi
   if [[ $# == 0 && ( -n $portable || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ) && ! -d /dev/stdin ]]; then
     lines=1

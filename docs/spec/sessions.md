@@ -31,7 +31,7 @@ Later edits keep the same worker and the [launcher tests](../../tests/local-comp
 
 On Linux amd64 with Bash 5 and procfs or Apple Silicon macOS with the system Bash, an installation without the native build host uses the [portable session host](../../tools/portable-session.sh) for direct layouts.
 On macOS the launcher opens two private pipes, unlinks their names and compares directory device and inode numbers between requests.
-An installed Linux amd64 checker running under Bash 3.2 or 4 uses the same pipes for `dx check --stdio`.
+A Linux amd64 installation under Bash 3.2 or 4 uses the same pipes for check, build and test sessions.
 The Linux launcher with Bash 5 and procfs uses a coprocess and compares each directory with its open descriptor.
 Both launchers keep the selected compiler image for the lifetime of the session.
 A source checkout with only the compiler seed in `lib/` can also run `dx check --stdio FILE` and `dx build --stdio FILE` this way.

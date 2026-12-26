@@ -8,6 +8,38 @@ export package
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+# Compare every archive member, including duplicate paths and directory entries.
+expected_members() {
+  local file name
+  printf '%s\n' dx-tools/{,compiler/,lib/,std/,tools/,tools/operation/}
+  sed 's|^|dx-tools/|' "$repo/tests/release-files.txt"
+  for file in "$repo"/std/*.dx; do
+    [[ $file == *.test.dx || ! -f $file || -L $file ]] || printf 'dx-tools/std/%s\n' "${file##*/}"
+  done
+  while IFS= read -r name; do
+    printf 'dx-tools/lib/eval-%s.wasm\n' "$name"
+  done < "$repo/tools/eval-helpers.txt"
+}
+expected_members | LC_ALL=C sort > expected-members
+tar -tzf "$package/dx-tools.tar.gz" | LC_ALL=C sort > members
+if grep -Ei '\.[cm]?js$' members >&2; then
+  echo 'Unexpected JavaScript in the release archive' >&2
+  exit 1
+fi
+diff -u expected-members members
+tar -xzf "$package/dx-tools.tar.gz"
+# Check the copied sources as well as their names so a stale installer cannot hide behind a valid checksum.
+while IFS= read -r member; do
+  case $member in */) continue ;; esac
+  [[ -f $member && ! -L $member ]] || { echo "Expected a regular file at $member" >&2; exit 1; }
+  # The compiler produces the library artifacts and operation examples during distribution.
+  case $member in dx-tools/lib/*|dx-tools/tools/operation/*) continue ;; esac
+  cmp "$repo/${member#dx-tools/}" "$member"
+done < members
+if grep -En '(^|[[:space:];])(exec[[:space:]]+)?node[[:space:]]+(-[ep]|--eval|--print)([[:space:]]|=)' dx-tools/{dx,install.sh,tools/*.sh} >&2; then
+  echo 'Unexpected inline JavaScript in the release archive' >&2
+  exit 1
+fi
 mkdir bin
 cat > bin/curl <<'CURL'
 #!/usr/bin/env bash
@@ -100,9 +132,8 @@ grep -Fq 'failed to parse WebAssembly module' err
 unset WASMTIME_C_API
 export DX_COMPILER="$package/dx.wasm" DX_CACHE_DIR="$work/cache" XDG_DATA_HOME="$work/data"
 export launcher="$repo/dx"
-# The Apple checkout uses the JavaScript host for plain builds and the installed launcher uses the scalar relay.
+# Use the installed launcher in the package test and the checkout in the independent comparison.
 if [[ $OSTYPE == darwin* && ${2-} != --checkout ]]; then
-  tar -xzf "$package/dx-tools.tar.gz"
   export launcher="$work/dx-tools/dx"
 fi
 mkdir -p tools docs/spec releases

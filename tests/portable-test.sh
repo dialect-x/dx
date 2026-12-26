@@ -54,6 +54,12 @@ grep -Fx 'ok second.test.dx · edited' out
 grep -Fx '1 passed, 0 failed, 1 file error' out
 grep -F 'test expects bool/T, got i32/T' err
 
+# A portable install needs no native test host to report missing files.
+reject 'missing suite.dx'
+[[ ! -s out && $(<err) == 'Missing test input: missing suite.dx' ]] || exit 1
+reject --list second.test.dx 'missing page.md'
+[[ ! -s out && $(<err) == 'Missing test input: missing page.md' ]] || exit 1
+
 mkdir imports
 printf '%s\n' '(import/global seed "theme" "seed" i32/T)' '(test "reads" (= (global/get seed) 42))' \
   > imports/a.test.dx

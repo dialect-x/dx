@@ -185,7 +185,7 @@ With procfs available, portable Linux amd64 packages and seed-only checkouts can
 Both runners report missing host imports directly, including in resident sessions.
 Tests can exercise `std/cli` filesystem errors without Node.
 The runner grants no directories to the guest, even when the compiler reads sources from a workspace.
-The portable runner still uses Node for valid WASI Preview 1 calls outside the adapter's subset.
+For WASI Preview 1 calls outside the portable adapter's subset, use the native Linux amd64 host or a source checkout with Node.
 Each test gets a fresh module instance, including fresh globals and memory.
 A module start function runs on each instantiation.
 A function called `main` is not invoked automatically.

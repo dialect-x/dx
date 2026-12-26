@@ -33,7 +33,7 @@ case ${FAULT-}:${1##*/} in
 esac
 FAKE
 chmod +x bin/curl
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
   : > "$HOME/node.log"
   cat >bin/node <<'BLOCK'
 #!/bin/sh
@@ -43,6 +43,34 @@ BLOCK
   chmod +x bin/node
   ln -s node bin/npm
   ln -s node bin/npx
+fi
+# Exercise the portable Linux branch without the optional validator or an architecture-specific host.
+if [[ $OSTYPE == linux* && $BASH_VERSINFO -ge 5 ]]; then
+  (
+    source "$repo/tests/release-loop.sh"
+    helpers=$work/bin
+    work=$work/portable-linux
+    mkdir -p "$work/path" "$work/home"
+    for tool in env sh bash readlink mkdir rmdir timeout chmod mv cp cmp tar gzip sha256sum stat od head tail perl mktemp date \
+        rm cat touch diff ln link find dirname basename wasmtime uname wc tr xargs sed cut awk sort sleep grep mkfifo flock realpath; do
+      ln -s "$(type -P "$tool")" "$work/path/$tool"
+    done
+    export HOME=$work/home HOSTTYPE=portable DX_CACHE_DIR="$work/compiler cache"
+    export PATH="$HOME/.local/bin:$helpers:$work/path"
+    cd "$work"
+    if type -P wasm-tools >/dev/null; then exit 1; fi
+    bash "$repo/install.sh"
+    [[ $(command -v dx) == "$HOME/.local/bin/dx" ]] || exit 1
+    check_portable_example
+    cd "$work/portable example"
+    compiler=$(readlink "$HOME/.local/bin/dx")
+    compiler=${compiler%/*}/dx-tools/lib/dx.wasm
+    expect 4 dx run --compiler "$compiler" shipment.dx
+    expect '{"ok":true}' dx check --stdio shipment.dx <<<check
+    expect '{"ok":true}' dx build --compiler "$compiler" --stdio shipment.dx -o session.wasm <<<build
+    cmp shipment.wasm session.wasm
+    [[ ! -s $HOME/node.log ]] || exit 1
+  )
 fi
 bin=$HOME/.local/bin/dx
 echo existing > "$bin"
@@ -396,22 +424,20 @@ printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/pr
 chmod +x sample.dx
 [[ $(./sample.dx) == 42 ]] || exit 1
 [[ $(dx run sample.dx) == 42 ]] || exit 1
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
-  # Check the managed launcher first and then set aside the fallback scripts in a separate copy.
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+  # Check the managed launcher first and then exercise a direct copy of the unmodified installation.
   # Bash 3.2 propagates failure from a function call even when it would ignore a bare subshell.
   check_portable_install() (
     source "$repo/tests/release-loop.sh"
     check_portable_example
     work=$work/standalone
-    mkdir -p "$work/fallbacks"
+    mkdir "$work"
     cp -R "${updated%/*}/dx-tools" "$work/"
-    for script in "$work/dx-tools/tools/"*.mjs; do
-      if [[ -f $script ]]; then mv "$script" "$work/fallbacks/"; fi
-    done
     [[ -z $(find "$work/dx-tools" \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print -quit) ]] || exit 1
     export PATH="$work/dx-tools:$PATH"
     [[ $(command -v dx) == "$work/dx-tools/dx" ]] || exit 1
     check_package_example "$RELEASE/dx.wasm"
+    check_archive_example "$work/dx-tools/lib/dx.wasm"
     check_factory_example
     check_mapping_example "$work/dx-tools/lib/dx.wasm"
     check_portable_example
@@ -444,14 +470,14 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   grep -Fq WASMTIME_C_API sdk.log
   [[ $(readlink "$bin") == "$updated" && $(dx run sample.dx) == 42 ]]
   prior_tools=${updated%/*}/dx-tools/tools
-  portable_modules=$(find "$prior_tools" -name '*.mjs' | sort)
-  [[ -f $prior_tools/eval.mjs ]]
+  portable_modules=$(find "$prior_tools" -type f | sort)
+  [[ -f $prior_tools/eval-command.sh && ! -e $prior_tools/eval.mjs ]] || exit 1
   export WASMTIME_C_API=$sdk
   dx upgrade
   active=$(readlink "$bin")
   [[ $active != "$updated" && -x $updated ]]
   [[ -z $(find "${active%/*}/dx-tools/tools" -name '*.mjs' -print -quit) ]]
-  [[ $(find "$prior_tools" -name '*.mjs' | sort) == "$portable_modules" ]]
+  [[ $(find "$prior_tools" -type f | sort) == "$portable_modules" ]] || exit 1
   [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
   CC=false dx upgrade
   [[ $(readlink "$bin") == "$active" ]]
@@ -471,6 +497,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     check_reader_example
     check_effect_example --native
     check_package_example "$RELEASE/dx.wasm"
+    check_archive_example "${active%/*}/dx-tools/lib/dx.wasm"
     check_factory_example
     release_project
     dx build main.dx -o main.wasm
@@ -491,7 +518,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     mkdir -p "$HOME"
     bash < "$repo/install.sh"
     "$HOME/.local/bin/dx" test answer.test.dx | grep -F '1 passed, 0 failed'
-    [[ ! -s $HOME/node.log ]]
+    [[ ! -s $HOME/node.log ]] || exit 1
   )
 fi
 [[ ! -s $HOME/node.log ]] || { cat "$HOME/node.log" >&2; exit 1; }

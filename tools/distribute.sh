@@ -25,11 +25,7 @@ for file in "$repo"/std/*.dx; do
 done
 cp -- "${standard[@]}" "$out/std/"
 tools=(
-  artifact.mjs build-session.mjs cache-dir.mjs check-session.mjs check-source.mjs compile-evaluator.mjs component.mjs
-  documentation.mjs eval.mjs eval-runtime.mjs fetch.sh local-compiler.mjs
-  standalone-cache.mjs
-  standalone-session.mjs standalone.mjs test-compiler.mjs test-discovery.mjs test-runtime.mjs test.mjs
-  transfer.mjs version.txt
+  fetch.sh version.txt
   host-import.dx locate.dx size.dx provider.dx provider-report.dx wit.dx wit-binding.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt
@@ -53,8 +49,6 @@ compile_entry() {
 compile_entry tools unpack-builds build > "$work/unpack.wasm"
 compile_entry compiler target-entry build -- --batch dependency-report.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" target-entry.wasm dependency-report.wasm
-compile_entry pkg documentation-reader module > "$out/lib/documentation-reader.wasm"
-compile_entry tools test-discovery module > "$out/lib/test-discovery.wasm"
 compile_entry pkg check-flow build > "$out/lib/check-flow.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 compile_entry pkg help build > "$out/lib/help.wasm"

@@ -3,7 +3,7 @@ set -euC -o pipefail
 unset CDPATH
 package=false
 if [[ ${1-} == --package ]]; then
-  [[ $# == 2 && -n $2 ]] || exit 2
+  [[ ( $# == 2 || ( $# == 3 && $3 == --native ) ) && -n $2 ]] || exit 2
   package=true
   shift
 fi
@@ -366,10 +366,10 @@ fi
 # The verifier gets its own working compiler after the offline invocations have finished.
 if [[ $# != 0 ]]; then export DX_COMPILER="$root/lib/dx.wasm"; fi
 export DX_CACHE_DIR="$work/verify"
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] && { ! $package || [[ ${2-} == --native ]]; }; then
   "$root/dx" run --read-dir "$work/pages" "$repo/verify/help.dx" ${pages[@]+"${pages[@]}"}
 else
-  # Only the Linux amd64 launcher embeds the directory host.
+  # The portable archive can verify the same pages with the standalone Wasmtime command.
   "$root/dx" build "$repo/verify/help.dx" -o "$work/help.wasm"
   wasmtime run --dir "$work/pages::." "$work/help.wasm" ${pages[@]+"${pages[@]}"}
 fi

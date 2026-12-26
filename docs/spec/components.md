@@ -830,7 +830,7 @@ A WIT edit needs no new core compilation but always goes through component encod
 The [report command](../../tools/component-report.dx) reads the declarations, explicit provider manifests and the public WIT graph of the encoded component.
 After reading the manifests it joins the remaining lines with [text/join-iter](../../.claude/skills/dx/references/standard-library/text.md) to preserve blank lines in the WIT graph.
 It shares [provider checks](../../tools/provider-report.dx) with the portable launcher.
-The native installer removes the JavaScript component launcher from the staged toolchain.
+Both installed launchers use the [component command](../../tools/component-command.sh) from the same archive.
 
 For a component containing a compile-time expression, the native build host handles the compiler's scalar requests before returning the complete input report.
 The launcher checks output aliases against both dX and WIT inputs and publishes by rename from the destination directory.

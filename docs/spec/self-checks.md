@@ -84,9 +84,13 @@ The [installer check](../../tests/install.sh) exercises upgrades and failed down
 The project check [reproduces the extracted toolchain](../guide/compiler.md#reproduce-a-downloaded-toolchain) before the first installed command can change it.
 The [offline check](../../tests/offline-help.sh) runs `dx --version` with only Bash and a checksum reader on the search path.
 Compare the selected digest with the compiler bytes and reject an unavailable override.
+In a portable rehearsal, the help verifier reads the captured pages through a Wasmtime directory grant without the C SDK.
+Use `tests/release.sh release --native` on Linux amd64 to check the same pages through the embedded host.
 The [Node comparisons](../../tests/release-node.sh) run separately in the release workflow.
 They retain the bootstrap option diagnostics, the Apple checkout's roadmap check and the native build session comparison with the JavaScript host.
-The installer check runs the [shipment example](../../releases/v0.9.0.md) after an upgrade and again in a copy with all JavaScript files removed.
+The installer check runs the [shipment example](../../releases/v0.9.0.md) after an upgrade and again in an unmodified copy of the installation.
+The [inventory check](../../tests/release-downloads.sh) compares the complete member list and the copied sources, including the installer and launcher.
+It rejects JavaScript files, inline Node evaluation in shell scripts and links in place of regular files.
 Check both named tests before and after the edit, the changed command output, a locked Git dependency and a component target with providers.
 Keep the unmodified installation for the remaining upgrade checks.
 Run the [source map](../../tests/commands/source-map.sh) and [arithmetic trap](../../tests/commands/arithmetic-map.sh) groups against the extracted tools.

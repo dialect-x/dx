@@ -104,6 +104,18 @@ release_example() {
     "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
 }
 
+# Run the archive example with both automatic and explicit compiler selection.
+check_archive_example() (
+  local page=${BASH_SOURCE[0]%/*}/../docs/guide/installation.md
+  mkdir "$work/archive example"
+  cd "$work/archive example"
+  release_example "$page" dx > stock.dx
+  expect $'ok stock.dx · two full boxes\nok stock.dx · one spare\n2 passed, 0 failed, 0 file errors' dx test stock.dx
+  printf 'check\ncheck\n' | expect $'{"ok":true}\n{"ok":true}' dx check --stdio stock.dx
+  dx build --compiler "$1" stock.dx -o stock.wasm
+  expect 17 wasmtime stock.wasm
+)
+
 # Compare both call sites of one imported factory with a rejected output permission.
 check_factory_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.12.0.md

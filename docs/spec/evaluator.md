@@ -246,10 +246,11 @@ It restores the terminal settings before evaluation and checks for an interrupt 
 The editor handles SIGINT across that transition and the terminal compiler ignores the signal.
 Only the editor sends cancellation requests to the compiler.
 Installed value sessions use the [native stream host](../../tools/test-host.c) when available and private pipes otherwise.
-For an older compiler without the terminal protocol the portable archive retains the [JavaScript session host](../../tools/eval.mjs).
+Use the compiler bundled with the archive for terminal sessions.
+The checkout retains the [JavaScript session host](../../tools/eval.mjs) for older compilers without the terminal protocol.
 
 For a type query with both standard input and output attached to a terminal, the launcher starts `eval-type -- --terminal` with the requested modules.
-It waits for `DXTYPE1` before reading user input, so an older compiler can fall back without losing a line.
+It waits for `DXTYPE1` before reading user input, so the checkout can fall back without losing a line.
 The compiler uses the same multiline reader as `--lines` and sends one NUL-terminated reply per physical line.
 A leading `+` carries a type, `-` carries a diagnostic and `?` requests a continuation.
 A blank or cancelled expression returns an empty reply.

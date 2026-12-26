@@ -208,14 +208,15 @@ The [adapter generator](../../compiler/test-wrapper.dx) reads the exported table
 It escapes the name byte by byte and adds only the comparison readers present in that module to the [Wasmtime wrapper](../../tools/test-case.wat).
 Each property case gets a fresh Wasmtime process and the reporter receives the original source positions, operand bits and UTF-16 code units.
 A failure stops the current property at its first failing seed.
-The launcher stages all results before printing so it can redirect an unsupported suite to the general runner without duplicating output.
+The launcher stages all results before printing so a source checkout can redirect an unsupported suite to the general runner without duplicating output.
 The runner sends Markdown fences to the reporter in source order alongside tests from directories and modules.
 It keeps Wasmtime warnings in `case.stderr` because the reporter reserves each fence's `error` file for compilation failures.
 The [import check](../../compiler/test-capture.dx) inspects the selected module before starting any guest code.
 An import outside the WASI Preview 1 function set produces a JSON string in place of the result array.
 The reporter labels the first missing import with its file, kind, module and field and continues with later suites.
 Multiple failing fences in one Markdown page count as one file error.
-Valid Preview 1 functions outside the adapter's subset still use the general runner.
+For valid Preview 1 functions outside the adapter's subset, use a checkout with the general runner or install the Linux amd64 native host.
+The [portable archive](../guide/installation.md#test-the-unpacked-archive) reports missing inputs and test preparation errors directly.
 
 For `dx test --stdio FILE`, the [portable session](../../tools/portable-session.sh) pins the compiler image and opens the project and standard library by directory descriptor.
 A seed-only checkout builds the [line reader](../../tools/session-line.dx) and [test wrapper](../../compiler/test-wrapper.dx) with that same image before accepting requests.

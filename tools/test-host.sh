@@ -127,10 +127,4 @@ if [[ -n $before ]]; then
   fi
   mv -T -- "$work/eval" "$protocol"
   mv -T -- "$work/inputs" "$stamp"
-elif [[ ${1-} == --install ]]; then
-  # Only a staged native installation can discard the portable command hosts.
-  rm -f -- "$root/tools/"{artifact,cache-dir,compile-evaluator,local-compiler,source-map,standalone-cache,standalone,transfer}.mjs
-  rm -f -- "$root/tools/"{component,eval,eval-runtime}.mjs
-  rm -f -- "$root/tools/"{check-session,build-session,standalone-session}.mjs
-  rm -f -- "$root/tools/"{test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs "$lib/"{test-discovery,documentation-reader}.wasm
 fi

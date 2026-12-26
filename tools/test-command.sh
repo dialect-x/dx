@@ -19,8 +19,8 @@ test_needs_session() {
 }
 # Resolve the page reader and directory walker before consuming test input.
 select_test_reader() {
-  if ! apple_tools; then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
+  if ! fifo_sessions; then
+    linux_tools || return 1
     (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
   fi
   if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
@@ -98,7 +98,7 @@ test_request() {
     label=${test_roots[0]}
     stream_arguments "$label" || return 1
     if (( list )); then
-      if [[ -n $workspace && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+      if [[ -n $workspace ]] && linux_tools; then
         listing=workspace; return 0
       elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
               -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host && -f $label && ! -L $label ]] &&
@@ -112,7 +112,7 @@ test_request() {
   fi
   if (( ! list )); then
     if (( find_library && resident )) || [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
-      { apple_tools || { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]] &&
+      { fifo_sessions || { linux_tools && [[ $BASH_VERSINFO -ge 5 ]] &&
           type -P sha256sum >/dev/null; }; } &&
         { (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; } &&
         type -P wasmtime >/dev/null && scalar_commands || return 1
@@ -163,7 +163,7 @@ test_request() {
   fi
   discover=1 label=.
 }
-# Only portable bundles and source checkouts carry a second test runner.
+# A source checkout can retry with the general runner.
 test_fallback() {
   if (( ${find_library:-0} )); then
     echo 'Cannot prepare native tests with library discovery. Check the source paths and the selected compiler.' >&2
@@ -175,14 +175,18 @@ test_fallback() {
     printf 'Missing test compiler: %s\n' "$test_compiler" >&2
   elif [[ -n $test_workspace && ! -d $test_workspace ]]; then
     printf 'Missing test workspace: %s\n' "$test_workspace" >&2
-  elif [[ ! -x $repo/lib/test-host || ! -f $repo/lib/test-output.wasm ]]; then
-    echo 'Missing native test host or reporter. Reinstall the dX toolchain.' >&2
   else
     local path
-    for path in "${test_roots[@]}"; do
-      if [[ ! -e $path ]]; then printf 'Missing test input: %s\n' "$path" >&2; exit 1; fi
-    done
-    echo 'Cannot prepare native tests. Check the source paths, compiler and test imports.' >&2
+    if [[ -z $unsaved ]]; then
+      for path in ${test_roots[@]+"${test_roots[@]}"}; do
+        if [[ ! -e $path ]]; then printf 'Missing test input: %s\n' "$path" >&2; exit 1; fi
+      done
+    fi
+    if [[ ! -f $repo/lib/test-output.wasm || ( ! -x $repo/lib/test-host && ! -f $repo/lib/test-wrapper.wasm ) ]]; then
+      echo 'Missing test helpers. Reinstall the dX toolchain.' >&2
+    else
+      echo 'Cannot prepare tests. Check the source paths, compiler and test imports.' >&2
+    fi
   fi
   exit 1
 }
@@ -396,12 +400,12 @@ run_focused_test() (
       expand_module_examples || exit 2
     fi
   fi
-  if [[ -n $page_block ]] && ! apple_tools; then
+  if [[ -n $page_block ]] && ! fifo_sessions; then
     sum=$(sha256sum <"$page_block") || exit 2
     page_digest=${sum%% *}
   fi
   local filter_hint=
-  if apple_tools; then
+  if fifo_sessions; then
     local session_image=${session_image:-$test_compiler}
     prepare_file_suite "" || exit $?
     core_binary < "$run_module" || exit 2
@@ -1387,7 +1391,8 @@ list_discovered() (
     session_image=$work/dx.wasm
   fi
   if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
-  if [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
+  # The listing and suite caches use associative arrays to group directory grants.
+  if (( BASH_VERSINFO[0] >= 4 )) && [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
       can_cache_tool && digest=$(sha256sum <"$session_image"); then
     listing_grant=(--dir "$cache::cache")
     digest=${digest%% *}

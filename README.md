@@ -8,8 +8,9 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 ## Quick install
 
 Install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user with Bash and [Wasmtime 48](#quick-start).
-Use Bash 5 and [wasm-tools](https://github.com/bytecodealliance/wasm-tools) on Linux amd64 or the system Bash and Perl on Apple Silicon macOS to install and use dX without Node.
-Other Linux hosts require Node.js 26.
+Use Bash 5 and GNU mv on Linux or the system Bash and Perl on Apple Silicon macOS.
+For releases through v0.13.0, use Linux amd64 with wasm-tools or Apple Silicon macOS to work without Node.
+Install [wasm-tools](https://github.com/bytecodealliance/wasm-tools) for component builds, source maps or the optional native hosts on Linux amd64.
 To [upgrade from v0.3.0](docs/guide/installation.md#upgrading-from-v030) or an Apple Silicon release before v0.9.0 without Node, rerun the installer below.
 For projects from v0.3.0 or v0.4.0, [rename library manifests](docs/guide/installation.md#upgrading-older-libraries) to `lib.dx` when upgrading to v0.5.0 or later.
 See the [installation guide](docs/guide/installation.md#working-without-node) for portable commands and the Linux native hosts.

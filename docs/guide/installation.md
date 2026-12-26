@@ -4,8 +4,9 @@
 
 The [quick installer](../../README.md#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
 It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
-On Linux amd64 with wasm-tools and GNU mv, the installer verifies the compiler and exercises the packaged launcher without Node.
-Other Linux installations use Node.js 26 or later.
+Use Bash 5 and GNU mv on Linux.
+On Linux amd64 the installer also validates the compiler with wasm-tools when available.
+For releases through v0.13.0 on Linux, keep wasm-tools on amd64 or Node.js 26 on other architectures.
 On Apple Silicon the installer runs the packaged compiler with the system Bash, validates a sample build and uses Perl to switch the launcher.
 Single-file builds [stage each output](../spec/launcher.md#single-file-publication) beside its destination before replacing it.
 
@@ -146,6 +147,7 @@ The next plain `dx upgrade` contacts GitHub again.
 
 The v0.3.0 launcher runs its bundled updater with Node.js 26.
 Apple Silicon bundles through v0.8.0 also use Node for upgrades.
+Earlier Linux installers can require Node when wasm-tools is missing.
 On Linux amd64 with wasm-tools or on Apple Silicon, rerun the [quick installer](../../README.md#quick-install) to upgrade without Node.
 It downloads the latest published release.
 For releases with native session support, configure the SDK below before installing.
@@ -170,9 +172,7 @@ Install wasm-tools and a C compiler.
 The installer runs `cc` unless you set `CC` to another compiler executable.
 If you already installed a bundle with those sources, set the same variables and run `dx upgrade` to add the hosts.
 
-The installer builds and checks the hosts before switching the launcher.
-On Linux amd64 it removes all JavaScript tools from the staged native installation.
-The installer checks a piped text expression and a test suite before activation.
+Before switching the launcher, the installer builds the hosts and checks a piped text expression and a test suite.
 Keep the SDK configured for future release upgrades.
 If setup fails, the old launcher stays active.
 An unchanged release with the hosts already installed skips compilation.
@@ -191,7 +191,9 @@ Install wasm-tools for WAT output, [source maps](../spec/mapping.md) and [compon
 Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.10.0.md).
 The portable installation supports generated adapters, provider reports and offline composition.
 Use the [native Linux hosts](#native-sessions-on-linux-amd64) for embedded command grants.
-The archive still includes JavaScript fallbacks for other layouts and older compiler protocols.
+The [archive built from this checkout](#manual-installation) contains no JavaScript files.
+Keep the bundled compiler and tools together.
+An explicit compiler must support the requested command and its protocol.
 You can also [check, run and build from a source checkout](compiler.md#select-a-checkout-compiler) without Node.
 Parts of the integration suite use Node.
 
@@ -288,3 +290,32 @@ The command and Wasm test runners automatically use disposable caches under the 
 The launcher requires Bash and Wasmtime.
 See [Working without Node](#working-without-node) for portable commands and the native hosts.
 Git dependencies, WAT output and native builds need their usual additional tools.
+
+### Test the unpacked archive
+
+From the directory containing an extracted `dx-tools`, save this program as `stock.dx`.
+It calculates how many items remain after filling a shipment.
+
+```dx
+(import std/cli)
+
+(fn/private remaining [(stock i32/T) (boxes i32/T)] i32/T
+  (- stock (* boxes 6)))
+
+(test "two full boxes" (= (remaining 12 2) 0))
+(test "one spare" (= (remaining 13 2) 1))
+
+; Prints the number of items left after filling nine boxes.
+(fn main [] unit/T (cli/println (remaining 71 9)))
+```
+
+Run the tests, send two checks through the same compiler session and build with an explicit compiler.
+
+```sh
+./dx-tools/dx test stock.dx
+printf 'check\ncheck\n' | ./dx-tools/dx check --stdio stock.dx
+./dx-tools/dx build --compiler "$PWD/dx-tools/lib/dx.wasm" stock.dx -o stock.wasm
+wasmtime stock.wasm
+```
+
+Both tests pass, the session returns two `{"ok":true}` replies and the program prints `17`.

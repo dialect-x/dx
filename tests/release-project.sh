@@ -21,12 +21,12 @@ BLOCK
   chmod +x "$work/no-node/node"
   ln -s node "$work/no-node/npm"
   ln -s node "$work/no-node/npx"
-  if [[ $OSTYPE == darwin* || $BASH_VERSINFO -ge 5 ]]; then export PATH="$work/no-node:$PATH"; fi
+  export PATH="$work/no-node:$PATH"
 fi
 # Compare a pristine archive before any command creates its own cache.
 bash "$tests/../tools/bootstrap.sh" --check-package "$bundle" "$release/dx.wasm"
-bash "$tests/offline-help.sh" --package "$bundle"
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
+bash "$tests/offline-help.sh" --package "$bundle" "${@:2}"
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
   bash "$tests/portable-check.sh" "$bundle"
   bash "$tests/portable-test.sh" "$bundle"
   bash "$tests/markdown-discovery.sh" "$bundle"
@@ -41,7 +41,7 @@ export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"
 [[ $(command -v dx) == "$bundle/dx" ]] || exit 1
 source "$tests/release-loop.sh"
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
   # Call a function so Bash 3.2 stops the parent script if the subshell fails.
   check_portable_project() (
     work=$work/portable
@@ -49,6 +49,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
     expect 'Source maps match the emitted commands and modules' bash "$tests/commands/source-map.sh" "$bundle"
     expect 'Mapped traps match disassembled instruction offsets' bash "$tests/commands/arithmetic-map.sh" "$bundle"
     check_mapping_example "$bundle/lib/dx.wasm"
+    check_archive_example "$bundle/lib/dx.wasm"
     check_portable_example
     check_evaluation "$bundle/lib/dx.wasm"
     check_git_fetch "$bundle/lib/dx.wasm"

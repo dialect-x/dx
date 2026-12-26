@@ -23,16 +23,20 @@ apple_tools() {
   [[ $OSTYPE == darwin* && ( ! -f $repo/tools/bootstrap.sh ||
      ${mode-} == check || ${mode-} == build || ${mode-} == run ) ]]
 }
-# Older Bash versions lack coprocess pipes or dynamic file descriptors.
+# Portable Linux installations can run the shell protocols wherever Bash 5 and Wasmtime run.
+linux_tools() {
+  [[ $OSTYPE == linux* && ( $HOSTTYPE == x86_64 || ( $BASH_VERSINFO -ge 5 && ! -f $repo/tools/bootstrap.sh ) ) ]]
+}
+# Bash 3.2 lacks coprocess pipes and dynamic file descriptor allocation.
 fifo_sessions() {
-  apple_tools || [[ $mode == check && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-    $BASH_VERSINFO -lt 5 && ! -f $repo/tools/bootstrap.sh ]]
+  apple_tools || [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -lt 5 &&
+    ! -f $repo/tools/bootstrap.sh ]]
 }
 # The scalar relay also handles compile-time calls without a native host.
 portable_tools() {
   # Linked tools may grant a different installation's standard library.
   [[ ! -L $repo/tools && ! -L $repo/tools/standalone.mjs ]] &&
-  { apple_tools || [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -x $repo/lib/build-host ]]; } &&
+  { apple_tools || { linux_tools && [[ ! -x $repo/lib/build-host ]]; }; } &&
     scalar_commands
 }
 scalar_commands() {
@@ -922,6 +926,7 @@ prepare_stream_tool() {
   # A cold list query can build its shared matcher and report compiler errors in one host.
   if [[ ${2-} == --cached ]]; then return 1; fi
   # Verify fresh builds too and keep stdin untouched for a possible fallback.
+  [[ -f ${runner[0]} ]] || return 1
   node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run --stream-tool </dev/null >/dev/null 2>&1 &&
     cached_inputs 2>/dev/null
 }
@@ -1554,7 +1559,7 @@ try_portable_session() {
         ( $mode == test || ${find_library:-0} == 1 || ! -e $repo/lib/build-host ) ]]; then
     checkout_session=1
   fi
-  if { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && -d /proc/self/fd ]] ||
+  if { { linux_tools && [[ $BASH_VERSINFO -ge 5 && -d /proc/self/fd ]]; } ||
        { fifo_sessions && commands_available mkfifo stat; }; } &&
       [[ ( ( -z $local_seed && -f $standalone ) || ( $checkout_session == 1 && -n $local_seed ) ) &&
         ( -f $repo/lib/session-line.wasm || $checkout_session == 1 ) &&
@@ -1665,15 +1670,18 @@ require_target_entry() {
   fi
 }
 component_target() {
-  if [[ $5 == wit || $5 == wit-json || $5 == wit-frame || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] ||
+  if [[ $5 == wit || $5 == wit-json || $5 == wit-frame ]] || linux_tools ||
       apple_tools; then
     source "$repo/tools/component-command.sh"
     component_command "$@"
   elif [[ ${9-} == --discover-providers ]]; then
     echo 'Component resolution with --discover-providers requires the native Linux amd64 launcher.' >&2
     exit 2
-  else
+  elif [[ -f $repo/tools/component.mjs ]]; then
     exec node "$repo/tools/component.mjs" "$@"
+  else
+    echo 'Component targets require Linux with Bash 5 or Apple Silicon macOS.' >&2
+    exit 2
   fi
 }
 # Requests dependency metadata and verified Git manifests within the workspace preopen.
@@ -1873,11 +1881,12 @@ package_index_command() (
 # Publishes a stage against an exact Git pin.
 publish_pinned_provider() (
   local compiler=$1 root=$2 dir=$3 nickname=$4 dependency library directory destination kind
-  local repository commit digest world wit count i path provider_index_fd inventory relative
+  local repository commit digest world wit count i path inventory relative
   local -a rebased=()
   shift 4
   dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname" "$1")
-  exec {provider_index_fd}<<<"$dependency"
+  # Keep the unread manifest on a private descriptor in this subshell, including on Bash 3.2.
+  exec 8<<<"$dependency"
   {
     IFS= read -r kind
     if [[ $kind != git ]]; then
@@ -1899,12 +1908,12 @@ publish_pinned_provider() (
       else rebased+=("$relative/$path")
       fi
     done
-  } <&"$provider_index_fd"
+  } <&8
   inventory=$5
   [[ $inventory == /* ]] || inventory=$dir/$inventory
   cd -P -- "$dir"
   component_target "$compiler" "$root" "" "" wit-json "" \
-    --publish-pinned-provider "$provider_index_fd" "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
+    --publish-pinned-provider 8 "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
     -- "$world" "${rebased[@]}"
 )
 
@@ -2417,11 +2426,11 @@ if [[ ${1-} == --target ]]; then
     if [[ $1 == --out-dir ]]; then
       source "$repo/tools/component-command.sh"
       component_bundle "$2" "$standalone" "$workspace" "$entry" "$compose_target" compose-bundle \
-        "${compose_verification[@]}" "${compose_flags[@]}" -- "${component[@]}"
+        ${compose_verification[@]+"${compose_verification[@]}"} "${compose_flags[@]}" -- "${component[@]}"
       exit
     fi
     component_target "$standalone" "$workspace" "$entry" "$2" "$compose_action" "$compose_target" \
-      "${compose_verification[@]}" "${compose_flags[@]}" -- "${component[@]}"
+      ${compose_verification[@]+"${compose_verification[@]}"} "${compose_flags[@]}" -- "${component[@]}"
     exit
   fi
   if [[ $mode == build && ${3-} == --build-provider ]]; then
@@ -2577,7 +2586,7 @@ check_file() (
   local label=$entry compiler=$standalone session_image=$standalone dir heap work= digest key record=
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-check-v1 reader=$repo/lib/test-record.wasm
   local -a source=() query
-  { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_tools; } &&
+  { linux_tools || apple_tools; } &&
     [[ $entry != */-* && ! -L $repo/std &&
      ( $standalone == /* || -n $local_seed ) ]] &&
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" || exit 2
@@ -2663,7 +2672,7 @@ query_stdin() {
   if [[ -n $buffer_label ]]; then protocol=--buffer; fi
   local -a relay=()
   if [[ $1 != check && ! -L $repo/tools ]] &&
-      { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_tools; }; then
+      { linux_tools || apple_tools; }; then
     if [[ -x $host && -f $host && ! -L $host ]]; then
       relay=("$host" --stream)
     elif [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]] &&
@@ -2711,7 +2720,7 @@ query_stream() {
       if "${args[@]}" >"$2" 2>"$work/error"; then return 0; fi
     fi
   elif "${args[@]}" >"$2" 2>"$work/error"; then return 0
-  elif [[ $? == 4 && -s $2 ]]; then
+  elif [[ $? == 4 && -s $2 && -f $repo/tools/standalone.mjs ]]; then
     node "$repo/tools/standalone.mjs" --scalar-stdin "$standalone" "$root" "$1" "$2" </dev/null
     return
   fi
@@ -2947,8 +2956,7 @@ check_destination() {
 output_parent=
 stage_output() {
   local directory=. fd parent
-  [[ $mode == build && -n $output &&
-     $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
+  [[ $mode == build && -n $output ]] && linux_tools || return 1
   if [[ $output == */* ]]; then directory=${output%/*}/; fi
   if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 1) )); then
     { exec {fd}<"$directory"; } 2>/dev/null || return 1
@@ -3162,7 +3170,7 @@ mapped_build() {
     directory=$root
     identity=$(stat -L -f '%d:%i' "$directory") && [[ -n $identity ]] || return 1
   else
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -n $output_parent ]] &&
+    linux_tools && [[ -n $output_parent ]] &&
       commands_available realpath tail &&
       IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") || return 1
   fi
@@ -3183,7 +3191,7 @@ mapped_run() {
     physical_directory . || return 1
     directory=$root
   else
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] && commands_available realpath stat &&
+    linux_tools && commands_available realpath stat &&
       IFS= read -r -d '' directory < <(realpath -ze -- .) || return 1
   fi
   stream_arguments "$directory" && mapped_compile --trace || return 1
@@ -3429,7 +3437,7 @@ copy_core() (
 )
 publish_core() {
   if [[ -n $output_parent ]]; then replace_core "$1" "$output_parent/${output##*/}"
-  elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_tools; then copy_core "$1"
+  elif linux_tools || apple_tools; then copy_core "$1"
   else cp -- "$1" "$output"
   fi
 }
@@ -3442,7 +3450,7 @@ report_trace() {
         cat "$work/mapping" "$work/frames" |
           "${plain_compiler[@]}" "$run_module" "$mapped_root" "$repo" "$trace_directory" >&2
     else
-      node "$repo/tools/standalone.mjs" --trace "$work" >&2 </dev/null
+      [[ -f $repo/tools/standalone.mjs ]] && node "$repo/tools/standalone.mjs" --trace "$work" >&2 </dev/null
     fi ||
       echo 'Unable to resolve dX source positions.' >&2
   fi

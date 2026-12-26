@@ -247,7 +247,7 @@ component_artifacts() (
           else
             wasm-tools component wit --no-docs --json "$file"
           fi
-        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" "${inspect[@]}" >"$imports"
+        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" ${inspect[@]+"${inspect[@]}"} >"$imports"
       fi
     fi
   done
@@ -340,7 +340,7 @@ component_run_builder() (
     program=$tool
   fi
   DX_PROVIDER_STAGE=$build_stage DX_PROVIDER_TARGET=$target DX_PROVIDER_TRIPLE=$triple \
-    DX_PROVIDER_PROFILE=$profile DX_PROVIDER_ID=$id "$program" "${arguments[@]}" </dev/null
+    DX_PROVIDER_PROFILE=$profile DX_PROVIDER_ID=$id "$program" ${arguments[@]+"${arguments[@]}"} </dev/null
 )
 
 # Switch inventories only after copying and checking all the versioned files.
@@ -444,7 +444,7 @@ component_published() {
   local output id key inventory dir item separator= role path digest provider_stage build_target nickname base relative requirements
   local -a items=() git=()
   IFS= read -r output <"$resolution"
-  "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" "${build_targets[@]}" \
+  "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" ${build_targets[@]+"${build_targets[@]}"} \
     <"$resolution" >"$work/locations"
   while IFS=$'\t' read -r id build_target inventory; do
     [[ -n $id ]] || continue
@@ -460,7 +460,7 @@ component_published() {
       nickname=${id%%/*}
       if ! provider_pin "$nickname"; then
         local setting
-        provider_lookup "$nickname" "${dependency_directories[@]}" || return 1
+        provider_lookup "$nickname" ${dependency_directories[@]+"${dependency_directories[@]}"} || return 1
         base=$setting
         relative=.
         if [[ $base != "$root" ]]; then relative=${base#"${root%/}/"}; fi
@@ -508,7 +508,7 @@ component_published() {
     items+=("$item")
   done <"$work/locations"
   printf '%s,"artifacts":[' "${output%\}}"
-  for item in "${items[@]}"; do
+  for item in ${items[@]+"${items[@]}"}; do
     printf '%s%s' "$separator" "$item"
     separator=,
   done
@@ -539,7 +539,7 @@ component_closure() {
   while :; do
     before=("$work/requirements/"*)
     if ! {
-      for graph in "${before[@]}"; do cat "$graph" || exit 1; done
+      for graph in ${before[@]+"${before[@]}"}; do cat "$graph" || exit 1; done
       printf '\n'
       cat "$work/request"
     } | "${wasm_runner[@]}" "$run_module" --compose-round "$phase" deps-json \
@@ -607,7 +607,7 @@ component_command() (
   if [[ $artifact == compose && ${1-} == --verify-plan ]]; then
     plan_file=$2
     [[ $plan_file == /* ]] || plan_file=$PWD/$plan_file
-    composition_plan=(--verify-plan "${composition_plan[@]}")
+    composition_plan=(--verify-plan ${composition_plan[@]+"${composition_plan[@]}"})
     shift 2
   fi
   while [[ $1 != -- ]]; do selection+=("$1"); shift; done
@@ -677,7 +677,7 @@ component_command() (
       id=${selection[3]}
       plan=("$target" "${selection[@]:1}")
       component_discover
-      for path in "${selection[@]}"; do
+      for path in ${selection[@]+"${selection[@]}"}; do
         if [[ $path == "host/$id/provider.json" ]]; then
           builder=${path%/*}/build.json
           break
@@ -749,7 +749,7 @@ component_command() (
       { base64 <"$work/contract" | tr -d '\n'; printf '\n'; } >"$work/contract-frame"
       component_manifest "$candidate" "provider inventory" >"$work/inventory"
       cat "$work/inventory" "$work/graph" |
-        "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/report"
+        "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" ${selection[@]+"${selection[@]}"} >"$work/report"
       if (( ${#pin[@]} )); then
         {
           IFS= read -r publish
@@ -779,9 +779,9 @@ component_command() (
     local -a requested=("${selection[@]}")
     component_discover . "${requested[3]:-0}"
     requested[3]=
-    local -a manifests=("${selection[@]}")
+    local -a manifests=(${selection[@]+"${selection[@]}"})
     selection=("${requested[@]}")
-    for path in "${manifests[@]}"; do selection+=(--provider "$path"); done
+    for path in ${manifests[@]+"${manifests[@]}"}; do selection+=(--provider "$path"); done
   fi
   if (( ${#selection[@]} )); then
     local setting
@@ -824,12 +824,11 @@ component_command() (
   fi
   if [[ $artifact == deps* || $artifact == compose || $hosts != '[]' ]]; then
     prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
-    local report_fd=1
     if [[ -n $published_triple ]]; then mkdir -- "$work/provider-frames"; fi
     component_report >"$work/request"
     if [[ $artifact == compose ]]; then
       component_closure
-      "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component "${composition_plan[@]}" \
+      "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component ${composition_plan[@]+"${composition_plan[@]}"} \
         <"$work/deployment" >"$work/compose"
       component_tool validate "$work/compose"
       "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
@@ -842,14 +841,12 @@ component_command() (
         exit
       fi
     else
-      if [[ -n $published_triple ]]; then exec {report_fd}>"$work/resolution"; fi
-      if ! "${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" ${selection[@]+"${selection[@]}"} \
-          <"$work/request" >&"$report_fd" 2>"$work/diagnostic"; then
-        component_report_failure
-      fi
+      local -a report_command=("${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" ${selection[@]+"${selection[@]}"})
       if [[ -n $published_triple ]]; then
-        exec {report_fd}>&-
+        "${report_command[@]}" <"$work/request" >"$work/resolution" 2>"$work/diagnostic" || component_report_failure
         component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile"
+      else
+        "${report_command[@]}" <"$work/request" 2>"$work/diagnostic" || component_report_failure
       fi
     fi
   fi

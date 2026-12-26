@@ -178,7 +178,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 For [v0.14.0](docs/spec/milestones.md#v0140-release-milestone), develop the same project from a fresh checkout and an installed archive with Node blocked.
-Check the packaged commands against their checkout equivalents, then extend the checkout comparison to tests and evaluation.
+The [portable archive](docs/guide/installation.md#test-the-unpacked-archive) contains the compiler, library and packaged tools without JavaScript.
+Extend the checkout comparison to tests and evaluation.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

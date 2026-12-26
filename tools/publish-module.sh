@@ -11,7 +11,7 @@ install_module() (
   [[ -d $parent && -n $leaf ]] || return 1
   if [[ $library == yes && $leaf == dx.lock && $parent -ef "$directory" ]]; then return 1; fi
   local base
-  if apple_tools; then
+  if fifo_sessions; then
     if [[ $parent != /* ]]; then parent=$PWD/$parent; fi
     cd -P -- "$parent" || return 1
     base=.

@@ -61,13 +61,14 @@ install_dx() (
     for tool in tar wasmtime; do
       command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
     done
-    if [[ $system == Linux && $(uname -m) == x86_64 ]] && command -v wasm-tools >/dev/null; then
-      native=true
+    if [[ $system == Linux ]]; then
       command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
-    elif [[ $system == Linux ]]; then
-      command -v node >/dev/null &&
-        node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
-        { echo 'Install Node.js 26 or later, or use wasm-tools on Linux amd64.' >&2; exit 1; }
+      if [[ $(uname -m) == x86_64 ]] && command -v wasm-tools >/dev/null; then
+        native=true
+      elif (( BASH_VERSINFO[0] < 5 )); then
+        echo 'Install Bash 5 or later for portable dX on Linux.' >&2
+        exit 1
+      fi
     fi
   fi
   local base=$HOME/.local/share/dx/toolchains
@@ -227,13 +228,11 @@ LAUNCH
   ln -s -- "$stage/launch" "$link/dx"
   if [[ -n $previous ]]; then
     [[ $(readlink -- "$bin") == "$previous" ]] || exit 1
-    if $native; then
+    if [[ $system == Linux ]]; then
       # The temporary link lives beside the destination on the same filesystem.
       mv -fT -- "$link/dx" "$bin"
-    elif [[ $system == Darwin ]]; then
-      perl -e 'rename $ARGV[0], $ARGV[1] or die "Cannot replace dX launcher: $!\n"' -- "$link/dx" "$bin"
     else
-      node -e 'require("node:fs").renameSync(...process.argv.slice(1))' -- "$link/dx" "$bin"
+      perl -e 'rename $ARGV[0], $ARGV[1] or die "Cannot replace dX launcher: $!\n"' -- "$link/dx" "$bin"
     fi
   else
     ln -s -- "$stage/launch" "$bin"

@@ -4086,7 +4086,14 @@ function checkInstalledTestDiscovery() {
 async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.sh')
-  execFileSync('bash', [distribute, resolve(seed), checkout])
+  const bundle = join(work, 'portable')
+  execFileSync('bash', [distribute, resolve(seed), bundle])
+  assert.deepEqual(readdirSync(bundle, {recursive: true}).filter(path => /\.[cm]?js$/i.test(path)), [])
+  for (const name of ['documentation-reader.wasm', 'test-discovery.wasm']) {
+    assert.equal(existsSync(join(bundle, 'lib', name)), false, name)
+  }
+  // Keep the independent hosted comparisons out of the directory installed by users.
+  execFileSync('bash', [join(repo, 'tests/launcher-reference.sh'), bundle, checkout])
   for (const file of ['reader.mjs', 'select.mjs', 'span.dx', 'type.mjs', 'wasm-to-dx.mjs', 'wasm-to-dx.dx']) {
     assert.equal(existsSync(join(checkout, 'tools', file)), false, file)
   }
@@ -4149,7 +4156,7 @@ async function checkLauncher() {
   for (const file of ['LICENSE', 'AUTHORS.md']) {
     assert.deepEqual(readFileSync(join(checkout, file)), readFileSync(join(repo, file)))
   }
-  const duplicate = spawnSync('bash', [distribute, resolve(seed), checkout], {encoding: 'utf8'})
+  const duplicate = spawnSync('bash', [distribute, resolve(seed), bundle], {encoding: 'utf8'})
   assert.notEqual(duplicate.status, 0)
   assert.match(duplicate.stderr, /Output already exists/)
   // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
