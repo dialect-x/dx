@@ -13,7 +13,7 @@ check_session() {
   local name=$1 count=$2
   "${query[@]}" "$name" source >|"$entry"
   "${query[@]}" "$name" expected "${3:-$entry}" >"$work/$name.expected"
-  [[ $(wc -l <"$work/$name.expected") == "$count" ]]
+  test "$(wc -l <"$work/$name.expected")" -eq "$count"
   "${query[@]}" "$name" requests >"$work/$name.requests"
   if [[ ! $pid ]]; then start_checker; fi
   check_replies "$name"
@@ -75,7 +75,7 @@ reject_lookup() {
   local expected=$1 status=0
   shift
   "${lookup[@]}" "$@" >|"$work/rejected.out" 2>|"$work/rejected.err" || status=$?
-  [[ $status == 1 && ! -s $work/rejected.out ]]
+  [[ $status == 1 && ! -s $work/rejected.out ]] || exit 1
   printf '%s\n' "$expected" | cmp - "$work/rejected.err"
 }
 reject_lookup 'private function m/hidden' fn m/hidden <"$work/inline.dx"

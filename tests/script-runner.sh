@@ -106,6 +106,12 @@ bash "$runner" "${selected[@]}" --jobs 1 bad second > continued 2> errors || sta
 [[ $status == 1 ]]
 printf 'second\n' | cmp - continued
 printf 'diagnostic\nbad failed (7)\n' | cmp - errors
+# A late parse error must fail the group even when cleanup succeeds on Bash 3.2.
+printf '%s\n' 'set -e' "trap ':' EXIT" 'true' 'if )' >| 'sample suite/tests/bad.sh'
+status=0
+bash "$runner" "${selected[@]}" bad > invalid-output 2> invalid-error || status=$?
+[[ $status == 1 && ! -s invalid-output ]] || exit 1
+grep -Fxq 'bad failed (2)' invalid-error
 status=0
 bash "$runner" --compiler absent.wasm first 2> missing || status=$?
 [[ $status == 2 && ! -e calls ]]

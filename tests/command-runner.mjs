@@ -4,7 +4,7 @@ import {localCompiler} from '../tools/local-compiler.mjs'
 import {compilerSession} from '../tools/standalone-session.mjs'
 import {emissionGroups, standaloneEditGroups} from './command-group.mjs'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
-import {constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
@@ -23,7 +23,7 @@ for (const args of [['--list'], ['--adapter', 'lib/dx.wasm', '--list']]) {
     execFileSync(process.execPath, ['tests/focused.mjs', ...args]))
 }
 
-const cwd = mkdtempSync(join(tmpdir(), 'dx suite driver-'))
+const cwd = mkdtempSync(join(realpathSync(tmpdir()), 'dx suite driver-'))
 try {
   const dir = join(cwd, 'tests/commands')
   mkdirSync(dir, {recursive: true})
@@ -68,12 +68,12 @@ try {
   writeFileSync(join(cwd, 'tools/bootstrap.sh'), `#!/usr/bin/env bash
     set -euC
     if [[ $1 == --command ]]; then
-      [[ $3 == lib/dx.wasm && -z \${DX_COMPILER+x} && -z \${NO_SEED+x} ]]
+      [[ $3 == lib/dx.wasm && -z \${DX_COMPILER+x} && -z \${NO_SEED+x} ]] || exit 1
       cp 'compiler file.wasm' "$2"
       printf '%s' "$2" >| built-command
       exit 0
     fi
-    [[ $1 == --module && $3 == "$DX_COMPILER" ]]
+    [[ $1 == --module && $3 == "$DX_COMPILER" ]] || exit 1
     printf '%s' "$3" > built
     printf '%s' "$3" > "$2"
   `, {flag: 'wx', mode: 0o755})

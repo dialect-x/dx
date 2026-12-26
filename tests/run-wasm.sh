@@ -141,7 +141,7 @@ if [[ ${1-} == --changed ]]; then
         case " $* " in *" $group "*) continue ;; esac
         set -- "$@" "$group"
         if [[ ${selection[0]-} != --adapter ]]; then
-          for pair in "${companions[@]}"; do
+          for pair in ${companions[@]+"${companions[@]}"}; do
             if [[ ${pair%% *} == "$group" ]]; then set -- "$@" "${pair#* }"; fi
           done
         fi
@@ -191,7 +191,7 @@ case $mode in
         if [[ $checked == no ]] && ! has_checker "$group"; then
           if [[ ${selection[0]} == --compiler && -f tests/wasm-groups.txt ]]; then
             if (( ! ${#companions[@]} )); then read_inventory; fi
-            for pair in "${companions[@]}"; do
+            for pair in ${companions[@]+"${companions[@]}"}; do
               if [[ ${pair#* } == "$group" ]] && has_checker "${pair%% *}"; then continue 2; fi
             done
           fi

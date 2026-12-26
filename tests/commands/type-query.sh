@@ -44,10 +44,10 @@ lookup() {
   if [[ $access == project ]]; then
     grants=(--dir "$project::.")
   fi
-  "${engine[@]}" -O gc-heap-initial-size=134217728 "${grants[@]}" "$compiler" "${args[@]}" \
+  "${engine[@]}" -O gc-heap-initial-size=134217728 ${grants[@]+"${grants[@]}"} "$compiler" "${args[@]}" \
     </dev/null >|out 2>|err || status=$?
   if [[ $status != "$expected" ]]; then cat err >&2; exit 1; fi
-  if (( status )); then [[ ! -s out ]]; else [[ ! -s err ]]; fi
+  if (( status )); then test ! -s out; else test ! -s err; fi
 }
 
 # Check the first two probes independently with and without a directory preopen.
@@ -56,7 +56,7 @@ probe() {
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/$host ]]; then
     "$repo/lib/$host" --entry src/app.dx fn x/id 3<"$compiler" 4>/dev/null 5<"$config" \
       </dev/null >|embedded.out 2>|embedded.err || status=$?
-    [[ $status == "$expected" ]]
+    [[ $status == "$expected" ]] || exit 1
     cmp out embedded.out
     cmp err embedded.err
   fi

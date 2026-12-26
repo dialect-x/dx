@@ -18,23 +18,16 @@ if [[ $group == "$suite" ]]; then
 else
   compile_batch "${cases[@]}"
   # Replace the same input between replies to exercise resident invalidation at depth.
-  (
-    cp "$work/right.dx" "$work/main.dx"
-    coproc SESSION { exec ./dx build --compiler "$selected" --stdio "$work/main.dx" -o "$work/current.wasm"; }
-    pid=$SESSION_PID
-    input=${SESSION[1]} output=${SESSION[0]}
-    trap 'exec {input}>&-; wait "$pid" || true' EXIT
-    for name in "${cases[@]}"; do
-      if [[ $name != right ]]; then cp "$work/$name.dx" "$work/main.dx"; fi
-      printf 'build\n' >&"$input"
-      IFS= read -r reply <&"$output"
-      if [[ $reply != '{"ok":true}' ]]; then echo "$name failed with $reply" >&2; exit 1; fi
-      cmp "$work/current.wasm" "$work/$name.wasm"
-    done
-    trap - EXIT
-    exec {input}>&-
-    wait "$pid"
-  )
+  source tests/stdio-session.sh
+  cp "$work/right.dx" "$work/main.dx"
+  start_session ./dx build --compiler "$selected" --stdio "$work/main.dx" -o "$work/current.wasm"
+  for name in "${cases[@]}"; do
+    if [[ $name != right ]]; then cp "$work/$name.dx" "$work/main.dx"; fi
+    printf 'build\n' >&3
+    expect_line '{"ok":true}' 30
+    cmp "$work/current.wasm" "$work/$name.wasm"
+  done
+  stop_session
 fi
 build_driver conditional-depth/check
 "${engine[@]}" --dir "$work::." "${modules[@]}" "$work/check.wasm"

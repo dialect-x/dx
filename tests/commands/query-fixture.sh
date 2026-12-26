@@ -1,17 +1,6 @@
 # Shares command sessions across query groups.
 query_dx=$PWD/dx
-pid=
-cleanup() {
-  if [[ $pid ]]; then
-    exec 3>&- 4<&-
-    kill "$pid" 2>/dev/null || :
-    wait "$pid" || :
-  fi
-  rm -rf -- "$work"
-}
-trap cleanup EXIT
-work=$(cd "$work" && pwd -P)
-mkfifo "$work/input" "$work/output"
+source "${BASH_SOURCE[0]%/*}/../stdio-session.sh"
 standalone() {
   local status=0
   ./dx "$@" 2>|"$work/diagnostic" || status=$?
@@ -23,19 +12,6 @@ standalone() {
 # Keep one process alive until all requests for this path have replies.
 start_checker() {
   start_session "$query_dx" check --compiler "$compiler" --stdio "$entry"
-}
-start_session() {
-  "$@" <"$work/input" >"$work/output" &
-  pid=$!
-  exec 3>"$work/input" 4<"$work/output"
-}
-stop_session() {
-  exec 3>&-
-  cat <&4 >|"$work/extra"
-  exec 4<&-
-  wait "$pid"
-  pid=
-  [[ ! -s $work/extra ]] || { cat "$work/extra" >&2; exit 1; }
 }
 check_replies() {
   local name=$1 request reply
@@ -57,7 +33,7 @@ invoke() {
   "$query_dx" "$@" >|actual 2>|error || status=$?
   if [[ $status != "$expected" ]]; then cat error >&2; exit 1; fi
   if (( expected )); then
-    [[ ! -s actual ]]
+    test ! -s actual
   else
     [[ ! -s error ]] || { cat error >&2; exit 1; }
   fi
