@@ -7,6 +7,7 @@ import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
+import {workerHeap} from '../tools/standalone.mjs'
 import {tmpdir} from 'node:os'
 import {join, relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -2207,6 +2208,11 @@ async function compareStreams(native, evaluate, options, inputs) {
   return name => outputs[name].native.trimEnd().split('\n').map(line => JSON.parse(line))
 }
 
+// Wasmtime caches the compiler separately for each initial heap size.
+function checkEvaluationCalls(log, ...modes) {
+  assert.equal(readFileSync(log, 'utf8'), modes.map(mode => `${workerHeap} ${mode}\n`).join(''))
+}
+
 // Wait for each reply before sending the next request so a stuck guest cannot hide behind EOF.
 async function checkDeadlines(timed, options, general, complete) {
   const path = join(timed, 'dx')
@@ -2241,7 +2247,7 @@ async function checkDeadlines(timed, options, general, complete) {
     assert.equal((await replies.next()).done, true)
     assert.deepEqual(await closed, [0, null])
     assert.equal(errors, '')
-    assert.equal(readFileSync(log, 'utf8'), '--stream\n')
+    checkEvaluationCalls(log, '--stream')
   } finally {
     child.kill()
     await closed
@@ -2277,12 +2283,12 @@ async function scalarStream() {
   const traced = {...blocked, DX_COMPILER: selected, DX_TEST_TRACE: log,
     PATH: join(checkout, 'trace-engine') + ':' + blocked.PATH}
   assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), scalarOutput)
-  assert.equal(readFileSync(log, 'utf8'), '--stream\n')
+  checkEvaluationCalls(log, '--stream')
   // A custom section changes the selected bytes while preserving the protocol.
   writeFileSync(selected, Buffer.from([0, 1, 0]), {flag: 'a'})
-  // This request must compile a cold engine image even when the original compiler is cached.
+  // The probe and the worker must share one cold compilation of the changed bytes.
   assert.equal(execFileSync(launcher, evaluate, {...options, env: traced, timeout: 60000}), scalarOutput)
-  assert.equal(readFileSync(log, 'utf8'), '--stream\n--lines\n--stream\n')
+  checkEvaluationCalls(log, '--stream', '--lines', '--stream')
   // An incompatible compiler must hand the entire stream back to the hosted evaluator.
   const legacy = join(cwd, 'legacy')
   mkdirSync(legacy)
@@ -2337,6 +2343,10 @@ async function scalarStream() {
   // The private installation deliberately omits the recursive array helper.
   symlinkSync(join(checkout, 'std'), join(timed, 'std'))
   const installed = join(timed, 'dx')
+  // The installed launcher probes an external compiler without the checkout's host script.
+  const installedLog = join(cwd, 'installed.calls')
+  assert.equal(execFileSync(installed, evaluate, {...options, env: {...traced, DX_TEST_TRACE: installedLog}}), scalarOutput)
+  checkEvaluationCalls(installedLog, '--lines', '--stream')
   const general = '(array/literal _ (text/builder))'
   const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
   const partialOutput = execFileSync(installed, evaluate, {...options, env: blocked, input: mixedInput})
@@ -2942,14 +2952,20 @@ function prepare() {
   writeFileSync(join(engine, 'wasmtime'), [
     '#!/bin/bash',
     'if [[ -n ${DX_TEST_TRACE-} ]]; then',
+    '  heap=default',
     '  for arg in "$@"; do',
-    '    case "$arg" in --lines|--stream) echo "$arg" >> "$DX_TEST_TRACE" ;; esac',
+    '    case "$arg" in',
+    '      gc-heap-initial-size=*) heap=$arg ;;',
+    '      --lines|--stream) echo "$heap $arg" >> "$DX_TEST_TRACE" ;;',
+    '    esac',
     '  done',
     'fi',
     'PATH=${PATH#*:} exec wasmtime "$@"',
     '',
   ].join('\n'), {flag: 'wx', mode: 0o755})
-  execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: {...blocked, PATH: engine + ':' + blocked.PATH}})
+  const log = join(cwd, 'setup.calls')
+  execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: {...blocked, DX_TEST_TRACE: log, PATH: engine + ':' + blocked.PATH}})
+  checkEvaluationCalls(log, '--lines')
 }
 
 try {

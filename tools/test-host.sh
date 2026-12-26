@@ -67,7 +67,9 @@ eval_identity() {
 # Use a private blank line without imports or grants before consuming any caller input.
 eval_probe() {
   local reply
-  reply=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y "$1" eval-once -- --lines <<<'' 2>/dev/null) &&
+  # Use the evaluation worker's initial heap so Wasmtime can reuse the compiled command.
+  reply=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+    -O gc-heap-initial-size=33554432 "$1" eval-once -- --lines <<<'' 2>/dev/null) &&
     [[ $reply == skip ]]
 }
 if [[ ${1-} == --check-eval ]]; then

@@ -316,6 +316,7 @@ expression_query() {
     standard=(--std)
   fi
   type -P wasmtime >/dev/null || return 0
+  local -a eval_engine=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432)
   local -a verify=(--check-eval)
   if [[ -z $terminal && $compiler_choice == explicit && ( -n $lines || $1 == --stdio ) ]]; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
@@ -327,7 +328,7 @@ expression_query() {
        { [[ ! $compiler -ef $bundled ]] && ! cmp -s -- "$compiler" "$bundled" 2>/dev/null; }; then
       # Probe with a private blank line so an older compiler leaves the caller's input untouched.
       local reply
-      reply=$("${wasm_runner[@]}" "$compiler" eval-once -- --lines <<<'' 2>/dev/null) || return 0
+      reply=$("${eval_engine[@]}" "$compiler" eval-once -- --lines <<<'' 2>/dev/null) || return 0
       [[ $reply == skip ]] || return 0
     fi
   fi
@@ -380,7 +381,7 @@ expression_query() {
       grant+=(--env "DX_EVAL_HELPERS=$helpers")
     fi
   fi
-  local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
+  local -a run=("${eval_engine[@]}" ${grant[@]+"${grant[@]}"} "$compiler" \
     ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})
   if [[ -n $terminal ]]; then
     expression_terminal ${runtime[@]+"${runtime[@]}"} "${run[@]}"
