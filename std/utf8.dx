@@ -99,20 +99,6 @@
     (_ (if (< lead 240) (return 3) ()))]
     (if (= left 3) 0 (if (= (i32/& (byte-array/get data (+ at 3)) 192) 128) 4 -3))))
 
-; Unpacks a sequence after its width and continuation bytes have been checked.
-; Shifting 127 by the width selects five, four or three payload bits from the lead byte.
-(fn/private write-sequence [(data byte-array/T) (at i32/T) (lead i32/T) (n i32/T) (out units/T) (i i32/T)] i32/T
-  (let/* [
-    (two (+ (* (i32/& lead (i32/>>> 127 n)) 64) (i32/& (byte-array/get data (+ at 1)) 63)))
-    (value (if (= n 2) two (+ (* two 64) (i32/& (byte-array/get data (+ at 2)) 63))))]
-    (if (< n 4)
-      (do (units/set out i value) (+ i 1))
-      (let payload (- (+ (* value 64) (i32/& (byte-array/get data (+ at 3)) 63)) 65536)
-        (do
-          (units/set out i (+ 55296 (i32/>>> payload 10)))
-          (units/set out (+ i 1) (+ 56320 (i32/& payload 1023)))
-          (+ i 2))))))
-
 ; Skips complete groups of four ASCII bytes without crossing the range boundary.
 (fn/private ascii-byte-end [(data byte-array/T) (at i32/T) (end i32/T)] i32/T
   (if (and (>= (- end at) 4)
@@ -147,19 +133,37 @@
   (let at (ascii-byte-end data 0 (byte-array/length data))
     (decoded-size data at (byte-array/length data) at false)))
 
-; Copies the sized prefix using the widths implied by its validated lead bytes.
-(fn/private decode-into [(data byte-array/T) (at i32/T) (length i32/T) (out units/T) (i i32/T)] text/T
-  (if (= at length) (ref/cast text/T out)
-    (let lead (byte-array/get data at)
-      (if (< lead 128)
-        (do (units/set out i lead)
-          (decode-into data (+ at 1) length out (+ i 1)))
-        (let n (if (< lead 224) 2 (if (< lead 240) 3 4))
-          (decode-into data (+ at n) length out (write-sequence data at lead n out i)))))))
+; Writes UTF-16 into the caller's buffer and returns the number of units written.
+; Strict decoding validates during sizing and lossy decoding validates as it writes.
+(fn/private decode-into [(data byte-array/T) (at i32/T) (end i32/T) (out units/T) (i i32/T) (lossy bool/T)] i32/T
+  (let/* [
+    (_ (if (= at end) (return i) ()))
+    (lead (byte-array/get data at))
+    (_ (if (< lead 128)
+      (do (units/set out i lead)
+        (return (decode-into data (+ at 1) end out (+ i 1) lossy))) ()))
+    (n (if lossy (sequence-width data at end lead) (if (< lead 224) 2 (if (< lead 240) 3 4))))
+    ; Consume only the malformed subpart or stop after replacing the incomplete suffix.
+    (_ (if (<= n 0)
+      (do (units/set out i 65533)
+        (return (if (= n 0) (+ i 1)
+          (decode-into data (- at n) end out (+ i 1) lossy)))) ()))
+    ; Shifting 127 by the width keeps the five, four or three payload bits of the lead byte.
+    (two (+ (* (i32/& lead (i32/>>> 127 n)) 64) (i32/& (byte-array/get data (+ at 1)) 63)))
+    (value (if (= n 2) two (+ (* two 64) (i32/& (byte-array/get data (+ at 2)) 63))))]
+    (if (< n 4)
+      (do (units/set out i value)
+        (decode-into data (+ at n) end out (+ i 1) lossy))
+      (let payload (- (+ (* value 64) (i32/& (byte-array/get data (+ at 3)) 63)) 65536)
+        (do
+          (units/set out i (+ 55296 (i32/>>> payload 10)))
+          (units/set out (+ i 1) (+ 56320 (i32/& payload 1023)))
+          (decode-into data (+ at 4) end out (+ i 2) lossy))))))
 
 ; The fresh buffer has no other owner.
 (fn/private decode-valid [(data byte-array/T) (start i32/T) (end i32/T) (size i32/T)] text/T
-  (decode-into data start end (units/repeat 0 size) 0))
+  (let out (units/repeat 0 size)
+    (do (decode-into data start end out 0 false) (ref/cast text/T out))))
 
 ; Reads a bounded UTF-8 field.
 ; Decodes the half-open byte range or reports an invalid offset in the original buffer.
@@ -172,24 +176,10 @@
 (fn decode [(data byte-array/T)] (result/T text/T i32/T)
   (decode-range data 0 (byte-array/length data)))
 
-; Replaces one maximal subpart and leaves the first disallowed byte for the next step.
-(fn/private replace-errors [(data byte-array/T) (at i32/T) (end i32/T) (out units/T) (i i32/T)] i32/T
-  (if (= at end) i
-    (let lead (byte-array/get data at)
-      (if (< lead 128)
-        (do (units/set out i lead)
-          (replace-errors data (+ at 1) end out (+ i 1)))
-        (let n (sequence-width data at end lead)
-          (if (> n 0)
-            (replace-errors data (+ at n) end out (write-sequence data at lead n out i))
-            (do (units/set out i 65533)
-              (if (= n 0) (+ i 1)
-                (replace-errors data (- at n) end out (+ i 1))))))))))
-
 (fn/private lossy-prefix [(data byte-array/T) (size i32/T)] text/T
   (let/* [
     (out (units/repeat 0 size))
-    (length (replace-errors data 0 size out 0))]
+    (length (decode-into data 0 size out 0 true))]
     (if (= size length) (ref/cast text/T out)
       (let trimmed (units/repeat 0 length)
         (do (units/copy trimmed 0 out 0 length)
