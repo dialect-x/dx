@@ -1,0 +1,33 @@
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+(fn/private measure [(name text/T) (input text/T) (needle text/T) (replacement text/T) (expected text/T)] unit/T
+  (let times (array/repeat (i64/from-i32 0) 15)
+    (do
+      (iter/for-each (iter/range -4 15) (lambda [i]
+        (let/* [
+          (start (sample/now))
+          (actual (text/replace input needle replacement))
+          (ns (i64/- (sample/now) start))]
+          (do
+            (if (text/= actual expected) () (trap))
+            (if (>= i 0) (array/set times i ns) ())))))
+      (cli/println (text/format name " " (sample/median-ms times))))))
+
+; Checks every output after timing each replacement.
+(fn main [] unit/T
+  (let/* [
+    (a (text/repeat "a" 131072))
+    (line (text/repeat "a" 126))]
+    (do
+      (measure "miss" a "&" "&amp;" a)
+      (measure "multi-miss" a "\r\n" "\n" a)
+      (measure "sparse" (text/format "&" a "&") "&" "&amp;" (text/format "&amp;" a "&amp;"))
+      (measure "lines" (text/repeat (text/format line "\r\n") 1024) "\r\n" "\n" (text/repeat (text/format line "\n") 1024))
+      (measure "same-width" a "a" "b" (text/repeat "b" 131072))
+      (measure "delete" a "a" "" "")
+      (measure "expand" a "a" "xxx" (text/repeat "xxx" 131072))
+      (measure "pairs" a "aa" "b" (text/repeat "b" 65536)))))

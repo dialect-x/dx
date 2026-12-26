@@ -1,3 +1,7 @@
+(assert_return (invoke "probe-replace" (i32.const 2)) (i32.const 131072))
+(assert_trap (invoke "probe-replace" (i32.const 32768)) "unreachable")
+(assert_trap (invoke "probe-replace" (i32.const 65537)) "unreachable")
+
 (assert_return (invoke "probe-repeat" (i32.const 3)) (i32.const 6))
 (assert_trap (invoke "probe-repeat" (i32.const -1)) "unreachable")
 (assert_trap (invoke "probe-repeat" (i32.const 1073741824)) "unreachable")
