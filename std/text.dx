@@ -421,14 +421,11 @@
       (let table (array/new-default i32/T n)
         (do (build-prefixes separator table 1 0) (ref/nullable table))))))
 
-(fn/private next-match [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T))) (start i32/T)] i32/T
-  (match prefixes
-    (null (find-unit source (text/code-unit-at separator 0) start))
-    ((non-null table) (find-prefix source separator table start 0))))
-
 (fn/private split-fields [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
   (start i32/T) (out (vector/T text/T))] unit/T
-  (let at (next-match source separator prefixes start)
+  (let at (match prefixes
+    (null (find-unit source (text/code-unit-at separator 0) start))
+    ((non-null table) (find-prefix source separator table start 0)))
     (if (< at 0)
       (vector/push out (slice-code-units source start (text/code-unit-length source)))
       (do (vector/push out (slice-code-units source start at))
@@ -453,9 +450,12 @@
       (array/of-vector out))))
 
 ; Records only match offsets so unchanged spans can be copied straight into the result.
+; Keep the unit or prefix choice inside both loops to avoid an extra call for every match.
 (fn/private replacement-offsets [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
   (start i32/T) (offsets (vector/T i32/T))] unit/T
-  (let at (next-match source search table start)
+  (let at (match table
+    (null (find-unit source (text/code-unit-at search 0) start))
+    ((non-null prefix) (find-prefix source search prefix start 0)))
     (if (< at 0) ()
       (do
         (vector/push offsets at)
