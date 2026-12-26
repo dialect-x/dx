@@ -80,6 +80,9 @@ A later mapped build in the same session reparses any user modules that lack it.
 The build tool uses [std/source-map](../../.claude/skills/dx/references/standard-library/encoding.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX.
 The encoder validates each segment before changing its state.
 Check the outcome with `result/is-ok` or `result/is-err` and match the error for details.
+The [encoder](../../bench/workloads.md#source-map-encoding) appends Base64 digits and commas to packed UTF-16 chunks of up to 4,096 units each.
+Taking a snapshot copies the written units into a fresh string without resetting the builder.
+Both successful updates and rejected ones preserve all earlier snapshots.
 
 [`./dx locate OFFSET... < FILE.wasm.map`](../../.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index.
 [`std/source-map`](../../std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.

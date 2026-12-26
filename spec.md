@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-The [source map decoder](docs/spec/mapping.md) uses `base64/digit-or` to read digits directly and reports the first malformed field.
-The [fixed heap tests](bench/workloads.md#source-map-decoding) exercise 65,537 markers and four million lookups.
+The [source map encoder](docs/spec/mapping.md) keeps digits in packed chunks and preserves earlier snapshots as the builder grows.
+Run `tests/commands.sh source-map` to exercise [encoding](bench/workloads.md#source-map-encoding), decoding and repeated position lookup on fixed heaps.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Reduce temporary storage when encoding large source maps.
-Preserve earlier snapshots as the builder grows and compare mapped builds byte for byte.
+Move the Wasm memory import reader checks to dX and retain the V8 memory link tests.
+Check every flag combination and the exact byte offsets of malformed limits.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

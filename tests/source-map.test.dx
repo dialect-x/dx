@@ -3,6 +3,7 @@
 (import std/option)
 (import std/result)
 (import std/source-map :as sm)
+(import std/text)
 
 (test "segment cursors preserve repeated offsets and explicit gaps independently"
   (match (sm/try-decode "AAAA,A,AACA,C")
@@ -100,6 +101,30 @@
           (result/is-ok (sm/try-unmap m 1))
           (text/= first "AAAA")
           (text/= (sm/mappings m) "AAAA,C"))))))
+
+(test "snapshots remain unchanged across full chunks and rejected updates"
+  (let/* [
+    (m (sm/create))
+    (empty (sm/mappings m))]
+    (and
+      (result/is-ok (sm/try-map m 0 0 0 0))
+      (iter/all (iter/range 1 7) (lambda [i] (result/is-ok (sm/try-unmap m i))))
+      (let full (sm/mappings m)
+        (and
+          (text/= full "AAAA,C,C,C,C,C,C")
+          (match (sm/try-map m 5 0 0 0) ((Err (InvalidOffset 6 5)) true) (_ false))
+          (match (sm/try-map m 6 -1 0 0) ((Err (InvalidLocation -1 0 0)) true) (_ false))
+          (text/= (sm/mappings m) full)
+          (result/is-ok (sm/try-map m 6 0 0 2147483647))
+          (let partial (sm/mappings m)
+            (and
+              (iter/all (iter/range 7 4104) (lambda [i] (result/is-ok (sm/try-unmap m i))))
+              (result/is-ok (sm/try-map m 4103 0 0 0))
+              (text/= (sm/mappings m)
+                (text/format "AAAA,C,C,C,C,C,C,AAA+/////D" (text/repeat ",C" 4097) ",AAA//////D"))
+              (text/= partial "AAAA,C,C,C,C,C,C,AAA+/////D")
+              (text/= full "AAAA,C,C,C,C,C,C")
+              (text/= empty ""))))))))
 
 (fn/private absent [(index sm/Index) (offset i32/T)] bool/T
   (match (sm/maybe-lookup index offset) ((None) true) (_ false)))

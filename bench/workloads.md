@@ -95,6 +95,26 @@ Both timings include process startup.
 | Generic upper bound at `a5d7a6b8` | 2,411 | 54.784 ms | 320.460 ms |
 | Direct offset comparison at `eb43b7de` | 2,185 | 52.523 ms | 37.333 ms |
 
+## Source map encoding
+
+Run `tests/commands.sh source-map` to [encode a map](../tests/fixtures/source-map/encode.dx) on a 5 MiB heap without collection.
+The command saves a prefix of 4,100 code units, grows the map to 1,048,580 units and checks every digit and comma in both snapshots.
+Each update either maps an interval with a two-digit generated delta or starts an unmapped gap.
+The builder stores digits in packed chunks and shares one immutable success result across updates.
+
+These measurements used Linux amd64, a Ryzen 9 7950X3D, Wasmtime 48.0.11 and the compiler at `8c9ff8c3`.
+The heap column gives the smallest working size in 64 KiB steps with the null collector.
+The medians cover thirteen measurements after a warmup and include process startup.
+Checking used a warm engine cache and execution used [private precompiled inputs](README.md#compare-two-revisions) with the default collector and the cache disabled.
+
+| Builder | Stripped bytes | Heap | Check | Encode and verify |
+| --- | ---: | ---: | ---: | ---: |
+| Integer vector at `8c9ff8c3` | 1,531 | 26,688 KiB | 52.367 ms | 22.184 ms |
+| [Packed chunks](../std/source-map.dx) | 1,387 | 4,160 KiB | 52.949 ms | 12.828 ms |
+
+The stripped [mapping command](../tools/mapped.dx) grew from 30,632 to 30,674 bytes.
+The [call position benchmark](emission.md#repeated-call-positions) checks the rendered sidecar outside its compiler timer.
+
 ## Source map decoding
 
 Run `tests/commands.sh source-map` to decode [65,537 markers](../tests/fixtures/source-map/decode.dx) on a fixed 5 MiB heap without collection.
@@ -111,7 +131,7 @@ Checking used a warm cache and execution used the default collector with the eng
 | Library | Stripped bytes | Heap | Check | Decode and verify |
 | --- | ---: | ---: | ---: | ---: |
 | Per-field results at `eb43b7de` | 2,891 | 14,528 KiB | 51.742 ms | 94.761 ms |
-| [Reader with shared gaps](../std/source-map.dx) | 2,617 | 4,800 KiB | 52.522 ms | 14.498 ms |
+| Reader with shared gaps at `8c9ff8c3` | 2,617 | 4,800 KiB | 52.522 ms | 14.498 ms |
 
 ## Expression evaluation
 

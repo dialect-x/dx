@@ -30,6 +30,7 @@ fixed_heap() {
 
 fixed_heap lookup 131072
 fixed_heap decode 5242880
+fixed_heap encode 5242880
 "$repo/dx" build "$fixture/check.dx" -o check.wasm
 "${run[@]}" --dir inputs::. check.wasm generate
 

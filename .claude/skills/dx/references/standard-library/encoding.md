@@ -118,6 +118,8 @@ Negative source coordinates give `InvalidLocation` with the requested source ind
 Both failures leave the encoder unchanged.
 
 `mappings` returns a text snapshot.
+Appending another mapping or gap leaves earlier snapshots unchanged.
+For large maps, take the snapshot after the final update so the [encoder](../../../../../bench/workloads.md#source-map-encoding) only copies the digits once.
 The [build tool](../../../../../tools/source-map.dx) uses this encoder for [source maps](../commands/wasm.md#source-maps).
 The host supplies the source paths and writes the JSON sidecar.
 
