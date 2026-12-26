@@ -57,6 +57,9 @@ The [download tests](../../tests/release-downloads.sh) exercise the same command
 
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
 Publication requires the Linux Wasm and command suites plus the Apple Silicon installation and execution checks.
+Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Bash.
+Without GNU `sha256sum`, the launcher builds the [manifest reader](../../compiler/dependency-report.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
+The [component checks](../../tests/commands/component.sh) compare a transitive WIT report with and without the Linux tool cache.
 The Linux jobs run in parallel on the same downloaded candidate.
 One reproduces the compiler byte for byte and runs the Wasm checks while the other tests the downloaded compiler in an isolated checkout.
 The native checks use the checksum-verified Wasmtime C API SDK.

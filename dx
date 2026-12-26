@@ -768,6 +768,16 @@ refresh_file() (
   fi
   exit 2
 )
+# The checkout cache needs GNU checksums for the compiler and every source input.
+can_cache_tool() {
+  [[ $OSTYPE == linux* ]] && type -P sha256sum >/dev/null
+}
+# Build a fresh helper without trusting or updating a cache entry.
+private_checkout_tool() {
+  run_module=$work/$2.wasm
+  "${plain_compiler[@]}" --dir "$repo/$3::." --dir "$repo/std::std" "$1" \
+    --std-preopen --entry "$2.dx" build </dev/null >"$run_module"
+}
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
   local mode=run entry=$repo/tools/$1.dx standalone=${3:-$repo/lib/dx.wasm} local_seed=
@@ -776,7 +786,7 @@ prepare_stream_tool() {
     [[ -f $run_module ]]
     return
   fi
-  [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 1
+  [[ -f $entry && -f $standalone ]] && can_cache_tool || return 1
   [[ -n $work ]] || stream_work || return 1
   run_module=$work/$1.wasm
   # Repairs use the seed even when the checkout compiler is broken.
@@ -1461,7 +1471,12 @@ fi
 prepare_manifest_tool() {
   run_module=$repo/lib/$2.wasm
   if [[ -f $repo/tools/bootstrap.sh ]]; then
-    stream_work && prepare_compiler_tool "$1" "$2" || return 1
+    stream_work || return 1
+    if can_cache_tool; then
+      prepare_compiler_tool "$1" "$2" || return 1
+    else
+      private_checkout_tool "$1" "$2" compiler || return 1
+    fi
   fi
   [[ -f $run_module && ! -L $run_module ]]
 }

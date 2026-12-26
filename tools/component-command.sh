@@ -547,10 +547,8 @@ component_closure() {
 # Prepares the component reader against the checkout or the packaged toolchain.
 prepare_component_reader() {
   local tool=$1 compiler=$2
-  if [[ $tool == component-report && $OSTYPE != linux* && -f $repo/tools/bootstrap.sh ]]; then
-    run_module=$work/$tool.wasm
-    "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$compiler" \
-      --std-preopen --entry "$tool.dx" build </dev/null >"$run_module"
+  if [[ $tool == component-report && -f $repo/tools/bootstrap.sh ]] && ! can_cache_tool; then
+    private_checkout_tool "$compiler" "$tool" tools
   else
     prepare_stream_tool "$tool" || { echo "Cannot prepare $tool." >&2; return 1; }
   fi

@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -521,7 +522,15 @@ world api {
     assert editable["packages"]["app"]["worlds"] == ["demo:app/api@1.0.0"]
     assert editable["packages"]["left"]["interfaces"] == ["demo:left/types@1.0.0"]
     assert json.loads(run(0, "deps", *providers))["providers"] == ["reference"]
-    assert json.loads(run(0, "deps", *scope, "--json", "--wit"))["worlds"] == ["demo:app/api@1.0.0"]
+    report = run(0, "deps", *scope, "--json", "--wit")
+    assert json.loads(report)["worlds"] == ["demo:app/api@1.0.0"]
+    # Apple’s Bash can report the same transitive WIT packages without GNU checksums.
+    portable = root / "portable tools"
+    portable.mkdir()
+    for name in ("bash", "cat", "cp", "mkdir", "mktemp", "rm", "wasm-tools", "wasmtime"):
+        (portable / name).symlink_to(shutil.which(name))
+    uncached = launcher(app, {**os.environ, "PATH": str(portable), "DX_CACHE_DIR": str(root / "empty cache")})
+    assert uncached(0, "deps", *scope, "--json", "--wit") == report
     output = app / "answer.component.wasm"
     run(0, "check", *target)
     run(0, "build", *target)

@@ -55,6 +55,8 @@ When timing the same Wasm gives different results across runs, repeat both versi
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
+For [WIT reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
+The archive ships prebuilt helpers and can pass even when the checkout cannot build them.
 For a [terminal interrupt](../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
 For an [installer change](../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
