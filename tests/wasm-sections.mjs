@@ -415,32 +415,6 @@ function checkReferenceTypes(header, framed, importsOf) {
 }
 
 function checkDefinedMemories(moduleBinaries) {
-  for (const [limits, descriptor, initial] of [
-    ['0', [0, 0], 0], ['1 3', [1, 1, 3], 1],
-    ['128', [0, 128, 1], 128], ['0 65536', [1, 0, 128, 128, 4], 0],
-    ['65536 65536', [1, 128, 128, 4, 128, 128, 4], 65536],
-  ]) {
-    const source = `(fn pages [] i32/T (memory/size heap)) (memory heap ${limits})`
-    for (const bytes of moduleBinaries(source)) {
-      const parts = new Map(knownSections(bytes).map(([id, , start, length]) =>
-        [id, Array.from(bytes.subarray(start, start + length))]))
-      assert.deepEqual(parts.get(5), [1, ...descriptor])
-      // A single body with zero locals, memory.size 0 and end.
-      assert.deepEqual(parts.get(10), [1, 4, 0, 0x3f, 0, 0x0b])
-      if (initial < 65536) {
-        const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-        assert.equal(api.pages(), initial)
-      }
-    }
-  }
-  for (const [limits, descriptor] of [['0', [0, 0]], ['1 3', [1, 1, 3]], ['128 65536', [1, 128, 1, 128, 128, 4]]]) {
-    for (const bytes of moduleBinaries(`(import/memory heap "m" "x" ${limits})`)) {
-      const sections = knownSections(bytes)
-      assert.ok(!sections.some(([id]) => id === 5))
-      const [, , start, length] = sections.find(([id]) => id === 2)
-      assert.deepEqual(Array.from(bytes.subarray(start, start + length)), [1, 1, 109, 1, 120, 2, ...descriptor])
-    }
-  }
   const imported = `(import storage) (export "alias" (memory storage/heap))
     (import/global index "env" "index" i32/T)
     (import/fn get-increment "env" "increment" [] i32/T)
@@ -496,13 +470,6 @@ function checkDefinedMemories(moduleBinaries) {
     assert.deepEqual(Object.keys(api), ['bytes'])
     assert.equal(api.bytes.buffer.byteLength, 0)
   }
-  for (const bytes of moduleBinaries(readFileSync(new URL('./wasm/bulk-memory/operation.dx', import.meta.url), 'utf8'))) {
-    const [, , offset, length] = knownSections(bytes).find(([id]) => id === 10)
-    assert.deepEqual(Array.from(bytes.subarray(offset, offset + length)), [
-      2, 14, 0, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, 10, 0, 0, 0x41, 0, 0x0b,
-      13, 0, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, 11, 0, 0x41, 0, 0x0b,
-    ])
-  }
   const byteFunctions = `
     (fn read [(p i32/T)] i32/T (memory/load-byte heap p))
     (fn put [(p i32/T) (v i32/T)] unit/T (memory/store-byte heap p v))`
@@ -515,18 +482,6 @@ function checkDefinedMemories(moduleBinaries) {
   const floatFunctions = type => `
     (fn get-${type} [(p i32/T)] ${type}/T (memory/load-${type} heap p))
     (fn put-${type} [(p i32/T) (value ${type}/T)] unit/T (memory/store-${type} heap p value))`
-  for (const [functions, load, store, alignment] of [
-    [byteFunctions, 0x2d, 0x3a, 0], [wordFunctions, 0x28, 0x36, 2], [wideFunctions, 0x29, 0x37, 3],
-    [floatFunctions('f32'), 0x2a, 0x38, 2], [floatFunctions('f64'), 0x2b, 0x39, 3],
-  ]) {
-    for (const bytes of moduleBinaries('(memory heap 1)' + functions)) {
-      const [, , start, length] = knownSections(bytes).find(([id]) => id === 10)
-      assert.deepEqual(Array.from(bytes.subarray(start, start + length)), [
-        2, 7, 0, 0x20, 0, load, alignment, 0, 0x0b,
-        11, 0, 0x20, 0, 0x20, 1, store, alignment, 0, 0x41, 0, 0x0b,
-      ])
-    }
-  }
   for (const bytes of moduleBinaries('(memory heap 1)' + wordFunctions + byteFunctions)) {
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     const octets = [0x67, 0x45, 0x23, 0x81]
@@ -629,11 +584,6 @@ function checkDefinedMemories(moduleBinaries) {
     assert.equal(api.grow(), 1)
     assert.equal(api.read(65535), 255)
     assert.equal(api.read(65536), 0)
-  }
-  const growOnly = '(memory heap 0 1) (fn grow [(n i32/T)] i32/T (memory/grow heap n))'
-  for (const bytes of moduleBinaries(growOnly)) {
-    const [, , start, length] = knownSections(bytes).find(([id]) => id === 10)
-    assert.deepEqual(Array.from(bytes.subarray(start, start + length)), [1, 6, 0, 0x20, 0, 0x40, 0, 0x0b])
   }
   const growth = `(memory heap 1 3)
     (global (mut calls) i32/T 0)

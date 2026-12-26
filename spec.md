@@ -117,7 +117,7 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [recovery fixtures](docs/spec/compiler-tests.md#batching-recovery-fixtures) can build one driver for batched files and individual stdin diagnostics.
 Run `tests/run-wasm.sh type-sections` to check [recursive type groups, descriptor links and function signatures](tests/wasm/type-sections/check.dx) without Node.
-The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover active data segments, data lifetimes and imported memory.
+The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover active data segments, memory limits and instruction encodings.
 
 Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implementation) with `--resolve` to choose among implementations of the same interface.
 The report retains all candidates and checks the chosen provider against the target and grants.
@@ -168,8 +168,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the memory limit and instruction encoding checks into a shared dX fixture on both compiler interfaces.
-Compare memory imports and definitions, the exact size and growth instructions and the alignment bytes for scalar loads and stores.
+Move the remaining scalar memory execution checks into shared dX fixtures on both compiler interfaces.
+Preserve unaligned reads, floating-point payloads, operand order, traps and memory growth while keeping JavaScript object identity checks on V8.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

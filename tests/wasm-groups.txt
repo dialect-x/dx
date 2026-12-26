@@ -24,6 +24,7 @@ data-runs module data-command
 data-lifetimes module lifetime-command
 memory-imports module memory-command
 active-data module active-data-command
+memory-sections module memory-section-command
 integer-data module integer-command
 scalar-memory module scalar-command
 bulk-memory module bulk-command

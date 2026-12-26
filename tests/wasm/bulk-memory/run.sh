@@ -1,6 +1,6 @@
 build_driver bulk-memory/generate
 "${engine[@]}" "$work/generate.wasm" >"$work/seed.dx"
-cat tests/wasm/bulk-memory/{operation,client}.dx >"$work/client.dx"
+cat "$work/memory-operation.dx" tests/wasm/bulk-memory/client.dx >"$work/client.dx"
 cp tests/wasm/bulk-memory/{discard,check}.dx "$work/"
 
 build_bulk() {

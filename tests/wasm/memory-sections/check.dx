@@ -1,0 +1,118 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/equal)
+(import std/list)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+; Each row specifies the complete memory or import payload and the encoded function bodies.
+(struct/private Fixture [(name text/T) (source text/T) (functions (array/T text/T))
+  (memory (array/T i32/T)) (bodies (array/T i32/T))])
+
+(fn/private defined [(name text/T) (limits text/T) (payload (array/T i32/T))] Fixture
+  (new Fixture name
+    (text/format "(fn pages [] i32/T (memory/size heap))\n(memory heap " limits ")\n")
+    (array/literal _ "pages") payload (array/literal _ 4 0 63 0 11)))
+
+(fn/private imported [(name text/T) (limits text/T) (payload (array/T i32/T))] Fixture
+  (new Fixture name
+    (text/format "(import/memory heap \"m\" \"x\" " limits ")\n")
+    (array/literal _) payload (array/literal _)))
+
+(fn/private scalar [(name text/T) (kind text/T) (reader text/T) (writer text/T)
+  (load i32/T) (store i32/T) (alignment i32/T)] Fixture
+  (new Fixture name
+    (text/format
+      "(memory heap 1)\n"
+      "(fn " reader " [(p i32/T)] " kind "/T (memory/load-" name " heap p))\n"
+      "(fn " writer " [(p i32/T) (v " kind "/T)] unit/T (memory/store-" name " heap p v))\n")
+    (array/literal _ reader writer) (array/literal _ 1 0 1)
+    (array/literal _
+      7 0 32 0 load alignment 0 11
+      11 0 32 0 32 1 store alignment 0 65 0 11)))
+
+(fn/private fixtures [] (array/T Fixture)
+  (array/literal _
+    (defined "empty" "0" (array/literal _ 1 0 0))
+    (defined "bounded" "1 3" (array/literal _ 1 1 1 3))
+    (defined "many" "128" (array/literal _ 1 0 128 1))
+    (defined "zero-minimum" "0 65536" (array/literal _ 1 1 0 128 128 4))
+    (defined "maximum" "65536 65536" (array/literal _ 1 1 128 128 4 128 128 4))
+    (imported "unbounded" "0" (array/literal _ 1 1 109 1 120 2 0 0))
+    (imported "limited" "1 3" (array/literal _ 1 1 109 1 120 2 1 1 3))
+    (imported "large" "128 65536" (array/literal _ 1 1 109 1 120 2 1 128 1 128 128 4))
+    (new Fixture "bulk"
+      (match (cli/read-file-text "memory-operation.dx") ((Ok source) source) (_ (trap)))
+      (array/literal _ "copy" "fill") (array/literal _ 1 0 1)
+      (array/literal _
+        14 0 32 0 32 1 32 2 252 10 0 0 65 0 11
+        13 0 32 0 32 1 32 2 252 11 0 65 0 11))
+    (scalar "byte" "i32" "read" "put" 45 58 0)
+    (scalar "i32" "i32" "read32" "put32" 40 54 2)
+    (scalar "i64" "i64" "read64" "put64" 41 55 3)
+    (scalar "f32" "f32" "get-f32" "put-f32" 42 56 2)
+    (scalar "f64" "f64" "get-f64" "put-f64" 43 57 3)
+    (new Fixture "grow" "(memory heap 0 1)\n(fn grow [(n i32/T)] i32/T (memory/grow heap n))\n"
+      (array/literal _ "grow") (array/literal _ 1 1 0 1) (array/literal _ 6 0 32 0 64 0 11))))
+
+(fn/private entry [(item Fixture) (command bool/T)] text/T
+  (let names (get item functions)
+    (if command
+      (text/format (get item source)
+        (if (= 0 (array/length names)) "(export \"heap\" (memory heap))\n"
+          (text/join (array/map names (lambda [name] (text/format "(export \"" name "\" " name ")\n"))) ""))
+        "(fn main [] unit/T ())\n")
+      (get item source))))
+
+(fn/private emit [(item Fixture) (command bool/T)] unit/T
+  (let/* [
+    (name (get item name))
+    (path (text/format name ".dx"))
+    (data (match (utf8/encode (entry item command)) ((Ok bytes) bytes) (_ (trap))))]
+    (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer data)))
+      ((Ok _) (cli/println name))
+      (_ (trap)))))
+
+; Command builds append main and the wrapper that calls it and drops the unit result.
+(fn/private code [(item Fixture) (command bool/T)] (array/T i32/T)
+  (let n (array/length (get item functions))
+    (if command
+      (match (array/concat (array/literal _
+        (array/literal i32/T (+ n 2))
+        (get item bodies)
+        (array/literal i32/T 4 0 65 0 11 5 0 16 n 26 11)))
+        ((Some bytes) bytes)
+        (_ (trap)))
+      (array/prepend n (get item bodies)))))
+
+(fn/private expect [(label text/T) (id i32/T) (matches bool/T)] unit/T
+  (if matches () (do (cli/eprintln (text/format label " unexpected section " id)) (cli/exit 1))))
+
+(fn/private check [(item Fixture) (command bool/T)] unit/T
+  (let/* [
+    (path (text/format (get item name) ".wasm"))
+    (bytes (match (cli/read-file-bytes path 4096) ((Ok data) data) (_ (trap))))
+    (sections (match (wasm/sections bytes) ((Ok items) items) (_ (trap))))
+    (external (= (array/length (get item functions)) 0))
+    (absent (if external 5 2))]
+    (do
+      (expect path absent (list/all sections (lambda [s] (!= (get s id) absent))))
+      (array/for-each (array/literal i32/T (if external 2 5) 10) (lambda [id]
+        (let/* [
+          (actual (match (list/find sections (lambda [s] (= (get s id) id)))
+            ((Some {payload-offset start length size})
+              (match (byte-array/slice bytes start (+ start size)) ((Some data) data) (_ (trap))))
+            (_ (trap))))
+          (expected (if (= id 10) (code item command) (get item memory)))]
+          (expect path id (equal/same actual (byte-array/of-array expected)))))))))
+
+; Generates the independent sources or checks their complete memory and code payloads.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "generate" group)
+      (array/for-each (fixtures) (lambda [item] (emit item (text/= group "memory-section-command")))))
+    ((:array "check" group)
+      (array/for-each (fixtures) (lambda [item] (check item (text/= group "memory-section-command")))))
+    (_ (trap))))

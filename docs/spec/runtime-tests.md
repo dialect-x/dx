@@ -87,6 +87,9 @@ The [trap checks](../../tests/wasm/active-data/run.sh) use fresh memory for each
 
 Use `tests/run-wasm.sh memory-imports memory-command` to [check aliasing](../../tests/wasm/memory-imports/check.dx), import limits and overlapping writes before startup.
 The [linear memory tests](../../tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.
+Use `tests/run-wasm.sh memory-sections memory-section-command` to [check memory and code section bytes](../../tests/wasm/memory-sections/check.dx) for imports, definitions, growth, scalar accesses and bulk operations.
+The [driver](../../tests/wasm/memory-sections/run.sh) validates every binary and checks the initial page count for each defined memory smaller than 4 GiB.
+The encoding and runtime checks share the same [copy and fill functions](../../tests/wasm/memory-operation.dx).
 Run `tests/run-wasm.sh scalar-memory bulk-memory` for the [scalar layouts](../../tests/wasm/scalar-memory/check.dx) and [bulk operations](../../tests/wasm/bulk-memory/check.wast) without Node.
 The scalar checks read the stored bits from the host memory at an unaligned address and at the end of the page.
 The bulk checks retain the same memory across traps and instantiate the same binary with a new memory after dropping a segment.

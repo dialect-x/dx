@@ -111,6 +111,7 @@ Use disassembly for structural checks and allow numeric indices where debug name
 Start with `./dx test tests/standalone/wasm.test.dx` for decoded operands, section spans and error offsets from fixed bytes.
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
 Use `type-sections` for [type indices and recursion groups](../../../../../tests/wasm/type-sections/check.dx) on either compiler interface and `type-section-command` for the command exports.
+Run `memory-sections` for [memory limits and instruction bytes](../../../../../tests/wasm/memory-sections/check.dx) and `memory-section-command` to include command entry points.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
 The [atomic checks](../../../../../tests/wasm/atomic-recovery/check.dx) predict every result and compare 24 bytes after each successful access and trap.
 The [SIMD checks](../../../../../tests/wasm/simd-recovery/check.dx) compare vector results bit for bit and check the recovered operator in each function.
