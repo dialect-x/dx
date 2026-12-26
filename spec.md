@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-Use [source-map/maybe-segment](docs/spec/mapping.md) to find where a mapping or explicit gap starts.
-The [position lookup](bench/workloads.md#source-map-lookups) reuses decoded locations even for repeated queries on a fixed heap.
+The [source map decoder](docs/spec/mapping.md) uses `base64/digit-or` to read digits directly and reports the first malformed field.
+The [fixed heap tests](bench/workloads.md#source-map-decoding) exercise 65,537 markers and four million lookups.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Reduce temporary allocations when decoding large source maps.
-Keep the first malformed field and its exact UTF-16 offset in every diagnostic.
+Reduce temporary storage when encoding large source maps.
+Preserve earlier snapshots as the builder grows and compare mapped builds byte for byte.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

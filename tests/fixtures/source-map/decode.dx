@@ -1,0 +1,27 @@
+(import std/source-map :as sm)
+(import std/text)
+
+; Checks every mapped interval and gap without allocating a second collection.
+(fn/private verify [(index sm/Index) (n i32/T)] bool/T
+  (if (= n 0) true
+    (let end (* n 17)
+      (match (sm/maybe-lookup index (- end 1))
+        ((Some {source 0 line 0 :column}) :when (= column (* n 16))
+          (match (sm/maybe-lookup index end)
+            ((None) (verify index (- n 1)))
+            (_ false)))
+        (_ false)))))
+
+; Decodes 65,537 markers, just beyond a growth boundary, on a fixed heap.
+(fn main [] unit/T
+  (let/* [
+    (n 32768)
+    (input (text/format (text/repeat "gBAAgB,C," n) "CAAD"))]
+    (match (sm/try-decode input)
+      ((Ok index)
+        (match (sm/maybe-segment index 2147483647)
+          ((Some {:offset location (Some {source 0 line 0 :column})})
+            :when (and (= offset (+ (* n 17) 1)) (= column (- (* n 16) 1)) (verify index n))
+            ())
+          (_ (trap))))
+      (_ (trap)))))

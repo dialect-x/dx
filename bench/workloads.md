@@ -93,7 +93,25 @@ Both timings include process startup.
 | Library | Stripped bytes | Check | Four million lookups |
 | --- | ---: | ---: | ---: |
 | Generic upper bound at `a5d7a6b8` | 2,411 | 54.784 ms | 320.460 ms |
-| [Direct offset comparison](../std/source-map.dx) | 2,185 | 52.523 ms | 37.333 ms |
+| Direct offset comparison at `eb43b7de` | 2,185 | 52.523 ms | 37.333 ms |
+
+## Source map decoding
+
+Run `tests/commands.sh source-map` to decode [65,537 markers](../tests/fixtures/source-map/decode.dx) on a fixed 5 MiB heap without collection.
+The command alternates mapped intervals and gaps, checks the position at each boundary and checks a final backward column delta.
+The final marker forces one more growth of the temporary vector.
+Decoding keeps the first error on the reader and shares a single missing position among all gaps.
+The finished index retains an array of exactly the decoded length.
+
+The following comparison used Linux amd64, a Ryzen 9 7950X3D, the compiler at `eb43b7de` and Wasmtime 48.0.11.
+The heap column gives the smallest working size in 64 KiB steps with the null collector.
+Timings include startup and give the median of eleven alternating measurements after a warmup.
+Checking used a warm cache and execution used the default collector with the engine cache disabled and [private precompiled inputs](README.md#compare-two-revisions).
+
+| Library | Stripped bytes | Heap | Check | Decode and verify |
+| --- | ---: | ---: | ---: | ---: |
+| Per-field results at `eb43b7de` | 2,891 | 14,528 KiB | 51.742 ms | 94.761 ms |
+| [Reader with shared gaps](../std/source-map.dx) | 2,617 | 4,800 KiB | 52.522 ms | 14.498 ms |
 
 ## Expression evaluation
 

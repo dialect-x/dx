@@ -222,6 +222,7 @@ tests/fixtures/source-map/access.dx arithmetic-map
 tests/fixtures/source-map/arithmetic.dx arithmetic-map
 tests/fixtures/source-map/check.dx source-map
 tests/fixtures/source-map/conversion.dx arithmetic-map
+tests/fixtures/source-map/decode.dx source-map
 tests/fixtures/source-map/division.dx arithmetic-map
 tests/fixtures/source-map/execution.dx arithmetic-map
 tests/fixtures/source-map/file.dx source-map arithmetic-map

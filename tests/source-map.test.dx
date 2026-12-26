@@ -149,6 +149,17 @@
     (match (sm/try-decode "AAAg") ((Err (UnexpectedEnd 4)) true) (_ false))
     (match (sm/try-decode "gA") ((Err (Noncanonical 1)) true) (_ false))))
 
+(test "the first malformed field wins even when the remaining fields are invalid"
+  (and
+    (match (sm/try-decode "AAAA,BD?") ((Err (Overflow 5)) true) (_ false))
+    (match (sm/try-decode "AAAA,AgA!B") ((Err (Noncanonical 7)) true) (_ false))
+    (match (sm/try-decode "AAA+,?") ((Err (UnexpectedEnd 4)) true) (_ false))
+    (match (sm/try-decode "CAAiB,ADDD") ((Err (Overflow 7)) true) (_ false))
+    (match (sm/try-decode "AAAgB,AAAA☃") ((Err (ExtraField 10)) true) (_ false))
+    (match (sm/try-decode "AAAA,C,AC🙂=?") ((Err (InvalidDigit 9)) true) (_ false))
+    (match (sm/try-decode "AAAA,ggggggE?A") ((Err (Overflow 11)) true) (_ false))
+    (match (sm/try-decode "AAAA,DC?") ((Err (DecreasingOffset 5)) true) (_ false))))
+
 (test "invalid deltas cannot wrap an offset or source coordinate"
   (and
     (match (sm/try-decode "C,D") ((Err (DecreasingOffset 2)) true) (_ false))

@@ -106,19 +106,20 @@
   (let pending (get state pending)
     (do (set state pending (byte-array/literal)) (encode pending))))
 
-(fn/private digit [(unit i32/T)] i32/T
+; Returns a Base64 digit from 0 through 63 or the supplied fallback for any other code unit.
+(fn digit-or [(unit i32/T) (fallback i32/T)] i32/T
   (match unit
     ((:range 65 90) (- unit 65))
     ((:range 97 122) (- unit 71))
     ((:range 48 57) (+ unit 4))
     (43 62)
     (47 63)
-    (_ -1)))
+    (_ fallback)))
 
 ; Inspects one Base64 code unit.
 ; @returns its six-bit value or `None` for padding and other non-digits.
 (fn maybe-digit [(unit i32/T)] (option/T i32/T)
-  (let value (digit unit)
+  (let value (digit-or unit -1)
     (if (< value 0) (variant _ None) (variant _ Some value))))
 
 ; A partial group holds the digit count and its accumulated six-bit values.
@@ -185,7 +186,7 @@
     (do (set d phase (variant Phase Reading count word)) (variant _ Ok out))
     (let unit (text/code-unit-at s at)
       (if (= unit 61) (padding d s at out pos count word)
-        (let value (digit unit)
+        (let value (digit-or unit -1)
           (if (< value 0) (fail d (variant Error InvalidCharacter (offset d at)) out pos)
             (let bits (i32/| (i32/<< word 6) value)
               (if (< count 3) (unpack d s (+ at 1) out pos (+ count 1) bits)

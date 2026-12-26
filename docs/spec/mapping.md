@@ -83,6 +83,10 @@ Check the outcome with `result/is-ok` or `result/is-err` and match the error for
 
 [`./dx locate OFFSET... < FILE.wasm.map`](../../.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index.
 [`std/source-map`](../../std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
+The decoder reads [Base64 digits](codecs.md) as integers and checks for errors before committing each segment.
+The first malformed field determines the error and its zero-based UTF-16 offset.
+The [fixed heap test](../../bench/workloads.md#source-map-decoding) covers multi-digit deltas, explicit gaps and a final negative column delta.
+
 Use `source-map/maybe-segment` to find the last marker at or before a byte, including the start of an unmapped gap.
 It returns `None` before the first marker and on an empty map.
 When several markers start at the same byte, the final one wins.

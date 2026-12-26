@@ -98,11 +98,7 @@
 
 ; Resolves many byte offsets against one source map.
 ; Keeps decoded segments in generated order for binary search.
-(struct/opaque Index [(segments (array/T Segment)) (before (option/T Location))])
-
-; Shares a missing position across all lookups before the first marker.
-(fn/private index-of [(segments (array/T Segment))] Index
-  (new Index segments (variant _ None)))
+(struct/opaque Index [(segments (array/T Segment)) (unmapped (option/T Location))])
 
 ; Diagnoses invalid encoded mappings.
 ; Reports the position of a bad digit, malformed field or invalid offset.
@@ -114,67 +110,76 @@
   (DecreasingOffset i32/T)
   (ExtraField i32/T))
 
-(struct/private Reader [(input text/T) (mut at i32/T)])
+; Shares a missing position across all gaps and the prefix before the first marker.
+(struct/private Reader [(input text/T) (mut at i32/T) (mut error (option/T DecodeError)) (unmapped (option/T Location))])
 
 (fn/private boundary [(r Reader)] bool/T
   (or (= (get r at) (text/code-unit-length (get r input)))
     (= (text/code-unit-at (get r input) (get r at)) 44)))
 
+; Records a failure and returns a zero delta until the segment reports it.
+(fn/private fail [(r Reader) (error DecodeError)] i32/T
+  (do (set r error (variant _ Some error)) 0))
+
 ; At most two bits of the seventh digit fit in the encoded word.
-(fn/private read-bits [(r Reader) (shift i32/T) (bits i32/T)] (result/T i32/T DecodeError)
+(fn/private read-bits [(r Reader) (shift i32/T) (bits i32/T)] i32/T
   (let at (get r at)
-    (if (boundary r) (variant _ Err (variant DecodeError UnexpectedEnd at))
-      (match (base64/maybe-digit (text/code-unit-at (get r input) at))
-        ((None) (variant _ Err (variant DecodeError InvalidDigit at)))
-        ((Some digit)
-          (if (and (= shift 30) (> digit 3)) (variant _ Err (variant DecodeError Overflow at))
-            (if (and (> shift 0) (= digit 0)) (variant _ Err (variant DecodeError Noncanonical at))
+    (if (boundary r) (fail r (variant _ UnexpectedEnd at))
+      (let digit (base64/digit-or (text/code-unit-at (get r input) at) -1)
+        (if (< digit 0) (fail r (variant _ InvalidDigit at))
+          (if (and (= shift 30) (> digit 3)) (fail r (variant _ Overflow at))
+            (if (and (> shift 0) (= digit 0)) (fail r (variant _ Noncanonical at))
               (let next (i32/| bits (i32/<< (i32/& digit 31) shift))
                 (do
                   (set r at (+ at 1))
-                  (if (< digit 32) (variant _ Ok next)
-                    (read-bits r (+ shift 5) next)))))))))))
+                  (if (< digit 32) next (read-bits r (+ shift 5) next)))))))))))
 
-(fn/private read-coordinate [(r Reader) (previous i32/T) (generated bool/T)] (result/T i32/T DecodeError)
-  (let/* [
-    (at (get r at))
-    (bits (try/result (read-bits r 0 0)))
-    (negative (!= (i32/& bits 1) 0))
-    (magnitude (i32/>>> bits 1))
-    (value (if negative (- previous magnitude) (+ previous magnitude)))]
-    (if (= bits 1) (variant _ Err (variant DecodeError Overflow at))
-      (if (and generated negative) (variant _ Err (variant DecodeError DecreasingOffset at))
-        (if (< value 0) (variant _ Err (variant DecodeError Overflow at))
-          (variant _ Ok value))))))
+; Stops reading after the first failure so later fields cannot overwrite its position.
+(fn/private read-coordinate [(r Reader) (previous i32/T) (generated bool/T)] i32/T
+  (match (get r error)
+    ((Some _) 0)
+    (_
+      (let/* [
+        (at (get r at))
+        (bits (read-bits r 0 0))
+        (negative (!= (i32/& bits 1) 0))
+        (magnitude (i32/>>> bits 1))
+        (value (if negative (- previous magnitude) (+ previous magnitude)))]
+        (if (= bits 1) (fail r (variant _ Overflow at))
+          (if (and generated negative) (fail r (variant _ DecreasingOffset at))
+            (if (< value 0) (fail r (variant _ Overflow at)) value)))))))
 
-(fn/private read-location [(r Reader) (previous Location)] (result/T Location DecodeError)
-  (let/* [
-    (source (try/result (read-coordinate r (get previous source) false)))
-    (line (try/result (read-coordinate r (get previous line) false)))
-    (column (try/result (read-coordinate r (get previous column) false)))]
-    (if (boundary r) (variant _ Ok (new Location source line column))
-      (variant _ Err (variant DecodeError ExtraField (get r at))))))
+(fn/private read-location [(r Reader) (previous Location)] Location
+  (new Location
+    (read-coordinate r (get previous source) false)
+    (read-coordinate r (get previous line) false)
+    (read-coordinate r (get previous column) false)))
 
 (fn/private read-segments [(r Reader) (out (vector/T Segment)) (last i32/T) (previous Location)] (result/T Index DecodeError)
   (let/* [
-    (offset (try/result (read-coordinate r last true)))
+    (offset (read-coordinate r last true))
     (gap (boundary r))
-    (current (if gap previous (try/result (read-location r previous))))
+    (current (if gap previous (read-location r previous)))
     (at (get r at))]
-    (do
-      (vector/push out (new Segment offset (if gap (variant _ None) (variant _ Some current))))
-      (if (= at (text/code-unit-length (get r input)))
-        (variant _ Ok (index-of (array/of-vector out)))
+    (match (get r error)
+      ((Some error) (variant _ Err error))
+      (_ :when (! (boundary r)) (variant _ Err (variant _ ExtraField at)))
+      (_
         (do
-          (set r at (+ at 1))
-          (read-segments r out offset current))))))
+          (vector/push out (new Segment offset (if gap (get r unmapped) (variant _ Some current))))
+          (if (= at (text/code-unit-length (get r input)))
+            (variant _ Ok (new Index (array/of-vector out) (get r unmapped)))
+            (do
+              (set r at (+ at 1))
+              (read-segments r out offset current))))))))
 
 ; Loads a Wasm mappings field for lookup.
 ; Validates the segment encoding and builds an index or reports a decoding error.
 (fn try-decode [(mappings text/T)] (result/T Index DecodeError)
-  (if (= (text/code-unit-length mappings) 0)
-    (variant _ Ok (index-of (array/literal Segment)))
-    (read-segments (new Reader mappings 0) (vector/create) 0 (new Location 0 0 0))))
+  (let unmapped (variant (option/T Location) None)
+    (if (= (text/code-unit-length mappings) 0)
+      (variant _ Ok (new Index (array/literal Segment) unmapped))
+      (read-segments (new Reader mappings 0 (variant _ None) unmapped) (vector/create) 0 (new Location 0 0 0)))))
 
 ; Visits all decoded segments in generated order, including gaps and repeated offsets.
 ; Each call returns an independent cursor over the index.
@@ -213,5 +218,5 @@
 ; Returns None before the first segment and in unmapped gaps.
 (fn maybe-lookup [(index Index) (offset i32/T)] (option/T Location)
   (let i (segment-index index offset)
-    (if (< i 0) (get index before)
+    (if (< i 0) (get index unmapped)
       (get (array/get (get index segments) i) location))))

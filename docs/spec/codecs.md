@@ -49,6 +49,8 @@ Conversions and `Display` share the emitter’s packed decimal writer.
 [Decimal tests](../../tests/decimal.test.dx) cover the signed limits, powers of ten and generated bit patterns.
 
 [Base64 encoding](../../std/base64.dx) writes ASCII units into a fresh packed array and returns the finished text without copying.
+Use `base64/digit-or` for a single code unit with an integer fallback or `base64/maybe-digit` for an optional six-bit value.
+Both reject padding and characters outside the standard alphabet.
 The resident compiler uses `base64/encoded-length` and `base64/encode-into` to write the padded ASCII field directly into each test, build, module or evaluation reply.
 The [Base64 driver](../../tests/wasm/base64/check.dx) compares complete and streamed encodings with an [independent six-bit window](../../tests/wasm/base64/reference.dx).
 The [buffer checks](../../tests/wasm/base64/traps.wast) ensure an invalid destination range traps before the first write.

@@ -3,6 +3,8 @@
 [Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
 
 `base64/maybe-digit` takes one UTF-16 code unit and returns its value from 0 through 63 in `Some`, or `None` for padding or any other character outside the alphabet.
+Use `base64/digit-or` to supply an integer fallback when reading many digits.
+The [source map decoder](../../../../../std/source-map.dx) uses −1 so that a valid zero stays distinct from an invalid digit.
 
 `base64/encode` converts `byte-array/T` to text using the standard alphabet with `+` and `/`.
 It pads the final group with `=` as needed and adds no line breaks.
@@ -15,6 +17,11 @@ It requires canonical padding and rejects whitespace, the URL-safe alphabet and 
 ```dx
 (import std/base64)
 (import std/utf8)
+
+(test "Base64 digit zero stays distinct from padding"
+  (and
+    (= (base64/digit-or (text/code-unit-at "A" 0) -1) 0)
+    (= (base64/digit-or (text/code-unit-at "=" 0) -1) -1)))
 
 (test "Base64 fills a quoted field"
   (let/* [

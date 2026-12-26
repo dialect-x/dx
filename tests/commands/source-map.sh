@@ -20,9 +20,16 @@ file="$PWD/src #.dx"
 wasm="$PWD/bin/out #.wasm"
 map=$wasm.map
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y)
-"$repo/dx" build "$fixture/lookup.dx" -o lookup.wasm
-"${run[@]}" -C collector=null \
-  -O gc-heap-initial-size=131072,gc-heap-reservation=131072,gc-heap-may-move=n lookup.wasm
+
+fixed_heap() {
+  local name=$1 size=$2
+  "$repo/dx" build "$fixture/$name.dx" -o "$name.wasm"
+  "${run[@]}" -C collector=null \
+    -O "gc-heap-initial-size=$size,gc-heap-reservation=$size,gc-heap-may-move=n" "$name.wasm"
+}
+
+fixed_heap lookup 131072
+fixed_heap decode 5242880
 "$repo/dx" build "$fixture/check.dx" -o check.wasm
 "${run[@]}" --dir inputs::. check.wasm generate
 

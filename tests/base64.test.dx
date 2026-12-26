@@ -1,4 +1,5 @@
 (import std/base64 :as b64)
+(import std/iter)
 (import std/text)
 (import std/utf8)
 
@@ -142,3 +143,24 @@
     (match (b64/maybe-digit 47) ((Some 63) true) (_ false))
     (match (b64/maybe-digit 61) ((None) true) (_ false))
     (match (b64/maybe-digit 45) ((None) true) (_ false))))
+
+(test "digit fallback agrees with the standard alphabet for every UTF-16 code unit"
+  (let/* [
+    (alphabet "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+    (expected (array/repeat -1 65536))]
+    (do
+      (iter/for-each (iter/range 0 64) (lambda [i]
+        (array/set expected (text/code-unit-at alphabet i) i)))
+      (iter/all (iter/range 0 65536) (lambda [unit]
+        (let digit (array/get expected unit)
+          (and
+            (= (b64/digit-or unit -1) digit)
+            (= (b64/digit-or unit 99) (if (< digit 0) 99 digit))
+            (match (b64/maybe-digit unit) ((Some value) (= digit value)) (_ (= digit -1))))))))))
+
+(test "digit fallback preserves the full integer and does not narrow the code unit"
+  (and
+    (= (b64/digit-or -1 2147483647) 2147483647)
+    (= (b64/digit-or 65601 -2147483648) -2147483648)
+    (= (b64/digit-or 61 0) 0)
+    (= (b64/digit-or 65 42) 0)))
