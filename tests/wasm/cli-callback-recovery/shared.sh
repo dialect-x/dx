@@ -11,13 +11,13 @@ wasm-tools parse - -o "$work/shared.wasm" <<'WAT'
 WAT
 status=0
 "${engine[@]}" "$work/recover.wasm" two absent <"$work/shared.wasm" >"$work/missing.out" 2>"$work/missing.err" || status=$?
-[[ $status == 1 && ! -s $work/missing.out ]]
+[[ $status == 1 && ! -s $work/missing.out ]] || exit 1
 echo 'unknown export absent' | cmp - "$work/missing.err"
 
 recover_module shared shared-rebuilt two uno one two
 inspect shared.wasm shared-rebuilt.wasm two uno one
-[[ $(grep -Fo '(fn/private ' "$work/shared-rebuilt.dx" | wc -l) -eq 4 ]]
-[[ $(grep -Fo '(global (mut ' "$work/shared-rebuilt.dx" | wc -l) -eq 1 ]]
+count_forms shared-rebuilt '(fn/private ' 4
+count_forms shared-rebuilt '(global (mut ' 1
 for module in shared shared-rebuilt; do
   inspect aliases "$module.wasm"
   {

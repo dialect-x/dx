@@ -14,7 +14,7 @@ compile_fixture inline.dx >"$work/inline.wasm"
   cd "$work"
   status=0
   recover "$PWD/inline.wasm" answer missing >missing.out 2>missing.err || status=$?
-  [[ $status == 1 && ! -s missing.out ]]
+  [[ $status == 1 && ! -s missing.out ]] || exit 1
   printf 'unknown export missing\n' | cmp - missing.err
   recover "$PWD/inline.wasm" answer >recovered.dx
   recover --exports-json '["answer","answer"]' - <inline.wasm | cmp - recovered.dx
@@ -23,7 +23,7 @@ compile_fixture inline.dx >"$work/inline.wasm"
     case_id=$((case_id+1))
     status=0
     recover --exports-json "$invalid" inline.wasm >"invalid-$case_id.out" 2>"invalid-$case_id.err" || status=$?
-    [[ $status == 1 && ! -s "invalid-$case_id.out" ]]
+    [[ $status == 1 && ! -s "invalid-$case_id.out" ]] || exit 1
     echo 'Expected a nonempty JSON array of export names.' | cmp - "invalid-$case_id.err"
   done
   for suffix in mixed duplicate; do
@@ -33,7 +33,7 @@ compile_fixture inline.dx >"$work/inline.wasm"
     fi
     status=0
     recover "${options[@]}" >"names-$suffix.out" 2>"names-$suffix.err" || status=$?
-    [[ $status == 2 && ! -s "names-$suffix.out" ]]
+    [[ $status == 2 && ! -s "names-$suffix.out" ]] || exit 1
     grep -Fq 'Usage: dx recover ' "names-$suffix.err"
   done
   source "$fixtures/casts.sh"
@@ -48,7 +48,7 @@ compile_fixture inline.dx >"$work/inline.wasm"
         "$dx" "${request[@]}" - answer |
         "$dx" build --module - -o - >"$format.wasm"
     } 2>"$format.err" || { cat "$format.err" >&2; exit 1; }
-    [[ ! -s $format.err ]]
+    [[ ! -s $format.err ]] || exit 1
     "${engine[@]}" --dir . check.wasm "$format.wasm"
   done
 
@@ -58,13 +58,13 @@ compile_fixture inline.dx >"$work/inline.wasm"
       "$dx" recover - missing |
       "$dx" build --module - -o -
   } >failed.out 2>failed.err || status=$?
-  [[ $status == 1 && ! -s failed.out ]]
+  [[ $status == 1 && ! -s failed.out ]] || exit 1
   grep -Fq 'unknown export missing' failed.err
   grep -Fq '<stdin>: empty source stream' failed.err
 
   status=0
   printf '(module (func bogus))' | "$dx" recover --wat - >malformed.out 2>malformed.err || status=$?
-  [[ $status == 1 && ! -s malformed.out ]]
+  [[ $status == 1 && ! -s malformed.out ]] || exit 1
   grep -Fq bogus malformed.err
   printf '%s' '(module (func (export "--wat") (result i32) i32.const 42))' >no-extension
   recover --wat "$PWD/no-extension" --wat >named.dx

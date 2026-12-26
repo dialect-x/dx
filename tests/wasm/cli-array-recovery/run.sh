@@ -45,7 +45,7 @@ for family in word immutable; do
   wasm-tools parse "$fixtures/$family.wat" -o "$work/$family.wasm"
   recover_module "$family" "recovered-$family"
   if [[ $family == word ]]; then
-    [[ $(grep -Fo 'u16-array/T' "$work/recovered-word.dx" | wc -l) -eq 1 ]]
+    count_forms recovered-word 'u16-array/T' 1
     grep -Fq 'byte-array/T' "$work/recovered-word.dx"
   else
     for op in T new-default literal repeat from-data from-elements; do

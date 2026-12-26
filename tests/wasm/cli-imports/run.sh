@@ -43,7 +43,7 @@ shopt -s dotglob
 printf '%s\0' * >"$work/before"
 for file in main.dx script.dx; do
   expect_status 0 "${check[@]}" "$file"
-  [[ ! -s $work/err ]]
+  [[ ! -s $work/err ]] || exit 1
 done
 printf '%s\0' * | cmp - "$work/before"
 expect_status 2 "${check[@]}" main.dx extra

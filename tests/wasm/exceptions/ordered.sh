@@ -8,8 +8,8 @@ done
 
 # Swapping fields, returning a captured argument and widening a reference need handler bodies.
 wasm-tools print "$work/ordered-forward.wasm" >"$work/ordered-forward.wat"
-[[ $(grep -Fc 'try_table (result ' "$work/ordered-forward.wat") == 4 ]]
-[[ $(grep -Fc 'try_table (catch ' "$work/ordered-forward.wat") == 3 ]]
+[[ $(grep -Fc 'try_table (result ' "$work/ordered-forward.wat") == 4 ]] || exit 1
+[[ $(grep -Fc 'try_table (catch ' "$work/ordered-forward.wat") == 3 ]] || exit 1
 
 {
   binary_module ordered-event '$first'

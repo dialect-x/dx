@@ -11,7 +11,7 @@ wasm-tools parse - -o "$work/private.wasm" <<'WAT'
 WAT
 "${engine[@]}" "$work/recover.wasm" <"$work/private.wasm" >"$work/private.dx"
 for symbol in visible unused twice idle; do
-  [[ $(grep -Fo "(fn/private $symbol " "$work/private.dx" | wc -l) -eq 1 ]]
+  count_forms private "(fn/private $symbol " 1
 done
 grep -Fq '(fn/private unused [(value i32/T)]' "$work/private.dx"
 grep -Fq '(import std/pair)' "$work/private.dx"

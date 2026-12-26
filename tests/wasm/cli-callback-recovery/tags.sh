@@ -23,7 +23,7 @@ unsupported_tag() {
   echo "(module $private_types $2)" | wasm-tools parse - -o "$work/$name.wasm"
   wasm-tools validate "$work/$name.wasm"
   "${engine[@]}" "$work/recover.wasm" <"$work/$name.wasm" >"$work/$name.out" 2>"$work/$name.err" || status=$?
-  [[ $status == 1 && ! -s $work/$name.out ]]
+  [[ $status == 1 && ! -s $work/$name.out ]] || exit 1
   echo 'unsupported Wasm tag at index 0' | cmp - "$work/$name.err"
 }
 unsupported_tag private-tag '(tag (type $other))'
