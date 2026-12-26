@@ -16,9 +16,9 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.4.0 | [Resident development without Node on Linux amd64](https://github.com/dialect-x/dx/milestone/4) | [Historical release](https://github.com/dialect-x/dx/releases/tag/v0.4.0) |
 | v0.5.0 | [Cross-file lint and pinned component providers](https://github.com/dialect-x/dx/milestone/5) | [Prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) |
 | v0.5.1 | [Portable launchers and resident test fixes](https://github.com/dialect-x/dx/milestone/10) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.5.1) |
-| v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [Next release](#v060-release-milestone) |
-| v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [In development](#v070-release-milestone) |
-| v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Proposed](#v080-release-milestone) |
+| v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.6.0) |
+| v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Next release](#v070-release-milestone) |
+| v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [In development](#v080-release-milestone) |
 | v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Proposed](#v090-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
@@ -27,6 +27,9 @@ The [latest installer](https://github.com/dialect-x/dx/releases/latest) must ser
 The check skips historical releases and prereleases when comparing versions.
 
 ## v0.6.0 release milestone
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/51937918757) and [release](https://github.com/dialect-x/dx/actions/runs/51939941026) passed the Linux and Apple Silicon checks at `5691e3e7`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.6.0) matched both local builds and the public compiler rebuilt itself byte for byte.
 
 Build a standalone component from a WIT world and a dX implementation.
 The [release example](../../releases/v0.6.0.md) passes a list of scores to a component and returns the scores at or above a cutoff.
