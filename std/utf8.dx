@@ -1,13 +1,7 @@
-(import std/character)
 (import std/iter)
 (import std/option)
 (import std/result)
 (import std/u16-array :as units)
-
-(fn/private width [(scalar i32/T)] i32/T
-  (if (< scalar 128) 1 (if (< scalar 2048) 2 (if (< scalar 65536) 3 4))))
-
-(fn/private unit-count [(scalar i32/T)] i32/T (if (< scalar 65536) 1 2))
 
 ; Scans complete ASCII groups that can be copied directly at the same offset.
 (fn/private ascii-prefix [(s text/T) (at i32/T) (length i32/T)] i32/T
@@ -83,46 +77,64 @@
     (_ (write-prefix s out 0 start))]
     (variant _ Ok (encode-into s start length out start))))
 
-(fn/private read-tail [(data byte-array/T) (at i32/T) (remaining i32/T) (value i32/T)] i32/T
-  (if (= remaining 0) value
-    (let b (byte-array/get data at)
-      (if (= (i32/& b 192) 128)
-        (read-tail data (+ at 1) (- remaining 1) (+ (* value 64) (i32/& b 63)))
-        -1))))
+; Returns the byte width, zero for an incomplete prefix or the negated length of an invalid subpart.
+; A multibyte sequence starts with a byte from 194 through 244.
+; Bounding the second byte excludes overlong encodings, surrogates and scalars beyond U+10FFFF.
+(fn/private sequence-width [(data byte-array/T) (at i32/T) (end i32/T) (lead i32/T)] i32/T
+  (let/* [
+    (left (- end at))
+    (_ (if (i32/greater-unsigned (- lead 194) 50) (return -1) ()))
+    (_ (if (= left 1) (return 0) ()))
+    (second (byte-array/get data (+ at 1)))
+    (_ (if (= (i32/& second 192) 128) () (return -1)))
+    (_ (if (< lead 224) (return 2) ()))
+    (_ (if (match lead
+      (224 (< second 160))
+      (237 (>= second 160))
+      (240 (< second 144))
+      (244 (>= second 144))
+      (_ false)) (return -1) ()))
+    (_ (if (= left 2) (return 0) ()))
+    (_ (if (= (i32/& (byte-array/get data (+ at 2)) 192) 128) () (return -2)))
+    (_ (if (< lead 240) (return 3) ()))]
+    (if (= left 3) 0 (if (= (i32/& (byte-array/get data (+ at 3)) 192) 128) 4 -3))))
 
-; For an incomplete scalar, check every available byte, including the bounds on the second byte that rule out overlong, surrogate and out-of-range values.
-(fn/private partial-prefix [(data byte-array/T) (at i32/T) (end i32/T) (lead i32/T)] bool/T
-  (if (= (+ at 1) end) true
-    (let second (byte-array/get data (+ at 1))
-      (and (or (!= lead 224) (i32/>= second 160))
-        (or (!= lead 237) (< second 160))
-        (or (!= lead 240) (i32/>= second 144))
-        (or (!= lead 244) (< second 144))
-        (i32/>= (read-tail data (+ at 1) (- (- end at) 1) 0) 0)))))
+; Unpacks a sequence after its width and continuation bytes have been checked.
+; Shifting 127 by the width selects five, four or three payload bits from the lead byte.
+(fn/private write-sequence [(data byte-array/T) (at i32/T) (lead i32/T) (n i32/T) (out units/T) (i i32/T)] i32/T
+  (let/* [
+    (two (+ (* (i32/& lead (i32/>>> 127 n)) 64) (i32/& (byte-array/get data (+ at 1)) 63)))
+    (value (if (= n 2) two (+ (* two 64) (i32/& (byte-array/get data (+ at 2)) 63))))]
+    (if (< n 4)
+      (do (units/set out i value) (+ i 1))
+      (let payload (- (+ (* value 64) (i32/& (byte-array/get data (+ at 3)) 63)) 65536)
+        (do
+          (units/set out i (+ 55296 (i32/>>> payload 10)))
+          (units/set out (+ i 1) (+ 56320 (i32/& payload 1023)))
+          (+ i 2))))))
 
-; A nonnegative value is a scalar, -1 is malformed and -2 needs more bytes.
-(fn/private multibyte [(data byte-array/T) (at i32/T) (length i32/T) (lead i32/T)] i32/T
-  (match lead
-    ((:range 194 244)
-      (let n (if (< lead 224) 2 (if (< lead 240) 3 4))
-        (if (< (- length at) n) (if (partial-prefix data at length lead) -2 -1)
-          (let scalar (read-tail data (+ at 1) (- n 1) (i32/& lead (if (= n 2) 31 (if (= n 3) 15 7))))
-            (if (and (character/is-scalar scalar) (= (width scalar) n)) scalar -1)))))
-    (_ -1)))
+; Skips complete groups of four ASCII bytes without crossing the range boundary.
+(fn/private ascii-byte-end [(data byte-array/T) (at i32/T) (end i32/T)] i32/T
+  (if (and (>= (- end at) 4)
+    (< (i32/| (i32/| (byte-array/get data at) (byte-array/get data (+ at 1)))
+      (i32/| (byte-array/get data (+ at 2)) (byte-array/get data (+ at 3)))) 128))
+    (ascii-byte-end data (+ at 4) end)
+    at))
 
 (fn/private decoded-size [(data byte-array/T) (at i32/T) (length i32/T) (total i32/T) (utf16 bool/T)]
   (result/T i32/T i32/T)
   (if (= at length) (variant (result/T i32/T i32/T) Ok total)
     (let lead (byte-array/get data at)
       (if (< lead 128) (decoded-size data (+ at 1) length (+ total 1) utf16)
-        (let scalar (multibyte data at length lead)
-          (if (< scalar 0) (variant _ Err at)
-            (decoded-size data (+ at (width scalar)) length (+ total (if utf16 (unit-count scalar) 1)) utf16)))))))
+        (let n (sequence-width data at length lead)
+          (if (<= n 0) (variant _ Err at)
+            (decoded-size data (+ at n) length (+ total (if (and utf16 (= n 4)) 2 1)) utf16)))))))
 
 (fn/private range-size [(data byte-array/T) (start i32/T) (end i32/T) (utf16 bool/T)] (result/T i32/T i32/T)
   (if (i32/greater-unsigned start (byte-array/length data)) (raise start)
     (if (or (< end start) (i32/greater-unsigned end (byte-array/length data))) (raise end)
-      (decoded-size data start end 0 utf16))))
+      (let at (ascii-byte-end data start end)
+        (decoded-size data at end (- at start) utf16)))))
 
 ; Counts Unicode scalars in a half-open byte range without allocating text.
 ; Reports an invalid bound or malformed sequence at its offset in the original buffer.
@@ -132,24 +144,20 @@
 ; Counts Unicode scalars without allocating decoded text.
 ; @returns the count or the byte offset of the first malformed sequence.
 (fn scalar-count [(data byte-array/T)] (result/T i32/T i32/T)
-  (decoded-size data 0 (byte-array/length data) 0 false))
+  (let at (ascii-byte-end data 0 (byte-array/length data))
+    (decoded-size data at (byte-array/length data) at false)))
 
+; Copies the sized prefix using the widths implied by its validated lead bytes.
 (fn/private decode-into [(data byte-array/T) (at i32/T) (length i32/T) (out units/T) (i i32/T)] text/T
   (if (= at length) (ref/cast text/T out)
     (let lead (byte-array/get data at)
       (if (< lead 128)
         (do (units/set out i lead)
           (decode-into data (+ at 1) length out (+ i 1)))
-        (let scalar (multibyte data at length lead)
-          (if (< scalar 65536)
-            (do (units/set out i scalar)
-              (decode-into data (+ at (if (< scalar 2048) 2 3)) length out (+ i 1)))
-            (let payload (- scalar 65536)
-              (do (units/set out i (+ 55296 (i32/>>> payload 10)))
-                (units/set out (+ i 1) (+ 56320 (i32/& payload 1023)))
-                (decode-into data (+ at 4) length out (+ i 2))))))))))
+        (let n (if (< lead 224) 2 (if (< lead 240) 3 4))
+          (decode-into data (+ at n) length out (write-sequence data at lead n out i)))))))
 
-; The size pass has validated every scalar and this fresh buffer has no other owner.
+; The fresh buffer has no other owner.
 (fn/private decode-valid [(data byte-array/T) (start i32/T) (end i32/T) (size i32/T)] text/T
   (decode-into data start end (units/repeat 0 size) 0))
 
@@ -164,27 +172,19 @@
 (fn decode [(data byte-array/T)] (result/T text/T i32/T)
   (decode-range data 0 (byte-array/length data)))
 
-; Skip only the part that could have started a valid scalar.
-; A malformed two-byte sequence always consumes just its lead byte.
-(fn/private after-error [(data byte-array/T) (at i32/T) (end i32/T)] i32/T
-  (let lead (byte-array/get data at)
-    (if (and (>= lead 224) (<= lead 244) (< (+ at 1) end) (partial-prefix data at (+ at 2) lead))
-      (if (and (>= lead 240) (< (+ at 2) end) (partial-prefix data at (+ at 3) lead)) (+ at 3) (+ at 2))
-      (+ at 1))))
-
+; Replaces one maximal subpart and leaves the first disallowed byte for the next step.
 (fn/private replace-errors [(data byte-array/T) (at i32/T) (end i32/T) (out units/T) (i i32/T)] i32/T
   (if (= at end) i
-    (let/* [
-      (lead (byte-array/get data at))
-      (scalar (if (< lead 128) lead (multibyte data at end lead)))]
-      (if (< scalar 65536)
-        (let next (if (< scalar 0) (after-error data at end) (+ at (width scalar)))
-          (do (units/set out i (if (< scalar 0) 65533 scalar))
-            (replace-errors data next end out (+ i 1))))
-        (let payload (- scalar 65536)
-          (do (units/set out i (+ 55296 (i32/>>> payload 10)))
-            (units/set out (+ i 1) (+ 56320 (i32/& payload 1023)))
-            (replace-errors data (+ at 4) end out (+ i 2))))))))
+    (let lead (byte-array/get data at)
+      (if (< lead 128)
+        (do (units/set out i lead)
+          (replace-errors data (+ at 1) end out (+ i 1)))
+        (let n (sequence-width data at end lead)
+          (if (> n 0)
+            (replace-errors data (+ at n) end out (write-sequence data at lead n out i))
+            (do (units/set out i 65533)
+              (if (= n 0) (+ i 1)
+                (replace-errors data (- at n) end out (+ i 1))))))))))
 
 (fn/private lossy-prefix [(data byte-array/T) (size i32/T)] text/T
   (let/* [
@@ -223,15 +223,15 @@
 (fn/private stream-prefix [(d Decoder) (data byte-array/T) (at i32/T) (size i32/T)] (result/T text/T ChunkError)
   (let/* [
     (end (byte-array/length data))
-    (scalar (if (= at end) -2
+    (width (if (= at end) 0
       (let lead (byte-array/get data at)
         (if (< lead 128) (return (stream-prefix d data (+ at 1) (+ size 1)))
-          (multibyte data at end lead)))))]
-    (if (i32/>= scalar 0)
-      (stream-prefix d data (+ at (width scalar)) (+ size (unit-count scalar)))
+          (sequence-width data at end lead)))))]
+    (if (> width 0)
+      (stream-prefix d data (+ at width) (+ size (if (= width 4) 2 1)))
       (do
         (set d base (i64/+ (get d base) (i64/from-i32 at)))
-        (if (= scalar -1)
+        (if (< width 0)
           (do (set d failed true)
             (variant result/T Err (new ChunkError (get d base) (decode-valid data 0 at size))))
           (let n (- end at)
@@ -254,7 +254,10 @@
 ; @returns complete scalars.
 (fn decode-chunk [(d Decoder) (chunk byte-array/T)] (result/T text/T ChunkError)
   (if (get d failed) (variant result/T Err (new ChunkError (get d base) ""))
-    (stream-prefix d (with-prefix (get d pending) chunk) 0 0)))
+    (let/* [
+      (data (with-prefix (get d pending) chunk))
+      (at (ascii-byte-end data 0 (byte-array/length data)))]
+      (stream-prefix d data at at))))
 
 ; Detects truncated UTF-8 at end of input.
 ; A successful check leaves the decoder ready for more bytes.
@@ -316,7 +319,7 @@
       (at (- size n))
       (lead (byte-array/get data at))]
       (if (and (>= lead 128) (< lead 192)) (complete-end data size (+ n 1))
-        (if (= (multibyte data at size lead) -2) at size)))))
+        (if (= (sequence-width data at size lead) 0) at size)))))
 
 (struct/private (LossyStream E) [(read (-> (result/T byte-array/T E))) (mut pending (Nullable byte-array/T))])
 

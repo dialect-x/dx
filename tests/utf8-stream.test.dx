@@ -65,6 +65,32 @@
       (match value ((Ok "A¢€🙂Z") true) (_ false))
       (match short ((Err 7) true) (_ false)))))
 
+(test "UTF-8 range scans preserve offsets in every lane of an ASCII prefix"
+  (iter/all (iter/range 0 17) (lambda [n]
+    (let/* [
+      (at (+ n 1))
+      (data (byte-array/repeat 65 (+ at 5)))
+      (_ (byte-array/set data 0 255))
+      (_ (byte-array/copy data at (byte-array/literal 240 159 153 130 255) 0 5))]
+      (and
+        (match (utf8/decode-range data 1 (+ at 4))
+          ((Ok s) (text/= s (text/format (text/repeat "A" n) "🙂")))
+          (_ false))
+        (match (utf8/scalar-count-range data 1 (+ at 4)) ((Ok count) (= count (+ n 1))) (_ false))
+        (match (utf8/decode-range data 1 (+ at 3)) ((Err offset) (= offset at)) (_ false))
+        (match (utf8/scalar-count-range data 1 (+ at 5)) ((Err offset) (= offset (+ at 4))) (_ false)))))))
+
+(test "UTF-8 streaming reports a malformed sequence after ASCII groups and a split supplementary scalar"
+  (let state (utf8/decoder)
+    (and
+      (match (utf8/decode-chunk state (byte-array/literal 65 66 67 68 69 70 71 72 240 159))
+        ((Ok "ABCDEFGH") true) (_ false))
+      (match (utf8/decode-chunk state (byte-array/literal 153 130 240 144 128 65))
+        ((Err issue) (and (i64/= (get issue offset) (i64/from-i32 12)) (text/= (get issue prefix) "🙂")))
+        (_ false))
+      (match (utf8/finish state) ((Err offset) (i64/= offset (i64/from-i32 12))) (_ false))
+      (text/= (utf8/decode-lossy (byte-array/literal 240 144 128 65 240 144 65 240 65)) "�A�A�A"))))
+
 (test "UTF-8 completion checks preserve the next byte offset across resumed input"
   (let decoder (utf8/decoder)
     (and
