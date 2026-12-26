@@ -41,6 +41,24 @@ Compare inputs with no matches, both endpoints, a prefix, a suffix, alternating 
 The dense cases include lengths one past 4,096, 16,384 and 65,536 to measure the cost of growing at the last element.
 Compare [standalone size](size.md) and run `tests/run-wasm.sh arrays` for the [small heap checks](../tests/wasm/arrays/small-heap.dx) alongside the timings.
 
+The benchmark deliberately uses both `array/filter` and `array/filter-indexed` on the same integer array.
+At `1d079a50` they shared an indexed loop whose predicate could come from either call.
+Separate loops let the compiler [resolve both calls](../docs/spec/elimination.md) when each has one known target.
+
+On Linux amd64 with a Ryzen 9 7950X3D and Wasmtime 48.0.11, four alternating runs per version gave the following medians for 250,000 matches.
+Both versions used the same clock host on a single CPU.
+
+| Operation | Shared loop | Separate loops |
+| --- | ---: | ---: |
+| Integer filter | 3.026 ms | 0.750 ms |
+| Indexed filter | 2.710 ms | 0.760 ms |
+| Filter and map | 3.720 ms | 3.720 ms |
+| Reference filter | 3.614 ms | 3.404 ms |
+
+The benchmark command shrank from 7,953 to 7,939 bytes.
+Compare stripped commands that use each operation alone as well.
+For a four-element input, the plain filter example shrank from 603 to 512 bytes while a command selecting between both signatures grew from 645 to 748 bytes.
+
 ## Expression evaluation
 
 Run `bench/eval.sh` with a current standalone compiler.

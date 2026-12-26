@@ -105,26 +105,44 @@
 (fn/private (trim-output T) [(out (array/T T)) (count i32/T)] (array/T T)
   (if (= count (array/length out)) out (copy-range out 0 count)))
 
-(fn/private (filter-from T) [(items (array/T T)) (keep (-> i32/T T bool/T)) (out (array/T T))
+; Keep each predicate signature in its own loop so a program using both can call each one directly.
+; Both loops grow only on a match and use the same limit as filter-map.
+(fn/private (filter-indexed-from T) [(items (array/T T)) (keep (-> i32/T T bool/T)) (out (array/T T))
   (index i32/T) (count i32/T)] (array/T T)
   (if (= index (array/length items))
     (trim-output out count)
-    (let item (array/get items index)
-      (if (! (keep index item)) (filter-from items keep out (+ index 1) count)
+    (let/* [
+      (item (array/get items index))
+      (next (+ index 1))]
+      (if (! (keep index item)) (filter-indexed-from items keep out next count)
         (if (= count (array/length out))
           (let limit (+ count (- (array/length items) index))
-            (filter-from items keep (extend-output out count limit item) (+ index 1) (+ count 1)))
+            (filter-indexed-from items keep (extend-output out count limit item) next (+ count 1)))
           (do (array/set out count item)
-            (filter-from items keep out (+ index 1) (+ count 1))))))))
+            (filter-indexed-from items keep out next (+ count 1))))))))
 
 ; Selects elements by their original zero-based index and value in ascending order.
 (fn (filter-indexed T) [(items (array/T T)) (keep (-> i32/T T bool/T))] (array/T T)
-  (filter-from items keep (array/literal T) 0 0))
+  (filter-indexed-from items keep (array/literal T) 0 0))
+
+(fn/private (filter-from T) [(items (array/T T)) (keep (-> T bool/T)) (out (array/T T))
+  (index i32/T) (count i32/T)] (array/T T)
+  (if (= index (array/length items))
+    (trim-output out count)
+    (let/* [
+      (item (array/get items index))
+      (next (+ index 1))]
+      (if (! (keep item)) (filter-from items keep out next count)
+        (if (= count (array/length out))
+          (let limit (+ count (- (array/length items) index))
+            (filter-from items keep (extend-output out count limit item) next (+ count 1)))
+          (do (array/set out count item)
+            (filter-from items keep out next (+ count 1))))))))
 
 ; Selects a subsequence of the array.
 ; Copies matching elements in their original order.
 (fn (filter T) [(items (array/T T)) (keep (-> T bool/T))] (array/T T)
-  (filter-indexed items (lambda [_ item] (keep item))))
+  (filter-from items keep (array/literal T) 0 0))
 
 (fn/private (filter-map-from A B) [(items (array/T A)) (transform (-> A (option/T B)))
   (out (array/T B)) (index i32/T) (count i32/T)] (array/T B)

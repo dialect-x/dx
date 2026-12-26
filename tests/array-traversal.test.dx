@@ -442,6 +442,67 @@
         (= (array/fold dense 0 (lambda [i value]
           (if (and (= value (+ i 3)) (= (array/get trimmed i) value)) (+ i 1) (trap)))) n))))))
 
+; Each callback erases the current slot and prepares the next one.
+(fn/private visit-filter [(items (array/T i32/T)) (calls (array/T i32/T)) (value i32/T)] bool/T
+  (let next (+ value 1)
+    (do
+      (if (= (array/get calls 0) value) () (trap))
+      (array/set calls 0 next)
+      (array/set items value -1)
+      (if (< next (array/length items)) (array/set items next next) ())
+      (= (i32/& value 1) 0))))
+
+(test "array filters read each input just before its callback across growth boundaries"
+  (array/all (array/literal _ 0 1 15 16 17 31 32 33 63 64 65 128 129 257 65537) (lambda [n]
+    (let/* [
+      (plain-input (array/repeat 0 n))
+      (indexed-input (array/repeat 0 n))
+      (mapped-input (array/repeat 0 n))
+      (plain-calls (array/literal _ 0))
+      (indexed-calls (array/literal _ 0))
+      (mapped-calls (array/literal _ 0))
+      (plain (array/filter plain-input (lambda [value] (visit-filter plain-input plain-calls value))))
+      (indexed (array/filter-indexed indexed-input (lambda [i value]
+        (if (= i value) (visit-filter indexed-input indexed-calls value) (trap)))))
+      (mapped (array/filter-map mapped-input (lambda [value]
+        (if (visit-filter mapped-input mapped-calls value) (variant _ Some (+ value 1)) (variant _ None)))))
+      (hits (i32/shift-right-unsigned (+ n 1) 1))]
+      (and
+        (= (array/get plain-calls 0) n)
+        (= (array/get indexed-calls 0) n)
+        (= (array/get mapped-calls 0) n)
+        (= (array/length plain) hits)
+        (= (array/length indexed) hits)
+        (= (array/length mapped) hits)
+        (iter/all (iter/range 0 hits) (lambda [i]
+          (and (= (array/get plain i) (* i 2))
+            (= (array/get indexed i) (* i 2))
+            (= (array/get mapped i) (+ (* i 2) 1))))))))))
+
+(test "filters retain nulls and object identity on both sides of a growth boundary"
+  (let/* [
+    (rows (array/init 257 (lambda [i] (array/literal _ i))))
+    (none (ref/null (array/T i32/T)))
+    (items (array/map-indexed rows (lambda [i row]
+      (if (= (i32/& i 1) 0) none (ref/nullable row)))))
+    (selected (array/filter items (lambda [_] true)))
+    (mapped (array/filter-map items (lambda [item] (variant (option/T _) Some item))))]
+    (do
+      (array/set items 15 none)
+      (array/set items 63 none)
+      (and
+        (= (array/length selected) 257)
+        (= (array/length mapped) 257)
+        (iter/all (iter/range 0 257) (lambda [i]
+          (let/* [
+            (a (array/get selected i))
+            (b (array/get mapped i))]
+            (if (= (i32/& i 1) 0)
+              (and (ref/is-null a) (ref/is-null b))
+              (and
+                (ref/same (array/get rows i) (ref/require-non-null a))
+                (ref/same (array/get rows i) (ref/require-non-null b)))))))))))
+
 (test "partition calls the predicate once per slot and observes changes to later slots"
   (let/* [
     (items (array/literal _ 3 1 2 4 2))

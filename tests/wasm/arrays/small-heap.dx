@@ -33,11 +33,12 @@
     (_ (array/set items 0 17))
     (_ (array/set items 524287 25))
     (hits (array/filter items (lambda [item] (> item 0))))
+    (indexed (array/filter-indexed items (lambda [i _] (or (= i 0) (= i 524287)))))
     (skip (variant (option/T i64/T) None))
     (wide (array/filter-map items (lambda [item]
       (if (= item 0) skip (variant _ Some (i64/from-i32 item))))))]
     (match hits
-      ((:array 17 25)
+      ((:array 17 25) :when (and (! (ref/same hits indexed)) (match indexed ((:array 17 25) true) (_ false)))
         (match wide
           ((:array a b) (i64/low-bits (i64/add a b)))
           (_ (trap))))

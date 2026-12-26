@@ -2,6 +2,7 @@
 build_checker row.dx projection-check.dx
 cp tests/wasm/arrays/{small-heap,sort,visit,projection-*,link-*}.dx "$work/"
 compile_fixture small-heap.dx std/*.dx >"$work/small-heap.wasm"
+wasm-tools print "$work/small-heap.wasm" >"$work/small-heap.wat"
 {
   binary_module small-heap
   echo '(assert_return (invoke "generate" (i32.const 0)) (i32.const 0))'

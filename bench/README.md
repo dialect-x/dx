@@ -17,6 +17,9 @@ Save each report with its host or CPU model, OS, tool versions, compiler revisio
 Record whether the compiler and engine caches were warm.
 Compare the same input on the same host, alternating the order of the two revisions.
 Keep the raw samples and verify the answers before comparing medians.
+If an unchanged Wasm input changes speed between runs, repeat with `wasmtime run -C cache=n`.
+To isolate execution, use `wasmtime compile -C cache=n` on each trusted input in a private directory and run only the resulting local files with `wasmtime run --allow-precompiled`.
+Keep the same Wasm features, heap settings and compiler options for both versions.
 A first reply includes startup when indicated, while a warm session can reuse a checked program.
 
 The recorded samples below describe particular runs.

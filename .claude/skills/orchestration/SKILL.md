@@ -43,6 +43,10 @@ Review each new library suite with `./dx test FILE.test.dx` before integration.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
 Include sizes just beyond a growth boundary to expose extra copies.
+For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../tests/wasm/arrays/small-heap.dx).
+Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
+When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
+For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 
 ## Sample quality

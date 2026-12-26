@@ -40,6 +40,7 @@
 (fn/private instructions [] unit/T
   (let wat (listing "projection-prefix.wat")
     (do
+      (expect "direct callbacks with both filter signatures" (! (text/contains (listing "small-heap.wat") "call_ref ")))
       (expect "integer prefix loads" (= (array/length (text/split wat "array.get ")) 2))
       (expect "byte prefix loads" (= (array/length (text/split wat "array.get_u ")) 2))
       (expect "signed prefix load" (! (text/contains wat "array.get_s")))
