@@ -23,9 +23,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.9.0](https://github.com/dialect-x/dx/releases/tag/v0.9.0).
-The public compiler rebuilds itself byte for byte at `bfeed930`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/51975159936) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.10.0](https://github.com/dialect-x/dx/releases/tag/v0.10.0).
+The public compiler rebuilds itself byte for byte at `1924a11d`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/51980485533) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.

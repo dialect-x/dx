@@ -20,9 +20,9 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.7.0) |
 | v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.8.0) |
 | v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.9.0) |
-| v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Next release](#v0100-release-milestone) |
-| v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [In development](#v0110-release-milestone) |
-| v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Proposed](#v0120-release-milestone) |
+| v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.10.0) |
+| v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Next release](#v0110-release-milestone) |
+| v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [In development](#v0120-release-milestone) |
 | v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [Proposed](#v0130-release-milestone) |
 | v0.14.0 | [Portable checkout builds](https://github.com/dialect-x/dx/milestone/15) | [Proposed](#v0140-release-milestone) |
 | v0.15.0 | [Tool archives without JavaScript](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
@@ -118,6 +118,9 @@ Use the [shipment example](../../releases/v0.9.0.md) to check the installed comm
   Track [remaining JavaScript dependencies](#removing-node-and-non-browser-javascript) separately.
 
 ## v0.10.0 release milestone
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/51979248692) and [release](https://github.com/dialect-x/dx/actions/runs/51980485533) passed the Linux and Apple Silicon checks at `1924a11d`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.10.0) matched both local builds and the public compiler rebuilt itself byte for byte.
 
 Use the [calibration example](../../releases/v0.10.0.md) to test [source maps](mapping.md) with a portable installation on Linux amd64 and Apple Silicon macOS.
 
