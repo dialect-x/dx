@@ -386,3 +386,43 @@ The full run also writes `second` to standard error and reports two passing case
 Change `42` to `43` in `state.dx` and repeat the commands.
 The program prints `43` and each selected test fails on every run.
 Restore `42` to make both cases pass again.
+
+### Supply a host function at run time
+
+In an empty directory, save this module as `stock.dx`.
+It supplies the number of boxes available today.
+
+```dx
+; Reports how many boxes are available.
+(fn available [] i32/T 7)
+```
+
+Save the following command as `check.dx`.
+Each box holds two rows of three items.
+The compiler calculates the capacity of a box and the command asks the host for the box count.
+
+```dx
+(import std/cli)
+
+; Reads the count from the module supplied by the caller.
+(import/fn available "stock" "available" [] i32/T)
+
+; Prints the total capacity.
+(fn main [] unit/T
+  (cli/println (* (available) (compile (* 2 3)))))
+```
+
+Build the command once and supply its `stock` import when starting Wasmtime.
+You can also save the command as [WAT](../spec/launcher.md#single-file-publication) with wasm-tools installed.
+
+```sh
+dx build check.dx -o check.wasm
+dx build --module stock.dx -o stock.wasm
+wasmtime run --preload stock=stock.wasm check.wasm
+dx build check.dx --format wat -o check.wat
+wasmtime run --preload stock=stock.wasm check.wat
+```
+
+Both commands print `42`.
+Change the count to `8` and rebuild only `stock.wasm` to see `48` from the same command.
+`dx run check.dx` cannot provide the custom `stock` import.

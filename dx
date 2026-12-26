@@ -3331,7 +3331,7 @@ native_destination() {
        ( ${path##*/} != dx.lock || ! ${path%/*} -ef $dir ) ]] || return 1
   fi
 }
-# Stdin and uncached sources need the same retained imports as a command proof.
+# Only execution and native packaging require the launcher's own host imports.
 compile_source() {
   local compiler=$standalone label=$entry dir heap status=0 tag kind host=$repo/lib/build-host protocol=--native
   local query=build
@@ -3358,8 +3358,9 @@ compile_source() {
       compiler=$work/dx.wasm
       prepare_checkout "$compiler" || return 1
     fi
-    if (( ${#module_flags[@]} )); then
-      query=module
+    # A Wasm or WAT file can import functions supplied later by a different host.
+    if (( ${#module_flags[@]} )) || [[ $mode == build && $format != native && -f $entry && ! -L $entry ]]; then
+      if (( ${#module_flags[@]} )); then query=module; fi
       protocol=--buffer
       [[ -f $entry && ! -L $entry ]] && mkdir -- "$work/stream" &&
         cp -- "$entry" "$work/stream/input" || return 1
@@ -3374,7 +3375,7 @@ compile_source() {
     return 1
   fi
   tag=$(< "$work/error")
-  if [[ $query == module && -z $tag ]]; then script_features ""; return 0; fi
+  if [[ $protocol == --buffer && -z $tag ]]; then script_features ""; return 0; fi
   if [[ $tag == dx-run-v1 ]]; then script_features ""; return 0; fi
   for kind in "${script_kinds[@]:1}"; do
     if [[ $tag == dx-$kind-v1 ]]; then script_features "$kind"; return 0; fi

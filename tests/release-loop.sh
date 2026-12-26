@@ -104,6 +104,30 @@ release_example() {
     "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
 }
 
+# Link a saved command to an external host without making that host available to the launcher.
+check_custom_build() (
+  local page=${BASH_SOURCE[0]%/*}/../docs/guide/installation.md status=0
+  mkdir "$work/external host"
+  cd "$work/external host"
+  release_example "$page" dx 3 > check.dx
+  dx build check.dx -o check.wasm
+  dx build --compiler "$1" check.dx -o selected.wasm
+  cmp check.wasm selected.wasm
+  dx build check.dx -o - | cmp check.wasm -
+  release_example "$page" dx 2 > stock.dx
+  dx build --module stock.dx -o stock.wasm
+  expect 42 wasmtime run --preload stock=stock.wasm check.wasm
+  dx build check.dx --format wat -o check.wat
+  expect 42 wasmtime run --preload stock=stock.wasm check.wat
+  sed 's/7/8/' stock.dx > changed.dx
+  dx build --module changed.dx -o stock.wasm
+  expect 48 wasmtime run --preload stock=stock.wasm check.wasm
+  expect 48 wasmtime run --preload stock=stock.wasm check.wat
+  dx run check.dx > out 2> error || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  grep -Fxq 'Unsupported native command imports' error
+)
+
 # Check the repeated script example before and after a dependency edit.
 check_script_example() (
   local page=${BASH_SOURCE[0]%/*}/../docs/guide/installation.md

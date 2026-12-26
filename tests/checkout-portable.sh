@@ -228,6 +228,7 @@ checkout_examples() (
   [[ $(command -v dx) == "$dx" ]] || exit 1
   check_archive_example "$plain"
   check_script_example
+  check_custom_build "$plain"
 )
 checkout_examples
 printf '%s\n' '(library "portable" (target sample (command "main.dx")))' > lib.dx

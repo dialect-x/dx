@@ -52,6 +52,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; the
     expect 'Mapped traps match disassembled instruction offsets' bash "$tests/commands/arithmetic-map.sh" "$bundle"
     check_mapping_example "$bundle/lib/dx.wasm"
     check_archive_example "$bundle/lib/dx.wasm"
+    check_custom_build "$bundle/lib/dx.wasm"
     check_portable_example
     check_evaluation "$bundle/lib/dx.wasm"
     check_git_fetch "$bundle/lib/dx.wasm"

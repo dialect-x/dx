@@ -308,6 +308,10 @@ For an existing temporary workspace, including a streamed input, it copies into 
 The [publication checks](../../tests/launcher.mjs) exercise interrupted staging, a moved parent directory and open readers.
 Standard output and builds with source maps keep their own publication paths.
 
+An ordinary Wasm or WAT build can retain [imports supplied by another host](../guide/installation.md#supply-a-host-function-at-run-time).
+The portable launcher passes the entry through the named source buffer so the compiler preserves the file name and resolves its imports.
+Only execution and native packaging require the launcher to supply the retained host functions.
+
 The [native packager](../guide/scripts.md#native-build-tools) uses the same verified Wasm and retained imports as a run.
 For stdin and uncached inputs, the compiler sends a counted command and its host tag through the native build host.
 The launcher checks the clock grant and links the current executable, TCP, environment and directory grants on every build.

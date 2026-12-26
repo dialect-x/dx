@@ -111,6 +111,8 @@ For a portable [release rehearsal](../../../tests/release.sh), block Node before
 Run `tests/release.sh --from-seed DIRECTORY` to exercise the published updater before changing the seed.
 As a negative control, give [the installer test](../../../tests/install.sh) a different archive with `--previous FILE DIRECTORY` and require a checksum failure before the switch.
 Exercise the checkout and installed launcher separately because Apple's Bash can select a different host for the same build.
+For [portable builds](../../../docs/guide/installation.md#supply-a-host-function-at-run-time), link a custom import after saving both Wasm and WAT.
+Change the provider without rebuilding the command and check that `dx run` still diagnoses the unavailable import.
 
 ## Sample quality
 
