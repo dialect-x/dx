@@ -132,6 +132,10 @@ Wasmtime 48 limits a module to 100 tables, so it runs the recovered version with
 The focused group also runs the original 131-table module when `wasm-opt` provides `--fuzz-exec-before`.
 The `wasm-interface` group always runs that original module on V8.
 
+The [metadata checks](../../tests/wasm/frequency-recovery/metadata.dx) compare the encoded targets of direct calls before and after selection reduces 130 imports to one.
+They check the priority payloads, compare the recovered source for nine malformed priority records with a plain module and match branch directions against the disassembly.
+An invalid frequency must leave a valid direction intact and an invalid direction must leave a valid frequency intact.
+
 The [reachability checks](../../tests/commands/command-references.sh) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
 The [pipeline tests](../../compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.

@@ -1,10 +1,13 @@
 source "$work/recovery.sh"
-build_checker hint.dx call.dx
+build_checker hint.dx fixture.dx call.dx metadata.dx
 check_hints=("${engine[@]}" --dir "$work::." "$work/check.wasm")
-cp "$fixtures"/{conditional,separate,folded,unconditional,nested,indirect,multiple}.dx "$fixtures/targets.wat" "$work/"
+cp "$fixtures"/{conditional,separate,folded,unconditional,nested,indirect,multiple,priority}.dx "$fixtures/targets.wat" "$work/"
+for name in conditions branch direct; do wasm-tools parse "$fixtures/$name.wat" -o "$work/$name.wasm"; done
 "${check_hints[@]}" generate >"$work/plain.dx"
-compile_recovered conditional separate folded unconditional plain nested indirect multiple chain late imported ignored unhinted
+compile_recovered conditional separate folded unconditional plain nested indirect multiple chain late imported ignored unhinted \
+  priority unmarked unused large
 cmp "$work/ignored.wasm" "$work/unhinted.wasm"
+cmp "$work/unused.wasm" "$work/unmarked.wasm"
 for name in countdown predicates; do wasm-tools parse "$fixtures/$name.wat" -o "$work/$name.wasm"; done
 for name in targets bad-target-{0..4}; do wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"; done
 
@@ -24,16 +27,22 @@ for name in "${predicates[@]}"; do recover_source predicates "$name-first" "$nam
 for name in "${singles[@]}"; do recover_source "$name" "$name-first" run; done
 recover_source targets targets-one run
 for name in bad-target-{0..4}; do recover_source "$name" "$name" run; done
-compile_recovered "${modules[@]/%/-first}" "${predicates[@]/%/-first}" "${singles[@]/%/-first}" targets-one
+source "$fixtures/metadata.sh"
+prepare_metadata
+compile_recovered "${modules[@]/%/-first}" "${predicates[@]/%/-first}" "${singles[@]/%/-first}" targets-one \
+  priority-first large-run branch-run prioritized-run hinted-run direct-{0..3}-run
 recover_source unconditional-first unconditional-again
 for name in "${predicates[@]}"; do recover_source "$name-first" "$name-again" "$name"; done
 compile_recovered unconditional-again "${predicates[@]/%/-again}"
 for name in unconditional "${predicates[@]}"; do cmp "$work/$name-first.wasm" "$work/$name-again.wasm"; done
-for name in unconditional unconditional-first; do wasm-tools print "$work/$name.wasm" >"$work/$name.wat"; done
+for name in unconditional unconditional-first hinted-run branch-run; do wasm-tools print "$work/$name.wasm" >"$work/$name.wat"; done
 "${check_hints[@]}"
 
 {
+  echo '(module (func (export "step") (export "fun") (param i32) (result i32) local.get 0 i32.const 1 i32.add))'
+  echo '(register "m")'
   source "$fixtures/calls.sh"
+  check_metadata
   binary_module folded
   echo '(assert_return (invoke "run") (i32.const 42))'
   for suffix in '' -first; do

@@ -1,7 +1,5 @@
 binary_module padded-first
 echo '(assert_return (invoke "run") (i32.const 42))'
-echo '(module (func (export "step") (param i32) (result i32) local.get 0 i32.const 1 i32.add))'
-echo '(register "m")'
 for suffix in '' -first; do
   binary_module "indirect$suffix"
   cat <<'WAST'

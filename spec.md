@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move direct call frequencies and compilation priorities into the shared dX checks.
-Check the encoded call targets, remapped function indices and recovery of malformed metadata.
+Reduce repeated recovery startup in the shared Wasm checks.
+Measure the focused runs on each compiler interface and compare every generated source, diagnostic and binary with the single-request path.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

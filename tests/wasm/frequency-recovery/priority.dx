@@ -1,0 +1,7 @@
+; Applies the host step to a single integer.
+(import/fn step "m" "step" [i32/T] i32/T)
+
+(fn/private inc [(n i32/T)] i32/T :priority [130 127] (step n))
+
+; Retains the largest unsigned priority after the function import.
+(fn run [] i32/T :priority [4294967295] (inc 41))

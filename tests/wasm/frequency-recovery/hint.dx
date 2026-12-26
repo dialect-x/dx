@@ -22,6 +22,11 @@
   (match (cli/read-file-bytes (text/format name ".wasm") 1048576)
     ((Ok bytes) bytes) (_ (trap))))
 
+; Locates the code header and payload for comparisons with the recorded offsets.
+(fn code [(bytes byte-array/T)] wasm/Section
+  (let items (match (wasm/sections bytes) ((Ok entries) entries) (_ (trap)))
+    (match (list/find items (lambda [item] (= (get item id) 10))) ((Some body) body) (_ (trap)))))
+
 ; Returns all custom sections with the requested name.
 (fn sections [(bytes byte-array/T) (name text/T)] (array/T byte-array/T)
   (match (wasm/custom-sections bytes (text/format "metadata.code." name))

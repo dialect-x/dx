@@ -1,0 +1,20 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+; Reads a text fixture or the source produced by recovery.
+(fn source [(path text/T)] text/T
+  (match (cli/read-file-text path) ((Ok data) data) (_ (trap))))
+
+; Writes a binary fixture in the private group directory.
+(fn write [(path text/T) (bytes byte-array/T)] unit/T
+  (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+
+; Writes a generated source file.
+(fn save [(path text/T) (value text/T)] unit/T
+  (match (utf8/encode value) ((Ok bytes) (write path bytes)) (_ (trap))))
+
+; Forces a two-byte index for the last host function.
+(fn imports [(name text/T)] text/T
+  (text/join (array/init 130 (lambda [i] (text/format "(import/fn ext" i " \"m\" \"" name "\" [i32/T] i32/T)"))) "\n"))

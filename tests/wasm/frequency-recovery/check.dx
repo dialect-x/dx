@@ -1,20 +1,16 @@
 (import call)
+(import fixture)
 (import hint)
+(import metadata)
 (import std/array)
 (import std/byte-array)
 (import std/cli)
 (import std/equal)
-(import std/list)
 (import std/text)
-(import std/wasm)
-
-(fn/private source [(path text/T)] text/T
-  (match (cli/read-file-text path) ((Ok data) data) (_ (trap))))
 
 (fn/private code [(bytes byte-array/T)] byte-array/T
   (let/* [
-    (items (match (wasm/sections bytes) ((Ok sections) sections) (_ (trap))))
-    (body (match (list/find items (lambda [s] (= (get s id) 10))) ((Some s) s) (_ (trap))))
+    (body (hint/code bytes))
     (start (get body payload-offset))]
     (match (byte-array/slice bytes start (+ start (get body length))) ((Some data) data) (_ (trap)))))
 
@@ -54,13 +50,14 @@
       (hint/expect "Plain loop frequency" (= (array/length (hint/sections plain "instr_freq")) 0))
       (hint/expect "Loop instructions" (equal/same (code plain) (code (hint/load "nested"))))
       (call/verify)
+      (metadata/verify)
       (loops "countdown-first" (byte-array/literal 3 32))
       (array/for-each (array/literal _ "" "-first") (lambda [suffix]
         (do
           (conditional (text/format "conditional" suffix))
           (separate (text/format "separate" suffix))
           (hint/expect "Unexpected conditional branch"
-            (! (text/contains (source (text/format "unconditional" suffix ".wat")) "br_if")))
+            (! (text/contains (fixture/source (text/format "unconditional" suffix ".wat")) "br_if")))
           (loops (text/format "unconditional" suffix) (byte-array/literal 3 47))
           (loops (text/format "nested" suffix) (byte-array/literal 3 255 3 0))))))))
 
@@ -69,4 +66,5 @@
   (if (= (array/length (cli/args)) 0) (verify)
     (do
       (call/generate)
-      (cli/print (text/replace (text/replace (source "nested.dx") " :frequency 255" "") " :frequency 0" "")))))
+      (metadata/generate)
+      (cli/print (text/replace (text/replace (fixture/source "nested.dx") " :frequency 255" "") " :frequency 0" "")))))
