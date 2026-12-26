@@ -141,7 +141,7 @@ grep -Fxq '1 passed, 0 failed, 2 file errors' "$mode-imports.out"
 for file in output.test.dx resident.dx missing.dx files.dx; do
   printf 'list\r\ntest\ntest\nlist\rtest' |
     "$root/dx" test --cases 3 --stdio "$file" > "$mode-$file.out" 2> "$mode-$file.err"
-  [[ ! -s $mode-$file.err && $(wc -l < "$mode-$file.out") == 5 ]]
+  [[ ! -s $mode-$file.err && $(wc -l < "$mode-$file.out") -eq 5 ]] || exit 1
   if [[ $mode == native ]]; then cmp "portable-$file.out" "native-$file.out"; fi
 done
 [[ $(grep -Fc 'case 2 of 3, replay with --seed 1 --cases 1' "$mode-output.test.dx.out") == 3 ]]

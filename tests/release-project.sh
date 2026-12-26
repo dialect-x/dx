@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -EeuC -o pipefail
-trap 'echo "Packaged project check failed at ${BASH_SOURCE[0]}:$LINENO (status $?)." >&2' ERR
+trap 'echo "Packaged project check failed at ${BASH_SOURCE[0]}:$LINENO (status $?) while running $BASH_COMMAND" >&2' ERR
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
 release=$(cd -- "$1" && pwd)
 work=$(mktemp -d)

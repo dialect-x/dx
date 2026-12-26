@@ -38,6 +38,7 @@ if "$launcher" check --workspace "$work/project" "$work/project/redirect/answer.
 grep -Fxq 'Expected an entry inside the granted workspace' err
 cd "$work"
 start_session() {
+  session=$1
   mkfifo requests replies
   "$root/dx" "$@" < requests > replies 2>| errors &
   pid=$!
@@ -52,7 +53,11 @@ finish_session() {
 }
 reply() {
   local actual
-  IFS= read -r -t 15 actual <&4 || { cat errors >&2; exit 1; }
+  IFS= read -r -t 15 actual <&4 || {
+    printf 'Missing reply from %s for %q\n' "$session" "$1" >&2
+    cat errors >&2
+    exit 1
+  }
   [[ $actual == "$1"* ]] || { printf 'Expected %s but received %s\n' "$1" "$actual" >&2; exit 1; }
 }
 ok='{"ok":true}'
@@ -101,6 +106,16 @@ exec 3>&-
 reply '{"ok":true,"type":"(-> bool/T)"}'
 reply "$ok"
 finish_session
+
+# Send adjacent binary payloads in one write so a buffered reader cannot hide a lost suffix.
+source "$root/tools/publish-module.sh"
+printf 'a\0b\0asm\n' | {
+  read_publication_part 3 > paths
+  read_publication_part 4 > magic
+  IFS= read -r end && [[ -z $end ]] || exit 1
+}
+printf 'a\0b' | cmp - paths
+printf '\0asm' | cmp - magic
 
 # Recheck output aliases after a successful publication in the same session.
 printf '%s\n' '(import leaf)' '(fn f [] i32/T (leaf/value))' >| project/main.dx

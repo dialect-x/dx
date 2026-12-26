@@ -45,6 +45,24 @@ install_module() (
   rename_output "$stage/output" "$target"
 )
 
+# Copy one payload without consuming bytes from the next payload or the final newline.
+# The macOS head command can read ahead on a pipe and discard those bytes on exit.
+read_publication_part() {
+  if [[ $OSTYPE == darwin* ]]; then
+    perl -e '
+      my $left = shift;
+      while ($left) {
+        my $n = sysread(STDIN, my $buffer, $left > 65536 ? 65536 : $left);
+        exit 1 unless $n && print $buffer;
+        $left -= $n;
+      }
+      close STDOUT or exit 1;
+    ' "$1"
+  else
+    head -c "$1"
+  fi
+}
+
 # Consume counted bytes without letting the next public request reach the scalar evaluator.
 build_reply() {
   local line names size path end snapshot= seen= count=0 query=build
@@ -61,8 +79,8 @@ build_reply() {
   [[ $line =~ ^DXBUILD1\ ([1-9][0-9]{0,9})\ ([1-9][0-9]{0,9})$ ]] || return 1
   names=${BASH_REMATCH[1]} size=${BASH_REMATCH[2]}
   (( names + size <= 2147483647 )) || return 1
-  head -c "$names" <&"$receive" >| "$work/inputs" &&
-    head -c "$size" <&"$receive" >| "$work/module.wasm" &&
+  read_publication_part "$names" <&"$receive" >| "$work/inputs" &&
+    read_publication_part "$size" <&"$receive" >| "$work/module.wasm" &&
     IFS= read -r -d '' -n 1 end <&"$receive" && [[ $end == $'\n' ]] || return 1
   [[ $(wc -c < "$work/inputs") -eq $names && $(wc -c < "$work/module.wasm") -eq $size ]] || return 1
   printf '\0' >> "$work/inputs" || return 1
