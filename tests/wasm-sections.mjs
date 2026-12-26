@@ -36,15 +36,6 @@ function unsignedLeb(value) {
   return [...bytes, value]
 }
 
-function unsignedLeb64(value) {
-  const out = []
-  while (value >= 128n) {
-    out.push(Number(value & 127n) | 128)
-    value >>= 7n
-  }
-  return [...out, Number(value)]
-}
-
 function checkMemoryLinks(framed) {
   function moduleWith(fields) {
     return Uint8Array.from(framed([1, 1, 109, 1, 120, 2, ...fields], 2))
@@ -65,47 +56,7 @@ function checkMemoryLinks(framed) {
     WebAssembly.LinkError)
 }
 
-function checkReferenceTypes(header, framed, importsOf) {
-  function table(type, status = [0, 0]) {
-    return importsOf(framed([1, 0, 0, 1, ...type, 0, 0], 2), status)[0]?.element
-  }
-  for (let code = 104; code <= 117; code++) {
-    assert.deepEqual(table([code]), {nullable: true, code})
-    for (const prefix of [99, 100]) {
-      const expected = {nullable: prefix === 99, code}
-      assert.deepEqual(table([prefix, code]), expected)
-      assert.deepEqual(table([prefix, code + 128, 255, 255, 255, 127]), expected)
-      const global = importsOf(framed([1, 0, 0, 3, prefix, code, 1], 2), [0, 0])[0]
-      assert.deepEqual(global, {module: '', name: '', kind: 'global', type: expected, mutable: true})
-    }
-  }
-  for (const [bytes, index] of [
-    [[0], 0], [[63], 63], [[192, 0], 64], [[255, 0], 127], [[128, 1], 128],
-    [[128, 128, 128, 128, 8], 0x80000000], [[255, 255, 255, 255, 15], 0xffffffff],
-  ]) assert.deepEqual(table([100, ...bytes]), {nullable: false, code: 0, index})
-  // The fifth signed group contributes four index bits plus the sign bit.
-  for (let last = 0; last <= 255; last++) {
-    const type = [99, 128, 128, 128, 128, last]
-    if (last < 16) assert.deepEqual(table(type), {nullable: true, code: 0, index: last * 2 ** 28})
-    else {
-      const expected = last >= 128 ? [4, 19] : last >= 112 ? [13, 15] : [5, 19]
-      assert.deepEqual(importsOf(framed([1, 0, 0, 1, ...type], 2), expected), [])
-    }
-  }
-  assert.deepEqual(table([99, 98, 255, 255, 255, 255, 15]), {nullable: true, code: 98, index: 0xffffffff})
-  for (const [bytes, status] of [
-    [[98], [13, 14]], [[99], [1, 15]], [[100, 128], [1, 16]], [[99, 127], [13, 15]],
-    [[99, 128, 128, 128, 128, 112], [13, 15]], // -2^32, distinct from type index zero
-    [[99, 128, 128, 128, 128, 16], [5, 19]], [[99, 128, 128, 128, 128, 111], [5, 19]],
-    [[99, 128, 128, 128, 128, 128], [4, 19]], [[99, 98], [1, 16]],
-    [[100, 98, 128, 128, 128, 128, 16], [5, 20]],
-  ]) assert.deepEqual(importsOf(framed([1, 0, 0, 1, ...bytes], 2), status), [])
-  assert.deepEqual(importsOf(framed([1, 0, 0, 3, 99, 128, 1, 2], 2), [14, 17]), [])
-
-  assert.deepEqual(importsOf(framed([1, 0, 0, 32, 255, 255, 255, 255, 15], 2), [0, 0]),
-    [{module: '', name: '', kind: 'exact-function', typeIndex: 0xffffffff}])
-  assert.deepEqual(importsOf(framed([1, 0, 0, 32, 128], 2), [1, 15]), [])
-  assert.deepEqual(importsOf(framed([1, 0, 0, 3, 123, 255], 2), [14, 15]), [])
+function checkReferenceLinks(header, framed, importsOf) {
   const section = (id, bytes) => [id, bytes.length, ...bytes]
   const vectorProvider = Uint8Array.from([...header, ...section(6, [1, 123, 1, 253, 12, ...Array(16).fill(0), 11]),
     ...section(7, [1, 1, 118, 3, 0])])
@@ -558,10 +509,8 @@ export function checkWasmSections(compile, work) {
           [[127, false], [126, true], [125, false], [124, true]])
       }
     }
-    assert.deepEqual(importsOf(header, [0, 0]), [])
-    assert.deepEqual(importsOf(framed([0], 2), [0, 0]), [])
     checkMemoryLinks(framed)
-    checkReferenceTypes(header, framed, importsOf)
+    checkReferenceLinks(header, framed, importsOf)
     for (const [element, jsType] of [[112, 'anyfunc'], [111, 'externref']]) {
       const bytes = Uint8Array.from(framed([1, 1, 109, 1, 116, 1, element, 1, 2, 5], 2))
       const mod = new WebAssembly.Module(bytes)
@@ -575,41 +524,11 @@ export function checkWasmSections(compile, work) {
       initial: 1n, maximum: 2n})}})
     assert.deepEqual(importsOf(ordinary64, [0, 0]), [{module: 'm', name: 't', kind: 'table',
       element: {nullable: true, code: 112}, address: 64, shared: false, minimum: 1n, maximum: 2n}])
-    const table64 = [2, 0, 0, 1, 111, 7, ...unsignedLeb64(1n << 63n), ...unsignedLeb64((1n << 64n) - 1n),
-      0, 0, 0, 3]
-    assert.deepEqual(importsOf(framed(table64, 2), [0, 0]), [
-      {module: '', name: '', kind: 'table', element: {nullable: true, code: 111}, address: 64, shared: true,
-        minimum: 1n << 63n, maximum: (1n << 64n) - 1n},
-      {module: '', name: '', kind: 'function', typeIndex: 3},
-    ])
-    for (const [fields, code, at] of [
-      [[100], 1, 15], [[112], 1, 15], [[111, 8], 16, 15], [[111, 128], 16, 15],
-      [[112, 0], 1, 16], [[112, 5, 0], 1, 17],
-    ]) assert.deepEqual(importsOf(framed([1, 0, 0, 1, ...fields], 2), [code, at]), [])
-    const tagImports = [2, 0, 0, 4, 0, 255, 255, 255, 255, 15, 0, 0, 0, 128, 1]
-    assert.deepEqual(importsOf(framed(tagImports, 2), [0, 0]), [
-      {module: '', name: '', kind: 'tag', typeIndex: 4294967295},
-      {module: '', name: '', kind: 'function', typeIndex: 128},
-    ])
     const mixed = [3, 0, 0, 4, 0, 0, 0, 0, 3, 126, 1, 0, 0, 0, 0]
     const validMixed = Uint8Array.from([...header, 1, 4, 1, 96, 0, 0, 2, mixed.length, ...mixed])
     assert.deepEqual(importsOf(validMixed, [0, 0]),
       WebAssembly.Module.imports(new WebAssembly.Module(validMixed)).map(entry => ({...entry,
         ...(entry.kind === 'global' ? {type: 126, mutable: true} : {typeIndex: 0})})))
-    const manyImports = [...unsignedLeb(12000)]
-    for (let i = 0; i < 12000; i++) manyImports.push(0, 0, 0, ...unsignedLeb(i))
-    const importRows = importsOf(framed(manyImports, 2), [0, 0])
-    assert.equal(importRows.length, 12000)
-    importRows.forEach((entry, i) => assert.equal(entry.typeIndex, i))
-    for (const [payload, code, offset] of [
-      [[], 1, 10], [[128], 1, 11], [[1, 1, 255], 9, 12], [[1, 0, 1, 255], 9, 13],
-      [[1, 0, 0], 1, 13], [[1, 0, 0, 0, 128], 1, 15],
-      [[1, 0, 0, 3], 1, 14], [[1, 0, 0, 3, 127], 1, 15],
-      [[1, 0, 0, 3, 127, 2], 14, 15], [[1, 0, 0, 3, 112], 1, 15],
-      [[1, 0, 0, 1], 1, 14], [[1, 0, 0, 127], 1, 14],
-      [[1, 0, 0, 4, 128, 0], 15, 14], [[1, 0, 0, 4, 0], 1, 15],
-      [[0, 7], 11, 11], [[1, 0, 128, 1], 6, 14],
-    ]) assert.deepEqual(importsOf(framed(payload, 2), [code, offset]), [])
     assert.deepEqual(inspect(header, [0, 0]), [])
     assert.deepEqual(inspect(framed([0]), [0, 0]), [])
     const labels = ['', 'a\0b', '数🙂', '\uFEFFhello', 'tag']

@@ -123,8 +123,11 @@ Each malformed payload ends immediately before a custom section and must report 
 The [compact import checks](../../tests/wasm/import-sections/compact.dx) compare the same six imports in [grouped](../../tests/wasm/import-sections/compact.wat) and [expanded](../../tests/wasm/expanded-imports.wat) form.
 The group reader must preserve empty groups and shared type indices and [return exactly one](../../tests/wasm/import-sections/group-status.wat) on success.
 The expansion check compares every name and descriptor in a group of 12,000 fields.
+The [reference type checks](../../tests/wasm/import-sections/reference.dx) cover the short and padded encodings of abstract heap types and all 256 possible final bytes of a five-byte signed 33-bit value.
+They distinguish a type index with its high bit set from a negative heap type, overflow and an unterminated encoding.
+The [descriptor checks](../../tests/wasm/import-sections/descriptor.dx) include exact functions, tags, vector globals and 12,000 consecutive function indices.
 The [V8 checks](../../tests/wasm-sections.mjs) still link 32-bit, shared and 64-bit memories and reject a 32-bit memory for a 64-bit import.
-They also compare the expanded imports with `WebAssembly.Module.imports`.
+They also link imported tables and globals and compare the expanded imports with `WebAssembly.Module.imports`.
 
 Run `tests/run-wasm.sh arithmetic wide wide-recovery` to check module operators and the two-word operations.
 The [operator checks](../../tests/wasm/arithmetic/check.dx) cover qualified calls, local shadows, private operators and forward references.

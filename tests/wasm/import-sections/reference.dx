@@ -1,0 +1,86 @@
+(import inspection :as inspect)
+(import std/byte-array)
+(import std/iter)
+(import std/text)
+
+(fn/private table-input [(fields byte-array/T)] byte-array/T
+  (inspect/framed (inspect/join (array/literal _ (byte-array/literal 1 0 0 1) fields))))
+
+; A reference callback precedes the 32-bit table limits even when the minimum is zero.
+(fn/private element [(label text/T) (encoding byte-array/T) (nullable i32/T) (code i32/T) (index i32/T :default 0)] unit/T
+  (inspect/check label (table-input (inspect/join (array/literal _ encoding (byte-array/literal 0 0)))) 0 0
+    (array/literal _ 4 nullable code index 1 0 0 32 0 0 0 0 0 0 -1)))
+
+(fn/private bad [(label text/T) (fields byte-array/T) (code i32/T) (at i32/T)] unit/T
+  (inspect/check label (table-input fields) code at (array/literal i32/T)))
+
+(fn/private abstract [(code i32/T)] unit/T
+  (do
+    (element (text/format "Short table " code) (byte-array/repeat code 1) 1 code)
+    (iter/for-each (iter/range 99 101) (lambda [prefix]
+      (let/* [
+        (nullable (if (= prefix 99) 1 0))
+        (label (text/format prefix " " code))]
+        (do
+          (element (text/format "Table " label) (byte-array/of-array (array/literal _ prefix code)) nullable code)
+          (element (text/format "Padded table " label)
+            (byte-array/of-array (array/literal _ prefix (+ code 128) 255 255 255 127)) nullable code)
+          (inspect/check (text/format "Mutable global " label)
+            (inspect/framed (byte-array/of-array (array/literal _ 1 0 0 3 prefix code 1))) 0 0
+            (array/literal _ 4 nullable code 0 2 0 3 0 1))))))))
+
+; The fifth group has four index bits, a sign bit and two sign extension bits.
+(fn/private fifth [(last i32/T)] unit/T
+  (let/* [
+    (encoding (byte-array/of-array (array/literal _ 99 128 128 128 128 last)))
+    (label (text/format "Fifth heap byte " last))]
+    (if (< last 16)
+      (element label encoding 1 0 (i32/<< last 28))
+      (if (>= last 128) (bad label encoding 4 19)
+        (if (>= last 112) (bad label encoding 13 15)
+          (bad label encoding 5 19))))))
+
+(fn/private indices [] unit/T
+  (do
+    (element "Index zero" (byte-array/literal 100 0) 0 0)
+    (element "Last one-byte index" (byte-array/literal 100 63) 0 0 63)
+    (element "First two-byte index" (byte-array/literal 100 192 0) 0 0 64)
+    (element "Index 127" (byte-array/literal 100 255 0) 0 0 127)
+    (element "Index 128" (byte-array/literal 100 128 1) 0 0 128)
+    (element "High bit" (byte-array/literal 100 128 128 128 128 8) 0 0 -2147483648)
+    (element "Last index" (byte-array/literal 100 255 255 255 255 15) 0 0 -1)
+    (iter/for-each (iter/range 0 256) fifth)
+    (element "Exact heap type" (byte-array/literal 99 98 255 255 255 255 15) 1 98 -1)))
+
+(fn/private malformed [] unit/T
+  (do
+    (bad "Bare exact prefix" (byte-array/literal 98) 13 14)
+    (bad "Missing heap type" (byte-array/literal 99) 1 15)
+    (bad "Truncated index" (byte-array/literal 100 128) 1 16)
+    (bad "Invalid heap type" (byte-array/literal 99 127) 13 15)
+    (bad "Negative two to the power of 32" (byte-array/literal 99 128 128 128 128 112) 13 15)
+    (bad "Positive overflow" (byte-array/literal 99 128 128 128 128 16) 5 19)
+    (bad "Negative overflow" (byte-array/literal 99 128 128 128 128 111) 5 19)
+    (bad "Long index" (byte-array/literal 99 128 128 128 128 128) 4 19)
+    (bad "Missing exact index" (byte-array/literal 99 98) 1 16)
+    (bad "Exact index overflow" (byte-array/literal 100 98 128 128 128 128 16) 5 20)))
+
+; Checks abstract and indexed reference types on imported tables and mutable globals.
+(fn verify [] unit/T
+  (do
+    (iter/for-each (iter/range 104 118) abstract)
+    (indices)
+    (malformed)))
+
+; Checks shared 64-bit table bounds followed by a function and rejects malformed limits.
+(fn limits [] unit/T
+  (do
+    (inspect/check "Shared table64" (inspect/framed (byte-array/literal 2 0 0 1 111 7
+      128 128 128 128 128 128 128 128 128 1 255 255 255 255 255 255 255 255 255 1 0 0 0 3)) 0 0
+      (array/literal _ 4 1 111 0 1 0 0 64 1 0 -2147483648 1 -1 -1 -1 2 0 0 3 0))
+    (bad "Missing non-null heap" (byte-array/literal 100) 1 15)
+    (bad "Missing table flags" (byte-array/literal 112) 1 15)
+    (bad "Page-size flag" (byte-array/literal 111 8) 16 15)
+    (bad "Continuation flag" (byte-array/literal 111 128) 16 15)
+    (bad "Missing table minimum" (byte-array/literal 112 0) 1 16)
+    (bad "Missing table maximum" (byte-array/literal 112 5 0) 1 17)))

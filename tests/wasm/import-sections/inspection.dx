@@ -30,12 +30,12 @@
 (fn/private input [(bytes byte-array/T)] byte-array/T
   (let/* [
     (size (byte-array/length bytes))
+    (header (if (< size 8) size 8))
     (data (buffer size))]
     (do
-      ; A preloaded command allocates an instance for each call to put.
-      (if (> size 1024)
-        (byte-array/copy data 0 bytes 0 size)
-        (iter/for-each (iter/range 0 size) (lambda [i] (put data i (byte-array/get bytes i)))))
+      ; Limit individual writes to the header because each call to a preloaded command creates an instance.
+      (iter/for-each (iter/range 0 header) (lambda [i] (put data i (byte-array/get bytes i))))
+      (byte-array/copy data header bytes header (- size header))
       data)))
 
 (fn/private fail [(label text/T)] unit/T

@@ -57,11 +57,16 @@
 ; Checks group order, entry count and the shared type index.
 (export/values "group" group)
 
+(fn/private reference [(nullable i32/T) (code i32/T) (index i32/T)] unit/T
+  (do (check 4) (check nullable) (check code) (check index)))
+
+; Checks the reference type before its table or global descriptor.
+(export/values "ref" reference)
+
 ; Any unrelated section callback indicates that the reader used the wrong entry point.
 (fn/private reject [] unit/T (trap))
 (fn/private reject-one [(a i32/T)] unit/T (trap))
 (fn/private reject-two [(a i32/T) (b i32/T)] unit/T (trap))
-(fn/private reject-three [(a i32/T) (b i32/T) (c i32/T)] unit/T (trap))
 (fn/private reject-four [(a i32/T) (b i32/T) (c i32/T) (d i32/T)] unit/T (trap))
 
 ; Rejects an unexpected section.
@@ -74,5 +79,3 @@
 (export/values "producerField" reject)
 ; Rejects an unexpected producer.
 (export/values "producer" reject-one)
-; Rejects an unexpected reference type.
-(export/values "ref" reject-three)

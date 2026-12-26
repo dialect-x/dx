@@ -1,4 +1,5 @@
 (import compact)
+(import descriptor)
 (import inspection :as inspect)
 (import std/iter)
 (import std/text)
@@ -65,4 +66,4 @@
 
 ; Verifies native status pairs and ordered callbacks for ordinary and compact imports.
 (fn main [] unit/T
-  (do (memories) (compact/verify)))
+  (do (memories) (compact/verify) (descriptor/verify)))

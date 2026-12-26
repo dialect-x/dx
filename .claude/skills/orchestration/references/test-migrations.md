@@ -97,6 +97,7 @@ Change the successful return to `0` and then to `2` and require both changes to 
 
 Wasmtime 48 creates an instance for each call to a preloaded command.
 For large inputs, [copy the payload in bulk](../../../../tests/wasm/type-sections/check.dx) and compare the bytes at the reader boundary.
+Count calls across the entire suite since [many small inputs](../../../../tests/wasm/import-sections/inspection.dx) can reach the same limit.
 Run the command companion at the default instance limit as well as the module fixture.
 
 For [callback traces](../../../../tests/commands/callback-results.sh), check host calls after each invocation, including calls that discard a callback.

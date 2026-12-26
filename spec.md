@@ -40,7 +40,7 @@ Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
 Run `tests/run-wasm.sh import-sections import-section-command` to check the [Wasm import reader](docs/spec/compiler-tests.md) without Node.
-The driver checks memory limits, compact groups and expansion of 12,000 names sharing one descriptor.
+The driver checks compact groups, ordinary import descriptors and every possible fifth byte of a signed 33-bit heap type.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move reference type checks for imported tables and globals to the dX reader driver.
-Cover every possible fifth byte of a signed 33-bit heap type and preserve the V8 linking checks.
+Reduce temporary allocations when expanding Wasm imports and collecting field name ranges.
+Compare grouped and ordinary inputs, including the first error and its byte offset on malformed data.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
