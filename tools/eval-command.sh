@@ -38,6 +38,16 @@ expression_compiler() {
 # A timed preload with a reference global can therefore trap before calling the expression.
 # Watch only the interval marked by the bundled display helper.
 expression_display() {
+  local helper=$1 module=$repo/lib/eval-$1.wasm run_module
+  shift
+  if [[ -n $checkout_helpers ]]; then
+    # A value session needs only the display modules it actually requests.
+    module=$work/eval-$helper.wasm
+    if [[ ! -f $module ]] && ! private_checkout_tool "$compiler" "eval-$helper" tools; then
+      rm -f -- "$module"
+      return 1
+    fi
+  fi
   local -a command=("${wasm_runner[@]}")
   if [[ -n $deadline && -n $portable ]]; then
     command=(perl -e '
@@ -63,7 +73,7 @@ expression_display() {
       die "Missing display markers\n";
     ' "$deadline" "${wasm_runner[@]}" --env DX_EVAL_WATCH=1)
   fi
-  "${command[@]}" --preload "expr=$work/value.wasm" "$@"
+  "${command[@]}" --preload "expr=$work/value.wasm" "$module" "$@"
 }
 # Read the checked module from stdin and use descriptor 3 only for scalar replies.
 expression_reply() {
@@ -86,7 +96,7 @@ expression_reply() {
       fi
       return "$status"
     fi
-    if ! expression_display "$repo/lib/eval-$helper.wasm" \
+    if ! expression_display "$helper" \
         "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} </dev/null 2>"$work/trap"; then
       scalar_trap >&2
       return 1
@@ -146,7 +156,7 @@ expression_exchange() {
       else
         [[ $tag =~ ^[a-z][a-z0-9-]*$ && " $helpers " == *" $tag "* ]] || return 1
         kind=display
-        args=(expression_display "$repo/lib/eval-$tag.wasm" "${args[@]:1}")
+        args=(expression_display "$tag" "${args[@]:1}")
       fi
       if [[ -n $interrupted ]]; then
         kind=trap
@@ -396,10 +406,12 @@ expression_query() {
   if (( $# > 1 )) || [[ ${1-} == -h || ( ${1-} == --* && $1 != --stdio ) ]]; then
     expression_usage "$@"
   fi
-  local lines= terminal=
-  if [[ ! -f $repo/tools/bootstrap.sh ]] &&
-      { apple_tools || { linux_tools && [[ ! -x $repo/lib/test-host ]]; }; } &&
-      commands_available head od wc mkfifo; then portable=1; fi
+  local lines= terminal= checkout_helpers=
+  if { apple_tools || { linux_tools && [[ ! -x $repo/lib/test-host ]]; }; } &&
+      commands_available head od wc mkfifo; then
+    portable=1
+    if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_helpers=1; fi
+  fi
   if [[ $# == 0 && ( -n $portable || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ) && ! -d /dev/stdin ]]; then
     lines=1
     if [[ -t 0 && -t 1 ]]; then
@@ -489,7 +501,9 @@ expression_query() {
     if [[ -f $list && ! -L $list && -r $list ]]; then
       while IFS= read -r name; do
         [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || continue
-        path=$repo/lib/eval-$name.wasm
+        if [[ -n $checkout_helpers ]]; then path=$repo/tools/eval-$name.dx
+        else path=$repo/lib/eval-$name.wasm
+        fi
         if [[ -f $path && ! -L $path && -r $path ]]; then
           if (( ${#runtime[@]} )); then runtime+=(--helper "$name" "$path")
           else helpers+=${helpers:+" "}$name
@@ -519,8 +533,13 @@ expression_query() {
   fi
   if [[ -z $type ]]; then
     if [[ -n $portable && ( -n $lines || $1 == --stream ) ]]; then
+      local framer=$repo/lib/session-line.wasm run_module
+      if [[ -n $checkout_helpers ]]; then
+        private_checkout_tool "$compiler" session-line tools || exit 1
+        framer=$run_module
+      fi
       set -o pipefail
-      "${wasm_runner[@]}" "$repo/lib/session-line.wasm" | expression_stream "${run[@]}" || status=$?
+      "${wasm_runner[@]}" "$framer" | expression_stream "${run[@]}" || status=$?
       exit "$status"
     fi
     expression_once "${run[@]}"

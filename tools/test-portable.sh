@@ -182,13 +182,32 @@ session_test_request() {
   fi
 }
 
+# Keep the wrapper and case files private to the suite that owns them.
+portable_suite() {
+  local plan
+  plan=$(prepare_table "$1") && portable_rows "$1" "$plan" || return 2
+}
 # Stage all rows before reporting so an unsupported module can redirect the entire request.
 portable_report() {
-  local suite plan
-  if [[ $1 == --batch || $1 == --page ]]; then shift 4; else set -- "$stage"; fi
+  local suite limit=1 retry=0 failed=0 i=0
+  local -a pids=() parts=()
+  if [[ $1 == --batch || $1 == --page ]]; then limit=$4; shift 4; else set -- "$stage"; fi
   : >| "$stage/rows" || return 2
-  for suite in "$@"; do
-    plan=$(prepare_table "$suite") && portable_rows "$suite" "$plan" >> "$stage/rows" || return 2
-  done
+  if (( limit < 2 || $# < 2 )); then
+    for suite in "$@"; do portable_suite "$suite" >> "$stage/rows" || return 2; done
+  else
+    for suite in "$@"; do
+      parts+=("$stage/rows.$i")
+      portable_suite "$suite" >| "${parts[i]}" &
+      pids+=("$!")
+      i=$((i + 1))
+      if (( ${#pids[@]} == limit )); then collect_listing_slot || return 2; fi
+    done
+    collect_listings && (( ! failed )) || return 2
+    # Read the results in request order with a bounded argument list.
+    for ((i=0; i<${#parts[@]}; i+=64)); do
+      cat "${parts[@]:i:64}" >> "$stage/rows" || return 2
+    done
+  fi
   "${wasm_runner[@]}" --dir "$stage::." "$portable_output" "${report[@]}" < "$stage/rows"
 }

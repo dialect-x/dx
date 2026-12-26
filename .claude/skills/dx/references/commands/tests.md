@@ -79,6 +79,8 @@ The default uses up to 12 CPUs for compilation and budgets one GiB of available 
 On Linux amd64, preparing more than 16 uncached suites after discovery raises the default compiler limit to 24 under the same budget.
 On Linux amd64 the native runner can use up to 32 CPUs under the same memory budget to load and execute prepared batches.
 Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
+The portable Wasmtime runner can run several suites at once and reports the results in discovery order.
+On Apple Silicon it compiles serially by default and runs up to four suites at once.
 Native discovery checks all selected modules before running tests and shares the execution limit across suites.
 On Linux amd64 the native single-file runner can execute independent tests concurrently even in a small module.
 It keeps every seed of a property on the same thread.

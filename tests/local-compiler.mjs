@@ -855,9 +855,19 @@ function checkExplicit() {
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout + result.stderr, /Usage:/)
   }
+  const evaluationLog = join(work, 'evaluation')
   const value = execFileSync(dx, ['eval', '--compiler', resolve(seed), '--import', 'std/path', '(path/resolve "lib" "../main.dx")'],
-    {cwd: app, env: {...env, EXPECTED_HEAP: String(32 * 2 ** 20)}, encoding: 'utf8'})
+    {cwd: app, env: {...env, SESSION_LOG: evaluationLog}, encoding: 'utf8'})
   assert.equal(value, '"main.dx" : text/T\n')
+  const evaluation = readFileSync(evaluationLog, 'utf8').trim().split('\n')
+  assert.match(evaluation[0], / -O gc-heap-initial-size=33554432 /)
+  if (process.platform === 'darwin' || (process.platform === 'linux' && process.arch === 'x64')) {
+    assert.equal(evaluation.length, 3)
+    assert.match(evaluation[0], / eval-once -- /)
+    assert.match(evaluation[1], / -O gc-heap-initial-size=134217728 .* --entry eval-text\.dx build$/)
+    assert.match(evaluation[2], / --preload expr=.*\/value\.wasm .*\/eval-text\.wasm 16$/)
+    assert.doesNotMatch(evaluation[2], / --(?:dir|env) /)
+  }
   // Cold workers with the same compiler heap share a single startup probe without file grants.
   {
     const log = join(work, 'workers')
@@ -1450,8 +1460,11 @@ async function checkCheckout(shim, jobs, separateCold = false) {
       assert.equal(result.status, 1, result.stderr)
       assert.equal(result.stderr, 'first\n')
     }
-    if (args[0] === 'recover') assert.equal(readFileSync(launches, 'utf8'), '')
-    else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
+    // A private session reader build reports this compiler failure before consuming stdin.
+    const portableStream = args[0] === 'eval' && args[1] === '--stdio' &&
+      (process.platform === 'darwin' || (process.platform === 'linux' && process.arch === 'x64'))
+    if (args[0] === 'recover' || portableStream) assert.equal(readFileSync(launches, 'utf8'), '', args.join(' '))
+    else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/, args.join(' '))
   }
   const linked = join(app, 'linked.wasm')
   linkSync(initial, linked)

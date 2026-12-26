@@ -1,6 +1,6 @@
 # Expression evaluation and value previews
 
-On Linux amd64 and in an Apple Silicon macOS installation the [launcher](../../dx) sends a single expression to the standalone compiler.
+On Linux amd64 and Apple Silicon macOS the [launcher](../../dx) sends a single expression to the standalone compiler.
 Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
 The launcher gives the expression itself no directory grants.
 The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for direct evaluation.
@@ -9,10 +9,15 @@ On Bash 5 or newer the launcher starts a coprocess and saves both pipe descripto
 It closes both pipes before waiting for the compiler, even when an older compiler returns an unsupported header.
 Earlier Bash versions use a named reply pipe in the request's temporary directory.
 
-Without the native test host the installed [evaluator](../../tools/eval-command.sh) keeps one compiler process for a stream of expressions.
+Without the native test host the [portable evaluator](../../tools/eval-command.sh) keeps one compiler process for a stream of expressions.
 The [session reader](../../tools/session-line.dx) delivers a request on CR, LF or CRLF and preserves embedded NUL and backslashes.
 The launcher reads one counted module, invokes Wasmtime and sends its scalar, displayed value or trap back to the compiler before reading the next request.
 It never passes the compiler's pipes or standard library grant to the expression.
+
+In a [checkout with only the compiler seed](../guide/compiler.md#test-and-evaluate-in-a-checkout), the portable evaluator advertises the available display sources.
+It builds the reader for a value stream and compiles the requested helpers in a private directory with the selected compiler.
+Each helper stays available for the rest of that session.
+The [checkout checks](../../tests/checkout-portable.sh) break one display helper, evaluate another type and verify the diagnostic and recovery for the affected type.
 
 For a timed portable preview the [display helper](../../tools/value-call.dx) writes a byte before the imported call and another on return.
 The host starts the timer after the first byte and discards both markers.
@@ -438,7 +443,7 @@ Without it, the compiler accumulates unfinished expressions, accepts `:cancel` a
 It reports errors on stderr and resumes at the next line.
 Unfinished input at EOF produces a diagnostic and exit status 1.
 For `--compiler` and `DX_COMPILER`, the launcher accepts the packaged compiler or a byte-identical copy without an extra process.
-For checkout value streams, [the host build](../../tools/test-host.sh) records a successful compatibility check in `lib/test-host.eval`.
+For native checkout value streams, [the host build](../../tools/test-host.sh) records a successful compatibility check in `lib/test-host.eval`.
 It records the seed's SHA-256 digest and Wasmtime's device, inode, size and change time only if both identities remain stable during the check.
 A byte-identical compiler can reuse that result with the same engine.
 Missing or mismatched records and other unverified selections require a private blank line sent to `eval-once -- --lines` without imports or grants.

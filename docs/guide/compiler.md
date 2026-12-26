@@ -44,7 +44,7 @@ tools/seed.sh
 ```
 
 The two runs print `checkout` and `pinned`.
-Leave `DX_COMPILER` unset to try changes under `compiler/` with `./dx check`, `./dx run` or `./dx build`.
+Leave `DX_COMPILER` unset to try changes under `compiler/` with `./dx check`, `./dx run`, `./dx build`, `./dx test` or `./dx eval`.
 Use `--compiler lib/dx.wasm` to compare the same program with the downloaded seed after a change.
 Both selections work without Node on Linux amd64 and Apple Silicon macOS.
 The full integration suite uses Node for independent comparisons.
@@ -76,6 +76,44 @@ Both builds should produce identical Wasm.
   cmp "$work/adapter.wasm" "$work/reference.wasm"
 )
 ```
+
+### Test and evaluate in a checkout
+
+Start from the repository root with the pinned seed in `lib/dx.wasm`.
+Try an unsaved test and then compare both compiler selections on the [saved shipment example](installation.md#test-the-unpacked-archive).
+
+```sh
+printf '%s\n' '(test "order" (= (* 14 3) 42))' | ./dx test -
+./dx test --list docs/guide/installation.md
+./dx test docs/guide/installation.md
+./dx test --compiler lib/dx.wasm docs/guide/installation.md
+```
+
+Both selections run `two full boxes` and `one spare`.
+A failed compiler edit stops automatic selection.
+You can keep testing the project with the explicit compiler while repairing the edit.
+Use `./dx test --jobs 2` to run independent suites concurrently and report their results in discovery order.
+
+Use the [evaluator](../spec/evaluator.md) to try a value and check its type.
+The final command sends two expressions to the same compiler.
+
+```sh
+./dx eval '"dX"'
+./dx eval --compiler lib/dx.wasm --type '"dX"'
+printf '%s\n' '"dX"' '(text/code-unit-length "dX")' | ./dx eval --import std/text --stdio
+```
+
+The first command prints `"dX" : text/T` and the second prints `text/T`.
+The last command returns a JSON reply for each expression.
+
+```json
+{"ok":true,"type":"text/T","value":"\"dX\""}
+{"ok":true,"type":"i32/T","value":"2"}
+```
+
+Omit `--stdio` for plain output and multiline expressions.
+The checkout builds display helpers on demand in a private directory and leaves the seed directory unchanged.
+An installed toolchain uses its bundled helpers.
 
 ### Reproduce a downloaded toolchain
 

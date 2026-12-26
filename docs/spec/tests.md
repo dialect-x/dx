@@ -169,6 +169,12 @@ An error in a sibling module retains the module location after the page label, a
 
 ## Portable test execution
 
+On Apple Silicon macOS with the system Bash, a source checkout with only the compiler seed can [run tests without Node](../guide/compiler.md#test-and-evaluate-in-a-checkout).
+The launcher keeps a private copy of the [checkout compiler](../guide/compiler.md#select-a-checkout-compiler) for the request or session.
+It builds the walker, wrapper and reporter as needed with that compiler or the one you supply with `--compiler`.
+Run `tests/commands.sh checkout-portable` for [discovery, listings, editor buffers, Markdown and sessions](../../tests/checkout-portable.sh) with both selections.
+The check blocks Node and verifies that a broken compiler edit stops automatic selection while the explicit command still works.
+
 On Linux amd64 with Bash 5, a source checkout with only the compiler seed in `lib/` can run `dx test -` and `dx test --stdin-file FILE.dx` without Node.
 The launcher uses the native test host when installed.
 Otherwise it verifies the [table adapter generator](../../compiler/test-wrapper.dx) and [reporter](../../compiler/test-output.dx) against the selected compiler before consuming stdin.
@@ -188,6 +194,13 @@ For `dx test DIR` and `dx test --list DIR`, the checkout builds the dX file walk
 Multiple roots keep their argument order and overlapping roots list each suite once.
 A batch shares one compiler snapshot, walker, wrapper and reporter across the selected suites.
 Run `tests/commands.sh checkout-batch` to check [report order, file errors and edits between runs](../../tests/commands/checkout-batch.sh).
+
+Use `dx test --jobs 1` to run serially or `dx test --jobs N` to limit both compilation and execution to at most N workers.
+The portable runner can run independent suites at the same time.
+It tries the cases in each suite in order and gives each suite a private directory.
+On macOS the default compiles one suite at a time and runs up to four suites on the available CPUs.
+The launcher waits for all active workers before fallback and gives the reporter every completed result in discovery order.
+The [package check](../../tests/portable-test.sh) holds the first case until another suite finishes and compares the output with a serial run.
 
 Use `dx test FILE.md` for a saved page, `dx test --stdin-file FILE.md` for an editor buffer and `dx test --markdown DIR` to include Markdown pages during discovery.
 Run `tests/commands.sh checkout-markdown` to check [filtered listings, block locations and buffer isolation](../../tests/commands/checkout-markdown.sh).
@@ -218,7 +231,9 @@ Multiple failing fences in one Markdown page count as one file error.
 For valid Preview 1 functions outside the adapter's subset, use a checkout with the general runner or install the Linux amd64 native host.
 The [portable archive](../guide/installation.md#test-the-unpacked-archive) reports missing inputs and test preparation errors directly.
 
-For `dx test --stdio FILE`, the [portable session](../../tools/portable-session.sh) pins the compiler image and opens the project and standard library by directory descriptor.
+For `dx test --stdio FILE`, the [portable session](../../tools/portable-session.sh) pins the compiler image until the session ends.
+The Linux runner with Bash 5 opens the project and standard library by directory descriptor.
+The system Bash on macOS uses private files and named pipes.
 A seed-only checkout builds the [line reader](../../tools/session-line.dx) and [test wrapper](../../compiler/test-wrapper.dx) with that same image before accepting requests.
 Run `tests/commands.sh checkout-session` to verify [one compiler worker across provider edits and recovery](../../tests/commands/checkout-session.sh).
 The compiler retains source locations and sends a counted `DXTEST1` module for a new revision.

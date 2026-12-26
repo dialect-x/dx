@@ -159,7 +159,9 @@ portable_session() {
   fi
   if [[ $mode == test ]]; then
     if (( portable_checkout )); then
-      prepare_compiler_tool "/proc/self/fd/$image" test-wrapper </dev/null || { release_stream_tool; return 0; }
+      local wrapper_image=$work/dx.wasm
+      if ! fifo_sessions; then wrapper_image=/proc/self/fd/$image; fi
+      prepare_compiler_tool "$wrapper_image" test-wrapper </dev/null || { release_stream_tool; return 0; }
       portable_wrapper=$run_module
     fi
     mkdir -- "$work/table" || exit 1

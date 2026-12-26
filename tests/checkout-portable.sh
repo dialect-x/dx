@@ -124,8 +124,58 @@ grep -Fq '(export "answer"' recovered.dx
 "$dx" select --check --write '(replace (atom 42) 43)' answer.dx > edit
 grep -Fxq '(fn answer [] i32/T 43)' answer.dx
 if [[ $OSTYPE == darwin* ]]; then rm "$work/bin/wasmtime"; fi
+printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
+printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
+checkout_tests() {
+  local summary='1 passed, 0 failed, 0 file errors'
+  "$dx" test "$@" greet.test.dx >| observed
+  printf '%s\n' 'ok greet.test.dx · yes' "$summary" >| expected
+  cmp expected observed
+  "$dx" test "$@" >| observed
+  cmp expected observed
+  [[ $("$dx" test "$@" --list) == 'greet.test.dx:1:13 yes' ]] || exit 1
+  "$dx" test "$@" - < greet.test.dx >| observed
+  printf '%s\n' 'ok <stdin> · yes' "$summary" >| expected
+  cmp expected observed
+  "$dx" test "$@" guide.md >| observed
+  printf '%s\n' 'ok guide.md · doc' "$summary" >| expected
+  cmp expected observed
+  "$dx" test "$@" --stdio greet.test.dx <<<test >| observed
+  printf '%s\n' '{"status":0,"stdout":"ok greet.test.dx · yes\n1 passed, 0 failed, 0 file errors\n","stderr":""}' >| expected
+  cmp expected observed
+}
+checkout_tests
+checkout_tests --compiler "$plain"
+checkout_evaluation() {
+  [[ $("$dx" eval "$@" --type '(+ 40 2)') == i32/T ]] || exit 1
+  [[ $("$dx" eval "$@" --timeout 500 '(array/literal _ true false)') == '[true false] : (array/T bool/T)' ]] || exit 1
+  printf '%s\n' '42 : i32/T' '"hello" : text/T' >| expected
+  printf '%s\n' '(+ 40 2)' '"hello"' | "$dx" eval "$@" >| observed
+  cmp expected observed
+  printf '%s\n' '"hi"' 'unknown' '(text/code-unit-length "hi")' '"x"' |
+    "$dx" eval "$@" --import std/text --stdio >| observed
+  printf '%s\n' '{"ok":true,"type":"text/T","value":"\"hi\""}' \
+    "{\"ok\":false,\"diagnostic\":\"<eval>:1:1: unbound name 'unknown'\"}" \
+    '{"ok":true,"type":"i32/T","value":"2"}' \
+    '{"ok":true,"type":"text/T","value":"\"x\""}' >| expected
+  cmp expected observed
+}
+checkout_evaluation
+checkout_evaluation --compiler "$plain"
+[[ -z $(find "$checkout/lib" -name 'eval-*.wasm' -print -quit) ]] || exit 1
+# A broken display module affects the requested type alone.
+display=$checkout/tools/eval-bool-array.dx
+cp "$display" saved-display
+printf '%s\n' '(fn broken [] unit/T 42)' >> "$display"
+[[ $("$dx" eval '"hello"') == '"hello" : text/T' ]] || exit 1
+status=0
+"$dx" eval '(array/literal _ true)' >| out 2>| error || status=$?
+[[ $status == 1 && ! -s out ]] || exit 1
+grep -Fq 'eval-bool-array.dx:' error
+cp saved-display "$display"
+[[ $("$dx" eval '(array/literal _ true)') == '[true] : (array/T bool/T)' ]] || exit 1
 printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' > clock-user.dx
-if "$dx" run clock-user.dx > out 2> error; then exit 1; fi
+if "$dx" run clock-user.dx >| out 2>| error; then exit 1; fi
 [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
 if [[ $OSTYPE == linux* ]]; then
   "$dx" run --allow-clock clock-user.dx
@@ -157,6 +207,17 @@ cmp main.wasm explicit.wasm
 if "$dx" search -l answer answer.dx >| out 2>| error; then exit 1; fi
 grep -Fq 'library-input.dx:' error
 [[ $("$dx" search --compiler "$plain" -l answer answer.dx) == answer.dx ]] || exit 1
+status=0
+"$dx" test greet.test.dx >| out 2>| error || status=$?
+[[ $status == 1 && ! -s out ]] || exit 1
+grep -Fq 'library-input.dx:' error
+DX_COMPILER="$compiler" "$dx" test greet.test.dx >| out
+grep -Fxq 'ok greet.test.dx · yes' out
+status=0
+"$dx" eval 42 >| out 2>| error || status=$?
+[[ $status == 1 && ! -s out ]] || exit 1
+grep -Fq 'library-input.dx:' error
+[[ $(DX_COMPILER="$compiler" "$dx" eval '"hello"') == '"hello" : text/T' ]] || exit 1
 [[ $(DX_COMPILER="$compiler" "$dx" run main.dx) == 42 ]] || exit 1
 cp -p original "$source_file"
 [[ $("$dx" run main.dx) == 42 ]] || exit 1

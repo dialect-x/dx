@@ -32,7 +32,7 @@ grep -Fx '1 passed, 0 failed, 0 file errors' out
 reject() {
   if "$dx" test "$@" >| out 2>| err; then exit 1; else [[ $? == 1 ]]; fi
 }
-reject --seed 2147483647 --cases 3
+reject --jobs 1 --seed 2147483647 --cases 3
 grep -Fx 'ok first.test.dx · isolated (3 cases)' out
 grep -Fx '2 passed, 7 failed, 0 file errors' out
 grep -Fx '  expected: 41' err
@@ -43,6 +43,11 @@ grep -Fx '  expected: 3.5' err
 grep -Fx '  first difference at UTF-16 offset 2' err
 grep -F 'FAIL trap (divide by zero)' err
 grep -Fx '  case 2 of 3, replay with --seed -2147483648 --cases 1' err
+cp out serial.out
+cp err serial.err
+reject --jobs 2 --seed 2147483647 --cases 3
+cmp serial.out out
+cmp serial.err err
 reject --filter missing
 grep -Fx 'No tests match "missing"' err
 printf '%s\n' '(test "edited" true)' >| second.test.dx
@@ -117,3 +122,39 @@ reject consumer/use.test.dx
 grep -F 'outside the granted directory' err
 "$dx" test --workspace . consumer >| out
 grep -Fx 'ok consumer/use.test.dx · dependency' out
+
+# Hold the first suite until the second has finished its case.
+mkdir workers bin
+printf '%s\n' '(test "earlier" true)' > workers/a.test.dx
+printf '%s\n' '(test "later" true)' > workers/b.test.dx
+"$dx" test --jobs 1 workers > order
+grep -Fx '2 passed, 0 failed, 0 file errors' order
+export DX_ENGINE=$(type -P wasmtime) DX_BARRIER=$work
+printf '%s\n' '#!/bin/sh' 'echo 2' > bin/nproc
+cp bin/nproc bin/sysctl
+cat > bin/wasmtime <<'SH'
+#!/bin/sh
+case " $* " in
+  *' --invoke run case.wat '*)
+    if grep -q earlier listing; then
+      i=0
+      while [ "$i" -lt 100 ]; do
+        i=$((i + 1))
+        if test -f "$DX_BARRIER/later"; then
+          : > "$DX_BARRIER/earlier"
+          exec "$DX_ENGINE" "$@"
+        fi
+        sleep .05
+      done
+      exit 1
+    fi
+    "$DX_ENGINE" "$@" || exit 1
+    : > "$DX_BARRIER/later"
+    exit 0 ;;
+esac
+exec "$DX_ENGINE" "$@"
+SH
+chmod +x bin/*
+PATH=$work/bin:$PATH "$dx" test --jobs 2 workers > parallel 2>| err
+[[ -f earlier && -f later && ! -s err ]] || exit 1
+cmp order parallel

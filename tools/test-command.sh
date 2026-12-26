@@ -23,8 +23,8 @@ select_test_reader() {
     linux_tools || return 1
     (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
   fi
-  if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
-    type -P sha256sum >/dev/null || return 1
+  if [[ -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
+    apple_tools || { [[ $BASH_VERSINFO -ge 5 ]] && can_cache_tool; } || return 1
     portable_checkout=1
   else
     [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
@@ -243,10 +243,11 @@ prepare_test_helpers() {
   local compiler_choice=default run_module image=${1:-$test_compiler} fd
   # A cached suite can skip compilation and still need the compiler for its helpers.
   if [[ -z ${1-} && -n $local_seed ]]; then
-    prepare_checkout "$work/dx.wasm" --capture || return 1
+    # A compiler diagnostic terminates this suite before a fallback can repeat it.
+    prepare_checkout "$work/dx.wasm" --capture || exit $?
     exec {fd}<"$work/dx.wasm" || return 1
     image=/proc/self/fd/$fd
-  elif [[ $image == /proc/$BASHPID/fd/* ]]; then
+  elif [[ $image == /proc/${BASHPID:-$$}/fd/* ]]; then
     # The input proof hashes filenames, so omit the owning PID from the inherited descriptor path.
     image=/proc/self/fd/${image##*/}
   fi
@@ -693,8 +694,14 @@ collect_listing_slot() {
 }
 # Bound compiler processes and test threads by the available CPUs and memory.
 test_limit() {
-  local value
-  limit=$(nproc 2>/dev/null) || limit=1
+  local value cpus
+  if [[ $OSTYPE == darwin* ]]; then
+    cpus=$(sysctl -n hw.logicalcpu 2>/dev/null) || cpus=1
+  else
+    cpus=$(nproc 2>/dev/null) || cpus=1
+  fi
+  [[ $cpus =~ ^[1-9][0-9]{0,5}$ ]] || cpus=1
+  limit=$cpus
   (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
   if (( ! test_jobs )); then
     (( limit > 32 )) && limit=32
@@ -704,6 +711,10 @@ test_limit() {
     fi
   fi
   execution_limit=$limit
+  # Keep automatic compilation serial on macOS while separate Wasmtime instances run suites.
+  if (( ! test_jobs && portable_tests )) && [[ $OSTYPE == darwin* ]]; then
+    execution_limit=$((cpus < 4 ? cpus : 4))
+  fi
   if (( ! test_jobs && limit > 12 )); then limit=12; fi
   return 0
 }
@@ -752,18 +763,21 @@ list_test_file() (
 )
 # Reuse a single reader and compiler snapshot across discovery, extraction and reporting.
 prepare_test_reader() {
-  local compiler_choice=default run_module fd
+  local compiler_choice=default run_module fd image=$1
   # The proof needs a stable name for both a session descriptor and a private compiler copy.
-  if [[ $1 == /proc/$$/fd/* ]]; then fd=${1##*/}
-  else exec {fd}<"$1" || return 2
+  if ! apple_tools; then
+    if [[ $1 == /proc/$$/fd/* ]]; then fd=${1##*/}
+    else exec {fd}<"$1" || return 2
+    fi
+    image=/proc/self/fd/$fd
   fi
-  prepare_compiler_tool "/proc/self/fd/$fd" test-files tools </dev/null || return 2
+  prepare_compiler_tool "$image" test-files tools </dev/null || return 2
   portable_reader=$run_module
   if (( discover && portable_tests )) && [[ -n $discovery_workspace ]]; then
-    prepare_compiler_tool "/proc/self/fd/$fd" test-record </dev/null || return 2
+    prepare_compiler_tool "$image" test-record </dev/null || return 2
     test_record=$run_module
   fi
-  if (( portable_tests )); then prepare_test_helpers "/proc/self/fd/$fd" </dev/null || return 2; fi
+  if (( portable_tests )); then prepare_test_helpers "$image" </dev/null || return 2; fi
 }
 # Read NUL-separated names without losing empty slots on Apple's Bash.
 read_test_records() {
@@ -878,7 +892,10 @@ page_test() (
     local_seed=
   elif (( portable_checkout )); then
     stream_work || exit 2
-    cp -- "$test_compiler" "$work/dx.wasm" && snapshot=$(sha256sum <"$work/dx.wasm") || exit 2
+    cp -- "$test_compiler" "$work/dx.wasm" || exit 2
+    if apple_tools; then snapshot=$(shasum -a 256 <"$work/dx.wasm") || exit 2
+    else snapshot=$(sha256sum <"$work/dx.wasm") || exit 2
+    fi
     page_stamp="${snapshot%% *}  $test_compiler"
     test_compiler=$work/dx.wasm
   fi
@@ -1333,7 +1350,7 @@ run_plan() {
     missing+=("$k")
   done
   # Preparing separate modules scales beyond the listing pool on broad misses.
-  if (( ! test_jobs && ${#missing[@]} > 16 && execution_limit > limit )); then
+  if (( ! test_jobs && ${#missing[@]} > 16 && execution_limit > limit )) && ! fifo_sessions; then
     limit=$(( execution_limit < 24 ? execution_limit : 24 ))
   fi
   # Match discovery on broad misses without changing the heap for a single edited suite.
@@ -1449,7 +1466,7 @@ list_discovered() (
   if (( ${#pending[@]} > 1 )) && test_batch_memory; then
     group_heap=536870912
   fi
-  if (( ${#pending[@]} > 16 && limit > 1 )); then
+  if (( ${#pending[@]} > 16 && limit > 1 )) && ! fifo_sessions; then
     # Warm one engine cache entry for both single suites and batches.
     shared_heap=1
     "${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap" "$session_image" --help </dev/null >/dev/null 2>&1 || :

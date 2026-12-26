@@ -21,11 +21,15 @@ commands_available() {
 # Apple's Bash can use the same file protocol for explicit and rebuilt checkout compilers.
 apple_tools() {
   [[ $OSTYPE == darwin* && ( ! -f $repo/tools/bootstrap.sh ||
-     ${mode-} == check || ${mode-} == build || ${mode-} == run ) ]]
+     ${mode-} == check || ${mode-} == build || ${mode-} == run || ${mode-} == test || ${mode-} == eval ) ]]
 }
 # Portable Linux installations can run the shell protocols wherever Bash 5 and Wasmtime run.
 linux_tools() {
   [[ $OSTYPE == linux* && ( $HOSTTYPE == x86_64 || ( $BASH_VERSINFO -ge 5 && ! -f $repo/tools/bootstrap.sh ) ) ]]
+}
+# The checkout cache needs GNU checksums for the compiler and every source input.
+can_cache_tool() {
+  [[ $OSTYPE == linux* ]] && type -P sha256sum >/dev/null
 }
 # Bash 3.2 lacks coprocess pipes and dynamic file descriptor allocation.
 fifo_sessions() {
@@ -875,10 +879,6 @@ refresh_file() (
   fi
   exit 2
 )
-# The checkout cache needs GNU checksums for the compiler and every source input.
-can_cache_tool() {
-  [[ $OSTYPE == linux* ]] && type -P sha256sum >/dev/null
-}
 # Build a fresh helper without trusting or updating a cache entry.
 private_checkout_tool() {
   run_module=$work/$2.wasm
@@ -1309,11 +1309,15 @@ if [[ $mode == recover ]]; then
 fi
 # Verify each compiler helper in the caller's private directory before using it.
 prepare_compiler_tool() {
+  if apple_tools; then private_checkout_tool "$1" "$2" "${3:-compiler}"; return; fi
   type -P sha256sum >/dev/null || return 1
   local standalone=$1 entry=$repo/${3:-compiler}/$2.dx mode=run local_seed=
   run_module=$work/$2.wasm
   cached_entry || { refresh_file && cached_inputs; }
 }
+if [[ $mode == test && -n $local_seed && $OSTYPE == darwin* ]]; then
+  run_checkout_command "$@"
+fi
 if [[ $mode == test && $listing != run ]]; then
   if [[ $listing == page ]]; then
     if page_test; then exit 0
@@ -1497,6 +1501,7 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
   inspect_source "${local_seed:-$selected}" "$@"
 fi
 if [[ $mode == eval ]]; then
+  if [[ -n $local_seed && $OSTYPE == darwin* ]]; then run_checkout_command "$@"; fi
   source "$repo/tools/eval-command.sh"
   expression_query "$@"
   if [[ ! -f $repo/tools/eval.mjs ]]; then
