@@ -32,7 +32,7 @@ wasmtime run -W gc=y,function-references=y,tail-call=y --dir . ../expect.wasm "$
 printf '(read one)' >"$one"
 printf '(read two)' >"$two"
 query='(inside (file "item.dx") (form read))'
-start_session timeout 15 "$query_dx" "${session[@]}" "$second" "$first" "$second"
+start_timed_session 15 "$query_dx" "${session[@]}" "$second" "$first" "$second"
 ask matches initial "$query"
 printf '(' >|"$one"
 ask_exact broken "$query"
@@ -49,7 +49,7 @@ stop_session
 # Mirror the small-cache tests with real directory changes and the default limits.
 mkdir scan
 for name in a b c; do printf '(x)' >"scan/$name.dx"; done
-start_session timeout 15 "$query_dx" "${session[@]}" scan
+start_timed_session 15 "$query_dx" "${session[@]}" scan
 query='(atom x)'
 ask matches abc "$query"
 ask matches listing '(file)'

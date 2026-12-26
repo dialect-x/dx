@@ -21,6 +21,15 @@ start_session() {
   exec 3>"$work/session-in" 4<"$work/session-out"
 }
 
+# Bound the entire session, including the wait for EOF, on systems without GNU timeout.
+start_timed_session() {
+  if [[ $OSTYPE == darwin* ]]; then
+    start_session perl -e 'alarm shift; exec { $ARGV[0] } @ARGV; exit 125' "$@"
+  else
+    start_session timeout "$@"
+  fi
+}
+
 # Send EOF and require successful termination with no extra bytes.
 stop_session() {
   exec 3>&-

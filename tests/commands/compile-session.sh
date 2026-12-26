@@ -3,16 +3,7 @@
 set -euCo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx session 🙂-XXXXXXXX")
-pid=
-cleanup() {
-  if [[ $pid ]]; then
-    exec 3>&- 4<&-
-    kill "$pid" 2>/dev/null || :
-    wait "$pid" || :
-  fi
-  rm -rf -- "$work"
-}
-trap cleanup EXIT
+source "$repo/tests/stdio-session.sh"
 tools=$repo/tools
 source "$tools/scalar-exchange.sh"
 cd -P "$work"
@@ -23,10 +14,7 @@ features=gc=y,function-references=y,tail-call=y,exceptions=y
 "$repo/dx" build --module "$entry" -o expected.wasm
 printf '%s' '(fn answer [] i32/T 6765)' | "$repo/dx" build --module - >literal.wasm
 compiler=(--dir . --dir "$repo/std::std" "$DX_COMPILER" --std-preopen --entry "$entry")
-mkfifo input output
-timeout 30 wasmtime run -W "$features" --env DX_SCALAR_HOST=binary "${compiler[@]}" session <input >output &
-pid=$!
-exec 3>input 4<output
+start_timed_session 30 wasmtime run -W "$features" --env DX_SCALAR_HOST=binary "${compiler[@]}" session
 
 # Finish all private frames before sending another public command.
 ask() {
@@ -80,9 +68,4 @@ cmp ok live
 cp "$repo/tests/fixtures/compile-values/fib.dx" "$entry"
 ask module 1 recovered
 module_reply literal.wasm | cmp - recovered
-exec 3>&-
-cat <&4 >extra
-exec 4<&-
-wait "$pid"
-pid=
-[[ ! -s extra ]]
+stop_session

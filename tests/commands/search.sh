@@ -137,7 +137,7 @@ text_case aaaab '{"ok":true,"matches":["tree/z:1:aaaab","tree/z:1:aaaab"]}'$'\n'
 text_case aaaab '{"ok":false,"diagnostic":"Cannot read tree/../x.txt"}'$'\n' --stdio tree -- ../x.txt
 
 # An error drops partial matches and leaves the same process ready for edits.
-start_session timeout 15 "$repo/dx" search "${flags[@]}" --stdio . -- x.txt live
+start_timed_session 15 "$repo/dx" search "${flags[@]}" --stdio . -- x.txt live
 ask() {
   printf %s "$1" >&3
   expect_line "$2" 15
