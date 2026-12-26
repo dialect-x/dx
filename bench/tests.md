@@ -15,6 +15,85 @@ Compare the SHA-256 of `1-cold` in both logs before comparing elapsed times.
 Each time describes a single invocation and excludes runner assignment, setup and package extraction.
 Use repeated runs on an idle machine to estimate a speedup.
 
+### ARM64 Linux under QEMU
+
+The [portable development rehearsal](https://github.com/dialect-x/dx/actions/runs/52020873904) at `b9346266` built one tool archive for all four machines.
+The local Linux host used a Ryzen 9 7950X3D.
+QEMU 10.2.1 ran Ubuntu 24.04 ARM64 with four virtual CPUs, 4 GiB of memory and software translation on that host.
+All 16 invocations passed the same 307 tests with Wasmtime 48.0.11 and produced identical output.
+
+| Workers | Cache | Local Linux amd64 | QEMU Linux ARM64 | [Hosted Linux amd64](https://github.com/dialect-x/dx/actions/runs/52020873904/job/160845602106) | [Hosted macOS ARM64](https://github.com/dialect-x/dx/actions/runs/52020873904/job/160845601865) |
+|---:|---|---:|---:|---:|---:|
+| 1 | Cold | 7.293 s | 99.721 s | 11.675 s | 16.003 s |
+| 1 | Warm | 2.784 s | 54.184 s | 4.365 s | 11.116 s |
+| 3 | Cold | 6.282 s | 94.259 s | 17.648 s | 14.255 s |
+| 3 | Warm | 1.472 s | 28.334 s | 2.508 s | 6.654 s |
+
+With three workers the guest took 6.6 times as long as the Mac on a cold start and 4.3 times as long on the repeat.
+These samples exclude VM startup and measure different machines as well as different operating systems.
+
+### Full test discovery
+
+At the [v0.14.0 candidate](https://github.com/dialect-x/dx/actions/runs/52027063657) (`5e402c1d`), the installed command ran `dx test --jobs 3` on a pristine copy of the repository with Node blocked.
+The final tag points to the same commit and shipped the same archive.
+All four cold runs passed 6,145 tests across 395 files and printed byte-identical results.
+Other builds ran on the host during both trials.
+
+| Guest load on the host | Native Linux amd64 | ARM64 Linux guest | Guest to native ratio |
+|---|---:|---:|---:|
+| Another VM active for part of the run | 69.839 s | 1,832.041 s | 26.2× |
+| One VM throughout | 67.954 s | 1,887.045 s | 27.8× |
+
+The native Mac took [341 seconds for the candidate](https://github.com/dialect-x/dx/actions/runs/52027063657/job/160865381228) and [354 seconds for the final tag](https://github.com/dialect-x/dx/actions/runs/52029486916/job/160878648334) for the corresponding checkout test step.
+Its launcher and cache setup differ from the installed command.
+Both guest runs took longer than the 30 minutes allowed for the entire Mac job.
+Use the Linux guest to investigate ARM64 code generation.
+Keep the [native macOS checks](../docs/spec/self-checks.md#release-checks) for Apple's Bash, system utilities and filesystem.
+
+To repeat the measurement on either Linux system, install [v0.14.0](https://github.com/dialect-x/dx/releases/tag/v0.14.0) on `PATH` and start in a clean source tree for the same tag with Node absent.
+The guest used `qemu-system-aarch64` with `-machine virt,gic-version=3 -accel tcg,thread=multi -cpu max -smp 4 -m 4096` and `RAYON_NUM_THREADS=4`.
+Run the following commands in Bash and check for 6,145 passes and SHA-256 `762bf2c46ee85f211588edc50db48a687f61971f80cb9e0ec88d3cc6f86079b0` before comparing times.
+
+```sh
+(
+  set -eu
+  command_path=$(type -P dx)
+  temp=$(mktemp -d)
+  printf 'Caches and test output in %s\n' "$temp"
+  unset DX_COMPILER
+  export HOME="$temp" XDG_CACHE_HOME="$temp/.cache" DX_CACHE_DIR="$temp/dx"
+  time "$command_path" test --jobs 3 > "$temp/results"
+  tail -n 1 "$temp/results"
+  sha256sum "$temp/results"
+)
+```
+
+## Runner availability
+
+Of 43 Apple Silicon job attempts for releases and candidates from v0.4.0 through v0.14.0, 13 waited 900 to 901 seconds without acquiring a runner.
+Six failed after starting, 21 passed and three were skipped.
+The [first v0.14.0 attempt](https://github.com/dialect-x/dx/actions/runs/52029486916/job/160873250544) waited 900 seconds without a runner.
+The [retry on the same commit](https://github.com/dialect-x/dx/actions/runs/52029486916/job/160878648334) waited 304 seconds and passed in 875 seconds.
+
+Check the job ID at the end of the GitHub job URL.
+Inspect runner assignment, steps and annotations with the GitHub CLI.
+
+```sh
+job=160772345142
+gh api "repos/dialect-x/dx/actions/jobs/$job" \
+  --jq '[.status, .conclusion, .created_at, .started_at, .completed_at, .runner_name, (.steps | length)] | @tsv'
+gh api "repos/dialect-x/dx/check-runs/$job/annotations" --jq '.[].message'
+```
+
+The [cancelled job](https://github.com/dialect-x/dx/actions/runs/51997983699/job/160772345142) had no runner name and zero steps.
+GitHub confirmed that a runner never acquired it.
+Its creation and start times were identical, so the 901 seconds until cancellation were all waiting time.
+Follow the [release checklist](../docs/spec/organization.md#publishing-a-milestone) to retry that job on the same commit.
+
+The [successful job](https://github.com/dialect-x/dx/actions/runs/52025154702/job/160859322736) carried the same general capacity warning.
+It waited two seconds for a runner and ran for 815 seconds, including 325 seconds for 6,145 checkout tests.
+When steps have run, inspect their results and durations before changing a test timeout.
+
 ## Test runner feedback
 
 Run `bench/test-runner.sh 3` on Linux amd64 with a trusted seed at `lib/dx.wasm` and a native build host.
