@@ -19,7 +19,7 @@ test_needs_session() {
 }
 # Resolve the page reader and directory walker before consuming test input.
 select_test_reader() {
-  if ! apple_bundle; then
+  if ! apple_tools; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
     (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
   fi
@@ -112,7 +112,7 @@ test_request() {
   fi
   if (( ! list )); then
     if (( find_library && resident )) || [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
-      { apple_bundle || { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]] &&
+      { apple_tools || { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]] &&
           type -P sha256sum >/dev/null; }; } &&
         { (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; } &&
         type -P wasmtime >/dev/null && scalar_commands || return 1
@@ -383,7 +383,7 @@ run_focused_test() (
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "${5-$discovery_workspace}" --defer-heap && [[ ${#source[@]} == 2 || -n $target ]] &&
     commands_available mktemp cp cmp grep rm mv wasmtime &&
-    { apple_bundle || type -P sha256sum >/dev/null; } || exit 2
+    { apple_tools || type -P sha256sum >/dev/null; } || exit 2
   umask 077
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
   stream_work "$cache/.suite-XXXXXXXX" || exit 2
@@ -396,12 +396,12 @@ run_focused_test() (
       expand_module_examples || exit 2
     fi
   fi
-  if [[ -n $page_block ]] && ! apple_bundle; then
+  if [[ -n $page_block ]] && ! apple_tools; then
     sum=$(sha256sum <"$page_block") || exit 2
     page_digest=${sum%% *}
   fi
   local filter_hint=
-  if apple_bundle; then
+  if apple_tools; then
     local session_image=${session_image:-$test_compiler}
     prepare_file_suite "" || exit $?
     core_binary < "$run_module" || exit 2
@@ -1171,7 +1171,7 @@ run_pages() {
     session_image=$test_compiler snapshot=$page_stamp
   else
     cp -- "$test_compiler" "$session_image" || return 2
-    if apple_bundle; then snapshot=$(shasum -a 256 <"$session_image") || return 2
+    if apple_tools; then snapshot=$(shasum -a 256 <"$session_image") || return 2
     else snapshot=$(sha256sum <"$session_image") || return 2
     fi
     snapshot="${snapshot%% *}  $test_compiler"

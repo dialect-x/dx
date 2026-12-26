@@ -32,6 +32,7 @@ jobs:
           test "$(command -v bash)" = /bin/bash
           /bin/bash -n tests/release-loop.sh
           tools/seed.sh
+          /bin/bash tests/checkout-portable.sh --compiler lib/dx.wasm
           test "$(/bin/bash ./dx run app/hello.dx standalone)" = standalone
           (cd app/replay && /bin/bash ../../dx run --workspace ../.. --target replay)
           tools/check-docs.sh

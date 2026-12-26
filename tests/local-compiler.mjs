@@ -1052,13 +1052,13 @@ function checkCold(launches) {
     assert.equal(readFileSync(launches, 'utf8'), '')
     success(target('build', '--compiler', local, 'main.dx', '-o', 'direct.wasm'))
     assert.deepEqual(edited, readFileSync(join(project, 'direct.wasm')))
-    // A retained clock import must still pass through the host grant checks.
+    // The checkout relay must enforce clock grants without launching the JavaScript host.
     writeFileSync(helper, '(import std/clock) (fn value [] unit/T (let _ (clock/now) ()))')
     writeFileSync(launches, '')
     const denied = runApp()
     assert.equal(denied.status, 1, denied.stderr)
     assert.match(denied.stderr, /requires --allow-clock/)
-    assert.match(readFileSync(launches, 'utf8'), /standalone\.mjs/)
+    assert.equal(readFileSync(launches, 'utf8'), '')
     writeFileSync(launches, '')
     // The warm request must resolve the manifest and check its command in one compiler.
     writeFileSync(sessionLog, '')
@@ -1401,11 +1401,12 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   assert.match(alias.stderr, /Invalid output path/)
   assert.deepEqual(readFileSync(initial), original)
   rmSync(mapped + '.map')
-  // Writing the sidecar should reuse the process that requested the mapped build.
+  // The checkout relay writes the sidecar without starting a JavaScript process.
   writeFileSync(launches, '')
   execFileSync(dx, ['build', '--compiler', local, '--source-map', 'app.dx', '-o', mapped], {cwd: app, env})
   assert.deepEqual(JSON.parse(readFileSync(mapped + '.map')).sources, ['app.dx'])
-  assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
+  if (canBootstrap && process.arch === 'x64') assert.equal(readFileSync(launches, 'utf8'), '')
+  else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
     ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
     ['fetch', '--workspace', '.'], ['search', 'main', 'app.dx', 'app.dx']]) {
@@ -1413,7 +1414,8 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
-    const native = ['search', 'type'].includes(args[0]) || (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64')
+    const native = ['search', 'type'].includes(args[0]) || (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64') ||
+      (['build', 'run', 'locate'].includes(args[0]) && canBootstrap && process.arch === 'x64')
     const starts = readFileSync(launches, 'utf8')
     if (native) assert.equal(starts, '', args.join(' '))
     else assert.match(starts, /^[^\n]+\n$/, args.join(' '))

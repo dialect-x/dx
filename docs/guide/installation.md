@@ -184,6 +184,7 @@ The [shipment example](../../releases/v0.9.0.md) starts with `dx eval`, makes a 
 You can also start a resident session with `dx check --stdio FILE` or `dx build --stdio FILE`.
 Keep `mkfifo` available for the private pipes between the launcher and the compiler.
 Timed value previews use Perl when the native test host is absent.
+On macOS, keep Perl available for publishing build outputs.
 
 Run `dx fetch --locked` with Git to install pinned libraries.
 Install wasm-tools for WAT output, [source maps](../spec/mapping.md) and [component builds](../spec/components.md).
@@ -191,7 +192,8 @@ Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.1
 The portable installation supports generated adapters, provider reports and offline composition.
 Use the [native Linux hosts](#native-sessions-on-linux-amd64) for embedded command grants.
 The archive still includes JavaScript fallbacks for other layouts and older compiler protocols.
-A source checkout uses Node for parts of the integration suite.
+You can also [check, run and build from a source checkout](compiler.md#select-a-checkout-compiler) without Node.
+Parts of the integration suite use Node.
 
 ### Additional Linux commands
 

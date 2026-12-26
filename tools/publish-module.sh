@@ -11,7 +11,7 @@ install_module() (
   [[ -d $parent && -n $leaf ]] || return 1
   if [[ $library == yes && $leaf == dx.lock && $parent -ef "$directory" ]]; then return 1; fi
   local base
-  if apple_bundle; then
+  if apple_tools; then
     if [[ $parent != /* ]]; then parent=$PWD/$parent; fi
     cd -P -- "$parent" || return 1
     base=.
@@ -32,10 +32,11 @@ install_module() (
   [[ ! -L $target ]] || return 1
   if [[ -e $target ]]; then
     [[ -f $target && -w $target ]] || return 1
+    [[ ! $target -ef ${protected_seed-} ]] || return 1
     for input in "$entry" "$standalone" "${inputs[@]}"; do
       [[ -e $input && ! $target -ef $input ]] || return 1
     done
-    if apple_bundle; then permissions=$(stat -f %Lp "$target") || return 1
+    if apple_tools; then permissions=$(stat -f %Lp "$target") || return 1
     else permissions=$(stat -c %a -- "$target") || return 1
     fi
     printf -v permissions '%03o' "$((8#$permissions & 0777))"

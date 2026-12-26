@@ -18,19 +18,21 @@ commands_available() {
   local tool
   for tool in "$@"; do type -P "$tool" >/dev/null || return 1; done
 }
-# An Apple installation uses prebuilt helper modules and the system Bash.
-apple_bundle() {
-  [[ $OSTYPE == darwin* && ! -f $repo/tools/bootstrap.sh ]]
+# Apple's Bash can use the same file protocol for explicit and rebuilt checkout compilers.
+apple_tools() {
+  [[ $OSTYPE == darwin* && ( ! -f $repo/tools/bootstrap.sh ||
+     ${mode-} == check || ${mode-} == build || ${mode-} == run ) ]]
 }
 # Older Bash versions lack coprocess pipes or dynamic file descriptors.
 fifo_sessions() {
-  apple_bundle || [[ $mode == check && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+  apple_tools || [[ $mode == check && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
     $BASH_VERSINFO -lt 5 && ! -f $repo/tools/bootstrap.sh ]]
 }
-# A portable installation can use the scalar relay without building a native host.
-portable_bundle() {
-  [[ ! -f $repo/tools/bootstrap.sh && ( $OSTYPE == darwin* ||
-     ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -x $repo/lib/build-host ) ) ]] &&
+# The scalar relay also handles compile-time calls without a native host.
+portable_tools() {
+  # Linked tools may grant a different installation's standard library.
+  [[ ! -L $repo/tools && ! -L $repo/tools/standalone.mjs ]] &&
+  { apple_tools || [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -x $repo/lib/build-host ]]; } &&
     scalar_commands
 }
 scalar_commands() {
@@ -50,7 +52,7 @@ open_worker_pipes() {
 }
 # Replace the staged file without treating a directory as a destination folder.
 rename_output() {
-  if apple_bundle; then
+  if apple_tools; then
     perl -e 'rename $ARGV[0], $ARGV[1] or die "Cannot publish $ARGV[1]: $!\n"' -- "$1" "$2"
   else
     mv -fT -- "$1" "$2"
@@ -137,8 +139,11 @@ can_resolve_directory() {
   [[ ! -L $1 || ( ! $1 -ef $repo/std && ! $1 -ef $repo/compiler ) ]]
 }
 # Bash can inherit a logical PWD such as /var on macOS while the workspace grant uses /private/var.
-# Resolve the caller and installation before joining relative names or comparing directory grants.
-if [[ ! -f $repo/tools/bootstrap.sh ]]; then
+# Resolve the caller and the tool directory before joining relative names or comparing directory grants.
+if [[ $repo == "$PWD" ]]; then
+  cd -P -- .
+  repo=$PWD
+else
   if can_resolve_directory "$PWD"; then cd -P -- .; fi
   repo=$(cd -P -- "$repo" && printf '%s/' "$PWD")
   repo=${repo%/}
@@ -266,10 +271,10 @@ if [[ $mode == locate || $mode == size ]]; then
 fi
 if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi
 runtime_features() {
-  # Wasmtime 48 rejects stack switching on Apple Silicon even for ordinary commands.
+  # Wasmtime 48 rejects stack switching on ARM64 even for ordinary commands.
   features=gc=y,function-references=y,tail-call=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y
   case $MACHTYPE in
-    arm64-apple-*|aarch64-apple-*) ;;
+    arm64-*|aarch64-*) ;;
     *) features+=,stack-switching=y ;;
   esac
 }
@@ -884,6 +889,10 @@ prepare_stream_tool() {
     [[ -f $run_module ]]
     return
   fi
+  if [[ $OSTYPE == darwin* && -n $work && ( $1 == mapped || $1 == trace ) && ${2-} != --reuse-only ]]; then
+    private_checkout_tool "$standalone" "$1" tools
+    return
+  fi
   [[ -f $entry && -f $standalone ]] && can_cache_tool || return 1
   [[ -n $work ]] || stream_work || return 1
   run_module=$work/$1.wasm
@@ -958,8 +967,16 @@ if [[ $mode == fix || $mode == fmt ]]; then
     if type -P wasmtime >/dev/null; then stream_tool preview "$input" "$preview" "$label"; fi
   fi
 fi
-# Build from the seed in private storage when a checkout cache cannot be verified.
+# Share the verified checkout command across operations that need the current compiler.
 private_query_compiler() {
+  if [[ $OSTYPE == darwin* && -f $repo/tools/bootstrap.sh ]] &&
+     commands_available bash cp link mkdir; then
+    if ! bash "$repo/tools/bootstrap.sh" --cached-command "$1" "$repo/lib/dx.wasm" </dev/null; then
+      echo 'Could not rebuild the dX compiler.' >&2
+      exit "$2"
+    fi
+    return 0
+  fi
   local heap
   local -a args=("${plain_compiler[@]}")
   if large_inspection "$repo/compiler/lookup.dx" 2>/dev/null; then
@@ -971,6 +988,13 @@ private_query_compiler() {
       cat "$work/build-error" >&2
       exit "$2"
     }
+}
+# Keep the private checkout command alive until the selected operation or session exits.
+run_checkout_command() {
+  stream_work || exit 1
+  private_query_compiler "$work/dx.wasm" 1
+  "$repo/dx" "$mode" --compiler "$work/dx.wasm" "$@"
+  exit
 }
 load_stream_tools() {
   [[ -f $repo/tools/stream.sh && -r $repo/tools/stream.sh ]] && source "$repo/tools/stream.sh"
@@ -1124,7 +1148,7 @@ inspection_file() {
   dir=${entry%/*}
   [[ ( ${2-} == --test-block || ( ${2-} == --skip-size && -d $dir && -x $dir ) ||
        ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
-     ( ! $dir -ef $repo/compiler || $OSTYPE == linux* || ${3-} == --inspect ) &&
+     ( ! $dir -ef $repo/compiler || $OSTYPE == linux* || $OSTYPE == darwin* || ${3-} == --inspect ) &&
      ( -n ${DX_TARGET_LIBRARY-} || ! -L $dir/lib.dx || ( ${3-} == --inspect && -f $dir/lib.dx ) ) &&
      $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
   # Validate containment for every file, but grant the wider root only to a library.
@@ -1642,7 +1666,7 @@ require_target_entry() {
 }
 component_target() {
   if [[ $5 == wit || $5 == wit-json || $5 == wit-frame || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] ||
-      apple_bundle; then
+      apple_tools; then
     source "$repo/tools/component-command.sh"
     component_command "$@"
   elif [[ ${9-} == --discover-providers ]]; then
@@ -2135,11 +2159,17 @@ dependencies() {
 if [[ $mode == deps || $mode == fetch ]]; then dependencies "$@"; fi
 standalone=
 workspace=
+# A rebuilt compiler may occupy a different file from the seed it must preserve.
+protected_seed=$local_seed
+if [[ $OSTYPE == darwin* && -f $repo/tools/bootstrap.sh ]]; then protected_seed=$repo/lib/dx.wasm; fi
 if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compiler ]]; then
   [[ $# -ge 3 ]] || { usage; exit 2; }
   [[ -f $2 && -r $2 ]] || { echo 'Expected a readable --compiler file.' >&2; exit 2; }
   standalone=$2
   shift 2
+  if [[ -n $local_seed && $OSTYPE == darwin* ]]; then
+    run_checkout_command "$@"
+  fi
   if [[ $1 == --workspace ]]; then
     [[ $# -ge 3 && -n $2 ]] || { usage; exit 2; }
     workspace=$2
@@ -2432,7 +2462,7 @@ else
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
   # An absolute input can still use the caller's logical directory after cd -P.
   # Resolve its parent like sourceLayout and leave the leaf for the usual link and grant checks.
-  if [[ ! -f $repo/tools/bootstrap.sh && ${entry%/*} != "$PWD" ]]; then
+  if [[ ${entry%/*} != "$PWD" ]]; then
     lexical_source "$entry"
     if can_resolve_directory "${resolved%/*}" && physical_directory "${resolved%/*}/"; then
       entry=${root%/}/${resolved##*/}
@@ -2547,7 +2577,7 @@ check_file() (
   local label=$entry compiler=$standalone session_image=$standalone dir heap work= digest key record=
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-check-v1 reader=$repo/lib/test-record.wasm
   local -a source=() query
-  { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_bundle; } &&
+  { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_tools; } &&
     [[ $entry != */-* && ! -L $repo/std &&
      ( $standalone == /* || -n $local_seed ) ]] &&
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" || exit 2
@@ -2633,7 +2663,7 @@ query_stdin() {
   if [[ -n $buffer_label ]]; then protocol=--buffer; fi
   local -a relay=()
   if [[ $1 != check && ! -L $repo/tools ]] &&
-      { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_bundle; }; then
+      { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_tools; }; then
     if [[ -x $host && -f $host && ! -L $host ]]; then
       relay=("$host" --stream)
     elif [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]] &&
@@ -2721,7 +2751,11 @@ if [[ $mode == check ]]; then
   fi
   if prepare_stdin; then query_stdin check /dev/null; exit; fi
   if [[ -n $buffer_label ]]; then echo "Cannot prepare input buffer: $buffer_label" >&2; exit 1; fi
-  if [[ $entry != - && ! -f ${entry%/*}/lib.dx ]] && { [[ -n $native_once ]] || portable_bundle; }; then
+  # Keep checkout validation on the host when an existing Linux input could not supply a proof.
+  # A missing file needs the selected compiler's diagnostic even without a build host.
+  if [[ $entry != - && ! -f ${entry%/*}/lib.dx ]] &&
+      { [[ -n $native_once ]] || { portable_tools &&
+        [[ $OSTYPE == darwin* || ! -f $repo/tools/bootstrap.sh || ( ! -e $entry && ! -L $entry ) ]]; }; }; then
     if check_file; then exit 0
     elif [[ $? == 1 ]]; then exit 1
     fi
@@ -2787,7 +2821,7 @@ case $mode in
       echo 'Source maps require a source file.' >&2
       exit 2
     fi
-    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || $local_seed -ef $output.map || $standalone -ef $output.map ]]; then
+    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || $protected_seed -ef $output.map || $standalone -ef $output.map ]]; then
       echo 'Source maps require Wasm output and a writable sidecar path.' >&2
       exit 2
     fi
@@ -2806,7 +2840,7 @@ case $mode in
         exit 2
       fi
       output=
-    elif [[ $entry -ef $output || -d $output || $local_seed -ef $output || $standalone -ef $output ]]; then
+    elif [[ $entry -ef $output || -d $output || $protected_seed -ef $output || $standalone -ef $output ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
     elif [[ -n ${DX_TARGET_LIBRARY-} ]] &&
@@ -3053,7 +3087,7 @@ mapped_compile() {
     args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
     diagnostic=1
     framed=true
-  elif portable_bundle && [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]]; then
+  elif portable_tools && [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]]; then
     args=(bash "$repo/tools/scalar-stream.sh" "$work" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
     diagnostic=1
     framed=true
@@ -3101,7 +3135,7 @@ publish_mapped_pair() (
   fi
   for path in "$parent/$leaf" "$parent/$leaf.map"; do
     if [[ -L $path || ( -e $path && ( ! -f $path || ! -w $path || $entry -ef $path ||
-          $local_seed -ef $path || $standalone -ef $path ) ) ]]; then
+          $protected_seed -ef $path || $standalone -ef $path ) ) ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi
@@ -3116,7 +3150,7 @@ publish_mapped_pair() (
 mapped_build() {
   local mapped_root leaf=${output##*/} directory run_module= trace_base= identity= root
   local output_parent=$output_parent standalone=$standalone
-  if apple_bundle; then
+  if apple_tools; then
     commands_available stat cp perl tail || return 1
     output_parent=$PWD
     if [[ $output == */* ]]; then
@@ -3145,7 +3179,7 @@ if [[ $mode == build && $format == wasm && ${#map_flags[@]} != 0 ]]; then mapped
 # Extract only the executable frame and leave the position reader cold until a trap.
 mapped_run() {
   local run_module size directory trace_base= root
-  if apple_bundle; then
+  if apple_tools; then
     physical_directory . || return 1
     directory=$root
   else
@@ -3247,7 +3281,7 @@ compile_source() {
   [[ ! -L $repo/tools ]] || return 1
   if [[ -x $host && ! -L $host ]]; then
     relay=("$host" --stream)
-  elif portable_bundle; then
+  elif portable_tools; then
     relay=(bash "$repo/tools/scalar-stream.sh" "$work")
   else return 1
   fi
@@ -3328,7 +3362,7 @@ elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; 
   imports=$command_imports
 elif [[ -n $native_once && $mode == run && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/lib.dx ]] && run_file; then
   imports=$command_imports
-elif portable_bundle && (( ! ${#map_flags[@]} )) && compile_source; then
+elif portable_tools && (( ! ${#map_flags[@]} )) && check_destination && compile_source; then
   validate_private_core "$run_module"
   compiler_format=run
   imports=$command_imports
@@ -3365,7 +3399,7 @@ fi
 replace_core() {
   local source=$1 destination=$2
   if [[ -L $destination || ( -e $destination && ( ! -f $destination || ! -w $destination ||
-        $entry -ef $destination || $local_seed -ef $destination || $standalone -ef $destination ) ) ]]; then
+        $entry -ef $destination || $protected_seed -ef $destination || $standalone -ef $destination ) ) ]]; then
     echo "Invalid output path: $output" >&2
     exit 2
   fi
@@ -3373,7 +3407,7 @@ replace_core() {
     if ! native_destination "$destination"; then echo "Invalid output path: $output" >&2; exit 2; fi
     chmod 755 -- "$source" || exit 1
   elif [[ -f $destination ]]; then
-    if apple_bundle; then
+    if apple_tools; then
       local permissions
       permissions=$(stat -f %Lp "$destination") && chmod "$permissions" "$source" || exit 1
     else chmod --reference="$destination" -- "$source" || exit 1
@@ -3395,7 +3429,7 @@ copy_core() (
 )
 publish_core() {
   if [[ -n $output_parent ]]; then replace_core "$1" "$output_parent/${output##*/}"
-  elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_bundle; then copy_core "$1"
+  elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_tools; then copy_core "$1"
   else cp -- "$1" "$output"
   fi
 }

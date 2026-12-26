@@ -3,17 +3,21 @@
 set -euCo pipefail
 mode=
 package=
+cached=
 case ${1-} in
   --command|--module) mode=$1; shift ;;
+  --cached-command) cached=1; mode=--command; shift ;;
   --check-package) package=1; shift ;;
 esac
 usage() {
   echo 'Usage: tools/bootstrap.sh [NEW_DIRECTORY [TRUSTED_COMMAND.wasm]]' >&2
   echo '       tools/bootstrap.sh --check-package DX_TOOLS_DIRECTORY [TRUSTED_COMMAND.wasm]' >&2
+  echo '       tools/bootstrap.sh --cached-command OUTPUT.wasm TRUSTED_COMMAND.wasm' >&2
   echo '       tools/bootstrap.sh (--command | --module) OUTPUT.wasm [TRUSTED_COMMAND.wasm | --from-adapter ADAPTER.wasm DRIVER.wasm]' >&2
   exit 2
 }
 if [[ ${1-lib} == '' || ${1-} == --* || ( -n $mode$package && $# == 0 ) ]]; then usage; fi
+if [[ -n $cached && $# != 2 ]]; then usage; fi
 from_adapter=
 if [[ ${2-} == --from-adapter ]]; then
   from_adapter=1
@@ -60,6 +64,43 @@ mkdir "$work"/{source,source/compiler,source/std}
 cp -- "$repo"/compiler/*.dx "$work/source/compiler/"
 cp -- "$repo"/std/*.dx "$work/source/std/"
 cd "$work/source"
+# Hash the same private files the seed reads, independent of timestamps and checkout paths.
+checkout_key() (
+  export LC_ALL=C
+  "${sum[@]}" ../seed.wasm compiler/*.dx std/*.dx | "${sum[@]}"
+)
+restore_command() {
+  [[ -f $record && ! -L $record && -f $image && ! -L $image ]] || return 1
+  local digest
+  cp -- "$image" ../cached.wasm || return 1
+  digest=$("${sum[@]}" < ../cached.wasm) || return 1
+  printf '%s\n' "${digest%% *}" | cmp -s - "$record"
+}
+save_command() (
+  local stage digest
+  mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.build-XXXXXXXX") || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -- ../artifact.wasm "$stage/command" || exit 1
+  digest=$("${sum[@]}" < "$stage/command") || exit 1
+  printf '%s\n' "${digest%% *}" > "$stage/record" || exit 1
+  mv -f -- "$stage/command" "$image" && mv -f -- "$stage/record" "$record"
+)
+record=
+if [[ -n $cached ]]; then
+  cache=${DX_CACHE_DIR:-$repo/_build}/dx-checkout-v1
+  if type -P sha256sum >/dev/null; then sum=(sha256sum)
+  else sum=(shasum -a 256)
+  fi
+  if [[ $cache == /* && ! -L $cache ]] && type -P "${sum[0]}" >/dev/null &&
+     key=$(checkout_key) && [[ ${key%% *} =~ ^[0-9a-f]{64}$ ]]; then
+    record=$cache/${key%% *}.sha256
+    image=$cache/${key%% *}.wasm
+    if restore_command; then
+      link ../cached.wasm "$out"
+      exit 0
+    fi
+  fi
+fi
 features=gc=y,function-references=y,tail-call=y,exceptions=y
 run=(wasmtime run -W "$features" -O gc-heap-initial-size=536870912 --dir .)
 command_build() {
@@ -112,6 +153,7 @@ if [[ -n $mode ]]; then
     fi
     exit 1
   fi
+  if [[ -n $record && ! -d $record && ! -d $image ]]; then save_command 2>/dev/null || :; fi
   link ../artifact.wasm "$out"
   exit 0
 fi
@@ -156,6 +198,20 @@ if [[ -n $package ]]; then
   echo "Reproduced both compilers, ${#outputs[@]} evaluation helpers and the extracted toolchain"
   exit 0
 fi
-mv -Tn -- "$work/output" "$out"
+if [[ $OSTYPE == darwin* ]]; then
+  # Reserve the new directory before renaming so a concurrent build cannot claim it.
+  # BSD mv would nest the staged files inside an existing directory.
+  perl -e '
+    my ($source, $out) = @ARGV;
+    mkdir $out, 0700 or die "Cannot create $out: $!\n";
+    unless (rename $source, $out) {
+      my $reason = $!;
+      rmdir $out;
+      die "Cannot publish $out: $reason\n";
+    }
+  ' -- "$work/output" "$out"
+else
+  mv -Tn -- "$work/output" "$out"
+fi
 if [[ -d $work/output ]]; then echo "Output already exists: $out" >&2; exit 1; fi
 echo "Reproduced dx.wasm and adapter.wasm in $out"

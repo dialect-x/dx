@@ -18,8 +18,9 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 ## Bootstrap the standalone compiler
 
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests.
-Run these commands from the repository root with Bash, Node.js and Wasmtime available.
-On Linux amd64, run `tools/bootstrap.sh` from a fresh checkout with Bash, GNU coreutils, curl and Wasmtime 48.
+Use Bash 5 on Linux amd64 or the system Bash on Apple Silicon macOS with Wasmtime 48 and curl.
+Keep Perl available on macOS for publishing the completed directory.
+Run `tools/bootstrap.sh` from a fresh checkout to build the full toolchain.
 It downloads the [pinned seed](../../tools/seed.txt), verifies its SHA-256 digest and creates a new `lib` directory containing `dx.wasm`, `adapter.wasm`, `bootstrap.wasm` and the [evaluation helpers](../spec/evaluator.md) listed in [the helper manifest](../../tools/eval-helpers.txt).
 The command rebuilds itself and the [dX driver](../../tools/bootstrap.dx) passes the same source snapshot to the in-memory compiler.
 The compiler builds the evaluation helpers in one batch and the [dX decoder](../../tools/unpack-builds.dx) checks each frame and its Wasm section boundaries.
@@ -29,6 +30,51 @@ For an offline build, pass a new directory and a trusted WASI compiler command.
 
 ```sh
 tools/bootstrap.sh verified /path/to/seed.wasm
+```
+
+### Select a checkout compiler
+
+To start from a compiler alone, install wasm-tools and run these commands from the root of a fresh checkout.
+
+```sh
+tools/seed.sh
+./dx check app/hello.dx
+./dx run app/hello.dx checkout
+./dx run --compiler lib/dx.wasm app/hello.dx pinned
+```
+
+The two runs print `checkout` and `pinned`.
+Leave `DX_COMPILER` unset to try changes under `compiler/` with `./dx check`, `./dx run` or `./dx build`.
+Use `--compiler lib/dx.wasm` to compare the same program with the downloaded seed after a change.
+Both selections work without Node on Linux amd64 and Apple Silicon macOS.
+The full integration suite uses Node for independent comparisons.
+
+For repeated command builds, run `tools/bootstrap.sh --cached-command NEW.wasm lib/dx.wasm` with a new output path each time.
+This is the automatic build used by the checkout launcher on Apple Silicon.
+Search, selection, type inspection and Wasm recovery can reuse a verified command from an earlier build.
+The bootstrap hashes the seed and the private copies of the compiler and standard library sources.
+The [checkout checks](../../tests/checkout-portable.sh) block a second compiler build while running these queries and a checked edit.
+They also replace the seed and edit a compiler input without changing the file size or modification time.
+The cache lives under `DX_CACHE_DIR` or the checkout's `_build` directory.
+If you override `DX_CACHE_DIR`, use an absolute path.
+The bootstrap checks the cached command's digest before copying it to a new file.
+An unavailable cache triggers a private build and a failed compiler edit stops the command.
+Use `--command` to request an independent build.
+
+Compare the adapter built with the launcher against the output of that independent compiler.
+Both builds should produce identical Wasm.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  export DX_CACHE_DIR="$work/compiler cache"
+  ./dx build --module compiler/adapter.dx -o "$work/adapter.wasm"
+  tools/bootstrap.sh --command "$work/command.wasm" lib/dx.wasm
+  tools/bootstrap.sh --module "$work/reference.wasm" "$work/command.wasm"
+  cmp "$work/adapter.wasm" "$work/reference.wasm"
+)
 ```
 
 ### Reproduce a downloaded toolchain

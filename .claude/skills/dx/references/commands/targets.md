@@ -46,7 +46,8 @@ The runner forwards arguments and the three standard streams, with no directory 
 Command arguments must be valid UTF-8.
 
 Portable commands using one-shot continuations require Wasmtime with `-W stack-switching=y`.
-Plain `./dx run` sets it automatically.
+Plain `./dx run` enables it on Linux amd64.
+The launcher omits it on ARM64 because Wasmtime 48 rejects the flag even for ordinary commands there.
 Some Wasmtime versions cannot execute continuations that use GC allocation.
 If Wasmtime reports this limitation, the standalone compiler can still validate a portable build with `wasm-tools` on the search path.
 The embedded runner used by native builds and directory grants has no stack-switching runtime in the pinned SDK.

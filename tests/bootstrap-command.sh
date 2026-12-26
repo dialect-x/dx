@@ -66,6 +66,9 @@ reject 'Expected an extracted dX toolchain' --check-package "$work/one pass" mis
 reject 'Usage:' --module '' "$seed"
 reject 'Output already exists' --command "$command" missing.wasm
 reject 'Output already exists' --module "$module" missing.wasm
+reject 'Output already exists' --cached-command "$command" "$seed"
+reject 'Usage:' --cached-command "$work/unused.wasm"
+reject 'Usage:' --cached-command "$work/unused.wasm" --from-adapter "$module" "$driver"
 cmp "$command" "$seed"
 cmp "$module" "$adapter"
 

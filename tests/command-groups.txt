@@ -166,6 +166,7 @@ all checkout-workspace script tests/commands/checkout-workspace.sh --compiler
 all checkout-session script tests/commands/checkout-session.sh --compiler
 all checkout-check script tests/commands/checkout-check.sh --compiler
 all checkout-build script tests/commands/checkout-build.sh --compiler
+all checkout-portable script tests/checkout-portable.sh --compiler
 all checkout-changed script tests/commands/changed.sh --compiler
 all dx-test wasi tests/dx-test.mjs
 all documentation script tests/commands/documentation.sh

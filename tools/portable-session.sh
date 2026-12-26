@@ -16,7 +16,7 @@ close_session() {
 
 session_directories() {
   local -a flags=(-L -c '%d:%i' --)
-  if apple_bundle; then flags=(-L -f '%d:%i'); fi
+  if apple_tools; then flags=(-L -f '%d:%i'); fi
   stat "${flags[@]}" "$directory" "$repo/std" "${workspace:-$directory}"
 }
 
@@ -149,7 +149,11 @@ portable_session() {
   local framer=$repo/lib/session-line.wasm
   if (( checkout_session )); then
     local run_module compiler_choice=default
-    prepare_compiler_tool "/proc/self/fd/$image" session-line tools </dev/null || { release_stream_tool; return 0; }
+    if fifo_sessions; then
+      private_checkout_tool "$work/dx.wasm" session-line tools || exit 1
+    else
+      prepare_compiler_tool "/proc/self/fd/$image" session-line tools </dev/null || { release_stream_tool; return 0; }
+    fi
     framer=$run_module
   elif [[ $mode == check ]] && ! fifo_sessions; then release_stream_tool
   fi

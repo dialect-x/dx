@@ -6,9 +6,10 @@ dX is a statically typed language that compiles S-expressions to WasmGC.
 The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone command and an [in-memory compiler](docs/guide/embedding.md).
 The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
 
-On a [fresh Linux amd64 checkout](docs/guide/compiler.md#bootstrap-the-standalone-compiler), run `tools/bootstrap.sh` to build and verify both compilers without Node.
+On a [fresh checkout](docs/guide/compiler.md#bootstrap-the-standalone-compiler) on Linux amd64 or Apple Silicon macOS, run `tools/bootstrap.sh` to build and verify both compilers without Node.
 Run `tools/seed.sh` to install just the seed when `lib/dx.wasm` is absent.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
+[Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
@@ -177,7 +178,7 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 For [v0.14.0](docs/spec/milestones.md#v0140-release-milestone), develop the same project from a fresh checkout and an installed archive with Node blocked.
-Start with checking and building after a compiler edit, then verify tests and evaluation against the packaged command.
+Check the packaged commands against their checkout equivalents, then extend the checkout comparison to tests and evaluation.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
