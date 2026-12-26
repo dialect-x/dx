@@ -7,25 +7,28 @@
 
 ; Builds a command line that produces a typed value.
 ; Bundles argument declarations with the function that decodes them.
-(struct/opaque (Parser A) [(specs (array/T argument/Spec)) (decode (-> argument/T (result/T A argument/Error)))])
+(struct/opaque (Parser A) [(specs (array/T argument/Spec)) (decode (-> argument/T (result/T A text/T)))])
 
-(fn/private (field A) [(spec argument/Spec) (decode (-> argument/T A))] (Parser A)
-  (new Parser (array/literal _ spec) (lambda [opts] (variant _ Ok (decode opts)))))
+(fn/private (field A) [(spec argument/Spec) (decode (-> argument/T (result/T A text/T)))] (Parser A)
+  (new Parser (array/literal _ spec) decode))
 
 ; Detects a single boolean switch.
 ; Decodes its presence as true and its absence as false.
 (fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] (Parser bool/T)
-  (field (argument/flag name short help) (lambda [opts] (argument/has opts name))))
+  (field (argument/flag name short help)
+    (lambda [opts] (variant _ Ok (argument/has opts name)))))
 
 ; Supports several levels of verbosity.
 ; Counts repeated occurrences of the same switch.
 (fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] (Parser i32/T)
-  (field (argument/counted-flag name short help) (lambda [opts] (argument/count opts name))))
+  (field (argument/counted-flag name short help)
+    (lambda [opts] (variant _ Ok (argument/count opts name)))))
 
 ; Requests a mandatory positional string.
 ; Decodes the next argument as text and rejects omission.
 (fn required [(name text/T) (help text/T :default "")] (Parser text/T)
-  (field (argument/required name help) (lambda [opts] (argument/expect-value opts name))))
+  (field (argument/required name help)
+    (lambda [opts] (variant _ Ok (argument/expect-value opts name)))))
 
 ; Declares inclusive duration limits for a named or positional argument.
 ; Checks the fallback and every supplied value against the same limits.
@@ -37,81 +40,91 @@
 (fn required-duration [(name text/T) (help text/T :default "")
   (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
   (field (apply argument/required-duration name help bounds)
-    (lambda [opts] (argument/expect-duration opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-duration opts name)))))
 
 ; Allows a duration at an optional argument position.
 ; Parses a duration with a unit suffix when present and returns None otherwise.
 (fn optional-duration [(name text/T) (help text/T :default "")
   (bounds (option/T argument/DurationBounds) :optional)] (Parser (option/T duration/T))
   (field (apply argument/optional-duration name help bounds)
-    (lambda [opts] (argument/duration-value opts name))))
+    (lambda [opts] (variant _ Ok (argument/duration-value opts name)))))
 
 ; Gives an optional positional duration a default.
 ; Parses a duration with a unit suffix when present and returns the fallback otherwise.
 (fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")
   (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
   (field (apply argument/optional-duration-or name fallback help bounds)
-    (lambda [opts] (argument/expect-duration opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-duration opts name)))))
 
 ; Collects trailing duration arguments in order.
 ; Parses each argument as a duration with a unit suffix and optionally requires at least one.
 (fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)
   (bounds (option/T argument/DurationBounds) :optional)] (Parser (array/T duration/T))
   (field (apply argument/rest-durations name help required bounds)
-    (lambda [opts] (argument/duration-values opts name))))
+    (lambda [opts] (variant _ Ok (argument/duration-values opts name)))))
 
 ; Requires a decimal at a fixed argument position.
 ; Parses the positional argument as an f64/T value.
 (fn required-decimal [(name text/T) (help text/T :default "")] (Parser f64/T)
-  (field (argument/required-decimal name help) (lambda [opts] (argument/expect-decimal opts name))))
+  (field (argument/required-decimal name help)
+    (lambda [opts] (variant _ Ok (argument/expect-decimal opts name)))))
 
 ; Allows a decimal at an optional argument position.
 ; Parses an f64/T value when present and returns None otherwise.
 (fn optional-decimal [(name text/T) (help text/T :default "")] (Parser (option/T f64/T))
-  (field (argument/optional-decimal name help) (lambda [opts] (argument/decimal-value opts name))))
+  (field (argument/optional-decimal name help)
+    (lambda [opts] (variant _ Ok (argument/decimal-value opts name)))))
 
 ; Gives an optional positional decimal a default.
 ; Parses an f64/T value when present and returns the fallback otherwise.
 (fn optional-decimal-or [(name text/T) (fallback f64/T) (help text/T :default "")] (Parser f64/T)
-  (field (argument/optional-decimal-or name fallback help) (lambda [opts] (argument/expect-decimal opts name))))
+  (field (argument/optional-decimal-or name fallback help)
+    (lambda [opts] (variant _ Ok (argument/expect-decimal opts name)))))
 
 ; Collects trailing decimal arguments in order.
 ; Parses each argument as an f64/T value and optionally requires at least one.
 (fn rest-decimals [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T f64/T))
-  (field (argument/rest-decimals name help required) (lambda [opts] (argument/decimal-values opts name))))
+  (field (argument/rest-decimals name help required)
+    (lambda [opts] (variant _ Ok (argument/decimal-values opts name)))))
 
 ; Requires an integer at a fixed argument position.
 ; Parses the positional argument as an i32/T within the inclusive bounds.
 (fn required-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser i32/T)
-  (field (argument/required-integer name help min max) (lambda [opts] (argument/expect-number opts name))))
+  (field (argument/required-integer name help min max)
+    (lambda [opts] (variant _ Ok (argument/expect-number opts name)))))
 
 ; Allows an integer at an optional argument position.
 ; Parses an i32/T within the inclusive bounds when present and returns None otherwise.
 (fn optional-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser (option/T i32/T))
-  (field (argument/optional-integer name help min max) (lambda [opts] (argument/number opts name))))
+  (field (argument/optional-integer name help min max)
+    (lambda [opts] (variant _ Ok (argument/number opts name)))))
 
 ; Gives an optional positional integer a default.
 ; Parses an i32/T within the inclusive bounds when present and returns the fallback otherwise.
 (fn optional-integer-or [(name text/T) (fallback i32/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser i32/T)
-  (field (argument/optional-integer name help min max fallback) (lambda [opts] (argument/expect-number opts name))))
+  (field (argument/optional-integer name help min max fallback)
+    (lambda [opts] (variant _ Ok (argument/expect-number opts name)))))
 
 ; Accepts an optional positional string.
 ; @returns `None` if the argument is omitted.
 (fn optional [(name text/T) (help text/T :default "")] (Parser (option/T text/T))
-  (field (argument/optional name help) (lambda [opts] (argument/value opts name))))
+  (field (argument/optional name help)
+    (lambda [opts] (variant _ Ok (argument/value opts name)))))
 
 ; Gives a positional string a default.
 ; @returns the fallback text if no argument occupies the position.
 (fn optional-or [(name text/T) (fallback text/T) (help text/T :default "")] (Parser text/T)
-  (field (argument/optional name help :fallback fallback) (lambda [opts] (argument/expect-value opts name))))
+  (field (argument/optional name help :fallback fallback)
+    (lambda [opts] (variant _ Ok (argument/expect-value opts name)))))
 
 ; Collects remaining positional words.
 ; Preserves their order and optionally requires at least one.
 (fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T text/T))
-  (field (argument/rest name help required) (lambda [opts] (argument/values opts name))))
+  (field (argument/rest name help required)
+    (lambda [opts] (variant _ Ok (argument/values opts name)))))
 
 ; Collects trailing integer arguments in order.
 ; Parses each argument as an i32/T within the inclusive bounds and optionally requires at least one.
@@ -119,40 +132,43 @@
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (required bool/T :default false)] (Parser (array/T i32/T))
   (field (argument/rest-integers name help min max required)
-    (lambda [opts] (argument/numbers opts name))))
+    (lambda [opts] (variant _ Ok (argument/numbers opts name)))))
 
 ; Parses an optional named string.
 ; @returns the supplied text or `None` when absent.
 (fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] (Parser (option/T text/T))
-  (field (argument/option name short label help) (lambda [opts] (argument/value opts name))))
+  (field (argument/option name short label help)
+    (lambda [opts] (variant _ Ok (argument/value opts name)))))
 
 ; Accepts a repeatable named string option.
 ; Collects supplied values in command-line order.
 (fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] (Parser (array/T text/T))
-  (field (argument/options name short label help) (lambda [opts] (argument/values opts name))))
+  (field (argument/options name short label help)
+    (lambda [opts] (variant _ Ok (argument/values opts name)))))
 
 ; Requires a named text option.
 ; Rejects omission and returns its value directly.
 (fn required-option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] (Parser text/T)
   (field (argument/option name short label help :required true)
-    (lambda [opts] (argument/expect-value opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-value opts name)))))
 
 ; Accepts a named string with a default.
 ; Decodes the provided value or uses the fallback text.
 (fn option-or [(name text/T) (fallback text/T) (short text/T :default "")
   (label text/T :default "TEXT") (help text/T :default "")] (Parser text/T)
   (field (argument/option name short label help :fallback fallback)
-    (lambda [opts] (argument/expect-value opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-value opts name)))))
 
 ; Offers a named selection with a default.
 ; Includes the fallback among the allowed choices and uses it when omitted.
 (fn (choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser A)
   (let choices (argument/choice-or name fallback alternatives spelling short label help)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/expect-choice opts choices))))))
 
 ; Accepts a duration through a named option.
 ; Parses a duration with a unit suffix when supplied and returns None otherwise.
@@ -160,7 +176,7 @@
   (help text/T :default "")
   (bounds (option/T argument/DurationBounds) :optional)] (Parser (option/T duration/T))
   (field (apply argument/duration name short label help false bounds)
-    (lambda [opts] (argument/duration-value opts name))))
+    (lambda [opts] (variant _ Ok (argument/duration-value opts name)))))
 
 ; Gives a named duration option a default.
 ; Parses a duration with a unit suffix when supplied and returns the fallback otherwise.
@@ -168,7 +184,7 @@
   (help text/T :default "")
   (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
   (field (apply argument/duration-or name fallback short label help bounds)
-    (lambda [opts] (argument/expect-duration opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-duration opts name)))))
 
 ; Collects repeated uses of a named duration option.
 ; Parses each value as a duration with a unit suffix in argument order.
@@ -176,7 +192,7 @@
   (help text/T :default "") (required bool/T :default false)
   (bounds (option/T argument/DurationBounds) :optional)] (Parser (array/T duration/T))
   (field (apply argument/durations name short label help required bounds)
-    (lambda [opts] (argument/duration-values opts name))))
+    (lambda [opts] (variant _ Ok (argument/duration-values opts name)))))
 
 ; Requires a duration through a named option.
 ; Parses a duration with a unit suffix and rejects a missing option.
@@ -184,41 +200,43 @@
   (help text/T :default "")
   (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
   (field (apply argument/duration name short label help true bounds)
-    (lambda [opts] (argument/expect-duration opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-duration opts name)))))
 
 ; Accepts a decimal through a named option.
 ; Parses an f64/T value when supplied and returns None otherwise.
 (fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] (Parser (option/T f64/T))
-  (field (argument/decimal name short label help) (lambda [opts] (argument/decimal-value opts name))))
+  (field (argument/decimal name short label help)
+    (lambda [opts] (variant _ Ok (argument/decimal-value opts name)))))
 
 ; Gives a named decimal option a default.
 ; Parses an f64/T value when supplied and returns the fallback otherwise.
 (fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] (Parser f64/T)
   (field (argument/decimal-or name fallback short label help)
-    (lambda [opts] (argument/expect-decimal opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-decimal opts name)))))
 
 ; Collects repeated uses of a named decimal option.
 ; Parses each value as an f64/T value in argument order.
 (fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T f64/T))
   (field (argument/decimals name short label help required)
-    (lambda [opts] (argument/decimal-values opts name))))
+    (lambda [opts] (variant _ Ok (argument/decimal-values opts name)))))
 
 ; Requires a decimal through a named option.
 ; Parses an f64/T value and rejects a missing option.
 (fn required-decimal-option [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] (Parser f64/T)
   (field (argument/decimal name short label help :required true)
-    (lambda [opts] (argument/expect-decimal opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-decimal opts name)))))
 
 ; Accepts an integer through a named option.
 ; Parses an i32/T within the inclusive bounds when supplied and returns None otherwise.
 (fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "")] (Parser (option/T i32/T))
-  (field (argument/integer name short label min max :help help) (lambda [opts] (argument/number opts name))))
+  (field (argument/integer name short label min max :help help)
+    (lambda [opts] (variant _ Ok (argument/number opts name)))))
 
 ; Collects repeated uses of a named integer option.
 ; Parses each value as an i32/T within the inclusive bounds in argument order.
@@ -226,7 +244,7 @@
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T i32/T))
   (field (argument/integers name short label min max help required)
-    (lambda [opts] (argument/numbers opts name))))
+    (lambda [opts] (variant _ Ok (argument/numbers opts name)))))
 
 ; Requires an integer through a named option.
 ; Parses an i32/T within the inclusive bounds and rejects a missing option.
@@ -234,14 +252,15 @@
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "")] (Parser i32/T)
   (field (argument/integer name short label min max :help help :required true)
-    (lambda [opts] (argument/expect-number opts name))))
+    (lambda [opts] (variant _ Ok (argument/expect-number opts name)))))
 
 ; Gives a named integer option a default.
 ; Parses an i32/T within the inclusive bounds when supplied and returns the fallback otherwise.
 (fn integer-or [(name text/T) (fallback i32/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "")] (Parser i32/T)
-  (field (argument/integer name short label min max fallback help) (lambda [opts] (argument/expect-number opts name))))
+  (field (argument/integer name short label min max fallback help)
+    (lambda [opts] (variant _ Ok (argument/expect-number opts name)))))
 
 (fn/private merge-specs [(groups (array/T (array/T argument/Spec)))] (array/T argument/Spec)
   (match (array/concat groups)
@@ -254,9 +273,10 @@
 (fn (when-supplied A) [(parser (Parser A))] (Parser (option/T A))
   (new Parser (get parser specs)
     (lambda [opts]
-      (if (argument/has-any opts (get parser specs))
-        (result/map (apply (get parser decode) opts) (variant/fn (option/T A) Some))
-        (variant _ Ok (variant _ None))))))
+      (variant _ Ok
+        (if (argument/has-any opts (get parser specs))
+          (variant _ Some (try/result (apply (get parser decode) opts)))
+          (variant _ None))))))
 
 ; Transforms a successfully decoded value while keeping the same argument declarations.
 ; Help, completion and failed decoders skip the transformation.
@@ -269,13 +289,14 @@
 (fn (validate A) [(parser (Parser (result/T A text/T)))] (Parser A)
   (new Parser (get parser specs)
     (lambda [opts]
-      (let checked (try/result (apply (get parser decode) opts))
-        (result/map-error checked (variant/fn argument/Error InvalidCombination))))))
+      (try/result (apply (get parser decode) opts)))))
 
 ; Converts a decoded value and reports a failed conversion as an invalid argument combination.
 ; Keeps the original declarations for help and completion.
 (fn (try-map A B) [(parser (Parser A)) (transform (-> A (result/T B text/T)))] (Parser B)
-  (validate (map parser transform)))
+  (new Parser (get parser specs)
+    (lambda [opts]
+      (transform (try/result (apply (get parser decode) opts))))))
 
 ; Builds a value from two argument parsers.
 ; Merges their declarations and passes both decoded results to the constructor in order.
@@ -322,49 +343,56 @@
 (fn (choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser (option/T A))
   (let choices (argument/choices (argument/option name short label help) values spelling)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/choice opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/choice opts choices))))))
 
 ; Requires a named selection from a fixed set.
 ; Matches the option spelling to its typed value and rejects omission.
 (fn (required-choice-option A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser A)
   (let choices (argument/choices (argument/option name short label help :required true) values spelling)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/expect-choice opts choices))))))
 
 ; Accepts a repeatable option from a fixed set.
 ; Decodes each occurrence and collects the values in input order.
 (fn (choices A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser (array/T A))
   (let choices (argument/choices (argument/options name short label help) values spelling)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/selections opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/selections opts choices))))))
 
 ; Requires one positional selection.
 ; Resolves the supplied spelling to a typed value or rejects the invocation.
 (fn (required-choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Parser A)
   (let choices (argument/choices (argument/required name help) values spelling)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/expect-choice opts choices))))))
 
 ; Makes a positional selection optional.
 ; Decodes a recognized spelling and returns None when omitted.
 (fn (optional-choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Parser (option/T A))
   (let choices (argument/choices (argument/optional name help) values spelling)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/choice opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/choice opts choices))))))
 
 ; Chooses a positional default from a fixed set.
 ; Includes the fallback in the allowed values and returns it when omitted.
 (fn (optional-choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Parser A)
   (let choices (argument/optional-choice-or name fallback alternatives spelling help)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/expect-choice opts choices))))))
 
 ; Restricts trailing positional words to known choices.
 ; Decodes each selection and optionally requires at least one.
 (fn (rest-choices A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T A))
   (let choices (argument/choices (argument/rest name help required) values spelling)
-    (field (argument/choice-spec choices) (lambda [opts] (argument/selections opts choices)))))
+    (field (argument/choice-spec choices)
+      (lambda [opts] (variant _ Ok (argument/selections opts choices))))))
 
 (fn/private (declarations A) [(parser (Parser A)) (version (option/T text/T)) (short text/T)] (array/T argument/Spec)
   (let fields (get parser specs)
@@ -378,10 +406,13 @@
 (fn (parse A) [(name text/T) (summary text/T) (parser (Parser A)) (argv (array/T text/T))
   (version (option/T text/T) :optional) (version-short text/T :default "")]
   (result/T (argument/Action A) argument/Error)
-  (match (try/result (argument/parse name summary (declarations parser version version-short) argv))
-    ((Run opts) (result/map (apply (get parser decode) opts) (variant/fn (argument/Action A) Run)))
-    ((Help message) (variant _ Ok (variant _ Help message)))
-    ((Version value) (variant _ Ok (variant _ Version value)))))
+  (variant _ Ok
+    (match (try/result (argument/parse name summary (declarations parser version version-short) argv))
+      ((Run opts)
+        (variant _ Run (try/result (apply (get parser decode) opts)
+          :map-error (variant/fn argument/Error InvalidCombination))))
+      ((Help message) (variant _ Help message))
+      ((Version value) (variant _ Version value)))))
 
 ; Completes the last word against a typed command without decoding its arguments.
 (fn (complete A) [(parser (Parser A)) (words (array/T text/T))
@@ -396,7 +427,8 @@
 (fn (subcommand S A B) [(name text/T) (summary text/T) (local (Parser A)) (handle (-> S A B))] (Route S B)
   (let decode (get local decode)
     (argument/command (lambda [shared opts]
-      (let value (try/result (decode opts) :map-error (lambda [error] (variant argument/Error InCommand name error)))
+      (let value (try/result (decode opts)
+        :map-error (lambda [message] (variant argument/Error InCommand name (variant _ InvalidCombination message))))
         (variant _ Ok (handle shared value))))
       name summary (get local specs))))
 
@@ -412,7 +444,8 @@
     (action (try/result (argument/dispatch name summary specs commands argv)))]
     (variant _ Ok (match action
       ((Selected handle opts)
-        (let value (try/result (apply (get shared decode) opts))
+        (let value (try/result (apply (get shared decode) opts)
+          :map-error (variant/fn argument/Error InvalidCombination))
           (variant _ Run (try/result (handle value opts)))))
       ((Usage message) (variant _ Help message))
       ((Version value) (variant _ Version value))))))

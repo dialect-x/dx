@@ -123,3 +123,21 @@ cat > mapped-effect.dx <<'DX'
 DX
 if "$dx" check mapped-effect.dx > out 2> err; then exit 1; fi
 grep -Fq 'cannot verify :effects []: answer -> command/parse -> result/map -> touch -> sample.touch' err
+
+cat > fallible-effect.dx <<'DX'
+(import std/command)
+(import std/result)
+(import std/text)
+(import/fn touch "sample" "touch" [] i32/T)
+
+; Rejects an undeclared effect in a fallible conversion.
+(fn answer [] i32/T :effects []
+  (let parser (command/try-map (command/integer-or "count" 7)
+    (lambda [n] (result/T i32/T text/T)
+      (if (< n 0) (raise "negative count") (variant _ Ok (+ n (touch))))))
+    (match (command/parse "sample" "" parser (array/literal text/T))
+      ((Ok (Run n)) n)
+      (_ -1))))
+DX
+if "$dx" check fallible-effect.dx > out 2> err; then exit 1; fi
+grep -Fq 'cannot verify :effects []: answer -> command/parse -> touch -> sample.touch' err

@@ -34,6 +34,30 @@ Run `tests/commands.sh option-reachability` to check which commands include the 
 To remeasure, use the [same fixtures](../tests/commands/option-reachability.sh) with `./dx build FILE.dx -o FILE.wasm` and count bytes with `wc -c FILE.wasm`.
 Compare both commands that use a converter and those that omit it.
 
+### Typed command decoders
+
+Each typed field now builds one decoder that returns either the parsed value or a validation message.
+`command/try-map` forwards the conversion result directly.
+Only the command and subcommand boundaries wrap a message in `InvalidCombination` and add a command name when appropriate.
+
+These stripped command sizes compare `d1a66cc9` with the revised decoders using the same standalone compiler on Linux amd64.
+Build each entry with `./dx build --compiler COMPILER.wasm app/NAME.dx -o command.wasm` in a temporary checkout.
+Run `wasm-tools strip command.wasm -o stripped.wasm` and count bytes with `wc -c stripped.wasm`.
+The [greeting](../app/greet.dx) uses no validator and the [CSV reader](../app/csv-json.dx) validates explicit names only when supplied.
+
+| Command | Before | After | Bytes saved |
+| --- | ---: | ---: | ---: |
+| `greet` | 29,080 | 28,862 | 218 |
+| `csv-columns` | 38,947 | 38,482 | 465 |
+| `in-range` | 34,769 | 34,303 | 466 |
+| `format-json` | 54,068 | 53,612 | 456 |
+| `json-csv` | 48,416 | 47,892 | 524 |
+| `json-field` | 43,433 | 42,805 | 628 |
+| `paste` | 34,619 | 34,232 | 387 |
+| `csv-json` | 35,254 | 34,452 | 802 |
+
+Run [the parser tests](../tests/command.test.dx) for the order of nested validations and [the reachability checks](../tests/commands/option-reachability.sh) for callback effects.
+
 ### Earlier conversion sizes
 
 These are uncompressed Wasm bytes from the same command builds at `70dbc04` and after separating argument position from conversion.

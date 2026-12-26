@@ -47,6 +47,7 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
 Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to report invalid combinations before running a command.
+Typed fields now use a single decoder and [report validation errors](bench/size.md#typed-command-decoders) at the command or subcommand boundary.
 The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
 The [decimal filter](app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](app/format-json.dx) selects one mode before scanning files.
 The [JSON Lines filter](app/json-field.dx) accepts `--default JSON` to replace missing fields or paths without changing explicit nulls.
@@ -163,8 +164,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Measure the cost of typed argument validation in stripped commands with and without validators.
-Reduce decoder overhead while preserving callback effects, short-circuit order and exact diagnostics.
+Avoid allocating a full output before an early error in `array/try-init` and `array/try-map`.
+Check large requested lengths, callback order, caller mutations and complete results at growth boundaries.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
