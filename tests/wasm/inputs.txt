@@ -2,6 +2,7 @@ tests/wasm/wasi.wast directory scoped-file stdin
 tests/wasm/padded-table.wat frequency-recovery wasm-interface
 tests/wasm/memory-operation.dx bulk-memory memory-sections
 tests/wasm/section-reader.dx import-sections wasm-sections
+tests/wasm/expanded-imports.wat import-sections wasm-sections
 tools/batch-recovery.dx frequency-recovery cli-recovery-input callback-group-recovery layout-recovery aggregate-recovery inheritance-recovery signature-recovery continuation-bind-recovery recursive-recovery reference-recovery record-recovery callback-entry-recovery callback-subtype-recovery
 tests/wasm/recovery.sh cli-array-recovery cli-callback-recovery cli-indirect-recovery cli-recovery-input cli-recovery-session cli-null-recovery values-recovery catch-recovery global-recovery record-recovery array-global-recovery aggregate-recovery table-recovery reference-recovery cast-recovery name-recovery concrete-recovery signature-recovery dependency-recovery packed-recovery boxed-recovery private-recovery layout-recovery recursive-recovery numeric-array-recovery function-array-recovery array-boundary-recovery inheritance-recovery transfer-recovery float-recovery wide-recovery start-recovery frequency-recovery continuation-bind-recovery continuation-link-recovery continuation-recovery atomic-recovery simd-recovery callback-entry-recovery callback-group-recovery callback-subtype-recovery callback-field-recovery callback-tail-recovery callback-limit-recovery
 tests/wasm/fixture.h global-recovery aggregate-recovery table-recovery

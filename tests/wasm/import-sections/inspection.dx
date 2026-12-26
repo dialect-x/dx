@@ -1,0 +1,57 @@
+(import std/byte-array)
+(import std/cli)
+(import std/iter)
+(import std/leb128)
+(import std/pair)
+(import std/text)
+
+; Allocates the reader's input buffer.
+(import/fn buffer "reader" "buffer" [i32/T] byte-array/T)
+; Transfers one byte into the reader.
+(import/fn put "reader" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Returns the import status and absolute byte offset.
+(import/values scan "reader" "scanImports" [byte-array/T] (pair/T i32/T i32/T))
+; Reads the group reader's result before boolean normalization.
+(import/fn scan-groups "status" "scan" [byte-array/T] i32/T)
+; Begins a callback comparison before the first input byte.
+(import/fn expect "test" "expect" [(array/T i32/T)] unit/T :wasm/type (FnRef (array/T i32/T) unit/T))
+; Requires the expected callbacks in order with no extras.
+(import/fn complete "test" "complete" [] bool/T)
+
+; Joins the encoded parts of one fixture.
+(fn join [(parts (array/T byte-array/T))] byte-array/T
+  (match (byte-array/concat parts) ((Some bytes) bytes) (_ (trap))))
+
+; Places a custom section just beyond the import payload to expose out-of-section reads.
+(fn framed [(payload byte-array/T)] byte-array/T
+  (join (array/literal _ (byte-array/literal 0 97 115 109 1 0 0 0 2)
+    (leb128/encode-u32 (byte-array/length payload)) payload (byte-array/literal 0 1 0))))
+
+(fn/private input [(bytes byte-array/T)] byte-array/T
+  (let/* [
+    (size (byte-array/length bytes))
+    (data (buffer size))]
+    (do
+      ; A preloaded command allocates an instance for each call to put.
+      (if (> size 1024)
+        (byte-array/copy data 0 bytes 0 size)
+        (iter/for-each (iter/range 0 size) (lambda [i] (put data i (byte-array/get bytes i)))))
+      data)))
+
+(fn/private fail [(label text/T)] unit/T
+  (do (cli/eprintln label) (cli/exit 1)))
+
+; Compares both status words and the complete callback sequence.
+(fn check [(label text/T) (bytes byte-array/T) (code i32/T) (at i32/T) (events (array/T i32/T))] unit/T
+  (do
+    (expect events)
+    (let [status offset] (scan (input bytes))
+      (if (and (= status code) (= offset at))
+        (if (complete) () (fail (text/format label " callbacks")))
+        (fail (text/format label " expected " code " at " at ", got " status " at " offset))))))
+
+; Compares compact groups before expansion, including groups without fields.
+(fn groups [(label text/T) (bytes byte-array/T) (events (array/T i32/T))] unit/T
+  (do
+    (expect events)
+    (if (and (= (scan-groups (input bytes)) 1) (complete)) () (fail label))))

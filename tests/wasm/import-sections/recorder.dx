@@ -51,6 +51,12 @@
 ; Checks the other import descriptors in the same stream.
 (export/values "import" item)
 
+(fn/private group [(kind i32/T) (count i32/T) (index i32/T)] unit/T
+  (do (check 3) (check kind) (check count) (check index)))
+
+; Checks group order, entry count and the shared type index.
+(export/values "group" group)
+
 ; Any unrelated section callback indicates that the reader used the wrong entry point.
 (fn/private reject [] unit/T (trap))
 (fn/private reject-one [(a i32/T)] unit/T (trap))
@@ -70,5 +76,3 @@
 (export/values "producer" reject-one)
 ; Rejects an unexpected reference type.
 (export/values "ref" reject-three)
-; Rejects an unexpected compact group.
-(export/values "group" reject-three)

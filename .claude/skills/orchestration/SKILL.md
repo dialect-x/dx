@@ -38,6 +38,7 @@ Check side effects separately from return values, including memory that must rem
 For branch elimination, compare [diagnostics in unreachable arms and effects in discarded results](../dx-compiler/references/backend/lowering.md) as well as the code for a returned value.
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
 For host imports, verify the number, order and types of both parameters and results and link a real call with the target runtime.
+When a test expects a raw boolean result of `1`, [try returning `2`](references/test-migrations.md#callbacks-and-fixtures) as well as `0`.
 When a provider returns fixed values, [count calls](../../../tests/wasm/wide-recovery/run.sh) around each invocation and check that skipped and repeated calls both fail.
 When several instructions share an opcode, redirect a metadata entry to another matching opcode and verify that the site check fails.
 For [source maps](references/test-migrations.md#compare-the-original-behavior), check both the start and the contents of each gap against the disassembly.

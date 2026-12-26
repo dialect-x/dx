@@ -65,50 +65,6 @@ function checkMemoryLinks(framed) {
     WebAssembly.LinkError)
 }
 
-function checkCompactImports(header, framed, importsOf, groupsOf) {
-  const name = s => {
-    const encoded = new TextEncoder().encode(s)
-    return [...unsignedLeb(encoded.length), ...encoded]
-  }
-  const single = (m, n, d) => [...name(m), ...name(n), ...d]
-  const fields = (m, pairs) => [...name(m), 0, 127, ...unsignedLeb(pairs.length),
-    ...pairs.flatMap(([n, d]) => [...name(n), ...d])]
-  const shared = (m, d, names) => [...name(m), 0, 126, ...d, ...unsignedLeb(names.length), ...names.flatMap(name)]
-  const simple = [single('a', 'one', [0, 0]), single('宿', '', [0, 0]), single('宿', 'g', [3, 127, 1]),
-    single('z', '🙂', [0, 0]), single('z', '🙂', [0, 0]), single('a', 'one', [0, 0])]
-  const compact = [simple[0], fields('宿', [['', [0, 0]], ['g', [3, 127, 1]]]), fields('empty', []),
-    shared('z', [0, 0], ['🙂', '🙂']), shared('also empty', [0, 1], []), simple.at(-1)]
-  const typeSection = [1, 7, 2, 96, 0, 0, 96, 0, 0]
-  function moduleWith(entries) {
-    return Uint8Array.from([...header, ...typeSection, ...framed([entries.length, ...entries.flat()], 2).slice(8)])
-  }
-  const plain = moduleWith(simple), grouped = moduleWith(compact)
-  const rows = importsOf(grouped, [0, 0])
-  assert.deepEqual(rows, importsOf(plain, [0, 0]))
-  assert.deepEqual(rows.map(({module, name, kind}) => ({module, name, kind})),
-    WebAssembly.Module.imports(new WebAssembly.Module(plain)))
-  assert.deepEqual(groupsOf(grouped), [
-    ['a', 0, 1, -1], ['宿', 127, 2, -1], ['empty', 127, 0, -1],
-    ['z', 126, 2, 0], ['also empty', 126, 0, 1], ['a', 0, 1, -1],
-  ])
-  assert.deepEqual(groupsOf(header), [])
-  for (const [payload, code, at] of [
-    [[1, 0, 1, 65, 127, 0], 18, 12], [[1, 0, 1, 65, 126, 0, 0, 0], 18, 12],
-    [[1, 0, 0, 127, 128], 1, 15], [[1, 0, 0, 126], 1, 14],
-    [[1, 0, 0, 126, 0, 128], 1, 16], [[1, 0, 0, 126, 0, 0, 128], 1, 17],
-    [[1, 0, 0, 127, 1, 0], 1, 16], [[1, 0, 0, 127, 1, 0, 126], 12, 16],
-    [[1, 0, 0, 126, 127], 12, 14], [[1, 0, 0, 255, 0], 12, 13],
-    [[1, 0, 0, 127, 1, 1, 255], 9, 16], [[1, 0, 0, 126, 0, 0, 1, 1, 255], 9, 18],
-    [[1, 0, 0, 127, 0, 7], 11, 15], [[2, 0, 0, 127, 0], 1, 15],
-    [[1, 0, 0, 127, 255, 255, 255, 255, 15], 1, 19],
-  ]) assert.deepEqual(importsOf(framed(payload, 2), [code, at]), [])
-  const n = 12000
-  const big = framed([1, ...shared('x', [0, 0], Array.from({length: n}, (_, i) => String(i)))], 2)
-  const expanded = importsOf(big, [0, 0])
-  assert.equal(expanded.length, n)
-  expanded.forEach((entry, i) => assert.equal(entry.name, String(i)))
-}
-
 function checkReferenceTypes(header, framed, importsOf) {
   function table(type, status = [0, 0]) {
     return importsOf(framed([1, 0, 0, 1, ...type, 0, 0], 2), status)[0]?.element
@@ -251,7 +207,10 @@ export function checkWasmSections(compile, work) {
     (import/values split "m" "split" [i64/T] (pair/T i32/T f64/T))
     (import/global a "m" "first" i32/T) (import/global (mut b) "m" "second" i64/T)
     (import/global c "m" "third" f32/T) (import/global (mut d) "m" "fourth" f64/T)`)
-  const artifacts = [mixed, ...builds, ...importClient].map(bytes => [bytes, knownSections(bytes)])
+  const expanded = execFileSync('wasm-tools', ['parse'], {
+    input: readFileSync(new URL('./wasm/expanded-imports.wat', import.meta.url)),
+  })
+  const artifacts = [mixed, ...builds, ...importClient, expanded].map(bytes => [bytes, knownSections(bytes)])
   for (const blob of builds) {
     const actual = [], entries = []
     const kinds = ['function', 'table', 'memory', 'global', 'tag']
@@ -274,10 +233,7 @@ export function checkWasmSections(compile, work) {
             maximum: hasMaximum ? BigInt.asUintN(64, maximum) : null})
           name = ''
         },
-        group(kind, count, index) {
-          entries.push([name, kind, count, index])
-          name = ''
-        },
+        group() { assert.fail('Unexpected import group') },
         feature(prefix) {
           entries.push([String.fromCharCode(prefix), name])
           name = ''
@@ -604,12 +560,6 @@ export function checkWasmSections(compile, work) {
     }
     assert.deepEqual(importsOf(header, [0, 0]), [])
     assert.deepEqual(importsOf(framed([0], 2), [0, 0]), [])
-    function groupsOf(bytes) {
-      entries.length = 0
-      assert.equal(api.scanGroups(buffer(bytes)), 1)
-      return entries.slice()
-    }
-    checkCompactImports(header, framed, importsOf, groupsOf)
     checkMemoryLinks(framed)
     checkReferenceTypes(header, framed, importsOf)
     for (const [element, jsType] of [[112, 'anyfunc'], [111, 'externref']]) {

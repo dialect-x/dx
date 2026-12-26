@@ -1,0 +1,110 @@
+(import inspection :as inspect)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/leb128)
+(import std/text)
+(import std/vector)
+
+(fn/private read [(path text/T)] byte-array/T
+  (match (cli/read-file-bytes path 4096)
+    ((Ok bytes) bytes)
+    (_ (do (cli/eprintln path) (trap)))))
+
+(fn/private name [(events (vector/T i32/T)) (value text/T)] unit/T
+  (iter/for-each (iter/range 0 (text/code-unit-length value)) (lambda [i]
+    (do (vector/push events 0) (vector/push events (text/code-unit-at value i))))))
+
+(fn/private item [(events (vector/T i32/T)) (source text/T) (field text/T)
+  (kind i32/T :default 0) (index i32/T :default 0) (mutable i32/T :default 0)] unit/T
+  (do
+    (name events source)
+    (name events field)
+    (vector/push events 2)
+    (vector/push events (text/code-unit-length source))
+    (vector/push events kind)
+    (vector/push events index)
+    (vector/push events mutable)))
+
+(fn/private entries [] (array/T i32/T)
+  (let out ((vector/create i32/T))
+    (do
+      (item out "a" "one")
+      (item out "宿" "")
+      (item out "宿" "g" 3 127 1)
+      (item out "z" "🙂")
+      (item out "z" "🙂")
+      (item out "a" "one")
+      (array/of-vector out))))
+
+(fn/private group [(events (vector/T i32/T)) (source text/T) (kind i32/T) (count i32/T) (index i32/T)] unit/T
+  (do
+    (name events source)
+    (vector/push events 3)
+    (vector/push events kind)
+    (vector/push events count)
+    (vector/push events index)))
+
+(fn/private groups [] (array/T i32/T)
+  (let out ((vector/create i32/T))
+    (do
+      (group out "a" 0 1 -1)
+      (group out "宿" 127 2 -1)
+      (group out "empty" 127 0 -1)
+      (group out "z" 126 2 0)
+      (group out "also empty" 126 0 1)
+      (group out "a" 0 1 -1)
+      (array/of-vector out))))
+
+(fn/private bad [(label text/T) (payload byte-array/T) (code i32/T) (at i32/T)] unit/T
+  (inspect/check label (inspect/framed payload) code at (array/literal i32/T)))
+
+(fn/private malformed [] unit/T
+  (do
+    (bad "Named field group" (byte-array/literal 1 0 1 65 127 0) 18 12)
+    (bad "Named shared group" (byte-array/literal 1 0 1 65 126 0 0 0) 18 12)
+    (bad "Truncated field count" (byte-array/literal 1 0 0 127 128) 1 15)
+    (bad "Missing shared type" (byte-array/literal 1 0 0 126) 1 14)
+    (bad "Truncated type index" (byte-array/literal 1 0 0 126 0 128) 1 16)
+    (bad "Truncated name count" (byte-array/literal 1 0 0 126 0 0 128) 1 17)
+    (bad "Missing field type" (byte-array/literal 1 0 0 127 1 0) 1 16)
+    (bad "Nested shared group" (byte-array/literal 1 0 0 127 1 0 126) 12 16)
+    (bad "Nested field group" (byte-array/literal 1 0 0 126 127) 12 14)
+    (bad "Unknown group" (byte-array/literal 1 0 0 255 0) 12 13)
+    (bad "Invalid field name" (byte-array/literal 1 0 0 127 1 1 255) 9 16)
+    (bad "Invalid shared name" (byte-array/literal 1 0 0 126 0 0 1 1 255) 9 18)
+    (bad "Trailing data" (byte-array/literal 1 0 0 127 0 7) 11 15)
+    (bad "Missing next entry" (byte-array/literal 2 0 0 127 0) 1 15)
+    (bad "Unsigned field count" (byte-array/literal 1 0 0 127 255 255 255 255 15) 1 19)))
+
+; Decimal field names fit in ASCII with a single byte for the length.
+(fn/private many [(n i32/T)] unit/T
+  (let/* [
+    (fields ((vector/create i32/T)))
+    (events ((vector/create i32/T)))]
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (let field (text/of i)
+          (do
+            (vector/push fields (text/code-unit-length field))
+            (iter/for-each (iter/range 0 (text/code-unit-length field)) (lambda [j]
+              (vector/push fields (text/code-unit-at field j))))
+            (item events "x" field)))))
+      (let names (byte-array/repeat 0 (vector/length fields))
+        (do
+          (vector/pack-into fields names 0)
+          (inspect/check "Shared descriptor" (inspect/framed (inspect/join (array/literal _
+            (byte-array/literal 1 1 120 0 126 0 0) (leb128/encode-u32 n) names))) 0 0 (array/of-vector events)))))))
+
+; Checks expansion, original group boundaries and errors at the end of an import section.
+(fn verify [] unit/T
+  (let/* [
+    (grouped (read "compact.wasm"))
+    (expected (entries))]
+    (do
+      (inspect/check "Compact imports" grouped 0 0 expected)
+      (inspect/check "Expanded imports" (read "expanded.wasm") 0 0 expected)
+      (inspect/groups "Original groups" grouped (groups))
+      (inspect/groups "Missing section" (byte-array/literal 0 97 115 109 1 0 0 0) (array/literal i32/T))
+      (malformed)
+      (many 12000))))

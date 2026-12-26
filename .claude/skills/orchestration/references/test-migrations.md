@@ -91,6 +91,10 @@ An ordinary dX function returning `unit/T` exports one `i32` result.
 Use [`:wasm/type`](../../../../tests/wasm/element-segments/check.dx) on the importing side when a fixture needs to preserve that dX result.
 Link both ends and check the complete event trace.
 
+A dX `bool/T` import converts any nonzero Wasm result to true.
+When the original host compares the raw integer, [forward it as an integer](../../../../tests/wasm/import-sections/group-status.wat) while preserving the function type and its recursion group.
+Change the successful return to `0` and then to `2` and require both changes to fail.
+
 Wasmtime 48 creates an instance for each call to a preloaded command.
 For large inputs, [copy the payload in bulk](../../../../tests/wasm/type-sections/check.dx) and compare the bytes at the reader boundary.
 Run the command companion at the default instance limit as well as the module fixture.

@@ -1,0 +1,10 @@
+(module
+  (type (func))
+  (type (func))
+  (import "a" "one" (func (type 0)))
+  (import "宿" "" (func (type 0)))
+  (import "宿" "g" (global (mut i32)))
+  (import "z" "🙂" (func (type 0)))
+  (import "z" "🙂" (func (type 0)))
+  (import "a" "one" (func (type 0)))
+  (@custom "" (after import) ""))

@@ -112,7 +112,8 @@ Start with `./dx test tests/standalone/wasm.test.dx` for decoded operands, secti
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
 Use `type-sections` for [type indices and recursion groups](../../../../../tests/wasm/type-sections/check.dx) on either compiler interface and `type-section-command` for the command exports.
 Run `memory-sections` for [memory limits and instruction bytes](../../../../../tests/wasm/memory-sections/check.dx) and `memory-section-command` to include command entry points.
-Use `import-sections` for [memory import limits](../../../../../tests/wasm/import-sections/check.dx) and `import-section-command` for the command exports.
+Use `import-sections` for [memory import limits](../../../../../tests/wasm/import-sections/check.dx) and [compact import groups](../../../../../tests/wasm/import-sections/compact.dx).
+Add `import-section-command` for the command exports.
 Run `wasm-sections` as well after editing the [shared section reader](../../../../../tests/wasm/section-reader.dx) to cover the V8 host checks.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
 The [atomic checks](../../../../../tests/wasm/atomic-recovery/check.dx) predict every result and compare 24 bytes after each successful access and trap.
