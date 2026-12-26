@@ -8,6 +8,8 @@ trap 'rm -rf -- "$work"' EXIT
 # Check the real inventory before exercising selection in a disposable repository.
 entries=" "
 registered=" "
+app_names=()
+app_scripts=()
 while read -r scope name kind script flag; do
   if [[ $scope == all && ( $kind == node || $kind == wasi ) ]]; then
     entries+="$script=$name "
@@ -17,20 +19,31 @@ while read -r scope name kind script flag; do
     echo "Invalid script group $name" >&2
     exit 1
   }
+  # Read each script once and retain only possible application consumers.
+  source_text=$(<"$repo/$script")
+  if [[ $source_text == *app/* ]]; then
+    app_names+=("$name")
+    app_scripts+=("$source_text")
+  fi
   registered+="$name "
 done < "$repo/tests/command-groups.txt"
+
+# Match literal path bytes without changing the locale for the runner checks below.
+check_consumers() {
+  local LC_ALL=C path=$1 consumers=$2 i
+  for i in "${!app_names[@]}"; do
+    [[ ${app_scripts[i]} == *"$path"* ]] || continue
+    if [[ " $consumers " != *" ${app_names[i]} "* ]]; then
+      echo "Missing command group ${app_names[i]} for $path" >&2
+      exit 1
+    fi
+  done
+}
+
 while read -r path consumers; do
   [[ -f $repo/$path && -n $consumers ]] || { echo "Invalid command input $path" >&2; exit 1; }
   # New literal consumers must join the selection even when a fixture already has other users.
-  if [[ $path == app/* ]]; then
-    while read -r scope name kind script rest; do
-      [[ $kind == script ]] || continue
-      if [[ $(<"$repo/$script") == *"$path"* && " $consumers " != *" $name "* ]]; then
-        echo "Missing command group $name for $path" >&2
-        exit 1
-      fi
-    done < "$repo/tests/command-groups.txt"
-  fi
+  if [[ $path == app/* ]]; then check_consumers "$path" "$consumers"; fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
     [[ $registered == *" $group "* || ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
