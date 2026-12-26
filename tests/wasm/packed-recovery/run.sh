@@ -11,11 +11,11 @@ done
 recover_source fields both both
 recover_source cast known known
 recover_source cast read read
-test "$(grep -Eo '\(struct(/private)? ' "$work/fields-all.dx" | wc -l)" = 4
+count_forms fields-all '\(struct(/private)? ' 4 -E
 for width in 8 16; do
   grep -Fq "(mut field0 i32/T :packed $width)" "$work/fields-all.dx"
 done
-test "$(grep -Fo ':wasm/structural' "$work/cast-all.dx" | wc -l)" = 1
+count_forms cast-all ':wasm/structural' 1
 if grep -F ':wasm/structural' "$work/known.dx"; then exit 1; fi
 
 operand='unsupported operand type at instruction 1'

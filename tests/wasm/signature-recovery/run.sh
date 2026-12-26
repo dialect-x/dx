@@ -14,7 +14,7 @@ prepare_signatures() {
   queue_recovery "$family-separate" "$family-distinct" "$distinct"
   queue_recovery "$family-original" "$family-all"
   recover_queued
-  test "$(grep -o '(struct ' "$work/$family-all.dx" | wc -l)" = "$#"
+  count_forms "$family-all" '(struct ' "$#"
   for id in "$@"; do
     queue_recovery "$family-original" "$id-one" "${callback}_$id"
   done

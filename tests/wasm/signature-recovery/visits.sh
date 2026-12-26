@@ -23,7 +23,7 @@ prepare_visitors() {
   done
   recover_queued
   for name in all "${visitor_exports[@]}"; do
-    test "$(grep -o '(struct ' "$work/visits-$name.dx" | wc -l)" = 1
+    count_forms "visits-$name" '(struct ' 1
   done
 }
 

@@ -15,9 +15,9 @@ wrong_import() {
 }
 wasm-tools parse "$fixtures/imports.wat" -o "$work/imports.wasm"
 for choice in full run again; do
-  names=()
-  if [[ $choice != full ]]; then names=("$choice"); fi
-  recover imports "imports-$choice" "${names[@]}"
+  request=(imports "imports-$choice")
+  if [[ $choice != full ]]; then request+=("$choice"); fi
+  recover "${request[@]}"
   for module in imports "imports-$choice"; do
     if [[ $choice == full ]]; then inspect stored "$module.wasm"
     elif [[ $choice == again ]]; then inspect identity "$module.wasm" read; fi

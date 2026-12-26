@@ -11,7 +11,7 @@ prepare_references() {
     expect_failure "$name" 'unsupported function signature or mismatched tail call results' outside
   done
   recover_source refs refs-all
-  test "$(grep -o '(struct ' "$work/refs-all.dx" | wc -l)" = "${#references[@]}"
+  count_forms refs-all '(struct ' "${#references[@]}"
   for name in "${references[@]}"; do
     queue_recovery refs "$name-one" "keep_$name"
   done

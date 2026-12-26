@@ -33,14 +33,14 @@ render_element() {
 
 prepare_elements() {
   local layout name entry constraint operation body position cases=0
-  local -a init
+  local -a template
   for layout in "${tree_kinds[@]}"; do
     element_layout "$layout"
     name=element-$layout
-    init=()
-    if $element_writable; then init=(-e "/^@init@$/r $fixtures/element-init.wat.in"); fi
+    template=(element-module.wat.in)
+    if $element_writable; then template+=(-e "/^@init@$/r $fixtures/element-init.wat.in"); fi
     render_element element-lib.wat.in | wasm-tools parse - -o "$work/$name-lib.wasm"
-    render_element element-module.wat.in "${init[@]}" -e '/^@init@$/d' |
+    render_element "${template[@]}" -e '/^@init@$/d' |
       wasm-tools parse - -o "$work/$name.wasm"
     wasm-tools validate "$work/$name-lib.wasm"
     wasm-tools validate "$work/$name.wasm"
@@ -85,12 +85,12 @@ prepare_elements() {
 
 check_elements() {
   local layout name version
-  local -a nullable
+  local -a template
   for layout in "${tree_kinds[@]}"; do
     element_layout "$layout"
     name=element-$layout
-    nullable=()
-    if [[ -n $element_null ]]; then nullable=(-e 's/^;; nullable: //'); fi
+    template=(element-check.wast.in)
+    if [[ -n $element_null ]]; then template+=(-e 's/^;; nullable: //'); fi
     binary_module "$name-lib"
     echo '(register "lib")'
     for version in "$name" "$name-all" "$name-make"; do
@@ -98,7 +98,7 @@ check_elements() {
       echo '(register "element-api" $element-api)'
       binary_module "$version"
       echo '(register "element-copy")'
-      render_element element-check.wast.in "${nullable[@]}"
+      render_element "${template[@]}"
       if [[ $version == "$name-make" ]]; then continue; fi
       if $element_writable; then
         if [[ $version == "$name" ]]; then

@@ -19,9 +19,9 @@ build_checker
 build_trace
 modules=(--preload "test=$work/trace.wasm")
 for name in siblings applications annotations records nullable; do
-  imports=()
-  case $name in annotations|records) imports=(std/{pair,equal,hash,order,bool}.dx) ;; esac
-  compile_fixture "$name.dx" "${imports[@]}" >"$work/$name.wasm"
+  sources=("$name.dx")
+  case $name in annotations|records) sources+=(std/{pair,equal,hash,order,bool}.dx) ;; esac
+  compile_fixture "${sources[@]}" >"$work/$name.wasm"
   modules+=(--preload "$name=$work/$name.wasm")
 done
 compile_fixture siblings-explicit.dx >"$work/siblings-explicit.wasm"

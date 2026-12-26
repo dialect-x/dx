@@ -20,7 +20,7 @@ prepare_arrays() {
   recover_queued
   grep -Fq '(immutable-array/T (Nullable eq/T)) :wasm/structural' "$work/test.dx"
   for name in reader packed-client-one; do
-    test "$(grep -Fo ':wasm/structural' "$work/$name.dx" | wc -l)" = 4
+    count_forms "$name" ':wasm/structural' 4
   done
 }
 

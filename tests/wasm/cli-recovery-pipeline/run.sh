@@ -41,11 +41,11 @@ compile_fixture inline.dx >"$work/inline.wasm"
   export DX_COMPILER=$compiler
   printf '%s\n%s' '(fn answer [] i32/T 42)' '(fn other [] i32/T 0)' >"pipe source.dx"
   for format in wasm wat; do
-    flags=()
-    if [[ $format == wat ]]; then flags=(--wat); fi
+    request=(recover)
+    if [[ $format == wat ]]; then request+=(--wat); fi
     {
       "$dx" build --module "pipe source.dx" --format "$format" -o - |
-        "$dx" recover "${flags[@]}" - answer |
+        "$dx" "${request[@]}" - answer |
         "$dx" build --module - -o - >"$format.wasm"
     } 2>"$format.err" || { cat "$format.err" >&2; exit 1; }
     [[ ! -s $format.err ]]

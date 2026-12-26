@@ -187,6 +187,12 @@ SH
   [[ $status == 1 && $(wc -l < builds) -eq $((expected + 2)) ]] || exit 1
   printf 'reuse passed\n' | cmp - retry
   printf 'reuse failed (7)\n' | cmp - error
+
+  # An expansion error in a sourced fixture must never print a passing group.
+  printf '%s\n' 'unset absent_fixture' 'echo "$absent_fixture"' >| tests/wasm/reuse/run.sh
+  if bash tests/run-wasm.sh --compiler "$candidate" reuse >incomplete 2>diagnostic; then exit 1; fi
+  [[ ! -s incomplete ]] || exit 1
+  grep -Fq absent_fixture diagnostic
 )
 check_helper_builds
 

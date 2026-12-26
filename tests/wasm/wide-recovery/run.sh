@@ -3,8 +3,8 @@ validate_recovery+=(--features wide-arithmetic)
 build_checker
 check_wide=("${engine[@]}" --dir "$work::." "$work/check.wasm")
 "${check_wide[@]}" >"$work/projections"
-mapfile -t projections <"$work/projections"
-[[ ${#projections[@]} == 8 ]]
+read_fixture_names "$work/projections"
+test "${#fixture_names[@]}" -eq 8
 
 # Recover both direct exports separately and check the reversed helper independently.
 wasm-tools parse "$fixtures/pair.wat" -o "$work/pair.wasm"
@@ -26,7 +26,7 @@ prepare_wide() {
   done
 }
 prepare_wide read "${calls[@]}"
-prepare_wide run "${projections[@]}"
+prepare_wide run "${fixture_names[@]}"
 compile_recovered "${pending[@]}"
 for name in add mul; do
   recover_source "$name-rebuilt" "$name-again" "$name"
@@ -69,7 +69,7 @@ WAST
       echo '(assert_return (invoke $host "take") (i32.const 1))'
     done
     # Each projection needs a fresh operand counter for each input.
-    for name in "${projections[@]}"; do
+    for name in "${fixture_names[@]}"; do
       for input in one two; do
         binary_module "$name$suffix"
         cat "$work/$name-$input.wast"

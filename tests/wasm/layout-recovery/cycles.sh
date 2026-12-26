@@ -27,7 +27,7 @@ prepare_cycles() {
   queue_recovery family family-all
   queue_recovery family selected read
   recover_queued
-  test "$(grep -Fo ':wasm/structural' "$work/selected.dx" | wc -l)" = 5
+  count_forms selected ':wasm/structural' 5
 }
 
 reject_layouts() {
