@@ -40,6 +40,15 @@ The lines case replaces CRLF with LF every 128 units.
 
 Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
 
+## CSV writing
+
+Run `./dx run --allow-clock bench/csv-write.dx` to measure [CSV serialization](../std/csv.dx).
+The [driver](csv-write.dx) times batches of 8,192 short rows, 16,384 single-field rows or a single large row.
+It prepares inputs before timing and checks the final record of each batch afterward.
+The [sample helper](sample.dx) reports median milliseconds per batch over 15 runs after four warmups.
+
+Use `tests/run-wasm.sh csv` to compare output with Python's CSV writer and [encode 131,072 embedded quotes](../tests/wasm/csv/writer.dx) on a fixed 4 MiB heap.
+
 ## Array filters
 
 Run `./dx run --allow-clock bench/array-filter.dx` to time [filtering](../docs/spec/collections.md) with the checkout compiler.

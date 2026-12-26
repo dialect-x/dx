@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/iter)
 (import std/json)
 (import std/text)
 
@@ -43,3 +44,18 @@
     (us (i64// (i64/+ ns (i64/from-i32 500)) scale))
     (fraction (text/of-i64 (i64/+ scale (i64/% us scale))))]
     (text/format (text/of-i64 (i64// us scale)) "." (text/slice-code-units fraction 1 4))))
+
+; Reports median milliseconds over fifteen samples after four warmups.
+; Checks each result against the expected UTF-16 units outside the timed interval.
+(fn measure-text [(name text/T) (expected text/T) (run (-> text/T))] unit/T
+  (let times (array/repeat (i64/from-i32 0) 15)
+    (do
+      (iter/for-each (iter/range -4 15) (lambda [i]
+        (let/* [
+          (start (now))
+          (actual (run))
+          (ns (i64/- (now) start))]
+          (do
+            (if (text/= actual expected) () (trap))
+            (if (>= i 0) (array/set times i ns) ())))))
+      (cli/println (text/format name " " (median-ms times))))))

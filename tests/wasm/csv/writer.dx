@@ -1,0 +1,11 @@
+(import std/csv)
+(import std/text)
+
+; Counts the units in a field where every second character needs doubling.
+(fn dense [] i32/T
+  (text/code-unit-length (csv/write-row (array/literal _ (text/repeat "a\"" 131072)))))
+
+; Exercises the writer's validation of surrogate pairs in a quoted field.
+(fn invalid [(unit i32/T)] i32/T
+  (let field (ref/cast text/T (u16-array/literal 34 unit 44))
+    (text/code-unit-length (csv/write-row (array/literal _ field)))))
