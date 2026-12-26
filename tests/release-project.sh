@@ -61,6 +61,7 @@ check_component_example
 check_reader_example
 check_effect_example
 check_package_example "$release/dx.wasm"
+check_interval_example "$release/dx.wasm"
 check_factory_example
 release_project
 expect 'two words' ./greet 'two words'

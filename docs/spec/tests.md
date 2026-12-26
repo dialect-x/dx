@@ -247,6 +247,11 @@ Closing stdout or stderr affects only the current guest.
 Further writes or closes on that descriptor return the bad descriptor error while the runner keeps its reporting channel.
 Wasmtime handles the filesystem calls used by `std/cli` without any preopened directories.
 A guest cannot open the project files or the staged suite through those calls.
+The portable runner also supports `fd_prestat_get` and `fd_prestat_dir_name` to inspect that restriction.
+The [interval test](#check-a-monotonic-clock) uses `clock_time_get` and `sched_yield` with an exported memory.
+Use `clock_res_get` to read the clock resolution.
+If the linker rejects a supported import signature before the first case starts, the reporter prints `Incompatible WASI test import` for the suite and continues with later suites.
+The [stream comparison](../../tests/guest-output.sh) checks these calls and diagnostics against the native host in batches and sessions.
 Guests see the program name `dx-test` and no user arguments.
 Wasmtime handles reads from empty stdin and supplies an empty environment.
 Neither the next session request nor the property seed is visible through those interfaces.
@@ -256,6 +261,38 @@ The runner accumulates both streams across seeds, including partial lines before
 The [guest output checks](../../tests/guest-output.sh) compare portable and native stdout, stderr and status for discovery, saved tests, Markdown pages, resident requests and both forms of stdin.
 
 The [package regression](../../tests/portable-test.sh) exercises discovery, typed comparisons, mixed file errors and seed wraparound with Node blocked by the [external project check](../../tests/release-project.sh).
+
+### Check a monotonic clock
+
+Save this program as `interval.test.dx` in an empty directory.
+Clock 1 measures elapsed time.
+Each read writes an unsigned 64-bit count of nanoseconds into the exported memory.
+The two readings can be equal if the scheduler returns before the next tick.
+
+```dx
+; Reads a clock into guest memory at the requested address.
+(import/fn read-clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
+
+; Yields to the host scheduler.
+(import/fn yield "wasi_snapshot_preview1" "sched_yield" [] i32/T)
+
+(memory scratch 1)
+(export "memory" (memory scratch))
+
+(test "monotonic readings stay in order"
+  (and
+    (= (read-clock 1 (i64/literal "1") 0) 0)
+    (= (yield) 0)
+    (= (read-clock 1 (i64/literal "1") 8) 0)
+    (i64/greater-equal-unsigned (memory/load-i64 scratch 8) (memory/load-i64 scratch 0))))
+```
+
+Run `dx test interval.test.dx` from the same directory.
+
+```text
+ok interval.test.dx · monotonic readings stay in order
+1 passed, 0 failed, 0 file errors
+```
 
 ## Native focused tests
 

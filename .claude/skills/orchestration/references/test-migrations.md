@@ -3,7 +3,9 @@
 ## Prepare an isolated checkout
 
 Run `node tests/bootstrap.mjs COMPILER.wasm --commands-only GROUP...` to reproduce command failures in the seed-only bootstrap checkout.
-Register command fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies them even when their extension differs from the source files.
+Register script fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies inputs under `tests/fixtures/` and `app/` even when their extensions differ from the source files.
+For a Node or WASI group the manifest accepts only its own standalone entry point.
+For a shell helper used by such a group, verify that the [bootstrap filter](../../../../tests/bootstrap.mjs) copies it and run the group in that checkout.
 For cache tests, pin the original artifacts with hard links and verify both reuse and invalidation in the portable and installed layouts.
 
 Before running Git in a [disposable repository](../../../../tests/script-runner.sh), clear inherited repository variables listed by `git rev-parse --local-env-vars`.

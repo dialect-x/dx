@@ -17,6 +17,12 @@ portable_case() {
     fi
     # Guest streams span property cases and precede the result, even on a trap.
     if (( capture )); then
+      # The linker checks the suite before the first case can send its header.
+      if (( status && ! index && ! step && ! ${#row[@]} )); then
+        case $(<case.stderr) in
+          *'incompatible import type for `wasi_snapshot_preview1::'*|*'incompatible import type for `capture::'*) return 3 ;;
+        esac
+      fi
       # A module start function can write before the wrapper sends its header.
       at=0 header=
       while (( at < ${#row[@]} )); do
@@ -56,6 +62,7 @@ portable_case() {
           *'null reference'*) reason='dereferencing a null pointer' ;;
           *'cast failure'*) reason='illegal cast' ;;
           *'wasm trap: '*) reason='WebAssembly trap' ;;
+          *'missing required memory export'*) reason='WebAssembly error' ;;
           *) return 2 ;;
         esac
       fi
@@ -84,6 +91,7 @@ portable_case() {
     step=$((step + 1))
     seed=$(((first_seed + step + 2147483648) % 4294967296 - 2147483648))
   done
+  if (( index )); then printf ','; else printf '['; fi
   printf '[%s,%d,"%s","%s","%s","%s"' "$property" "$step" "$reason" "$kind" "$actual" "$expected"
   if [[ -n $out || -n $err ]]; then printf ',"%s","%s"' "$out" "$err"; fi
   printf ']'
@@ -118,10 +126,15 @@ portable_rows() (
     cat listing || exit 2
     printf '\n'
   fi
-  printf '['
+  if (( ! count )); then printf '[]\n'; exit; fi
   while (( ! last && i != count )); do
-    if (( i )); then printf ','; fi
-    portable_case "$i" || exit 2
+    if portable_case "$i"; then :
+    elif [[ $? == 3 ]]; then
+      # The dX classifier has checked every name, so only the signature is incompatible.
+      printf '{"imports":[]}\n'
+      exit
+    else exit 2
+    fi
     i=$((i + 1))
   done
   (( count == -1 || (i == count && (last || ! count)) )) || exit 2

@@ -180,7 +180,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 For [v0.14.0](docs/spec/milestones.md#v0140-release-milestone), develop the same project from a fresh checkout and an installed archive with Node blocked.
 The [portable archive](docs/guide/installation.md#test-the-unpacked-archive) contains the compiler, library and packaged tools without JavaScript.
 [Tests and evaluation](docs/guide/compiler.md#test-and-evaluate-in-a-checkout) use the selected compiler and build missing helpers outside the seed directory.
-Compare portable WASI imports and diagnostics with the reference runners and measure repeated runs after editing an import.
+The [portable test runner](docs/spec/tests.md#check-a-monotonic-clock) handles WASI clocks, scheduler yields and checks for directory handles.
+Measure repeated runs after editing an import and ensure that every test executes again.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

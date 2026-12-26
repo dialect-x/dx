@@ -104,6 +104,19 @@ release_example() {
     "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
 }
 
+# Check the documented clock calls through both compiler selections.
+check_interval_example() (
+  local page=${BASH_SOURCE[0]%/*}/../docs/spec/tests.md
+  mkdir "$work/interval example"
+  cd "$work/interval example"
+  release_example "$page" dx > interval.test.dx
+  release_example "$page" text > expected
+  dx test interval.test.dx > automatic
+  cmp expected automatic
+  dx test --compiler "$1" interval.test.dx > selected
+  cmp expected selected
+)
+
 # Run the archive example with both automatic and explicit compiler selection.
 check_archive_example() (
   local page=${BASH_SOURCE[0]%/*}/../docs/guide/installation.md

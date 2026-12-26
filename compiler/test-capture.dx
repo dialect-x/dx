@@ -18,6 +18,7 @@
       (or (needs-memory item)
         (match (get item name)
           ((:or "proc_exit" "fd_read" "environ_sizes_get" "environ_get" "fd_close" "fd_readdir"
+            "clock_res_get" "clock_time_get" "sched_yield" "fd_prestat_get" "fd_prestat_dir_name"
             "path_open" "path_filestat_get" "path_create_directory" "path_rename" "path_unlink_file"
             "path_remove_directory" "path_link" "path_symlink") true)
           (_ false)))))

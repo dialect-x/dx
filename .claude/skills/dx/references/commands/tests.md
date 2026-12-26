@@ -186,6 +186,7 @@ With Bash 5, the [portable runner](../../../../../docs/spec/tests.md#portable-te
 With procfs available, portable Linux amd64 packages and seed-only checkouts can also keep a compiler worker open for `dx test --stdio`.
 Both runners report missing host imports directly, including in resident sessions.
 Tests can exercise `std/cli` filesystem errors without Node.
+For [WASI Preview 1 clock calls](../../../../../docs/spec/tests.md#check-a-monotonic-clock), export the memory that receives the result.
 The runner grants no directories to the guest, even when the compiler reads sources from a workspace.
 For WASI Preview 1 calls outside the portable adapter's subset, use the native Linux amd64 host or a source checkout with Node.
 Each test gets a fresh module instance, including fresh globals and memory.

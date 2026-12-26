@@ -104,6 +104,32 @@ DX
 DX
   echo '(import/global seed "theme" "seed" i32/T) (test "reads" (= (global/get seed) 42))' > global.dx
   echo '(test "after" true)' > after.dx
+  cat > clock.dx <<'DX'
+(import/fn resolution "wasi_snapshot_preview1" "clock_res_get" [i32/T i32/T] i32/T)
+(import/fn read-clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
+(import/fn yield "wasi_snapshot_preview1" "sched_yield" [] i32/T)
+(import/fn preopen "wasi_snapshot_preview1" "fd_prestat_get" [i32/T i32/T] i32/T)
+(import/fn path "wasi_snapshot_preview1" "fd_prestat_dir_name" [i32/T i32/T i32/T] i32/T)
+(memory scratch 1)
+(export "memory" (memory scratch))
+(test "clock" (and
+  (= (resolution 1 0) 0)
+  (i64/> (memory/load-i64 scratch 0) (i64/literal "0"))
+  (= (read-clock 1 (i64/literal "1") 8) 0)
+  (= (yield) 0)
+  (= (read-clock 1 (i64/literal "1") 16) 0)
+  (i64/greater-equal-unsigned (memory/load-i64 scratch 16) (memory/load-i64 scratch 8))))
+(test "no directory" (and (= (preopen 3 0) 8) (= (path 3 8 16) 8)))
+DX
+  printf '%s\n' '(import/fn yield "wasi_snapshot_preview1" "sched_yield" [] i32/T)' \
+    '(test "no memory" (= (yield) 0))' > no-memory.dx
+  printf '%s\n' '(import/fn read "wasi_snapshot_preview1" "fd_read" [] i32/T)' \
+    '(test "invalid" (= (read) 42))' > mismatch.dx
+  cat > wrong-write.dx <<'DX'
+(import std/cli)
+(import/fn write "wasi_snapshot_preview1" "fd_write" [] i32/T)
+(test "invalid" (do (cli/println "never") (= (write) 42)))
+DX
   # Startup output precedes the arity marker and must survive a middle case trapping.
   cat > resident.dx <<'DX'
 (import std/cli)
@@ -125,12 +151,17 @@ grep -Fxq 'open' "$mode-files.out"
 exercise missing 1 missing.dx
 [[ ! -s $mode-missing.out ]]
 grep -Fxq 'missing.dx: Missing test host function "démø" "line\n\"pulse"' "$mode-missing.err"
-if [[ $mode == native ]]; then
-  printf '%s\n' '(import/fn read "wasi_snapshot_preview1" "fd_read" [] i32/T)' \
-    '(test "invalid" (= (read) 42))' > mismatch.dx
-  if "$root/dx" test mismatch.dx > mismatch.out 2> mismatch.err; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s mismatch.out && $(<mismatch.err) == 'mismatch.dx: Incompatible WASI test import' ]]
-fi
+exercise mismatch 1 mismatch.dx
+[[ ! -s $mode-mismatch.out && $(<"$mode-mismatch.err") == 'mismatch.dx: Incompatible WASI test import' ]] || exit 1
+exercise mixed-host 1 --jobs 2 wrong-write.dx clock.dx mismatch.dx after.dx
+grep -Fxq 'wrong-write.dx: Incompatible WASI test import' "$mode-mixed-host.err"
+grep -Fxq 'mismatch.dx: Incompatible WASI test import' "$mode-mixed-host.err"
+grep -Fxq 'ok clock.dx · clock' "$mode-mixed-host.out"
+grep -Fxq 'ok clock.dx · no directory' "$mode-mixed-host.out"
+grep -Fxq 'ok after.dx · after' "$mode-mixed-host.out"
+grep -Fxq '3 passed, 0 failed, 2 file errors' "$mode-mixed-host.out"
+exercise no-memory 1 no-memory.dx
+grep -Fq 'FAIL no memory (WebAssembly error)' "$mode-no-memory.err"
 exercise pure 0 --filter pure missing.dx
 exercise empty 1 --filter absent global.dx
 grep -Fxq 'No tests match "absent"' "$mode-empty.err"
@@ -138,7 +169,7 @@ exercise imports 1 missing.dx global.dx after.dx
 grep -Fxq 'global.dx: Missing test host global "theme" "seed"' "$mode-imports.err"
 grep -Fxq 'ok after.dx · after' "$mode-imports.out"
 grep -Fxq '1 passed, 0 failed, 2 file errors' "$mode-imports.out"
-for file in output.test.dx resident.dx missing.dx files.dx; do
+for file in output.test.dx resident.dx missing.dx files.dx mismatch.dx clock.dx; do
   printf 'list\r\ntest\ntest\nlist\rtest' |
     "$root/dx" test --cases 3 --stdio "$file" > "$mode-$file.out" 2> "$mode-$file.err"
   [[ ! -s $mode-$file.err && $(wc -l < "$mode-$file.out") -eq 5 ]] || exit 1
@@ -150,6 +181,8 @@ done
 [[ $(grep -Fc 'FAIL bounds (array element access out of bounds)' "$mode-resident.dx.out") == 3 ]]
 
 [[ $(grep -Fc 'Missing test host function' "$mode-missing.dx.out") == 3 ]]
+[[ $(grep -Fc 'Incompatible WASI test import' "$mode-mismatch.dx.out") == 3 ]] || exit 1
+[[ $(grep -Fc '2 passed, 0 failed, 0 file errors' "$mode-clock.dx.out") == 3 ]] || exit 1
 
 [[ $(grep -Fc '3 passed, 0 failed, 0 file errors' "$mode-files.dx.out") == 3 ]]
 
