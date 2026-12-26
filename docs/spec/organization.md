@@ -9,6 +9,12 @@ The bootstrap package identifier is independent of the repository URL.
 
 ## Publishing a milestone
 
+Group related features, portability fixes and documentation around one result that a user can try from start to finish.
+Push completed changes to `main` as they pass review.
+Tag a release when the whole workflow passes its exit checks.
+Keep the [release roadmap](milestones.md#release-roadmap) focused on the next few milestones and describe later experiments by topic.
+Reserve patch releases for fixes that users need before the next milestone.
+
 1. Open a [GitHub milestone](https://github.com/dialect-x/dx/milestones) named after the intended version, such as `v0.6.0`.
    Link it from the [roadmap](milestones.md#release-roadmap) and describe the observable exit conditions under the matching release heading.
 2. Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md` under the title `# dX vX.Y.Z`.

@@ -115,6 +115,7 @@
 
 (test "every version needs one linked milestone and one row"
   (and
+    (valid (text/format (history) "Consolidated upgrade checks\tmilestone\tclosed\tfour\n"))
     (! (valid (text/replace (history) "open\tthree" "closed\tthree")))
     (! (valid (text/replace (history) "open\tthree" "open\ttwo")))
     (! (valid (text/replace (history) "v0.6.0\tmilestone\topen\tthree\n" "")))

@@ -106,6 +106,8 @@ pkg/analysis/snapshot.dx lint snapshots
 pkg/check-flow.dx lint
 pkg/check-docs.dx documentation
 pkg/check-links.dx documentation
+pkg/documentation/link.dx documentation
+pkg/documentation/navigation.dx documentation
 pkg/flow-lint.test.dx lint
 pkg/flow-source.dx lint
 pkg/flow-source.test.dx lint

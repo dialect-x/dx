@@ -175,8 +175,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.14.0](docs/spec/milestones.md#v0140-release-milestone), run checkout builds on both platforms with Node blocked.
-Test a compiler edit with automatic selection and compare it with an explicit compiler.
+Complete [v0.13.0](docs/spec/milestones.md#v0130-release-milestone) by extending version selection to managed upgrades, saved archives and read-only comparisons.
+Check a running session across both a rejected update and a successful switch.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

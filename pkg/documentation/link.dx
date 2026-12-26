@@ -21,18 +21,22 @@
 ; Pairs a page's heading fragments with its outgoing links in source order.
 (struct Page [(headings (set/T text/T)) (links (array/T T))])
 
-(struct/private Cursor [(file text/T) (links (vector/T T)) (mut line i32/T) (mut labels (list/T bool/T))])
+(struct/private Cursor [
+  (resolve (-> text/T (option/T text/T)))
+  (links (vector/T T))
+  (mut line i32/T)
+  (mut labels (list/T bool/T))])
 
 (fn/private record [(cursor Cursor) (destination text/T) (image bool/T)] unit/T
   (let/* [
     (parts (text/split-once destination "#"))
-    (name (match parts ((Some [name _]) name) (_ destination)))]
-    (if (or (text/contains name ":") (text/starts-with name "//")) ()
-      (let/* [
-        (file (get cursor file))
-        (fragment (match parts ((Some [_ fragment]) fragment) (_ "")))
-        (target (if (text/= name "") file (path/resolve (path/parent file) name)))]
-        (vector/push (get cursor links) (new T (get cursor line) destination target fragment image))))))
+    (name (match parts ((Some [name _]) name) (_ destination)))
+    (resolve (get cursor resolve))]
+    (match (resolve name)
+      ((None) ())
+      ((Some target)
+        (let fragment (match parts ((Some [_ fragment]) fragment) (_ ""))
+          (vector/push (get cursor links) (new T (get cursor line) destination target fragment image)))))))
 
 ; Only a closing parenthesis outside balanced pairs ends a bare destination.
 (fn/private close [(s text/T) (i i32/T) (depth i32/T)] i32/T
@@ -161,11 +165,11 @@
             (text/contains (unicode/fold-case (get h fragment)) key))
           (or (text/= needle "") (contains-source source headings i (get h start) needle)))))))))
 
-; Resolves same-line links against the source path without filesystem access.
-; Fences and inline code hide link syntax while code in a heading contributes to its text.
-(fn read [(file text/T) (source text/T)] Page
+; Collects headings and links using a caller's destination resolver.
+; Passes each destination without its fragment to `resolve` and skips links that return `None`.
+(fn read-with [(source text/T) (resolve (-> text/T (option/T text/T)))] Page
   (let/* [
-    (cursor (new Cursor (path/normalize file) (vector/create) 0 (list/empty)))
+    (cursor (new Cursor resolve (vector/create) 0 (list/empty)))
     (ids (new Fragments (set/create) (map/create)))]
     (do
       (markdown/for-each-block source (lambda [block]
@@ -177,6 +181,14 @@
               (collect cursor line body)))
           (_ ()))) :keep-breaks true)
       (new Page (get ids used) (array/of-vector (get cursor links))))))
+
+; Resolves same-line links against the source path without filesystem access.
+; Fences and inline code hide link syntax while code in a heading contributes to its text.
+(fn read [(file text/T) (source text/T)] Page
+  (let base (path/normalize file)
+    (read-with source (lambda [name]
+      (if (or (text/contains name ":") (text/starts-with name "//")) (variant _ None)
+        (variant _ Some (if (text/= name "") base (path/resolve (path/parent base) name))))))))
 
 ; Checks a one-based source line fragment such as `L12` against the supplied file contents.
 (fn has-line [(source text/T) (fragment text/T)] bool/T

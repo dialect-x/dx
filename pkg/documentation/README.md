@@ -57,6 +57,10 @@ Code spans can appear inside a label.
 Fences, code spans and external URLs contribute no links.
 The `image` field distinguishes image destinations from links that a reader can follow.
 
+Use `link/read-with` when the page has a different base, such as a [release page](../../docs/spec/self-checks.md).
+The resolver receives each destination without its fragment and returns `Some` with a local path or `None` to skip the destination.
+Each result keeps the original destination and line for diagnostics.
+
 Use [`navigation/depths`](navigation.dx) to measure the shortest route from an index to each reachable page.
 Supply a reader that returns a parsed page and a resolver that maps a path to a canonical page name or `None`.
 The [link checker](../check-links.dx) resolves directories through their `README.md` and ignores destinations outside its inventory.

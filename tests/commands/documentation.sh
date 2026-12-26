@@ -73,4 +73,25 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     check('--links', '--from', 'guide/helper.dx', 'index.md', err=invalid)
     check(*combined, '--from', 'guide/helper.dx', 'absent', 'index.md', out=total,
           err='absent: expected a Markdown file or directory\n' + invalid)
+    # A valid relative link in the checkout would break in a GitHub release body.
+    (root / 'releases').mkdir()
+    notes = root / 'releases/v1.2.3.md'
+    release = ['--links', '--release', 'v1.2.3']
+    repo = 'https://github.com/dialect-x/dx'
+    raw = 'https://raw.githubusercontent.com/dialect-x/dx/v1.2.3'
+    notes.write_text(f'# Notes\n[heading]({repo}/blob/v1.2.3/guide/notes.md#topic)\n'
+                     f'[dir]({repo}/tree/v1.2.3/guide) [source]({raw}/guide/helper.dx#L1)\n'
+                     f'[older]({repo}/blob/v1.2.30/old.md) [site](https://example.org/)\n'
+                     '[here](#notes) `[sample](bad)`\n```\n[example](bad)\n```\n')
+    check(*release, out='4 local links, 3 fragments in 1 Markdown file\n')
+    notes.write_text('[guide](../guide)\n')
+    check('--links', 'releases/v1.2.3.md', out='1 local link, 0 fragments in 1 Markdown file\n')
+    check(*release, err='releases/v1.2.3.md:1: ../guide: use a full URL for release notes\n')
+    notes.write_text(f'[file]({repo}/blob/v1.2.3/removed.md)\n[line]({raw}/guide/helper.dx#L2)\n'
+                     f'[heading]({repo}/blob/v1.2.3/guide/notes.md#gone)\n')
+    check(*release, err=f'releases/v1.2.3.md:1: {repo}/blob/v1.2.3/removed.md: missing file or directory\n'
+          f'releases/v1.2.3.md:2: {raw}/guide/helper.dx#L2: invalid source line\n'
+          f'releases/v1.2.3.md:3: {repo}/blob/v1.2.3/guide/notes.md#gone: missing heading in guide/notes.md\n')
+    check(*release, 'guide', err='--release takes a tag and no other arguments\n')
+    check('--links', '--release', '../guide', err='Expected a release tag such as v1.2.3\n')
 PY

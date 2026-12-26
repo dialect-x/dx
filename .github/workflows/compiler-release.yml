@@ -10,7 +10,7 @@ permissions:
 jobs:
   apple-silicon:
     needs: verify
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -79,6 +79,7 @@ jobs:
           ./dx fmt --check README.md
           tools/check-docs.sh --source
           tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench
+          tools/check-docs.sh --links --release "${GITHUB_REF_NAME%-rc.*}"
       - name: Check the release notes and previous milestones
         env:
           GH_TOKEN: ${{ github.token }}

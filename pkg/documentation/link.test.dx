@@ -28,6 +28,19 @@
       ((:array {line 1 path "a(b).md"}) true)
       (_ false))))
 
+(test "link resolvers see only destinations in prose and preserve fragments and source positions"
+  (let/* [
+    (source "`[hidden](doc)`\n[visit](https://example.org/doc#title) [other](skip)\n![cover](doc#cover)")
+    (page (link/read-with source (lambda [name]
+      (match name
+        ("https://example.org/doc" (variant _ Some "book.md"))
+        ("doc" (variant _ Some "art.svg"))
+        (_ (variant _ None))))))]
+    (match (get page links)
+      ((:array {line 2 destination "https://example.org/doc#title" path "book.md" fragment "title" image false}
+        {line 3 destination "doc#cover" path "art.svg" fragment "cover" image true}) true)
+      (_ false))))
+
 (test "links around images keep their own targets and escaped exclamation marks stay literal"
   (let page (link/read "x.md" "[![sample](preview.md)](full.md) \\![click](more.md) ![`x`](code.md)")
     (match (get page links)

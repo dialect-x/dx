@@ -6,7 +6,9 @@
 
 Each version has a [GitHub milestone](https://github.com/dialect-x/dx/milestones).
 The release links lead to downloadable compilers, tool archives and their checksums.
-Proposed versions describe the order of work and can change as we test the design.
+Each planned release groups the changes needed to complete a workflow.
+The next milestones cover [managing a toolchain](#v0130-release-milestone), [developing without Node](#v0140-release-milestone) and [using generic methods](#v0150-release-milestone).
+Work beyond those milestones stays unversioned until its scope is clear.
 
 | Version | GitHub milestone | Delivery |
 |---|---|---|
@@ -23,17 +25,9 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.10.0) |
 | v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.11.0) |
 | v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.12.0) |
-| v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [Next release](#v0130-release-milestone) |
-| v0.14.0 | [Portable checkout builds](https://github.com/dialect-x/dx/milestone/15) | [In development](#v0140-release-milestone) |
-| v0.15.0 | [Tool archives without JavaScript](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
-| v0.16.0 | [Managed upgrades by version](https://github.com/dialect-x/dx/milestone/17) | [Proposed](#v0160-release-milestone) |
-| v0.17.0 | [Callbacks from generic static methods](https://github.com/dialect-x/dx/milestone/18) | [Proposed](#v0170-release-milestone) |
-| v0.18.0 | [Portable checkout tests](https://github.com/dialect-x/dx/milestone/19) | [Proposed](#v0180-release-milestone) |
-| v0.19.0 | [Portable checkout evaluation](https://github.com/dialect-x/dx/milestone/20) | [Proposed](#v0190-release-milestone) |
-| v0.20.0 | [WASI imports in portable tests](https://github.com/dialect-x/dx/milestone/21) | [Proposed](#v0200-release-milestone) |
-| v0.21.0 | [Offline installation and upgrades](https://github.com/dialect-x/dx/milestone/22) | [Proposed](#v0210-release-milestone) |
-| v0.22.0 | [Faster repeated script runs and checks](https://github.com/dialect-x/dx/milestone/23) | [Proposed](#v0220-release-milestone) |
-| v0.23.0 | [Faster repeated test runs](https://github.com/dialect-x/dx/milestone/24) | [Proposed](#v0230-release-milestone) |
+| v0.13.0 | [Managed installations and upgrades](https://github.com/dialect-x/dx/milestone/14) | [Next release](#v0130-release-milestone) |
+| v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [In development](#v0140-release-milestone) |
+| v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -170,120 +164,41 @@ Use the [order example](../../releases/v0.12.0.md) to check [returned callbacks]
 
 ## v0.13.0 release milestone
 
-Repeat a [managed install](../guide/installation.md#install-a-specific-release) using the version and archive digest from the [release example](../../releases/v0.13.0.md).
+Reproduce a teammate's [managed toolchain](../guide/installation.md#install-a-specific-release), compare it with another release and switch without interrupting an open project.
 
-- Request a specific published release and verify its compiler and optional saved archive checksum.
-  Reject a malformed version before downloading anything.
-- Keep the current launcher and open sessions working after a failed download, a mismatched digest or a failed sample build.
-- Run the installer twice and check that the second run reuses the same toolchain.
-  Run `dx upgrade` and confirm that it follows the latest release.
+- Exercise the [installer](../../releases/v0.13.0.md) and `dx upgrade` with a published version and an optional saved archive digest.
+  Check a saved local archive offline and repeat the installation without creating another copy.
+- Compare the installed archive with the latest release or a selected version without switching.
+  Distinguish two archives with the same compiler and report failures separately from differences.
+- Keep a checker open during a switch and after a bad digest, interrupted download or failed sample build.
+  Check that it still reads edits and that a plain upgrade returns to the latest release.
+- Verify the public downloads, release links and adjacent binary replies from an installed build session on both platforms.
 
 ## v0.14.0 release milestone
 
-Run the [checkout build](../guide/compiler.md#bootstrap-the-standalone-compiler) with Node blocked on Linux amd64 and Apple Silicon macOS.
+Develop the same project in a [fresh checkout](../guide/compiler.md#bootstrap-the-standalone-compiler) and an [installed archive](../guide/installation.md#working-without-node) with Node blocked on Linux amd64 and Apple Silicon macOS.
 
-- Start with the pinned compiler and exercise `./dx check`, `./dx run` and `./dx build` from a fresh checkout.
-  Repeat with an explicit compiler and with a cache directory containing spaces.
-- Edit a compiler input, verify that automatic selection sees the edit and confirm that explicit selection still uses the supplied bytes.
-  Reject a broken edit without serving the previous build.
-- Compare the rebuilt command and adapter with the independent bootstrap.
-  Keep installed toolchains independent of checkout sources.
+- Check, run, build, test and evaluate with the pinned seed and with an explicit compiler.
+  Verify compiler edits, failed rebuilds and recovery without writing helpers into the seed directory.
+- Cover saved and unsaved tests, discovery, documentation examples, sessions and WASI imports.
+  Compare output, traps and diagnostics with the reference runners.
+- Measure cold starts and repeated scripts, checks and tests.
+  Verify that a changed import invalidates a reused module and that every test still runs.
+- Reproduce every file in the portable archive and reject JavaScript or missing tools.
+  Exercise a real upgrade, locked dependencies, checked edits, source maps and component providers.
 
 ## v0.15.0 release milestone
 
-Remove JavaScript from the [portable archive](../guide/installation.md#working-without-node) after verifying its remaining callers.
+Use [generic methods](methods.md) in a library and verify which host calls its clients can make.
 
-- Compare the complete archive inventory and reject any remaining JavaScript file.
-  Keep the checkout reference tests available for independent comparisons.
-- Check the installed commands, including sessions, evaluation, checked edits, source maps, locked dependencies and component providers on both native platforms.
-  Exercise automatic and explicit compiler selection and retain diagnostics for unsupported combinations.
-- Upgrade a previous installation with an open session and reproduce the published tools from the new seed.
-  Compare archive size and cold command latency with the previous release.
-
-## v0.16.0 release milestone
-
-Switch a [managed installation](../guide/installation.md) to the toolchain used by a teammate or a build server.
-
-- Select a published version with `dx upgrade --release vX.Y.Z` and verify its compiler and archive.
-  Check a saved archive checksum even when the requested version is active.
-- Reject an invalid version, a failed download and a wrong checksum while keeping the current toolchain usable.
-- Keep an existing session running during the switch.
-  Run an ordinary upgrade and verify that it follows the latest stable release again.
-
-## v0.17.0 release milestone
-
-Track host effects when a generic static method returns a callback.
-
-- Call the same method with two concrete data types in both orders.
-  Compare the inferred effects with the selected implementation.
-- Distinguish effects incurred while building the callback from those incurred when invoking it.
-  Reject a bound that omits a required host operation.
-- Compare compiler decisions and observable results with an independent model.
-  Verify that the model detects a deliberately incorrect prediction.
-
-## v0.18.0 release milestone
-
-Run [checkout tests](tests.md#portable-test-execution) without Node on Linux amd64 and Apple Silicon macOS.
-
-- Start with just the pinned seed in `lib/`.
-  Check saved files, unsaved input, directory discovery, listings, Markdown examples and a resident test session.
-- Compare the discovered names and reports with the ordinary test run.
-  Check startup diagnostics and record any attempt to launch Node.
-- Break a compiler input and confirm that automatic selection reports the error while a supplied compiler still runs the same test.
-
-## v0.19.0 release milestone
-
-Use [expression evaluation](evaluator.md) from a checkout without Node on Linux amd64 and Apple Silicon macOS.
-
-- Check a scalar, a text result and an array with automatic and explicit compiler selection.
-  Compare plain lines and JSON replies with the installed command.
-- Use a standard library import and verify that the expression receives no filesystem grants.
-  Check a timed value and recovery after an invalid request.
-- Build only the helpers the session needs and compare them with the packaged modules.
-  Keep the seed directory unchanged.
-
-## v0.20.0 release milestone
-
-Run [portable tests](tests.md#portable-test-execution) that import WASI Preview 1 functions.
-
-- Read the monotonic clock and its resolution, yield and verify that the runner grants no preopened directory.
-- Compare import diagnostics and traps with native execution.
-  Keep output from a module start function and distinguish a linking failure from a trap in the first test.
-- Check the same mixed sequence of failing and passing suites through a test session.
-  Run the clock example from the installed toolchain on Linux amd64 and Apple Silicon macOS.
-
-## v0.21.0 release milestone
-
-Reuse a verified tool archive without downloading it again.
-
-- Install with the [installer](../../install.sh) in a new home and upgrade through the installed launcher.
-  Pass a version, a saved digest and a local archive path containing spaces.
-- Block network tools and Node throughout the transaction.
-  Check the toolchain version, a sample command and a failed edit followed by a repair.
-- Reject a bad digest, a mismatched version and a broken archive.
-  Keep the previous launcher and any running commands usable after a failed upgrade.
-
-## v0.22.0 release milestone
-
-Shorten the path from an edit to a result for [installed commands](../guide/installation.md#working-without-node).
-
-- Measure a small script and a check with a new cache and again with the same inputs.
-  Report the runtime, host, sample count and cache state.
-- Match the result of a fresh compiler after changing a source, import, standard module or compiler.
-  Include an edit that preserves the file size and timestamp.
-- Discard a stale proof, a damaged module or an unsupported input layout.
-  Compare successful runs and diagnostics with Node blocked on Linux amd64 and Apple Silicon macOS.
-
-## v0.23.0 release milestone
-
-Make repeated [focused tests](tests.md#portable-test-execution) faster in a small external project.
-
-- Time the first invocation, a repeat and a dependency edit with the installed CLI.
-  Record compiler starts alongside the timings.
-- Exercise unfiltered and selected cases in both orders.
-  Reuse only a module built for the requested selection and run every selected case again.
-- Preserve stdout, stderr and test order across a failed edit and recovery.
-  Compare a damaged cache with a clean run and include execution with the system Bash on Apple Silicon.
+- Infer method types when possible and accept explicit arguments on instance calls, static calls and references.
+  Check inherited declarations, aliases, bounds and conflicting argument types through the compiler and editor queries.
+- Follow a returned callback through a generic static method.
+  Separate the effects of creating the callback from those of invoking it.
+- Limit a [static method effect](row-polymorphism.md#static-method-effects) to one receiver and one ordered set of known data types.
+  Reject a call at a different specialization even if its host calls match.
+- Compare the reported effects and paths with executed Wasm programs.
+  Require the generated examples to catch a checker that ignores the selected types.
 
 ## v0.5.1 release milestone
 

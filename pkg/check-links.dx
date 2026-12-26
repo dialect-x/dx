@@ -10,8 +10,10 @@
 (import std/iter)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/path)
 (import std/result)
+(import std/semver)
 (import std/set)
 (import std/text)
 (import std/vector)
@@ -55,6 +57,21 @@
     (_ (let parsed (link/read file (try/result (read state file)))
       (do (map/put (get state pages) file parsed) (variant _ Ok parsed))))))
 
+; A release body has no repository directory for resolving a relative link.
+; Resolve this tag's source URLs locally and keep other URLs outside the check.
+(fn/private release-page [(file text/T) (source text/T) (tag text/T)] link/Page
+  (let prefixes (array/literal text/T
+    (text/format "https://github.com/dialect-x/dx/blob/" tag "/")
+    (text/format "https://github.com/dialect-x/dx/tree/" tag "/")
+    (text/format "https://raw.githubusercontent.com/dialect-x/dx/" tag "/"))
+    (link/read-with source (lambda [name]
+      (match (array/find prefixes (lambda [prefix] (text/starts-with name prefix)))
+        ((Some prefix)
+          (variant _ Some (text/slice-code-units name (text/code-unit-length prefix) (text/code-unit-length name))))
+        (_ :when (text/= name "") (variant _ Some file))
+        (_ :when (or (text/contains name ":") (text/starts-with name "//")) (variant _ None))
+        (_ (variant _ Some "")))))))
+
 (fn/private missing-heading [(file text/T) (doc link/Page) (fragment text/T)] text/T
   (let candidates (array/filter (set/values (get doc headings)) (lambda [name] (text/one-edit-apart name fragment)))
     (match candidates
@@ -64,6 +81,7 @@
 (fn/private check [(state State) (item link/T) (counts Counts)] (result/T unit/T text/T)
   (let/* [
     (target (get item path))
+    (_ (if (text/= target "") (raise "use a full URL for release notes") ()))
     (fragment (get item fragment))
     (directory (set/contains (get state directories) target))]
     (if (text/= fragment "")
@@ -167,13 +185,42 @@
         (_ ()))
       (report state inside))))
 
+(fn/private release [(tag text/T)] unit/T
+  (let/* [
+    (_ (if (and (text/starts-with tag "v")
+      (result/is-ok (semver/try-parse (text/slice-code-units tag 1 (text/code-unit-length tag))))) ()
+      (do (cli/eprintln "Expected a release tag such as v1.2.3") (cli/exit 1))))
+    (file (text/format "releases/" tag ".md"))
+    (state (new State (set/create) (set/create) (map/create) false))
+    (counts (new Counts 0 0 0))
+    (_ (inventory state))]
+    (do
+      (match (read state file)
+        ((Err why) (fail state why))
+        ((Ok source)
+          (do
+            (map/put (get state pages) file (release-page file source tag))
+            (inspect state file counts))))
+      (report state counts))))
+
+(fn/private dispatch [(all-first bool/T) (start (option/T text/T)) (limit (option/T i32/T))
+  (selection (pair/T (option/T text/T) (array/T text/T)))] unit/T
+  (match selection
+    ([(None) paths] (run all-first start limit paths))
+    ([(Some tag) (:array)] :when (and (! all-first) (option/is-none start) (option/is-none limit)) (release tag))
+    (_ (do (cli/eprintln "--release takes a tag and no other arguments") (cli/exit 1)))))
+
 ; Checks local links and optionally the distance from an index to each selected page.
 ; With `--all-first`, reports the whole inventory before applying the requested selection.
+; With `--release TAG`, checks source links in the release body against the tagged checkout.
 (fn main [] unit/T
   (cli/parse-as "check-links" "Check local Markdown links and fragments."
     (command/combine4
       (command/flag "all-first" :help "Check all local links first and report both totals on success.")
       (command/option "from" :label "INDEX" :help "Require a path from this index to every selected page.")
       (command/integer "depth" :min 0 :help "Limit the number of links from the index supplied with --from.")
-      (command/rest "path" "Markdown file or directory under the granted root.")
-      run)))
+      (command/combine
+        (command/option "release" :label "TAG" :help "Check the release notes for this tag.")
+        (command/rest "path" "Markdown file or directory under the granted root.")
+        pair/make)
+      dispatch)))

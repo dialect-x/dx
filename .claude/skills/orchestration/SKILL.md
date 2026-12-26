@@ -73,6 +73,8 @@ For a [line protocol](../../../tests/portable-check.sh) behind a shell, wait for
 Compare the exact replies with the previous host because Bash can silently join the bytes on either side of NUL.
 For a [terminal interrupt](../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
 For an [installer change](../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
+Keep one checker open across those failures and verify that it sees a dependency error and its repair.
+When changing the session host, exercise the installed Linux checker with Node blocked under both Bash 5 and an older Bash that uses named pipes.
 Use a linked `TMPDIR` and check relative and absolute source names through a linked project directory with Node blocked.
 For a [binary session](../../../tests/portable-check.sh), send adjacent payloads in one write and check the final delimiter on both platforms.
 Include the failing command or missing reply in a timeout diagnostic so the next run can isolate the stalled exchange.
@@ -87,7 +89,11 @@ When dividing [command checks](../../../tools/release-group.dx) across runners, 
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
 For a timeout on the first checkout request, repeat the hosted groups with a cold engine cache and the same worker count on fewer CPUs.
 Time automatic compiler selection separately from the warm requests before changing a deadline.
-For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
+Review a [planned release](../../../docs/spec/organization.md#publishing-a-milestone) against a complete user workflow.
+Group its related changes in one milestone and keep later prototypes unversioned.
+Before tagging, check every exit condition in the [roadmap](../../../docs/spec/milestones.md#release-roadmap).
+Match the tag to the tested commit and compare the public downloads with the local package.
+Run `tools/check-docs.sh --links --release TAG` in that checkout because relative links in the source file can break on the release page.
 Run [archive checks](../../../tests/release.sh) from a clean copy of the artifact's revision when editing package tests.
 The runner loads child scripts as it goes and a newer test can call a helper missing from the archive.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
