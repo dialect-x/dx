@@ -127,6 +127,13 @@ if [[ ${1-} == --version ]]; then
   compiler_version "$@"
   exit
 fi
+# Bash can inherit a logical PWD such as /var on macOS while the workspace grant uses /private/var.
+# Resolve the caller and installation before joining relative names or comparing directory grants.
+if [[ ! -f $repo/tools/bootstrap.sh ]]; then
+  cd -P -- .
+  repo=$(cd -P -- "$repo" && printf '%s/' "$PWD")
+  repo=${repo%/}
+fi
 has_shebang() {
   local LC_ALL=C prefix
   # A NUL ends the two-byte probe so Bash cannot skip it.
@@ -2414,6 +2421,12 @@ if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
 else
   if [[ $mode == check && $stdio == 0 && $entry == ../* ]]; then relative_query "$entry" || :; fi
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
+  # An absolute input can still use the caller's logical directory after cd -P.
+  # Resolve its parent like sourceLayout and leave the leaf for the usual link and grant checks.
+  if [[ ! -f $repo/tools/bootstrap.sh && ${entry%/*} != "$PWD" ]]; then
+    lexical_source "$entry"
+    if physical_directory "${resolved%/*}/"; then entry=${root%/}/${resolved##*/}; fi
+  fi
   # Normalize parent components without turning a directory link into a direct toolchain path.
   if [[ ( $stdio == 1 || -n $native_once ) && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     lexical_source "$entry"

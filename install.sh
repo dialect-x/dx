@@ -110,10 +110,11 @@ LAUNCH
   "$stage/launch" help std/array/map >/dev/null
   (
     unset DX_COMPILER
-    cd "$work" || exit 1
+    cd -P -- "$work" || exit 1
     printf '%s\n' '(import std/array)' '(fn main [] unit/T ())' > smoke.dx || exit 1
     export DX_CACHE_DIR="$PWD/cache"
-    "$stage/launch" run smoke.dx || exit 1
+    "$stage/launch" run smoke.dx ||
+      { echo 'The installed dX launcher failed to run the smoke program.' >&2; exit 1; }
     if [[ -x $tools/lib/build-host ]]; then
       [[ $("$stage/launch" check --stdio smoke.dx <<<check) == '{"ok":true}' ]] &&
         [[ $("$stage/launch" build --stdio smoke.dx -o smoke.wasm <<<build) == '{"ok":true}' ]] ||

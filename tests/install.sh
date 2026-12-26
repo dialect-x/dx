@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
-set -euC -o pipefail
+set -EeuC -o pipefail
+trap 'echo "Managed installer check failed at ${BASH_SOURCE[0]}:$LINENO (status $?)." >&2' ERR
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 export RELEASE=$(cd -- "$1" && pwd)
 sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 unset WASMTIME_C_API
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+# Keep the managed home and scratch directories behind a link even on hosts with a physical TMPDIR.
+mkdir "$scratch/physical"
+ln -s physical "$scratch/linked"
+work=$scratch/linked
+export TMPDIR=$work
 export HOME="$work/home with spaces" DX_CACHE_DIR="$work/cache"
 unset DX_COMPILER
 mkdir -p "$HOME/.local/bin" "$work/bin"
 export PATH="$HOME/.local/bin:$work/bin:$PATH"
 cd "$work"
+# Bash 3.2 needs explicit exits on failed double-bracket assertions.
 cat > bin/curl <<'FAKE'
 #!/usr/bin/env bash
 set -eu
 while [[ $1 != https://* ]]; do shift; done
-[[ $1 == https://github.com/dialect-x/dx/releases/latest/download/* && $2 == -o ]]
+[[ $1 == https://github.com/dialect-x/dx/releases/latest/download/* && $2 == -o ]] || exit 1
 case ${FAULT-}:${1##*/} in
   invalid:*.sha256) printf 'not a digest\n' > "$3" ;;
   mismatch:*.sha256) printf '%064d  dx-tools.tar.gz\n' 0 > "$3" ;;
@@ -38,22 +45,22 @@ fi
 bin=$HOME/.local/bin/dx
 echo existing > "$bin"
 if bash < "$repo/install.sh"; then exit 1; fi
-[[ $(cat "$bin") == existing ]]
+[[ $(cat "$bin") == existing ]] || exit 1
 rm "$bin"
 ln -s /missing "$bin"
 if bash < "$repo/install.sh"; then exit 1; fi
-[[ $(readlink "$bin") == /missing ]]
+[[ $(readlink "$bin") == /missing ]] || exit 1
 rm "$bin"
 bash < "$repo/install.sh"
 current=$(readlink "$bin")
 dx help --sexp std/array/map | grep -F '(member "std/array/map"'
 dx upgrade --help | grep -F 'dx upgrade'
 dx upgrade
-[[ $(readlink "$bin") == "$current" ]]
+[[ $(readlink "$bin") == "$current" ]] || exit 1
 mkdir caller
 for fault in offline invalid mismatch; do
   if env FAULT="$fault" work="$PWD/caller" stage="$PWD/caller" link="$PWD/caller" dx upgrade; then exit 1; fi
-  [[ -d caller && $(readlink "$bin") == "$current" ]]
+  [[ -d caller && $(readlink "$bin") == "$current" ]] || exit 1
 done
 # A valid archive checksum cannot establish that the packaged compiler works.
 mkdir broken
@@ -70,8 +77,8 @@ pack_fixture() (
 )
 pack_fixture broken
 if RELEASE="$work/broken" dx upgrade 2> broken.log; then exit 1; fi
-[[ -s broken.log && $(readlink "$bin") == "$current" ]]
-[[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
+[[ -s broken.log && $(readlink "$bin") == "$current" ]] || exit 1
+[[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]] || exit 1
 # The toolchain must also run the smoke program before replacing the old launcher.
 mkdir rejected
 mv broken/dx-tools rejected/
@@ -89,8 +96,9 @@ chmod +x rejected/dx-tools/dx
 pack_fixture rejected
 if RELEASE="$work/rejected" dx upgrade 2> rejected.log; then exit 1; fi
 grep -Fxq 'Simulated smoke failure' rejected.log
-[[ $(readlink "$bin") == "$current" && -x $current ]]
-[[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
+grep -Fxq 'The installed dX launcher failed to run the smoke program.' rejected.log
+[[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
+[[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]] || exit 1
 dx help run >/dev/null
 # Make the installed checksum stale while keeping a running process on the old tree.
 echo old >| "${current%/*}/archive.sha256"
@@ -110,26 +118,27 @@ FAIL
   if dx upgrade 2> rename.log; then exit 1; fi
   grep -Fqx 'Simulated launcher rename failure' rename.log
   rm bin/mv
-  [[ $(readlink "$bin") == "$current" && -x $current ]]
-  [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
-  [[ -z $(find "$HOME/.local/bin" -name '.dx.*' -print -quit) ]]
+  [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
+  [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]] || exit 1
+  [[ -z $(find "$HOME/.local/bin" -name '.dx.*' -print -quit) ]] || exit 1
   dx help run >/dev/null
 fi
 dx upgrade
 updated=$(readlink "$bin")
-[[ $updated != "$current" && -x $current ]]
+[[ $updated != "$current" && -x $current ]] || exit 1
 cmp "$RELEASE/dx.wasm" "${updated%/*}/dx-tools/lib/dx.wasm"
 read -r selected _ < "$RELEASE/dx.wasm.sha256"
-[[ $(dx --version) == "dX $(cat "$repo/tools/version.txt") sha256:$selected" ]]
+[[ $(dx --version) == "dX $(cat "$repo/tools/version.txt") sha256:$selected" ]] || exit 1
 dx upgrade
-[[ $(readlink "$bin") == "$updated" ]]
+[[ $(readlink "$bin") == "$updated" ]] || exit 1
 printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > sample.dx
 chmod +x sample.dx
-[[ $(./sample.dx) == 42 ]]
-[[ $(dx run sample.dx) == 42 ]]
+[[ $(./sample.dx) == 42 ]] || exit 1
+[[ $(dx run sample.dx) == 42 ]] || exit 1
 if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
   # Check the managed launcher first and then set aside the fallback scripts in a separate copy.
-  (
+  # Bash 3.2 propagates failure from a function call even when it would ignore a bare subshell.
+  check_portable_install() (
     source "$repo/tests/release-loop.sh"
     check_portable_example
     work=$work/standalone
@@ -138,17 +147,18 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
     for script in "$work/dx-tools/tools/"*.mjs; do
       if [[ -f $script ]]; then mv "$script" "$work/fallbacks/"; fi
     done
-    [[ -z $(find "$work/dx-tools" \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print -quit) ]]
+    [[ -z $(find "$work/dx-tools" \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print -quit) ]] || exit 1
     export PATH="$work/dx-tools:$PATH"
-    [[ $(command -v dx) == "$work/dx-tools/dx" ]]
+    [[ $(command -v dx) == "$work/dx-tools/dx" ]] || exit 1
     check_portable_example
     check_effect_example
     check_component_target "$work/dx-tools/lib/dx.wasm"
     check_git_fetch "$work/dx-tools/lib/dx.wasm"
   )
+  check_portable_install
 fi
 if [[ $OSTYPE == darwin* ]]; then
-  [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
+  [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]] || exit 1
   printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx
   dx test answer.test.dx | grep -F '1 passed, 0 failed'
 fi
@@ -172,6 +182,9 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx
   # Repeat the packaged workflows through the upgraded symlink in an external project.
   (
+    # The native checks compare absolute diagnostics with the physical paths reported by the host.
+    work=$(cd -P -- "$work" && pwd -P)
+    cd -P -- "$work"
     mkdir "managed project"
     cd "managed project"
     [[ $(command -v dx) == "$bin" ]]
@@ -201,5 +214,5 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     [[ ! -s $HOME/node.log ]]
   )
 fi
-[[ ! -s $HOME/node.log ]]
+[[ ! -s $HOME/node.log ]] || { cat "$HOME/node.log" >&2; exit 1; }
 echo 'Managed dX installation, upgrade and failed downloads passed'

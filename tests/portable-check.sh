@@ -3,7 +3,7 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 root=$(cd -- "$1" && pwd -P)
-[[ ! -e $root/lib/build-host ]]
+[[ ! -e $root/lib/build-host ]] || exit 1
 work=$(mktemp -d)
 work=$(cd -- "$work" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
@@ -16,6 +16,27 @@ printf '%s\n' '(fn f [] i32/T 42)' > project/main.dx
 printf '%s\n' '(library "numbers" (expose api))' > dependency/lib.dx
 printf '%s\n' '(fn value [] i32/T 42)' > dependency/api.dx
 cp "$root/lib/dx.wasm" pinned.wasm
+# On macOS a caller under /var can refer to the same workspace through /private/var.
+# Test both relative and absolute names while preserving the workspace boundary.
+mkdir physical
+ln -s physical "linked project"
+ln -s ../physical project/redirect
+ln -s "$root" "linked tools"
+printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > physical/answer.dx
+printf '%s\n' '(test "answer" (= 42 42))' > physical/answer.test.dx
+cd "linked project"
+launcher="$work/linked tools/dx"
+[[ $("$launcher" run answer.dx) == 42 ]] || exit 1
+"$launcher" check --workspace . "$PWD/answer.dx"
+"$launcher" build --compiler "$work/pinned.wasm" "$PWD/answer.dx" -o answer.wasm
+[[ $(wasmtime answer.wasm) == 42 ]] || exit 1
+"$launcher" test | grep -F '1 passed, 0 failed' >/dev/null
+printf '%s\n' '(fn main [] unit/T 42)' > invalid.dx
+if "$launcher" check invalid.dx > out 2> err; then exit 1; fi
+grep -Fxq "$(pwd -P)/invalid.dx:1:20: function result expects unit/T, got i32/T" err
+if "$launcher" check --workspace "$work/project" "$work/project/redirect/answer.dx" >| out 2>| err; then exit 1; fi
+grep -Fxq 'Expected an entry inside the granted workspace' err
+cd "$work"
 start_session() {
   mkfifo requests replies
   "$root/dx" "$@" < requests > replies 2>| errors &
@@ -92,7 +113,7 @@ mv result.wasm saved.wasm
 ln project/leaf.dx result.wasm
 printf 'build\n' >&3
 reply "$bad"
-[[ project/leaf.dx -ef result.wasm ]]
+[[ project/leaf.dx -ef result.wasm ]] || exit 1
 cmp saved.dx project/leaf.dx
 rm result.wasm
 cp saved.wasm result.wasm
@@ -149,7 +170,7 @@ exec 3>&-
 reply "$listed"
 reply "$passed"
 finish_session
-[[ $(<workers) == worker ]]
+[[ $(<workers) == worker ]] || exit 1
 
 # Only a library may resolve a sibling dependency through the workspace.
 printf '%s\n' '(import dep/api)' '(test "dependency" (= (compile (api/value)) 42))' > project/library.test.dx

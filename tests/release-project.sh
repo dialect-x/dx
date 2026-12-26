@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euC -o pipefail
+set -EeuC -o pipefail
+trap 'echo "Packaged project check failed at ${BASH_SOURCE[0]}:$LINENO (status $?)." >&2' ERR
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
 release=$(cd -- "$1" && pwd)
 work=$(mktemp -d)
@@ -31,16 +32,17 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
   bash "$tests/markdown-input.sh" "$bundle"
   bash "$tests/guest-output.sh" "$bundle" "$work/guest-output"
 fi
-[[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]]
+[[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]] || exit 1
 # Exercise the installed bundle’s own cache even when the caller redirects builds.
 unset DX_COMPILER DX_CACHE_DIR
 export WASMTIME_C_API=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"
-[[ $(command -v dx) == "$bundle/dx" ]]
+[[ $(command -v dx) == "$bundle/dx" ]] || exit 1
 source "$tests/release-loop.sh"
 if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
-  (
+  # Call a function so Bash 3.2 stops the parent script if the subshell fails.
+  check_portable_project() (
     work=$work/portable
     mkdir "$work"
     check_portable_example
@@ -48,6 +50,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
     check_git_fetch "$bundle/lib/dx.wasm"
     check_component_target "$bundle/lib/dx.wasm"
   )
+  check_portable_project
 fi
 check_component_example
 check_reader_example
