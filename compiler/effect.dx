@@ -2460,7 +2460,7 @@
             (results (exits bindings inner body :errors errors :reachable true))
             (stack (match errors
               ((Some items) :when (> (vector/length items) 0)
-                (ref/nullable (variant Parent Exits output (list/of-array (array/of-vector items)) (ref/null Parent))))
+                (ref/nullable (variant Parent Exits output (list/of-vector items) (ref/null Parent))))
               (_ (ref/null Parent))))]
             (stable-result tokens (branches bindings inner results stack))))))
     (_ (variant _ Closure))))
@@ -4700,7 +4700,7 @@
           ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Text _) (Vector128 _)
             (Simd _ _ _) (Function _ _) (Native _ _) (Lambda _ _) (Local _) (Get _ _ _) (Do _) (If _ _ _) (Primitive _ _)) ())
           (_ (array/set complete 0 false)))) :nested false)
-      (and (array/get complete 0) (row-targets aliases (list/of-array (array/of-vector calls)) targets)))))
+      (and (array/get complete 0) (row-targets aliases (list/of-vector calls) targets)))))
 
 ; A sequence has the union of its invocation effects.
 ; Each synthetic wildcard arm contributes a target without excluding the following calls.
@@ -5571,7 +5571,7 @@
         (values (exits bindings scope expr :errors errors :reachable true))
         ; Share the normalized error targets used by the construction walk.
         (failures (match errors
-          ((Some out) (list/of-array (array/of-vector out)))
+          ((Some out) (list/of-vector out))
           ; The factory prepends exits as it visits them.
           (_ (if deferred (list/reverse (get view propagated)) (list/empty)))))
         (parents (match failures
@@ -5842,7 +5842,7 @@
             (target (variant Known Direct (single (if granted (variant _ Closure) (variant _ Unknown)))))
             (value (if (text/= tag "") target (try/result (case-grant ctx type tag target))))]
             (variant _ Ok (vector/push inputs (new Callback slot value))))))))))]
-    (variant _ Ok (list/of-array (array/of-vector inputs)))))
+    (variant _ Ok (list/of-vector inputs))))
 
 ; Prove only the selected payload so one case cannot authorize its sibling.
 (fn/private prove-case [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)

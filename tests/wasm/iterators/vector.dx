@@ -1,4 +1,5 @@
 (import std/iter)
+(import std/list)
 (import std/vector)
 
 ; Creates an empty vector.
@@ -40,3 +41,14 @@
 ; Reads the current vector after a successful or failed append.
 (fn read [(index i32/T)] i32/T
   (vector-get (ref/require-non-null (global/get active)) index))
+
+(fn/private fill [(items (vector/T i32/T)) (i i32/T) (n i32/T)] unit/T
+  (if (= i n) () (do (vector/push items i) (fill items (+ i 1) n))))
+
+; Returns the number of consecutive indices in a list copied from a full vector.
+(fn snapshot [(n i32/T)] i32/T
+  (let items (vector/with-capacity n 0)
+    (do
+      (fill items 0 n)
+      (list/fold (list/of-vector items) 0 (lambda [next value]
+        (if (= next value) (+ next 1) (trap)))))))

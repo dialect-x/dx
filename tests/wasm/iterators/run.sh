@@ -10,3 +10,11 @@ compile_fixture selection-model.dx std/*.dx >"$work/selection-model.wasm"
 compile_fixture vector.dx std/*.dx >"$work/vector.wasm"
 { binary_module vector; cat tests/wasm/iterators/vector.wast; } >"$work/vector.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/vector.wast"
+
+# The vector and list fit together but an intermediate array would exceed the fixed heap.
+{
+  binary_module vector
+  echo '(assert_return (invoke "snapshot" (i32.const 131073)) (i32.const 131073))'
+} >"$work/snapshot.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
+  -O gc-heap-initial-size=3932160,gc-heap-reservation=3932160,gc-heap-may-move=n "$work/snapshot.wast"

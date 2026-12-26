@@ -118,7 +118,9 @@ Subsequent changes to the collection leave the cursor intact, and mutations to a
 
 For conversions, import the destination package.
 `array/of-list` and `list/of-array` copy the elements in order.
-Replacing an entry in an array leaves the list intact, and shared elements retain their identity.
+`array/of-vector` and `list/of-vector` copy only the occupied elements in order.
+Appending to the vector or replacing a slot in the array leaves the list intact.
+Shared elements retain their identity.
 `list/of-iter`, `array/of-iter`, `vector/of-iter`, `map/of-iter` and `set/of-iter` consume the cursor from its current position.
 A vector preserves pull order and supports appending further items with `vector/push`.
 A map collects `pair/T` entries, with the key first.

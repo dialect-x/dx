@@ -4,6 +4,7 @@
 (import std/result)
 (import std/order)
 (import std/pair)
+(import std/vector)
 
 ; Shares tails between immutable sequences.
 ; Represents a list as Empty or a Link containing the head and tail.
@@ -293,3 +294,13 @@
 ; Copies elements in order with index zero at the head.
 (fn (of-array Item) [(items (array/T Item))] (T Item)
   (prepend-array-prefix items (array/length items) (empty)))
+
+(fn/private (prepend-vector-prefix Item) [(items (vector/T Item)) (end i32/T) (rest (T Item))] (T Item)
+  (if (= end 0) rest
+    (let i (- end 1)
+      (prepend-vector-prefix items i (prepend (vector/get items i) rest)))))
+
+; Copies the occupied vector elements in order while preserving their identity.
+; Later appends leave the list unchanged.
+(fn (of-vector Item) [(items (vector/T Item))] (T Item)
+  (prepend-vector-prefix items (vector/length items) (empty)))

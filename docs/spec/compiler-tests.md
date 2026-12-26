@@ -191,6 +191,7 @@ The [program tests](../../compiler/program.test.dx) distinguish exception payloa
 The [import tests](../../tests/standalone/import.test.dx) exercise qualified short-circuit operators and indexed conversions through aliased iterators.
 Run `tests/run-wasm.sh iterators` to check [shared cursors](../../tests/wasm/iterators/check.dx), queue identity and callback order across Wasm modules without Node.
 The [vector trap checks](../../tests/wasm/iterators/vector.wast) reuse the same vector after each rejected append to detect partial writes.
+The [snapshot check](../../tests/wasm/iterators/vector.dx) converts 131,073 consecutive indices with `list/of-vector` and checks their order in a fixed 3,840 KiB heap with collection disabled.
 The [alias tests](../../tests/standalone/alias.test.dx) exercise derived operations on opaque keys and reordered generic arguments.
 The [CLI diagnostics](../../tests/wasm/cli-diagnostics/names.dx) locate visitor errors in local and imported code.
 The [trait diagnostics](../../tests/wasm/cli-diagnostics/traits.dx) trace nested requirements through fields, payloads and handwritten implementations.

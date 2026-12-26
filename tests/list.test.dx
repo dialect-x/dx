@@ -6,6 +6,7 @@
 (import std/option)
 (import std/order)
 (import std/result)
+(import std/vector)
 
 (test "empty lists compare equal to zero and greater than negative counts"
   (let xs ((list/empty bool/T))
@@ -15,6 +16,37 @@
       (match (list/compare-length xs 1) ((Less) true) (_ false)))))
 
 (struct Item [])
+
+(test "vector snapshots skip spare capacity and retain repeated references"
+  (let/* [
+    (a (new Item))
+    (b (new Item))
+    (xs (vector/with-capacity 4 b))
+    (empty (list/of-vector xs))
+    (_ (vector/push xs a))
+    (_ (vector/push xs b))
+    (_ (vector/push xs a))
+    (saved (list/of-vector xs))]
+    (do
+      (vector/append xs xs)
+      (and (= (vector/length xs) 6)
+        (match empty ((Empty) true) (_ false))
+        (match saved
+          ((Link x (Link y (Link z (Empty)))) (and (ref/same x a) (ref/same y b) (ref/same z a)))
+          (_ false))))))
+
+(test "vector snapshots agree with the original array" [seed]
+  (let/* [
+    (items (gen/sample (gen/array (gen/below 100) 129) seed))
+    (xs (vector/of-iter (iter/of-array items)))]
+    (equal/same (list/of-vector xs) (list/of-array items))))
+
+(test "vector snapshots preserve a long prefix across a growth boundary"
+  (let/* [
+    (xs (vector/of-iter (iter/range 0 65537)))
+    (items (list/of-vector xs))]
+    (and (= (list/length items) 65537)
+      (equal/same items (list/of-iter (iter/range 0 65537))))))
 
 (test "length checks need no element ordering and preserve shared tails"
   (let/* [

@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-Run `tests/run-wasm.sh import-sections import-section-command` to check the [Wasm import reader](docs/spec/compiler-tests.md) without Node.
-The driver checks compact groups, ordinary import descriptors and every possible fifth byte of a signed 33-bit heap type.
+Use [`list/of-vector`](.claude/skills/dx/references/standard-library/collections.md) to snapshot the occupied vector elements in order.
+The compiler uses this conversion for effect checking without allocating an intermediate array.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
