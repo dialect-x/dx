@@ -3,6 +3,7 @@
 set -euCo pipefail
 [[ $# == 2 && $1 == --compiler ]] || exit 2
 [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]] || exit 0
+source "$PWD/tests/release-loop.sh"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 # Exercise the logical names a shell on macOS can inherit through /var.
@@ -221,6 +222,14 @@ grep -Fq 'library-input.dx:' error
 [[ $(DX_COMPILER="$compiler" "$dx" run main.dx) == 42 ]] || exit 1
 cp -p original "$source_file"
 [[ $("$dx" run main.dx) == 42 ]] || exit 1
+# Run the same external projects as the extracted and upgraded toolchains.
+checkout_examples() (
+  export PATH="$checkout:$PATH"
+  [[ $(command -v dx) == "$dx" ]] || exit 1
+  check_archive_example "$plain"
+  check_script_example
+)
+checkout_examples
 printf '%s\n' '(library "portable" (target sample (command "main.dx")))' > lib.dx
 [[ $("$dx" run --target sample) == 42 ]] || exit 1
 rm lib.dx

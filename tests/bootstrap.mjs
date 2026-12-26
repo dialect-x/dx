@@ -126,7 +126,7 @@ async function verify() {
   const files = [
     'dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'README.md',
     '.claude-plugin/marketplace.json', 'plugins/dx-language/plugin.json', 'plugins/dx-language/skills/dx/SKILL.md',
-    'docs/guide/component.md', 'docs/spec/components.md',
+    'docs/guide/component.md', 'docs/guide/installation.md', 'docs/spec/components.md',
   ]
   if (includeNative) files.push('Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'releases/v0.5.0.md')
   for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {

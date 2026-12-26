@@ -314,16 +314,20 @@ It calculates how many items remain after filling a shipment.
 (fn main [] unit/T (cli/println (remaining 71 9)))
 ```
 
-Run the tests, send two checks through the same compiler session and build with an explicit compiler.
+Run the program and check the calculation independently with the bundled compiler.
+Then run the tests, send two checks through the same compiler session and build with that compiler.
 
 ```sh
+./dx-tools/dx run stock.dx
+./dx-tools/dx eval --compiler "$PWD/dx-tools/lib/dx.wasm" '(- 71 (* 9 6))'
 ./dx-tools/dx test stock.dx
 printf 'check\ncheck\n' | ./dx-tools/dx check --stdio stock.dx
 ./dx-tools/dx build --compiler "$PWD/dx-tools/lib/dx.wasm" stock.dx -o stock.wasm
 wasmtime stock.wasm
 ```
 
-Both tests pass, the session returns two `{"ok":true}` replies and the program prints `17`.
+The program prints `17` and the calculation gives `17 : i32/T`.
+Both tests pass, the session returns two `{"ok":true}` replies and the built command prints `17`.
 
 ### Repeat commands after an edit
 

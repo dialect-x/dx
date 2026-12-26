@@ -89,6 +89,8 @@ The [archive test](../../tests/release.sh) blocks Node, npm and npx throughout t
 It checks both published digests and the release channel before running two independent checks.
 The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
 The project check [reproduces the extracted toolchain](../guide/compiler.md#reproduce-a-downloaded-toolchain) before the first installed command can change it.
+The [fresh checkout](../../tests/checkout-portable.sh), archive and upgraded launcher exercise the same [shipment program](../guide/installation.md#test-the-unpacked-archive) and [imported value](../guide/installation.md#repeat-commands-after-an-edit).
+The checks preserve the edited import's size and timestamp, require both cases to fail and compare both output streams after restoring the file.
 The [offline check](../../tests/offline-help.sh) runs `dx --version` with only Bash and a checksum reader on the search path.
 Compare the selected digest with the compiler bytes and reject an unavailable override.
 In a portable rehearsal, the help verifier reads the captured pages through a Wasmtime directory grant without the C SDK.

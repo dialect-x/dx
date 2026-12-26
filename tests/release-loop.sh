@@ -111,14 +111,31 @@ check_script_example() (
   cd "$work/script example"
   release_example "$page" lisp 1 > state.dx
   release_example "$page" lisp 2 > app.dx
+  release_example "$page" lisp 3 > pick.test.dx
   dx check app.dx
   expect 42 dx run app.dx
   dx check app.dx
   expect 42 dx run app.dx
+  dx test pick.test.dx > before 2> before.err
+  grep -Fxq '2 passed, 0 failed, 0 file errors' before
+  grep -Fxq first before
+  grep -Fxq second before.err
   sed 's/42/43/' state.dx > updated.dx
+  touch -r state.dx updated.dx
   mv updated.dx state.dx
   dx check app.dx
   expect 43 dx run app.dx
+  local status=0
+  dx test pick.test.dx > after 2> after.err || status=$?
+  [[ $status == 1 ]] || exit 1
+  grep -Fxq '0 passed, 2 failed, 0 file errors' after
+  grep -Fxq first after
+  grep -Fxq second after.err
+  release_example "$page" lisp 1 >| state.dx
+  dx test pick.test.dx > restored 2> restored.err
+  cmp before restored
+  cmp before.err restored.err
+  expect 42 dx run app.dx
 )
 
 # Check the documented clock calls through both compiler selections.
@@ -140,6 +157,8 @@ check_archive_example() (
   mkdir "$work/archive example"
   cd "$work/archive example"
   release_example "$page" dx > stock.dx
+  expect 17 dx run stock.dx
+  expect '17 : i32/T' dx eval --compiler "$1" '(- 71 (* 9 6))'
   expect $'ok stock.dx · two full boxes\nok stock.dx · one spare\n2 passed, 0 failed, 0 file errors' dx test stock.dx
   printf 'check\ncheck\n' | expect $'{"ok":true}\n{"ok":true}' dx check --stdio stock.dx
   dx build --compiler "$1" stock.dx -o stock.wasm
