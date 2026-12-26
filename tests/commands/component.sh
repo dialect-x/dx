@@ -4,7 +4,7 @@ set -euo pipefail
 unset CDPATH
 cd -- "$(dirname -- "$0")/../.."
 
-exec python3 -I - <<'PYTHON'
+exec python3 -I - "$@" <<'PYTHON'
 import hashlib
 import json
 import os
@@ -1396,10 +1396,13 @@ def adapter_pair(root, name, contract, targets=("provider", "bridge")):
         put(folder / "wit/api.wit", contract)
         put(folder / "lib.dx", f'''(library "{name}-{target}"
           (target entry (component "adapter.dx") (world "demo:{name}/{target}@1.0.0")))'''.encode())
-        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(folder / "cache")})
-        command = ("deps", "--wit", "--target", "entry")
-        put(folder / "wit-type.dx", generate(0, *command, "--type-declarations").encode())
-        put(folder / "adapter.dx", generate(0, *command, "--export-adapters", "logic").encode())
+        # Reuse the tools across fixtures in this temporary directory.
+        generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(root.parent / "adapter-cache")})
+        generate(0, "deps", "--wit", "--target", "entry", "--write-adapters", "logic")
+        modules = ["wit-type.dx", "adapter.dx"]
+        if target != "provider":
+            modules.append("incoming.dx")
+        generate(0, "fmt", "--check", *modules)
         packages[target] = (folder, generate)
     return packages
 
@@ -1435,8 +1438,6 @@ def compose_pair(root, name, packages, signatures):
     """Publishes the wire interface and links it into the bridge."""
     _, serve = packages["provider"]
     bridge, run = packages["bridge"]
-    serve(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
-    run(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
     stage = root / "stage"
     stage.mkdir()
     serve(0, "build", "--target", "entry", "-o", stage / "wire.wasm")
@@ -1500,8 +1501,7 @@ def choice_adapters(root):
     ((Err number) (variant _ Ok (f32/from-bits (i64/low-bits number))))))
 (fn wire--wide [(value wit-type/record--packet) {parameters}] wit-type/record--packet
   (new wit-type/record--packet (+ (get value right) extra-a0) (get value inner) (+ (get value left) extra-a13)))'''.encode())
-    bridge, run = packages["bridge"]
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    bridge, _ = packages["bridge"]
     delegates = "\n".join(
         f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
         for name, typ in {"turn": "(result/T f32/T i64/T)", **abi_types}.items())
@@ -1599,7 +1599,7 @@ def variant_adapters(root):
       }}'''.encode()
     packages = adapter_pair(root, "tagged", contract)
     provider, serve = packages["provider"]
-    bridge, run = packages["bridge"]
+    bridge, _ = packages["bridge"]
     declarations = (bridge / "wit-type.dx").read_text()
     assert declarations.count("(enum variant--signal (case-off) (case-DIM) (case-on))") == 1, declarations
     assert declarations.count("(enum variant--message ") == 1 and "envelope" not in declarations, declarations
@@ -1618,7 +1618,6 @@ def variant_adapters(root):
 (fn wire--enclose [(value wit-type/record--frame)] wit-type/record--frame value)
 (fn wire--wide [(value wit-type/variant--message) {parameters}] wit-type/variant--message
   (if (and {total}) value (trap)))'''.encode())
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     delegates = "\n".join(
         f"(fn root--{name} [(value wit-type/variant--{typ})] wit-type/variant--{typ} (incoming/wire--{name} value))"
         for name, typ in (("rotate", "signal"), ("send", "message"), ("widen", "broad"), ("LIMIT-u8", "narrow")))
@@ -1725,8 +1724,8 @@ def tuple_adapters(root):
         export check: func() -> u32;
       }}'''.encode()
     packages = adapter_pair(root, "products", contract)
-    provider, serve = packages["provider"]
-    bridge, run = packages["bridge"]
+    provider, _ = packages["provider"]
+    bridge, _ = packages["bridge"]
     declarations = (bridge / "wit-type.dx").read_text()
     assert declarations.count("(struct (tuple--3 A0 A1 A2) [(item-0 A0) (item-1 A1) (item-2 A2)])") == 1, declarations
     assert "tuple--2" not in declarations, declarations
@@ -1757,7 +1756,6 @@ def tuple_adapters(root):
   (pair/make (text/format (get value first) "!") (i64/+ (get value second) (i64/literal "1"))))
 (fn wire--wide [(value {types["wide"]})] {types["wide"]}
   (new wit-type/tuple--{count} {reverse}))'''.encode())
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     delegates = "\n".join(f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
                           for name, typ in types.items())
     put(bridge / "logic.dx", f'''(import std/array)
@@ -1842,7 +1840,7 @@ def list_adapters(root):
       }}'''.encode()
     packages = adapter_pair(root, "lists", contract)
     provider, serve = packages["provider"]
-    bridge, run = packages["bridge"]
+    bridge, _ = packages["bridge"]
     declarations = (bridge / "wit-type.dx").read_text()
     # Two functions and a record field share the text helper.
     assert declarations.count("(fn read-list--string ") == 1, declarations
@@ -1853,7 +1851,6 @@ def list_adapters(root):
         f"(fn wire--{name} [(value {typ})] {typ} " + ("(let last (- (array/length value) 1) (array/init (+ last 1) (lambda [index] (array/get value (- last index))))))" if name in reversed_items else "value)")
         for name, typ in types.items())
     put(provider / "logic.dx", f"{imports}\n(import wit-type)\n{bodies}".encode())
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     delegates = "\n".join(f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))" for name, typ in types.items())
     put(bridge / "logic.dx", f'''{imports}
 (import incoming)
@@ -1954,9 +1951,6 @@ def resource_adapters(root):
     packages = adapter_pair(root, "resources", contract, targets=("middle", "bridge"))
     middle, serve = packages["middle"]
     bridge, run = packages["bridge"]
-    for folder, generate in packages.values():
-        put(folder / "incoming.dx", generate(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
-        generate(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
     put(middle / "logic.dx", b'''(import std/array)
 (import std/option)
 (import std/text)
@@ -2078,8 +2072,8 @@ def exported_resources(root):
       world provider {{ export wire; }}
       world bridge {{ import wire; export check: func(mode: u32) -> u32; }}'''.encode()
     packages = adapter_pair(root, "stored", contract)
-    provider, serve = packages["provider"]
-    bridge, run = packages["bridge"]
+    provider, _ = packages["provider"]
+    bridge, _ = packages["bridge"]
     # The state module refers back to the generated types that import it.
     put(provider / "wit-state.dx", b'''(import std/option)
 (import wit-type)
@@ -2118,7 +2112,6 @@ def exported_resources(root):
 (fn wire--reuse [] text/T (wire--file--name (ref/require-non-null (global/get saved))))
 (fn wire--steal [(item wit-type/resource--file)] wit-type/resource--file item)
 (fn wire--destroyed [] (array/T text/T) (global/get log))''')
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/result)
 (import std/text)
@@ -2188,12 +2181,6 @@ def wrapped_resources(root):
       world bridge {{ import wire; export check: func() -> u32; }}'''.encode()
     targets = ("provider", "wrapper", "mixed", "bridge")
     packages = adapter_pair(root, "layered", contract, targets)
-    for target in targets:
-        package, run = packages[target]
-        if target != "provider":
-            put(package / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
-            run(0, "fmt", "--check", "incoming.dx")
-        run(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
     types = (packages["wrapper"][0] / "wit-type.dx").read_text()
     # Only the types that contain a resource need a version for each side.
     for name, count in (("record--entry", 1), ("record--export--entry", 1), ("variant--slot", 1), ("variant--export--slot", 1),
@@ -2334,7 +2321,6 @@ def async_functions(root):
   (if (text/= key "") (variant _ Err 7) (variant _ Ok (text/format (get (wit-type/state--store self) name) "/" key))))
 (fn wire--double [(values (array/T i32/T))] (array/T i32/T) (array/map values (lambda [value] (* value 2))))
 (fn wire--size [(value text/T)] i32/T (text/code-unit-length value))''')
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/pair)
 (import std/result)
@@ -2483,9 +2469,6 @@ def byte_streams(root):
     (2 (abandoned))
     (_ (let stream (incoming/wire--source 5)
       (do (wit-type/drop--stream--u8 stream) (size stream 1))))))''')
-    for package, build in (packages["wrapper"], packages["bridge"]):
-        put(package / "incoming.dx", build(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
-        build(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
     # The stream operations are named after the first function, but no program calls it or imports its interface.
     assert '"demo:flow/idle@1.0.0" "[async-lower][stream-read-0]unused"' in (bridge / "wit-type.dx").read_text()
     signatures = [(name, signature) for name, _, signature in functions]
@@ -2516,8 +2499,6 @@ def typed_streams(root):
     fixtures = Path("tests/fixtures/typed-stream")
     for target, (folder, _) in packages.items():
         put(folder / "logic.dx", (fixtures / f"{target}.dx").read_bytes())
-    bridge, run = packages["bridge"]
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     binary = compose_pair(root, "batches", packages, [
         ("measure", "async (data: stream<s16>) -> u32"),
         ("take", "async (data: stream, limit: u32) -> u32"),
@@ -2654,9 +2635,6 @@ def received_futures(root):
     (3 (do (wit-type/await--future--unit (incoming/wire--signal)) 76))
     (_ (let signal (incoming/wire--signal)
       (do (wit-type/await--future--unit signal) (wit-type/await--future--unit signal) 77)))))''')
-    for package, build in (packages["wrapper"], packages["bridge"]):
-        put(package / "incoming.dx", build(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
-        build(0, "fmt", "--check", "wit-type.dx", "adapter.dx", "incoming.dx")
     # The operations of the stream are numbered after those of the future.
     assert '"[async-lower][stream-read-1]status"' in (bridge / "wit-type.dx").read_text()
     signatures = [(name, signature) for name, _, signature in functions]
@@ -2687,7 +2665,7 @@ def started_calls(root):
       world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
     packages = adapter_pair(root, "begin", contract)
     provider, _ = packages["provider"]
-    bridge, run = packages["bridge"]
+    bridge, _ = packages["bridge"]
     put(provider / "logic.dx", b'''(import std/array)
 (import std/byte-array)
 (import std/option)
@@ -2706,7 +2684,6 @@ def started_calls(root):
 (fn wire--add [(left i32/T) (right i32/T)] i32/T (+ left right))
 (fn wire--note [(data (option/T wit-type/stream--u8))] unit/T
   (match data ((Some stream) (do (length stream 0) ())) (_ ())))''')
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     generated = (bridge / "incoming.dx").read_text()
     # Every asynchronous import has both forms.
     assert "(fn wire--total [" in generated and "(fn wire--total--start [" in generated
@@ -2818,7 +2795,7 @@ def created_futures(root):
       world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
     packages = adapter_pair(root, "supply", contract)
     provider, _ = packages["provider"]
-    bridge, run = packages["bridge"]
+    bridge, _ = packages["bridge"]
     label, extra = "wit-type/future--record--label", "wit-type/future--result--unit--string"
     put(provider / "logic.dx", f'''(import std/array)
 (import std/result)
@@ -2831,7 +2808,6 @@ def created_futures(root):
     (_ (wit-type/await--future--unit done))]
     (text/format text ":" (text/join (array/map ids text/of) ",") ":" more)))
 (fn wire--ignore [(value {label})] unit/T (wit-type/drop--future--record--label value))'''.encode())
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/result)
 (import std/text)
@@ -2883,7 +2859,7 @@ def returned_streams(root):
       world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
     packages = adapter_pair(root, "after", contract)
     provider, _ = packages["provider"]
-    bridge, run = packages["bridge"]
+    bridge, _ = packages["bridge"]
     values = " ".join(f"(+ seed {index})" for index in range(17))
     put(provider / "logic.dx", f'''(import std/array)
 (import std/byte-array)
@@ -2913,7 +2889,6 @@ def returned_streams(root):
 (fn wire--spread [(seed i32/T)] wit-type/record--wide (new wit-type/record--wide {values} "wide"))
 (fn wire--log [] text/T (let all (global/get events) (do (global/set events "") all)))
 (fn wire--misplaced [] unit/T (wit-type/after-return (lambda [] ())))'''.encode())
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     put(bridge / "logic.dx", b'''(import std/byte-array)
 (import std/option)
 (import std/pair)
@@ -3052,7 +3027,6 @@ def created_streams(root):
     (if (= mode 1)
       (if (and first (! second) (! third) (= total 14) (= sum 65)) 73 (trap))
       (if (and first second third (= total 20) (= sum 110)) 74 (trap)))))''')
-    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     publish_component(bridge, run, stage / "peer.wasm", "wire", wire, [(name, signature) for name, _, signature in functions])
     binary = compose_bridge(root, run)
     check_invocations(binary, (("check(0)", "74"), ("check(1)", "73")))
@@ -3792,8 +3766,26 @@ def string_export_adapters(root):
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
 
-with tempfile.TemporaryDirectory(prefix="dx component ") as name:
-    directory = Path(name)
+def check_composition(directory, selected):
+    fixtures = (
+        choice_adapters, variant_adapters, tuple_adapters, list_adapters,
+        resource_adapters, exported_resources, wrapped_resources, async_functions,
+        byte_streams, typed_streams, received_futures, started_calls,
+        created_streams, returned_streams, created_futures,
+    )
+    checks = {check.__name__.replace("_", "-"): check for check in fixtures}
+    if selected == ["--list"]:
+        print(*checks, sep="\n")
+        return
+    for name in selected:
+        if name not in checks:
+            sys.exit(f"Unknown composition check {name!r}. Use --list for available checks.")
+    for name, check in checks.items():
+        if not selected or name in selected:
+            check(directory / name.replace("-", " "))
+
+
+def check_all(directory):
     wit_index(directory)
     wit = Path("wit/motion/0.1.0")
     world = "dx:motion/simulation@0.1.0"
@@ -3816,22 +3808,15 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     string_export_adapters(directory / "string export adapters")
     byte_list_adapters(directory / "byte list adapters")
     scalar_list_adapters(directory / "scalar list adapters")
-    choice_adapters(directory / "choice adapters")
-    variant_adapters(directory / "variant adapters")
-    tuple_adapters(directory / "tuple adapters")
-    list_adapters(directory / "list adapters")
-    resource_adapters(directory / "resource adapters")
-    exported_resources(directory / "exported resources")
-    wrapped_resources(directory / "wrapped resources")
-    async_functions(directory / "async functions")
-    byte_streams(directory / "byte streams")
-    typed_streams(directory / "typed streams")
-    received_futures(directory / "received futures")
-    started_calls(directory / "started calls")
-    created_streams(directory / "created streams")
-    returned_streams(directory / "returned streams")
-    created_futures(directory / "created futures")
+    check_composition(directory, [])
     wasi_streams(directory / "wasi streams")
     adapter_files(directory / "adapter files")
     wasi_resources(directory / "WASI resources")
+
+
+with tempfile.TemporaryDirectory(prefix="dx component ") as name:
+    if sys.argv[1:]:
+        check_composition(Path(name), sys.argv[1:])
+    else:
+        check_all(Path(name))
 PYTHON

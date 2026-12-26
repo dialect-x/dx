@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Shorten the component test cycle by sharing adapter setup across related fixtures.
-Compare generated modules and composed binaries as well as timings and diagnostics.
+Let a component wait for the first of several started WIT calls to return.
+Check both completion orders and preserve each result until the caller reads it.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
