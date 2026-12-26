@@ -35,6 +35,36 @@
       (at code 4 19 "sample.dx:2:9")
       (at code 4 19 "(-> i32/T bool/T)" false))))
 
+(test "an explicit specialization resolves the inherited method and the caller's type alias separately"
+  (let code (text/format
+    "(trait Pick ((one T) [Self T] T))\n"
+    "(trait Both :extends Pick)\n"
+    "(type/alias Enabled bool/T)\n"
+    "(fn (test-it (A Both)) [(x A)] bool/T\n"
+    "  (let f (method/ref Both (one Enabled) A) (f x true)))\n"
+    "(fn (direct (A Both)) [(x A)] i32/T\n"
+    "  (method Both (one i32/T) x 42))")
+    (and (at code 5 28 "sample.dx:1:15")
+      (at code 5 28 "(-> A bool/T bool/T)" false)
+      (at code 5 32 "sample.dx:3:13")
+      (at code 5 32 "bool/T" false)
+      (at code 7 17 "sample.dx:1:15")
+      (at code 7 17 "(-> A i32/T i32/T)" false)
+      (at code 7 21 "i32/T" false))))
+
+(test "a method effect reports its specialized arrow on the inherited name and resolves a written alias"
+  (let code (text/format
+    "(trait Read ((keep T) [T] T :static))\n"
+    "(trait Reader :extends Read)\n"
+    "(type/alias Price i32/T)\n"
+    "(fn (sample (A Reader)) [] i32/T :effects [(call (method/ref Reader (keep Price) A))]\n"
+    "  (method/static Read keep A 42))")
+    (and (at code 4 7 "(-> i32/T :effects [(call (method/ref Read (keep i32/T) A))])" false)
+      (at code 4 70 "(-> i32/T i32/T)" false)
+      (at code 4 70 "sample.dx:1:15")
+      (at code 4 75 "sample.dx:3:13")
+      (at code 4 75 "i32/T" false))))
+
 (test "a method effect resolves its source positions and substitutes each caller's receiver"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

@@ -67,6 +67,7 @@ check_package_example "$release/dx.wasm"
 check_interval_example "$release/dx.wasm"
 check_script_example
 check_factory_example
+check_order_example
 release_project
 expect 'two words' ./greet 'two words'
 expect --help ./greet --help

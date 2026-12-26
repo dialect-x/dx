@@ -3720,6 +3720,28 @@
     "(fn run [] bool/T (method Keep keep 1 true))")
     "5:32: 'keep' requires bool/T to implement Check"))
 
+(test "a written method specialization checks bounds and keeps its type arguments fixed"
+  (let/* [
+    (prefix (text/format
+      "(trait Check (ok [Self] bool/T))\n"
+      "(trait Keep ((keep A) [Self A] A) (read [Self] i32/T))\n"
+      "(fn (pick B) [(n i32/T) (b B)] B b)\n"
+      "(fn one [(n i32/T)] i32/T n)\n"
+      "(impl Keep i32/T (keep pick) (read one))\n"
+      "(fn run [] bool/T "))
+    (call (lambda [(header text/T) (args text/T)] (text/format prefix "(method Keep (" header ") " args "))")))]
+    (and
+      (result/is-ok (check (call "keep bool/T" "1 true") ""))
+      (program-error (call "keep bool/T i32/T" "1 true") "6:33: method 'keep' expects 1 type argument, got 2")
+      (program-error (call "read i32/T" "1") "6:33: method 'read' expects 0 type arguments, got 1")
+      (program-error (call "keep Missing" "1 true") "6:38: unknown type 'Missing'")
+      (program-error (call "keep _" "1 true") "6:38: unsupported annotation: _")
+      (program-error (call "keep" "1 true") "6:32: expected a method name")
+      (program-error (call "keep i32/T" "1 true") "6:47: argument 2 of 'keep' expects i32/T, got bool/T")
+      (program-error (call "keep i32/T" "1 42") "6:19: function result expects bool/T, got i32/T")
+      (program-error (text/replace (call "keep bool/T" "1 true") "(keep A)" "(keep (A Check))")
+        "6:33: 'keep' requires bool/T to implement Check"))))
+
 (test "generic resume excludes handlers from operand counts and preserves imported names"
   (let reject (lambda [(args text/T) (message text/T)]
     (program-error (text/format
@@ -5213,9 +5235,60 @@
       (result/is-ok (check (text/replace (text/replace input "BOUND" "(call (method/ref Clock after A))")
         "method/static Clock now A" "method/static Clock after A 42") ""))
       (reject "(call (method/ref Clock reset A))" "use method to call 'reset'")
-      (reject "(call (method/ref Clock make A))" "requires a non-generic method")
+      (reject "(call (method/ref Clock make A))" "requires explicit type arguments")
       (reject "(call (method/ref Clock missing A))" "unknown method 'missing'")
       (reject "(call (method/ref Clock now))" "expected (method/ref Trait method TypeParameter)"))))
+
+(test "a specialized method grant checks its ordered data arguments before following the receiver"
+  (let/* [
+    (source (text/format
+      "(trait Keep ((first Item Other) [Item Other] Item :static)) "
+      "(trait Child :extends Keep) (type/alias Count i32/T) "
+      "(fn (run (A Child) B) [] i32/T :effects [GRANT] (method/static Keep first A 42 true))"))
+    (grant "(call (method/ref Child (first Count bool/T) A))")
+    (probe (lambda [(row text/T)] (check (text/replace source "GRANT" row) "")))
+    (reject (lambda [(row text/T) (message text/T)]
+      (match (probe row) ((Err why) (text/contains (get why message) message)) (_ false))))]
+    (and
+      (result/is-ok (probe grant))
+      (result/is-ok (probe (text/format grant " (call (method/ref Keep (first bool/T Count) A))")))
+      (reject (text/replace grant "Count bool/T" "bool/T Count") "trait method first on A in Keep")
+      (reject (text/format grant " (call (method/ref Keep (first i32/T bool/T) A))") "duplicate method effect")
+      (reject (text/replace grant "Count bool/T" "Count") "method 'first' expects 2 type arguments, got 1")
+      (reject (text/replace grant "Count" "B") "requires closed data type arguments")
+      (reject (text/replace grant "Count" "(-> i32/T)") "requires closed data type arguments")
+      (reject (text/replace grant "Count" "any/T") "requires closed data type arguments"))))
+
+(test "a method grant checks bounds even when its type argument is absent from the inputs"
+  (let/* [
+    (probe (lambda [(type text/T)] (check (text/format
+      "(trait Ready (ready [Self] bool/T)) (impl Ready i32/T (ready ok)) (fn ok [(n i32/T)] bool/T true) "
+      "(trait Read ((read (T Ready)) [] i32/T :static)) "
+      "(fn (sample (A Read)) [] i32/T :effects [(call (method/ref Read (read " type ") A))] 0)") "")))]
+    (and (result/is-ok (probe "i32/T"))
+      (match (probe "bool/T")
+        ((Err {message "'read' requires bool/T to implement Ready"}) true)
+        (_ false)))))
+
+(test "a specialized static method separates creating a callback from invoking it"
+  (let/* [
+    (head (text/format
+      "(trait Load ((capture T) [T] (-> i32/T) :static)) "
+      "(import/fn setup \"env\" \"setup\" [] i32/T) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn (factory T) [(x T)] (-> i32/T) (do (setup) (lambda [] (read)))) "
+      "(impl Load i32/T (capture factory)) "
+      "(fn (fetch (A Load)) [] (-> i32/T) :effects [(call (method/ref Load (capture bool/T) A))] "
+      "(method/static Load capture A true)) "))
+    (probe (lambda [(effects text/T)] (check (text/format head
+      "(fn root [] i32/T :effects [" effects "] (apply ((fetch i32/T))))") "")))]
+    (and
+      (result/is-ok (probe "setup read"))
+      (match (probe "read")
+        ((Err {message "cannot verify :effects [read]: root -> fetch -> factory -> setup -> env.setup"}) true)
+        (_ false))
+      (match (probe "setup")
+        ((Err {message "cannot verify :effects [setup]: root -> read -> env.read"}) true)
+        (_ false)))))
 
 (test "method effect parameters admit declared data and reject hidden callbacks and open types"
   (let/* [
@@ -6173,6 +6246,48 @@
         (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))"
           "\n  (import/fn \"env\" \"tick\" (path \"root\" \"fetch\" \"live\" \"tick\")))")))))
 
+(test "a generic static method specializes its captured data separately for each returned callback"
+  (let/* [
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(trait Source ((make T) [T] (-> T) :static)) "
+      "(fn (capture T) [(x T)] (-> T) (do (tick) (lambda [] (do (read) x)))) "
+      "(fn (keep T) [(x T)] (-> T) (lambda [] x)) "
+      "(impl Source i32/T (make capture)) "
+      "(impl Source bool/T (make keep)) "
+      "(fn (fetch (A Source) T) [(x T)] (-> T) (let f (method/ref Source make A) (f x))) "))
+    (body "(let task ((fetch i32/T i32/T) 42) (if (apply ((fetch bool/T bool/T) true)) (task) 0))")
+    (code (lambda [(bound text/T)] (text/format head "(fn root [] i32/T :effects [" bound "] " body ")")))]
+    (and
+      (result/is-ok (check (code "read tick") ""))
+      (result/is-ok (check (text/replace (code "tick") "(task)" "0") ""))
+      (match (check (code "tick") "")
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))
+      (match (check (code "read") "")
+        ((Err {message "cannot verify :effects [read]: root -> fetch -> capture -> tick -> env.tick"}) true)
+        (_ false))
+      (text/= (report-effects (text/format head "(fn root [] i32/T " body ")") "root")
+        (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))"
+          "\n  (import/fn \"env\" \"tick\" (path \"root\" \"fetch\" \"capture\" \"tick\")))")))))
+
+(test "a generic static method needs closed data before proving its returned callback pure"
+  (let/* [
+    (head (text/format
+      "(trait Source ((make T) [T] (-> T) :static)) "
+      "(fn (keep T) [(x T)] (-> T) (lambda [] x)) "
+      "(impl Source i32/T (make keep)) "))
+    (reject (lambda [(code text/T)]
+      (match (check (text/format head code) "")
+        ((Err {message "cannot verify :effects []: value -> indirect call"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (check (text/format head
+        "(fn value [] i32/T :effects [] (apply (method/static Source make i32/T 42)))") ""))
+      (reject "(fn (value T) [(x T)] T :effects [] (apply (method/static Source make i32/T x)))")
+      (reject "(fn value [] i32/T :effects [] (apply (apply (method/static Source make i32/T (lambda [] 42)))))"))))
+
 (test "a static method alias separates argument and setup effects from its returned callback"
   (let/* [
     (head (text/format
@@ -6276,6 +6391,25 @@
         "(effects\n  (method/ref \"Clock\" \"now\" \"B\" (path \"proxy\" \"sample\")))")
       (text/= (report-effects code "root")
         "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"proxy\" \"sample\" \"read\")))"))))
+
+(test "a method effect report keeps a shortest path per specialization until the receiver is known"
+  (let code (text/format
+    "(trait Trace ((mark T) [] i32/T :static)) (trait Logged :extends Trace) "
+    "(type/alias Count i32/T) (import/fn hit \"store\" \"hit\" [] i32/T) "
+    "(fn (emit Item) [] i32/T (hit)) (impl Trace i32/T (mark emit)) (impl Logged i32/T) "
+    "(fn (use (X Trace) T) [] i32/T (method/static Trace (mark T) X)) "
+    "(fn (sample (A Logged)) [] i32/T "
+    "  :effects [(call (method/ref Logged (mark Count) A)) (call (method/ref Trace (mark bool/T) A))] "
+    "  (+ (+ ((use A Count)) (method/static Logged (mark i32/T) A)) ((use A bool/T)))) "
+    "(fn root [] i32/T ((sample i32/T)))")
+    (and
+      (text/= (report-effects code "use")
+        "(effects\n  (unresolved \"trait method mark\" (path \"use\")))")
+      (text/= (report-effects code "sample") (text/format
+        "(effects\n  (method/ref \"Trace\" \"mark\" \"A\" (types \"bool/T\") (path \"sample\" \"use\"))"
+        "\n  (method/ref \"Trace\" \"mark\" \"A\" (types \"i32/T\") (path \"sample\")))"))
+      (text/= (report-effects code "root")
+        "(effects\n  (import/fn \"store\" \"hit\" (path \"root\" \"sample\" \"emit\" \"hit\")))"))))
 
 (test "an incomplete display row stops resolving queued bodies while a report still follows them"
   (let/* [

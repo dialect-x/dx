@@ -167,14 +167,18 @@ A shared name expands to all matching positions before the checker validates dup
 
 A named function can use `(call (method/ref Trait method T))` in its immediate host bound.
 The [method reference](../../.claude/skills/dx/references/language/queries.md#static-method-effects) must select a static method on a bounded type parameter `T`.
-The method has no type parameters of its own and every argument must be provably data in the declaring trait’s namespace.
+For a generic method, write `(call (method/ref Trait (method Type ...) T))` with every method type argument present.
+Resolve the type arguments in the caller's scope and check their bounds.
+Each type argument must be closed and provably data, even when it appears only in the result.
+After substitution every method parameter must be provably data in the declaring trait’s namespace.
 This excludes callbacks, erased references and unresolved uses of `Self` or an associated type.
 The [JSON example](../../.claude/skills/dx/references/language/queries.md#static-methods-with-data-arguments) passes a parsed tree through a generic reader.
 Neither an instance method nor a concrete receiver can introduce this dependency.
 Callback contracts, field permissions and returned arrows cannot grant it.
 
 Resolve the method to its declaring trait, including inherited members.
-The declaring trait, method name and receiver binder identify the dependency.
+The declaring trait, method name, receiver binder and ordered method type arguments identify the dependency.
+Compare the resolved types after expanding aliases.
 Repeated grants of the same dependency are invalid.
 At an open call, substitute the caller’s receiver before matching the grant.
 Two type parameters with the same bound remain distinct.
@@ -184,8 +188,11 @@ Type queries on the method name in a grant show the same input and result types 
 
 At each concrete call, follow the selected implementation with that call’s type arguments.
 An unresolved operation prevents an empty host bound.
-When a static method with no method type parameters returns a callback, check every argument and the work of producing the callback.
-Its parameters must satisfy the same data requirements as the method grant.
+When a static method returns a callback, check every argument and the work of producing the callback.
+For a [generic method](../guide/method-effects.md), specialize its own type arguments as well as the receiver before looking up the implementation.
+Each method type argument must be closed and both the type arguments and the parameter types must be provably data.
+An open receiver can project the immediate method dependency with the same data types.
+The [specialization verifier](../../verify/helper-rows.md#static-method-effects) checks that changing only a granted type invalidates the promise.
 Follow the returned callback separately if its implementation is known and the caller invokes it.
 This also applies to a callback stored in an immutable field of a fresh record.
 The checker follows such a field through a local alias of the method reference, even when the method takes a record argument.
@@ -193,6 +200,7 @@ A mutable field can change between construction and invocation, so the original 
 An open or recursive producer with no known target cannot prove a promised callback bound.
 The [methodResults verifier](../../verify/helper-rows.md#callbacks-from-static-methods) distinguishes immediate calls from calls delayed by a lambda.
 The [methodCaptures verifier](../../verify/helper-rows.md#callbacks-from-static-methods) also checks callbacks that capture a method argument.
+The [methodFactories verifier](../../verify/helper-rows.md#callbacks-from-static-methods) specializes the same method at two data types and swaps the two receivers.
 The [methodInputs verifier](../../verify/helper-rows.md#static-method-arguments) checks calls through aliases and evaluation of later arguments.
 The [methodRows verifier](../../verify/helper-rows.md#static-method-effects) compares both receiver orders, aliases and concrete host traces.
 General quantification and unification of arbitrary rows remain open.

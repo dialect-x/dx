@@ -18,9 +18,17 @@ invoke() {
 }
 
 invoke 0 test "$fixtures"/{packed-view,bound-method,method-reference,persistent-cursor}.dx
-grep -Fq '41 passed, 0 failed' "$work/out"
+grep -Fq '42 passed, 0 failed' "$work/out"
+grep -Fq 'explicit method arguments select a result without context and preserve receiver inference' "$work/out"
 invoke 0 test "$client"
-grep -Fq '12 passed, 0 failed' "$work/out"
+grep -Fq '13 passed, 0 failed' "$work/out"
+grep -Fq 'a method specialization keeps distinct type aliases across imports' "$work/out"
+invoke 0 effects "$client" pick
+printf '%s\n' '(effects' '  (method/ref "c/Select" "first" "S" (types "i32/T" "bool/T") (path "pick")))' | cmp - "$work/out"
+
+source "$repo/tests/release-loop.sh"
+if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
+PATH="$repo:$PATH" DX_COMPILER="$compiler" check_order_example
 
 query() {
   invoke 0 "$1" "$client" "$2" "$3"
@@ -60,6 +68,22 @@ query type 28 45 '(-> i32/T)'
 query type 28 50 i32/T
 query definition 28 45 "$work/api.dx:5:14"
 
+# The grant and the call name the inherited method and resolve each argument in the client.
+query type 77 6 '(-> i32/T :effects [(call (method/ref c/Select (first i32/T bool/T) S))])'
+for site in '77 72' '78 28'; do
+  read -r line column <<< "$site"
+  query type "$line" "$column" '(-> i32/T bool/T i32/T)'
+  query definition "$line" "$column" "$work/api.dx:10:17"
+  query type "$line" "$((column + 6))" i32/T
+  query definition "$line" "$((column + 6))" "$client:71:13"
+  query type "$line" "$((column + 12))" bool/T
+  query definition "$line" "$((column + 12))" "$work/api.dx:9:13"
+done
+query type 81 34 '(-> i32/T i32/T)'
+query definition 81 34 "$work/api.dx:4:15"
+query type 81 39 i32/T
+query definition 81 39 "$client:71:13"
+
 reject() {
   local file=$work/$1.dx
   (set -C; printf '%s' "$3" > "$file")
@@ -71,6 +95,16 @@ reject() {
   fi
 }
 
+reject imported-grant 'cannot verify :effects .*pick -> trait method first on S in c/Select' \
+  '(import api :as c)
+(type/alias Count i32/T)
+(fn (pick (S c/Choose)) [] Count :effects [(call (method/ref c/Choose (first Count Count) S))]
+  (method/static c/Choose (first Count c/Count) S 42 true))'
+reject imported-call "argument 2 of 'first' expects i32/T, got bool/T" \
+  '(import api :as c)
+(type/alias Count i32/T)
+(fn (pick (S c/Choose)) [] Count
+  (method/static c/Choose (first Count Count) S 42 true))'
 reject receiver-annotation ":3:17: expected bool/T in type argument, got i32/T" \
   '(import std/order)
 (fn bad [] i32/T

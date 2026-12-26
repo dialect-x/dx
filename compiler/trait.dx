@@ -750,6 +750,12 @@
           (_ false)))))
     (_ (variant _ None))))
 
+; Selects the name within a method specialization or the bare method token.
+(fn call-token [(head reader/Form)] reader/Form
+  (match (get head value)
+    ((Group 40 (:array name _ :rest)) name)
+    (_ head)))
+
 ; Locates the written name of a method in its declaring trait.
 ; @returns The identifier inside a generic method header or the ordinary method name.
 (fn method-token [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
@@ -853,6 +859,23 @@
 ; Preserves the specialized parameter types for implementation validation.
 (struct Method [(trait symbol/Definition) (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
   (parameters (array/T signature/Type)) (result signature/Type)])
+
+; Starts method inference with every written type argument resolved in the caller's namespace.
+(fn method-arguments [(ctx signature/Context) (head reader/Form) (method Method)] (result/T inference/T signature/Error)
+  (let variables (get method variables)
+    (match (get head value)
+      ((Group 40 (:as (:array (:as {value (Symbol name)} site) _ :rest) parts))
+        (let/* [
+          (wanted (array/length variables))
+          (actual (- (array/length parts) 1))
+          (_ (if (= wanted actual) () (raise (signature/arity-error ctx site name wanted actual :kind "method"))))
+          (types (try/result (array/try-init actual (lambda [(i i32/T)] (result/T signature/Type signature/Error)
+            (let/* [
+              (token (array/get parts (+ i 1)))
+              (type (try/result (signature/annotation ctx token)))]
+              (do (signature/report ctx token type) (variant _ Ok type)))))))]
+          (variant _ Ok (inference/of-arguments variables types))))
+      (_ (variant _ Ok (inference/of-binders variables))))))
 
 ; Builds the callback type of a method reference after any bound receiver.
 (fn reference-type [(file source/Source) (form reader/Form) (inputs (array/T signature/Type))

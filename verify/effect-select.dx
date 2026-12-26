@@ -77,8 +77,8 @@
 (fn main [] unit/T
   (let/* [
     (names (cli/args))
-    (table (model/table))
-    (indices (match (model/select table names)
+    (table (model/inventory))
+    (indices (match (model/select-models table names)
       ((Ok values) values)
       ((Err message) (return (fail message)))))
     (items (array/map indices (lambda [i] (array/get (get table models) i))))]

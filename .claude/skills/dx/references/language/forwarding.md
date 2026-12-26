@@ -121,6 +121,7 @@ The checker substitutes the two arguments independently at each call to `prepare
 If you add setup such as a clock read to an argument of `prepare`, the caller needs that permission even when it discards the returned function.
 
 The [factory itself can be generic](../../../../../releases/v0.12.0.md).
+For a [generic static method](../../../../../docs/guide/method-effects.md), the checker follows the implementation selected for each concrete data type in both local and imported code.
 At a call to `prepare` the checker uses the concrete input, intermediate and result types to check whether each step passes data.
 Two calls can produce functions with the same signature while passing different types between steps.
 Use `dx type` on each call to see the construction and invocation rows for that use.

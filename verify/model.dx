@@ -63,6 +63,9 @@
     (data (variant (option/T Support) Some (new Support "data.dx" "tests/fixtures/transform-data.dx")))
     (factory (variant (option/T Support) Some (new Support "factory.dx" "tests/fixtures/result-factory.dx")))
     (ignore-arguments (change "(_ (need (get arg value) stack))" "(_ stack)" :file "demand"))
+    (forget-method-result
+      (change "(named-result bindings scope item types (method-arguments args) (list/empty) stack)"
+        "(resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty))))"))
     (invert-case (change "(same-case tag item)" "(! (same-case tag item))"))
     (forget-stored-field
       (change "(stored-target scope bindings (get item value))"
@@ -319,19 +322,20 @@
       (register "row" "imported-rows" 108 rows
         (change "(or (row-argument arg) (apply delay target arg))" "true" :file "demand") :support data)
       (register "row" "generic-rows" 256 rows (change "(signature/same-types (get saved types) types)" "true"))
-      (register "row" "method-rows" 128 rows (change "(ref/same (get row binder) binder)" "true"))
+      (register "row" "method-rows" 128 rows (change "(ref/same (get row binder) (get other binder))" "true"))
+      (register "row" "method-specializations" 128 rows
+        (change "(signature/same-types (get row types) (get other types))" "true"))
       (register "local-closure" "local-closures" 128 rows
         (change "(ref/same value saved)\n        (variant _ Visit value false rest)"
           "(ref/same value saved) rest" :file "demand"))
       (register "method-input" "method-inputs" 64 rows
         (change "(_ (need (get arg value) stack))"
           "(_ (if (= (get arg slot) 1) stack (need (get arg value) stack)))" :file "demand"))
-      (register "row" "method-results" 192 rows
-        (change "(named-result bindings scope item types (method-arguments args) (list/empty) stack)"
-          "(resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty))))"))
+      (register "row" "method-results" 192 rows forget-method-result)
       (register "row" "method-captures" 96 rows
         (change "(named-result bindings scope item types (method-arguments args) (list/empty) stack)"
           "(resume-value bindings scope stack (variant _ Some (variant _ Direct (single (variant _ Closure)))))"))
+      (register "row" "method-factories" 96 rows forget-method-result)
       (register "row" "row-choices" 192 rows (change "(join out part)" "()"))
       (register "delivery" "relay-choices" 96 rows skip-alternative)
       (register "delivery" "inline-relays" 60 rows (change "(ref/same saved expr)" "false"))
@@ -722,7 +726,7 @@
           "(body/default-record (get item decl) receiver (array/literal declaration/Field))" :file "derivation")))))
 
 ; Returns the canonical selection order and every mutation site, including on focused runs.
-(fn table [] Table
+(fn inventory [] Table
   (new Table (all)
     (new Site "reporting" (change "(record-finding report work kind (array/literal _ module field))" "()"))
     (new Site "shape key" (change "(i32/^ mixed (i32/>>> mixed 16))" "0"))
@@ -737,7 +741,7 @@
       (_ (variant _ Ok ())))))
 
 ; Resolves selectors once in table order and reports unknown names in argument order.
-(fn select [(table Table) (names (array/T text/T))] (result/T (array/T i32/T) text/T)
+(fn select-models [(table Table) (names (array/T text/T))] (result/T (array/T i32/T) text/T)
   (let/* [
     (_ (try/result (check-names table)))
     (models (get table models))

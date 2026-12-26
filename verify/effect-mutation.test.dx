@@ -16,7 +16,7 @@
 
 (test "matching edits share a compiler only when file and replacement agree"
   (let/* [
-    (sample (array/get (get (model/table) models) 0))
+    (sample (array/get (get (model/inventory) models) 0))
     (edit (new model/Edit "compiler/effect.dx" "before" "after"))
     (first (with sample {name "first" edit edit}))
     (other (with first {name "other" edit (with edit {file "compiler/body.dx"})}))
@@ -27,7 +27,7 @@
 
 (test "shape collisions use a separate compiler even with the same model edit"
   (let/* [
-    (sample (array/get (get (model/table) models) 0))
+    (sample (array/get (get (model/inventory) models) 0))
     (direct (with sample {name "direct" mode (variant _ Run)}))
     (collision (with sample {name "collision" mode (variant _ Collision)}))]
     (match (mutation/groups (array/literal _ direct collision))

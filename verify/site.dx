@@ -110,7 +110,7 @@
 
 (fn/private run [(quiet bool/T) (catalog bool/T) (term text/T)] unit/T
   (let/* [
-    (table (model/table))
+    (table (model/inventory))
     (_ (match (model/check-names table)
       ((Err message) (return (do (cli/eprintln message) (cli/exit 2))))
       (_ ())))

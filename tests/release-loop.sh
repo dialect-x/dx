@@ -195,6 +195,37 @@ check_archive_example() (
   expect 11 wasmtime stock.wasm
 )
 
+# Compare the permissions of a generic method with actual calls across two linked modules.
+check_order_example() (
+  local page=${BASH_SOURCE[0]%/*}/../docs/guide/method-effects.md
+  mkdir "$work/order example"
+  cd -P -- "$work/order example"
+  release_example "$page" dx > order.dx
+  release_example "$page" lisp 1 > shop.dx
+  release_example "$page" lisp 2 > verify.dx
+  dx check order.dx
+  expect '(-> i32/T (-> (result/T i32/T text/T)))' dx type order.dx 35 25
+  expect "$PWD/order.dx:5:5" dx definition order.dx 35 25
+  expect $'ok order.dx · preview needs no store\n1 passed, 0 failed, 0 file errors' dx test order.dx
+  expect '(effects
+  (method/ref "Order" "prepare" "A" (types "i32/T" "text/T") (path "order")))' dx effects order.dx order
+  expect '(effects)' dx effects order.dx preview
+  expect '(effects
+  (import/fn "shop" "reserve" (path "begin-order" "order" "purchase" "reserve")))' dx effects order.dx begin-order
+  expect '(effects
+  (import/fn "shop" "record" (path "commit" "record"))
+  (import/fn "shop" "reserve" (path "commit" "order" "purchase" "reserve")))' dx effects order.dx commit
+  dx select --source '(replace (inside (form method/ref) (atom i32/T)) bool/T :expect 1)' order.dx > other.dx
+  local status=0
+  dx check other.dx > out 2> error || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  grep -Fq 'cannot verify :effects [(call (method/ref Order (prepare bool/T text/T) A))]: order -> trait method prepare on A in Order' error
+  dx build --module shop.dx -o shop.wasm
+  dx build --module order.dx -o order.wasm
+  dx build verify.dx -o verify.wasm
+  expect 112 wasmtime run --preload shop=shop.wasm --preload order=order.wasm verify.wasm
+)
+
 # Compare both call sites of one imported factory with a rejected output permission.
 check_factory_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.12.0.md

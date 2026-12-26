@@ -441,6 +441,21 @@
             (= (array/length (get correct queries)) 3)
             (= (get (array/get (get wrong runs) 0) calls) (if (= (i32/& i 4) 0) 1 2)))))))))
 
+(test "a generic method grant distinguishes two specializations with identical host traces"
+  (let cases (row/method-specializations)
+    (and (matrix cases 128 64)
+      (iter/all (iter/range 0 64) (lambda [i]
+        (let/* [
+          (good (array/get cases (* i 2)))
+          (bad (array/get cases (+ (* i 2) 1)))
+          (type (if (= 0 (i32/& i 1)) "i32/T" "bool/T"))
+          (report (array/get (array/get (get good queries) 0) 1))
+          (run (array/get (get bad runs) 0))]
+          (and (! (get good expected)) (get bad expected) (get bad sameAsPrevious)
+            (text/contains report (text/format "(method/ref Source (pull " type ")"))
+            (= (get run calls) 1) (= (get run ticks) (if (= 0 (i32/& i 4)) 0 2))
+            (= (get run result) 7))))))))
+
 (test "a static method result separates a factory tick from a later callback read"
   (let cases (row/method-results)
     (and
@@ -460,6 +475,24 @@
         (_ false))
       (match (array/get cases 167)
         ({denied (:array "tick") diagnostics (:array "cannot verify :effects [read]: root -> make -> live -> tick -> env.tick")} true)
+        (_ false)))))
+
+(test "generic static factories capture two data types in both call orders"
+  (let cases (row/method-factories)
+    (and
+      (matrix cases 96 60)
+      (iter/all (iter/range 0 96) (lambda [i]
+        (let/* [
+          (item (array/get cases i))
+          (run (array/get (get item runs) 0))
+          (used (!= (i32/& i 4) 0))]
+          (and
+            (bool/= (get item sameAsPrevious) (!= (i32/& i 3) 0))
+            (= (get run ticks) 1)
+            (= (get run calls) (if used 1 0))
+            (= (get run result) (if used 23 (if (= (i32/& i 16) 0) 17 6)))))))
+      (match (array/get cases 4)
+        ({denied (:array "read") diagnostics (:array "cannot verify :effects [tick]: root -> read -> env.read")} true)
         (_ false)))))
 
 (test "discarding the callback retains an aliased factory's argument and setup but skips its read"

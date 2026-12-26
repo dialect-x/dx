@@ -3070,6 +3070,36 @@
         "(new Data 2)" "(new Data (lambda [] 2))")
         "a method effect requires data parameters"))))
 
+(test "a same-size edit to either side of a generic method bound rechecks the ordered types"
+  (let/* [
+    (gate "(import provider) (fn use [] i32/T :effects [] ((provider/fetch i32/T)))")
+    (provider (text/format
+      "(trait Source ((make K V) [] i32/T :static)) "
+      "(fn (idle K V) [] i32/T 42) (impl Source i32/T (make idle)) "
+      "(fn (fetch (S Source)) [] i32/T :effects [(call (method/ref Source (make i32/T f32/T) S))] "
+      "  (method/static Source (make i32/T f32/T) S))"))
+    (swap (lambda [(form text/T)] (text/replace provider
+      (text/format form " Source (make i32/T f32/T)")
+      (text/format form " Source (make f32/T i32/T)"))))]
+    (and
+      (proof-change gate "" provider (swap "method/ref") "fetch -> trait method make on S in Source")
+      (proof-change gate "" provider (swap "method/static") "fetch -> trait method make on S in Source"))))
+
+(test "a generic method factory rechecks setup and a returned host callback on separate paths"
+  (let/* [
+    (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
+    (provider (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn idle [] i32/T 42) "
+      "(trait Source ((make T) [T] (-> i32/T) :static)) "
+      "(fn (live T) [(x T)] (-> i32/T) (do (idle) idle)) (impl Source i32/T (make live)) "
+      "(fn (fetch (S Source)) [] (-> i32/T) :effects [(call (method/ref Source (make bool/T) S))] "
+      "  (method/static Source make S true))"))]
+    (and
+      (proof-change gate "" provider (text/replace provider "(idle) idle" "(read) idle")
+        "use -> provider/fetch -> provider/live -> provider/read -> env.read")
+      (proof-change gate "" provider (text/replace provider "(idle) idle" "(idle) read")
+        "use -> provider/read -> env.read"))))
+
 (test "a static method result rechecks the imported implementation after an edit"
   (let/* [
     (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")

@@ -18,6 +18,8 @@ The checker infers the field path for a direct return or a lambda forwarding its
 For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)` when `box` is the first parameter.
 
 A [method effect](row-polymorphism.md#static-method-effects) appears as `(method/ref "Trait" "method" "T" (path ...))` in the open function’s report.
+For a generic method, a `(types "i32/T" "text/T")` group before the path lists the resolved arguments in declaration order.
+Each distinct argument list has its own shortest path, even when two calls have the same receiver.
 The receiver name follows the current binder through generic calls.
 A concrete report follows the chosen implementation and retains a shortest path to each host import.
 

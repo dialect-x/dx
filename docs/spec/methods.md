@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Traits and generics](index.md#traits-and-generics) · [Glossary](../glossary.md)
 
-[Generic trait methods](../../.claude/skills/dx/references/types/traits.md#generic-trait-methods) infer their own type arguments at each call.
+[Generic trait methods](../../.claude/skills/dx/references/types/traits.md#generic-trait-methods) infer their own type arguments at each call with a bare method name.
 Receiver arguments precede method arguments when specializing the implementation.
 The compiler checks method targets even when no call selects the implementation.
 A target can require fewer bounds on a method parameter than the trait declares.
@@ -13,6 +13,12 @@ An object introduces ordinary functions for its own method labels.
 Inherited methods and methods on a view remain accessible through `method`.
 Packing evaluates the receiver once and shares it across the stored closures.
 An inherited method keeps its original argument and result types even when the packing namespace has no direct import for those types.
+
+In `method`, `method/static`, `method/ref` and `method/bind`, a caller can write [explicit method type arguments](../../.claude/skills/dx/references/types/methods.md#explicit-method-type-arguments) as `(name Type ...)`.
+Require one or more arguments and check their count against the method's own binders.
+Resolve them in the caller's scope and keep them fixed when checking value arguments, bounds and the expected result.
+Receiver inference remains independent.
+The [method query checks](../../compiler/position.test.dx) follow an inherited name to the declaring trait and an alias in a type argument to the caller's definition.
 
 The self-hosted compiler supports [packed methods returning their own type](../../.claude/skills/dx/references/types/views.md#returning-a-packed-receiver) directly as `Self` or inside `(option/T Self)` or `(result/T Self E)`.
 The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.

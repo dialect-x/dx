@@ -15,6 +15,8 @@ Never reuse a proof keyed only by fixed imports across different projected permi
 Use the same reference type at the grant and at the expression, including all arguments of a static method.
 Give the caller permission for a host argument to isolate an omitted permission in the helper itself.
 Run `verify/effect.sh --model genericRows --model methodRows --model methodInputs --mutate` to compare open and specialized calls.
+For a generic method, resolve written arguments in the caller's module and compare the ordered types after expanding aliases.
+Run `verify/effect.sh --model methodSpecializations --model methodFactories --mutate` to catch a swapped type argument or a missing callback edge.
 When adding a callback producer, check `factory-tail`, `descend` and `collect-targets` together.
 Test a direct use, a local binding and a helper that returns the same callback.
 The [static method models](../../../../../verify/helper-rows.md#callbacks-from-static-methods) check setup and invocation against distinct imports.

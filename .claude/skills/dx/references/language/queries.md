@@ -106,7 +106,11 @@ The integer default requires no host imports.
 A default implementation that calls `read` would require its caller to allow `read`.
 Calling `read` directly inside `fresh` would require a separate permission on `fresh`.
 
-Use a static method with no method type parameters.
+If the static method has its own type parameters, supply [explicit type arguments](../types/methods.md#explicit-method-type-arguments) in the grant.
+For example, `(call (method/ref Order (prepare i32/T text/T) A))` permits the integer quantity and text error in the [order example](../../../../../docs/guide/method-effects.md).
+The same grant cannot cover a call with a boolean value.
+Each type argument must be known data and satisfy the method's bounds.
+The call itself can infer the same types.
 The receiver must be a bounded type parameter.
 Another binder with the same trait has a separate dependency.
 This grant applies only to the named function’s own calls.

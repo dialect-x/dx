@@ -5741,9 +5741,13 @@
   (name text/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (call-start i32/T :default 0)]
   (result/T Expr signature/Error)
   (match header
-    ((:array {value (Symbol kind)} (:as {value (Symbol label)} target) (:as {value (Symbol method)} site) :rest)
+    ((:array {value (Symbol kind)} (:as {value (Symbol label)} target) head :rest)
       :when (or (text/= kind "method") (> (array/length header) 3))
       (let/* [
+        (site (trait/call-token head))
+        (method (match (get site value)
+          ((Symbol name) name)
+          (_ (raise (error scope site "expected a method name")))))
         (decl (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Trait) label)
           :map-error (lambda [_] (error scope target (symbol/unknown (get scope index) (get scope owner) (variant _ Trait) label)))))
         (_ (if (= (array/length header) 3)
@@ -5785,7 +5789,7 @@
           (_ (variant _ Instance count))))
         (sig (try/result (trait/method-signature (get scope index) (get scope caller) site decl method receiver use)))
         (variables (get sig variables))
-        (state (inference/of-binders variables))
+        (state (try/result (trait/method-arguments (get scope context) head sig)))
         (params (get sig parameters))
         (_ (if (and applied (! hole)) (try/result (check-count scope items start name (- (array/length params) offset))) ()))
         (learn (lambda [(context inference/T) (speculative bool/T)] (result/T unit/T signature/Error)

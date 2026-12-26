@@ -22,7 +22,7 @@
     (_ (do (fail message) (trap)))))
 
 (fn/private lookup [(name text/T)] model/T
-  (match (array/find (get (model/table) models) (lambda [item] (text/= name (get item name))))
+  (match (array/find (get (model/inventory) models) (lambda [item] (text/= name (get item name))))
     ((Some item) item)
     (_ (do (fail (text/format "Unknown model " name)) (trap)))))
 

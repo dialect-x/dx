@@ -88,6 +88,7 @@ app/web-fetch/wit-type.dx web-fetch
 app/web-fetch/wit/command.wit web-fetch
 docs/guide/component.md component-guide
 docs/guide/installation.md checkout-portable
+docs/guide/method-effects.md packed-view
 docs/spec/components.md component
 host/README.md provider
 host/solver/provider.json provider
@@ -258,7 +259,7 @@ tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
 tests/median.dx median
-tests/release-loop.sh checkout-portable lint
+tests/release-loop.sh checkout-portable lint packed-view
 tests/select.mjs select
 tests/step-inference.test.dx local-inference
 tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json formats http libraries local-definitions paste position-queries repository-queries search select-data select-directory select-resident select-session type-query type-reports
@@ -267,7 +268,7 @@ tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
-tools/release-example.dx checkout-portable lint
+tools/release-example.dx checkout-portable lint packed-view
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
 tools/sexp-query.dx tree-query

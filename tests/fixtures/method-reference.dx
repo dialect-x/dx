@@ -151,6 +151,22 @@
 (fn/private (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
 (impl Choose bool/T (choose pick))
 
+; Produces empty slots without taking a value that fixes the item type.
+(trait Slots ((empty T) [] (option/T T) :static))
+(fn/private (vacant T) [] (option/T T) (variant _ None))
+(impl Slots bool/T (empty vacant))
+
+(test "explicit method arguments select a result without context and preserve receiver inference"
+  (let/* [
+    (missing (method/static Slots (empty i32/T) bool/T))
+    (fresh (method/ref Slots (empty (option/T bool/T)) bool/T))
+    (choose (method/bind Choose (choose i32/T) false))
+    (select-one (method/ref Choose (choose bool/T) _))]
+    (and (option/is-none missing) (option/is-none (fresh))
+      (= (choose 3 42) 42) (select-one false false true)
+      (= (method Choose (choose i32/T) true 42 3) 42)
+      (= (apply (method/ref Choose (choose i32/T) _) false 3 42) 42))))
+
 (test "a generic method specializes from a signature, a later call or immediate arguments"
   (let/* [
     (choose-one (method/ref Choose choose bool/T))

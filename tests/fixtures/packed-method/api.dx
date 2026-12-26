@@ -6,3 +6,6 @@
 (import std/option :as o)
 (trait Parse (maybe-parse [i32/T] (o/T Self) :static)) ; Tries to construct a value from an integer.
 (trait Child :extends Parse) ; Inherits the static parser.
+(type/alias Count bool/T) ; Shadows the client's numeric alias.
+(trait Select ((first A B) [A B] A :static)) ; Picks the first of two values.
+(trait Choose :extends Select) ; Inherits the generic static method.
