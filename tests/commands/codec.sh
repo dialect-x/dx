@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname -- "$0")/replace-fixture.sh"
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -97,7 +98,8 @@ lines="$event"$'\r\n'"$latest"$'\r\n'"$first"$'\r\n'"$tie"$'\r\n'"$event"
 check_codec "$lines" 0 "$first"$'\n'"$latest"$'\n' '' app/latest-event.dx
 check_codec '' 0 '' '' app/latest-event.dx
 check_codec "$lines"$'\n''{"🙂🍋":}' 1 '' $'line 6, column 7: invalid JSON\n' app/latest-event.dx
-check_codec "$lines"$'\n'"${event/"$id"/"$invalid_id"}" \
+replace_fixture invalid_event "$event" "$id" "$invalid_id"
+check_codec "$lines"$'\n'"$invalid_event" \
   1 '' 'line 6, $["id"]: validation failed: "expected a hyphen at offset 8"'$'\n' app/latest-event.dx
 check_codec "$first"$'\n''{"id":"'"$id"'","at":0,"data":"old"}' \
   1 '' 'line 2, $["at"]: expected string, got number'$'\n' app/latest-event.dx

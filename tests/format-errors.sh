@@ -23,7 +23,7 @@ run() {
     cat err >&2
     exit 1
   fi
-  [[ ! -s out || ${1-} == - ]]
+  [[ ! -s out || ${1-} == - ]] || exit 1
 }
 
 bad='bad input.dx'
@@ -49,7 +49,7 @@ before=$'(f\nx)'
 after=$'(f\n  x)'
 for input in "$before" "$after" ''; do
   printf %s "$input" | run 0 -
-  [[ ! -s err ]]
+  [[ ! -s err ]] || exit 1
   if [[ $input == "$before" ]]; then
     printf %s "$after" | cmp - out
     printf %s "$input" | run 1 --check -
@@ -57,11 +57,11 @@ for input in "$before" "$after" ''; do
   else
     printf %s "$input" | cmp - out
     printf %s "$input" | run 0 --check -
-    [[ ! -s err ]]
+    [[ ! -s err ]] || exit 1
   fi
 done
 printf ']' | run 1 -
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 printf "%s\n" "<stdin>:1:1: unexpected ']'" | cmp - err
 
 markdown=$'📄\r\n~~~lisp\r\n(f\r\nx)\r\n~~~\n~~~dx\n(g\nx)\n~~~\n~~~js\n(h\nx)\n~~~'
@@ -84,10 +84,10 @@ run 1 --check code.dx
 printf 'code.dx\n' | cmp - err
 printf %s "$compact" | cmp - code.dx
 run 0 code.dx
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 printf %s "$expanded" | cmp - code.dx
 run 0 --check code.dx
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 
 malformed=$'#!/usr/bin/env dx\r\n(let/* [(x 1)] 🙂]'
 diagnostic="code.dx:2:17: expected ')', found ']'"
@@ -118,22 +118,22 @@ for mode in write check; do
 done
 printf %s "$expanded" >|code.dx
 run 0 "${paths[@]}"
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 printf '  Keep prose.\r\n```dx\r\n(a\r\n  b\r\n```\r\n```js\r\n(a\r\nb\r\n```\r\n' | cmp - example.md
 printf %s "$expanded" | cmp - code.dx
 printf %s "$expanded" | cmp - 'second file.dx'
 run 0 --check "${paths[@]}"
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 
 # Split a surrogate pair across the first 32768 UTF-16 units.
-printf -v padded '%32767s' ''
-padded=${padded// /x}🙂
+padded=$(printf '%32767s' '' | tr ' ' x)🙂
+[[ $(printf %s "$padded" | wc -c) -eq 32771 ]] || exit 1
 printf '%s\r\n~~~dx\r\n(test "%s"\r\ntrue)\r\n~~~\r\n' "$padded" "$padded" > notes.MD
 printf '(a)' > clean.dx
 printf ' \t' > blank.dx
 run 0 clean.dx blank.dx notes.MD
 printf '(a)' | cmp - clean.dx
-[[ ! -s blank.dx ]]
+[[ ! -s blank.dx ]] || exit 1
 printf '%s\r\n~~~dx\r\n(test "%s"\r\n  true)\r\n~~~\r\n' "$padded" "$padded" | cmp - notes.MD
 run 0 --check clean.dx blank.dx notes.MD
 

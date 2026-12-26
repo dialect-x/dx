@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks search cache reuse, invalidation and concurrent publication.
 set -euo pipefail
+source "$(dirname -- "$0")/replace-fixture.sh"
 source "$(dirname -- "$0")/tool-checkout.sh"
 export DX_COMPILER="$compiler"
 search=(search needle tree)
@@ -9,12 +10,12 @@ cache=_build/dx-run-v1
 
 # Recreate direct children as writable files even when the originals are links.
 edit() {
-  local path=$1 before=$2 after=$3 wanted=$4 original
+  local path=$1 before=$2 after=$3 wanted=$4 original changed
   original=$(cat "$repo/$path"; printf .)
   original=${original%.}
-  [[ -n $before && $original == *"$before"* ]]
+  replace_fixture changed "$original" "$before" "$after"
   rm -f "$path"
-  printf %s "${original/"$before"/"$after"}" >"$path"
+  printf %s "$changed" >"$path"
   invoke 0 "$wanted" "${search[@]}"
   printf %s "$original" >"$path"
   invoke 0 "$expected" "${search[@]}"
