@@ -61,7 +61,7 @@ dx recover answer.wasm value > recovered.dx
 dx build --module recovered.dx
 cmp answer.wasm recovered.wasm
 bash "$tests/scalar-stdin.sh" "$bundle"
-dx test
+expect $'ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors' dx test
 expect 42 dx run main.dx
 expect main.dx dx search -l 'answer/value' main.dx
 expect 'answer.dx:2:1: (fn value [] i32/T (+ 40 2))' dx select '(form fn value)' answer.dx

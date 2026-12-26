@@ -9,9 +9,10 @@ fetch_host() (
   set -eu
   cache=$dir/_build/dx-deps
   job=
-  local -A fetched=()
-  local -a jobs=()
-  trap 'for private in "${jobs[@]}"; do rm -rf -- "$private"; done' EXIT
+  local -a keys=()
+  # Keep cleanup paths in the subshell after Bash 3.2 drops function locals.
+  jobs=()
+  trap 'for private in ${jobs[@]+"${jobs[@]}"}; do rm -rf -- "$private"; done' EXIT
   while IFS= read -r request; do
     case $request in
       fetch)
@@ -26,7 +27,9 @@ fetch_host() (
         format=sha1
         if [[ ${#commit} == 64 ]]; then format=sha256; fi
         key=$commit:$source
-        job=${fetched[$key]-}
+        for (( i=0; i<${#keys[@]}; ++i )); do
+          if [[ ${keys[i]} == "$key" ]]; then job=${jobs[i]}; break; fi
+        done
         if [[ -z $job ]]; then
           mkdir -p -- "$cache"
           job=$(mktemp -d "$cache/.fetch-XXXXXXXX")
@@ -39,7 +42,7 @@ fetch_host() (
             exit 1
           fi
           fetch_git ls-tree -rz "$commit" </dev/null > "$job/tree"
-          fetched[$key]=$job
+          keys+=("$key")
         fi
         mkdir "$job/snapshot"
         printf '%s\n' "${job##*/}" >&3 ;;

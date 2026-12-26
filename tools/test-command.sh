@@ -165,7 +165,7 @@ test_fallback() {
     echo 'Cannot prepare native tests with library discovery. Check the source paths and the selected compiler.' >&2
     exit 1
   fi
-  if [[ -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" "${test_args[@]}"; fi
+  if [[ -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" ${test_args[@]+"${test_args[@]}"}; fi
   if [[ ! -f $test_compiler ]]; then
     printf 'Missing test compiler: %s\n' "$test_compiler" >&2
   elif [[ -n $test_workspace && ! -d $test_workspace ]]; then

@@ -86,7 +86,7 @@ offline_help() (
   [[ -f $help_command ]] || exit 4
   if [[ $kind == library || $kind == module ]]; then
     operations=$(mktemp -d) || exit 4
-    trap 'rm -rf -- "$operations"' EXIT
+    trap "rm -rf -- $(printf %q "$operations")" EXIT
     "${plain_compiler[@]}" --dir "$operations::." --dir "$repo/tools/builtin::builtin" \
       "$repo/tools/offline/operation-example.wasm" </dev/null || exit 4
   fi

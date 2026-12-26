@@ -608,7 +608,7 @@ entries=("${fixtures[@]/%/.dx}")
 # Use binary strings so the engine sees the emitted bytes without a text round trip.
 fixture_module() {
   echo '(module binary'
-  od -An -v -tx1 "$work/$1.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
+  od -An -v -tx1 "$work/$1.wasm" | sed 's/[[:space:]]//g;/^$/d;s/../\\&/g;s/^/"/;s/$/"/'
   echo ')'
 }
 "${run_compiler[@]}" --dir tests/fixtures::. --dir std::std "$compiler" --std-preopen --entry module-client.dx build > "$work/check-exports.wasm"
