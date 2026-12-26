@@ -209,8 +209,9 @@ Use `dx test --jobs 1` to run serially or `dx test --jobs N` to limit both compi
 The portable runner can run independent suites at the same time.
 It tries the cases in each suite in order and gives each suite a private directory.
 On macOS the default compiles one suite at a time and runs up to four suites on the available CPUs.
+With Apple's Bash, each worker takes every Nth suite so it can start its next one while other workers finish longer suites.
 The launcher waits for all active workers before fallback and gives the reporter every completed result in discovery order.
-The [package check](../../tests/portable-test.sh) holds the first case until another suite finishes and compares the output with a serial run.
+The [package check](../../tests/portable-test.sh) holds the first case until a second worker reaches the fourth suite and compares the output with a serial run.
 
 Use `dx test FILE.md` for a saved page, `dx test --stdin-file FILE.md` for an editor buffer and `dx test --markdown DIR` to include Markdown pages during discovery.
 Run `tests/commands.sh checkout-markdown` to check [filtered listings, block locations and buffer isolation](../../tests/commands/checkout-markdown.sh).

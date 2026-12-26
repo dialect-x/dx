@@ -72,6 +72,9 @@ The [download tests](../../tests/release-downloads.sh) exercise the same command
 
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
 Publication requires the Linux Wasm and command suites plus the Apple Silicon installation and execution checks.
+The [macOS job](../../.github/workflows/compiler-release.yml) runs `tests/checkout-portable.sh --test --jobs 3` as a separate step.
+It blocks Node, npm and npx for discovery, compilation and execution of the full checkout suite.
+Compare the duration of this step with time spent waiting for a runner.
 Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Bash.
 Without GNU `sha256sum`, the launcher builds the [manifest reader](../../compiler/dependency-report.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
 The [component checks](../../tests/commands/component.sh) compare a transitive WIT report with and without the Linux tool cache.

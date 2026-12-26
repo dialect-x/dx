@@ -123,12 +123,14 @@ grep -F 'outside the granted directory' err
 "$dx" test --workspace . consumer >| out
 grep -Fx 'ok consumer/use.test.dx · dependency' out
 
-# Hold the first suite until the second has finished its case.
+# Hold the first suite until a second worker has moved on to the fourth.
 mkdir workers bin
 printf '%s\n' '(test "earlier" true)' > workers/a.test.dx
-printf '%s\n' '(test "later" true)' > workers/b.test.dx
+printf '%s\n' '(test "second" true)' > workers/b.test.dx
+printf '%s\n' '(test "third" true)' > workers/c.test.dx
+printf '%s\n' '(test "later" true)' > workers/d.test.dx
 "$dx" test --jobs 1 workers > order
-grep -Fx '2 passed, 0 failed, 0 file errors' order
+grep -Fx '4 passed, 0 failed, 0 file errors' order
 export DX_ENGINE=$(type -P wasmtime) DX_BARRIER=$work
 printf '%s\n' '#!/bin/sh' 'echo 2' > bin/nproc
 cp bin/nproc bin/sysctl
@@ -149,7 +151,7 @@ case " $* " in
       exit 1
     fi
     "$DX_ENGINE" "$@" || exit 1
-    : > "$DX_BARRIER/later"
+    if grep -q later listing; then : > "$DX_BARRIER/later"; fi
     exit 0 ;;
 esac
 exec "$DX_ENGINE" "$@"

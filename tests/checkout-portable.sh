@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises checkout selection and bootstrap caching without the JavaScript fallback.
 set -euCo pipefail
-[[ $# == 2 && $1 == --compiler ]] || exit 2
+[[ ( $# == 2 && $1 == --compiler ) || ${1-} == --test ]] || exit 2
 [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]] || exit 0
 source "$PWD/tests/release-loop.sh"
 scratch=$(mktemp -d)
@@ -10,10 +10,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/physical"
 ln -s physical "$scratch/linked"
 work=$scratch/linked
-checkout=$work/'source checkout'
-mkdir "$checkout" "$checkout/lib" "$work"/{bin,blocked,project,scratch}
-cp -- "$2" "$checkout/lib/dx.wasm"
-cp -R -- dx compiler std tools "$checkout/"
+mkdir "$work"/{bin,blocked,scratch}
 unset DX_COMPILER
 export TMPDIR=$work/scratch DX_CACHE_DIR="$work/shared cache" PATH="$work/bin:$PATH"
 export DX_UNEXPECTED=$work/unexpected
@@ -21,6 +18,17 @@ for file in bin/node bin/npm bin/npx blocked/wasmtime; do
   printf '%s\n' '#!/bin/sh' 'echo "$0" >> "$DX_UNEXPECTED"' 'exit 91' > "$work/$file"
   chmod +x "$work/$file"
 done
+# Run discovery in the caller's checkout with the same blocker as the edited copy.
+if [[ $1 == --test ]]; then
+  shift
+  ./dx test "$@"
+  [[ ! -e $work/unexpected ]] || exit 1
+  exit 0
+fi
+checkout=$work/'source checkout'
+mkdir "$checkout" "$checkout/lib" "$work/project"
+cp -- "$2" "$checkout/lib/dx.wasm"
+cp -R -- dx compiler std tools "$checkout/"
 cd "$checkout"
 plain=$work/plain.wasm
 tools/bootstrap.sh --command "$plain" lib/dx.wasm
@@ -179,7 +187,13 @@ printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' 
 if "$dx" run clock-user.dx >| out 2>| error; then exit 1; fi
 [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
 if [[ $OSTYPE == linux* ]]; then
-  "$dx" run --allow-clock clock-user.dx
+  # The checkout needs the C SDK for an embedded host even when other commands use only Wasmtime.
+  status=0
+  WASMTIME_C_API=$work/missing-sdk "$dx" run --allow-clock clock-user.dx >| out 2>| error || status=$?
+  [[ $status == 2 && ! -s out && $(<error) == 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' ]] || exit 1
+  if [[ -n ${WASMTIME_C_API-} || -d ${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11 ]]; then
+    "$dx" run --allow-clock clock-user.dx
+  fi
 else
   status=0
   "$dx" run --allow-clock clock-user.dx >| out 2>| error || status=$?

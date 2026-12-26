@@ -687,10 +687,14 @@ collect_listings() {
   pids=()
   (( ! retry ))
 }
+# Bash 5.1 can identify the process that finished first with wait -n -p.
+can_wait_for_any() {
+  (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) ))
+}
 # Refill one worker slot while slower listings or module builds finish.
 collect_listing_slot() {
   local finished status=0 i
-  if (( limit > 1 && (BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1)) )); then
+  if (( limit > 1 )) && can_wait_for_any; then
     wait -n -p finished "${pids[@]}" 2>/dev/null || status=$?
     if [[ -n ${finished-} ]]; then
       for i in "${!pids[@]}"; do

@@ -39,7 +39,11 @@ jobs:
           tools/check-docs.sh
           ./dx deps --json --wit app/viewport
           ./dx test README.md
-          ./dx test
+      - name: Run all checkout tests without Node on macOS
+        run: PATH="/bin:$PATH" /bin/bash tests/checkout-portable.sh --test --jobs 3
+      - name: Check the compiler CLI and both launcher selections
+        run: |
+          export PATH="/bin:$PATH"
           tests/run-wasm.sh cli-imports cli-diagnostics
           tests/commands.sh motion
           tests/commands.sh launcher

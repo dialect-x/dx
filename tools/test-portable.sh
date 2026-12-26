@@ -200,6 +200,14 @@ portable_suite() {
   local plan
   plan=$(prepare_table "$1") && portable_rows "$1" "$plan" || return 2
 }
+# Older Bash waits for a whole batch, so let each worker advance independently.
+portable_worker() {
+  local slot=$1
+  while (( slot < ${#suites[@]} )); do
+    portable_suite "${suites[slot]}" >| "${parts[slot]}" || return 2
+    slot=$((slot + limit))
+  done
+}
 # Stage all rows before reporting so an unsupported module can redirect the entire request.
 portable_report() {
   local suite limit=1 retry=0 failed=0 i=0
@@ -209,13 +217,20 @@ portable_report() {
   if (( limit < 2 || $# < 2 )); then
     for suite in "$@"; do portable_suite "$suite" >> "$stage/rows" || return 2; done
   else
-    for suite in "$@"; do
-      parts+=("$stage/rows.$i")
-      portable_suite "$suite" >| "${parts[i]}" &
-      pids+=("$!")
-      i=$((i + 1))
-      if (( ${#pids[@]} == limit )); then collect_listing_slot || return 2; fi
-    done
+    local -a suites=("$@")
+    for ((i=0; i<$#; i++)); do parts+=("$stage/rows.$i"); done
+    if can_wait_for_any; then
+      for ((i=0; i<$#; i++)); do
+        portable_suite "${suites[i]}" >| "${parts[i]}" &
+        pids+=("$!")
+        if (( ${#pids[@]} == limit )); then collect_listing_slot || return 2; fi
+      done
+    else
+      for ((i=0; i<limit && i<$#; i++)); do
+        portable_worker "$i" &
+        pids+=("$!")
+      done
+    fi
     collect_listings && (( ! failed )) || return 2
     # Read the results in request order with a bounded argument list.
     for ((i=0; i<${#parts[@]}; i+=64)); do
