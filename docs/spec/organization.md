@@ -29,9 +29,16 @@ The bootstrap package identifier is independent of the repository URL.
 5. Compare the public files with the local package using `tools/check-release.sh --latest vX.Y.Z DIRECTORY`.
    The [download check](../../tools/check-release.sh) compares the compiler, archive and both checksums on the versioned and latest routes.
    Omit `--latest` to verify a historical version or a prerelease.
+   After the comparison succeeds, run `tools/check-milestones.sh --record vX.Y.Z >> releases/downloads.txt` once.
+   Check the new row against the tag and the SHA-256 sums of your four local files.
 6. Close the GitHub milestone after verifying publication.
    Link the download from the roadmap as `Released`, `Historical release` or `Prerelease` and run `tools/check-milestones.sh` without a candidate.
    Verify a clean rebuild from the public compiler before changing the [seed version and digest](../../tools/seed.txt) together.
+
+The [download records](../../releases/downloads.txt) list the version, full commit ID and SHA-256 digests of the four files in name order.
+The digest columns cover `dx-tools.tar.gz`, `dx-tools.tar.gz.sha256`, `dx.wasm` and `dx.wasm.sha256`.
+The milestone check compares the saved values with GitHub's tag targets and upload metadata on every run.
+If a record changes, compare the public files and the original local package before updating the roadmap.
 
 ## Repository and website
 

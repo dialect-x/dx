@@ -3,6 +3,7 @@
 
 (import std/array)
 (import std/cli)
+(import std/iter)
 (import std/option)
 (import std/order)
 (import std/result)
@@ -125,6 +126,52 @@
         (require (text/starts-with (text/trim notes) (text/format "# dX " candidate "\n"))
           candidate "needs matching release notes")))))
 
+(fn/private is-sha256 [(value text/T)] bool/T
+  (and (= (text/code-unit-length value) 64) (iter/all (iter/range 0 64) (lambda [i]
+    (match (text/code-unit-at value i) ((:or (:range 48 57) (:range 97 102)) true) (_ false))))))
+
+(fn/private metadata [(entries (array/T text/T)) (tag text/T) (kind text/T)] (result/T text/T text/T)
+  (let prefix (text/format tag "\t" kind "\t")
+    (match (array/filter entries (lambda [line] (text/starts-with line prefix)))
+      ((:array line) (variant _ Ok (text/slice-code-units line (text/code-unit-length prefix) (text/code-unit-length line))))
+      (_ (raise (text/format tag " needs one " kind " entry"))))))
+
+(fn/private download-row [(entries (array/T text/T)) (tag text/T)] (result/T text/T text/T)
+  (let/* [
+    (commit (try/result (metadata entries tag "commit")))
+    (_ (try/result (require (is-sha256 commit) tag "needs a full commit ID")))
+    (digests (text/split (try/result (metadata entries tag "digests")) "\t"))
+    (_ (try/result (require (and (= (array/length digests) 4) (array/all digests is-sha256))
+      tag "needs four SHA-256 digests")))]
+    (variant _ Ok (text/format tag " " commit " " (text/join digests " ")))))
+
+(fn/private published-tag [(line text/T)] bool/T
+  (match (text/split line "\t")
+    ((:array tag (:or "release" "prerelease") _) (is-tag tag))
+    (_ false)))
+
+; Compares every public tag target and its four asset digests with the saved downloads.
+; Returns the missing candidate row after publication or empty text if the record is complete.
+(fn check-downloads [(inventory text/T) (saved text/T) (candidate text/T)] (result/T text/T text/T)
+  (let/* [
+    (entries (text/lines inventory))
+    (records (text/lines saved))
+    (published (array/filter entries published-tag))
+    (tags (array/map published (lambda [line] (field line "\t"))))
+    (count-tag (lambda [(tag text/T)] (array/count-if tags (lambda [name] (text/= name tag)))))
+    (count-row (lambda [(tag text/T)] (array/count-if records (lambda [line] (text/= (field line " ") tag)))))
+    (_ (try/result (array/try-for-each records (lambda [line]
+      (let/* [
+        (tag (field line " "))
+        (_ (try/result (require (= (count-tag tag) 1) tag "has a record without a unique public release")))
+        (row (try/result (download-row entries tag)))]
+        (require (text/= line row) tag "has a changed commit or download"))))))
+    (pending (and (= (count-tag candidate) 1) (= (count-row candidate) 0)))
+    (_ (try/result (array/try-for-each tags (lambda [tag]
+      (require (or (and pending (text/= tag candidate)) (= (count-row tag) 1))
+        tag "needs one download record")))))]
+    (if pending (download-row entries candidate) (variant _ Ok ""))))
+
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
@@ -136,17 +183,31 @@
 ; Checks a GitHub inventory on stdin against this checkout's roadmap and candidate notes.
 (fn main [] unit/T
   (let/* [
-    (candidate (match (cli/args)
+    (args (cli/args))
+    (record (match args ((:array "--record" _) true) (_ false)))
+    (candidate (match args
       ((:array) "")
-      ((:array "--candidate" tag) (if (is-tag tag) tag (do (fail "Expected vMAJOR.MINOR.PATCH") (trap))))
-      (_ (do (fail "Usage: tools/check-milestones.sh [--candidate VERSION]") (trap)))))
+      ((:array (:or "--candidate" "--record") tag)
+        (if (is-tag tag) tag (do (fail "Expected vMAJOR.MINOR.PATCH") (trap))))
+      (_ (do (fail "Usage: tools/check-milestones.sh [--candidate VERSION | --record VERSION]") (trap)))))
     (notes (if (text/= candidate "") "" (read (text/format "releases/" candidate ".md"))))
     (_ (if (or (text/= candidate "") (matches-version candidate (read "tools/version.txt")))
       () (fail (text/format candidate " does not match tools/version.txt"))))
-    (plan (read "docs/spec/milestones.md"))]
-    (match (cli/read-stdin-text)
-      ((Ok inventory)
-        (match (check plan inventory candidate notes)
-          ((Ok _) (cli/println "Release milestones agree with GitHub"))
-          ((Err message) (fail message))))
-      (_ (fail "Cannot read the GitHub release inventory")))))
+    (plan (read "docs/spec/milestones.md"))
+    (inventory (match (cli/read-stdin-text)
+      ((Ok data) data)
+      (_ (do (fail "Cannot read the GitHub release inventory") (trap)))))
+    (_ (match (check plan inventory candidate notes)
+      ((Ok _) ())
+      ((Err message) (fail message))))
+    (saved (read "releases/downloads.txt"))
+    (_ (if (and record (! (text/= saved "")) (! (text/ends-with saved "\n")))
+      (fail "Expected a final newline in releases/downloads.txt") ()))]
+    (match (check-downloads inventory saved candidate)
+      ((Ok row)
+        (if record
+          (if (text/= row "")
+            (fail (text/format candidate " has no new public downloads to record"))
+            (cli/println row))
+          (cli/println "Release milestones agree with GitHub")))
+      ((Err message) (fail message)))))

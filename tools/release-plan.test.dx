@@ -130,3 +130,56 @@
     (result/is-err (release-plan/check (text/replace (roadmap) "## v0.6.0" "## v0.6.1") (history) "" ""))
     (result/is-err (release-plan/check (text/format (roadmap) "## v0.6.0 release milestone\n") (history) "" ""))
     (result/is-err (release-plan/check (roadmap) (history) "v0.7.0" (notes)))))
+
+(fn/private digits [(c text/T)] text/T (text/repeat c 64))
+
+(fn/private downloads [(tag text/T)] text/T
+  (text/format tag "\tcommit\t" (digits "a") "\n"
+    tag "\tdigests\t" (digits "b") "\t" (digits "c") "\t" (digits "d") "\t" (digits "e") "\n"))
+
+(fn/private saved-row [(tag text/T)] text/T
+  (text/format tag " " (digits "a") " " (digits "b") " " (digits "c") " " (digits "d") " " (digits "e")))
+
+(test "the commit, both files and both checksum files stay fixed across releases"
+  (let/* [
+    (inventory (text/format (history) (downloads "v0.4.0")))
+    (row (saved-row "v0.4.0"))
+    (reject (lambda [(part text/T)]
+      (result/is-err (release-plan/check-downloads (text/replace inventory (digits part) (digits "f")) row ""))))]
+    (and
+      (result/is-ok (release-plan/check-downloads inventory row ""))
+      (reject "a") (reject "b") (reject "c") (reject "d") (reject "e")
+      (result/is-err (release-plan/check-downloads inventory "" ""))
+      (result/is-err (release-plan/check-downloads inventory (text/format row "\n" row) ""))
+      (result/is-err (release-plan/check-downloads inventory (text/format row "\n" (saved-row "v0.6.0")) "")))))
+
+(test "only an unrecorded public candidate yields a new download row"
+  (let/* [
+    (records (text/format (saved-row "v0.4.0") "\n"))
+    (base (text/format (history) (downloads "v0.4.0") "v0.5.0\ttag\n"))
+    (current (text/format base "v0.5.0\tprerelease\t" (assets) "\n" (downloads "v0.5.0")))
+    (appended (text/format records (saved-row "v0.5.0") "\n"))
+    (next (lambda [(inventory text/T) (saved text/T) (expected text/T)]
+      (match (release-plan/check-downloads inventory saved "v0.5.0")
+        ((Ok row) (text/= row expected))
+        (_ false))))]
+    (and
+      (next base records "")
+      (next current records (saved-row "v0.5.0"))
+      (next current appended "")
+      (result/is-err (release-plan/check-downloads current records "v0.6.0"))
+      (result/is-err (release-plan/check-downloads current "" "v0.5.0"))
+      (result/is-err (release-plan/check-downloads current (text/format appended (saved-row "v0.5.0")) "v0.5.0")))))
+
+(test "a publishing candidate requires unique full commit and digest metadata"
+  (let/* [
+    (release (history))
+    (inventory (text/format release (downloads "v0.4.0")))
+    (reject (lambda [(entries text/T)] (result/is-err (release-plan/check-downloads entries "" "v0.4.0"))))]
+    (and
+      (reject release)
+      (reject (text/format inventory (downloads "v0.4.0")))
+      (reject (text/replace inventory (digits "a") "aaaaaaa"))
+      (reject (text/replace inventory (digits "e") ""))
+      (reject (text/replace inventory (digits "d") (digits "g")))
+      (reject (text/replace inventory (digits "b") (text/format (digits "b") "\t" (digits "b")))))))

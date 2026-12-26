@@ -61,6 +61,8 @@ For new launcher dependencies, run [the direct build checks](../../../tests/laun
 They exercise the installed launcher on a private path that must include each required utility.
 For [WIT reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
 The archive ships prebuilt helpers and can pass even when the checkout cannot build them.
+When tracing a regression across revisions, run the same command with the same seed on both sides of the change.
+Repeat with each rebuilt compiler because some helpers use `lib/dx.wasm` directly.
 For a [Bash 3.2 test run](../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 For a [checkout launcher change](../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
 Check stderr and fallback calls even when the full test output matches.

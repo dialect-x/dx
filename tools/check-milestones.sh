@@ -7,11 +7,14 @@ api=repos/dialect-x/dx
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 {
-  gh api "$api/tags?per_page=100" --paginate --jq '.[] | [.name, "tag"] | @tsv'
+  gh api "$api/tags?per_page=100" --paginate --jq '.[] | ([.name, "tag"], [.name, "commit", .commit.sha]) | @tsv'
   gh api "$api/releases?per_page=100" --paginate --jq '
     .[] | select(.draft == false) |
-    [.tag_name, (if .prerelease then "prerelease" else "release" end),
-     ([.assets[] | select(.state == "uploaded") | .name] | sort | join(","))] | @tsv'
+    ([.assets[] | select(.state == "uploaded")] | sort_by(.name)) as $files |
+    ([.tag_name, (if .prerelease then "prerelease" else "release" end),
+      ($files | map(.name) | join(","))],
+     [.tag_name, "digests", ($files[] | (.digest // "") |
+      if startswith("sha256:") then ltrimstr("sha256:") else "" end)]) | @tsv'
   gh api "$api/releases/latest" --jq '[.tag_name, "latest"] | @tsv'
   gh api "$api/milestones?state=all&per_page=100" --paginate --jq '
     .[] | [.title, "milestone", .state, .html_url] | @tsv'

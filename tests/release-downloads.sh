@@ -111,11 +111,17 @@ printf '%s\n' '#!/bin/sh' 'exec "$launcher" "$@"' > dx
 cat > bin/gh <<'GH'
 #!/usr/bin/env bash
 set -eu
-[[ $1 == api ]]
+[[ $1 == api ]] || exit 1
 case $2 in
-  */tags\?*) printf 'v1.2.3\ttag\nv1.2.4\ttag\n' ;;
-  */releases\?*) printf 'v1.2.3\trelease\tdx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256\n' ;;
-  */releases/latest) printf 'v1.2.3\tlatest\n' ;;
+  */tags\?*)
+    printf 'v1.2.3\ttag\nv1.2.4\ttag\n'
+    printf 'v1.2.3\tcommit\t%064d\nv1.2.4\tcommit\t%064d\n' "${target:-1}" 2 ;;
+  */releases\?*)
+    for tag in v1.2.3 ${published-}; do
+      printf '%s\trelease\tdx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256\n' "$tag"
+      printf '%s\tdigests\t%064d\t%064d\t%064d\t%064d\n' "$tag" 3 4 5 "${checksum:-6}"
+    done ;;
+  */releases/latest) printf '%s\tlatest\n' "${published:-v1.2.3}" ;;
   */milestones\?*) printf 'v1.2.3\tmilestone\tclosed\tone\nv1.2.4\tmilestone\topen\ttwo\n' ;;
   *) exit 90 ;;
 esac
@@ -127,6 +133,7 @@ cat > docs/spec/milestones.md <<'MD'
 ## v1.2.4 release milestone
 MD
 printf '# dX v1.2.4\n\nCheck the tools.\n' > releases/v1.2.4.md
+printf 'v1.2.3 %064d %064d %064d %064d %064d\n' 1 3 4 5 6 > releases/downloads.txt
 check=$work/tools/check-milestones.sh
 printf '%s\n' v1.2.3 > tools/version.txt
 reject 1 --candidate v1.2.4
@@ -135,3 +142,23 @@ printf '%s\n' v1.2.4 >| tools/version.txt
 "$check" --candidate v1.2.4 | grep -Fxq 'Release milestones agree with GitHub'
 reject 1
 grep -Fxq 'v1.2.4 has a tag without a public release' err
+reject 1 --record v1.2.4
+grep -Fxq 'v1.2.4 has no new public downloads to record' err
+target=7 reject 1 --candidate v1.2.4
+grep -Fxq 'v1.2.3 has a changed commit or download' err
+checksum=8 reject 1 --candidate v1.2.4
+grep -Fxq 'v1.2.3 has a changed commit or download' err
+export published=v1.2.4
+printf 'v1.2.4 %064d %064d %064d %064d %064d\n' 2 3 4 5 6 > expected-row
+printf '%s' "$(cat releases/downloads.txt)" > truncated
+mv truncated releases/downloads.txt
+reject 1 --record v1.2.4
+grep -Fxq 'Expected a final newline in releases/downloads.txt' err
+[[ ! -s out ]] || exit 1
+printf '\n' >> releases/downloads.txt
+"$check" --record v1.2.4 > new-row
+cmp new-row expected-row
+cat new-row >> releases/downloads.txt
+"$check" --candidate v1.2.4 | grep -Fxq 'Release milestones agree with GitHub'
+reject 1 --record v1.2.4
+grep -Fxq 'v1.2.4 has no new public downloads to record' err

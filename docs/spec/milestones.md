@@ -21,9 +21,9 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.8.0) |
 | v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.9.0) |
 | v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.10.0) |
-| v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Next release](#v0110-release-milestone) |
-| v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [In development](#v0120-release-milestone) |
-| v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [Proposed](#v0130-release-milestone) |
+| v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.11.0) |
+| v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Next release](#v0120-release-milestone) |
+| v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [In development](#v0130-release-milestone) |
 | v0.14.0 | [Portable checkout builds](https://github.com/dialect-x/dx/milestone/15) | [Proposed](#v0140-release-milestone) |
 | v0.15.0 | [Tool archives without JavaScript](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
 | v0.16.0 | [Managed upgrades by version](https://github.com/dialect-x/dx/milestone/17) | [Proposed](#v0160-release-milestone) |
@@ -33,6 +33,7 @@ Proposed versions describe the order of work and can change as we test the desig
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
+The check also compares each published commit and all four file digests with the [download records](../../releases/downloads.txt).
 The [latest installer](https://github.com/dialect-x/dx/releases/latest) must serve the highest version marked `Released`.
 The check skips historical releases and prereleases when comparing versions.
 
@@ -132,6 +133,9 @@ Use the [calibration example](../../releases/v0.10.0.md) to test [source maps](m
   A failed compilation or invalid Wasm must preserve the previous module and sidecar.
 
 ## v0.11.0 release milestone
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/51984000715) and [release](https://github.com/dialect-x/dx/actions/runs/51987412612) passed the Linux and Apple Silicon checks at `b42f2b07`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.11.0) matched both local builds and the public compiler rebuilt itself byte for byte.
 
 Follow the [release example](../../releases/v0.11.0.md) to reproduce the downloaded [archive and compiler](bootstrap.md) with Node and npm unavailable.
 
@@ -362,24 +366,26 @@ Use the [benchmark guide](../../bench/README.md) to record the host, toolchain a
 
 ## Feature milestones
 
-Each row has an observable exit condition.
 Implement one feature family at a time and test its supported behavior, diagnostics and runtime results.
+The links identify releases or planned milestones with a concrete example for each area.
+An example can cover part of a longer goal and its version can be later than the first implementation.
+The [website and repository split](organization.md#repository-and-website) have no assigned release yet.
 
-| Area | Working milestone |
-|---|---|
-| Typed scalar functions (landed) | Factorial compiles, runs and rejects a non-boolean condition. A forward call resolves to the intended function. |
-| GC records and lexical bindings (landed) | Pass a nominal record between functions, bind an inferred local, read and update a mutable field and reject an invalid field or mutation. |
-| Algebraic data and matching (nested constructor patterns landed) | Represent an enum, destructure payloads with exhaustive matches and run a recursive list traversal. Reject a missing case. |
-| MoonBit-style polymorphism (initial milestone landed) | Instantiate a generic enum and function at two types, infer arguments from calls and diagnose inconsistent substitutions. Check trait implementations, bounds and method resolution with generic equality. |
-| Higher-order functions and errors | Run a capturing closure through a function-typed parameter. Type-check and execute typed raises, propagation and handlers. Cover package visibility, methods and signature checking across modules. |
-| Scalar and control coverage | Cover all integer and float widths, conversions, multiple results, loops, branches, blocks, tail and indirect calls. Compare signedness, traps and result values with executable WebAssembly fixtures. Preserve literal precision across widths. |
-| WasmGC and module coverage | Cover recursion groups, subtyping, arrays, nullability, casts, function references, tables, globals, imports/exports, memories and segments. Validate representative positive and negative modules with a Wasm validator. |
-| Remaining instruction and proposal coverage | Exercise exception handling, bulk memory, memory64, multiple memories, SIMD, atomics, stack switching, wide arithmetic, hints, custom pages and opt-in extensions. Check each family’s feature flags and validation behavior. |
-| Binary and tooling parity | Exercise assembly, validation, decoding and reverse conversion through the standalone toolchain. Round-trip dX, WAT and Wasm fixtures with metadata. Cover source diagnostics, recovery, source maps, editor and CLI workflows with acceptance cases. |
-| Standard library and packages | Grow from option, result and collections into iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities. Exercise each module from a client. Add source modules, visibility and package dependency resolution as the library requires them. |
-| [Organization and website](../../spec.md#organization-and-website) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass integration checks with pinned `pkg` and `app` revisions and serve tested examples over HTTPS at `dialect-x.com`. |
-| [Row-polymorphic host effects](../../spec.md#row-polymorphic-host-effects) | [Verified for callback positions](../../verify/helper-rows.md#independent-calls-across-a-library-boundary) across a library boundary. Infer a shared row for a helper and its callback and specialize it independently at each call. |
-| Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](../../bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](../../verify/arithmetic.md#integer-widening-proof) covers the scalar rule. The [list constructor laws](../../verify/laws.md#list-constructor-laws) cover the library milestone. |
+| Area | Versioned examples | Working milestone |
+|---|---|---|
+| Typed scalar functions (landed) | [v0.1.0 factorial](https://github.com/dialect-x/dx/blob/v0.1.0/tests/run-wasm.sh#L429) | Compile and run factorial, reject a non-boolean condition and resolve a forward call to the intended function. |
+| GC records and lexical bindings (landed) | [v0.1.0 nominal records](https://github.com/dialect-x/dx/blob/v0.1.0/tests/checked-patterns.test.dx) | Pass a nominal record between functions, infer the type of a local, read and update a mutable field and reject an invalid field or mutation. |
+| Algebraic data and matching (nested constructor patterns landed) | [v0.1.0 enum cases](https://github.com/dialect-x/dx/blob/v0.1.0/tests/enum-equality.test.dx) | Destructure nested enum payloads, run a recursive list traversal and reject a match that omits a case. |
+| MoonBit-style polymorphism (initial milestone landed) | [v0.1.0 generic methods](https://github.com/dialect-x/dx/blob/v0.1.0/tests/generic-methods.test.dx) | Instantiate an enum and a function at two types, infer type arguments, reject inconsistent substitutions and check trait bounds, method resolution and generic equality. |
+| Higher-order functions and errors | [v0.2.0 error propagation](https://github.com/dialect-x/dx/blob/v0.2.0/tests/propagation.test.dx) | Pass a capturing closure to a function, run typed raises, propagation and handlers and check package visibility, methods and signatures across modules. |
+| Scalar and control coverage | [v0.3.0 arithmetic](https://github.com/dialect-x/dx/blob/v0.3.0/tests/arithmetic.mjs) | Compare all integer and float widths, conversions, multiple results, loops, branches, blocks, tail calls and indirect calls with executable Wasm fixtures, including signedness, traps and literal precision. |
+| WasmGC and module coverage | [v0.3.0 GC recovery](https://github.com/dialect-x/dx/blob/v0.3.0/tests/gc-recovery.mjs) | Validate accepted and rejected modules covering recursion groups, subtyping, arrays, nullability, casts, function references, tables, globals, imports, exports, memories and segments. |
+| Remaining instruction and proposal coverage | [v0.3.0 atomics](https://github.com/dialect-x/dx/blob/v0.3.0/tests/atomic-recovery.mjs) and [v0.3.0 SIMD](https://github.com/dialect-x/dx/blob/v0.3.0/tests/simd-recovery.mjs) | Check feature flags and validation for exception handling, bulk memory, memory64, multiple memories, SIMD, atomics, stack switching, wide arithmetic, hints, custom pages and opt-in extensions. |
+| Binary and tooling parity | [v0.10.0 source maps](#v0100-release-milestone) | Assemble, validate, decode and recover dX, WAT and Wasm fixtures with metadata, then check source diagnostics, source maps, editor actions and CLI workflows. |
+| Standard library and packages | [v0.3.0 pipelines and Unicode](../../releases/v0.3.0.md) and [v0.5.1 upgrades](#v051-release-milestone) | Exercise options, results, collections, iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities from client modules with explicit visibility and package dependencies. |
+| [Organization and website](../../spec.md#organization-and-website) | [v0.11.0 toolchain rebuilds](#v0110-release-milestone) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass integration checks with pinned `pkg` and `app` revisions and serve tested examples over HTTPS at `dialect-x.com`. |
+| [Row-polymorphic host effects](../../spec.md#row-polymorphic-host-effects) | [v0.8.0 callback composition](#v080-release-milestone) and [v0.12.0 generic factories](#v0120-release-milestone) | Infer a shared row for a helper and its callback and [specialize it independently at each call across a library boundary](../../verify/helper-rows.md#independent-calls-across-a-library-boundary). |
+| Performance and verification | [v0.7.0 reader heaps](#v070-release-milestone) | Track compiler time, binary size and runtime against the [WasmGC baseline](../../bench/README.md) and verify [integer widening](../../verify/arithmetic.md#integer-widening-proof) and [list constructor laws](../../verify/laws.md#list-constructor-laws). |
 
 Track each feature with its dX spelling, validation rules and executable tests.
 Exercise optional WebAssembly proposals with a runtime or validator that supports them.
