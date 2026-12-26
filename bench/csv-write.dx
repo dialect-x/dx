@@ -1,0 +1,33 @@
+(import sample)
+(import std/array)
+(import std/csv)
+(import std/text)
+
+(fn/private emit [(row csv/Row) (left i32/T)] text/T
+  (let result (csv/write-row row)
+    (if (= left 1) result (emit row (- left 1)))))
+
+(fn/private measure [(name text/T) (row csv/Row) (expected text/T) (rounds i32/T)] unit/T
+  (sample/measure-text name expected (lambda [] (emit row rounds))))
+
+; Times CSV rows with no quoting, punctuation, escaping and supplementary characters.
+(fn main [] unit/T
+  (let/* [
+    (wide (text/repeat "x" 131072))
+    (mixed (text/repeat "ab\"c" 32768))
+    (all (text/repeat "\"" 65536))
+    (many (array/repeat "abc" 16384))
+    (emoji (text/repeat "🙂" 65536))]
+    (do
+      (measure "plain-small" (array/literal _ "Key" "value" "123" "true") "Key,value,123,true" 8192)
+      (measure "mixed-small" (array/literal _ "1" "x\"y" "3" "a,b") "1,\"x\"\"y\",3,\"a,b\"" 8192)
+      (measure "singleton" (array/literal _ "plain") "plain" 16384)
+      (measure "many" many (text/join many ",") 1)
+      (measure "empty" (array/repeat "" 16384) (text/repeat "," 16383) 1)
+      (measure "many-quoted" (array/repeat "a,b" 16384) (text/join (array/repeat "\"a,b\"" 16384) ",") 1)
+      (measure "long" (array/literal _ wide "b") (text/format wide ",b") 1)
+      (measure "last" (array/literal _ (text/format wide ",")) (text/format "\"" wide ",\"") 1)
+      (measure "first" (array/literal _ (text/format "," wide)) (text/format "\"," wide "\"") 1)
+      (measure "supplementary" (array/literal _ (text/format emoji "\r")) (text/format "\"" emoji "\r\"") 1)
+      (measure "quotes" (array/literal _ mixed) (text/format "\"" (text/repeat "ab\"\"c" 32768) "\"") 1)
+      (measure "all" (array/literal _ all) (text/repeat "\"" 131074) 1))))

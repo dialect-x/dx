@@ -1,21 +1,9 @@
 (import sample)
 (import std/array)
-(import std/cli)
-(import std/iter)
 (import std/text)
 
 (fn/private measure [(name text/T) (input text/T) (needle text/T) (replacement text/T) (expected text/T)] unit/T
-  (let times (array/repeat (i64/from-i32 0) 15)
-    (do
-      (iter/for-each (iter/range -4 15) (lambda [i]
-        (let/* [
-          (start (sample/now))
-          (actual (text/replace input needle replacement))
-          (ns (i64/- (sample/now) start))]
-          (do
-            (if (text/= actual expected) () (trap))
-            (if (>= i 0) (array/set times i ns) ())))))
-      (cli/println (text/format name " " (sample/median-ms times))))))
+  (sample/measure-text name expected (lambda [] (text/replace input needle replacement))))
 
 ; Checks every output after timing each replacement.
 (fn main [] unit/T

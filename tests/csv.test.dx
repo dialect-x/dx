@@ -10,6 +10,26 @@
 (test "CSV writer round-trips empty, quoted, paired and long fields"
   (csv-fixture/round-trip))
 
+(test "CSV writer keeps a lone plain field and separates empty positions"
+  (let plain (text/repeat "abc" 2)
+    (and
+      (ref/same plain (csv/write-row (array/literal _ plain)))
+      (text/= (csv/write-row (array/literal text/T)) "")
+      (text/= (csv/write-row (array/literal _ "")) "\"\"")
+      (text/= (csv/write-row (array/literal _ "" "" plain "" "")) ",,abcabc,,"))))
+
+(test "CSV writer doubles adjacent quotes across supplementary characters and newlines"
+  (let/* [
+    (field (text/repeat "🙂\"\"\r,\n" 4097))
+    (escaped (text/repeat "🙂\"\"\"\"\r,\n" 4097))]
+    (text/= (csv/write-row (array/literal _ "x" field "\"" ""))
+      (text/format "x,\"" escaped "\",\"\"\"\","))))
+
+(test "CSV writer keeps unpaired units in unquoted fields"
+  (let raw (ref/cast text/T (u16-array/literal 55296 65 56320))
+    (text/= (csv/write-row (array/literal _ "" raw ""))
+      (ref/cast text/T (u16-array/literal 44 55296 65 56320 44)))))
+
 (test "CSV rows reject lone surrogates even when the next chunk starts with a low surrogate"
   (csv-fixture/malformed
     (ref/cast text/T (u16-array/literal 120 55296))
