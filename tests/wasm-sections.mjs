@@ -414,42 +414,6 @@ function checkReferenceTypes(header, framed, importsOf) {
   ])
 }
 
-function checkActiveData(moduleBinaries) {
-  const literal = '(data heap 16 [0 127 255]) (memory heap 1)'
-  for (const bytes of moduleBinaries(literal)) {
-    const [, , offset, length] = knownSections(bytes).find(([id]) => id === 11)
-    assert.deepEqual(Array.from(bytes.subarray(offset, offset + length)), [1, 0, 65, 16, 11, 3, 0, 127, 255])
-  }
-  const source = `
-    (data heap 16 [0 127 255]) (data heap 17 [42 43]) (data heap 65536 [])
-    (global (mut observed) i32/T -1)
-    (fn boot [] unit/T (global/set observed (+ (memory/load-byte heap 17) (text/code-unit-length "Dx🙂"))))
-    (start boot)
-    (export "observed" (global observed)) (export "bytes" (memory heap))
-    (fn text-check [] i32/T (text/code-unit-at "Ω" 0))`
-  for (const imported of [false, true]) {
-    const declaration = imported ? '(import/memory heap "host" "bytes" 1)' : '(memory heap 1)'
-    for (const bytes of moduleBinaries(source + declaration)) {
-      const memory = new WebAssembly.Memory({initial: 1})
-      new Uint8Array(memory.buffer).fill(99)
-      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {bytes: memory}}).exports
-      const view = new Uint8Array(api.bytes.buffer)
-      assert.deepEqual(Array.from(view.slice(16, 19)), [0, 42, 43])
-      assert.equal(view[15], imported ? 99 : 0)
-      assert.equal(api.observed.value, 46)
-      assert.equal(api['text-check'](), 937)
-    }
-  }
-  for (const segment of ['65535 [1 2]', '65537 []', '4294967295 []']) {
-    const source = `(import/memory heap "host" "bytes" 1) (data heap ${segment})`
-    for (const bytes of moduleBinaries(source)) {
-      const module = new WebAssembly.Module(bytes)
-      assert.throws(() => new WebAssembly.Instance(module, {host: {bytes: new WebAssembly.Memory({initial: 1})}}),
-        WebAssembly.RuntimeError)
-    }
-  }
-}
-
 function checkDefinedMemories(moduleBinaries) {
   for (const [limits, descriptor, initial] of [
     ['0', [0, 0], 0], ['1 3', [1, 1, 3], 1],
@@ -711,7 +675,6 @@ export function checkWasmSections(compile, work) {
   assert.deepEqual(Object.keys(api), ['n', 'slots', 'answer', 'heap', 'pause', 'again'])
   assert.equal(api.answer, api.again)
   assert.equal(api.answer(), api.n.value)
-  checkActiveData(moduleBinaries)
   checkDefinedMemories(moduleBinaries)
   const header = [0, 97, 115, 109, 1, 0, 0, 0]
   const builds = moduleBinaries(client)

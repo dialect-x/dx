@@ -1,0 +1,2 @@
+; Extends one byte beyond the first page.
+(data heap 65535 [1 2])

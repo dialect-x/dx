@@ -20,6 +20,7 @@
       (new Row "bytes" (variant Area Encoding) "Packed integers in both byte orders and signed and unsigned LEB128")
       (new Row "data-lifetimes" (variant Area Wasm) "Dropped segments and pooled literals")
       (new Row "memory-imports" (variant Area Wasm) "Imported memory aliases and growth")
+      (new Row "active-data" (variant Area Wasm) "Active data segments before startup and at memory boundaries")
       (new Row "data-runs" (variant Area Wasm) "Scalar and vector data against independent Wasm stores")
       (new Row "integer-data" (variant Area Wasm) "Active and passive packed integer data")
       (new Row "scalar-memory" (variant Area Wasm) "Scalar loads, stores and effective addresses")

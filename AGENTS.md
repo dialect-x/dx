@@ -98,6 +98,7 @@ For Wasm fixtures, [preview affected groups](docs/spec/compiler-tests.md) with `
 For declared WasmGC array changes, start with `tests/run-wasm.sh cli-array-recovery` and include `gc-recovery` and `cli-null-recovery` at integration.
 For example, run `tests/run-wasm.sh iterators` for iterator changes or `tests/run-wasm.sh float-recovery` for float storage and paired results.
 Use `scalar-memory` for loads and stores and `bulk-memory` for copies, fills and segment drops.
+Use `active-data` for data segment encoding, initialization order and instantiation traps.
 Use `element-segments` for the element section reader and `wide-recovery` for two-word arithmetic round trips.
 Use `type-sections` for recursion groups, custom descriptors and function type lookup.
 Use `startup` for startup and export behavior and `start-recovery` for round trips of imported and local start functions.

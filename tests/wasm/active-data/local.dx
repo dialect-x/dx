@@ -1,0 +1,2 @@
+; Starts with a zeroed page.
+(memory heap 1)

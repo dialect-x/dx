@@ -1,0 +1,18 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/equal)
+(import std/list)
+(import std/wasm)
+
+; Checks the flags, offset expression and payload of the literal data section.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "literal.wasm" 4096) ((Ok data) data) (_ (trap))))
+    (sections (match (wasm/sections bytes) ((Ok items) items) (_ (trap))))
+    (actual (match (list/find sections (lambda [item] (= (get item id) 11)))
+      ((Some {payload-offset start length size})
+        (match (byte-array/slice bytes start (+ start size)) ((Some data) data) (_ (trap))))
+      (_ (trap))))
+    (expected (byte-array/of-array (array/literal _ 1 0 65 16 11 3 0 127 255)))]
+    (if (equal/same actual expected) () (do (cli/eprintln "Unexpected literal data section") (cli/exit 1)))))

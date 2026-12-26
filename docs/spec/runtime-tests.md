@@ -81,6 +81,10 @@ A mismatch reports the first differing byte offset instead of the expected lengt
 The WAST runner registers each command directly because Wasmtime command preloads reject memory exports.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) reject invalid typed runs even in unused segments.
 
+Run `tests/run-wasm.sh active-data active-data-command` to check the [literal data section](../../tests/wasm/active-data/check.dx) and [overlapping segments](../../tests/wasm/active-data/overlap.dx) in local and imported memory.
+The start function must see the last write and an empty segment may start exactly at the end of a page.
+The [trap checks](../../tests/wasm/active-data/run.sh) use fresh memory for each invalid offset and check the last byte after instantiation fails.
+
 Use `tests/run-wasm.sh memory-imports memory-command` to [check aliasing](../../tests/wasm/memory-imports/check.dx), import limits and overlapping writes before startup.
 The [linear memory tests](../../tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.
 Run `tests/run-wasm.sh scalar-memory bulk-memory` for the [scalar layouts](../../tests/wasm/scalar-memory/check.dx) and [bulk operations](../../tests/wasm/bulk-memory/check.wast) without Node.

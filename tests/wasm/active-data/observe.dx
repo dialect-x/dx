@@ -1,0 +1,12 @@
+; Reads the initialized memory through its public export.
+(import/memory heap "client" "bytes" 1)
+
+; Checks each byte and both neighbors without assuming the initial memory contents.
+(fn initialized [(initial i32/T)] bool/T
+  (and
+    (= (memory/load-byte heap 15) initial)
+    (= (memory/load-byte heap 16) 0)
+    (= (memory/load-byte heap 17) 42)
+    (= (memory/load-byte heap 18) 43)
+    (= (memory/load-byte heap 19) initial)
+    (= (memory/load-byte heap 65535) initial)))

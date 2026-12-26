@@ -82,7 +82,7 @@ if (names.length === 1 && names[0] === '--list') {
     let compile
     // Share compiled code across recovery fixtures and give each one a fresh instance.
     if (names.includes('wasm-sections')) {
-      for (const name of ['integer-data', 'scalar-memory', 'bulk-memory', 'type-sections']) if (!names.includes(name)) names.push(name)
+      for (const name of ['active-data', 'integer-data', 'scalar-memory', 'bulk-memory', 'type-sections']) if (!names.includes(name)) names.push(name)
     }
     const fullInterface = names.includes('wasm-interface')
     // Keep the raw decoder and round trips in their original focused selections.

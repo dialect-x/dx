@@ -1,0 +1,2 @@
+; Receives a page filled with a sentinel byte.
+(import/memory heap "host" "bytes" 1)

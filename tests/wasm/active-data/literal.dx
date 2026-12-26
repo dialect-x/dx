@@ -1,0 +1,4 @@
+; Initializes the page before its declaration.
+(data heap 16 [0 127 255])
+; Holds one literal segment.
+(memory heap 1)

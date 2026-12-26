@@ -1,0 +1,22 @@
+; Seeds three bytes in the first page.
+(data heap 16 [0 127 255])
+; Replaces the last two bytes before startup.
+(data heap 17 [42 43])
+; Accepts an empty segment exactly at the end.
+(data heap 65536 [])
+; Records the value read by the start function.
+(global (mut observed) i32/T -1)
+
+; Combines the replaced byte with the UTF-16 length of a pooled literal.
+(fn boot [] unit/T
+  (global/set observed (+ (memory/load-byte heap 17) (text/code-unit-length "Dx🙂"))))
+
+; Observes initialization before any exported function runs.
+(start boot)
+; Exposes the startup result.
+(export "observed" (global observed))
+; Exposes the memory initialized by the segments.
+(export "bytes" (memory heap))
+
+; Reads a second text literal after initialization.
+(fn text-check [] i32/T (text/code-unit-at "Ω" 0))
