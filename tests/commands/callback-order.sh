@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
 # Traces callback construction, selection and invocation in an external project.
 set -euCo pipefail
-[[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/binary.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd "$work"
 printf '%s' '(import/fn mark "env" "mark" [i32/T] i32/T)
 (fn/private left [] i32/T (mark 4))
 (fn/private right [] i32/T (mark 5))

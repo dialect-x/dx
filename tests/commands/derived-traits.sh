@@ -2,18 +2,7 @@
 # Checks derived traits, their effect bounds and their diagnostics.
 set -euo pipefail
 
-if [[ $# != 2 || $1 != --compiler || -z $2 ]]; then
-  printf 'Usage: bash tests/commands/derived-traits.sh --compiler FILE.wasm\n' >&2
-  exit 2
-fi
-repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx derived traits XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd -- "$work"
-work=$PWD
+source "$(dirname -- "$0")/project-fixture.sh"
 stdout=$work/stdout
 stderr=$work/stderr
 

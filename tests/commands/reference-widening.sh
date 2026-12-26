@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
 # Invokes a widened function reference in an external project.
 set -euCo pipefail
-[[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/binary.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd "$work"
 printf '%s' '(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))
 (table callbacks non-null-funcref 1 :init (as non-null-funcref (ref/func value)))

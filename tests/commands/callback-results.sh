@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
 # Checks returned closures and multi-result callbacks in an external project.
 set -euCo pipefail
-[[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/callback-fixture.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd "$work"
 printf '%s' '(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn/private make [(flag bool/T)] (-> i32/T :effects [read]) :effects [tick]

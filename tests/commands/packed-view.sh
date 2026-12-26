@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # Checks packed views, method calls and their source locations.
 set -euo pipefail
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-if [[ $# != 2 || $1 != --compiler || ! -f $2 ]]; then
-  echo 'Expected --compiler FILE.wasm' >&2
-  exit 2
-fi
-compiler=$2
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx packed view XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+source "$(dirname -- "$0")/project-fixture.sh"
 fixtures=$repo/tests/fixtures
 client=$work/main.dx
 cp "$fixtures/packed-method/"*.dx "$work/"

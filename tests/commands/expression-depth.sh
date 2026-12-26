@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks deep projections, arithmetic, conditionals, shadowing and forwarding.
 set -euCo pipefail
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/depth-fixture.sh"
-prepare_depth expressions "$@"
+prepare_depth expressions
 positions reads
 check_depth reads.effects effects reads.dx use
 check_depth /dev/null build --module reads.dx -o reads.wasm

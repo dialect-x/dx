@@ -1,17 +1,9 @@
+source "$repo/tests/commands/binary.sh"
+
 # Generates a private external project and keeps Wasmtime's default stack limit.
 prepare_depth() {
-  local group=$1
-  shift
-  [[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
-  compiler=$2
-  if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-  source "$repo/tests/commands/binary.sh"
-  work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
-  trap 'rm -rf -- "$work"' EXIT
-  work=$(cd "$work" && pwd -P)
-  (cd "$repo" && ./dx build --compiler "$compiler" tests/fixtures/script-depth.dx -o "$work/generate.wasm")
-  cd "$work"
-  wasmtime run --dir . generate.wasm "$group" "$PWD"
+  (cd "$repo" && ./dx build --compiler "$compiler" tests/fixtures/script-depth.dx -o "$work/generate.wasm") || exit 1
+  wasmtime run --dir . generate.wasm "$1" "$PWD"
 }
 
 # Checks stdout and rejects diagnostics even on successful calls.
