@@ -17,6 +17,7 @@ Reserve patch releases for fixes that users need before the next milestone.
 
 1. Open a [GitHub milestone](https://github.com/dialect-x/dx/milestones) named after the intended version, such as `v0.6.0`.
    Link it from the [roadmap](milestones.md#release-roadmap) and describe the observable exit conditions under the matching release heading.
+   Keep `tools/version.txt` at `unreleased` while implementing the milestone.
 2. Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md` under the title `# dX vX.Y.Z`.
    Set [the toolchain version](../../tools/version.txt) to `vX.Y.Z` and compare the packaged `dx --version` with the compiler download.
    A numbered candidate uses the target version so the same commit and package can pass the final gate.
@@ -41,6 +42,7 @@ Reserve patch releases for fixes that users need before the next milestone.
 6. Close the GitHub milestone after verifying publication.
    Link the download from the roadmap as `Released`, `Historical release` or `Prerelease` and run `tools/check-milestones.sh` without a candidate.
    Verify a clean rebuild from the public compiler before changing the [seed version and digest](../../tools/seed.txt) together.
+   Return `tools/version.txt` to `unreleased` for development and check that a newly packaged launcher prints only the compiler digest.
 
 The [download records](../../releases/downloads.txt) list the version, full commit ID and SHA-256 digests of the four files in name order.
 The digest columns cover `dx-tools.tar.gz`, `dx-tools.tar.gz.sha256`, `dx.wasm` and `dx.wasm.sha256`.

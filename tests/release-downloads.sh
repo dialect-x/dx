@@ -135,7 +135,10 @@ MD
 printf '# dX v1.2.4\n\nCheck the tools.\n' > releases/v1.2.4.md
 printf 'v1.2.3 %064d %064d %064d %064d %064d\n' 1 3 4 5 6 > releases/downloads.txt
 check=$work/tools/check-milestones.sh
-printf '%s\n' v1.2.3 > tools/version.txt
+printf '%s\n' unreleased > tools/version.txt
+reject 1 --candidate v1.2.4
+grep -Fxq 'v1.2.4 does not match tools/version.txt' err
+printf '%s\n' v1.2.3 >| tools/version.txt
 reject 1 --candidate v1.2.4
 grep -Fxq 'v1.2.4 does not match tools/version.txt' err
 printf '%s\n' v1.2.4 >| tools/version.txt

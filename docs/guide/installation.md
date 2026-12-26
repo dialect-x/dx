@@ -60,6 +60,8 @@ Use [`dx --version`](#identify-the-compiler) to check the selected compiler file
 From v0.9.0 onward, `dx --version` prints one line with the SHA-256 of the selected Wasm file.
 An installed release prints `dX v0.9.0 sha256:HEX` for example, with 64 lowercase hexadecimal digits in place of `HEX`.
 A compiler without a matching release record prints `dX sha256:HEX`.
+A package built between milestones also prints only the digest, even when it uses the same compiler as a published release.
+To find the current public download, follow [Latest](https://github.com/dialect-x/dx/releases/latest).
 
 ```sh
 dx --version

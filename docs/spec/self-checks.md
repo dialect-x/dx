@@ -54,6 +54,9 @@ Pushing a `vMAJOR.MINOR.PATCH` tag starts the [release workflow](../../.github/w
 The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
 It runs the [roadmap checker](../../tools/check-milestones.sh) with standalone Wasmtime before any native host SDK is available.
 The candidate tag must match the single version in [tools/version.txt](../../tools/version.txt).
+Between milestones the file contains `unreleased` and the [version command](../guide/installation.md#identify-the-compiler) prints the digest alone in a locally built archive.
+The installer checks reject such an archive for a named release and give a private test copy a version to exercise tagged upgrades.
+The default installer and project checks keep using the original package.
 Run `tools/check-docs.sh --links --release vX.Y.Z` in the candidate checkout before publishing its notes.
 The GitHub release page needs full URLs for repository files.
 The [link checker](../../pkg/check-links.dx) verifies this tag's GitHub file, directory and raw content links against the checkout, including Markdown headings and source line numbers.

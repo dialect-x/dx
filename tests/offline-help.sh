@@ -85,12 +85,21 @@ fi
   rm "$index/lib/dx.wasm"
   bad_version
   DX_COMPILER="$PWD/custom compiler.wasm" version_line "dX sha256:$custom"
+  # Only a release build may attach a version to its compiler digest.
+  rm "$index/tools/seed.txt"
+  cp 'custom compiler.wasm' "$index/lib/dx.wasm"
+  printf '%s\n' "$custom" > "$index/lib/resident-compiler.sha256"
+  printf '%s\n' unreleased > "$index/tools/version.txt"
+  version_line "dX sha256:$custom"
+  printf '%s\n' v1.2.4 >| "$index/tools/version.txt"
+  version_line "dX v1.2.4 sha256:$custom"
   if $package; then
     read -r version < "$root/tools/version.txt"
     if type -P sha256sum >/dev/null; then sum=$(sha256sum < "$root/lib/dx.wasm")
     else sum=$(shasum -a 256 < "$root/lib/dx.wasm")
     fi
-    [[ $(PATH=$index/bin "$root/dx" --version) == "dX $version sha256:${sum%% *}" ]]
+    if [[ $version == unreleased ]]; then version=; fi
+    [[ $(PATH=$index/bin "$root/dx" --version) == "dX${version:+ $version} sha256:${sum%% *}" ]] || exit 1
     [[ $(PATH=$index/bin DX_COMPILER="$PWD/custom compiler.wasm" "$root/dx" --version) == "dX sha256:$custom" ]]
   fi
 )

@@ -8,7 +8,8 @@ Each version has a [GitHub milestone](https://github.com/dialect-x/dx/milestones
 The release links lead to downloadable compilers, tool archives and their checksums.
 Each planned release groups the changes needed to complete a workflow.
 Work beyond the next few milestones stays unversioned until its scope is clear.
-The [package version](../../tools/version.txt) identifies the build under test.
+The [package version](../../tools/version.txt) is `unreleased` during development.
+It changes to the target version when the whole milestone is ready for a candidate.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies the default download.
 
 | Version | GitHub milestone | Delivery |

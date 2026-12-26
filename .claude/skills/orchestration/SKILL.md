@@ -95,6 +95,8 @@ Keep native coverage for operating system and shell behavior.
 
 Review a [planned release](../../../docs/spec/organization.md#publishing-a-milestone) against a complete user workflow.
 Group its related changes in one milestone and keep later prototypes unversioned.
+Check the [package marker](../../../tools/version.txt) separately from the [seed](../../../tools/seed.txt).
+Between milestones, verify that a development archive reports only the compiler digest even if its compiler matches the last release.
 Before tagging, check every exit condition in the [roadmap](../../../docs/spec/milestones.md#release-roadmap).
 Match the tag to the tested commit and compare the public downloads with the local package.
 Run `tools/check-docs.sh --links --release TAG` in that checkout because relative links in the source file can break on the release page.

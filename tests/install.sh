@@ -62,13 +62,28 @@ pack_fixture() (
     sha256sum dx-tools.tar.gz > dx-tools.tar.gz.sha256
   fi
 )
+# Give only the named release fixtures a version between milestones.
+package_version=$(cat "$repo/tools/version.txt")
+named=$RELEASE
+version=$package_version
+if [[ $package_version == unreleased ]]; then
+  version=v1.2.4
+  if DX_TEST_ROUTE="download/$version" bash "$repo/install.sh" --release "$version" 2> unreleased.log; then exit 1; fi
+  grep -Fxq "Expected dX $version in the selected archive." unreleased.log
+  [[ ! -e $bin && ! -L $bin ]] || exit 1
+  named=$work/named
+  mkdir "$named"
+  tar -xzf "$RELEASE/dx-tools.tar.gz" -C "$named"
+  printf '%s\n' "$version" >| "$named/dx-tools/tools/version.txt"
+  cp "$RELEASE/dx.wasm" "$RELEASE/dx.wasm.sha256" "$named/"
+  pack_fixture "$named"
+fi
 # Exercise a named release in its own home before testing the default installer.
 check_selected_release() (
-  export HOME="$work/selected release"
+  export HOME="$work/selected release" RELEASE=$named
   export PATH="$HOME/.local/bin:$PATH"
   bin=$HOME/.local/bin/dx
   mkdir "$HOME"
-  version=$(cat "$repo/tools/version.txt")
   read -r archive file < "$RELEASE/dx-tools.tar.gz.sha256"
   [[ $file == dx-tools.tar.gz ]] || exit 1
   install_version() {
@@ -206,12 +221,11 @@ check_selected_release
 
 # Install from a path with spaces, switch versions offline and then resume ordinary upgrades.
 check_saved_archive() (
-  export HOME="$work/offline installation" FAULT=offline
+  export HOME="$work/offline installation" FAULT=offline RELEASE=$named
   export PATH="$HOME/.local/bin:$PATH"
   bin=$HOME/.local/bin/dx
   mkdir "$HOME"
   cd "$HOME"
-  version=$(cat "$repo/tools/version.txt")
   read -r digest _ < "$RELEASE/dx-tools.tar.gz.sha256"
   read -r other _ < "$work/alternate/dx-tools.tar.gz.sha256"
   cp "$RELEASE/dx-tools.tar.gz" 'saved tools.tar.gz'
@@ -305,6 +319,7 @@ fi
 exec "${0%/*}/original" "$@"
 FAIL
 chmod +x rejected/dx-tools/dx
+printf '%s\n' "$version" >| rejected/dx-tools/tools/version.txt
 pack_fixture rejected
 if RELEASE="$work/rejected" dx upgrade 2> rejected.log; then exit 1; fi
 grep -Fxq 'Simulated smoke failure' rejected.log
@@ -313,8 +328,6 @@ grep -Fxq 'The installed dX launcher failed to run the smoke program.' rejected.
 [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]] || exit 1
 # Keep one live checker while rejecting each named installation.
 check_running_session() (
-  local version
-  version=$(cat "$repo/tools/version.txt")
   export DX_TEST_ROUTE="download/$version"
   printf '%s\n' '(import value)' '(fn answer [] i32/T (value/read))' > active.dx
   mkfifo responses
@@ -372,7 +385,11 @@ updated=$(readlink "$bin")
 [[ $updated != "$current" && -x $current ]] || exit 1
 cmp "$RELEASE/dx.wasm" "${updated%/*}/dx-tools/lib/dx.wasm"
 read -r selected _ < "$RELEASE/dx.wasm.sha256"
-[[ $(dx --version) == "dX $(cat "$repo/tools/version.txt") sha256:$selected" ]] || exit 1
+if [[ $package_version == unreleased ]]; then
+  [[ $(dx --version) == "dX sha256:$selected" ]] || exit 1
+else
+  [[ $(dx --version) == "dX $package_version sha256:$selected" ]] || exit 1
+fi
 dx upgrade
 [[ $(readlink "$bin") == "$updated" ]] || exit 1
 printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > sample.dx
