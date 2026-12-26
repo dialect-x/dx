@@ -69,7 +69,9 @@ component_tool() {
     pattern=$staged/deps/$((i-1))
     message=${message//"$pattern"/"${packages[i]}"}
   done
-  printf '%s\n' "${message//"$staged"/"${packages[0]}"}" >&2
+  # Assign before printing because Bash 3.2 preserves nested replacement quotes.
+  message=${message//"$staged"/"${packages[0]}"}
+  printf '%s\n' "$message" >&2
   return 1
 }
 

@@ -245,9 +245,17 @@ checkout_examples() (
   check_custom_build "$plain"
 )
 checkout_examples
-printf '%s\n' '(library "portable" (target sample (command "main.dx")))' > lib.dx
+printf '%s\n' 'package dx:portable@0.1.0;' 'world reply { export answer: func() -> s32; }' > reply.wit
+printf '%s\n' '(library "portable"
+  (target sample (command "main.dx"))
+  (target api (component "answer.dx") (world "dx:portable/reply@0.1.0" (path "."))))' > lib.dx
 [[ $("$dx" run --target sample) == 42 ]] || exit 1
-rm lib.dx
+# Command groups supply DX_COMPILER, so repeat the target query with automatic selection here.
+"$dx" deps --json --target api > automatic.json
+"$dx" deps --compiler "$plain" --json --target api > explicit.json
+cmp automatic.json explicit.json
+printf '%s\n' '{"target":"api","world":"dx:portable/reply@0.1.0","entry":"answer.dx","imports":[]}' | cmp - automatic.json
+rm lib.dx reply.wit
 cp "$compiler" saved.wasm
 if "$dx" build main.dx -o "$compiler" >| out 2>| error; then exit 1; fi
 cmp saved.wasm "$compiler"

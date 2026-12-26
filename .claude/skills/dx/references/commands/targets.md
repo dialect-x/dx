@@ -83,8 +83,8 @@ Test named and direct invocations together with `tests/commands.sh --compiler "$
 A [component target](../../../../../app/motion/lib.dx) combines a package-relative source file with a versioned WIT world.
 Run the [motion example](../../../../../wit/README.md#motion) with the self-hosted compiler and wasm-tools.
 Select the workspace containing the application and its interface.
-On Linux amd64, checks, builds and component dependency reports use dX and wasm-tools without Node.
-For components with `compile`, install the [native build host](../../../../../docs/guide/installation.md#native-sessions-on-linux-amd64).
+On Linux amd64 and Apple Silicon macOS, a checkout can check and build a component and run `dx deps --json --target NAME` with dX and wasm-tools without Node.
+For components with `compile` in a checkout, install the [native build host on Linux amd64](../../../../../docs/guide/installation.md#native-sessions-on-linux-amd64).
 Put the package’s `.wit` files in `wit/` beside `lib.dx` to select the world by name alone.
 
 ```lisp

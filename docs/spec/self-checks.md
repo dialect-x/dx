@@ -82,6 +82,7 @@ The [runner check](../../tests/script-runner.sh) requires a malformed script to 
 Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Bash.
 Without the Linux tool cache, the checkout builds the [manifest reader](../../compiler/dependency-report.dx), [component input reader](../../tools/component-input.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
 The [component checks](../../tests/commands/component.sh) compare both transitive WIT and component target reports with a restricted tool path.
+The [checkout check](../../tests/checkout-portable.sh) blocks Node and compares a component target report from the automatically rebuilt compiler with one from an explicit compiler.
 The Apple Silicon job also [builds a component and checks retained imports](../../tests/commands/component-boolean.sh) and [runs both WASI line counters](../../tests/commands/line-count.sh).
 The Linux jobs run in parallel on the same downloaded candidate.
 One reproduces the compiler byte for byte and runs the Wasm checks.

@@ -2019,6 +2019,10 @@ dependencies() {
   if [[ -n $local_seed ]]; then
     if [[ $query == wit* && ${1-} != --target && ${1-} != --provider-dependency ]]; then
       compiler=$local_seed
+    elif apple_tools; then
+      stream_work || exit 1
+      compiler=$work/dx.wasm
+      private_query_compiler "$compiler" 1
     elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
       compiler=$(manifest_compiler)
     elif [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
