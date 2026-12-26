@@ -26,7 +26,7 @@ reject() {
   local expected=$1 message=$2 status=0
   shift 2
   "$dx" locate "$@" > out 2> err || status=$?
-  [[ $status == "$expected" && ! -s out ]]
+  [[ $status == "$expected" && ! -s out ]] || exit 1
   printf 'locate: %s\n' "$message" | cmp - err
 }
 reject 2 'cannot combine --segments with offsets' --segments 0 < /dev/null
@@ -43,7 +43,7 @@ for line in 0 0x1 2147483649; do
 done
 reject 1 'unknown source index 1' --source x 1 <<< '{"version":3,"sources":["x"],"mappings":"AAAA,CCAA,A"}'
 "$dx" locate --source x.dx 1 < input > out
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 "$dx" locate --json --source x.dx 2 < input > out
 sed -n '2p' expected-json | cmp - out
 "$dx" locate --source x 2147483648 <<< '{"version":3,"sources":["x"],"mappings":"AA+/////DA"}' > out
@@ -64,7 +64,8 @@ awk -F '\t' 'NR > 1 && $1 != last {print previous} {last=$1; previous=$0} END {p
 cut -f2- final > expected
 grep -Fxq 'sample.dx:4:5' expected
 grep -Fxq 'sample.dx:5:5' expected
-mapfile -t offsets < <(cut -f1 final)
+offsets=()
+while IFS=$'\t' read -r offset location; do offsets+=("$offset"); done < final
 "$dx" locate "${offsets[@]}" < sample.wasm.map > out
 cmp expected out
 "$dx" locate --source sample.dx 4 < sample.wasm.map > out

@@ -7,13 +7,11 @@ if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -- "$(dirname -- "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-for name in host corpus; do
-  flags=()
-  if [[ $name == host ]]; then flags=(--module); fi
-  ./dx build --compiler "$compiler" "${flags[@]}" "tests/fixtures/span/$name.dx" -o "$work/$name.wasm"
-done
-./dx build --compiler "$compiler" --module tools/span.dx -o "$work/span.wasm"
-./dx build --compiler "$compiler" compiler/range.dx -o "$work/range.wasm"
+build=(./dx build --compiler "$compiler")
+"${build[@]}" --module tests/fixtures/span/host.dx -o "$work/host.wasm"
+"${build[@]}" tests/fixtures/span/corpus.dx -o "$work/corpus.wasm"
+"${build[@]}" --module tools/span.dx -o "$work/span.wasm"
+"${build[@]}" compiler/range.dx -o "$work/range.wasm"
 
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 client=("${engine[@]}" --preload "reader=$work/host.wasm" --preload "span=$work/span.wasm")
@@ -36,7 +34,7 @@ printf ')' >"$work/fragments/b.dx"
 printf '(\n)' | "${client[@]}" "$work/corpus.wasm" | cmp - <(printf '[[0,3]]\n')
 status=0
 "${client[@]}" --dir "$work/fragments::." "$work/corpus.wasm" directory . >"$work/out" 2>"$work/err" || status=$?
-[[ $status == 1 && ! -s $work/out ]]
+[[ $status == 1 && ! -s $work/out ]] || exit 1
 printf './a.dx:1:1: unclosed delimiter, expected )\n' | cmp - "$work/err"
 
 for dir in compiler std tools app tests tests/fixtures; do

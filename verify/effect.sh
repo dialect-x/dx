@@ -62,14 +62,14 @@ if [[ $mutate == yes ]]; then
   mkdir "$sources"
   cp compiler/*.dx "$sources/"
 fi
-"${run[@]}" --dir "$work::out" --dir "$sources::." "$work/select.wasm" "${models[@]}" > "$work/models"
+"${run[@]}" --dir "$work::out" --dir "$sources::." "$work/select.wasm" ${models[@]+"${models[@]}"} > "$work/models"
 if [[ $list == yes ]]; then
   cat "$work/models"
   exit 0
 fi
 if [[ $mutate == yes ]]; then
   "${build[@]}" --entry effect-mutation.dx build > "$work/mutation.wasm"
-  "${run[@]}" "$work/mutation.wasm" plan "${models[@]}" > "$work/edits"
+  "${run[@]}" "$work/mutation.wasm" plan ${models[@]+"${models[@]}"} > "$work/edits"
   bash verify/effect-replay.sh prepare "$work" "$compiler"
 fi
 "${build[@]}" build < "$work/driver.dx" > "$work/driver.wasm"

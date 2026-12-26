@@ -275,6 +275,7 @@ verify/check-source.dx list-law
 verify/compiler.sh ascii-law utf16-law search-window pointer-law hex-law bit-order editor-boundary text-pool text-format
 verify/editor-boundary.dx editor-boundary
 verify/editor-boundary.test.dx editor-boundary
+verify/effect-replay.sh effect-model
 verify/format-parts.test.dx text-format
 verify/help.dx offline-help
 verify/hex-law.dx hex-law

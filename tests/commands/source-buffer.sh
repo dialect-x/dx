@@ -28,16 +28,16 @@ invoke() {
 }
 invoke 0 "$module" "${check[@]}"
 invoke 0 "$module" check --workspace . --stdin-file "numbers/../$file"
-[[ ! -s out && ! -e $file ]]
+[[ ! -s out && ! -e $file ]] || exit 1
 invoke 0 "$module" "${build[@]}" -o first.wasm
-[[ ! -s out && ! -e $file ]]
+[[ ! -s out && ! -e $file ]] || exit 1
 invoke 0 "$command" build --workspace . --stdin-file "$file"
 wasmtime out | grep -Fxq 41
-[[ ! -e $file ]]
+[[ ! -e $file ]] || exit 1
 invoke 2 "$module" "${build[@]}" -o "./$file"
 ln -s app alias
 invoke 2 "$module" "${build[@]}" -o "alias/${file##*/}"
-[[ ! -e $file ]]
+[[ ! -e $file ]] || exit 1
 # Compare saved and unsaved builds, then use a different saved revision.
 printf '%s' "$module" >"$file"
 "$repo/dx" build --workspace . --module "$file" -o saved.wasm
@@ -60,23 +60,25 @@ cmp disk.wasm after.wasm
   done
 } >check.wast
 wasmtime wast -W gc=y,function-references=y check.wast
-for mode in check build; do
-  flags=()
-  if [[ $mode == build ]]; then flags=(--module); fi
-  invoke 1 "$module" "$mode" --workspace numbers "${flags[@]}" --stdin-file "$file"
+reject_source() {
+  local mode=$1
+  shift
+  invoke 1 "$module" "$mode" --workspace numbers "$@" --stdin-file "$file"
   grep -Fxq 'Expected an entry inside the granted workspace' err
-  invoke 1 "$module" "$mode" "${flags[@]}" --stdin-file "$file"
+  invoke 1 "$module" "$mode" "$@" --stdin-file "$file"
   grep -Fq '../numbers/lib.dx: outside the granted directory' err
-  invoke 1 "$module" "$mode" --workspace . "${flags[@]}" -
+  invoke 1 "$module" "$mode" --workspace . "$@" -
   grep -Fq '<stdin>:1:1: n/math.dx: not found' err
-  invoke 1 '' "$mode" --workspace . "${flags[@]}" --stdin-file "$file"
+  invoke 1 '' "$mode" --workspace . "$@" --stdin-file "$file"
   grep -Fxq '<stdin>: empty source stream' err
-  invoke 1 $'\377' "$mode" --workspace . "${flags[@]}" --stdin-file "$file"
+  invoke 1 $'\377' "$mode" --workspace . "$@" --stdin-file "$file"
   grep -Fxq '<stdin>: invalid UTF-8 at byte 0' err
-  invoke 2 "$module" "$mode" "${flags[@]}" --stdin-file
-  invoke 2 "$module" "$mode" "${flags[@]}" --stdin-file draft.md
-  invoke 2 "$module" "$mode" "${flags[@]}" --stdio --stdin-file "$file"
-done
+  invoke 2 "$module" "$mode" "$@" --stdin-file
+  invoke 2 "$module" "$mode" "$@" --stdin-file draft.md
+  invoke 2 "$module" "$mode" "$@" --stdio --stdin-file "$file"
+}
+reject_source check
+reject_source build --module
 invoke 1 '(fn bad [] i32/T false)' "${check[@]}"
 grep -Fq "$PWD/$file:1:18: function result expects i32/T" err
 cp err diagnostic
@@ -90,8 +92,8 @@ cp err imported
 invoke 1 "$module" "${build[@]}"
 cmp imported err
 invoke 2 "$module" "${build[@]}" -o original
-[[ $file -ef original ]]
+[[ $file -ef original ]] || exit 1
 echo '(fn value [] i32/T 7)' | cmp - "$file"
 cp app/helper.dx loose/helper.dx
 invoke 0 '(import helper) (fn value [] i32/T (helper/one))' check --workspace . --stdin-file loose/new.dx
-[[ ! -e loose/new.dx ]]
+[[ ! -e loose/new.dx ]] || exit 1
