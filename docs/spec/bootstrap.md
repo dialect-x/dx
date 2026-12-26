@@ -21,7 +21,9 @@ They verify command output and exit status, the router’s empty effect set and 
 The time command runs with simulated clock and process imports.
 
 The clean bootstrap also checks the [test runner](../../tests/self-host-suite.mjs).
-It verifies the generated test module directly and compares every discovered test name with the execution log in order.
+The module checks use the same initial WasmGC heap as the application checks so Wasmtime can reuse the compiled command.
+Keep the ten-second limit on each compilation to catch repeated type inference in nested lambdas.
+The suite verifies the generated test module directly and compares every discovered test name with the execution log in order.
 Explicit directory arguments preserve their order and absolute paths while listing the same test names and locations.
 Listings use the same initial WasmGC heap as test builds for the same suite and memory budget.
 

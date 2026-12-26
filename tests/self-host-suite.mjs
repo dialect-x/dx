@@ -1,4 +1,4 @@
-import {compilerFeatures} from '../tools/standalone.mjs'
+import {compilerFeatures, projectHeap} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {globSync, mkdirSync, writeFileSync} from 'node:fs'
@@ -161,7 +161,8 @@ suite.dx:14:3 replay
 
 function checkModules(command) {
   function compile(input) {
-    const run = spawnSync('wasmtime', ['-W', compilerFeatures, command, 'tests'], {input, timeout: 10000})
+    // Reuse Wasmtime's compiled code from the project checks when discovery starts alongside other suites.
+    const run = spawnSync('wasmtime', ['-W', compilerFeatures, '-O', projectHeap, command, 'tests'], {input, timeout: 10000})
     assert.ifError(run.error)
     return run
   }

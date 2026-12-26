@@ -64,6 +64,7 @@ For an [installer change](../../../tests/install.sh), force both checksum and sa
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
 If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../tests/test-host.mjs).
+For a [discovery timeout](../../../tests/self-host-suite.mjs), compare the Wasmtime heap option with the preceding application checks and time the first two module compilations separately.
 Check that shutdown preserves the first failing request and its diagnostic.
 For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
