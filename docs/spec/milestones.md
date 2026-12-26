@@ -2,6 +2,17 @@
 
 [Specification](../../spec.md) · [Direction and open work](index.md#direction-and-open-work) · [Glossary](../glossary.md)
 
+## v0.5.1 release milestone
+
+The [maintenance milestone](https://github.com/dialect-x/dx/milestone/10) addresses the [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) failures.
+Use the [release example](../../releases/v0.5.1.md) in an empty directory outside the checkout.
+
+- Discover tests without arguments and apply a checked edit with Apple's Bash on Apple Silicon macOS.
+- Check that launcher cleanup preserves the caller's directory on Bash 3.2.
+- Cancel a running expression immediately after submission and run the next expression on Linux amd64.
+- Compare resident tests with fresh runs across a long sequence of edits and verify that a stalled reply still times out.
+- Install the same Linux-built archive on both platforms and check the tagged and latest downloads after publication.
+
 ## v0.5.0 release milestone
 
 The opt-in `dx lint` command explains mistakes across files without running the program.

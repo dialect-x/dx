@@ -9,9 +9,12 @@ The bootstrap package identifier is independent of the repository URL.
 
 Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md`.
 Check the examples against the packaged CLI outside the checkout.
-The publish job uses the matching file from the tag and falls back to generated notes if it is absent.
+The publish job requires the matching file from the tag.
 Rehearse [packaging and clean bootstrap](../../.claude/skills/dx-compiler/references/migration/bootstrap.md) locally before tagging.
-Only pushed `vMAJOR.MINOR.PATCH` tags start the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) workflows.
+Push an annotated `vMAJOR.MINOR.PATCH-rc.N` tag to run the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) checks without publishing.
+If a check needs code changes, keep the original tag and increment the candidate number.
+When both workflows pass, tag the same revision as `vMAJOR.MINOR.PATCH` to rerun the checks and publish the verified package.
+Compare both public download routes with the local package using `tools/check-release.sh --latest vMAJOR.MINOR.PATCH DIRECTORY`.
 When changing download locations, verify the original tag object and all release files, including both checksums.
 Exercise [release tests](../../tests/release.sh) and rebuild a fresh checkout from the public download before retiring the old location.
 
