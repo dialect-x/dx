@@ -52,11 +52,14 @@ The mapper reads the original compiler frames followed by the decimal offsets re
 It resolves source paths relative to the physical working directory without reopening the sources.
 A successful run skips this step entirely.
 
-Mapped builds and runs of loose WASI commands share all three compiler frames in the `dx-trace-v1` cache.
+On macOS a mapped command with a clock grant uses the same trace reader as an ordinary WASI command.
+The launcher supplies the [clock adapter](../../tools/monotonic-clock.wat) to the guest alone.
+
+On Linux mapped builds and runs of loose WASI commands share all three compiler frames in the `dx-trace-v1` cache.
 Each build regenerates the module URL, sidecar file name and relative source paths for the physical output directory.
 A loose command that also reads the monotonic clock uses the separate `dx-clock-trace-v1` cache.
 Mapped scripts that launch children use `dx-process-trace-v1` or `dx-clock-process-trace-v1` when they also read the clock.
-Every run checks any required `--allow-clock` grant before launching the embedded host, including hits from a previous mapped build.
+Every run checks any required `--allow-clock` grant before launching the command, including hits from a previous mapped build.
 The process runner checks the current executable grants on every child call.
 A mapped command retaining TCP imports adds `tcp` immediately before `trace` in its cache tag.
 The launcher supplies the current listen and connect ports even on a cache hit.

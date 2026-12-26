@@ -195,8 +195,10 @@ if [[ $OSTYPE == linux* ]]; then
     "$dx" run --allow-clock clock-user.dx
   fi
 else
+  "$dx" run --allow-clock clock-user.dx
+  # Supplying the clock must not bypass the embedded runner for directory grants.
   status=0
-  "$dx" run --allow-clock clock-user.dx >| out 2>| error || status=$?
+  "$dx" run --allow-clock --read-dir "$PWD" clock-user.dx >| out 2>| error || status=$?
   [[ $status == 2 && ! -s out && $(<error) == 'The embedded command runner currently supports Linux x86-64.' ]] || exit 1
 fi
 # Preserve the size and timestamp while changing an indirect compiler input.

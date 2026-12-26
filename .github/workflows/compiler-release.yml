@@ -44,7 +44,7 @@ jobs:
       - name: Check component builds, streaming replies and script failures under Apple's Bash
         run: |
           export PATH="/bin:$PATH"
-          tests/commands.sh --jobs 3 --timings script-runner component-boolean line-count \
+          tests/commands.sh --jobs 3 --timings script-runner clock component-boolean line-count \
             csv-json formats http libraries paste search select-directory compile-session
       - name: Check the compiler CLI and both launcher selections
         run: |

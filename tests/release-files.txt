@@ -44,6 +44,7 @@ tools/eval-helpers.txt
 tools/fetch.sh
 tools/host-import.dx
 tools/locate.dx
+tools/monotonic-clock.wat
 tools/native-command.c
 tools/operation/array-0.dx
 tools/operation/array-1.dx

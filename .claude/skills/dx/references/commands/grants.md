@@ -51,14 +51,18 @@ Source scripts run via `dx run FILE.dx` and packaged native commands still use t
 ## Monotonic clock
 
 For source commands, pass `--allow-clock` before the entry file.
-Native builds record this permission at packaging time.
-Both use the Linux x86-64 embedded host and cannot combine this adapter with stack switching.
+A reachable read without the grant fails before execution, including on a cache hit.
+Unused clock functions and [pure durations](../standard-library/time.md#durations-and-monotonic-time) need no grant.
+
+On Apple Silicon macOS and Linux amd64, the default compiler can run scripts that need only WASI Preview 1 and the clock without Node.
+For example, run `./dx run --allow-clock bench/prefix.dx` in a checkout.
+On macOS, Wasmtime supplies clock reads for ordinary and [mapped runs](../../../../../docs/spec/mapping.md).
+Commands that also need a directory grant, child processes or TCP still require the Linux embedded host.
+
+On Linux amd64, native builds record this permission at packaging time.
+The embedded host cannot combine the clock adapter with stack switching.
 The installed clock-only runner needs the Wasmtime C SDK at installation time.
 For additional grants or native builds, keep the SDK and C compiler available.
-A reachable read without the grant fails before execution.
-On Linux amd64, the default compiler can run loose scripts and local or workspace library commands that need only WASI Preview 1 and the monotonic clock without Node.
-A cached command still needs the grant on each run.
-Unused clock functions and [pure durations](../standard-library/time.md#durations-and-monotonic-time) need no grant.
 
 ```sh
 ./dx run --allow-clock --allow-run /bin/echo app/time.dx /bin/echo hello

@@ -46,6 +46,7 @@ app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
 app/shared/csv-input.dx formats csv-json
 app/shared/json-file.dx json-directory formats
+app/time.dx clock
 app/uuid.dx codec
 app/viewport/build-metrics.sh provider
 app/viewport/host/compact/build.json provider
@@ -120,6 +121,9 @@ pkg/stream/lib.dx line-count web-echo web-fetch
 plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples
 releases/v0.5.0.md lint
+tests/clock-check.dx clock
+tests/clock-imports.dx clock
+tests/clock-source.dx clock
 tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters recover-format reference-widening library-effects expression-depth constructor-depth span-pages motion component-boolean component-string source-map arithmetic-map remapped-references command-markers command-references compile-values compile-workspace source-buffer environment
 tests/commands/callback-fixture.sh callback-results callback-fields callback-parameters
 tests/commands/depth-fixture.sh expression-depth constructor-depth
@@ -259,6 +263,7 @@ tests/stdio-session.sh checkout-build checkout-check checkout-session compile-se
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
+tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
 tools/release-example.dx checkout-portable lint
 tools/select-span.dx select-spans
