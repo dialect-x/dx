@@ -75,6 +75,8 @@ Publication requires the Linux Wasm and command suites plus the Apple Silicon in
 The [macOS job](../../.github/workflows/compiler-release.yml) runs `tests/checkout-portable.sh --test --jobs 3` as a separate step.
 It blocks Node, npm and npx for discovery, compilation and execution of the full checkout suite.
 Compare the duration of this step with time spent waiting for a runner.
+The [streaming checks](../../tests/stdio-session.sh) read replies while the input pipe is open and reject trailing output.
+The [runner check](../../tests/script-runner.sh) requires a malformed script to fail even when its cleanup succeeds.
 Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Bash.
 Without GNU `sha256sum`, the launcher builds the [manifest reader](../../compiler/dependency-report.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
 The [component checks](../../tests/commands/component.sh) compare a transitive WIT report with and without the Linux tool cache.

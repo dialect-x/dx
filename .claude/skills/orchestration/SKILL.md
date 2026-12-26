@@ -70,6 +70,8 @@ When tracing a regression across revisions, run the same command with the same s
 Repeat with each rebuilt compiler because some helpers use `lib/dx.wasm` directly.
 For a [Bash 3.2 test run](../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 Use the [two-pipe fixture](../../../tests/stdio-session.sh) for command checks that need a reply before EOF.
+Verify timed sessions without GNU `timeout` and check [helper failures](../../../tests/script-runner.sh) with and without `flock`.
+Both paths must preserve the builder's exit status.
 On Bash 3.2, verify a wrong reply fails and run `bash -n` on the script because an EXIT trap can hide a late syntax error.
 For a [checkout launcher change](../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
 Check stderr and fallback calls even when the full test output matches.
