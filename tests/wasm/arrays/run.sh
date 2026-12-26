@@ -1,6 +1,19 @@
 # Runs the array fixtures with the selected compiler and shared Wasmtime settings.
 build_checker row.dx projection-check.dx
-cp tests/wasm/arrays/{sort,visit,projection-*,link-*}.dx "$work/"
+cp tests/wasm/arrays/{early-error,sort,visit,projection-*,link-*}.dx "$work/"
+compile_fixture early-error.dx std/*.dx >"$work/early-error.wasm"
+{
+  binary_module early-error
+  echo '(assert_return (invoke "generate" (i32.const 0)) (i32.const 0))'
+  echo '(assert_return (invoke "generate" (i32.const 1)) (i32.const 1))'
+  echo '(assert_return (invoke "generate" (i32.const 2147483647)) (i32.const 42))'
+  echo '(assert_trap (invoke "generate" (i32.const -1)) "unreachable")'
+  echo '(assert_return (invoke "convert") (i32.const 42))'
+} >"$work/early-error.wast"
+# Five MiB fits the input but leaves too little space for the full mapped output.
+wasmtime wast -W gc=y,function-references=y,tail-call=y \
+  -O gc-heap-initial-size=5242880,gc-heap-reservation=5242880,gc-heap-may-move=n "$work/early-error.wast"
+
 compile_fixture sort.dx row.dx std/*.dx >"$work/sort.wasm"
 compile_fixture visit.dx std/*.dx >"$work/visit.wasm"
 for name in prefix bare ignored suffix wrap access move; do

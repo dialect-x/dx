@@ -140,57 +140,49 @@
 (fn (filter-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (array/T B)
   (filter-map-from items transform (array/literal B) 0 0))
 
-(fn/private (try-init-rest B E) [(make (-> i32/T (result/T B E)))
+(fn/private (extend-output B) [(out (array/T B)) (index i32/T) (length i32/T) (item B)] (array/T B)
+  (if (< index (array/length out)) (do (array/set out index item) out)
+    (let/* [
+      ; Cap growth at the requested length without overflowing on a doubled index.
+      (capacity (if (= index 0) (if (< length 16) length 16)
+        (if (< index (- length index)) (* index 2) length)))
+      (grown (array/repeat item capacity))]
+      (do (array/copy grown 0 out 0 index) grown))))
+
+(fn/private (try-init-rest B E) [(length i32/T) (make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
-  (if (= index (array/length out)) (variant result/T Ok out)
-    (let value (try/result (make index))
-      (do (array/set out index value)
-        (try-init-rest make out (+ index 1))))))
+  (if (= index length) (variant _ Ok out)
+    (let item (try/result (make index))
+      (try-init-rest length make (extend-output out index length item) (+ index 1)))))
 
 ; Builds an array when generating an element can fail.
-; Visits indices in order and returns the first error.
+; Visits indices in order and grows the output only after successful calls.
 (fn (try-init B E) [(length i32/T) (make (-> i32/T (result/T B E)))] (result/T (array/T B) E)
   (if (< length 0) (trap)
-    (if (= length 0) (variant result/T Ok (array/literal B))
-      (let first (try/result (make 0))
-        (try-init-rest make (array/repeat first length) 1)))))
+    (try-init-rest length make (array/literal B) 0)))
 
 (fn/private (try-map-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
   (transform (-> A (result/T B E)))] (result/T (array/T B) E)
   (if (= index (array/length items)) (variant _ Ok out)
-    (do (array/set out index (try/result (transform (array/get items index))))
-      (try-map-rest items out (+ index 1) transform))))
+    (let item (try/result (transform (array/get items index)))
+      (try-map-rest items (extend-output out index (array/length items) item) (+ index 1) transform))))
 
 ; Transforms elements in ascending index order until the first error.
 ; @returns the fresh array or the first error.
 (fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
-  (if (= (array/length items) 0) (variant _ Ok (array/literal B))
-    (let first (try/result (transform (array/get items 0)))
-      (try-map-rest items (array/repeat first (array/length items)) 1 transform))))
+  (try-map-rest items (array/literal B) 0 transform))
 
 (fn/private (try-map-indexed-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
   (transform (-> i32/T A (result/T B E)))] (result/T (array/T B) E)
-  (let length (array/length items)
-    (if (= index length) (variant _ Ok out)
-      (let/* [
-        (item (try/result (transform index (array/get items index))))
-        (next (if (< index (array/length out)) (do (array/set out index item) out)
-          (let/* [
-            ; Cap growth at the input length without overflowing on a doubled index.
-            (capacity (if (< index (- length index)) (* index 2) length))
-            (grown (array/repeat item capacity))]
-            (do (array/copy grown 0 out 0 index) grown))))]
-        (try-map-indexed-rest items next (+ index 1) transform)))))
+  (if (= index (array/length items)) (variant _ Ok out)
+    (let item (try/result (transform index (array/get items index)))
+      (try-map-indexed-rest items (extend-output out index (array/length items) item) (+ index 1) transform))))
 
 ; Transforms each element with its zero-based index in ascending order.
 ; Reads each slot immediately before calling `transform` and stops at the first error.
 ; @returns a fresh array of transformed values or the first error.
 (fn (try-map-indexed A B E) [(items (array/T A)) (transform (-> i32/T A (result/T B E)))] (result/T (array/T B) E)
-  (let length (array/length items)
-    (if (= length 0) (variant _ Ok (array/literal B))
-      ; Avoid reserving a full output for an early error in a large input.
-      (let first (try/result (transform 0 (array/get items 0)))
-        (try-map-indexed-rest items (array/repeat first (if (< length 16) length 16)) 1 transform)))))
+  (try-map-indexed-rest items (array/literal B) 0 transform))
 
 (fn/private (fold-from A B) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A B))] B
   (if (= index (array/length items)) acc

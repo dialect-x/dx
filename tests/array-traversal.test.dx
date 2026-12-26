@@ -230,6 +230,39 @@
         ((Err 4) true) (_ false))
       (= (array/get seen 0) 12324))))
 
+(test "fallible initialization and mapping retain each reference through the final partial growth"
+  (array/all (array/literal _ 0 1 15 16 17 31 32 33 127 128 129 4097) (lambda [n]
+    (match (array/try-init n (lambda [i] (r/T (array/T i32/T) text/T)
+      (variant _ Ok (array/literal _ i))))
+      ((Ok rows)
+        (match (array/try-map rows (lambda [row] (r/T (array/T i32/T) text/T) (variant _ Ok row)))
+          ((Ok out)
+            (and
+              (! (ref/same rows out))
+              (= (array/length rows) n)
+              (= (array/length out) n)
+              (= (array/fold out 0 (lambda [i row]
+                (if (and (= (array/get row 0) i) (ref/same row (array/get rows i)))
+                  (+ i 1) (trap)))) n)))
+          (_ false)))
+      (_ false)))))
+
+(test "fallible maps observe later writes and preserve the original error at a growth boundary"
+  (let/* [
+    (items (array/init 65 (lambda [i] i)))
+    (failure (array/literal _ 42))
+    (calls (array/literal _ 0))
+    (mapped (array/try-map items (lambda [value] (r/T i32/T (array/T i32/T))
+      (let i (array/get calls 0)
+        (do
+          (array/set calls 0 (+ i 1))
+          (if (= i 0) (array/set items 32 -1) ())
+          (if (= value -1) (raise failure)
+            (if (and (= i value) (< i 32)) (variant _ Ok value) (trap))))))))]
+    (match mapped
+      ((Err error) (and (ref/same error failure) (= (array/get calls 0) 33)))
+      (_ false))))
+
 (test "indexed fallible maps keep the first failing position and skip later slots"
   (let/* [
     (seen (array/literal _ 0))

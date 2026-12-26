@@ -151,9 +151,11 @@ Both functions preserve the original item or error, including reference identity
 Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index.
 Like `array/init`, it traps on a negative length.
 It visits each index once in ascending order and stops at the first error.
+It grows the output as calls succeed, so a failure at index one only needs space for a short prefix even when the requested length is large.
 
 Use `(array/try-map items transform)` when each transformation can return an error.
-It calls `transform` once per visited element, from left to right, and returns the first `Err` immediately.
+It reads each element immediately before calling `transform`, from left to right, and returns the first `Err` immediately.
+Both fallible maps grow the output only after a successful call.
 If all calls succeed, the result is `Ok` with a fresh array of their values in order.
 Empty input succeeds without invoking the callback.
 For example, `(array/try-map paths (lambda [path] (cli/read-file-text path)))` stops opening files as soon as a read or UTF-8 decode fails.
@@ -161,7 +163,6 @@ For example, `(array/try-map paths (lambda [path] (cli/read-file-text path)))` s
 Use `(array/try-map-indexed items transform)` when an error should identify the failing element.
 The callback receives the zero-based index followed by the element.
 Each slot is read just before its call, so writes to later slots are visible.
-The output grows as calls succeed, so an early error in a long input only needs space for a short prefix.
 The [JSON decoder](../../../../../std/json.dx) and [JSON-RPC batch reader](../../../../../std/jsonrpc.dx) use the index to locate malformed input.
 
 ```dx

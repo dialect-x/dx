@@ -1,0 +1,26 @@
+(import std/array)
+(import std/result)
+
+(fn/private stop [(index i32/T)] (result/T i64/T i32/T)
+  (if (= index 0) (variant _ Ok (i64/from-i32 7))
+    (if (= index 1) (raise 42) (trap))))
+
+; Returns the first error even when the requested output would exceed the heap.
+(fn generate [(length i32/T)] i32/T
+  (match (array/try-init length stop)
+    ((Err code) code)
+    ((Ok values) (array/length values))))
+
+; Maps one element before failing with only enough space for the input and a small prefix.
+(fn convert [] i32/T
+  (let items (array/repeat 2 524288)
+    (do
+      (array/set items 0 0)
+      (array/set items 1 1)
+      (match (array/try-map items stop)
+        ((Err 42)
+          (match (array/try-map-indexed items (lambda [index value]
+            (if (= index value) (stop value) (trap))))
+            ((Err code) code)
+            (_ (trap))))
+        (_ (trap))))))
