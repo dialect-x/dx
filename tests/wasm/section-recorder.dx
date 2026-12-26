@@ -63,16 +63,22 @@
 ; Checks the reference type before its table or global descriptor.
 (export/values "ref" reference)
 
+(fn/private section [(id i32/T) (header i32/T) (payload i32/T) (size i32/T)] unit/T
+  (do (check 5) (check id) (check header) (check payload) (check size)))
+
+; Checks the section identifier and the byte range of its payload.
+(export/values "section" section)
+
+(fn/private entry [(kind i32/T) (index i32/T)] unit/T
+  (do (check 6) (check kind) (check index)))
+
+; Checks the kind and raw index of the export following its name.
+(export/values "entry" entry)
+
 ; Any unrelated section callback indicates that the reader used the wrong entry point.
 (fn/private reject [] unit/T (trap))
 (fn/private reject-one [(a i32/T)] unit/T (trap))
-(fn/private reject-two [(a i32/T) (b i32/T)] unit/T (trap))
-(fn/private reject-four [(a i32/T) (b i32/T) (c i32/T) (d i32/T)] unit/T (trap))
 
-; Rejects an unexpected section.
-(export/values "section" reject-four)
-; Rejects an unexpected export.
-(export/values "entry" reject-two)
 ; Rejects an unexpected target feature.
 (export/values "feature" reject-one)
 ; Rejects an unexpected producer field.

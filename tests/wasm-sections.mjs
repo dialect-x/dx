@@ -529,76 +529,11 @@ export function checkWasmSections(compile, work) {
     assert.deepEqual(importsOf(validMixed, [0, 0]),
       WebAssembly.Module.imports(new WebAssembly.Module(validMixed)).map(entry => ({...entry,
         ...(entry.kind === 'global' ? {type: 126, mutable: true} : {typeIndex: 0})})))
-    assert.deepEqual(inspect(header, [0, 0]), [])
-    assert.deepEqual(inspect(framed([0]), [0, 0]), [])
-    const labels = ['', 'a\0b', '数🙂', '\uFEFFhello', 'tag']
-    const indices = [0, 127, 128, 16384, 0xffffffff]
-    const encoded = [[0], [127], [128, 1], [128, 128, 1], [255, 255, 255, 255, 15]]
-    const payload = [5]
-    for (const [i, label] of labels.entries()) {
-      const bytes = new TextEncoder().encode(label)
-      payload.push(bytes.length, ...bytes, i, ...encoded[i])
-    }
-    assert.deepEqual(inspect(framed(payload), [0, 0]),
-      labels.map((name, i) => ({name, kind: kinds[i], index: indices[i]})))
-    // Import one of each kind, then re-export each at index zero.
-    const typeSection = [1, 4, 1, 96, 0, 0]
-    const importTypes = [[0, 0], [1, 112, 0, 0], [2, 0, 0], [3, 127, 0], [4, 0, 0]]
-    const imports = [5, ...importTypes.flatMap(descriptor => [0, 0, ...descriptor])]
-    const externalExports = [5, ...labels.flatMap((label, kind) => {
-      const name = new TextEncoder().encode(label)
-      return [name.length, ...name, kind, 0]
-    })]
-    const valid = Uint8Array.from([...header, ...typeSection, 2, imports.length, ...imports,
-      7, externalExports.length, ...externalExports])
+    const valid = execFileSync('wasm-tools', ['parse'], {
+      input: readFileSync(new URL('./wasm/reexport-kinds.wat', import.meta.url)),
+    })
     const host = WebAssembly.Module.exports(new WebAssembly.Module(valid))
     assert.deepEqual(inspect(valid, [0, 0]), host.map(descriptor => ({...descriptor, index: 0})))
-
-    const largeCount = 12000
-    const rows = Array.from({length: largeCount}, (_, i) => ({name: String(i), kind: 'function', index: i}))
-    const largePayload = [...unsignedLeb(largeCount)]
-    for (const row of rows) {
-      const nameBytes = new TextEncoder().encode(row.name)
-      largePayload.push(nameBytes.length, ...nameBytes, 0, ...unsignedLeb(row.index))
-    }
-    assert.deepEqual(inspect(framed(largePayload), [0, 0]), rows)
-    for (const [payload, code, offset] of [
-      [[], 1, 10], [[128], 1, 11], [[1, 128], 1, 12], [[1, 2, 97], 6, 12],
-      [[1, 0], 1, 12], [[1, 0, 0, 128], 1, 14], [[1, 0, 5, 0], 10, 12],
-      [[1, 2, 97, 255, 0, 0], 9, 13], [[1, 1, 194, 0, 0], 9, 12],
-      [[0, 0], 11, 11], [[255, 255, 255, 255, 15], 1, 15],
-      [[1, 0, 0, 255, 255, 255, 255, 16], 5, 17],
-    ]) assert.deepEqual(inspect(framed(payload), [code, offset]), [])
-    check(header, [0, 0])
-    for (let i = 0; i < 8; i++) check(header.slice(0, i), [1, i < 4 ? 0 : 4])
-    // Mutate each header byte, including on short input.
-    // A complete invalid magic takes precedence over a truncated or invalid version.
-    for (let length = 1; length <= 8; length++) {
-      for (let i = 0; i < length; i++) {
-        const bytes = header.slice(0, length)
-        bytes[i] = 255
-        check(bytes, length < 4 ? [1, 0] : i < 4 ? [2, 0] : length < 8 ? [1, 4] : [3, 4])
-      }
-    }
-    check([0, 97, 115, 110], [2, 0])
-    check([...header.slice(0, 7), 1], [3, 4])
-    check([255, 97, 115, 109, 255, 0, 0, 0], [2, 0])
-    // A length may have redundant zero groups, up to five bytes total.
-    check([...header, 0, 129, 128, 128, 128, 0, 0], [0, 0], [[0, 8, 14, 1]])
-    for (let i = 0; i < 5; i++)
-      check([...header, 1, ...Array(i).fill(128)], [1, 9 + i])
-    check([...header, 1, 128, 128, 128, 128, 128], [4, 13])
-    check([...header, 1, 128, 128, 128, 128, 16], [5, 13])
-    check([...header, 0, 255, 255, 255, 255, 15], [6, 14])
-    check([...header, 0, 128, 1, 0], [6, 11])
-    check([...header, 14, 0], [7, 8])
-    check([...header, 1, 0, 0, 1, 0, 1, 0], [8, 13])
-    check([...header, 10, 0, 12, 0], [8, 10])
-    const ids = [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11]
-    check([...header, ...ids.flatMap(id => [id, 0])], [0, 0],
-      ids.map((id, i) => [id, 8 + 2 * i, 10 + 2 * i, 0]))
-    const many = Array.from({length: 12000}, (_, i) => [0, 8 + 3 * i, 10 + 3 * i, 1])
-    check([...header, ...many.flatMap(() => [0, 1, 0])], [0, 0], many)
   }
 }
 

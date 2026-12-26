@@ -114,6 +114,9 @@ Use `type-sections` for [type indices and recursion groups](../../../../../tests
 Run `memory-sections` for [memory limits and instruction bytes](../../../../../tests/wasm/memory-sections/check.dx) and `memory-section-command` to include command entry points.
 Use `import-sections` for [memory import limits](../../../../../tests/wasm/import-sections/check.dx), [compact import groups](../../../../../tests/wasm/import-sections/compact.dx) and [reference types](../../../../../tests/wasm/import-sections/reference.dx).
 Add `import-section-command` for the command exports.
+Use `export-sections` for [export names and indices](../../../../../tests/wasm/export-sections/check.dx) and `section-layout` for [header errors and payload bounds](../../../../../tests/wasm/section-layout/check.dx).
+Their command companions are `export-section-command` and `section-layout-command`.
+The [shared runner](../../../../../tests/wasm/section-driver.sh) stages each driver beside the inspection module before compiling it.
 Run `wasm-sections` as well after editing the [shared section reader](../../../../../tests/wasm/section-reader.dx) to cover the V8 host checks.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
 The [atomic checks](../../../../../tests/wasm/atomic-recovery/check.dx) predict every result and compare 24 bytes after each successful access and trap.

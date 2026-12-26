@@ -101,6 +101,7 @@ Use `scalar-memory` for loads and stores and `bulk-memory` for copies, fills and
 Use `active-data` for data segment encoding, initialization order and instantiation traps.
 Use `memory-sections` for memory limits and the exact instruction bytes of size, growth, scalar and bulk operations.
 Use `import-sections` for memory and table limits, reference types, compact import groups and the byte offsets of malformed descriptors.
+Use `export-sections` for export names and indices and `section-layout` for header errors, section order and payload offsets.
 Use `memory-access` for unaligned words, floating-point payloads, trapping stores and growth at runtime.
 Use `element-segments` for the element section reader and `wide-recovery` for two-word arithmetic round trips.
 Use `type-sections` for recursion groups, custom descriptors and function type lookup.

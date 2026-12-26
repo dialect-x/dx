@@ -84,7 +84,7 @@ if (names.length === 1 && names[0] === '--list') {
     if (names.includes('wasm-sections')) {
       for (const name of [
         'active-data', 'integer-data', 'scalar-memory', 'bulk-memory', 'memory-sections', 'memory-access', 'type-sections',
-        'import-sections',
+        'import-sections', 'export-sections', 'section-layout',
       ]) if (!names.includes(name)) names.push(name)
     }
     const fullInterface = names.includes('wasm-interface')

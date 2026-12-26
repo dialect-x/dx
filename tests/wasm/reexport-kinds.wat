@@ -1,0 +1,12 @@
+(module
+  (type (func))
+  (import "" "" (func (type 0)))
+  (import "" "" (table 0 funcref))
+  (import "" "" (memory 0))
+  (import "" "" (global i32))
+  (import "" "" (tag (type 0)))
+  (export "" (func 0))
+  (export "a\00b" (table 0))
+  (export "数🙂" (memory 0))
+  (export "\ef\bb\bfhello" (global 0))
+  (export "tag" (tag 0)))

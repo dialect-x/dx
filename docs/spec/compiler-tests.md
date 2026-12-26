@@ -118,7 +118,7 @@ The [host checks](../../tests/wasm/type-sections/run.sh) validate [custom descri
 
 Run `tests/run-wasm.sh import-sections import-section-command` for the [import section driver](../../tests/wasm/import-sections/check.dx).
 The [reader](../../tests/wasm/section-reader.dx) reports module and field names one UTF-16 unit at a time before reporting each descriptor.
-The [recorder](../../tests/wasm/import-sections/recorder.dx) checks every callback and both words of each memory limit for all 16 flag combinations.
+The [recorder](../../tests/wasm/section-recorder.dx) checks every callback and both words of each memory limit for all 16 flag combinations.
 Each malformed payload ends immediately before a custom section and must report the exact error and byte offset without emitting an import.
 The [compact import checks](../../tests/wasm/import-sections/compact.dx) compare the same six imports in [grouped](../../tests/wasm/import-sections/compact.wat) and [expanded](../../tests/wasm/expanded-imports.wat) form.
 The group reader must preserve empty groups and shared type indices and [return exactly one](../../tests/wasm/import-sections/group-status.wat) on success.
@@ -131,6 +131,16 @@ Each check runs with collection disabled in a fresh instance.
 See the [import measurements](../../bench/workloads.md#wasm-imports) for a comparison with the previous reader.
 The [V8 checks](../../tests/wasm-sections.mjs) still link 32-bit, shared and 64-bit memories and reject a 32-bit memory for a 64-bit import.
 They also link imported tables and globals and compare the expanded imports with `WebAssembly.Module.imports`.
+
+Run `tests/run-wasm.sh export-sections export-section-command` for [export names, kinds and unsigned indices](../../tests/wasm/export-sections/check.dx).
+The [re-export fixture](../../tests/wasm/reexport-kinds.wat) exposes all five external kinds and includes an empty name, a zero byte, a supplementary character and a leading byte order mark.
+V8 compares the same fixture with `WebAssembly.Module.exports`.
+The dX driver checks every name and index in a separate section of 12,000 functions.
+
+Run `tests/run-wasm.sh section-layout section-layout-command` for [header and section framing](../../tests/wasm/section-layout/check.dx).
+Each header byte is damaged in turn at every length that includes it.
+The driver checks the order of all standard sections and verifies every offset in a run of 12,000 custom sections.
+The [runner](../../tests/wasm/section-driver.sh) stages the [inspection module](../../tests/wasm/section-inspection.dx) beside the selected driver for import, export and layout checks.
 
 Run `tests/run-wasm.sh arithmetic wide wide-recovery` to check module operators and the two-word operations.
 The [operator checks](../../tests/wasm/arithmetic/check.dx) cover qualified calls, local shadows, private operators and forward references.

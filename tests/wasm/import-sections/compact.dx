@@ -1,4 +1,4 @@
-(import inspection :as inspect)
+(import section-inspection :as inspect)
 (import std/array)
 (import std/cli)
 (import std/iter)

@@ -25,6 +25,8 @@
       (new Row "integer-data" (variant Area Wasm) "Active and passive packed integer data")
       (new Row "memory-sections" (variant Area Wasm) "Memory limits and instruction encodings")
       (new Row "import-sections" (variant Area Wasm) "Import descriptors, limits and diagnostic offsets")
+      (new Row "export-sections" (variant Area Wasm) "Export names, kinds and unsigned indices")
+      (new Row "section-layout" (variant Area Wasm) "Module headers, section order and byte ranges")
       (new Row "memory-access" (variant Area Wasm) "Unaligned access, floating-point payloads and growth")
       (new Row "scalar-memory" (variant Area Wasm) "Scalar loads, stores and effective addresses")
       (new Row "known-branches" (variant Area Wasm) "Known branches and guards")

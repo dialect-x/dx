@@ -1,0 +1,76 @@
+(import section-inspection :as inspect)
+(import std/array)
+(import std/byte-array)
+(import std/iter)
+(import std/text)
+
+(fn/private prefix [(n i32/T)] byte-array/T
+  (match (byte-array/slice (byte-array/literal 0 97 115 109 1 0 0 0) 0 n)
+    ((Some bytes) bytes) (_ (trap))))
+
+(fn/private check [(label text/T) (bytes byte-array/T) (code i32/T) (at i32/T)] unit/T
+  (inspect/layout label bytes code at (array/literal i32/T)))
+
+(fn/private damaged [(n i32/T) (i i32/T)] unit/T
+  (let/* [
+    (bytes (prefix n))
+    (code (if (< n 4) 1 (if (< i 4) 2 (if (< n 8) 1 3))))
+    (at (if (< i 4) 0 4))]
+    (do
+      (byte-array/set bytes i 255)
+      (check (text/format "Header length " n " damaged at " i) bytes code at))))
+
+; An invalid magic takes precedence over a truncated or invalid version.
+(fn/private headers [] unit/T
+  (do
+    (check "Header only" (prefix 8) 0 0)
+    (iter/for-each (iter/range 0 8) (lambda [n]
+      (check (text/format "Truncated header " n) (prefix n) 1 (if (< n 4) 0 4))))
+    (iter/for-each (iter/range 1 9) (lambda [n]
+      (iter/for-each (iter/range 0 n) (lambda [i] (damaged n i)))))
+    (check "Wrong magic" (byte-array/literal 0 97 115 110) 2 0)
+    (check "Unsupported version" (byte-array/literal 0 97 115 109 1 0 0 1) 3 4)
+    (check "Wrong magic and version" (byte-array/literal 255 97 115 109 255 0 0 0) 2 0)))
+
+(fn/private body [(fields byte-array/T)] byte-array/T
+  (inspect/join (array/literal _ (prefix 8) fields)))
+
+(fn/private sections [] unit/T
+  (do
+    (inspect/layout "Padded length" (body (byte-array/literal 0 129 128 128 128 0 0)) 0 0
+      (array/literal _ 5 0 8 14 1))
+    (iter/for-each (iter/range 0 5) (lambda [n]
+      (check (text/format "Truncated length after " n " bytes")
+        (body (inspect/join (array/literal _ (byte-array/literal 1) (byte-array/repeat 128 n)))) 1 (+ 9 n))))
+    (check "Long length" (body (byte-array/literal 1 128 128 128 128 128)) 4 13)
+    (check "Length overflow" (body (byte-array/literal 1 128 128 128 128 16)) 5 13)
+    (check "Unsigned maximum length" (body (byte-array/literal 0 255 255 255 255 15)) 6 14)
+    (check "Short payload" (body (byte-array/literal 0 128 1 0)) 6 11)
+    (check "Unknown section" (body (byte-array/literal 14 0)) 7 8)
+    (check "Repeated type section" (body (byte-array/literal 1 0 0 1 0 1 0)) 8 13)
+    (check "Data count after code" (body (byte-array/literal 10 0 12 0)) 8 10)))
+
+; Each tag 5 is followed by the section id, header offset, payload offset and payload length.
+(fn/private sequence [(ids (array/T i32/T)) (size i32/T)] unit/T
+  (let/* [
+    (n (array/length ids))
+    (width (+ 2 size))
+    (bytes (byte-array/repeat 0 (* n width)))
+    (events (array/init (* 5 n) (lambda [j]
+      (let i (i32/div j 5)
+        (match (i32/rem j 5)
+          (0 5) (1 (array/get ids i)) (2 (+ 8 (* width i))) (3 (+ 10 (* width i))) (_ size))))))]
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (do
+          (byte-array/set bytes (* i width) (array/get ids i))
+          (byte-array/set bytes (+ 1 (* i width)) size))))
+      (inspect/layout (text/format n " sections") (body bytes) 0 0 events))))
+
+; Checks header errors, section ordering and every offset in a long run of custom sections.
+(fn main [] unit/T
+  (do
+    (headers)
+    (sections)
+    (sequence (array/literal _ 1 2 3 4 5 13 6 7 8 9 12 10 11) 0)
+    (sequence (array/repeat 0 12000) 1)))

@@ -11,6 +11,10 @@
 (import/fn put "reader" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
 ; Returns the import status and absolute byte offset.
 (import/values scan "reader" "scanImports" [byte-array/T] (pair/T i32/T i32/T))
+; Returns the export status and absolute byte offset.
+(import/values read-exports "reader" "inspect" [byte-array/T] (pair/T i32/T i32/T))
+; Returns the layout status and absolute byte offset.
+(import/values read-layout "reader" "scan" [byte-array/T] (pair/T i32/T i32/T))
 ; Reads the group reader's result before boolean normalization.
 (import/fn scan-groups "status" "scan" [byte-array/T] i32/T)
 ; Begins a callback comparison before the first input byte.
@@ -22,9 +26,9 @@
 (fn join [(parts (array/T byte-array/T))] byte-array/T
   (match (byte-array/concat parts) ((Some bytes) bytes) (_ (trap))))
 
-; Places a custom section just beyond the import payload to expose out-of-section reads.
-(fn framed [(payload byte-array/T)] byte-array/T
-  (join (array/literal _ (byte-array/literal 0 97 115 109 1 0 0 0 2)
+; Places a custom section just beyond the payload to expose out-of-section reads.
+(fn framed [(payload byte-array/T) (id i32/T :default 2)] byte-array/T
+  (join (array/literal _ (byte-array/literal 0 97 115 109 1 0 0 0) (byte-array/repeat id 1)
     (leb128/encode-u32 (byte-array/length payload)) payload (byte-array/literal 0 1 0))))
 
 (fn/private input [(bytes byte-array/T)] byte-array/T
@@ -41,14 +45,26 @@
 (fn/private fail [(label text/T)] unit/T
   (do (cli/eprintln label) (cli/exit 1)))
 
-; Compares both status words and the complete callback sequence.
-(fn check [(label text/T) (bytes byte-array/T) (code i32/T) (at i32/T) (events (array/T i32/T))] unit/T
+(fn/private verify [(read (-> byte-array/T (pair/T i32/T i32/T))) (label text/T) (bytes byte-array/T)
+  (code i32/T) (at i32/T) (events (array/T i32/T))] unit/T
   (do
     (expect events)
-    (let [status offset] (scan (input bytes))
+    (let [status offset] (read (input bytes))
       (if (and (= status code) (= offset at))
         (if (complete) () (fail (text/format label " callbacks")))
         (fail (text/format label " expected " code " at " at ", got " status " at " offset))))))
+
+; Checks import descriptors and both status words.
+(fn check [(label text/T) (bytes byte-array/T) (code i32/T) (at i32/T) (events (array/T i32/T))] unit/T
+  (verify scan label bytes code at events))
+
+; Checks export names, descriptors and both status words.
+(fn exports [(label text/T) (bytes byte-array/T) (code i32/T) (at i32/T) (events (array/T i32/T))] unit/T
+  (verify read-exports label bytes code at events))
+
+; Checks module framing, section bounds and both status words.
+(fn layout [(label text/T) (bytes byte-array/T) (code i32/T) (at i32/T) (events (array/T i32/T))] unit/T
+  (verify read-layout label bytes code at events))
 
 ; Compares compact groups before expansion, including groups without fields.
 (fn groups [(label text/T) (bytes byte-array/T) (events (array/T i32/T))] unit/T

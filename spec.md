@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-The [Wasm import reader](.claude/skills/dx/references/wasm-reader/names.md) collects expanded imports or name ranges directly.
-The [range check](bench/workloads.md#wasm-imports) locates 8,192 names in a fixed 1 MiB heap with collection disabled.
+Run `tests/run-wasm.sh export-sections section-layout` for the [Wasm reader checks](docs/spec/compiler-tests.md) without Node.
+The dX drivers check every name and index in 12,000 exports and every offset in 12,000 custom sections.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the remaining portable Wasm export section checks to the dX reader driver.
-Preserve the V8 comparison and check all names, kinds and indices in a 12,000-entry section.
+Reduce temporary allocations in the Wasm export and section readers.
+Compare the complete callback traces, malformed input diagnostics and sizes of standalone readers.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

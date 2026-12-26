@@ -1,6 +1,6 @@
 (import compact)
 (import descriptor)
-(import inspection :as inspect)
+(import section-inspection :as inspect)
 (import std/iter)
 (import std/text)
 
