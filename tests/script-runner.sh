@@ -158,7 +158,7 @@ check_helper_builds() (
   mkdir -p 'helper suite/tests/wasm/reuse'
   cd 'helper suite'
   cp "$repo/tests/"{run-wasm,group-runner}.sh tests/
-  cp "$repo/tests/wasm/group.sh" tests/wasm/
+  cp "$repo/tests/wasm/"{group,recovery}.sh tests/wasm/
   printf 'reuse module\n' >tests/wasm-groups.txt
   : > tests/wasm/inputs.txt
   : > tests/wasm/reuse/check.dx
@@ -193,6 +193,25 @@ SH
   if bash tests/run-wasm.sh --compiler "$candidate" reuse >incomplete 2>diagnostic; then exit 1; fi
   [[ ! -s incomplete ]] || exit 1
   grep -Fq absent_fixture diagnostic
+
+  # Test the counter with a padded result and a utility that fails after writing its count.
+  cat >| tests/wasm/reuse/run.sh <<'SH'
+build_helper() { :; }
+source tests/wasm/recovery.sh
+wc() {
+  local n
+  n=$(command wc "$@") || return 1
+  printf '%8d\n' "$n"
+  return "$counter_status"
+}
+printf '%s\n' '(fn a)(fn b)' > "$work/two.dx"
+count_forms two '(fn ' 2
+count_forms two '(struct ' 0
+SH
+  counter_status=0 bash tests/run-wasm.sh --compiler "$candidate" reuse >counted
+  printf 'reuse passed\n' | cmp - counted
+  if counter_status=1 bash tests/run-wasm.sh --compiler "$candidate" reuse >partial; then exit 1; fi
+  [[ ! -s partial ]] || exit 1
 )
 check_helper_builds
 

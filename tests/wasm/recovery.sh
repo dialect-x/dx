@@ -29,7 +29,8 @@ fi
 # Use fixed strings by default and pass -E for an extended regular expression.
 count_forms() {
   local actual
-  actual=$(grep "${4:--F}" -o -- "$2" "$work/$1.dx" | wc -l) || [[ $? == 1 ]] || exit 1
+  # Only grep can return one to indicate a successful search with no matches.
+  actual=$({ grep "${4:--F}" -o -- "$2" "$work/$1.dx" || test "$?" = 1; } | wc -l) || exit 1
   if [[ $actual -ne $3 ]]; then
     echo "Expected $3 occurrences of '$2' in $1.dx, found $actual" >&2
     exit 1
