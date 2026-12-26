@@ -1,0 +1,289 @@
+(import listing :as w)
+(import program)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/equal)
+(import std/iter)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+(global/private entry text/T "../src%20%23.dx")
+(global/private helper text/T "../support.dx")
+
+(fn/private load [(file text/T)] byte-array/T
+  (match (cli/read-file-bytes file 1048576)
+    ((Ok bytes) bytes)
+    (_ (do (cli/eprintln file) (trap)))))
+
+(fn/private sections [(bytes byte-array/T) (name text/T)] (array/T byte-array/T)
+  (match (wasm/custom-sections bytes name)
+    ((Ok items) items)
+    (_ (do (cli/eprintln name) (trap)))))
+
+(fn/private exports [(bytes byte-array/T)] (array/T wasm/Export)
+  (match (wasm/exports bytes) ((Ok items) (array/of-list items)) (_ (trap))))
+
+(fn/private url [(bytes byte-array/T) (long bool/T)] unit/T
+  (let/* [
+    (name (if long (text/format (text/repeat "%F0%9F%99%82" 10) ".bin.map") "out%20%23.wasm.map"))
+    (data (match (utf8/encode name) ((Ok encoded) encoded) (_ (trap))))
+    (prefix (if long (byte-array/literal 128 1) (byte-array/literal 18)))
+    (expected (w/expect (byte-array/concat (array/literal _ prefix data)) name))]
+    (do
+      (w/check (= (byte-array/length data) (if long 128 18)) "Unexpected encoded URL length")
+      (w/check (equal/same (sections bytes "sourceMappingURL") (array/literal _ expected))
+        (text/format "Expected one sourceMappingURL for " name)))))
+
+(fn/private switch [(bytes byte-array/T) (command bool/T)] unit/T
+  (let items (exports bytes)
+    (w/check (and
+      (equal/same command (array/any items (lambda [item] (text/= (get item name) "_start"))))
+      (equal/same (! command) (array/any items (lambda [item] (text/= (get item name) "answer")))))
+      "Command and module exports crossed a cache boundary")))
+
+(fn/private column [(line text/T) (needle text/T)] i32/T
+  (w/expect (text/index-of line needle) (text/format "Missing " needle " in " line)))
+
+(fn/private gap [(map w/Trace) (end i32/T)] unit/T
+  (w/position map (+ end 1) (+ end 1) ""))
+
+(fn/private module-case [(bytes byte-array/T) (map w/Trace) (rows (array/T w/Row))] unit/T
+  (let/* [
+    (trap-row (w/expect (array/find rows (lambda [r] (text/= (get r code) "unreachable"))) "Missing trap"))
+    (at (get trap-row offset))]
+    (do
+      (w/check (match (exports bytes)
+        ((:array {name "move" kind (Function)}) true)
+        (_ false)) "Expected only the move function")
+      (gap map (get (w/named (w/bodies rows) "$support/add") end))
+      (w/position map at at "../support.dx:3:14"))))
+
+(fn/private opcode [(r w/Row)] text/T
+  (array/get (text/split (get r code) " ") 0))
+
+(fn/private call [(r w/Row)] bool/T
+  (match (opcode r)
+    ((:or "call" "return_call" "call_ref" "return_call_ref") true)
+    (_ false)))
+
+(fn/private boundary [(map w/Trace) (at i32/T)] unit/T
+  (w/check (= (w/generated map at) at) (text/format "Missing segment at byte " at)))
+
+; Checks both bytes of each call and the marker immediately after its operand.
+(fn/private forwarding [(map w/Trace) (rows (array/T w/Row)) (late bool/T)] unit/T
+  (let/* [
+    (twice (w/named (w/bodies rows) "$twice"))
+    (calls (array/filter (get twice code) call))
+    (expected (if late (array/literal text/T "call_ref" "return_call_ref")
+      (array/literal text/T "call" "return_call")))]
+    (do
+      (w/check (equal/same (array/map calls opcode) expected) "Wrong calls in twice")
+      (iter/for-each (iter/range 0 2) (lambda [i]
+        (let/* [
+          (offset (get (array/get calls i) offset))
+          (site (text/format (global/get entry) ":1:" (if (= i 0) 8 2)))]
+          (do
+            (w/position map offset offset site)
+            (w/position map (+ offset 1) offset site)
+            (w/position map (+ offset 2) (+ offset 2) "../src%20%23.dx:1:2"))))))))
+
+(fn/private exported [(rows (array/T w/Row)) (functions (array/T w/Body)) (label text/T)] w/Body
+  (let/* [
+    (prefix (text/format "(export \"" label "\" (func "))
+    (row (w/expect (array/find rows (lambda [r] (text/starts-with (get r code) prefix))) prefix))
+    (code (get row code))
+    (id (text/slice-code-units code (text/code-unit-length prefix) (- (text/code-unit-length code) 2)))]
+    (w/named functions (if (text/starts-with id "$") id (text/format "(;" id ";)")))))
+
+(fn/private body [(map w/Trace) (f w/Body) (path text/T) (line i32/T) (first i32/T) (restored i32/T)] unit/T
+  (let/* [
+    (prefix (text/format path ":" line ":"))
+    (at (w/first-offset f))
+    (end (get f end))]
+    (do
+      (w/position map at at (text/format prefix first))
+      (w/check (text/= (w/site map end) (text/format prefix restored))
+        (text/format "Wrong final position in " (get f name)))
+      (gap map end))))
+
+; Counts VLQ terminators independently so each explicit gap has just a generated delta.
+(fn/private fields [(segment text/T)] i32/T
+  (iter/fold (iter/of-text segment) 0 (lambda [count c]
+    (match c
+      ((:or (:range 65 90) (:range 97 102)) (+ count 1))
+      (_ count)))))
+
+(fn/private bodies [(bytes byte-array/T) (map w/Trace) (rows (array/T w/Row)) (line i32/T) (shift i32/T)] unit/T
+  (let/* [
+    (payload (get map payload))
+    (entry (global/get entry))
+    (helper (global/get helper))
+    (imports (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
+    (functions (w/bodies rows))
+    (lines (text/lines (w/read "src #.dx")))
+    (source (array/get lines line))
+    (greeting (exported rows functions "greeting"))
+    (declaration (array/get (text/lines (w/read "support.dx")) (+ 5 shift)))
+    (called (array/filter (get greeting code) call))]
+    (do
+      (w/check (text/= (get payload file) "out #.wasm") "Wrong map file")
+      (w/check (equal/same (get payload sources) (array/literal _ entry helper)) "Wrong source order")
+      (w/check (! (list/any imports (lambda [item] (text/= (get item module) "unused")))) "Retained dead import")
+      (body map (exported rows functions "probe") entry line (column source "(u/greeting)") (column source "(let s"))
+      (let col (column (array/get lines 3) "\"🙂\"")
+        (body map (exported rows functions "label") entry 3 col col))
+      (body map greeting helper (+ 5 shift) (column declaration "(message)") 2)
+      (w/check (= (array/length called) 2) "Expected two calls in greeting")
+      (iter/for-each (iter/range 0 2) (lambda [i]
+        (let target (array/get (text/split (get (array/get called i) code) " ") 1)
+          (body map (w/named functions target) helper (+ shift (+ 1 (* 2 i))) 2 2))))
+      (w/check (equal/same (array/map (text/split (get payload mappings) ",") fields)
+        (array/literal _ 4 4 4 1 4 1 4 4 4 1 4 1 4 1)) "Wrong mapped and unmapped field counts"))))
+
+; Resolves an immutable code slot through its typed ref.func initializer.
+(fn/private target [(rows (array/T w/Row)) (slot text/T)] (option/T text/T)
+  (let id (text/format "(;" slot ";)")
+    (array/find-map rows (lambda [r]
+      (match (text/split (get r code) " ")
+        ((:array "(global" number "(ref" _ "ref.func" name) :when (text/= id number)
+          (variant _ Some (text/slice-code-units name 0 (- (text/code-unit-length name) 1))))
+        (_ (variant _ None)))))))
+
+(fn/private closure [(map w/Trace) (rows (array/T w/Row)) (functions (array/T w/Body)) (f w/Body)] (option/T text/T)
+  (let/* [
+    (start (w/first-offset f))
+    (load (array/find (get f code) (lambda [r] (text/starts-with (get r code) "global.get "))))]
+    (match load
+      ((Some r) :when (= (w/generated map start) start)
+        (let/* [
+          (name (try/option (target rows (array/get (text/split (get r code) " ") 1))))
+          (code (w/named functions name))
+          (offset (w/first-offset code))]
+          (if (text/= name "$support/plus/adapter")
+            (do
+              (w/check (!= (w/generated map offset) offset) "Named adapter acquired a source body")
+              (variant _ Some "adapter"))
+            (do
+              (boundary map offset)
+              (gap map (get code end))
+              (variant _ Some (w/site map offset))))))
+      (_ (variant _ None)))))
+
+(fn/private following [(rows (array/T w/Row)) (code text/T)] w/Row
+  (let i (w/expect (array/find-index rows (lambda [r] (text/= (get r code) code))) code)
+    (w/expect (array/maybe-get rows (+ i 1)) (text/format "Missing row after " code))))
+
+(fn/private closures [(map w/Trace) (rows (array/T w/Row))] unit/T
+  (let/* [
+    (functions (w/bodies rows))
+    (adapter (w/named functions "$check/values"))
+    (start (w/first-offset adapter))
+    (code (get adapter code))
+    (branch (following code "(@metadata.code.branch_hint \"\\01\")"))
+    (offset (get (following code "local.set 0") offset))
+    (lambda-at (column (w/read "support.dx") "(lambda"))
+    (actual (array/filter-map functions (lambda [f] (closure map rows functions f))))
+    (expected (array/literal text/T "adapter" "../src%20%23.dx:5:4" "../support.dx:2:4"
+      "../support.dx:2:4" "../src%20%23.dx:17:4" "../src%20%23.dx:18:6"))]
+    (do
+      (array/for-each (array/literal text/T "$main" "$support/plus" "$support/plus/adapter" "$initialize" "$_start")
+        (lambda [name] (do (w/named functions name) ())))
+      (array/for-each (array/literal text/T "i32/T" "text/T") (lambda [type]
+        (let name (text/format "$support/capture<" type ">")
+          (do
+            (w/named functions name)
+            (w/named functions (text/format name "/lambda@" lambda-at))
+            ()))))
+      (w/check (!= (w/generated map start) start) "Mapped boolean normalization")
+      (w/check (text/= (opcode branch) "if") "Branch hint must precede if")
+      (w/position map offset offset "../src%20%23.dx:12:2")
+      (w/check (equal/same (array/sorted actual) (array/sorted expected))
+        (text/format "Unexpected closure positions " (text/join actual ", "))))))
+
+; Pairs each explicit trap with the source position restored one byte later.
+(fn/private traps [(map w/Trace) (rows (array/T w/Row))] unit/T
+  (let/* [
+    (shared (array/get (text/lines (w/read "support.dx")) 8))
+    (expected (array/literal text/T "2:4 1:2" "3:4 1:2" "6:12 6:4"
+      (text/format "8:" (column shared "(trap)") " 8:" (column shared "(if"))))
+    (prefix (text/format (global/get helper) ":"))
+    (actual (array/filter-map rows (lambda [row]
+      (let offset (get row offset)
+        (if (and (text/= (get row code) "unreachable") (= offset (w/generated map offset))
+          (text/starts-with (w/site map offset) prefix))
+          (do
+            (boundary map (+ offset 1))
+            (variant _ Some (text/format (w/site map offset) " " (w/site map (+ offset 1)))))
+          (variant _ None))))))
+    (pairs (array/map expected (lambda [pair] (text/format prefix (text/replace pair " " (text/format " " prefix))))))]
+    (w/check (equal/same (array/sorted actual) (array/sorted pairs))
+      (text/format "Unexpected trap positions " (text/join actual ", ")))))
+
+; Checks that each specialization evaluates y before x and both inner calls before their parent.
+(fn/private specializations [(map w/Trace) (rows (array/T w/Row))] unit/T
+  (let/* [
+    (next (following (get (w/named (w/bodies rows) "$next") code) "local.tee 1"))
+    (offset (get next offset))
+    (line (array/get (text/lines (w/read "src #.dx")) 5))
+    (calls (array/filter rows (lambda [r] (and (call r) (text/contains (get r code) " $support/pick<")))))
+    (expected (array/literal text/T "call 2:11" "call 3:13" "call 3:24" "call 3:7" "return_call 2:2"))]
+    (do
+      (w/check (text/= (get next code) "return_call $support/run<i32/T>") "Expected tail call after local.tee")
+      (w/position map offset offset (text/format (global/get entry) ":5:" (column line "(u/run")))
+      (w/check (= (array/length calls) 10) "Expected ten specialized calls")
+      (array/for-each (array/literal text/T "i32/T" "bool/T") (lambda [type]
+        (let/* [
+          (name (text/format " $support/pick<" type ">"))
+          (group (array/filter calls (lambda [r] (text/ends-with (get r code) name))))]
+          (do
+            (w/check (= (array/length group) 5) (text/format "Expected five calls to" name))
+            (iter/for-each (iter/range 0 5) (lambda [i]
+              (let/* [
+                (r (array/get group i))
+                (at (get r offset))
+                (item (text/split (array/get expected i) " "))]
+                (do
+                  (w/check (text/= (opcode r) (array/get item 0)) (get r code))
+                  (w/position map at at (text/format (global/get helper) ":" (array/get item 1))))))))))))))
+
+(fn/private mapped [(task text/T) (bytes byte-array/T)] unit/T
+  (let/* [
+    (map (w/trace "bin/out #.wasm.map"))
+    (rows (w/rows "listing.wat"))]
+    (do
+      (w/check (= (array/length (sections bytes "name")) 1) "Expected one name section")
+      (url bytes false)
+      (match task
+        ("module" (module-case bytes map rows))
+        ("direct" (forwarding map rows false))
+        ("indirect" (forwarding map rows true))
+        ("body" (bodies bytes map rows 4 0))
+        ("joined" (bodies bytes map rows 3 0))
+        ("shifted" (bodies bytes map rows 3 1))
+        ("closure" (closures map rows))
+        ("trap" (traps map rows))
+        ("generic" (specializations map rows))
+        (_ (do (cli/eprintln task) (trap)))))))
+
+; Generates fresh inputs or checks an actual compiler output against its disassembly.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "generate") (program/generate))
+    ((:array "long" file) (url (load file) true))
+    ((:array "dash")
+      (w/check (equal/same (get (get (w/trace "bin/sub/test.wasm.map") payload) sources)
+        (array/literal text/T "../../-trap%20%23.dx")) "Wrong physical source path"))
+    ((:array task)
+      (let bytes (load "bin/out #.wasm")
+        (match task
+          ("command" (switch bytes true))
+          ("exports" (switch bytes false))
+          ("plain" (array/for-each (array/literal text/T "sourceMappingURL" "name")
+            (lambda [name] (w/check (= (array/length (sections bytes name)) 0)
+              (text/format "Unexpected " name " in plain build")))))
+          (_ (mapped task bytes)))))
+    (_ (trap))))

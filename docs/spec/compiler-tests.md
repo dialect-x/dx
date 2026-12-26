@@ -151,7 +151,8 @@ The [argument driver](../../tests/wasm/args/check.dx) generates insertions, dele
 The [pipeline tests](../../compiler/pipeline.test.dx) compare imported record shorthand with explicit option constructors and default values in both modules and commands.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) check field locations, partial type inference, opaque records and names visible in each failing file.
 The [session tests](../../tests/check-session.mjs) compare fresh and resident checks after changes to generic bounds and unused bodies.
-The [source map tests](../../tests/source-map.mjs) follow nested named arguments in evaluation order across two specializations of an imported function.
+The [source map tests](../../tests/fixtures/source-map/check.dx) follow nested named arguments in evaluation order across two specializations of an imported function.
+Run `tests/commands.sh --compiler FILE.wasm source-map` to compare the emitted map with an independent [instruction listing](../../tests/fixtures/source-map/listing.dx) and execute the [mapped modules](../../tests/fixtures/source-map/invoke.wast).
 
 The [pipeline tests](../../compiler/pipeline.test.dx) check unused generic bodies in dependencies and distinguish implicit entry exports from explicit reexports.
 The [Wasm tests](../../tests/standalone/wasm.test.dx) distinguish an empty recovery request from an unknown export.

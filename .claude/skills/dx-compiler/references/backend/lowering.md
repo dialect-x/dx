@@ -96,7 +96,7 @@ Compare a private command with the same bodies exported under multiple names in 
 Measure cached startup separately from compilation with an empty engine cache.
 
 When sharing callback code, compare the emitted `global.get` indices for equivalent and distinct targets in the [pipeline tests](../../../../../compiler/pipeline.test.dx).
-Follow each immutable global back to its `ref.func` initializer in [source map tests](../../../../../tests/source-map.mjs).
+Follow each immutable global back to its `ref.func` initializer in [source map tests](../../../../../tests/fixtures/source-map/check.dx).
 Suites instantiate the module for each case, so check that both suite export modes leave closure references in the body.
 Measure fresh instantiation separately from recompilation when moving work into a global initializer.
 Check closure identity separately with [constructor references](../../../../../tests/variant-functions.test.dx).
@@ -168,7 +168,7 @@ Run [`known-branches`](../../../../../tests/wasm/known-branches/run.sh) to check
 A direct call through a closure parameter still needs the environment from that invocation.
 Exercise two different captures of the same literal in [the closure fixture](../../../../../tests/fixtures/closure-capture.dx).
 When forwarding a known code address, delay the final choice until all reachable bodies have been lowered.
-Compare the mapped and ordinary code with [the forwarding check](../../../../../tests/source-map.mjs).
+Compare the mapped and ordinary code with [the forwarding check](../../../../../tests/fixtures/source-map/check.dx).
 Verify the location at both the opcode and its immediate after expansion of a deferred call or its fallback.
 Use named arguments to forward one closure to different destination slots and check that the call still reads the correct parameter.
 Check both a late reference to an earlier forwarder and a self-tail call replacing the parameter, since the loop branch bypasses `enqueue`.

@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Compares source positions with the instruction offsets of freshly built modules and commands.
+set -euCo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$repo/tests/commands/binary.sh"
+fixture=$repo/tests/fixtures/source-map
+if [[ -n ${TMPDIR-} && $TMPDIR != /* ]]; then export TMPDIR=$PWD/$TMPDIR; fi
+if [[ -n ${DX_COMPILER-} && $DX_COMPILER != /* ]]; then export DX_COMPILER=$PWD/$DX_COMPILER; fi
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-source-map-XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd -P -- "$work"
+export DX_CACHE_DIR=$PWD/cache
+mkdir bin inputs
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host ]]; then
+  printf '%s\n' '#!/bin/sh' 'echo "Unexpected Node fallback" >&2' 'exit 97' >bin/node
+  chmod +x bin/node
+  export PATH=$PWD/bin:$PATH
+fi
+file="$PWD/src #.dx"
+wasm="$PWD/bin/out #.wasm"
+map=$wasm.map
+run=(wasmtime run -W gc=y,function-references=y,tail-call=y)
+"$repo/dx" build "$fixture/check.dx" -o check.wasm
+"${run[@]}" --dir inputs::. check.wasm generate
+
+check() {
+  "${run[@]}" --dir . check.wasm "$@"
+}
+
+positions() {
+  wasm-tools print --print-offsets "$wasm" -o listing.wat
+  check "$1"
+}
+
+# Mapping must preserve every byte outside custom sections.
+module() {
+  cp "inputs/$1" "$file"
+  "$repo/dx" build --module "$file" -o "$wasm.plain"
+  "$repo/dx" build --module "$file" --source-map -o "$wasm"
+  wasm-tools strip --all "$wasm.plain" -o plain.wasm
+  wasm-tools strip --all "$wasm" | cmp plain.wasm -
+  positions "$1"
+  binary_module "${wasm%.wasm}" "$2" >>modules.binary
+}
+
+cp inputs/module-helper support.dx
+module module '$example'
+# Reuse the same paths and cache across command and module builds.
+cp inputs/switch "$file"
+for kind in command exports command; do
+  flags=()
+  if [[ $kind == exports ]]; then flags=(--module); fi
+  "$repo/dx" build "${flags[@]}" --source-map "$file" -o "$wasm"
+  check "$kind"
+done
+module direct '$direct'
+module indirect '$indirect'
+sed '/^;; MODULES$/r modules.binary' "$fixture/invoke.wast" >invoke.wast
+wasmtime wast -W gc=y,function-references=y,tail-call=y invoke.wast
+
+mapped() {
+  "$repo/dx" build "$file" --source-map -o "$wasm"
+  positions "$1"
+}
+
+bodies() {
+  mapped "$1"
+  "${run[@]}" "$wasm" | cmp greeting -
+}
+
+printf '🙂\n' >greeting
+cp inputs/helper support.dx
+cp inputs/body "$file"
+bodies body
+cp "$wasm" first.wasm
+long=bin/🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂.bin
+"$repo/dx" build --source-map "$file" -o "$PWD/$long"
+check long "$long"
+bodies body
+cmp first.wasm "$wasm"
+cp inputs/joined "$file"
+bodies joined
+cp inputs/shifted support.dx
+bodies shifted
+cp "$wasm" before.wasm
+cp "$map" before.map
+
+reject() {
+  local wanted=$1 status=0
+  shift
+  "$repo/dx" build "$file" "$@" -o "$wasm" --source-map 2>|error || status=$?
+  if [[ $status != "$wanted" ]]; then
+    cat error >&2
+    echo "Expected exit $wanted, got $status" >&2
+    exit 1
+  fi
+  cmp before.wasm "$wasm"
+  cmp before.map "$map"
+}
+
+reject 2 --format wat
+reject 2 --format native
+cp inputs/invalid "$file"
+reject 1
+cp inputs/plain "$file"
+"$repo/dx" build "$file" -o "$wasm"
+check plain
+
+for kind in closure trap generic; do
+  cp "inputs/$kind-helper" support.dx
+  cp "inputs/$kind" "$file"
+  mapped "$kind"
+  case $kind in
+    closure) "${run[@]}" "$wasm" | cmp - <(printf '22\nOK\n') ;;
+    trap) "${run[@]}" "$wasm" | cmp - /dev/null ;;
+  esac
+done
+
+# The source URL is relative to the physical output directory.
+cp inputs/dash './-trap #.dx'
+mkdir bin/sub
+ln -s bin/sub linked
+"$repo/dx" build --source-map './-trap #.dx' -o linked/test.wasm
+check dash
+if "$repo/dx" run --source-map './-trap #.dx' 2>trap.log; then exit 1; fi
+printf 'dX source locations\n  0: -trap%%20%%23.dx:1:20\n' >locations
+tail -n 2 trap.log | cmp locations -

@@ -25,6 +25,9 @@ Also run the groups together to exercise [shared helper builds](../../../../test
 Send shell tracing to a separate descriptor with `BASH_XTRACEFD` so tracing leaves captured diagnostics unchanged.
 When [sourced scripts](../../../../tests/wasm/cli-recovery-pipeline/run.sh) share a work directory, give each case a distinct output prefix and run the whole group with exclusive writes enabled.
 For generated fixtures, compare each source revision byte for byte even when the expected diagnostic still matches.
+For [source maps](../../../../tests/fixtures/source-map/check.dx), compare the generated offset and the original position independently.
+Check the last one-field segment with `./dx locate --segments` because some readers retain the previous position at the right byte.
+Replace the last gap with a four-field segment at the same byte and verify that the check fails.
 When several exports use the same operator, [check each function body](../../../../tests/wasm/simd-recovery/check.dx) against its own expected operator.
 Replace just one occurrence in a temporary copy and verify that the check names the affected export while the operator still appears elsewhere.
 For [instruction metadata](../../../../tests/wasm/frequency-recovery/hint.dx), redirect an offset to another occurrence of the same opcode in that function.

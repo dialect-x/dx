@@ -15,7 +15,9 @@ The [binary writer](../../compiler/binary.dx) attaches test locations and source
 
 [Source maps](../../.claude/skills/dx/references/commands/wasm.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, table dispatch, explicit traps, integer division and remainder and trapping float-to-integer conversions.
 Use `./dx build --module FILE --source-map -o library.wasm` to keep function names and write `library.wasm.map` for a plain module.
-The [module checks](../../tests/source-map.mjs) compare stripped bytes and verify a trap in a dependency with an imported host function.
+Run `tests/commands.sh source-map` to [compare stripped modules](../../tests/commands/source-map.sh) and exercise a trap in a dependency with an imported host function.
+The [dX checks](../../tests/fixtures/source-map/check.dx) compare decoded positions with offsets from `wasm-tools print --print-offsets`.
+The first byte after a mapped function must start a gap even when it is the last segment of the map.
 A mapped module keeps its ordinary exports and bypasses the command trace cache.
 With `./dx build FILE --source-map`, [nested divisions](../../tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
 The self-hosted compiler also maps bounds checks for array, byte-array, table and linear memory accesses, including bulk operations and passive segment reads.
@@ -93,5 +95,5 @@ The portable launcher builds the mapper with the selected compiler in a checkout
 Ordinary builds omit markers and mapped builds append a sidecar URL without changing the instruction bytes.
 
 Mapped standalone builds add function names to the same Wasm name section as an explicit module name.
-The [source map tests](../../tests/source-map.mjs) follow both specializations of a capturing lambda and distinguish named adapters from source bodies.
+The [source map tests](../../tests/fixtures/source-map/check.dx) follow both specializations of a capturing lambda and distinguish named adapters from source bodies.
 Ordinary builds omit generated names.

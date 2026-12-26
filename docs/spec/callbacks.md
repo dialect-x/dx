@@ -18,7 +18,7 @@ The [closure tests](../../tests/wasm/closures/effects.wast) exercise different d
 
 The [emitter](../../compiler/emit.dx) shares the code reference for each closure site while allocating a fresh environment on every evaluation.
 The [pipeline tests](../../compiler/pipeline.test.dx) keep both forms of test suite lazy and the [closure tests](../../tests/lambda-inputs.test.dx) check independent captures.
-[Source map tests](../../tests/source-map.mjs) follow each code global to its original function.
+[Source map tests](../../tests/fixtures/source-map/check.dx) follow each code global to its original function.
 
 The [emitter](../../compiler/emit.dx) can use a direct call through an internal parameter when every reachable caller supplies the same closure code.
 It still evaluates the closure and passes that invocation’s environment.

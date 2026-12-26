@@ -69,7 +69,7 @@ Run `tests/run-wasm.sh wasm-sections wasm-interface` for debug names, source map
 
 The [source-map encoder](../../../../../tools/source-map.dx) first encodes the escaped URL as a Wasm name and then wraps those bytes in a section called `sourceMappingURL`.
 Test section size boundaries and Unicode names with `tests/run-wasm.sh wasm-interface`.
-Run `node tests/source-map.mjs` for the build path.
+Run `tests/commands.sh source-map` for the build path.
 
 ## Producer metadata
 

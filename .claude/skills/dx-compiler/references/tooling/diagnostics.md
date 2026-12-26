@@ -6,9 +6,9 @@ For [source maps](../../../dx/references/commands/wasm.md#source-maps), verify p
 Run `./dx test tools/mapped.test.dx tools/source-map.test.dx tests/source-map.test.dx` for fallback markers, coincident boundaries and unmapped gaps.
 Compare direct trap lookup with the encoded map at each segment boundary and the bytes on either side.
 Keep duplicate requests in frame order even when offsets are sorted for lookup.
-For Linux amd64 mapped builds, run `node tests/launcher.mjs --compiler FILE.wasm --previews` to compare both artifacts byte for byte with Node absent from the direct launcher's PATH.
-An explicit compiler selects the general runner even in a checkout with a native build host.
-For standalone changes, run `node tests/source-map.mjs --compiler FILE.wasm` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
+For Linux amd64 mapped builds, run `node tests/launcher.mjs --compiler FILE.wasm --builds` to compare both artifacts byte for byte with Node absent from the direct launcher's PATH.
+The test compares both default and explicit compiler selection with the portable launcher.
+For standalone changes, run `tests/commands.sh --compiler FILE.wasm source-map` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
 Run `tests/commands.sh --compiler FILE.wasm --native run-map` to check both hosts with the rebuilt compiler.
 Also run `bash tests/commands/run-map.sh --native` with `DX_COMPILER` unset to exercise the direct mapped runner on Linux amd64.
 Compare the complete diagnostic after normalizing only the private command path.
@@ -31,7 +31,7 @@ Count each emitted body once, leave generated adapters unmapped and verify the l
 The Wasm name section uses absolute function indices including imports, while source maps use defined body ordinals.
 Branch hints use absolute function indices and count local declarations in their byte offsets.
 Resolve them after expanding call indices, alongside source markers whose offsets start at the first instruction.
-Run `tests/run-wasm.sh --compiler dx.wasm branch-hints` for nested conditionals and `node tests/source-map.mjs --compiler dx.wasm` for mapped output.
+Run `tests/run-wasm.sh --compiler dx.wasm branch-hints` for nested conditionals and `tests/commands.sh --compiler dx.wasm source-map` for mapped output.
 When names are present, `wasm-tools print` can use symbolic call targets and export references.
 Follow the printed reference to its definition before comparing instruction offsets.
 

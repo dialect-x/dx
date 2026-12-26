@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-On Linux amd64 [mapped builds and runs](docs/spec/mapping.md) accept dash-prefixed source paths such as `./-demo.dx` without Node.
-An extensionless script named `./--` keeps its name and counts the shebang as the first line.
+Run `tests/commands.sh source-map` to check [mapped builds and runs](docs/spec/mapping.md) without Node on Linux amd64 with the native build host.
+The dX checks compare source locations with disassembled instruction offsets and require an unmapped gap after the last function body.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the source map command checks to dX and keep an independent comparison with disassembled instruction offsets.
-Start with module exports, trapping calls and late changes to direct closure calls.
+Move the arithmetic source map checks to dX and compare actual trap offsets with the instruction listing.
+Keep independent execution checks for signed overflow, floating-point conversions and wide results.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
