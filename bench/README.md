@@ -50,4 +50,5 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 ## Programs and libraries
 
 - [Core workloads](workloads.md) cover compilation, execution, expression evaluation and stored prefix lookup.
+- [Array filters](workloads.md#array-filters) compare scalar, indexed, projected and reference results at several match rates.
 - [Scalar and SIMD applications](simd.md) compare [fixed-step motion](simd.md#fixed-step-motion) and [paired indicators](simd.md#paired-indicators).

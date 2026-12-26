@@ -30,6 +30,17 @@ The benchmark prepares the keys once and sums the values during lookups.
 Each workload has ten warmup rounds and nine measured rounds.
 Compare results on the same machine under similar load.
 
+## Array filters
+
+Run `./dx run --allow-clock bench/array-filter.dx` to time [filtering](../docs/spec/collections.md) with the checkout compiler.
+The [driver](array-filter.dx) rotates the four operations through four warmup rounds and nine measured rounds.
+It reports the median time in milliseconds for each operation.
+It creates the input before timing and checks the length, order and value or object identity of every result after timing.
+
+Compare inputs with no matches, both endpoints, a prefix, a suffix, alternating matches and every element.
+The dense cases include lengths one past 4,096, 16,384 and 65,536 to measure the cost of growing at the last element.
+Compare [standalone size](size.md) and run `tests/run-wasm.sh arrays` for the [small heap checks](../tests/wasm/arrays/small-heap.dx) alongside the timings.
+
 ## Expression evaluation
 
 Run `bench/eval.sh` with a current standalone compiler.

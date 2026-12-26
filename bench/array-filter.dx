@@ -1,0 +1,85 @@
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/iter)
+(import std/option)
+(import std/text)
+
+; Describes a progression of matching indices in a fixed input.
+(struct Case [(length i32/T) (first i32/T) (step i32/T) (hits i32/T)])
+
+; Holds one value so that retained slots can be checked by identity.
+(struct Cell [(value i32/T)])
+
+; Marks each match with its original index and every rejected slot with -1.
+(fn input [(shape Case)] (array/T i32/T)
+  (let values (array/repeat -1 (get shape length))
+    (do
+      (iter/for-each (iter/range 0 (get shape hits)) (lambda [i]
+        (let index (+ (get shape first) (* i (get shape step)))
+          (array/set values index index))))
+      values)))
+
+; Verifies the size and every retained index after an optional projection.
+(fn correct [(shape Case) (values (array/T i32/T)) (increment i32/T)] bool/T
+  (and (= (array/length values) (get shape hits))
+    (iter/all (iter/range 0 (get shape hits)) (lambda [i]
+      (= (array/get values i) (+ (+ (get shape first) (* i (get shape step))) increment))))))
+
+; Requires each match to be the original object in its original order.
+(fn same-cells [(shape Case) (items (array/T Cell)) (values (array/T Cell))] bool/T
+  (and (= (array/length values) (get shape hits))
+    (iter/all (iter/range 0 (get shape hits)) (lambda [i]
+      (ref/same (array/get values i) (array/get items (+ (get shape first) (* i (get shape step)))))))))
+
+(fn/private (timed T) [(samples (array/T i64/T)) (round i32/T) (run (-> (array/T T)))] (array/T T)
+  (let/* [
+    (start (clock/now))
+    (out (run))
+    (elapsed (duration/nanoseconds (clock/since start)))]
+    (do
+      (if (>= round 0) (array/set samples round elapsed) ())
+      out)))
+
+(fn/private row [(name text/T) (shape Case)] unit/T
+  (let/* [
+    (xs (input shape))
+    (cells (array/map xs (lambda [value] (new Cell value))))
+    (times (array/init 4 (lambda [_] (array/repeat (i64/from-i32 0) 9))))]
+    (do
+      (iter/for-each (iter/range -4 9) (lambda [round]
+        (iter/for-each (iter/range 0 4) (lambda [slot]
+          (let/* [
+            (kind (i32/& (+ round slot) 3))
+            (samples (array/get times kind))
+            (valid (match kind
+              (0 (correct shape (timed samples round (lambda []
+                (array/filter xs (lambda [value] (>= value 0))))) 0))
+              (1 (correct shape (timed samples round (lambda []
+                (array/filter-indexed xs (lambda [index value] (= index value))))) 0))
+              (2 (correct shape (timed samples round (lambda []
+                (array/filter-map xs (lambda [value]
+                  (if (< value 0) (variant (option/T i32/T) None) (variant _ Some (+ value 1))))))) 1))
+              (_ (same-cells shape cells (timed samples round (lambda []
+                (array/filter cells (lambda [item] (>= (get item value) 0)))))))))]
+            (if valid () (do (cli/eprintln (text/format "Unexpected filter output in " name " at " kind))
+              (cli/exit 1))))))))
+      (cli/println (text/format name "\t" (get shape length) "\t" (get shape hits) "\t"
+        (text/join (array/map times sample/median-ms) "\t"))))))
+
+; Measures sparse, partial and dense filters across several growth boundaries.
+(fn main [] unit/T
+  (do
+    (cli/println "matches\tlength\thits\tfilter_ms\tindexed_ms\tmapped_ms\treferences_ms")
+    (row "none" (new Case 131072 0 1 0))
+    (row "ends" (new Case 131072 0 131071 2))
+    (row "prefix" (new Case 250000 0 1 65536))
+    (row "suffix" (new Case 250000 125000 1 125000))
+    (row "alternate" (new Case 250000 1 2 125000))
+    (row "dense" (new Case 4097 0 1 4097))
+    (row "dense" (new Case 16385 0 1 16385))
+    (row "dense" (new Case 65537 0 1 65537))
+    (row "dense" (new Case 131072 0 1 131072))
+    (row "dense" (new Case 250000 0 1 250000))))

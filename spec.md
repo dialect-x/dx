@@ -62,6 +62,7 @@ Run the [prefix benchmark](bench/workloads.md#stored-prefix-lookup) with `./dx r
 Use `iter/zip-longest` to [align unequal streams](.claude/skills/dx/references/standard-library/lookahead.md) without losing trailing items.
 The [fallible array operations](.claude/skills/dx/references/standard-library/results.md#collecting-results) grow the output as calls succeed so early failures can return before a large allocation.
 The [array filters](.claude/skills/dx/references/standard-library/packed.md#array-traversal) also grow as they find matches and keep the original order in a single pass.
+Run the [filter benchmark](bench/workloads.md#array-filters) with `./dx run --allow-clock bench/array-filter.dx`.
 Use [`array/partition`](docs/spec/collections.md) to collect both matches and nonmatches with one predicate call per element.
 Use [paste](docs/guide/filters.md#join-two-inputs-by-line) to pair lines with `cli/file-lines` and `iter/try-zip-longest`.
 Use [option/transpose and result/transpose](.claude/skills/dx/references/standard-library/results.md#transposing-nested-options-and-results) to exchange nested wrappers while preserving errors.

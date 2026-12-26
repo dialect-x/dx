@@ -59,6 +59,7 @@ The private layout changed, so rebuild both sides of any Wasm interface that pas
 `array/filter`, `array/filter-indexed` and `array/filter-map` grow the output with the matches and trim spare slots after the last call.
 The [small heap fixture](../../tests/wasm/arrays/small-heap.dx) retains only the first and last of 524,288 elements.
 [Traversal tests](../../tests/array-traversal.test.dx) exercise mutations, nullable elements and long runs of skipped values.
+The [filter benchmark](../../bench/workloads.md#array-filters) compares sparse and dense results across growth boundaries.
 The [selector](../../std/selector.dx) uses it to collect written declaration names.
 
 [`array/partition`](../../.claude/skills/dx/references/standard-library/packed.md#array-traversal) splits the input into matches and nonmatches in one pass.
