@@ -2681,11 +2681,12 @@ def started_calls(root):
     binary = compose_pair(root, "begin", packages, [(name, signature) for name, _, signature in functions])
     check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75"), ("check(4)", "76")))
     # Reading a result twice or waiting on an empty array or a consumed call must trap.
-    for mode in (3, 6, 7):
+    for mode in (3, 6, 7, 9):
         failed = subprocess.run(("wasmtime", "run", "--invoke", f"check({mode})", binary), capture_output=True, timeout=30)
         assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
     # Finished calls give their memory back, so thousands of them fit in a few pages.
-    for invocation, expected in (("check(1)", b"74"), ("check(4)", b"76"), ("check(5)", b"77")):
+    for invocation, expected in (("check(1)", b"74"), ("check(4)", b"76"), ("check(5)", b"77"),
+                                 ("check(8)", b"78"), ("check(10)", b"79")):
         limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=262144", "--invoke", invocation, binary),
                                  capture_output=True, timeout=30)
         assert limited.returncode == 0 and limited.stdout.strip() == expected, limited

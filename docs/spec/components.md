@@ -378,8 +378,16 @@ It leaves the results available for `wit-type/await-call`.
 Wait again on the same array to see the same available call until its result is read.
 If several calls are already known to have returned, the first one in the array wins.
 Repeating a call in the array also selects its first position.
-An empty array or a call whose result has already been read traps.
+`wait-any` traps for an empty array.
 Remove the selected call before waiting for the rest and await every result exactly once.
+
+Use `wit-type/poll-any` with the same array to check for a result without waiting.
+It returns `Some` with the zero-based index of an available call or `None` if the array is empty or no call has returned.
+A call that started but still needs input is pending.
+Both operations trap if the array includes a call whose result has already been read.
+
+Polling lets a component do other work before the next check.
+When there is no work left, use `wait-any` so other components can run.
 
 The [composition check](../../tests/fixtures/started-call/bridge.dx) starts one call on each of two providers.
 Closing one input stream lets that provider return while the other still waits for data.

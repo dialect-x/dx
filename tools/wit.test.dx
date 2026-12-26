@@ -469,7 +469,9 @@
             (and (text/contains types "(import std/array)")
               (text/contains types "(import std/option)")
               (text/contains types "(fn (waitable Result) [(value (call Result))] Waitable")
-              (text/contains types "(fn wait-any [(values (array/T Waitable))] i32/T")))
+              (text/contains types "(fn wait-any [(values (array/T Waitable))] i32/T")
+              (text/contains types "(fn poll-any [(values (array/T Waitable))] (option/T i32/T)")
+              (text/contains types "(import/fn poll-waitable-set \"$root\" \"[waitable-set-poll]\" [i32/T i32/T] i32/T)")))
           (_ false)))
       (_ false))))
 

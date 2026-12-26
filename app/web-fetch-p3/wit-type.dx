@@ -1089,6 +1089,9 @@
 ; Waits for the next event and stores its handle and status.
 (import/fn wait-waitable-set "$root" "[waitable-set-wait]" [i32/T i32/T] i32/T)
 
+; Stores the next pending event or returns zero if none is available.
+(import/fn poll-waitable-set "$root" "[waitable-set-poll]" [i32/T i32/T] i32/T)
+
 ; Drops an empty set.
 (import/fn drop-waitable-set "$root" "[waitable-set-drop]" [i32/T] unit/T)
 
@@ -1188,31 +1191,49 @@
         (if (get value finished) (trap) (if (= (i32/& status 15) 2) 0 (i32/>>> status 4)))))
     (lambda [] (set value status 2))))
 
-; Waits for a call to return and gives its zero-based index without reading its result.
-; An empty array or a call whose result was already read traps.
-(fn wait-any [(values (array/T Waitable))] i32/T
+(fn/private select-call [(values (array/T Waitable)) (next (-> i32/T i32/T i32/T))] (option/T i32/T)
   (let/* [
-    (_ (if (= (array/length values) 0) (trap) ()))
+    (_ (if (= (array/length values) 0) (return (variant _ None)) ()))
     (handles (array/map values (lambda [item] (apply (get item handle)))))
-    (find (lambda [(handle i32/T)] (array/find-index handles (lambda [id] (= id handle)))))]
-    (match (apply find 0)
-      ((Some index) index)
+    (find (lambda [(handle i32/T)] (array/find-index handles (lambda [id] (= id handle)))))
+    (ready (apply find 0))]
+    (match ready
+      ((Some _) ready)
       (_ (let/* [
         (set (create-waitable-set))
         (area (acquire-area 8))
         (_ (array/for-each handles (lambda [id] (join-waitable-set id set))))
-        (_ (wait-returned set area))
-        (handle (memory/load-i32 abi-memory area))
+        (handle (apply next set area))
         (_ (array/for-each handles (lambda [id] (join-waitable-set id 0))))
         (_ (drop-waitable-set set))
         (_ (release-area area 8))]
-        (match (apply find handle)
-          ((Some index)
-            (do
-              (release-call handle)
-              (apply (get (array/get values index) ready))
-              index))
-          (_ (trap))))))))
+        (if (= handle 0) (variant _ None)
+          (match (apply find handle)
+            ((Some index)
+              (do
+                (release-call handle)
+                (apply (get (array/get values index) ready))
+                (variant _ Some index)))
+            (_ (trap)))))))))
+
+; Waits for a call to return and gives its zero-based index without reading its result.
+; An empty array or a call whose result was already read traps.
+(fn wait-any [(values (array/T Waitable))] i32/T
+  (match (select-call values (lambda [set area]
+    (do (wait-returned set area) (memory/load-i32 abi-memory area))))
+    ((Some index) index)
+    (_ (trap))))
+
+(fn/private poll-returned [(set i32/T) (area i32/T)] i32/T
+  (if (= (poll-waitable-set set area) 0) 0
+    (if (= (memory/load-i32 abi-memory :offset 4 area) 2)
+      (memory/load-i32 abi-memory area)
+      (poll-returned set area))))
+
+; Gives the zero-based index of an available call or None without waiting.
+; A call whose result was already read traps.
+(fn poll-any [(values (array/T Waitable))] (option/T i32/T)
+  (select-call values poll-returned))
 
 ; Waits for a started call and returns its result, and traps if the result was already read.
 (fn (await-call Result) [(value (call Result))] Result

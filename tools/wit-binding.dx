@@ -1245,13 +1245,15 @@
       "\n; Drops an owned handle and traps if it was already released or is only lent.\n(fn drop--" name " [(value " type ")] unit/T\n"
       "  (release-handle--" name " (take--" name " value)))\n"))))
 
-(fn/private write-waiting [(out text/Builder)] unit/T
+(fn/private write-waiting [(out text/Builder) (calls bool/T)] unit/T
   (let waitable (lambda [(label text/T) (operation text/T) (params text/T) (result text/T)]
     (text/format "(import/fn " label " \"$root\" \"[" operation "]\" [" params "] " result ")\n"))
     (text/append out (text/format
       "\n; Creates an empty set of handles to wait for.\n" (waitable "create-waitable-set" "waitable-set-new" "" "i32/T")
       "\n; Moves a handle into a set, or out of its set if the set is zero.\n" (waitable "join-waitable-set" "waitable-join" "i32/T i32/T" "unit/T")
       "\n; Waits for the next event and stores its handle and status.\n" (waitable "wait-waitable-set" "waitable-set-wait" "i32/T i32/T" "i32/T")
+      (if calls (text/format "\n; Stores the next pending event or returns zero if none is available.\n"
+        (waitable "poll-waitable-set" "waitable-set-poll" "i32/T i32/T" "i32/T")) "")
       "\n; Drops an empty set.\n" (waitable "drop-waitable-set" "waitable-set-drop" "i32/T" "unit/T")
       "\n; Returns the status of a read or write and waits for it if it has only started.\n"
       "(fn/private finish-copy [(handle i32/T) (status i32/T) (area i32/T)] i32/T\n"
@@ -1305,18 +1307,27 @@
     "  (new Waitable\n    (lambda []\n      (let status (get value status)\n"
     "        (if (get value finished) (trap) (if (= (i32/& status 15) 2) 0 (i32/>>> status 4)))))\n"
     "    (lambda [] (set value status 2))))\n\n"
+    "(fn/private select-call [(values (array/T Waitable)) (next (-> i32/T i32/T i32/T))] (option/T i32/T)\n  (let/* [\n"
+    "    (_ (if (= (array/length values) 0) (return (variant _ None)) ()))\n"
+    "    (handles (array/map values (lambda [item] (apply (get item handle)))))\n"
+    "    (find (lambda [(handle i32/T)] (array/find-index handles (lambda [id] (= id handle)))))\n"
+    "    (ready (apply find 0))]\n    (match ready\n      ((Some _) ready)\n      (_ (let/* [\n"
+    "        (set (create-waitable-set))\n        (area (acquire-area 8))\n"
+    "        (_ (array/for-each handles (lambda [id] (join-waitable-set id set))))\n"
+    "        (handle (apply next set area))\n        (_ (array/for-each handles (lambda [id] (join-waitable-set id 0))))\n"
+    "        (_ (drop-waitable-set set))\n        (_ (release-area area 8))]\n        (if (= handle 0) (variant _ None)\n"
+    "          (match (apply find handle)\n            ((Some index)\n              (do\n"
+    "                (release-call handle)\n                (apply (get (array/get values index) ready))\n"
+    "                (variant _ Some index)))\n            (_ (trap)))))))))\n\n"
     "; Waits for a call to return and gives its zero-based index without reading its result.\n"
     "; An empty array or a call whose result was already read traps.\n(fn wait-any [(values (array/T Waitable))] i32/T\n"
-    "  (let/* [\n    (_ (if (= (array/length values) 0) (trap) ()))\n"
-    "    (handles (array/map values (lambda [item] (apply (get item handle)))))\n"
-    "    (find (lambda [(handle i32/T)] (array/find-index handles (lambda [id] (= id handle)))))]\n"
-    "    (match (apply find 0)\n      ((Some index) index)\n      (_ (let/* [\n        (set (create-waitable-set))\n"
-    "        (area (acquire-area 8))\n        (_ (array/for-each handles (lambda [id] (join-waitable-set id set))))\n"
-    "        (_ (wait-returned set area))\n        (handle (memory/load-i32 abi-memory area))\n"
-    "        (_ (array/for-each handles (lambda [id] (join-waitable-set id 0))))\n        (_ (drop-waitable-set set))\n"
-    "        (_ (release-area area 8))]\n        (match (apply find handle)\n          ((Some index)\n            (do\n"
-    "              (release-call handle)\n              (apply (get (array/get values index) ready))\n"
-    "              index))\n          (_ (trap))))))))\n"
+    "  (match (select-call values (lambda [set area]\n"
+    "    (do (wait-returned set area) (memory/load-i32 abi-memory area))))\n    ((Some index) index)\n    (_ (trap))))\n\n"
+    "(fn/private poll-returned [(set i32/T) (area i32/T)] i32/T\n  (if (= (poll-waitable-set set area) 0) 0\n"
+    "    (if (= (memory/load-i32 abi-memory :offset 4 area) 2)\n      (memory/load-i32 abi-memory area)\n"
+    "      (poll-returned set area))))\n\n; Gives the zero-based index of an available call or None without waiting.\n"
+    "; A call whose result was already read traps.\n(fn poll-any [(values (array/T Waitable))] (option/T i32/T)\n"
+    "  (select-call values poll-returned))\n"
     "\n; Waits for a started call and returns its result, and traps if the result was already read.\n"
     "(fn (await-call Result) [(value (call Result))] Result\n  (let/* [\n"
     "    (_ (if (get value finished) (trap) (set value finished true)))\n    (status (get value status))\n"
@@ -1564,7 +1575,7 @@
           ((Defined module field) (write-defined-resource out item module field))
           ((Stream element module position) (write-stream out item element module position))
           ((Future payload module position) (write-future out item payload module position)))))
-      (if (or streams futures calls) (write-waiting out) ())
+      (if (or streams futures calls) (write-waiting out calls) ())
       (if calls (write-calls out) ())
       (if tasks (write-tasks out) ())
       (if (array/any items resource) (write-borrows out) ())

@@ -106,14 +106,72 @@
         (selected (- left 1))
         (trap)))))
 
-(fn/private stale [] i32/T
+; Polls before the queued reader starts, after it starts and after a later call returns.
+(fn/private polled [(left i32/T)] i32/T
+  (if (= left 0) 78
+    (let/* [
+      ([gate data] (wit-type/create--stream--u8))
+      ([writer reader] (wit-type/create--stream--u8))
+      ([hold empty] (wit-type/create--stream--u8))
+      (labels (incoming/labels--collect--start empty))
+      (first (incoming/wire--note--start (variant _ Some data)))
+      (second (incoming/wire--measure--start reader "after" (variant _ None)))
+      (calls (array/literal _ (wit-type/waitable labels) (wit-type/waitable second)))
+      (queued (wit-type/poll-any calls))
+      (_ (wit-type/close--stream--u8 gate))
+      (_ (wit-type/await-call first))
+      (_ (repeat writer (byte-array/repeat 0 11) 1))
+      (started (wit-type/poll-any calls))
+      (_ (wit-type/close--stream--u8 writer))
+      (sum (incoming/wire--add 3 4))
+      (ready (wit-type/poll-any calls))
+      (again (wit-type/poll-any calls))
+      (index (wit-type/wait-any calls))
+      (_ (wit-type/close--stream--u8 hold))
+      (_ (described (wit-type/await-call labels) "ready" 10))
+      ([bytes width] (wit-type/await-call second))]
+      (if (and (option/is-none queued) (option/is-none started)
+        (= (option/value-or ready -1) 1) (= (option/value-or again -1) 1)
+        (= index 1) (= bytes 11) (= width 5) (= sum 7))
+        (polled (- left 1))
+        (trap)))))
+
+; Leaves the queued reader's start notification pending alongside a completed list.
+(fn/private progress [(left i32/T)] i32/T
+  (if (= left 0) 79
+    (let/* [
+      ([gate data] (wit-type/create--stream--u8))
+      ([writer reader] (wit-type/create--stream--u8))
+      ([hold empty] (wit-type/create--stream--u8))
+      ([close done] (wit-type/create--stream--u8))
+      (first (incoming/wire--note--start (variant _ Some data)))
+      (second (incoming/wire--measure--start reader "other" (variant _ None)))
+      (labels (incoming/labels--collect--start empty))
+      (_ (wit-type/close--stream--u8 gate))
+      (_ (wit-type/await-call first))
+      (_ (repeat writer (byte-array/repeat 1 5) 1))
+      (_ (wit-type/close--stream--u8 hold))
+      (_ (wit-type/close--stream--u8 close))
+      (_ (described (incoming/labels--collect done) "ready" 10))
+      (pending (wit-type/waitable second))
+      (finished (wit-type/waitable labels))
+      (expected (i32/& left 1))
+      (calls (if (= expected 0) (array/literal _ finished pending) (array/literal _ pending finished)))
+      (result (wit-type/poll-any calls))
+      (_ (wit-type/close--stream--u8 writer))
+      (_ (described (wit-type/await-call labels) "ready" 10))
+      ([bytes _] (wit-type/await-call second))]
+      (if (and (= bytes 5) (= (option/value-or result -1) expected)) (progress (- left 1)) (trap)))))
+
+(fn/private stale [(poll bool/T)] i32/T
   (let/* [
     (ready (incoming/wire--add--start 1 2))
     (consumed (incoming/wire--add--start 3 4))
     (values (array/literal _ (wit-type/waitable ready) (wit-type/waitable consumed)))
     (_ (wit-type/wait-any (array/literal _ (wit-type/waitable ready))))
     (_ (wit-type/await-call consumed))]
-    (+ (wit-type/wait-any values) (wit-type/await-call ready))))
+    (+ (if poll (option/value-or (wit-type/poll-any values) -1) (wit-type/wait-any values))
+      (wit-type/await-call ready))))
 
 ; Checks started calls, completion order and invalid attempts to reuse a result.
 (fn root--check [(mode i32/T)] i32/T
@@ -124,6 +182,9 @@
     (4 (arriving 500))
     (5 (selected 3000))
     (6 (wit-type/wait-any (array/literal wit-type/Waitable)))
-    (7 (stale))
+    (7 (stale false))
+    (8 (if (option/is-none (wit-type/poll-any (array/literal wit-type/Waitable))) (polled 3000) (trap)))
+    (9 (stale true))
+    (10 (progress 20))
     (_ (let call (incoming/wire--add--start 1 2)
       (+ (wit-type/await-call call) (wit-type/await-call call))))))
