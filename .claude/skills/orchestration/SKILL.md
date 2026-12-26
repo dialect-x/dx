@@ -76,7 +76,9 @@ Verify timed sessions without GNU `timeout` and check [helper failures](../../..
 Both paths must preserve the builder's exit status.
 Use [count_forms](../../../tests/wasm/recovery.sh) for repeated forms in recovered dX and check a fixture with several matches on one line.
 Compare `wc` results numerically because macOS pads counts with spaces.
-On Bash 3.2, verify a wrong reply fails and run `bash -n` on the script because an EXIT trap can hide a late syntax error.
+Allow a missing match only at `grep` and check that a counter which prints the right count and exits with an error still fails the group.
+On Bash 3.2, deliberately change an expected value and check that the group fails because `set -e` alone can miss a false `[[ ... ]]`.
+Run `bash -n` on the script because an EXIT trap can hide a late syntax error.
 For a [checkout launcher change](../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
 Check stderr and fallback calls even when the full test output matches.
 Use explicit exits for failed `[[ ... ]]` assertions and call subshells through named functions because Bash 3.2 can ignore both failures under `set -e`.
