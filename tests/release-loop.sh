@@ -104,6 +104,33 @@ release_example() {
     "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
 }
 
+# Compare both call sites of one imported factory with a rejected output permission.
+check_factory_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.12.0.md
+  mkdir -p "$work/factory example/flow" "$work/factory example/shop"
+  cd "$work/factory example"
+  release_example "$page" lisp 1 > flow/lib.dx
+  release_example "$page" dx 1 > flow/pipe.dx
+  release_example "$page" lisp 2 > shop/lib.dx
+  release_example "$page" dx 2 > shop/order.dx
+  release_example "$page" text > expected
+  dx test flow/pipe.dx > results
+  grep -Fxq 'ok flow/pipe.dx · the second step receives a boolean' results
+  dx check --workspace . shop/order.dx
+  expect '(reports
+  (report "quote" (effects))
+  (report "publish" (effects
+    (import/fn "wasi_snapshot_preview1" "fd_write" (path "publish" "pipe/apply-both" "report" "cli/println" "cli/write" "cli/write-stream" "cli/chunks" "cli/flush" "cli/fd-write"))
+    (import/fn "wasi_snapshot_preview1" "proc_exit" (path "publish" "pipe/apply-both" "report" "cli/println" "cli/write" "cli/exit")))))' \
+    dx effects --workspace . shop/order.dx quote publish
+  dx run --workspace . shop/order.dx > actual
+  cmp expected actual
+  sed 's/^[(]fn publish .*$/& :effects []/' shop/order.dx > shop/denied.dx
+  if dx check --workspace . shop/denied.dx > out 2> error; then exit 1; fi
+  [[ ! -s out ]] || exit 1
+  grep -Fq 'shop/denied.dx:21:35: cannot verify :effects []: publish -> pipe/apply-both -> report -> cli/println -> cli/write -> cli/exit -> wasi_snapshot_preview1.proc_exit' error
+)
+
 # Compare a command built with the bundled compiler and the standalone download.
 check_package_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.11.0.md

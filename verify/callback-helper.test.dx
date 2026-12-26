@@ -133,6 +133,24 @@
           runs (:array {calls 2 result 77} {calls 2 result 177})} true)
         (_ false)))))
 
+(test "a generic factory keeps the intermediate types and captures of two saved functions separate"
+  (let cases (sample/factory-rows)
+    (and
+      (matrix cases 128 48 32 witness)
+      (silent (array/get cases 12))
+      (silent (array/get cases 51))
+      (match (array/get cases 3)
+        ({expected true runs (:array {calls 2 result 14} {calls 2 result 15})} true)
+        (_ false))
+      (match (array/get cases 24)
+        ({path (Some (:array "root" "data/compose" "add" "read"))
+          runs (:array {calls 1 result 19} {calls 1 result 28})} true)
+        (_ false))
+      (match (array/get cases 116)
+        ({expected false path (Some (:array "root" "data/compose" "read-value" "read"))
+          runs (:array {calls 1 result 12} {calls 1 result 12})} true)
+        (_ false)))))
+
 (test "each generic transform checks setup and invocation under both root grants"
   (and
     (matrix (sample/packed-rows) 160 50 60 transformed)

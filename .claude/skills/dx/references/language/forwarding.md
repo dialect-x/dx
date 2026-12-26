@@ -120,6 +120,13 @@ The returned function depends on both `(row 0)` and `(row 1)`.
 The checker substitutes the two arguments independently at each call to `prepare`.
 If you add setup such as a clock read to an argument of `prepare`, the caller needs that permission even when it discards the returned function.
 
+The [factory itself can be generic](../../../../../releases/v0.12.0.md).
+At a call to `prepare` the checker uses the concrete input, intermediate and result types to check whether each step passes data.
+Two calls can produce functions with the same signature while passing different types between steps.
+Use `dx type` on each call to see the construction and invocation rows for that use.
+An unconstrained type variable in the generic definition still leaves the data check unresolved.
+Leave the rows inferred when the proof depends on a concrete call.
+
 ## Passing a nullable callback
 
 A nullable closure or native function reference can supply a callback row.

@@ -15,6 +15,13 @@ For example, [`order/by-with`](../../std/order.dx) passes each projected key to 
 If the key contains a callback, the checker follows a call through an immutable field and reports an unresolved call through a mutable field.
 Evaluating the arguments to the factory still contributes to construction.
 
+For a generic factory that passes the steps to a [composition helper](row-polymorphism.md), cache the proof under the ordered type arguments of that factory call.
+Include the intermediate type even if it occurs only in the inputs of the factory.
+Keep the actual captured targets on each returned function.
+Check every branch after substitution and visit the original setup expressions even when the caller discards the result.
+An unresolved intermediate type or one containing another function requires conservative traversal.
+The [independent model](../../verify/helper-rows.md#independent-calls-across-a-library-boundary) queries the same declaration with integer and Boolean intermediate types in both orders.
+
 A wrapper such as `order/reverse` passes the original operands to the captured comparison.
 Repeated wrappers can share a set of calls, including the possible tie breaker in `order/then`.
 This sharing preserves argument positions and literal indices when each call passes the same operands in the same slots.

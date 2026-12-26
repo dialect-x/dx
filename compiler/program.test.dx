@@ -14626,6 +14626,62 @@
       (reject (grant "tick") ":effects [tick]: root -> dep/relay -> dep/chain -> read -> env.read")
       (reject (text/replace input "(save tick" "(save (do (read 0) tick)") ":effects []: root -> read -> env.read"))))
 
+(test "a generic callback factory defers the specialized steps and keeps its setup call"
+  (let/* [
+    (factory (text/format
+      "(fn (combine A B C) [(x A) (a (-> A B)) (b (-> B C))] C (b (a x)))\n"
+      "(fn (save A B C) [(a (-> A B)) (b (-> B C))] (-> A C)\n"
+      "  (lambda [x] (combine x a b)))"))
+    (app (text/format
+      "(import dep)\n"
+      "(import/fn step \"env\" \"step\" [i32/T] i32/T)\n"
+      "(fn inc [(n i32/T)] i32/T (+ n 1))\n"
+      "(fn positive [(n i32/T)] bool/T (> n 0))\n"
+      "(fn score [(ok bool/T)] i32/T (if ok 1 0))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (let/* [(f (dep/save positive score)) (g (dep/save step inc))] (f n)))"))
+    (invoke (text/replace app "(f n)" "(g n)"))
+    (wrapped (lambda [(body text/T)] (text/replace factory "(lambda [x] (combine x a b))" body)))
+    (denied (lambda [(code text/T) (dep text/T) (path text/T)]
+      (match (check code dep)
+        ((Err problem)
+          (text/= (signature/format-error problem) (text/format "app.dx:6:28: cannot verify :effects []: root -> " path)))
+        (_ false))))
+    (setup (text/format "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      (wrapped "(do (tick) (lambda [x] (combine x a b)))")))]
+    (and
+      (result/is-ok (check app factory))
+      (result/is-ok (check app (wrapped "(let _ 1 (lambda [x] (combine x a b)))")))
+      (result/is-ok (check app (wrapped "(do 1 (lambda [x] (combine x a b)))")))
+      (result/is-ok (check app (wrapped "(if true (lambda [x] (combine x a b)) (lambda [x] (combine x a b)))")))
+      (result/is-ok (check (text/replace invoke ":effects []" ":effects [step]") factory))
+      (denied invoke factory "dep/combine -> step -> env.step")
+      (denied app setup "dep/save -> dep/tick -> env.tick")
+      (denied (text/replace app "(dep/save step" "(dep/save (do (step 1) step)") factory "step -> env.step"))))
+
+(test "a generic callback factory cannot borrow a data proof for a callback between steps"
+  (let/* [
+    (dep (text/format
+      "(fn (combine A B C) [(x A) (a (-> A B)) (b (-> B C))] C (b (a x)))\n"
+      "(fn (save A B C) [(a (-> A B)) (b (-> B C))] (-> A C) (lambda [x] (combine x a b)))"))
+    (app (text/format
+      "(import dep)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn inc [(x i32/T)] i32/T (+ x 1))\n"
+      "(fn make [(x i32/T)] (-> i32/T) (lambda [] (+ x (read))))\n"
+      "(fn use [(f (-> i32/T))] i32/T (f))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (let/* [(f (dep/save inc inc)) (g (dep/save make use))] (f n)))"))
+    (reject (lambda [(code text/T)]
+      (match (check code dep)
+        ((Err {message message})
+          (text/contains message "root -> dep/save -> dep/combine -> use -> read -> env.read"))
+        (_ false))))]
+    (and (reject app)
+      (reject (text/replace app "(f n)" "(g n)"))
+      (reject (text/replace app "(f (dep/save inc inc)) (g (dep/save make use))"
+        "(g (dep/save make use)) (f (dep/save inc inc))")))))
+
 (test "nested callback forwarding checks each data argument, receiver and setup call"
   (let/* [
     (program (lambda [(first text/T) (second text/T) (body text/T)]

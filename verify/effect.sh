@@ -125,7 +125,9 @@ while read -r name count mode; do
   executions=$((executions + runs))
   cat "$work/$name.log"
 done < "$work/models"
-echo "Verified $programs programs across $size models with $executions executions of $modules Wasm modules"
+scope="across $size models"
+if (( size == 1 )); then scope='against one model'; fi
+echo "Verified $programs programs $scope with $executions executions of $modules Wasm modules"
 if [[ $mutate == yes ]]; then
   bash verify/effect-mutation.sh "$work" "$limit" "$compiler"
 fi

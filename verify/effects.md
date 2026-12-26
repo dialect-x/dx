@@ -10,7 +10,7 @@ Use the [model index](models.md) to find a check by topic or selector and the [m
 
 ## Choose a compiler
 
-Run `verify/effect.sh` for all 309 models with dX and Wasmtime, including [pipelines](control-flow.md#pipelines-and-early-exits) and [exception handlers](exceptions.md).
+Run `verify/effect.sh` for all 310 models with dX and Wasmtime, including [pipelines](control-flow.md#pipelines-and-early-exits) and [exception handlers](exceptions.md).
 Use `verify/effect.sh --list` for each selector, program count and mode.
 Use `verify/effect.sh --model callbacks --model caughtCases` to combine a checker-only model with an executable one.
 The [selector](effect-select.dx) validates the mutation sites and generates typed calls to the selected generators from the [model table](model.dx).

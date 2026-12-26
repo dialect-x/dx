@@ -113,6 +113,15 @@ Check the inferred construction and invocation rows, the diagnostic path, the or
 The 48 roots missing permission run again without their bounds to confirm the prohibited reads.
 Ignoring captures in two-parameter factories must admit a forbidden call.
 
+Run `verify/effect.sh --model factoryRows --mutate` to check an imported generic factory at two different intermediate types.
+Both returned functions accept and return an integer.
+One adds two amounts and the other checks a threshold before choosing a score.
+Each step can read from the host or use a local value.
+Vary the four steps, which function runs, the order of construction and the root's grant.
+Check both type queries, the host path, the number of reads and the result at zero and one.
+The 128 programs include 32 silent ones and 48 denied by their written bounds.
+Disabling capture tracking at generic calls must allow a prohibited read that runs in Wasmtime.
+
 Run `verify/effect.sh --model importedRows --mutate` for 108 programs with separate grants for `read` and `tick`.
 Each call supplies an inline callback that multiplies its input by 16 and adds zero, the value of `read` or the value of `tick`.
 The second call receives the first result, so reading then ticking produces 123 while ticking then reading produces 183.

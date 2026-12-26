@@ -278,6 +278,45 @@
       (new Case source path denied unbounded (if denied unbounded source) runs 0
         (array/literal _ (array/literal _ "5 13" row)))))))
 
+; Checks the same imported factory at two intermediate types in either declaration order.
+(fn factory-rows [] (array/T Case)
+  (array/init 128 (lambda [i]
+    (let/* [
+      (second (bit i 4))
+      (reverse (bit i 5))
+      (allow (bit i 6))
+      (bound (if allow " :effects [read]" " :effects []"))
+      (a (text/format "    (a (data/chain " (if (bit i 0) "plus" "inc") " " (if (bit i 1) "plus" "inc") "))"))
+      (b (text/format "    (b (data/chain " (if (bit i 2) "read-value" "test-value") " " (if (bit i 3) "add" "pick") "))"))
+      (source (text/format "(import data)\n"
+        "(import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(fn/private inc [(x i32/T)] i32/T (+ x 1))\n"
+        "(fn/private plus [(x i32/T)] i32/T (+ x (read)))\n"
+        "(fn/private test-value [(x i32/T)] bool/T (> x 0))\n"
+        "(fn/private read-value [(x i32/T)] bool/T (> x (read)))\n"
+        "(fn/private pick [(ok bool/T)] i32/T (if ok 21 12))\n"
+        "(fn/private add [(ok bool/T)] i32/T (+ (if ok 21 12) (read)))\n"
+        "(fn root [(n i32/T)] i32/T" bound "\n"
+        "  (let/* [\n" (if reverse b a) "\n" (if reverse a b) "]\n    " (if second "(b n)" "(a n)") "))"))
+      (unbounded (text/replace source bound ""))
+      (left (bit i (if second 2 0)))
+      (right (bit i (if second 3 1)))
+      (calls (+ (if left 1 0) (if right 1 0)))
+      (denied (and (> calls 0) (! allow)))
+      (name (if second (if right "add" "read-value") "plus"))
+      (path (if (= calls 0) (variant (option/T (array/T text/T)) None)
+        (variant option/T Some (array/literal _ "root" "data/compose" name "read"))))
+      (runs (array/map (array/literal i32/T 0 1) (lambda [n]
+        (new Run n calls (if second
+          (+ (if (> n (if left 7 0)) 21 12) (if right 7 0))
+          (+ n (+ (if left 7 1) (if right 7 1))))))))
+      (query (lambda [(line text/T) (middle text/T)]
+        (array/literal _ line (text/format "(-> (-> i32/T " middle " :effects [(row 0)]) (-> " middle
+          " i32/T :effects [(row 1)]) (-> i32/T i32/T :effects [(row 0) (row 1)]) :effects [])"))))]
+      (new Case source path denied unbounded (if denied unbounded source) runs 0
+        (array/literal _ (query (if reverse "12 10" "11 10") "i32/T")
+          (query (if reverse "11 10" "12 10") "bool/T")))))))
+
 ; Reads the first code unit or packed element after applying or skipping a transform.
 (fn packed-rows [] (array/T Case)
   (let names (array/literal text/T "text" "byte-array" "immutable-byte-array" "u16-array" "immutable-u16-array")

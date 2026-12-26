@@ -151,6 +151,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
     export PATH="$work/dx-tools:$PATH"
     [[ $(command -v dx) == "$work/dx-tools/dx" ]] || exit 1
     check_package_example "$RELEASE/dx.wasm"
+    check_factory_example
     check_mapping_example "$work/dx-tools/lib/dx.wasm"
     check_portable_example
     check_effect_example
@@ -207,6 +208,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     check_reader_example
     check_effect_example --native
     check_package_example "$RELEASE/dx.wasm"
+    check_factory_example
     release_project
     dx build main.dx -o main.wasm
     expect 42 wasmtime main.wasm

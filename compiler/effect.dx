@@ -3087,31 +3087,29 @@
 
 ; An ordered chain can reuse the existing proof, including for higher-order inputs.
 ; A permutation requires data in every argument and result position of the callback.
-(fn/private forwards-capture [(ctx signature/Context) (type signature/Type) (edge Relay) (forwards Forwarder)] bool/T
+(fn/private forwards-capture [(data (-> signature/Type bool/T)) (type signature/Type) (edge Relay) (forwards Forwarder)] bool/T
   (match (apply forwards (get edge item))
     ((Invokes slot ordered)
       (and (= slot (get edge slot))
-        (or ordered (function/callback-data (get (signature/ordinary-reference type) args)
-          (lambda [arg] (function/row-data ctx arg))))))
+        (or ordered (function/callback-data (get (signature/ordinary-reference type) args) data))))
     ((Composes slots)
       (match (get (get edge call) op)
         ((Call _ args)
           (and (= (array/length args) (array/length slots)) (array/get slots (get edge slot))
-            (function/row-data ctx (get (get edge call) type))
+            (apply data (get (get edge call) type))
             (array/all args (lambda [arg]
               (let value (get (get arg value) type)
                 (if (array/get slots (get arg slot))
                   (and (signature/callable value)
-                    (function/callback-data (get (signature/ordinary-reference value) args)
-                      (lambda [part] (function/row-data ctx part))))
-                  (function/row-data ctx value)))))))
+                    (function/callback-data (get (signature/ordinary-reference value) args) data))
+                  (apply data value)))))))
         (_ false)))
     (_ false)))
 
 ; Only the result may introduce a lambda or return early in this proof.
 ; A callback read during setup could make a supposedly unused parameter observable.
-(fn/private data-setup [(ctx signature/Context) (expr body/Expr)] bool/T
-  (and (function/row-data ctx (get expr type))
+(fn/private data-setup [(data (-> signature/Type bool/T)) (expr body/Expr)] bool/T
+  (and (apply data (get expr type))
     (or (match (get expr op) ((:or (Local _) (Bool _)) true) (_ false))
       (let valid (array/literal bool/T true)
         (do
@@ -3125,26 +3123,24 @@
 ; Inspect the original result so a rewrite that moves a captured condition cannot hide setup.
 ; Every checked choice still evaluates its test when constructing the callback.
 (fn/private composed-result [(sig declaration/Function) (expr body/Expr) (forwards Forwarder)
-  (unused (map/T i32/T InputUse)) (first bool/T)] bool/T
+  (data (-> signature/Type bool/T)) (unused (map/T i32/T InputUse)) (first bool/T)] bool/T
   (match (get expr op)
-    ((Return value) (composed-result sig value forwards unused first))
+    ((Return value) (composed-result sig value forwards data unused first))
     ((Let entries value)
-      (and (array/all entries (lambda [entry] (data-setup (get sig body-context) (get entry value))))
-        (composed-result sig value forwards unused first)))
+      (and (array/all entries (lambda [entry] (data-setup data (get entry value))))
+        (composed-result sig value forwards data unused first)))
     ((Do steps) :when (> (array/length steps) 0)
       (let end (- (array/length steps) 1)
-        (and (iter/all (iter/range 0 end) (lambda [i] (data-setup (get sig body-context) (array/get steps i))))
-          (composed-result sig (array/get steps end) forwards unused first))))
+        (and (iter/all (iter/range 0 end) (lambda [i] (data-setup data (array/get steps i))))
+          (composed-result sig (array/get steps end) forwards data unused first))))
     ((:or (If test yes no) (Primitive "select" (:array yes no test)))
       (and
-        (data-setup (get sig body-context) test)
-        (composed-result sig yes forwards unused first)
-        (composed-result sig no forwards unused false)))
+        (data-setup data test)
+        (composed-result sig yes forwards data unused first)
+        (composed-result sig no forwards data unused false)))
     ((Lambda _ body)
-      (let/* [
-        (ctx (get sig body-context))
-        (params (get sig parameters))]
-        (and (function/row-data ctx (get body type))
+      (let params (get sig parameters)
+        (and (apply data (get body type))
           (iter/all (iter/range 0 (array/length params)) (lambda [slot]
             (let input (array/get params slot)
               (if (signature/callable (get input type))
@@ -3157,18 +3153,27 @@
                       (match use
                         ((DirectCalls) true)
                         ((Forwarded edges _)
-                          (list/all edges (lambda [edge] (forwards-capture ctx (get input type) edge forwards))))
+                          (list/all edges (lambda [edge] (forwards-capture data (get input type) edge forwards))))
                         (_ false)))))
-                (function/row-data ctx (get input type)))))))))
+                (apply data (get input type)))))))))
     (_ false)))
 
 ; A helper can permute data if invocation checks the actual arguments in its body.
-(fn/private composes [(checked body/Function) (forwards Forwarder) (unused (map/T i32/T InputUse))] bool/T
+(fn/private composes [(checked body/Function) (types (array/T signature/Type)) (forwards Forwarder)
+  (unused (map/T i32/T InputUse))] bool/T
   (match (get checked body)
     ((Some (:as {op (:or (Lambda _ _) (If _ _ _) (Primitive "select" _) (Return _) (Do _) (Let _ _))} expr))
       (let sig (get checked signature)
         (match (signature/underlying (get sig result))
-          ({head (Builtin) name "->" permissions null} (composed-result sig expr forwards unused true))
+          ({head (Builtin) name "->" permissions null}
+            (let/* [
+              (ctx (get sig body-context))
+              ; Check the concrete inputs and intermediate values in the factory's namespace.
+              (data (if (= (array/length types) 0)
+                (lambda [(type signature/Type)] (function/row-data ctx type))
+                (let bindings (substitutions sig types)
+                  (lambda [(type signature/Type)] (function/row-data ctx (specialize bindings type))))))]
+              (composed-result sig expr forwards data unused true)))
           (_ false))))
     (_ false)))
 
@@ -5072,7 +5077,9 @@
     (types (if (= (array/length actual) 0) actual
       (match (propagation/parts (get sig result))
         ((Some {success success}) :when (or (callable success) (propagation/error-callback (get sig result))) actual)
-        (_ :when (match (get original body) ((Some {op (Lambda _ _)}) true) (_ false)) actual)
+        (_ :when (match (signature/underlying (get sig result))
+          ({head (Builtin) name "->" permissions null} true)
+          (_ (match (get original body) ((Some {op (Lambda _ _)}) true) (_ false)))) actual)
         (_ (array/literal signature/Type)))))]
     (match (list/find (get entry views) (lambda [view] (signature/same-types (get view types) types)))
       ((Some view) view)
@@ -5087,7 +5094,7 @@
             (let/* [
               (inputs ((map/create i32/T InputUse)))
               ; The invocation walk still uses the normalized targets.
-              (composed (composes original forwards inputs))
+              (composed (composes original types forwards inputs))
               (unused (> (map/size inputs) 0))
               ; Flattening would charge every callback, including the unused ones.
               (relay (if (and composed (! unused)) (relay-kind checked types) (variant _ Full)))

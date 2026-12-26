@@ -34,3 +34,7 @@
 ; Passes two callbacks sharing a row through reordered arguments.
 (fn (send A B C) [(b (-> B C :effects [(row E)])) (x A) (a (-> A B :effects [(row E)]))] C :effects [(row E)]
   (compose :b b :a a :x x))
+
+; Saves two transformations and applies them when an input arrives.
+(fn (chain A B C) [(first (-> A B)) (second (-> B C))] (-> A C)
+  (lambda [x] (compose x first second)))

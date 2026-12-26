@@ -94,6 +94,8 @@ Check the exported name, the section size and the diagnostic for truncated input
 The [release reader](../../tools/release-example.dx) extracts each manifest and source file from a closed Markdown fence.
 Use the [clock example](../../releases/v0.8.0.md) to check that only the deadline requires a host call.
 Check the complete diagnostic for a missing permission and run the native program with and without the clock grant.
+The [order example](../../releases/v0.12.0.md) uses an imported factory at two intermediate types.
+Compare the complete effect report and output, then forbid printing and check the path to the host operation.
 On Linux amd64 with multiple CPUs, both jobs run at once with separate temporary homes and caches.
 Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to request parallel execution.
 Run `tests/release-node.sh release --native` to include the reference comparisons on Linux amd64 with the Wasmtime C API installed.

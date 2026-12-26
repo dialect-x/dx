@@ -151,12 +151,13 @@ Follow the [release example](../../releases/v0.11.0.md) to reproduce the downloa
 
 ## v0.12.0 release milestone
 
-Extend [returned callbacks](row-polymorphism.md) to a generic factory that composes two steps.
+Use the [order example](../../releases/v0.12.0.md) to check [returned callbacks](row-polymorphism.md) from one imported generic factory.
 
 - Use the same imported factory at two concrete data types with different host requirements.
   Building the closure stays pure unless its setup itself calls the host.
 - Compare the inferred rows, call paths and actual host calls with [independent examples](../../verify/helper-rows.md).
   Reject a missing permission on one call without adding that permission to the other.
+  Run `verify/effect.sh --model factoryRows --mutate` with both orders of the two concrete calls.
 - Keep a conservative result when the checker cannot resolve a captured call or prove that an intermediate value carries only data.
   Include a counterexample that fails when capture tracking is disabled.
 

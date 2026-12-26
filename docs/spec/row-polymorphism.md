@@ -40,6 +40,14 @@ The checker verifies the callback inputs, outputs and remaining data arguments i
 An extra call, a default argument or an intermediate value containing another callback prevents this proof.
 The checker follows the body at each invocation to preserve the order and source of the host calls.
 
+When the [factory](factory-rows.md) is also generic, substitute its type arguments before proving that the intermediate values carry only data.
+In the [order example](../../releases/v0.12.0.md), both the price and announcement functions map an integer to an integer.
+The first passes an integer between steps and the second passes a Boolean.
+The calls have distinct captures and the type queries place both callback rows on the returned functions.
+Constructing a function in this example needs no host permission.
+Any call made during construction still contributes to the factory's own row.
+An open type variable in the unspecialized definition cannot prove this property for every use.
+
 When a returned lambda captures a callback parameter directly, its helpers can permute the callback’s data arguments.
 The callback’s inputs and results must pass the data checks below in the factory’s namespace.
 The checker follows the actual argument slots through every helper when the closure runs.
