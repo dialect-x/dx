@@ -1,0 +1,49 @@
+(import counter)
+(import std/array)
+(import std/byte-array)
+(import std/pair)
+(import std/result)
+(import std/text)
+
+(test "a binary chunk can carry the count past the 32-bit boundary"
+  (let bytes (byte-array/of-array (array/literal _ 10 255 0 13 10 65))
+    (i64/= (counter/count (i64/literal "4294967295") bytes) (i64/literal "4294967297"))))
+
+(test "a failed standard input read reports the error without opening directories"
+  (let/* [
+    (messages (array/literal _ ""))
+    (status ((counter/run i32/T) (array/literal _ "count")
+      (lambda [] (variant _ Err "incomplete input"))
+      (lambda [] (trap))
+      (lambda [_ _] (trap))
+      (lambda [_] (trap))
+      (lambda [_] (trap))
+      (lambda [line] (do (array/set messages 0 line) true))))]
+    (and (result/is-err status)
+      (text/= (array/get messages 0) "line-count: standard input: incomplete input"))))
+
+(test "a failed write still visits later files and releases each directory"
+  (let/* [
+    (lines (array/literal _ "" ""))
+    (calls (array/literal _ 0))
+    (drops (array/literal _ 0 0))
+    (status (counter/run (array/literal _ "count" "/a/one" "/b/two")
+      (lambda [] (trap))
+      (lambda [] (array/literal _ (pair/make 0 "/a") (pair/make 1 "/b/")))
+      (lambda [directory path]
+        (if (text/= path (if (= directory 0) "one" "two"))
+          (variant _ Ok (i64/from-i32 directory))
+          (trap)))
+      (lambda [directory] (array/set drops directory (+ 1 (array/get drops directory))))
+      (lambda [line]
+        (let index (array/get calls 0)
+          (do
+            (array/set lines index line)
+            (array/set calls 0 (+ index 1))
+            (= index 1))))
+      (lambda [_] (trap))))]
+    (and (result/is-err status)
+      (text/= (array/get lines 0) "0 /a/one")
+      (text/= (array/get lines 1) "1 /b/two")
+      (= (array/get drops 0) 1)
+      (= (array/get drops 1) 1))))

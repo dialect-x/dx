@@ -1,0 +1,67 @@
+; @module
+; Counts line feeds independently of the WASI stream and descriptor types.
+
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+
+(fn/private line-feeds [(bytes byte-array/T) (index i32/T) (count i32/T)] i32/T
+  (if (= index (byte-array/length bytes)) count
+    (line-feeds bytes (+ index 1) (if (= (byte-array/get bytes index) 10) (+ count 1) count))))
+
+; Adds the line feeds in one raw byte chunk to a running total.
+(fn count [(total i64/T) (bytes byte-array/T)] i64/T
+  (i64/+ total (i64/from-i32 (line-feeds bytes 0 0))))
+
+; Returns the path below a preopened directory.
+(fn/private below [(directory text/T) (path text/T)] (option/T text/T)
+  (if (text/= directory ".")
+    (if (text/starts-with path "/") (variant _ None) (variant _ Some path))
+    (let prefix (if (text/ends-with directory "/") directory (text/format directory "/"))
+      (match (text/split-once path prefix)
+        ((Some ["" rest]) (variant _ Some rest))
+        (_ (variant _ None))))))
+
+(fn/private (count-file D) [(directories (array/T (pair/T D text/T))) (path text/T)
+  (file (-> D text/T (result/T i64/T text/T)))] (result/T i64/T text/T)
+  (let/* [
+    (found (array/find-map directories (lambda [[directory name]]
+      (option/map (below name path) (lambda [rest] (pair/make directory rest))))))
+    ([directory rest] (try/option found :error "outside the granted directories"))]
+    (file directory rest)))
+
+(fn/private report [(out (-> text/T bool/T)) (errors (-> text/T bool/T)) (label (option/T text/T))
+  (total (result/T i64/T text/T))] bool/T
+  (match total
+    ((Ok count) (out (match label ((Some path) (text/format count " " path)) (_ (text/of count)))))
+    ((Err why)
+      (do
+        (errors (text/format "line-count: " (match label ((Some path) path) (_ "standard input")) ": " why))
+        false))))
+
+; Visits arguments after the program name without copying the path array or stopping on failure.
+(fn/private (count-paths D) [(arguments (array/T text/T)) (index i32/T) (directories (array/T (pair/T D text/T)))
+  (file (-> D text/T (result/T i64/T text/T))) (out (-> text/T bool/T)) (errors (-> text/T bool/T)) (all bool/T)] bool/T
+  (if (= index (array/length arguments)) all
+    (let/* [
+      (path (array/get arguments index))
+      (one (report out errors (variant _ Some path) (count-file directories path file)))]
+      (count-paths arguments (+ index 1) directories file out errors (and all one)))))
+
+; Counts standard input or all named paths and releases the preopened directories after the last file.
+; Each output callback writes a line and reports whether it succeeded.
+(fn (run D) [(arguments (array/T text/T)) (stdin (-> (result/T i64/T text/T)))
+  (preopens (-> (array/T (pair/T D text/T)))) (file (-> D text/T (result/T i64/T text/T)))
+  (release (-> D unit/T)) (out (-> text/T bool/T)) (errors (-> text/T bool/T))] (result/T unit/T unit/T)
+  (let succeeded (if (<= (array/length arguments) 1)
+    (report out errors (variant _ None) (apply stdin))
+    (let/* [
+      (directories (apply preopens))
+      (ok (count-paths arguments 1 directories file out errors true))]
+      (do
+        (array/for-each directories (lambda [[directory _]] (release directory)))
+        ok)))
+    (if succeeded (variant _ Ok ()) (variant _ Err ()))))

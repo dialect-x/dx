@@ -27,6 +27,9 @@ It reads standard input or the files named by its arguments and reports each unr
 The command prints `2 words`.
 Each `--dir` option grants one directory and other paths are rejected before any file is opened.
 
+The [WASI 0.3 command](line-count-p3/main.dx) uses the same arguments and produces the same counts.
+With Wasmtime 48, change the build directory to `app/line-count-p3` and add `-S p3` after `wasmtime run`.
+
 ## Serve HTTP through WASI
 
 The [echo service](web-echo/main.dx) implements the WASI `incoming-handler` interface.

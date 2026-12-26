@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Build the line counting command for WASI 0.3 from generated adapters.
-Compare standard input, preopened files and error reporting with the WASI 0.2 command.
+Extend generated WIT streams beyond bytes, starting with typed batches of integers.
+Check partial writes and reads across a composed component boundary before streaming directory entries.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
@@ -196,7 +196,8 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Tuples](docs/spec/components.md#tuples) use `pair/T` or a generic struct for each other size and share the record field layout.
 [Resources](docs/spec/components.md#resources) use opaque dX values that track ownership and trap after a drop or transfer.
 One command [writes or checks all generated adapter modules](docs/spec/components.md#generating-all-adapter-modules) of a component target.
-The [WASI line counter](docs/spec/components.md#wasi-command) uses generated adapters for streams, files and arguments.
+The [line counters](docs/spec/components.md#wasi-command) share the same counting logic across WASI 0.2 and 0.3.
+The [WASI 0.3 command](app/line-count-p3/main.dx) opens files asynchronously and checks each transfer's completion future.
 The [WASI 0.2 HTTP service](docs/spec/components.md#wasi-http-service) implements `incoming-handler` and streams request bodies back.
 The [WASI 0.2 fetch command](docs/spec/components.md#wasi-http-client) sends requests through `outgoing-handler` and waits with a pollable.
 The [WASI 0.3 echo service](app/web-echo-p3/main.dx) forwards the request stream and trailers future directly to the response.

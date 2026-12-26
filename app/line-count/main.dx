@@ -4,10 +4,9 @@
 (import incoming)
 (import wit-type)
 (import stream/chunk)
-(import std/array)
+(import line-counter/counter)
 (import std/byte-array)
 (import std/option)
-(import std/pair)
 (import std/result)
 (import std/text)
 (import std/utf8)
@@ -32,10 +31,6 @@
       (let message (incoming/error--error--to-debug-string item)
         (do (wit-type/drop--error item) message)))))
 
-(fn/private line-feeds [(bytes byte-array/T) (index i32/T) (count i32/T)] i32/T
-  (if (= index (byte-array/length bytes)) count
-    (line-feeds bytes (+ index 1) (if (= (byte-array/get bytes index) 10) (+ count 1) count))))
-
 ; Returns the next chunk or `None` when the stream has closed.
 (fn/private read-chunk [(stream wit-type/resource--input-stream)] (result/T (option/T byte-array/T) text/T)
   (match (incoming/streams--input-stream--blocking-read stream (i64/from-i32 65536))
@@ -46,7 +41,7 @@
 ; Drops the stream whether or not reading succeeds.
 (fn/private count-owned [(stream wit-type/resource--input-stream)] (result/T i64/T text/T)
   (let total (chunk/fold (i64/from-i32 0) (lambda [] (read-chunk stream))
-    (lambda [count bytes] (variant _ Ok (i64/+ count (i64/from-i32 (line-feeds bytes 0 0))))))
+    (lambda [total bytes] (variant _ Ok (counter/count total bytes))))
     (do (wit-type/drop--input-stream stream) total)))
 
 (fn/private error-message [(code wit-type/enum--error-code)] text/T
@@ -59,25 +54,13 @@
     ((case-name-too-long) "name too long")
     (_ (text/format "WASI error " (wit-type/ordinal--error-code code)))))
 
-; Returns the path below a preopened directory.
-(fn/private below [(directory text/T) (path text/T)] (option/T text/T)
-  (if (text/= directory ".")
-    (if (text/starts-with path "/") (variant _ None) (variant _ Some path))
-    (let prefix (if (text/ends-with directory "/") directory (text/format directory "/"))
-      (match (text/split-once path prefix)
-        ((Some ["" rest]) (variant _ Some rest))
-        (_ (variant _ None))))))
-
 (fn/private open [(directory wit-type/resource--descriptor) (path text/T)] (result/T wit-type/resource--descriptor text/T)
   (result/map-error (incoming/types--descriptor--open-at directory
     (wit-type/singleton--path-flags (variant _ flag-symlink-follow)) path
     (wit-type/empty--open-flags) (wit-type/singleton--descriptor-flags (variant _ flag-read))) error-message))
 
-(fn/private count-file [(directories (array/T (pair/T wit-type/resource--descriptor text/T))) (path text/T)] (result/T i64/T text/T)
+(fn/private count-file [(directory wit-type/resource--descriptor) (rest text/T)] (result/T i64/T text/T)
   (let/* [
-    (found (array/find-map directories (lambda [[directory name]]
-      (option/map (below name path) (lambda [rest] (pair/make directory rest))))))
-    ([directory rest] (try/option found :error "outside the granted directories"))
     (file (try/result (open directory rest)))
     (stream (result/map-error (incoming/types--descriptor--read-via-stream file (i64/from-i32 0)) error-message))
     (total (result/and-then stream count-owned))]
@@ -86,38 +69,18 @@
       (wit-type/drop--descriptor file)
       total)))
 
-(fn/private report [(out wit-type/resource--output-stream) (errors wit-type/resource--output-stream) (label text/T)
-  (total (result/T i64/T text/T))] bool/T
-  (match total
-    ((Ok count) (result/is-ok (write-line out (if (text/= label "") (text/of count) (text/format count " " label)))))
-    ((Err why)
-      (do
-        (write-line errors (text/format "line-count: " (if (text/= label "") "standard input" label) ": " why))
-        false))))
-
-(fn/private count-inputs [(out wit-type/resource--output-stream) (errors wit-type/resource--output-stream) (paths (array/T text/T))] bool/T
-  (if (= (array/length paths) 0)
-    (report out errors "" (count-owned (incoming/stdin--get-stdin)))
-    (let/* [
-      (directories (incoming/preopens--get-directories))
-      (succeeded (array/fold paths true (lambda [all path]
-        (let one (report out errors path (count-file directories path))
-          (and all one)))))]
-      (do
-        (array/for-each directories (lambda [[directory _]] (wit-type/drop--descriptor directory)))
-        succeeded))))
-
 ; Prints one count per path, or the count of standard input when no path is given.
 ; Continues after an unreadable path and reports failure at the end.
 (fn run--run [] (result/T unit/T unit/T)
   (let/* [
-    (arguments (incoming/environment--get-arguments))
-    (paths (array/init (if (= (array/length arguments) 0) 0 (- (array/length arguments) 1))
-      (lambda [index] (array/get arguments (+ index 1)))))
     (out (incoming/stdout--get-stdout))
     (errors (incoming/stderr--get-stderr))
-    (succeeded (count-inputs out errors paths))]
+    (status (counter/run (incoming/environment--get-arguments)
+      (lambda [] (count-owned (incoming/stdin--get-stdin)))
+      incoming/preopens--get-directories count-file wit-type/drop--descriptor
+      (lambda [line] (result/is-ok (write-line out line)))
+      (lambda [line] (result/is-ok (write-line errors line)))))]
     (do
       (wit-type/drop--output-stream out)
       (wit-type/drop--output-stream errors)
-      (if succeeded (variant _ Ok ()) (variant _ Err ())))))
+      status)))

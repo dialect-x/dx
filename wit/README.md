@@ -161,6 +161,10 @@ The [viewport hosts](../host/README.md#viewport) grant the same width to a nativ
 The [`wasi/0.2.6`](wasi/0.2.6/io/io.wit) packages declare the subset of WASI 0.2.6 used by the [line counter](../app/line-count/main.dx).
 They cover arguments, standard streams, reading files through preopened directories and the `run` export.
 The [HTTP package](wasi/0.2.6/http/http.wit) covers the requests and responses used by the [echo service](../app/web-echo/main.dx) and the [fetch command](../app/web-fetch/main.dx).
+
+The WASI 0.3 examples use [CLI streams](wasi/0.3.0/cli/cli.wit), [asynchronous file operations](wasi/0.3.0/filesystem/filesystem.wit) and [HTTP requests and responses](wasi/0.3.0/http/http.wit).
+Run the [line counter](../app/line-count-p3/main.dx), [echo service](../app/web-echo-p3/main.dx) and [fetch command](../app/web-fetch-p3/main.dx) with Wasmtime 48's `-S p3` option.
+
 Each declaration keeps its WASI name and signature, so any host that implements the full interfaces can run the component.
 The adapters beside each program are [generated from these packages](../docs/spec/components.md#wasi-command).
 

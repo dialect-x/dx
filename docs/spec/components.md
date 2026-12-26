@@ -458,7 +458,7 @@ Wasmtime 48 needs `-S p3` to provide WASI 0.3.
 
 ### WASI command
 
-The [line counter](../../app/line-count/main.dx) uses generated adapters for WASI streams, files and arguments.
+The [WASI 0.2 line counter](../../app/line-count/main.dx) uses generated adapters for streams, files and arguments.
 Run this command from the checkout root to regenerate its adapters after editing the world.
 
 ```sh
@@ -467,12 +467,20 @@ Run this command from the checkout root to regenerate its adapters after editing
 
 A stream opened from a file is a child of its descriptor, so drop the stream first.
 A `last-operation-failed` error owns a resource, so drop it after reading its message.
-The `line-count` command group checks the program and compares the committed adapters with fresh output.
+
+The [WASI 0.3 line counter](../../app/line-count-p3/main.dx) uses the same target under `app/line-count-p3`.
+Run it with `wasmtime run -S p3`.
+The asynchronous `open-at` returns a descriptor and `read-via-stream` pairs its byte stream with a completion future.
+Drain the stream, drop it and check the future before reporting a count because a read can fail after delivering bytes.
+For output, pass the stream to the host before writing and close the writer before waiting for completion.
+
+Both commands use the [same counter](../../app/line-counter/counter.dx) to count line feeds in raw bytes and visit all paths after a failure.
+The `line-count` command group checks both programs with the same files and standard input and compares the committed adapters with fresh output.
 See the [size measurement](../../bench/size.md#generated-wasi-adapters) for the cost of the adapters.
 
 ### Chunked streams
 
-WASI limits a flushed write to 4,096 bytes and returns input in chunks of any size.
+WASI 0.2 limits a flushed write to 4,096 bytes and returns input in chunks of any size.
 The [`stream/chunk`](../../pkg/stream/chunk.dx) library handles both through functions that wrap the generated calls.
 
 ```lisp

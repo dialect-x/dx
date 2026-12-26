@@ -107,7 +107,7 @@ The build omits the generated helpers for lowering lists, tracking borrowed para
 
 ### Shared chunk functions
 
-The three WASI examples use [`stream/chunk`](../pkg/stream/chunk.dx) for the loops that read and write chunks.
+The three WASI 0.2 examples use [`stream/chunk`](../pkg/stream/chunk.dx) for the loops that read and write chunks.
 Replacing a loop in each program with the generic functions and their callbacks increased the core modules.
 
 | Core module | Own loops | `stream/chunk` |
@@ -118,6 +118,16 @@ Replacing a loop in each program with the generic functions and their callbacks 
 
 Both versions of the line counter took between 0.15 and 0.17 seconds in four runs over a 93-megabyte file.
 The `web-echo` figures also include splitting writes, which its own loop avoided by reading smaller chunks.
+
+On December 26, 2026, the [shared line counter](../app/line-counter/counter.dx) added 265 bytes to the WASI 0.2 core module compared with `196edd10`.
+Each adapter reads its own stream and the shared code visits arguments without copying the path array.
+The figures below use `dx build --target command` for the component and `dx build --module adapter.dx` for the core module without source maps or postprocessing.
+
+| Line counter | Core module | Component |
+| --- | ---: | ---: |
+| WASI 0.2 at `196edd10` | 12,612 | 19,474 |
+| WASI 0.2 with shared counter | 12,877 | 19,739 |
+| WASI 0.3 with shared counter | 14,702 | 21,324 |
 
 ### Enum conversion
 

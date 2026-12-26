@@ -1,0 +1,70 @@
+; @module
+; Counts line feeds through WASI 0.3 streams and their completion futures.
+
+(import incoming)
+(import wit-type)
+(import line-counter/counter)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Closes each output stream before waiting for the host to finish writing.
+(fn/private write-line [(send (-> wit-type/stream--u8 wit-type/future--result--unit--enum--error-code)) (line text/T)] bool/T
+  (match (utf8/encode (text/format line "\n"))
+    ((Ok bytes)
+      (let/* [
+        ([writer stream] (wit-type/create--stream--u8))
+        (finished (send stream))
+        (written (wit-type/write--stream--u8 writer bytes))
+        (_ (wit-type/close--stream--u8 writer))
+        (status (wit-type/await--future--result--unit--enum--error-code finished))]
+        (and written (result/is-ok status))))
+    (_ false)))
+
+; Drains the stream before its completion future can be awaited.
+(fn/private count-owned [(stream wit-type/stream--u8) (total i64/T)] i64/T
+  (match (wit-type/read--stream--u8 stream 65536)
+    ((Some bytes) (count-owned stream (counter/count total bytes)))
+    (_ (do (wit-type/drop--stream--u8 stream) total))))
+
+(fn/private count-stdin [] (result/T i64/T text/T)
+  (let/* [
+    ([stream finished] (incoming/stdin--read-via-stream))
+    (total (count-owned stream (i64/from-i32 0)))
+    (_ (try/result (wit-type/await--future--result--unit--enum--error-code finished)
+      :map-error (lambda [_] "input failed")))]
+    (variant _ Ok total)))
+
+(fn/private error-message [(code wit-type/variant--error-code)] text/T
+  (match code
+    ((case-no-entry) "no such file")
+    ((case-access) "permission denied")
+    ((case-not-permitted) "operation not permitted")
+    ((case-is-directory) "is a directory")
+    ((case-not-directory) "not a directory")
+    ((case-name-too-long) "name too long")
+    ((case-other (Some why)) why)
+    (_ "file operation failed")))
+
+(fn/private open [(directory wit-type/resource--descriptor) (path text/T)] (result/T wit-type/resource--descriptor text/T)
+  (result/map-error (incoming/types--descriptor--open-at directory
+    (wit-type/singleton--path-flags (variant _ flag-symlink-follow)) path
+    (wit-type/empty--open-flags) (wit-type/singleton--descriptor-flags (variant _ flag-read))) error-message))
+
+(fn/private count-file [(directory wit-type/resource--descriptor) (path text/T)] (result/T i64/T text/T)
+  (let/* [
+    (file (try/result (open directory path)))
+    ([stream finished] (incoming/types--descriptor--read-via-stream file (i64/from-i32 0)))
+    (total (count-owned stream (i64/from-i32 0)))
+    (status (wit-type/await--future--result--unit--variant--error-code finished))
+    (_ (wit-type/drop--descriptor file))
+    (_ (try/result status :map-error error-message))]
+    (variant _ Ok total)))
+
+; Prints one count per readable input and reports failure after processing all paths.
+(fn run--run [] (result/T unit/T unit/T)
+  (counter/run (incoming/environment--get-arguments) count-stdin
+    incoming/preopens--get-directories count-file wit-type/drop--descriptor
+    (lambda [line] (write-line incoming/stdout--write-via-stream line))
+    (lambda [line] (write-line incoming/stderr--write-via-stream line))))

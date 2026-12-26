@@ -1,0 +1,117 @@
+; @module
+; Declares imports for `dx:line-count-p3/command@0.1.0`.
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+(import std/pair)
+
+; Imports `wasi:cli/environment@0.3.0#get-arguments`.
+(import/fn raw--environment--get-arguments "wasi:cli/environment@0.3.0" "get-arguments" [i32/T] unit/T)
+
+; Calls `wasi:cli/environment@0.3.0#get-arguments` with typed values.
+(fn environment--get-arguments [] (array/T text/T)
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--environment--get-arguments address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (wit-types/read-list--string (memory/load-i32 wit-types/abi-memory :offset 0 address) (memory/load-i32 wit-types/abi-memory :offset 4 address)))))
+
+; Imports `wasi:cli/stderr@0.3.0#write-via-stream`.
+(import/fn raw--stderr--write-via-stream "wasi:cli/stderr@0.3.0" "write-via-stream" [i32/T] i32/T)
+
+; Calls `wasi:cli/stderr@0.3.0#write-via-stream` with typed values.
+(fn stderr--write-via-stream [(argument-0 wit-types/stream--u8)] wit-types/future--result--unit--enum--error-code
+  (wit-types/of-own--future--result--unit--enum--error-code (raw--stderr--write-via-stream (wit-types/take--stream--u8 argument-0))))
+
+; Imports `wasi:cli/stdin@0.3.0#read-via-stream`.
+(import/fn raw--stdin--read-via-stream "wasi:cli/stdin@0.3.0" "read-via-stream" [i32/T] unit/T)
+
+; Calls `wasi:cli/stdin@0.3.0#read-via-stream` with typed values.
+(fn stdin--read-via-stream [] (pair/T wit-types/stream--u8 wit-types/future--result--unit--enum--error-code)
+  (let/* [
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (raw--stdin--read-via-stream address)
+      (wit-types/release-area area 8)
+      (new pair/T (wit-types/of-own--stream--u8 (memory/load-i32 wit-types/abi-memory :offset 0 address)) (wit-types/of-own--future--result--unit--enum--error-code (memory/load-i32 wit-types/abi-memory :offset 4 address))))))
+
+; Imports `wasi:cli/stdout@0.3.0#write-via-stream`.
+(import/fn raw--stdout--write-via-stream "wasi:cli/stdout@0.3.0" "write-via-stream" [i32/T] i32/T)
+
+; Calls `wasi:cli/stdout@0.3.0#write-via-stream` with typed values.
+(fn stdout--write-via-stream [(argument-0 wit-types/stream--u8)] wit-types/future--result--unit--enum--error-code
+  (wit-types/of-own--future--result--unit--enum--error-code (raw--stdout--write-via-stream (wit-types/take--stream--u8 argument-0))))
+
+; Imports `wasi:filesystem/preopens@0.3.0#get-directories`.
+(import/fn raw--preopens--get-directories "wasi:filesystem/preopens@0.3.0" "get-directories" [i32/T] unit/T)
+
+; Calls `wasi:filesystem/preopens@0.3.0#get-directories` with typed values.
+(fn preopens--get-directories [] (array/T (pair/T wit-types/resource--descriptor text/T))
+  (let/* [
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (wit-types/begin-import)
+      (raw--preopens--get-directories address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (wit-types/read-list--tuple--2--own--descriptor--string (memory/load-i32 wit-types/abi-memory :offset 0 address) (memory/load-i32 wit-types/abi-memory :offset 4 address)))))
+
+; Imports `wasi:filesystem/types@0.3.0#[method]descriptor.open-at`.
+(import/fn raw--types--descriptor--open-at "wasi:filesystem/types@0.3.0" "[method]descriptor.open-at" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
+
+; Calls `wasi:filesystem/types@0.3.0#[method]descriptor.open-at` with typed values.
+(fn types--descriptor--open-at [(argument-0 wit-types/resource--descriptor) (argument-1 wit-types/flags--path-flags) (argument-2 text/T) (argument-3 wit-types/flags--open-flags) (argument-4 wit-types/flags--descriptor-flags)] (result/T wit-types/resource--descriptor wit-types/variant--error-code)
+  (let/* [
+    (payload--argument-2 (wit-types/encode-text argument-2))
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 24))
+    (address (+ area 0))
+    (lowered--argument-2 (wit-types/lower-bytes payload--argument-2))]
+    (do
+      (wit-types/begin-import)
+      (raw--types--descriptor--open-at (wit-types/borrow--descriptor argument-0) (wit-types/bits--path-flags argument-1) (get lowered--argument-2 start) (get lowered--argument-2 size) (wit-types/bits--open-flags argument-3) (wit-types/bits--descriptor-flags argument-4) address)
+      (wit-types/end-import)
+      (wit-types/restore-areas mark)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T wit-types/resource--descriptor wit-types/variant--error-code) Ok (wit-types/of-own--descriptor (memory/load-i32 wit-types/abi-memory :offset 4 address)))) (1 (variant (result/T wit-types/resource--descriptor wit-types/variant--error-code) Err (match (memory/load-byte wit-types/abi-memory :offset 4 address) (0 (variant wit-types/variant--error-code case-access)) (1 (variant wit-types/variant--error-code case-already)) (2 (variant wit-types/variant--error-code case-bad-descriptor)) (3 (variant wit-types/variant--error-code case-busy)) (4 (variant wit-types/variant--error-code case-deadlock)) (5 (variant wit-types/variant--error-code case-quota)) (6 (variant wit-types/variant--error-code case-exist)) (7 (variant wit-types/variant--error-code case-file-too-large)) (8 (variant wit-types/variant--error-code case-illegal-byte-sequence)) (9 (variant wit-types/variant--error-code case-in-progress)) (10 (variant wit-types/variant--error-code case-interrupted)) (11 (variant wit-types/variant--error-code case-invalid)) (12 (variant wit-types/variant--error-code case-io)) (13 (variant wit-types/variant--error-code case-is-directory)) (14 (variant wit-types/variant--error-code case-loop)) (15 (variant wit-types/variant--error-code case-too-many-links)) (16 (variant wit-types/variant--error-code case-message-size)) (17 (variant wit-types/variant--error-code case-name-too-long)) (18 (variant wit-types/variant--error-code case-no-device)) (19 (variant wit-types/variant--error-code case-no-entry)) (20 (variant wit-types/variant--error-code case-no-lock)) (21 (variant wit-types/variant--error-code case-insufficient-memory)) (22 (variant wit-types/variant--error-code case-insufficient-space)) (23 (variant wit-types/variant--error-code case-not-directory)) (24 (variant wit-types/variant--error-code case-not-empty)) (25 (variant wit-types/variant--error-code case-not-recoverable)) (26 (variant wit-types/variant--error-code case-unsupported)) (27 (variant wit-types/variant--error-code case-no-tty)) (28 (variant wit-types/variant--error-code case-no-such-device)) (29 (variant wit-types/variant--error-code case-overflow)) (30 (variant wit-types/variant--error-code case-not-permitted)) (31 (variant wit-types/variant--error-code case-pipe)) (32 (variant wit-types/variant--error-code case-read-only)) (33 (variant wit-types/variant--error-code case-invalid-seek)) (34 (variant wit-types/variant--error-code case-text-file-busy)) (35 (variant wit-types/variant--error-code case-cross-device)) (36 (variant wit-types/variant--error-code case-other (match (memory/load-byte wit-types/abi-memory :offset 8 address) (0 (variant (option/T text/T) None)) (1 (variant (option/T text/T) Some (wit-types/read-text (memory/load-i32 wit-types/abi-memory :offset 12 address) (memory/load-i32 wit-types/abi-memory :offset 16 address)))) (_ (trap))))) (_ (trap))))) (_ (trap))))))
+
+; Starts `wasi:filesystem/types@0.3.0#[method]descriptor.open-at` and returns its status.
+(import/fn raw--types--descriptor--open-at--start "wasi:filesystem/types@0.3.0" "[async-lower][method]descriptor.open-at" [i32/T i32/T] i32/T)
+
+; Starts `wasi:filesystem/types@0.3.0#[method]descriptor.open-at` without waiting for its result.
+(fn types--descriptor--open-at--start [(argument-0 wit-types/resource--descriptor) (argument-1 wit-types/flags--path-flags) (argument-2 text/T) (argument-3 wit-types/flags--open-flags) (argument-4 wit-types/flags--descriptor-flags)] (wit-types/call (result/T wit-types/resource--descriptor wit-types/variant--error-code))
+  (let/* [
+    (payload--argument-2 (wit-types/encode-text argument-2))
+    (mark (wit-types/area-mark))
+    (area (wit-types/acquire-area 48))
+    (address (+ area 24))]
+    (do
+      (memory/store-i32 wit-types/abi-memory :offset 0 area (wit-types/borrow--descriptor argument-0))
+      (memory/store-byte wit-types/abi-memory :offset 4 area (wit-types/bits--path-flags argument-1))
+      (wit-types/write-bytes (+ area 8) payload--argument-2)
+      (memory/store-byte wit-types/abi-memory :offset 16 area (wit-types/bits--open-flags argument-3))
+      (memory/store-byte wit-types/abi-memory :offset 17 area (wit-types/bits--descriptor-flags argument-4))
+      (let block (wit-types/keep-call mark true)
+        (wit-types/start-call block true (raw--types--descriptor--open-at--start area address) (lambda [] (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T wit-types/resource--descriptor wit-types/variant--error-code) Ok (wit-types/of-own--descriptor (memory/load-i32 wit-types/abi-memory :offset 4 address)))) (1 (variant (result/T wit-types/resource--descriptor wit-types/variant--error-code) Err (match (memory/load-byte wit-types/abi-memory :offset 4 address) (0 (variant wit-types/variant--error-code case-access)) (1 (variant wit-types/variant--error-code case-already)) (2 (variant wit-types/variant--error-code case-bad-descriptor)) (3 (variant wit-types/variant--error-code case-busy)) (4 (variant wit-types/variant--error-code case-deadlock)) (5 (variant wit-types/variant--error-code case-quota)) (6 (variant wit-types/variant--error-code case-exist)) (7 (variant wit-types/variant--error-code case-file-too-large)) (8 (variant wit-types/variant--error-code case-illegal-byte-sequence)) (9 (variant wit-types/variant--error-code case-in-progress)) (10 (variant wit-types/variant--error-code case-interrupted)) (11 (variant wit-types/variant--error-code case-invalid)) (12 (variant wit-types/variant--error-code case-io)) (13 (variant wit-types/variant--error-code case-is-directory)) (14 (variant wit-types/variant--error-code case-loop)) (15 (variant wit-types/variant--error-code case-too-many-links)) (16 (variant wit-types/variant--error-code case-message-size)) (17 (variant wit-types/variant--error-code case-name-too-long)) (18 (variant wit-types/variant--error-code case-no-device)) (19 (variant wit-types/variant--error-code case-no-entry)) (20 (variant wit-types/variant--error-code case-no-lock)) (21 (variant wit-types/variant--error-code case-insufficient-memory)) (22 (variant wit-types/variant--error-code case-insufficient-space)) (23 (variant wit-types/variant--error-code case-not-directory)) (24 (variant wit-types/variant--error-code case-not-empty)) (25 (variant wit-types/variant--error-code case-not-recoverable)) (26 (variant wit-types/variant--error-code case-unsupported)) (27 (variant wit-types/variant--error-code case-no-tty)) (28 (variant wit-types/variant--error-code case-no-such-device)) (29 (variant wit-types/variant--error-code case-overflow)) (30 (variant wit-types/variant--error-code case-not-permitted)) (31 (variant wit-types/variant--error-code case-pipe)) (32 (variant wit-types/variant--error-code case-read-only)) (33 (variant wit-types/variant--error-code case-invalid-seek)) (34 (variant wit-types/variant--error-code case-text-file-busy)) (35 (variant wit-types/variant--error-code case-cross-device)) (36 (variant wit-types/variant--error-code case-other (match (memory/load-byte wit-types/abi-memory :offset 8 address) (0 (variant (option/T text/T) None)) (1 (variant (option/T text/T) Some (wit-types/read-text (memory/load-i32 wit-types/abi-memory :offset 12 address) (memory/load-i32 wit-types/abi-memory :offset 16 address)))) (_ (trap))))) (_ (trap))))) (_ (trap)))))))))
+
+; Imports `wasi:filesystem/types@0.3.0#[method]descriptor.read-via-stream`.
+(import/fn raw--types--descriptor--read-via-stream "wasi:filesystem/types@0.3.0" "[method]descriptor.read-via-stream" [i32/T i64/T i32/T] unit/T)
+
+; Calls `wasi:filesystem/types@0.3.0#[method]descriptor.read-via-stream` with typed values.
+(fn types--descriptor--read-via-stream [(argument-0 wit-types/resource--descriptor) (argument-1 i64/T)] (pair/T wit-types/stream--u8 wit-types/future--result--unit--variant--error-code)
+  (let/* [
+    (area (wit-types/acquire-area 8))
+    (address (+ area 0))]
+    (do
+      (raw--types--descriptor--read-via-stream (wit-types/borrow--descriptor argument-0) argument-1 address)
+      (wit-types/release-area area 8)
+      (new pair/T (wit-types/of-own--stream--u8 (memory/load-i32 wit-types/abi-memory :offset 0 address)) (wit-types/of-own--future--result--unit--variant--error-code (memory/load-i32 wit-types/abi-memory :offset 4 address))))))
