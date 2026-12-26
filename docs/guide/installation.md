@@ -179,7 +179,8 @@ An unchanged release with the hosts already installed skips compilation.
 
 ## Working without Node
 
-Use Bash 5 on Linux amd64 or the system Bash on Apple Silicon macOS.
+Use Bash 5 and GNU coreutils on Linux amd64 or the system Bash on Apple Silicon macOS.
+Keep `sha256sum` available for Linux test discovery.
 The [shipment example](../../releases/v0.9.0.md) starts with `dx eval`, makes a checked edit and runs the compiled result.
 You can also start a resident session with `dx check --stdio FILE` or `dx build --stdio FILE`.
 Keep `mkfifo` available for the private pipes between the launcher and the compiler.

@@ -177,6 +177,7 @@ The [reader](../../compiler/test-record.dx) compares the saved module's ordered 
 Changing the filter or an import, introducing a library or damaging the module prevents reuse of that record.
 An unsaved test never publishes a record.
 The [focused test checks](../../tests/portable-suite.sh) count compiler launches and case invocations and compare both output streams and status with fresh runs.
+See [time a repeat and an edit](launcher.md#time-a-repeat-and-an-edit) for the cost of recording and reusing one filtered suite.
 
 On Apple Silicon macOS with the system Bash, a source checkout with only the compiler seed can [run tests without Node](../guide/compiler.md#test-and-evaluate-in-a-checkout).
 The launcher keeps a private copy of the [checkout compiler](../guide/compiler.md#select-a-checkout-compiler) for the request or session.

@@ -345,6 +345,30 @@ Try the [repeated commands](../guide/installation.md#repeat-commands-after-an-ed
 Writing and checking the record adds work on the first invocation and after an edit.
 The [test runner](tests.md#portable-test-execution) can reuse the checked module for a loose test file while still running the selected cases on every invocation.
 
+### Time a repeat and an edit
+
+The table gives median wall times in milliseconds for the [two-file program and filtered test](../guide/installation.md#repeat-commands-after-an-edit).
+The comparison used the [published v0.13.0 package](https://github.com/dialect-x/dx/releases/tag/v0.13.0) and a development build with the portable reader.
+Both ran on Linux amd64 with Bash 3.2 and the macOS utility interfaces supplied by local wrappers.
+Measure on Apple Silicon separately to estimate native macOS latency.
+
+| Command | Package | Empty dX cache | Unchanged | Import edited |
+|---|---|---:|---:|---:|
+| `dx run` | v0.13.0 | 75 | 75 | 75 |
+| `dx run` | Portable reader | 86 | 30 | 91 |
+| `dx check` | v0.13.0 | 62 | 62 | 62 |
+| `dx check` | Portable reader | 74 | 25 | 79 |
+| `dx test --filter` | v0.13.0 | 87 | 86 | 86 |
+| `dx test --filter` | Portable reader | 96 | 37 | 98 |
+
+The measurement used one logical CPU of an AMD Ryzen 9 7950X3D, Wasmtime 48.0.11 and OpenSSL without Node or GNU checksums.
+Each build used its own Wasmtime cache and ran two warmups before 11 alternating pairs.
+Each sequence started with a fresh directory and an empty dX cache.
+The edit changed `42` to `43` in `state.dx` and preserved the modification time.
+Every edited run printed the new value and every edited test failed as expected.
+The Linux path with Bash 5 and GNU checksums already reused unchanged modules.
+Its median repeats stayed within one millisecond of the previous build for all three commands.
+
 ## Loose scripts
 
 For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.
