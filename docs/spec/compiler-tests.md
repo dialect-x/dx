@@ -112,6 +112,10 @@ Run `tests/run-wasm.sh element-segments element-segment-command` to check the [e
 The [driver](../../tests/wasm/element-segments/check.dx) compares ordered events for all eight flag encodings, empty sections and an [assembled table](../../tests/wasm/element-segments/table.wat).
 Malformed inputs must report one error with the expected byte offset.
 
+Run `tests/run-wasm.sh type-sections type-section-command` for the [type section reader](../../tests/wasm/type-sections/reader.dx) and its command exports.
+The [driver](../../tests/wasm/type-sections/check.dx) checks every callback in a 20,000-type recursion group, both directions of descriptor links and the exact offsets of malformed headers.
+The [host checks](../../tests/wasm/type-sections/run.sh) validate [custom descriptors](../../tests/wasm/type-sections/descriptors.wat), reject a descriptor on an array and execute a function whose type follows a recursive group.
+
 Run `tests/run-wasm.sh arithmetic wide wide-recovery` to check module operators and the two-word operations.
 The [operator checks](../../tests/wasm/arithmetic/check.dx) cover qualified calls, local shadows, private operators and forward references.
 The [recovery driver](../../tests/wasm/wide-recovery/check.dx) compares both result words with portable arithmetic and checks that dropping one word still evaluates each operand in order.

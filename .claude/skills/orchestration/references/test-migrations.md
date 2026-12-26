@@ -84,6 +84,10 @@ An ordinary dX function returning `unit/T` exports one `i32` result.
 Use [`:wasm/type`](../../../../tests/wasm/element-segments/check.dx) on the importing side when a fixture needs to preserve that dX result.
 Link both ends and check the complete event trace.
 
+Wasmtime 48 creates an instance for each call to a preloaded command.
+For large inputs, [copy the payload in bulk](../../../../tests/wasm/type-sections/check.dx) and compare the bytes at the reader boundary.
+Run the command companion at the default instance limit as well as the module fixture.
+
 For [callback traces](../../../../tests/commands/callback-results.sh), check host calls after each invocation, including calls that discard a callback.
 Move an expected event across an invocation boundary and confirm the check fails even though the combined trace stays the same.
 For [line ending tests](../../../../tests/commands/comment-examples.sh), capture fixture bytes before each invocation because text readers can silently normalize CRLF and CR to LF.

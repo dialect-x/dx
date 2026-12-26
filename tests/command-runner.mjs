@@ -244,7 +244,6 @@ try {
     export function interfaceFixture() {}
     export function checkFunctionInterface() {}
     export function checkFunctionSections() {}
-    export function checkTypeSection() {}
     export function checkWasmSections() {}`, {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/wasm/group.sh'), `echo "driver $1"
     if [[ $TMPDIR == */"$1" ]]; then echo "pooled $1"; fi

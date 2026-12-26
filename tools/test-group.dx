@@ -44,6 +44,7 @@
       (new Row "table-limits" (variant Area Wasm) "Unsigned table limits")
       (new Row "active-elements" (variant Area Wasm) "Active elements and table initialization")
       (new Row "element-segments" (variant Area Wasm) "Element section encodings and diagnostic offsets")
+      (new Row "type-sections" (variant Area Wasm) "Recursive type groups, descriptors and function signatures")
       (new Row "bindings" (variant Area Wasm) "Shared tables and forwarded tags")
       (new Row "boolean-globals" (variant Area Wasm) "Boolean global normalization and aliases")
       (new Row "global-cells" (variant Area Wasm) "Mutable cells and floating-point copies")

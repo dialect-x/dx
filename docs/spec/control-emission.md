@@ -9,7 +9,7 @@ The [emitter](../../compiler/emit.dx) forwards exception payloads straight to ma
 The [handler tests](../../tests/wasm/exceptions/ordered/ordered-forward.dx) check aliased tags, ordered pairs, outer values and labels with different result counts.
 
 [Unconditional loops](../../compiler/emit.dx) omit the test for a literal `true` while keeping the break and continue targets.
-The [Wasm interface tests](../../tests/wasm-sections.mjs) check that the loop frequency survives recovery and that a second recovery produces the same bytes.
+The [Wasm interface tests](../../tests/wasm/frequency-recovery/run.sh) check that the loop frequency survives recovery and that a second recovery produces the same bytes.
 
 [Consecutive integer matches](../../.claude/skills/dx/references/types/constructors.md#match-dispatch) can branch straight to surrounding blocks with a shared constant.
 The [emission checks](../../tests/signatures.mjs) exercise every index of a 257-entry table, negative selectors and values above the last index.

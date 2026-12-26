@@ -99,6 +99,7 @@ For declared WasmGC array changes, start with `tests/run-wasm.sh cli-array-recov
 For example, run `tests/run-wasm.sh iterators` for iterator changes or `tests/run-wasm.sh float-recovery` for float storage and paired results.
 Use `scalar-memory` for loads and stores and `bulk-memory` for copies, fills and segment drops.
 Use `element-segments` for the element section reader and `wide-recovery` for two-word arithmetic round trips.
+Use `type-sections` for recursion groups, custom descriptors and function type lookup.
 Use `startup` for startup and export behavior and `start-recovery` for round trips of imported and local start functions.
 Use `frequency-recovery` for branch, loop and call frequencies, predicted targets, compilation priorities and predicate recovery.
 Use `integer-data` for packed integer segments, `data-runs` for floating-point and vector data, `module-inputs` for dependency replacement, `inference` for generic expressions, `record-fields` for contextual constructors and `i31-keys` for map aliases.

@@ -1,0 +1,62 @@
+(import std/wasm)
+(import std/pair)
+(import std/list)
+(import std/array)
+
+; Records the explicit marker, first type and size of each recursion group.
+(import/fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
+
+; Records finality, the supertype index and the composite tag of each type.
+(import/fn emit-type "test" "type" [i32/T i32/T i32/T] unit/T)
+
+; Allocates the input buffer for the reader.
+(fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+
+; Copies one byte into the reader buffer.
+(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
+
+(fn/private inspect [(b byte-array/T)] (pair/T i32/T i32/T)
+  (match (wasm/type-section b)
+    ((Ok s) (do
+      (array/fold (get s groups) () (lambda [acc g] (emit-group (if (get g explicit) 1 0) (get g first) (get g count))))
+      (array/fold (get s types) () (lambda [acc t]
+        (emit-type (if (get t final) 1 0) (match (get t supertype) ((None) -1) ((Some i) i))
+          (match (get t composite) ((Function _) 96) ((Struct _) 95) ((Array _) 94) ((Continuation _) 93)))))
+      (pair/make (array/length (get s groups)) (array/length (get s types)))))
+    ((Err (MultipleSupertypes at)) (pair/make -1 at))
+    ((Err (TrailingBytes at)) (pair/make -2 at))
+    ((Err (Read (UnexpectedEnd at))) (pair/make -3 at))
+    ((Err (UnsupportedComposite at)) (pair/make -4 at))
+    (_ (pair/make -5 -1))))
+
+; Returns the group and type counts or an error code and byte offset.
+(export/values "inspect" inspect)
+
+(fn/private links [(b byte-array/T) (i i32/T)] (pair/T i32/T i32/T)
+  (match (wasm/type-section b)
+    ((Ok s)
+      (let t (array/get (get s types) i)
+        (pair/make (match (get t describes) ((None) -1) ((Some n) n))
+          (match (get t descriptor) ((None) -1) ((Some n) n)))))
+    (_ (trap))))
+
+; Returns the described type and descriptor indices with -1 for absent links.
+(export/values "links" links)
+
+; Looks up the type index of a defined function.
+(fn defined-type-index [(b byte-array/T) (i i32/T)] i32/T
+  (match (wasm/function-type-indices b)
+    ((Ok indices) (array/get indices i))
+    ((Err _) (trap))))
+
+(fn/private lookup [(b byte-array/T) (i i32/T)] (pair/T i32/T i32/T)
+  (match (wasm/type-section b)
+    ((Err _) (pair/make -3 0))
+    ((Ok s) (match (wasm/function-type-at s i)
+      ((Err (UnknownTypeIndex n)) (pair/make -1 n))
+      ((Err (NotFunctionType n)) (pair/make -2 n))
+      ((Ok sig) (pair/make (list/length (get sig parameters))
+        (list/length (get sig results))))))))
+
+; Returns the function arities or an error code and the rejected index.
+(export/values "lookup" lookup)

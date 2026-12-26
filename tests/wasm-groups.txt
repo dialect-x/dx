@@ -34,6 +34,7 @@ array-data module array-data-command
 passive-elements module elements-command
 active-elements module active-command
 element-segments module element-segment-command
+type-sections module type-section-command
 bindings module binding-command
 boolean-globals module boolean-command
 global-cells module cell-command

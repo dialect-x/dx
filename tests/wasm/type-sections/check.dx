@@ -1,0 +1,182 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/iter)
+(import std/leb128)
+(import std/pair)
+(import std/text)
+
+; Holds the two native results of a reader query.
+(type/alias Answer (pair/T i32/T i32/T))
+
+; Allocates a byte buffer in the reader.
+(import/fn buffer "reader" "buffer" [i32/T] byte-array/T)
+; Copies a byte into the reader's buffer.
+(import/fn put "reader" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Reports recursion groups and types before returning counts or an error.
+(import/values inspect "reader" "inspect" [byte-array/T] Answer)
+; Looks up both descriptor links of a composite type.
+(import/values links "reader" "links" [byte-array/T i32/T] Answer)
+; Looks up the arity of a function type.
+(import/values lookup "reader" "lookup" [byte-array/T i32/T] Answer)
+; Reads a function's index in the flattened type space.
+(import/fn defined-type-index "reader" "defined-type-index" [byte-array/T i32/T] i32/T)
+; Compares and resets the ordered callback trace.
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln label) (cli/exit 1))))
+
+(fn/private answer [(label text/T) (result Answer) (first i32/T) (second i32/T)] unit/T
+  (let [a b] result
+    (expect (text/format label " expected " first " " second " but got " a " " b)
+      (and (= a first) (= b second)))))
+
+(fn/private read [(file text/T)] byte-array/T
+  (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
+
+(fn/private write [(file text/T) (data byte-array/T)] unit/T
+  (match (cli/write-file file data) ((Ok _) ()) (_ (trap))))
+
+(fn/private input [(bytes byte-array/T)] byte-array/T
+  (let/* [
+    (size (byte-array/length bytes))
+    (data (buffer size))]
+    (do
+      ; Wasmtime allocates an instance per call to a preloaded command.
+      ; Copy the large recursion group in bulk to stay under the default instance limit.
+      (if (> size 1024)
+        (byte-array/copy data 0 bytes 0 size)
+        (iter/for-each (iter/range 0 size) (lambda [at] (put data at (byte-array/get bytes at)))))
+      data)))
+
+; The recorder prefixes group rows with 0 and type rows with 1.
+(fn/private check [(label text/T) (bytes byte-array/T) (groups i32/T) (types i32/T) (trace (array/T i32/T))] unit/T
+  (do
+    (answer label (inspect (input bytes)) groups types)
+    (expect (text/format label " callbacks") (matches trace))))
+
+(fn/private bytes [(values (array/T i32/T))] byte-array/T
+  (byte-array/of-array values))
+
+(fn/private join [(parts (array/T byte-array/T))] byte-array/T
+  (match (byte-array/concat parts) ((Some data) data) (_ (trap))))
+
+(fn/private header [] byte-array/T
+  (bytes (array/literal _ 0 97 115 109 1 0 0 0)))
+
+(fn/private section [(payload byte-array/T)] byte-array/T
+  (join (array/literal _ (header) (bytes (array/literal _ 1))
+    (leb128/encode-u32 (byte-array/length payload)) payload)))
+
+(fn/private continuation [] unit/T
+  (let data (read "continuation.wasm")
+    (do
+      (check "continuation" data 2 2 (array/literal _
+        0 0 0 1  0 0 1 1
+        1 1 -1 96  1 1 -1 93))
+      (answer "continuation type" (lookup (input data) 1) -2 1)
+      (answer "step signature" (lookup (input data) 0) 1 1))))
+
+(fn/private descriptors [] unit/T
+  (let data (read "descriptors.wasm")
+    (do
+      (check "descriptors" data 3 5 (array/literal _
+        0 1 0 2  0 1 2 2  0 0 4 1
+        1 0 -1 95  1 0 -1 95  1 1 0 95  1 1 1 95  1 1 -1 96))
+      (let indexed (input data)
+        (do
+          (answer "base" (links indexed 0) -1 1)
+          (answer "meta" (links indexed 1) 0 -1)
+          (answer "child" (links indexed 2) -1 3)
+          (answer "extra" (links indexed 3) 2 -1)
+          (answer "no descriptor" (links indexed 4) -1 -1)
+          (answer "last signature" (lookup indexed 4) 0 0))))))
+
+; The reader accepts these headers while the validator rejects an array with a descriptor.
+(fn/private invalid-descriptor [] unit/T
+  (let data (section (bytes (array/literal _ 1 78 2 77 1 94 127 0 76 0 95 0)))
+    (do
+      (write "invalid.wasm" data)
+      (check "invalid descriptor" data 1 2 (array/literal _
+        0 1 0 2
+        1 1 -1 94  1 1 -1 95))
+      (answer "array descriptor" (links (input data) 0) -1 1)
+      (answer "array metadata" (links (input data) 1) 0 -1))))
+
+(fn/private records [(signature (array/T i32/T))] byte-array/T
+  (section (join (array/literal _
+    (bytes (array/literal _ 3 80 0 95 0 78 2 79 1 0 95 1 99 2 0 94 99 1 0))
+    (bytes signature)))))
+
+(fn/private recursive [] unit/T
+  (let data (records (array/literal _ 96 0 0))
+    (do
+      (write "fixture.wasm" data)
+      (check "recursive records" data 3 4 (array/literal _
+        0 0 0 1  0 1 1 2  0 0 3 1
+        1 0 -1 95  1 1 0 95  1 1 -1 94  1 1 -1 96))
+      (let indexed (input data)
+        (do
+          (answer "flattened function" (lookup indexed 3) 0 0)
+          (answer "struct type" (lookup indexed 1) -2 1)
+          (answer "negative index" (lookup indexed -1) -1 -1)
+          (answer "past last index" (lookup indexed 4) -1 4)))
+      (answer "mixed signature" (lookup (input (section (bytes (array/literal _ 1 96 2 127 126 1 125)))) 0) 2 1))))
+
+(fn/private linked [] unit/T
+  (let/* [
+    (data (join (array/literal _
+      (records (array/literal _ 96 0 1 127))
+      (bytes (array/literal _ 3 2 1 3 7 5 1 1 102 0 0 10 6 1 4 0 65 42 11)))))
+    (indexed (input data))
+    (index (defined-type-index indexed 0))]
+    (do
+      (write "linked.wasm" data)
+      (expect "defined type index" (= index 3))
+      (answer "linked signature" (lookup indexed index) 0 1))))
+
+(fn/private malformed [(label text/T) (payload (array/T i32/T)) (code i32/T) (offset i32/T)] unit/T
+  (check label (section (bytes payload)) code offset (array/literal _)))
+
+(fn/private boundaries [] unit/T
+  (do
+    (check "absent section" (header) 0 0 (array/literal _))
+    (check "empty section" (section (bytes (array/literal _ 0))) 0 0 (array/literal _))
+    (check "empty group" (section (bytes (array/literal _ 2 78 0 78 1 80 128 0 95 0))) 2 1
+      (array/literal _ 0 1 0 0  0 1 0 1  1 0 -1 95))
+    (malformed "multiple supertypes" (array/literal _ 1 80 2 0 0 95 0) -1 12)
+    (malformed "missing supertype" (array/literal _ 1 79 1) -3 13)
+    (malformed "short group" (array/literal _ 1 78 2 96 0 0) -3 16)
+    (malformed "trailing bytes" (array/literal _ 0 95 0) -2 11)
+    (malformed "nested group" (array/literal _ 1 78 1 78 0) -4 13)
+    (malformed "maximum group size" (array/literal _ 1 78 255 255 255 255 15) -3 17)))
+
+(fn/private large-group [] unit/T
+  (let/* [
+    (n 20000)
+    (structs (byte-array/create (* 2 n)))
+    (trace (array/repeat 1 (* 4 (+ n 1))))]
+    (do
+      (array/copy trace 0 (array/literal _ 0 1 0 n) 0 4)
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (do
+          (byte-array/set structs (* 2 i) 95)
+          (array/set trace (+ 6 (* 4 i)) -1)
+          (array/set trace (+ 7 (* 4 i)) 95))))
+      (check "large group"
+        (section (join (array/literal _ (bytes (array/literal _ 1 78)) (leb128/encode-u32 n) structs))) 1 n trace))))
+
+; Exercises the reader with generated, assembled and compiled type sections.
+(fn main [] unit/T
+  (do
+    (continuation)
+    (descriptors)
+    (invalid-descriptor)
+    (recursive)
+    (linked)
+    (boundaries)
+    (large-group)
+    (check "compiled node" (read "node.wasm") 2 2 (array/literal _
+      0 1 0 1  0 0 1 1
+      1 1 -1 95  1 1 -1 96))))

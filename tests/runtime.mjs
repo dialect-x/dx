@@ -4,7 +4,7 @@ import {readdirSync, readFileSync} from 'node:fs'
 import {memoryFixtures, moduleCompiler} from './fixture.mjs'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
-import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
+import {checkFunctionInterface, checkFunctionSections, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 
 const [work, ...args] = process.argv.slice(2)
@@ -4008,7 +4008,6 @@ ${types}
 }
 
 checkFunctionSections(compile)
-checkTypeSection(compile)
 checkWasmSections(compile, work)
 if (!core) checkFunctionInterface(compile, work)
 checkBinaryEmission(compile, command, work, memory?.buildCommand)

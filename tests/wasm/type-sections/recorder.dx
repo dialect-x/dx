@@ -1,0 +1,32 @@
+(import std/iter)
+
+; Holds a tag and three operands per callback for up to 20,480 events.
+(memory records 5 5)
+; Counts operands and tags since the last inspection.
+(global (mut size) i32/T 0)
+
+(fn/private push [(n i32/T)] unit/T
+  (do
+    (memory/store-i32 records (* 4 (global/get size)) n)
+    (global/set size (+ (global/get size) 1))))
+
+(fn/private group [(explicit i32/T) (first i32/T) (count i32/T)] unit/T
+  (do (push 0) (push explicit) (push first) (push count)))
+
+; Records a recursion group with no Wasm result.
+(export/values "group" group)
+
+(fn/private entry [(final i32/T) (supertype i32/T) (tag i32/T)] unit/T
+  (do (push 1) (push final) (push supertype) (push tag)))
+
+; Records a composite type with no Wasm result.
+(export/values "type" entry)
+
+; Compares both kinds of callbacks in order and clears the trace.
+(fn matches [(values (array/T i32/T))] bool/T
+  (let n (global/get size)
+    (do
+      (global/set size 0)
+      (and (= n (array/length values))
+        (iter/all (iter/range 0 n) (lambda [i]
+          (= (array/get values i) (memory/load-i32 records (* 4 i)))))))))

@@ -1,0 +1,5 @@
+; Links to another node or the end of a chain.
+(struct Node [(next (Nullable Node))])
+
+; Creates the last node in a chain.
+(fn make [] Node (new Node (ref/null Node)))

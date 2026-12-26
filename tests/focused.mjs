@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {memoryFixtures, moduleCompiler} from './fixture.mjs'
-import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
+import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 
 // Keep the largest recovery group separate and give the other groups a shared reader.
@@ -58,7 +58,6 @@ const groups = {
   'wasm-interface': checkInterface,
   'wasm-sections': (work, compile) => {
     checkBinaryEmission(compile, selected, work)
-    checkTypeSection(compile)
     checkWasmSections(compile, work)
   },
 }
@@ -83,7 +82,7 @@ if (names.length === 1 && names[0] === '--list') {
     let compile
     // Share compiled code across recovery fixtures and give each one a fresh instance.
     if (names.includes('wasm-sections')) {
-      for (const name of ['integer-data', 'scalar-memory', 'bulk-memory']) if (!names.includes(name)) names.push(name)
+      for (const name of ['integer-data', 'scalar-memory', 'bulk-memory', 'type-sections']) if (!names.includes(name)) names.push(name)
     }
     const fullInterface = names.includes('wasm-interface')
     // Keep the raw decoder and round trips in their original focused selections.

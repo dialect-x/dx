@@ -20,7 +20,7 @@ The [emitter](../../compiler/emit.dx) skips conversion of a unit result that can
 The [pipeline tests](../../compiler/pipeline.test.dx) distinguish a tail call and a trap from a conditional with one normal return.
 
 The [binary writer](../../compiler/binary.dx) starts a native function directly when there are no text literals to prepare and no dX unit result to drop.
-[Start function tests](../../tests/wasm-sections.mjs) check repeated recovery, instantiation and calls to a shared body.
+[Start function tests](../../tests/wasm/start-recovery/run.sh) check repeated recovery, instantiation and calls to a shared body.
 
 [Named host calls](../../compiler/emit.dx) supply a dX unit after a zero-result import only when the caller uses that value.
 [Command tests](../../tests/commands/command-references.sh) keep a typed `ref/func` adapter and a native `ref/values` entry for the same import.
