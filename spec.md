@@ -62,6 +62,7 @@ Run the [prefix benchmark](bench/workloads.md#stored-prefix-lookup) with `./dx r
 Use `iter/zip-longest` to [align unequal streams](.claude/skills/dx/references/standard-library/lookahead.md) without losing trailing items.
 The [fallible array operations](.claude/skills/dx/references/standard-library/results.md#collecting-results) grow the output as calls succeed so early failures can return before a large allocation.
 The [array filters](.claude/skills/dx/references/standard-library/packed.md#array-traversal) also grow as they find matches and keep the original order in a single pass.
+Use [`array/partition`](docs/spec/collections.md) to collect both matches and nonmatches with one predicate call per element.
 Use [paste](docs/guide/filters.md#join-two-inputs-by-line) to pair lines with `cli/file-lines` and `iter/try-zip-longest`.
 Use [option/transpose and result/transpose](.claude/skills/dx/references/standard-library/results.md#transposing-nested-options-and-results) to exchange nested wrappers while preserving errors.
 Use `source-map/segments` to [inspect mapped call positions](bench/emission.md#repeated-call-positions) with `bench/call-positions.sh`.
@@ -166,8 +167,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Add `array/partition` to split an array in one pass while preserving the order on each side.
-Use it for the compiler's direct and projected callback dependencies and check the printed effects.
+Move the Wasm type section checks into a shared dX fixture on both compiler interfaces.
+Keep the descriptor validation, exact reader offsets, large recursion group and executable function lookup.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

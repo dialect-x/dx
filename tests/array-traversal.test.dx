@@ -442,6 +442,61 @@
         (= (array/fold dense 0 (lambda [i value]
           (if (and (= value (+ i 3)) (= (array/get trimmed i) value)) (+ i 1) (trap)))) n))))))
 
+(test "partition calls the predicate once per slot and observes changes to later slots"
+  (let/* [
+    (items (array/literal _ 3 1 2 4 2))
+    (trace (array/literal _ 0))
+    ([matched remaining] (array/partition items (lambda [item]
+      (do
+        (array/set trace 0 (+ (* 10 (array/get trace 0)) item))
+        (if (= item 3)
+          (do (array/set items 0 7) (array/set items 3 1)) ())
+        (>= item 2)))))]
+    (and
+      (= (array/get trace 0) 31212)
+      (match matched ((:array 3 2 2) true) (_ false))
+      (match remaining ((:array 1 1) true) (_ false)))))
+
+(test "partition returns two fresh arrays even when a side is empty"
+  (array/all (array/literal _ 0 1 17 129) (lambda [n]
+    (let items (array/repeat 42 n)
+      (array/all (array/literal _ true false) (lambda [keep]
+        (let [left right] (array/partition items (lambda [_] (if (= n 0) (trap) keep)))
+          (and
+            (! (ref/same left right))
+            (! (ref/same items left))
+            (! (ref/same items right))
+            (= (array/length left) (if keep n 0))
+            (= (array/length right) (if keep 0 n))))))))))
+
+(test "partition preserves order through uneven growth and trimming"
+  (let/* [
+    (items (array/init 65537 (lambda [i] i)))
+    (third (lambda [(i i32/T)] bool/T (= (i32/rem-unsigned i 3) 0)))
+    ([a b] (array/partition items third))]
+    (and
+      (= (array/length a) 21846)
+      (= (array/length b) 43691)
+      (= (array/fold a 0 (lambda [i n] (if (= n (* 3 i)) (+ i 1) (trap)))) 21846)
+      (= (array/fold b 0 (lambda [i n]
+        (if (= n (+ (+ i 1) (i32/div-unsigned i 2))) (+ i 1) (trap)))) 43691))))
+
+(test "partition retains nullable references in independent output slots"
+  (let/* [
+    (row (array/literal _ 42))
+    (none (ref/null (array/T i32/T)))
+    (items (array/literal _ (ref/nullable row) none (ref/nullable row)))
+    ([empty present] (array/partition items (lambda [item] (ref/is-null item))))]
+    (do
+      (array/set items 0 none)
+      (array/set present 1 none)
+      (and
+        (= (array/length empty) 1)
+        (= (array/length present) 2)
+        (ref/is-null (array/get empty 0))
+        (ref/same row (ref/require-non-null (array/get present 0)))
+        (ref/same row (ref/require-non-null (array/get items 2)))))))
+
 (test "indexed filtering keeps original positions after discarding elements"
   (let/* [
     (items (array/literal _ 9 1 9 3 9))

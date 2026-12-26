@@ -2522,6 +2522,19 @@
     ((Ok actual) (text/= actual expected))
     (_ false)))
 
+(test "returned callbacks display projected dependencies in order before distinct direct slots"
+  (let/* [
+    (prepared (editor (pipeline/history) (text/format
+      "(import/fn touch \"host\" \"touch\" [] i32/T)\n"
+      "(type/alias Task (-> i32/T))\n"
+      "(struct Jobs [(run Task) (edit Task)])\n"
+      "(fn later [(jobs Jobs) (a Task) (b Task)] Task\n"
+      "  (lambda [] (do (b) (apply (get jobs edit)) (a) (touch) (apply (get jobs run)) (a))))")))
+    (expected (text/format
+      "(-> Jobs (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
+      "(-> i32/T :effects [touch (row (get 0 edit)) (row (get 0 run)) (row 1) (row 2)]) :effects [])"))]
+    (and (display prepared 4 5 expected) (display prepared 4 6 expected))))
+
 (test "a cached helper row respects the caller's access to opaque fields"
   (let/* [
     (prepared (editor (pipeline/history) (text/format

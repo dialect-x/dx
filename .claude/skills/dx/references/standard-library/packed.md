@@ -124,6 +124,21 @@ It sees changes to later slots.
 `(array/filter-indexed items keep)` also passes the original zero-based index before the element.
 Use `iter/filter` when consumption should be lazy.
 
+Use `(array/partition items keep)` when you need both sides of a filter.
+The first array holds matches and the second holds the remaining elements, each in input order.
+The predicate runs once per element and sees writes to later slots.
+Both arrays have fresh slots even when one side is empty.
+
+```dx
+(import std/array)
+
+(test "separate failing status codes without losing their order"
+  (let [failed passed] (array/partition (array/literal _ 200 503 404 204) (lambda [code] (>= code 400)))
+    (and
+      (match failed ((:array 503 404) true) (_ false))
+      (match passed ((:array 200 204) true) (_ false)))))
+```
+
 `(array/filter-map items transform)` calls `transform` once per slot in index order.
 It collects the contents of `Some` and skips `None` in a single traversal.
 All three filters reserve space as they find matches, so a sparse result uses space proportional to the number of retained items.

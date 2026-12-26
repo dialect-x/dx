@@ -61,6 +61,11 @@ The [small heap fixture](../../tests/wasm/arrays/small-heap.dx) retains only the
 [Traversal tests](../../tests/array-traversal.test.dx) exercise mutations, nullable elements and long runs of skipped values.
 The [selector](../../std/selector.dx) uses it to collect written declaration names.
 
+[`array/partition`](../../.claude/skills/dx/references/standard-library/packed.md#array-traversal) splits the input into matches and nonmatches in one pass.
+Each output preserves order and reference identity in independent slots.
+The [signature printer](../../compiler/signature.dx) separates direct callback dependencies from projected paths before displaying their effects.
+The [position tests](../../compiler/position.test.dx) check projected paths, repeated calls and direct slots together.
+
 [`std/immutable-array`](../../std/immutable-array.dx) provides `maybe-get`, `fold` and `try-fold`.
 Use `iter/of-immutable-array` for lazy traversal or `array/of-immutable-array` for independently writable slots.
 Immutable arrays implement both `fold/Foldable` and `fold/TryFold`.

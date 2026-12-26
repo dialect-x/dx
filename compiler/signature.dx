@@ -1787,9 +1787,11 @@
 ; Marks captured inputs as calls when the same arrow also introduces local rows.
 (fn projection-labels [(names (array/T text/T)) (paths (array/T Dependency)) (captured bool/T :default false)] (array/T text/T)
   (if (= (array/length paths) 0) names
-    (let kind (if captured "call" "row")
-      (array/of-list (list/append (list/of-array names)
-        (list/of-array (array/map paths (lambda [dep] (projection-row dep kind)))))))))
+    (let/* [
+      (count (array/length names))
+      (kind (if captured "call" "row"))]
+      (array/init (+ count (array/length paths)) (lambda [i]
+        (if (< i count) (array/get names i) (projection-row (array/get paths (- i count)) kind)))))))
 
 (fn/private projection-row [(dep Dependency) (kind text/T)] text/T
   (let/* [
@@ -1816,10 +1818,10 @@
             :when (> (array/length slots) 0)
             (text/format " :effects [" (effect-labels (projection-labels names calls :captured true) slots projections) "])"))
           (_ (let/* [
-            (direct (lambda [(dep Dependency)] bool/T (match (get dep steps) ((Empty) true) (_ false))))
-            (fields (array/filter calls (lambda [dep] (! (direct dep)))))
+            ([direct fields] (array/partition calls (lambda [dep]
+              (match (get dep steps) ((Empty) true) (_ false)))))
             (labels (projection-labels names fields))
-            (bindings (array/map (array/filter calls direct) (lambda [dep] (get dep binding))))
+            (bindings (array/map direct (lambda [dep] (get dep binding))))
             (seen ((set/create i32/T)))
             (rows (array/filter (array/map bindings (lambda [binding] (get binding slot)))
               (lambda [slot] (set/insert seen slot))))]

@@ -102,10 +102,13 @@
     (let first (transform 0 (array/get items 0))
       (map-indexed-rest items (array/repeat first (array/length items)) 1 transform))))
 
+(fn/private (trim-output T) [(out (array/T T)) (count i32/T)] (array/T T)
+  (if (= count (array/length out)) out (copy-range out 0 count)))
+
 (fn/private (filter-from T) [(items (array/T T)) (keep (-> i32/T T bool/T)) (out (array/T T))
   (index i32/T) (count i32/T)] (array/T T)
   (if (= index (array/length items))
-    (if (= count (array/length out)) out (copy-range out 0 count))
+    (trim-output out count)
     (let item (array/get items index)
       (if (! (keep index item)) (filter-from items keep out (+ index 1) count)
         (if (= count (array/length out))
@@ -126,7 +129,7 @@
 (fn/private (filter-map-from A B) [(items (array/T A)) (transform (-> A (option/T B)))
   (out (array/T B)) (index i32/T) (count i32/T)] (array/T B)
   (if (= index (array/length items))
-    (if (= count (array/length out)) out (copy-range out 0 count))
+    (trim-output out count)
     (match (transform (array/get items index))
       ((None) (filter-map-from items transform out (+ index 1) count))
       ((Some value)
@@ -150,6 +153,25 @@
   (if (< index (array/length out)) (do (array/set out index item) out)
     (let grown (array/repeat item (output-capacity index length))
       (do (array/copy grown 0 out 0 index) grown))))
+
+(fn/private (partition-from T) [(items (array/T T)) (keep (-> T bool/T)) (index i32/T)
+  (matched (array/T T)) (count i32/T) (remaining (array/T T))] (pair/T (array/T T) (array/T T))
+  (let/* [
+    (length (array/length items))
+    (other (- index count))]
+    (if (= index length)
+      (pair/make (trim-output matched count) (trim-output remaining other))
+      (let item (array/get items index)
+        (if (keep item)
+          (partition-from items keep (+ index 1)
+            (extend-output matched count (- length other) item) (+ count 1) remaining)
+          (partition-from items keep (+ index 1)
+            matched count (extend-output remaining other (- length count) item)))))))
+
+; Splits the elements by calling `keep` once per slot from left to right.
+; @returns fresh arrays of matches and nonmatches in their original order.
+(fn (partition T) [(items (array/T T)) (keep (-> T bool/T))] (pair/T (array/T T) (array/T T))
+  (partition-from items keep 0 (array/literal T) 0 (array/literal T)))
 
 (fn/private (try-init-rest B E) [(length i32/T) (make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
