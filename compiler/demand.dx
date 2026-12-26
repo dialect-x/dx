@@ -225,7 +225,7 @@
 ; A dead initializer still needs the operands of any effects or traps.
 (fn/private children [(live T) (expr body/Expr) (rest Steps) (total (Nullable (-> text/T bool/T)))
   (needed bool/T :default true) (frame i32/T :default 0)] Steps
-  (let all (ref/is-null total) (match (fold/control expr (get live command))
+  (let all (ref/is-null total) (match (if all (get expr op) (fold/control expr (get live command)))
     ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
     ((Function _ _) rest)
     ((Int _) rest)

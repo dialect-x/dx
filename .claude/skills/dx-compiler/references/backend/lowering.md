@@ -156,6 +156,11 @@ Check the function marker, branch marker and annotated calls in [pipeline tests]
 For [tail matches](../../../../../docs/spec/control-emission.md), compare the same arms at function exit and under pending arithmetic.
 After removing a result block, check each branch against its destination since the relative depth of a loop or outer label can change.
 
+When [control folding](../../../../../compiler/fold.dx) rewrites a match, keep the original operands and arms in structural walks.
+Test an [expanding generic call](../../../../../compiler/program.test.dx) in a skipped arm and a [discarded result](../../../../../tests/wasm/known-branches/constructor.dx) that reads a binding.
+Apply the same rewrite under a drop as in demand analysis so the emitter never asks for an eliminated local.
+Compare [direct, immediate and locally bound constructors](../../../../../tests/wasm/closures/native.sh) with `tests/run-wasm.sh closures closure-command`.
+
 A direct call through a closure parameter still needs the environment from that invocation.
 Exercise two different captures of the same literal in [the closure fixture](../../../../../tests/fixtures/closure-capture.dx).
 When forwarding a known code address, delay the final choice until all reachable bodies have been lowered.

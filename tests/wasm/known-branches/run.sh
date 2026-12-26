@@ -2,7 +2,7 @@ build_trace
 build_driver known-branches/check
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 build_driver known-branches/effects module
-cp tests/wasm/known-branches/{guarded,logical,decisions}.dx "$work/"
+cp tests/wasm/known-branches/{guarded,logical,decisions,constructor}.dx "$work/"
 branches=(direct false-first true-first always positive)
 constant=(discard never negative)
 if [[ $group != "$suite" ]]; then
@@ -18,6 +18,7 @@ if [[ $group != "$suite" ]]; then
 fi
 pair_inputs=(std/{pair,equal,hash,order,bool}.dx)
 compile_provider guarded "${pair_inputs[@]}"
+compile_provider constructor "${pair_inputs[@]}"
 if [[ $kind == --adapter ]]; then
   for name in "${branches[@]}" "${constant[@]}" decisions; do compile_provider "$name" "${pair_inputs[@]}"; done
   for name in empty folded matched logical; do compile_provider "$name"; done
@@ -68,6 +69,8 @@ branch_start() {
 EOF
   branch_start
   cat tests/wasm/known-branches/guards.wast
+  binary_module constructor
+  cat tests/wasm/known-branches/constructor.wast
   # Match the recursive function types dX uses to distinguish boolean results from integers.
   for flag in 0 -1; do
     echo '(register "host" $trace)'

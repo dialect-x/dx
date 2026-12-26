@@ -75,6 +75,18 @@ A flat arm can keep a non-null reference local because the selected branch initi
 A nested test can likewise keep a non-null temporary for its own use.
 A binding or alias that crosses a conditional still needs defaultable storage and a non-null check when read as a required reference.
 
+## Matches on fresh cases
+
+When the subject constructs an enum case directly, the compiler can skip arms with a different tag and select an unguarded arm whose fields are names or wildcards.
+It evaluates the arguments once in source order and binds the fields as ordinary locals without allocating the case.
+The same rule applies to a direct call of a locally bound `variant/fn` when that binding supplies the match subject.
+A wildcard for the whole case evaluates the subject for its effects.
+A guard that can still fail, an alias for the case, an alternative or a nested test on a possible arm keeps the general matching path.
+
+The checker follows generic calls in every arm before [local demand and emission](elimination.md) select the reachable code.
+Discarding the result also discards unread locals in the selected body while retaining effects, traps and early exits.
+The [constructor checks](../../tests/wasm/known-branches/constructor.dx) cover operand order, an escaping closure, a returned alias and recursive calls with two native results.
+
 ## Boolean matches
 
 A match on `true` and `false` lowers to a single conditional in either arm order when both guards are absent or folded away.

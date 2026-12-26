@@ -31,6 +31,10 @@
     ((Record _ fields) (array/all fields (lambda [field] (accepts-all (get field pattern)))))
     (_ false)))
 
+; Reports whether the case tag alone decides the match and each field has at most one binding.
+(fn flat-fields [(fields (array/T declaration/Pattern))] bool/T
+  (array/all fields (lambda [field] (match (get field op) ((:or (Bind) (Wildcard)) true) (_ false)))))
+
 ; Starts a match without inspecting opaque types consumed only by wildcards.
 (fn subject [(ctx signature/Context) (source source/Source) (type signature/Type)] Subject
   (new Subject ctx source type (variant _ None)))

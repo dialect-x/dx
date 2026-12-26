@@ -232,14 +232,50 @@
         (_ op)))
     (_ op)))
 
-; Complementary literals have no bindings and cannot fall through to another arm.
-; Keep guards and aliases on the general matching path.
-(fn/private conditional [(op body/Op)] body/Op
+; Reports whether call arguments already follow their parameters from the given slot.
+(fn ordered-arguments [(args (array/T body/Argument)) (i i32/T)] bool/T
+  (or (= i (array/length args))
+    (and (= i (get (array/get args i) slot)) (ordered-arguments args (+ i 1)))))
+
+; Exposes the payload of a call to a checked constructor without reordering its arguments.
+(fn constructor-call [(expr body/Expr) (target body/Expr) (args (array/T body/Argument))] (Nullable body/Expr)
+  (match target
+    ({form {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} op (Lambda _ {op (Variant token item _)})}
+      :when (ordered-arguments args 0)
+      (ref/nullable (with expr {op (variant _ Variant token item (array/map args (lambda [arg] (get arg value))))})))
+    (_ (ref/null body/Expr))))
+
+; A freshly constructed case can expose its payload in evaluation order.
+; A wildcard becomes an unread binding so its initializer still runs for effects and traps.
+(fn/private fresh-case [(original body/Op) (subject body/Expr) (tag i32/T) (args (array/T body/Expr))
+  (arms (array/T body/Arm)) (i i32/T)] body/Op
+  (if (= i (array/length arms)) original
+    (match (array/get arms i)
+      ({pattern {op (Case _ item _ _)}} :when (!= tag (get item index))
+        (fresh-case original subject tag args arms (+ i 1)))
+      ({guard (None) pattern {op (Case _ _ _ fields)} body value} :when (pattern/flat-fields fields)
+        (variant _ Let (array/map-indexed args (lambda [index arg]
+          (new body/Binding (get (array/get fields index) form) arg))) value))
+      ({guard (None) pattern {op (Wildcard)} body value}
+        (variant _ Do (array/literal body/Expr subject value)))
+      (_ original))))
+
+; Complementary booleans need only a conditional and a fresh case can bind its fields directly.
+; Keep unresolved guards and aliases on the general matching path.
+(fn/private direct-match [(expr body/Expr) (op body/Op)] body/Op
   (match op
     ((Match subject (:array
       {pattern {op (Bool first)} guard (None) body a}
       {pattern {op (Bool second)} guard (None) body b} :rest)) :when (bool/!= first second)
       (if first (variant _ If subject a b) (variant _ If subject b a)))
+    ((Match (:as {op (Variant _ item args)} subject) arms)
+      (fresh-case op subject (get item index) args arms 0))
+    ; Move the match inside the binding so any other reads of the constructor keep their scope.
+    ((Match {op (Let (:as (:array {token token value target}) bindings)
+      (:as {op (Call {op (Local callee)} args)} call))} arms) :when (ref/same token callee)
+      (match (constructor-call call target args)
+        ((non-null subject) (variant _ Let bindings (with expr {op (variant _ Match subject arms)})))
+        (_ op)))
     (_ op)))
 
 ; Returns the index of the selected value or -1 when the condition can vary.
@@ -258,10 +294,10 @@
     ((:or (Immediate false) (AfterSetup false)) true)
     (_ false)))
 
-; Shares command branch selection between local reads, closure captures and Wasm emission.
-; The checker still sees every operand and both arms.
+; Shares branch selection between local reads, closure captures and Wasm emission.
+; The checker still sees every operand and arm.
 (fn control [(expr body/Expr) (command bool/T)] body/Op
-  (let op (conditional (if command (simplify-match (get expr op)) (get expr op)))
+  (let op (direct-match expr (if command (simplify-match (get expr op)) (get expr op)))
     (if (! command) op
       (match op
         ((If {op (Bool _)} _ _) op)

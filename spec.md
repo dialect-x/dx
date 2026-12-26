@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-Nested lambdas can [call or forward known closure parameters directly](docs/spec/elimination.md) while retaining the captured environment for each invocation.
-Mapped builds report the position of each selected call instruction.
+A [match on a fresh enum case](docs/spec/control-emission.md#matches-on-fresh-cases) can bind its fields without allocating the case.
+Discarded results still evaluate the payload in order and the checker still validates every arm.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Avoid allocating an enum case when a match immediately consumes a known constructor.
-Start with flat unguarded payloads and check operand order, discarded effects, tail calls and escaping values.
+Avoid allocating an option when a match immediately consumes a checked array lookup.
+Measure the stripped command and check negative indices, boundary indices, argument order and replacement implementations.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

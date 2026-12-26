@@ -1688,6 +1688,14 @@
     (result/is-ok (check "(fn (f A) [(x A)] i32/T (f (array/literal i32/T 42))) (fn run [] i32/T (f 0))" ""))
     (result/is-ok (check "(fn (swap A B) [(a A) (b B)] i32/T (swap b a)) (fn run [] i32/T (swap true 42))" ""))))
 
+(test "a fresh case still checks expanding generic calls in unreachable arms"
+  (match (check (text/format
+    "(enum E (Done) (More)) "
+    "(fn (g A) [(x A)] i32/T "
+    "  (match (variant E Done) ((Done) 42) ((More) (g (array/literal A x)))))") "")
+    ((Err {message "expanding generic call is unsupported"}) true)
+    (_ false)))
+
 (test "generic calls and native references distinguish definitions at identical offsets"
   (let/* [
     (header "(fn (g A) [(x A)] i32/T ")

@@ -6372,6 +6372,68 @@
       (= (byte-array/length (output nine command)) (byte-array/length (output more command)))))]
     (and (same-size false) (same-size true))))
 
+(test "discarded matches drop unread bindings after payload and boolean selection"
+  (let/* [
+    (program (lambda [(expr text/T)] (editor (text/format
+      "(enum Reply (Hit i32/T) (Miss))\n"
+      "(fn read [(b bool/T)] i32/T (let a (if b 1 2) (do " expr " 42)))\n"
+      "(export \"answer\" read) (fn main [] unit/T ())"))))
+    (unused (program "()"))]
+    (and
+      (same-output unused (program "(match b (true (+ a 1)) (false 0))"))
+      (same-output unused (program "(match (variant Reply Hit a) ((Hit x) (+ x 1)) (_ 0))"))
+      (same-output unused (program "(match (variant Reply Hit a) ((Hit x) (lambda [] x)) (_ (lambda [] 0)))"))
+      (equal/same (output unused true)
+        (output (program "(match 0 (_ :when true (+ a 1)) (_ 0))") true)))))
+
+(test "a fresh case binds a flat payload like ordinary ordered locals"
+  (let/* [
+    (program (lambda [(expr text/T)] (editor (text/format
+      "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+      "(enum (Reply T) (Empty) (Row T i32/T T))\n"
+      "(fn/private finish [(x i32/T) (y i32/T)] i32/T (- x y))\n"
+      "(fn read [(n i32/T)] i32/T " expr ")\n"
+      "(export \"answer\" read) (fn main [] unit/T ())"))))
+    (selected (program (text/format
+      "(match (variant Reply Row (mark n) (mark 2) (mark 3)) "
+      "((Empty) (trap)) ((Row a _ c) (finish a c)))")))
+    (bound (program "(let/* [(a (mark n)) (unused (mark 2)) (c (mark 3))] (finish a c))"))]
+    (same-output bound selected)))
+
+(test "a fresh case matched by a wildcard still evaluates the entire payload"
+  (let program (lambda [(expr text/T)] (editor (text/format
+    "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+    "(enum E (Empty) (Row i32/T i32/T))\n"
+    "(fn read [] i32/T " expr ") (export \"answer\" read) (fn main [] unit/T ())")))
+    (same-output
+      (program "(do (mark 1) (mark 2) 42)")
+      (program "(match (variant E Row (mark 1) (mark 2)) ((Empty) (trap)) (_ 42))"))))
+
+(test "a locally bound constructor keeps operand order and outer names when matched immediately"
+  (let program (lambda [(subject text/T)] (editor (text/format
+    "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+    "(enum E (Empty) (Row i32/T i32/T))\n"
+    "(fn read [(row i32/T)] i32/T (match " subject " ((Row x _) (+ row x)) (_ (trap))))\n"
+    "(export \"answer\" read) (fn main [] unit/T ())")))
+    (same-output (program "(variant E Row (mark 1) (mark 2))")
+      (program "(let row (variant/fn E Row) (row (mark 1) (mark 2)))"))))
+
+(test "a fresh case without fields drops the unused arm and its closure capture"
+  (let program (lambda [(expr text/T)] (editor (text/format
+    "(enum Choice (Yes) (No))\n"
+    "(fn read [(unused i32/T)] (-> i32/T) (lambda [] " expr "))\n"
+    "(export \"answer\" read) (fn main [] unit/T ())")))
+    (same-output (program "42") (program "(match (variant Choice Yes) ((No) unused) ((Yes) 42))"))))
+
+(test "a fresh case can pass its imported generic payload to a returned closure"
+  (let program (lambda [(expr text/T)] (client (text/format
+    "(import dep :as d)\n"
+    "(fn read [(n i32/T)] (-> i32/T i32/T) " expr ")\n"
+    "(export \"answer\" read) (fn main [] unit/T ())")
+    "(enum (Choice T) (Item T) (Missing))"))
+    (same-output (program "(lambda [x] (+ x n))")
+      (program "(match (variant d/Choice Item n) ((Item value) (lambda [x] (+ x value))) (_ (trap)))"))))
+
 (test "reading a fresh generic record preserves field queries without retaining its layout"
   (let/* [
     (program (lambda [(expr text/T)] (editor (text/format

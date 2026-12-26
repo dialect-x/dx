@@ -16,6 +16,15 @@
 ; Checks the effect of a discarded result.
 (fn discarded [] bool/T (matches (array/literal _ 71 73 74 71 72)))
 
+; Checks the early exit and the discarded match result.
+(fn payloads [] bool/T (matches (array/literal _ 1 2 1 3 4 6 7 8 9)))
+
+; Checks that each trapping field stops the remaining operands.
+(fn divisions [] bool/T (matches (array/literal _ 10 11 10 12 13 12)))
+
+; Checks the guard and alias paths for repeated payload evaluations.
+(fn alternatives [] bool/T (matches (array/literal _ 14 16 15 16 14 17 15 16 17 18 17 18)))
+
 ; Checks short-circuiting under either host flag.
 (fn logical [(flag bool/T)] bool/T
   (matches (array/literal _ 1 2 3 4 (if flag 6 5))))

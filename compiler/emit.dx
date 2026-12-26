@@ -529,11 +529,6 @@
         (if (omitted item) next
           (if (and (>= next 0) (>= index next)) (+ index 1) -1)))))) 0))
 
-; Ordinary argument lists need neither a permutation nor temporary slots.
-(fn/private ordered-arguments [(args (array/T body/Argument)) (i i32/T)] bool/T
-  (or (= i (array/length args))
-    (and (= i (get (array/get args i) slot)) (ordered-arguments args (+ i 1)))))
-
 (fn/private emit-arguments [(state State) (args (array/T body/Argument)) (i i32/T)]
   (result/T bool/T signature/Error)
   (if (= i (array/length args)) (get (get state plan) fallthrough)
@@ -543,7 +538,7 @@
 ; A failed argument skips later operands and the reload of any reordered arguments.
 (fn/private strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
   (result/T bool/T signature/Error)
-  (if (ordered-arguments args 0) (emit-arguments state args 0)
+  (if (fold/ordered-arguments args 0) (emit-arguments state args 0)
     (let/* [
       (temps (array/repeat 0 (array/length args)))
       (_ (if (or (direct-order args temps (lambda [arg] (get arg slot)) (lambda [arg] (get arg omitted)))
@@ -672,6 +667,12 @@
           ({op (:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
             (Vector128 _) (Local _) (GlobalGet _) (Lambda _ _) (Native _ _) (Function _ _))}
             (return (local-steps state results next)))
+          ; Demand can discard reads in the selected body only if the rewrite inherits this drop.
+          ({op (Match _ _)}
+            (match (fold/control expr (get (get state plan) command))
+              ((:as (:or (If _ _ _) (Let _ _) (Do _)) op)
+                (return (evaluate-step state results (with-op expr op) tail rest)))
+              (_ ())))
           ((:or {op (If _ _ _)} {type {head (Builtin) name "unit/T"} op (Block _ _)})
             (if (try/result (branch-steps (get state out) false (ordinary) true
               (list/prepend (variant _ Arm state expr) (list/empty))))
@@ -1052,9 +1053,6 @@
       (try/result (project-parts state index target 2 parts 0 false :selected (! test)))))]
     (variant _ Ok (if (and test (! tested)) (constant out 1) ()))))
 
-(fn/private flat-fields [(fields (array/T declaration/Pattern))] bool/T
-  (array/all fields (lambda [field] (match (get field op) ((:or (Bind) (Wildcard)) true) (_ false)))))
-
 (fn/private test-tag [(out (vector/T i32/T)) (group binary/Enum) (item declaration/Case)] unit/T
   (do (gc out 2 (get group base))
     (binary/unsigned out 0)
@@ -1066,7 +1064,7 @@
   (result/T i32/T signature/Error)
   (let out (get state out)
     (match (get part op)
-      ((Case _ item _ fields) :when (and (> (array/length fields) 0) (flat-fields fields))
+      ((Case _ item _ fields) :when (and (> (array/length fields) 0) (pattern/flat-fields fields))
         (let group (try/result (enum-group state (get part type)))
           (do (read-slot state index)
             (test-tag out group item)
@@ -1531,7 +1529,7 @@
 (fn/private case-label [(part declaration/Pattern) (arm i32/T) (labels (vector/T Jump))] bool/T
   (match (get part op)
     ((Case _ item _ fields)
-      (and (flat-fields fields)
+      (and (pattern/flat-fields fields)
         (do (vector/push labels (new Jump (get item index) arm)) true)))
     (_ false)))
 
@@ -3306,13 +3304,8 @@
   (let target (get item target)
     (match (get target op)
       ((Lambda params body)
-        (match (get (get target form) value)
-          ((Group 40 (:array {value (Symbol "variant/fn")} _ _))
-            :when (ordered-arguments args 0)
-            (match (get body op)
-              ((Variant token case _)
-                (strict state (with expr {op (variant _ Variant token case (array/map args (lambda [arg] (get arg value))))}) tail))
-              (_ (trap))))
+        (match (fold/constructor-call expr target args)
+          ((non-null direct) (strict state direct tail))
           (_ :when (= (get item calls) 1)
             (let bindings (array/map args (lambda [arg]
               (new body/Binding (get (array/get params (get arg slot)) token) (get arg value))))

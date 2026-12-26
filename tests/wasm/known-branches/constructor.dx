@@ -1,0 +1,114 @@
+(import std/pair)
+
+; Preserves the native result export in the module build.
+(module/exports explicit)
+
+; Records a field or a guard before returning its value.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+(enum/private (Reply T) (Empty) (Row T i32/T T))
+
+; Keeps the first field live across an ignored field and an early return.
+(fn ordered [(n i32/T)] i32/T
+  (match (variant Reply Row (mark 1) (if (= n 0) (return (mark 2)) (mark 3)) (mark 4))
+    ((Empty) :when (= (mark 5) 5) (trap))
+    ((Row a _ b) (- b a))
+    (_ (trap))))
+
+; Drops the selected value but keeps the effects of all fields.
+(fn discarded [] i32/T
+  (do
+    (match (variant Reply Row (mark 6) (mark 7) (mark 8))
+      ((Row a _ b) (+ a b))
+      (_ (trap)))
+    (mark 9)))
+
+; Stops before the last field when an ignored division traps.
+(fn risky [(n i32/T)] i32/T
+  (match (variant Reply Row (mark 10) (i32// 42 n) (mark 11))
+    ((Row _ _ _) 42)
+    (_ (trap))))
+
+; Evaluates all fields before a wildcard can return.
+(fn fallback [(n i32/T)] i32/T
+  (match (variant Reply Row (mark 12) (i32// 42 n) (mark 13))
+    ((Empty) (trap))
+    (_ 42)))
+
+; Tries a second arm after a failing guard without evaluating the payload again.
+(fn guarded [(n i32/T)] i32/T
+  (match (variant Reply Row (mark 14) (mark n) (mark 15))
+    ((Row a x _) :when (= (mark 16) x) a)
+    ((Row _ _ b) b)
+    (_ (trap))))
+
+; Returns a complete case through an alias after testing a nested literal.
+(fn/private saved [(n i32/T)] (Reply i32/T)
+  (match (variant Reply Row (mark 17) n (mark 18))
+    ((Row _ 0 _) (variant _ Empty))
+    ((:as (Row _ _ _) row) row)
+    (_ (trap))))
+
+; Reads the escaping value after the match has finished.
+(fn alias [(n i32/T)] i32/T
+  (match (saved n) ((Empty) 0) ((Row a x b) (+ a (+ x b)))))
+
+; Captures both references to a shared mutable payload.
+(fn/private reader [(data (array/T i32/T))] (-> i32/T)
+  (match (variant Reply Row data 0 data)
+    ((Row a i b) (lambda [] (if (ref/same a b) (array/get a i) (trap))))
+    (_ (trap))))
+
+; Changes the payload after creating the closure.
+(fn captured [] i32/T
+  (let/* [
+    (data (array/literal _ 0))
+    (read (reader data))]
+    (do (array/set data 0 42) (read))))
+
+; Keeps the actual callee when another constructor is in scope.
+(fn/private first [(make (-> i32/T i32/T i32/T (Reply i32/T)))] i32/T
+  (match (let row (variant/fn (Reply i32/T) Row) (make 0 1 21))
+    ((Row a _ _) a)
+    (_ (trap))))
+
+; Distinguishes constructor references from lambdas that rearrange their arguments.
+(fn builders [] i32/T
+  (+ (first (lambda [a b c] (variant _ Row c b a)))
+    (match (let swap (lambda [(a i32/T) (b i32/T) (c i32/T)] (variant Reply Row c b a))
+      (swap 0 1 21))
+      ((Row a _ _) a)
+      (_ (trap)))))
+
+; Carries native results through a recursive arm and an empty case.
+(fn tail [(n i32/T)] (pair/T i32/T i64/T)
+  (match (variant Reply Row n 7 42)
+    ((Empty) (trap))
+    ((Row k a b)
+      (if (= k 0)
+        (match (variant (Reply i32/T) Empty)
+          ((Empty) (pair/make a (i64/from-i32 b)))
+          (_ (trap)))
+        (tail (- k 1))))))
+
+; Exposes the ordered payload.
+(export "ordered" ordered)
+; Exposes the discarded result.
+(export "discarded" discarded)
+; Exposes the discarded division.
+(export "risky" risky)
+; Exposes the wildcard.
+(export "fallback" fallback)
+; Exposes the guarded arm.
+(export "guarded" guarded)
+; Exposes the escaped alias.
+(export "alias" alias)
+; Exposes the reference captured by a closure.
+(export "captured" captured)
+; Exposes the two indirect constructors.
+(export "builders" builders)
+; Exposes the recursive native result.
+(export/values "tail" tail)
+
+; Starts the command.
+(fn main [] unit/T ())
