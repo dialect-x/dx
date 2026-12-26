@@ -76,7 +76,7 @@ all packed-view script tests/commands/packed-view.sh --compiler
 all local-compiler node tests/local-compiler.mjs --compiler @compiler
 all launcher node tests/launcher.mjs --compiler @compiler
 all source-map script tests/commands/source-map.sh
-all arithmetic-map node tests/arithmetic-map.mjs --compiler @compiler
+all arithmetic-map script tests/commands/arithmetic-map.sh
 all search script tests/commands/search.sh --compiler
 all fix script tests/commands/fix.sh --compiler
 all select-cache script tests/commands/select-cache.sh

@@ -1,0 +1,16 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+; Reads a complete fixture or a generated file.
+(fn read [(path text/T)] text/T
+  (match (cli/read-file-text path)
+    ((Ok source) source)
+    (_ (do (cli/eprintln (text/format "Cannot read " path)) (trap)))))
+
+; Writes one generated test input into the group's private directory.
+(fn save [(path text/T) (source text/T)] unit/T
+  (let bytes (match (utf8/encode source) ((Ok data) data) (_ (trap)))
+    (match (cli/with-create-new path (lambda [out] (cli/write-chunk out bytes)))
+      ((Ok _) ())
+      (_ (do (cli/eprintln (text/format "Cannot create " path)) (trap))))))

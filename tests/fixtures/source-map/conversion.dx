@@ -1,0 +1,137 @@
+(import execution :as e)
+(import listing :as w)
+(import std/array)
+(import std/iter)
+(import std/text)
+(import std/vector)
+
+(struct/private Case [(width text/T) (input text/T) (unsigned bool/T) (label text/T) (suffix text/T)
+  (opcode text/T) (limit f64/T)])
+
+(fn/private cases [(width text/T)] (array/T Case)
+  (array/init 4 (lambda [i]
+    (let/* [
+      (input (if (< i 2) "f32" "f64"))
+      (unsigned (= (i32/& i 1) 1))
+      (suffix (text/format input (if unsigned "-unsigned" "")))
+      (limit (if (text/= width "i32") (f64/literal 2147483648.0) (f64/literal 9223372036854775808.0)))]
+      (new Case width input unsigned (text/format width "-from-" suffix) suffix
+        (text/format input (if unsigned "_u" "_s"))
+        (if unsigned (f64/+ limit limit) limit))))))
+
+(fn/private variant-source [(c Case) (sat bool/T)] text/T
+  (let/* [
+    (label (text/format (get c label) (if sat "-sat" "")))
+    (width (get c width))]
+    (text/format "(fn " label " [(x " (get c input) "/T)] " width "/T\n"
+      "  (do \"🙂\" (" width "/truncate-" (if sat "saturating-" "") (get c suffix) " x)))\n"
+      "(export \"" label "\" " label ")")))
+
+; Generates trapping, saturating and checked conversions for both source precisions.
+(fn source [(width text/T)] text/T
+  (let/* [
+    (small (text/= width "i32"))
+    (alias (if small "word" "wide"))
+    (zero (if small "0" "(wide/from-i32 0)"))]
+    (text/join (array/map (cases width) (lambda [c]
+      (let label (text/format (get c label) "-checked")
+        (text/format (variant-source c false) "\n" (variant-source c true) "\n"
+          "(fn " label " [(x " (get c input) "/T)] (pair/T bool/T " alias "/T)\n"
+          "  (match (" alias "/maybe-truncate-" (get c suffix) " x)\n"
+          "    ((Some n) (pair/make true n))\n"
+          "    ((None) (pair/make false " zero "))))\n"
+          "(export/values \"" label "\" " label ")")))) "\n")))
+
+(fn/private reference [(c Case) (sat bool/T)] text/T
+  (text/format "(func (export \"" (get c label) (if sat "-sat" "") "\") (param " (get c input)
+    ") (result " (get c width) ") local.get 0 " (get c width) ".trunc_" (if sat "sat_" "") (get c opcode) ")"))
+
+; Generates the independent Wasm instructions used to check each expected result or trap.
+(fn oracle [] text/T
+  (text/format "(module "
+    (text/join (array/map (array/literal text/T "i32" "i64") (lambda [width]
+      (text/join (array/map (cases width) (lambda [c]
+        (text/format (reference c false) "\n" (reference c true)))) "\n"))) "\n") ")"))
+
+(fn/private adjacent [(single bool/T) (x f64/T) (step i32/T)] f64/T
+  (if single
+    (f64/from-f32 (f32/from-bits (+ (i32/reinterpret-f32 (f32/from-f64 x)) step)))
+    (f64/reinterpret-i64 (i64/+ (i64/reinterpret-f64 x) (i64/from-i32 step)))))
+
+; Visits adjacent input values even where subtracting one no longer changes the float.
+(fn/private samples [(c Case)] (array/T f64/T)
+  (let/* [
+    (limit (get c limit))
+    (edges (if (get c unsigned)
+      (array/literal f64/T (f64/literal -1.0) (f64// limit (f64/literal 2.0)) limit)
+      (array/literal f64/T (f64/- (f64/literal -1.0) limit) (f64/neg limit) limit)))
+    (values (vector/of-iter (iter/of-array (array/literal f64/T
+      (f64/from-bits -1048576 0) (f64/from-bits 2146435072 0) (f64/from-bits 2146959360 0)
+      (f64/literal -0.75) (f64/literal 0.0) (f64/literal 42.75)))))]
+    (do
+      (array/for-each edges (lambda [edge]
+        (iter/for-each (iter/range -1 2) (lambda [step]
+          (let v (adjacent (text/= (get c input) "f32") edge step)
+            (if (vector/any values (lambda [x] (f64/= x v))) () (vector/push values v)))))))
+      (array/of-vector values))))
+
+(fn/private literal [(x f64/T)] text/T
+  (let spelling (text/of-f64 x)
+    (match spelling
+      ("NaN" "nan")
+      ("Infinity" "inf")
+      ("-Infinity" "-inf")
+      (_ spelling))))
+
+(fn/private saturated [(c Case) (x f64/T)] text/T
+  (if (text/= (get c width) "i32")
+    (text/of-i32 (if (get c unsigned) (i32/truncate-saturating-f64-unsigned x) (i32/truncate-saturating-f64 x)))
+    (text/of-i64 (if (get c unsigned) (i64/truncate-saturating-f64-unsigned x) (i64/truncate-saturating-f64 x)))))
+
+(fn/private invoke [(c Case) (module text/T) (suffix text/T) (value text/T)] text/T
+  (text/format "(invoke $" module " \"" (get c label) suffix "\" (" (get c input) ".const " value "))"))
+
+(fn/private returned [(run e/T) (c Case) (module text/T) (suffix text/T) (x text/T) (result text/T)] unit/T
+  (e/assertion run (text/format "(assert_return " (invoke c module suffix x) " (" (get c width) ".const " result "))")))
+
+; Requires both the independent instructions and the compiled functions to agree with the prediction.
+(fn/private sample [(run e/T) (c Case) (offset i32/T) (x f64/T)] unit/T
+  (let/* [
+    (value (literal x))
+    (result (saturated c x))
+    (limit (get c limit))
+    (whole (f64/truncate x))
+    (valid (and (f64/>= whole (if (get c unsigned) (f64/literal 0.0) (f64/neg limit))) (f64/< whole limit)))]
+    (do
+      (returned run c "subject" "-sat" value result)
+      (returned run c "reference" "-sat" value result)
+      (if valid
+        (do
+          (returned run c "reference" "" value result)
+          (returned run c "subject" "" value result))
+        (do
+          (e/assertion run (text/format "(assert_trap " (invoke c "reference" "" value) " \""
+            (if (text/= value "nan") "invalid conversion to integer" "integer overflow") "\")"))
+          (e/failure run (text/format (get c label) " " value) offset)))
+      (e/assertion run (text/format "(assert_return " (invoke c "subject" "-checked" value)
+        " (i32.const " (if valid 1 0) ") (" (get c width) ".const " (if valid result "0") "))")))))
+
+(fn/private check [(run e/T) (c Case)] unit/T
+  (let/* [
+    (label (get c label))
+    (line (+ (e/line run (text/format "(fn " label " ")) 1))
+    (offset (e/instruction run label (text/format (get c width) ".trunc_" (get c opcode))))
+    (sat (e/instruction run (text/format label "-sat") (text/format (get c width) ".trunc_sat_" (get c opcode))))]
+    (do
+      (e/position run offset line (e/column run line (text/format "(" (get c width))))
+      (w/check (text/= (w/site (get run map) sat) (text/format "main.dx:" (+ line 3) ":2")) label)
+      (array/for-each (samples c) (lambda [x] (sample run c offset x)))
+      (array/for-each (array/literal text/T "nan" (literal (get c limit)) "-inf")
+        (lambda [x] (e/failure run (text/format label " " x) offset)))
+      (returned run c "subject" "" "42.75" "42")
+      (returned run c "subject" "-sat" "nan" "0"))))
+
+; Compares the mapped instructions with the reference at both integer widths.
+(fn verify [(run e/T)] unit/T
+  (array/for-each (array/literal text/T "i32" "i64") (lambda [width]
+    (array/for-each (cases width) (lambda [c] (check run c))))))

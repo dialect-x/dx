@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-Run `tests/commands.sh source-map` to check [mapped builds and runs](docs/spec/mapping.md) without Node on Linux amd64 with the native build host.
-The dX checks compare source locations with disassembled instruction offsets and require an unmapped gap after the last function body.
+Run `tests/commands.sh source-map arithmetic-map` to check [mapped builds and runs](docs/spec/mapping.md) without Node on Linux amd64 with the native build host.
+The tests compare actual trap frames with disassembled instructions and verify the source position of each byte in a mapped command.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the arithmetic source map checks to dX and compare actual trap offsets with the instruction listing.
-Keep independent execution checks for signed overflow, floating-point conversions and wide results.
+Expose the effective segment at a byte offset in `std/source-map` so callers can distinguish a gap from a position before the first marker.
+Use it in the source map tests without copying the decoded index.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

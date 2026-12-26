@@ -28,6 +28,8 @@ For generated fixtures, compare each source revision byte for byte even when the
 For [source maps](../../../../tests/fixtures/source-map/check.dx), compare the generated offset and the original position independently.
 Check the last one-field segment with `./dx locate --segments` because some readers retain the previous position at the right byte.
 Replace the last gap with a four-field segment at the same byte and verify that the check fails.
+For [runtime call sites](../../../../tests/commands/arithmetic-map.sh), compare the frame number and its byte offset on every trapping input.
+Check that substituting another call to the same function fails even when the callee and trap reason match.
 When several exports use the same operator, [check each function body](../../../../tests/wasm/simd-recovery/check.dx) against its own expected operator.
 Replace just one occurrence in a temporary copy and verify that the check names the affected export while the operator still appears elsewhere.
 For [instruction metadata](../../../../tests/wasm/frequency-recovery/hint.dx), redirect an offset to another occurrence of the same opcode in that function.

@@ -34,7 +34,7 @@ The [depth checks](../../tests/wasm/depth/generate.dx) exercise 4,000 nested app
 
 Repeated applications of `(ref/func name)` also infer a single generic specialization when the parameter and result share the same unconstrained type variable.
 The emitter shares a saved native reference only when the declaration, type arguments and function type agree.
-The [source map checks](../../tests/arithmetic-map.mjs) distinguish a trap in the counted loop from a trap in the final call.
+The [source map checks](../../tests/fixtures/source-map/wide.dx) distinguish a trap in the counted loop from a trap in the final call.
 The standalone compiler checks each annotation from the outside in and resolves its holes from the inside out.
 Assignments evaluate receivers in source order before storing the innermost value.
 An early return skips pending stores and calls.

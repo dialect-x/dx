@@ -1,0 +1,102 @@
+(import conversion)
+(import execution :as e)
+(import listing :as w)
+(import std/array)
+(import std/text)
+
+(struct/private Arithmetic [(name text/T) (op text/T)])
+
+(fn/private operations [] (array/T Arithmetic)
+  (array/literal Arithmetic
+    (new Arithmetic "/" "div_s")
+    (new Arithmetic "%" "rem_s")
+    (new Arithmetic "div-unsigned" "div_u")
+    (new Arithmetic "rem-unsigned" "rem_u")))
+
+(fn/private functions [(width text/T)] text/T
+  (let type (text/format width "/T")
+    (text/join (array/map (operations) (lambda [item]
+      (let label (text/format width "-" (get item op))
+        (text/format "(fn " label " [(x " type ") (y " type ")] " type "\n"
+          "  (do \"🙂\" (  " width "/" (get item name) " x y)))\n"
+          "(export \"" label "\" " label ")")))) "\n")))
+
+; Supplies the capturing remainder operation from a CRLF dependency.
+(fn helper [] text/T
+  (text/join (array/literal text/T
+    "(fn make [(y i32/T)] (-> i32/T i32/T)"
+    "  (lambda [x]"
+    "    (+ 1 (i32/rem x y))))") "\r\n"))
+
+; Keeps both widths and all conversions in the same module as the nested traps.
+(fn source [] text/T
+  (text/join (array/literal text/T
+    "(import math)"
+    "(fn main [] unit/T ())"
+    "(import std/i32 :as word)"
+    "(import std/i64 :as wide)"
+    "(import std/pair)"
+    (functions "i32")
+    (conversion/source "i32")
+    (functions "i64")
+    (conversion/source "i64")
+    "(fn nested [(x i32/T) (y i32/T) (z i32/T)] i32/T"
+    "  (do \"🙂\" (i32/div x"
+    "    (i32// y z))))"
+    "(export \"nested\" nested)"
+    "(fn mixed [(x f64/T)] i32/T"
+    "  (i32// 42"
+    "    (i32/truncate-f64 x)))"
+    "(export \"mixed\" mixed)"
+    "(fn apply-rem [(y i32/T)] i32/T (let f (math/make y) (f 5)))"
+    "(export \"apply-rem\" apply-rem)") "\n"))
+
+(fn/private simple [(run e/T) (width text/T) (item Arithmetic)] unit/T
+  (let/* [
+    (op (get item op))
+    (label (text/format width "-" op))
+    (min (if (text/= width "i32") "-2147483648" "-9223372036854775808"))
+    (line (+ 1 (e/line run (text/format "(fn " label " "))))
+    (offset (e/instruction run label (text/format width "." op)))]
+    (do
+      (e/position run offset line (e/column run line "(  "))
+      (e/position run (+ offset 1) line 2)
+      (e/failure run (text/format label " 42 0") offset)
+      (match op
+        ("div_s" (e/failure run (text/format label " " min " -1") offset))
+        ("rem_s" (e/assertion run (text/format "(assert_return (invoke $subject \"" label "\" ("
+          width ".const " min ") (" width ".const -1)) (" width ".const 0))")))
+        (_ ())))))
+
+; Verifies signed overflow, nested traps with no intervening instruction and the captured divisor.
+(fn verify [(run e/T)] unit/T
+  (let/* [
+    (mixed (+ (e/line run "(fn mixed ") 1))
+    (conversion (e/instruction run "mixed" "i32.trunc_f64_s"))
+    (division (e/instruction run "mixed" "i32.div_s"))
+    (outer-line (+ (e/line run "(fn nested ") 1))
+    (inner (e/instruction run "nested" "i32.div_s"))
+    (outer (e/instruction run "nested" "i32.div_s" :which 1))
+    (dep (helper))
+    (name (text/format "math/make/lambda@" (w/expect (text/index-of dep "(lambda") "lambda")))
+    (rem (e/instruction run name "i32.rem_s"))
+    (column (w/expect (text/index-of (array/get (text/lines dep) 2) "(i32/rem") "remainder"))]
+    (do
+      (array/for-each (array/literal text/T "i32" "i64") (lambda [width]
+        (array/for-each (operations) (lambda [item] (simple run width item)))))
+      (conversion/verify run)
+      (w/check (= division (+ conversion 1)) "Expected consecutive conversion and division")
+      (e/position run conversion (+ mixed 1) 4)
+      (e/position run division mixed 2)
+      (e/failure run "mixed nan" conversion)
+      (e/failure run "mixed 0.5" division)
+      (e/success run "mixed" "(f64.const 2.75)" 21)
+      (w/check (= outer (+ inner 1)) "Expected consecutive divisions")
+      (e/position run inner (+ outer-line 1) 4)
+      (e/position run outer outer-line (e/column run outer-line "(i32/div"))
+      (e/failure run "nested 42 1 0" inner)
+      (e/failure run "nested 42 0 1" outer)
+      (e/success run "nested" "(i32.const 42) (i32.const 4) (i32.const 2)" 21)
+      (w/position (get run map) rem rem (text/format "math.dx:2:" column))
+      (e/failure run "apply-rem 0" rem)
+      (e/success run "apply-rem" "(i32.const 3)" 3))))

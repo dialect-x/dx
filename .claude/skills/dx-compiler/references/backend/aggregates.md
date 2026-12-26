@@ -65,7 +65,7 @@ Check the loop frequency and compare two recoveries with `tests/run-wasm.sh wasm
 Use different field types and arities for a match subject and its arm result to catch accidental reuse of the subject layout.
 Inspect the native entry separately from the ordinary function.
 When an adapter starts emitting a user body, check that its generated preamble stays unmapped and the first user instruction maps to the body.
-Run both `tests/commands.sh --compiler dx.wasm source-map` and `node tests/arithmetic-map.mjs --compiler dx.wasm` after changing native tail calls.
+Run `tests/commands.sh --compiler dx.wasm source-map arithmetic-map` after changing native tail calls.
 Compare a fresh constructor with an existing pair and verify that only the latter needs field reads.
 For a scalar-only fixture, also check that the type section omits the pair.
 Computing a layout before choosing the native entry can register an unused nominal type even when the body contains no allocation.

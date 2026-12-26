@@ -8,7 +8,7 @@ Compare direct trap lookup with the encoded map at each segment boundary and the
 Keep duplicate requests in frame order even when offsets are sorted for lookup.
 For Linux amd64 mapped builds, run `node tests/launcher.mjs --compiler FILE.wasm --builds` to compare both artifacts byte for byte with Node absent from the direct launcher's PATH.
 The test compares both default and explicit compiler selection with the portable launcher.
-For standalone changes, run `tests/commands.sh --compiler FILE.wasm source-map` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
+For standalone changes, run `tests/commands.sh --compiler FILE.wasm source-map arithmetic-map`.
 Run `tests/commands.sh --compiler FILE.wasm --native run-map` to check both hosts with the rebuilt compiler.
 Also run `bash tests/commands/run-map.sh --native` with `DX_COMPILER` unset to exercise the direct mapped runner on Linux amd64.
 Compare the complete diagnostic after normalizing only the private command path.

@@ -143,7 +143,7 @@ The next instruction resumes the body location unless it has its own mapping.
 
 In `(i32// x (i32// y z))`, a zero `z` traps at the inner division.
 If `y` is zero and `z` is one, the inner division succeeds and the outer one traps.
-[Runtime tests](../../../../../tests/arithmetic-map.mjs) check both offsets against the sidecar and compare ordinary builds with the mapped binary after removing debug metadata.
+[Runtime tests](../../../../../tests/commands/arithmetic-map.sh) check both offsets against the sidecar and compare ordinary builds with the mapped binary after removing debug metadata.
 
 In `(i32// 42 (i32/truncate-f64 x))`, NaN and out-of-range values point to the conversion.
 A value of 0.5 converts to zero, so the division traps and its location is reported.

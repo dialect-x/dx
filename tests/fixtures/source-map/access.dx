@@ -1,0 +1,122 @@
+(import execution :as e)
+(import listing :as w)
+(import std/array)
+(import std/iter)
+(import std/text)
+
+(struct/private Operation [(label text/T) (expression text/T) (op text/T) (encoding byte-array/T) (width i32/T)])
+
+; Keeps the expected opcode prefix separate from the complete instruction width.
+(fn/private operations [] (array/T Operation)
+  (array/literal Operation
+    (new Operation "array-get" "(array/get xs i)" "array.get" (byte-array/literal 251 11) 3)
+    (new Operation "array-set" "(array/set xs i 5)" "array.set" (byte-array/literal 251 14) 3)
+    (new Operation "array-fill" "(array/fill xs i 5 1)" "array.fill" (byte-array/literal 251 16) 3)
+    (new Operation "array-copy" "(array/copy xs 0 xs i 1)" "array.copy" (byte-array/literal 251 17) 4)
+    (new Operation "array-init-data" "(array/init-data raw xs i 0 1)" "array.init_data" (byte-array/literal 251 18) 4)
+    (new Operation "array-from-data" "(array/from-data i32/T raw i 1)" "array.new_data" (byte-array/literal 251 9) 4)
+    (new Operation "array-from-elements" "(array/from-elements callbacks i 1)" "array.new_elem" (byte-array/literal 251 10) 4)
+    (new Operation "array-init-elements" "(array/init-elements callbacks (array/new-default funcref 1) i 0 1)" "array.init_elem" (byte-array/literal 251 19) 4)
+    (new Operation "byte-array-get" "(byte-array/get xs i)" "array.get_u" (byte-array/literal 251 13) 3)
+    (new Operation "byte-array-set" "(byte-array/set xs i 5)" "array.set" (byte-array/literal 251 14) 3)
+    (new Operation "byte-array-fill" "(byte-array/fill xs i 5 1)" "array.fill" (byte-array/literal 251 16) 3)
+    (new Operation "byte-array-copy" "(byte-array/copy xs 0 xs i 1)" "array.copy" (byte-array/literal 251 17) 4)
+    (new Operation "byte-array-init-data" "(byte-array/init-data raw xs i 0 1)" "array.init_data" (byte-array/literal 251 18) 4)
+    (new Operation "byte-array-from-data" "(byte-array/from-data raw i 1)" "array.new_data" (byte-array/literal 251 9) 4)
+    (new Operation "byte-array-get-signed" "(byte-array/get-signed xs i)" "array.get_s" (byte-array/literal 251 12) 3)
+    (new Operation "table-get" "(table/get slots i)" "table.get" (byte-array/literal 37) 2)
+    (new Operation "table-set" "(table/set slots i (ref/null-func))" "table.set" (byte-array/literal 38) 2)
+    (new Operation "table-fill" "(table/fill slots i (ref/null-func) 1)" "table.fill" (byte-array/literal 252 17) 3)
+    (new Operation "table-copy" "(table/copy slots slots i 0 1)" "table.copy" (byte-array/literal 252 14) 4)
+    (new Operation "table-init" "(table/init slots callbacks 0 i 1)" "table.init" (byte-array/literal 252 12) 4)
+    (new Operation "memory-fill" "(memory/fill src i 42 1)" "memory.fill" (byte-array/literal 252 11 0) 3)
+    (new Operation "memory-copy" "(memory/copy dst src i 0 1)" "memory.copy" (byte-array/literal 252 10 1 0) 4)
+    (new Operation "memory-init" "(memory/init dst raw 0 i 1)" "memory.init" (byte-array/literal 252 8 0 1) 4)
+    (new Operation "memory-load-i32" "(memory/load-i32 dst :offset 130 i)" "i32.load" (byte-array/literal 40 66 1 130 1) 5)
+    (new Operation "memory-store-i32" "(memory/store-i32 dst :offset 130 i 7)" "i32.store" (byte-array/literal 54 66 1 130 1) 5)
+    (new Operation "memory-load8-lane" "(memory/load8-lane dst :offset 130 i (i32x4/splat 0) 15)" "v128.load8_lane" (byte-array/literal 253 84 64 1 130 1 15) 7)
+    (new Operation "memory-store8-lane" "(memory/store8-lane dst :offset 130 i (i32x4/splat 0) 15)" "v128.store8_lane" (byte-array/literal 253 88 64 1 130 1 15) 7)
+    (new Operation "memory-atomic-load-i32" "(memory/atomic-load-i32 shared :offset 128 i)" "i32.atomic.load" (byte-array/literal 254 16 66 2 128 1) 6)
+    (new Operation "memory-atomic-store-i32" "(memory/atomic-store-i32 shared :offset 128 i 7)" "i32.atomic.store" (byte-array/literal 254 23 66 2 128 1) 6)
+    (new Operation "memory-load-byte" "(memory/load-byte wide :offset 16384 (i64/from-i32 i))" "i32.load8_u" (byte-array/literal 45 64 3 128 128 1) 6)))
+
+(fn/private declaration [(operation Operation)] text/T
+  (let/* [
+    (label (get operation label))
+    (header (match label
+      ("table-get" "(table slots funcref 1)\n")
+      ("memory-fill" "(memory src 1)\n(memory dst 1)\n(memory shared 1 1 :shared)\n(memory wide i64/T 1)\n")
+      (_ "")))
+    (binding (if (text/starts-with label "array-") "(let xs (array/literal _ 7) "
+      (if (text/starts-with label "byte-array-") "(let xs (byte-array/literal 7) " "")))]
+    (text/format header "(fn " label " [(i i32/T)] unit/T\n  " binding "(do \"🙂\" " (get operation expression)
+      " ()))" (if (text/= binding "") "" ")") "\n(export \"" label "\" " label ")")))
+
+; Generates array, table, memory and cast probes with supplementary characters before each expression.
+(fn source [] text/T
+  (text/join (array/literal text/T
+    "(passive-data raw [1 2 3 4])"
+    "(passive-elements callbacks [nested])"
+    "(fn reads [(n i32/T) (i i32/T)] i32/T"
+    "  (do \"🙂\" (array/get (array/literal _ 42) (byte-array/get (byte-array/literal n) i))))"
+    "(export \"reads\" reads)"
+    (text/join (array/map (operations) declaration) "\n")
+    "(fn transfer [(i i32/T) (j i32/T)] unit/T"
+    "  (do \"🙂\" (memory/store-i32 dst i (memory/load-i32 src j))))"
+    "(export \"transfer\" transfer)"
+    "(fn narrow [(x (Nullable eq/T))] arrayref"
+    "  (do \"🙂\" (ref/require-non-null (ref/cast (Nullable arrayref) x))))"
+    "(export \"narrow\" narrow)"
+    "(fn unit-at [(i i32/T)] i32/T"
+    "  (do \"🙂\" (text/code-unit-at \"abc\" i)))"
+    "(export \"unit-at\" unit-at)") "\n"))
+
+(fn/private line [(run e/T) (label text/T)] i32/T
+  (+ 1 (e/line run (text/format "(fn " label " "))))
+
+; Checks both trap locations on one source line against adjacent instructions.
+(fn/private nested [(run e/T) (name text/T) (args text/T) (op text/T) (source text/T)] i32/T
+  (let/* [
+    (offset (e/instruction run name op))
+    (row (line run name))]
+    (do
+      (e/position run offset row (e/column run row source))
+      (e/failure run (text/format name " " args) offset)
+      offset)))
+
+(fn/private access [(run e/T) (item Operation)] unit/T
+  (let/* [
+    (label (get item label))
+    (offset (e/instruction run label (get item op)))
+    (row (line run label))
+    (col (e/column run row (get item expression)))
+    (site (text/format "main.dx:" row ":" col))]
+    (do
+      (e/success run label "(i32.const 0)" 0)
+      (e/failure run (text/format label " -1") offset)
+      (e/encoding run offset (get item encoding))
+      (iter/for-each (iter/range 0 (get item width)) (lambda [i]
+        (w/position (get run map) (+ offset i) offset site)))
+      (e/position run (+ offset (get item width)) row 2))))
+
+; Verifies every immediate byte and the following restoration as well as the actual trap address.
+(fn verify [(run e/T)] unit/T
+  (do
+    (let/* [
+      (inner (nested run "reads" "0 1" "array.get_u" "(byte-array/get"))
+      (outer (nested run "reads" "1 0" "array.get" "(array/get"))]
+      (w/check (= outer (+ inner 3)) "Expected consecutive packed and ordinary array reads"))
+    (e/success run "reads" "(i32.const 0) (i32.const 0)" 42)
+    (let/* [
+      (load (nested run "transfer" "0 -1" "i32.load" "(memory/load"))
+      (store (nested run "transfer" "-1 0" "i32.store" "(memory/store"))]
+      (w/check (= store (+ load 3)) "Expected adjacent memory operations"))
+    (let/* [
+      (cast (nested run "narrow" "42" "ref.cast" "(ref/cast"))
+      (nonnull (nested run "narrow" "null" "ref.as_non_null" "(ref/require-non-null"))]
+      (do
+        (e/encoding run cast (byte-array/literal 251 23))
+        (w/check (= nonnull (+ cast 3)) "Expected the non-null check after the cast")))
+    (e/success run "unit-at" "(i32.const 1)" 98)
+    (nested run "unit-at" "3" "array.get_u" "(text/code-unit-at")
+    (array/for-each (operations) (lambda [item] (access run item)))))

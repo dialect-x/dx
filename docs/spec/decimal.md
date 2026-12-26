@@ -66,7 +66,7 @@ The [float recovery checks](../../tests/wasm/float-recovery/rounding.dx) compare
 The cases cover both tie directions, adjacent integers and carries across powers of two for signed and unsigned i64 inputs.
 [Binary32 tests](../../tests/f32.test.dx) include a value that would round differently through binary64.
 
-The [arithmetic checks](../../tests/arithmetic-map.mjs) compare all 16 trapping and saturating float-to-integer operations with independent Wasm instructions.
+The [arithmetic checks](../../tests/fixtures/source-map/conversion.dx) compare all 16 trapping and saturating float-to-integer operations with independent Wasm instructions.
 They check the [optional conversions](../../tests/truncation.test.dx) against the same inputs including NaN, infinities and adjacent representable values at range boundaries.
 The integer namespaces now combine source functions and built-in operators under a single import alias.
 

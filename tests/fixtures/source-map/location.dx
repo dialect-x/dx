@@ -1,0 +1,59 @@
+(import execution :as e)
+(import file)
+(import listing :as w)
+(import std/array)
+(import std/equal)
+(import std/text)
+(import std/vector)
+
+; Decodes only the small, valid deltas in this fixture independently of std/source-map.
+(fn/private fields [(segment text/T) (at i32/T) (bits i32/T) (scale i32/T) (out (vector/T i32/T))] (array/T i32/T)
+  (if (= at (text/code-unit-length segment))
+    (do (w/check (= scale 1) "Incomplete mapping") (array/of-vector out))
+    (let/* [
+      (symbol (text/slice-code-units segment at (+ at 1)))
+      (digit (w/expect (text/index-of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" symbol) symbol))
+      (value (+ bits (* scale (i32/& digit 31))))]
+      (if (>= digit 32) (fields segment (+ at 1) value (* scale 32) out)
+        (do
+          (vector/push out (* (i32/>>> value 1) (if (= (i32/& value 1) 1) -1 1)))
+          (fields segment (+ at 1) 0 1 out))))))
+
+; Expands runs in order so a lookup on every byte also covers leading and trailing gaps.
+(fn/private expand [(out text/Builder) (segments (array/T text/T)) (i i32/T) (size i32/T)
+  (sources (array/T text/T)) (current text/T) (file i32/T) (line i32/T) (col i32/T)] text/T
+  (if (= i (array/length segments))
+    (do
+      (text/append out (text/repeat current size))
+      (text/of-builder out))
+    (match (fields (array/get segments i) 0 0 1 (vector/create))
+      ((:array length)
+        (do
+          (text/append out (text/repeat current length))
+          (expand out segments (+ i 1) (- size length) sources "unmapped\n" file line col)))
+      ((:array length df dl dc)
+        (let site (text/format (array/get sources (+ file df)) ":" (+ line dl) ":" (+ col dc) "\n")
+          (do
+            (text/append out (text/repeat current length))
+            (expand out segments (+ i 1) (- size length) sources site (+ file df) (+ line dl) (+ col dc)))))
+      (_ (trap)))))
+
+; Produces the original point queries, a long input and malformed maps for the command line.
+(fn prepare [(run e/T)] unit/T
+  (let/* [
+    (map (get (get run map) payload))
+    (size (byte-array/length (get run bytes)))
+    (offsets (array/init size (lambda [i] (if (= (i32/& i 1) 0) (e/hex i) (text/of-i32 i)))))
+    (data (text/trim-end (file/read "mapped.wasm.map")))
+    (mappings (get map mappings))
+    (sources (get map sources))
+    (segments (text/split mappings ","))]
+    (do
+      (w/check (equal/same sources (array/literal text/T "main.dx" "math.dx")) "Expected entry and dependency")
+      (file/save "offsets" (text/join offsets " "))
+      (file/save "sites" (expand (text/builder) segments 0 size sources "unmapped\n" 0 1 1))
+      (file/save "map" data)
+      (file/save "gap" (text/replace data mappings "AAAA,C"))
+      (file/save "incomplete" (text/replace data mappings "AAAA,AA"))
+      (file/save "unknown" (text/replace (text/replace data mappings "AAAA,CCAA") "[\"main.dx\",\"math.dx\"]" "[\"a\"]"))
+      (file/save "long" (text/replace data mappings (text/format (text/repeat "CAAC," 20000) "C"))))))

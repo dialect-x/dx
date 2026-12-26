@@ -1,3 +1,4 @@
+(import file)
 (import std/array)
 (import std/cli)
 (import std/hex)
@@ -16,12 +17,6 @@
     ((Some found) found)
     (_ (do (cli/eprintln message) (trap)))))
 
-; Reads a complete fixture or a generated file.
-(fn read [(path text/T)] text/T
-  (match (cli/read-file-text path)
-    ((Ok source) source)
-    (_ (do (cli/eprintln (text/format "Cannot read " path)) (trap)))))
-
 ; Pairs the byte offset reported by wasm-tools with the text following it.
 (struct Row [(offset i32/T) (code text/T)])
 
@@ -34,7 +29,7 @@
 
 ; Reads offset-bearing lines from wasm-tools print --print-offsets.
 (fn rows [(path text/T)] (array/T Row)
-  (array/filter-map (text/lines (read path)) row))
+  (array/filter-map (text/lines (file/read path)) row))
 
 ; Identifies a disassembled body without local declarations and records the closing end opcode.
 (struct Body [(name text/T) (code (array/T Row)) (end i32/T)])
@@ -77,7 +72,7 @@
 ; Decodes the emitted map separately from the disassembler.
 (fn trace [(path text/T)] Trace
   (let/* [
-    (data (match ((json/read-as Payload) (read path))
+    (data (match ((json/read-as Payload) (file/read path))
       ((Ok parsed) parsed)
       ((Err e) (do (cli/eprintln (text/of e)) (trap)))))
     (index (match (sm/try-decode (get data mappings))

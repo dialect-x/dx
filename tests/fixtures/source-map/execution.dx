@@ -1,0 +1,72 @@
+(import file)
+(import listing :as w)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/vector)
+
+; Renders the same lower-case byte addresses used by Wasmtime and the locator.
+(fn hex [(n i32/T)] text/T
+  (let low (i32/& n 15)
+    (text/format (if (< n 16) "0x" (hex (i32/>>> n 4)))
+      (text/slice-code-units "0123456789abcdef" low (+ low 1)))))
+
+; Keeps successful WAST assertions and trap probes for one mapped output.
+(struct T [(bytes byte-array/T) (map w/Trace) (functions (array/T w/Body)) (source (array/T text/T))
+  (checks (vector/T text/T)) (traps (vector/T text/T))])
+
+; Reads the exact bytes that will run and the independent list of instruction offsets.
+(fn load [] T
+  (let bytes (match (cli/read-file-bytes "mapped.wasm" 1048576) ((Ok data) data) (_ (trap)))
+    (new T bytes (w/trace "mapped.wasm.map") (w/bodies (w/rows "listing.wat"))
+      (text/lines (file/read "main.dx")) (vector/create) (vector/create))))
+
+; Finds a source line by its complete prefix and returns its zero-based number.
+(fn line [(run T) (prefix text/T)] i32/T
+  (w/expect (array/find-index (get run source) (lambda [s] (text/starts-with s prefix))) prefix))
+
+; Finds a written expression using UTF-16 column numbering.
+(fn column [(run T) (line i32/T) (expression text/T)] i32/T
+  (w/expect (text/index-of (array/get (get run source) line) expression) expression))
+
+; Finds the requested occurrence of an opcode in one body, including its disassembled arguments.
+(fn instruction [(run T) (name text/T) (op text/T) (which i32/T :default 0)] i32/T
+  (let/* [
+    (body (w/named (get run functions) (text/format "$" name)))
+    (found (array/filter (get body code) (lambda [r]
+      (or (text/= (get r code) op) (text/starts-with (get r code) (text/format op " "))))))]
+    (get (w/expect (array/maybe-get found which) (text/format "Missing " op " in " name)) offset)))
+
+; Checks the opcode and the supplied immediate bytes at a disassembled address.
+(fn encoding [(run T) (offset i32/T) (expected byte-array/T)] unit/T
+  (iter/for-each (iter/range 0 (byte-array/length expected)) (lambda [i]
+    (w/check (= (byte-array/get (get run bytes) (+ offset i)) (byte-array/get expected i))
+      (text/format "Wrong instruction byte at " (hex (+ offset i)))))))
+
+; Requires an explicit mapping for the given opcode.
+(fn position [(run T) (offset i32/T) (line i32/T) (column i32/T)] unit/T
+  (w/position (get run map) offset offset (text/format "main.dx:" line ":" column)))
+
+; Records an invocation that must trap with the specified frame at this exact instruction.
+(fn failure [(run T) (request text/T) (offset i32/T) (frame i32/T :default 0) (callee i32/T :default -1)] unit/T
+  (vector/push (get run traps)
+    (text/format frame " " (hex offset) " " (if (< callee 0) "-" (hex callee)) " " request)))
+
+; Appends an independent Wasm assertion for a return value or a reference trap.
+(fn assertion [(run T) (command text/T)] unit/T
+  (vector/push (get run checks) command))
+
+; Checks an exported function returning one integer.
+(fn success [(run T) (label text/T) (args text/T) (result i32/T)] unit/T
+  (assertion run (text/format "(assert_return (invoke $subject \"" label "\" " args ") (i32.const " result "))")))
+
+; Publishes the return checks and backtrace requests after checking their separate inventories.
+(fn finish [(run T) (checks i32/T) (traps i32/T)] unit/T
+  (do
+    (w/check (= (vector/length (get run checks)) checks)
+      (text/format "Expected " checks " assertions, got " (vector/length (get run checks))))
+    (w/check (= (vector/length (get run traps)) traps)
+      (text/format "Expected " traps " traps, got " (vector/length (get run traps))))
+    (file/save "returns.wast" (text/join (array/of-vector (get run checks)) "\n"))
+    (file/save "traps" (text/format (text/join (array/of-vector (get run traps)) "\n") "\n"))))

@@ -153,6 +153,9 @@ The [diagnostic tests](../../compiler/diagnostic.test.dx) check field locations,
 The [session tests](../../tests/check-session.mjs) compare fresh and resident checks after changes to generic bounds and unused bodies.
 The [source map tests](../../tests/fixtures/source-map/check.dx) follow nested named arguments in evaluation order across two specializations of an imported function.
 Run `tests/commands.sh --compiler FILE.wasm source-map` to compare the emitted map with an independent [instruction listing](../../tests/fixtures/source-map/listing.dx) and execute the [mapped modules](../../tests/fixtures/source-map/invoke.wast).
+Add `arithmetic-map` to check the [arithmetic and memory operations](../../tests/fixtures/source-map/arithmetic.dx) against actual trap frames.
+This group runs successful calls and independent conversion instructions in WAST and collects a separate backtrace for each trapping call to a dX export.
+The [reference wrapper](../../tests/fixtures/source-map/narrow.wat) passes a boxed integer and a null to the same exported cast.
 
 The [pipeline tests](../../compiler/pipeline.test.dx) check unused generic bodies in dependencies and distinguish implicit entry exports from explicit reexports.
 The [Wasm tests](../../tests/standalone/wasm.test.dx) distinguish an empty recovery request from an unknown export.

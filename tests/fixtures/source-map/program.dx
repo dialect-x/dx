@@ -1,13 +1,6 @@
+(import file)
 (import std/array)
-(import std/cli)
 (import std/text)
-(import std/utf8)
-
-(fn/private save [(path text/T) (source text/T)] unit/T
-  (let bytes (match (utf8/encode source) ((Ok data) data) (_ (trap)))
-    (match (cli/with-create-new path (lambda [out] (cli/write-chunk out bytes)))
-      ((Ok _) ())
-      (_ (do (cli/eprintln (text/format "Cannot create " path)) (trap))))))
 
 ; Changes the last reachable call so a forwarded closure gains a second target.
 (fn/private forwarding [(late bool/T)] text/T
@@ -40,39 +33,39 @@
       "(export \"label\" label)"
       "(export \"greeting\" u/greeting)") "\r\n"))]
     (do
-      (save "helper" helper)
-      (save "shifted" (text/format "\n" helper))
-      (save "body" entry)
-      (save "joined" (text/replace entry "  \r\n  (let" "  (let"))
-      (save "plain" (text/replace entry "\r\n" "\n")))))
+      (file/save "helper" helper)
+      (file/save "shifted" (text/format "\n" helper))
+      (file/save "body" entry)
+      (file/save "joined" (text/replace entry "  \r\n  (let" "  (let"))
+      (file/save "plain" (text/replace entry "\r\n" "\n")))))
 
 ; Writes the exact source variants for each successive build in a fresh directory.
 (fn generate [] unit/T
   (do
-    (save "module-helper" (text/join (array/literal text/T
+    (file/save "module-helper" (text/join (array/literal text/T
       "(fn/private add [(x i32/T)] i32/T"
       "  (+ x 2))"
       "(fn forward [(x i32/T)] i32/T"
       "  (if (= x 0) (trap) (add x)))") "\n"))
-    (save "module" (text/join (array/literal text/T
+    (file/save "module" (text/join (array/literal text/T
       "(import support)"
       "(import/fn change \"host\" \"change\" [i32/T] i32/T)"
       "(fn move [(x i32/T)] i32/T (support/forward (change x)))") "\n"))
-    (save "switch" (text/join (array/literal text/T
+    (file/save "switch" (text/join (array/literal text/T
       "(fn main [] unit/T ())"
       "(fn answer [] i32/T 42)"
       "") "\n"))
-    (save "direct" (forwarding false))
-    (save "indirect" (forwarding true))
+    (file/save "direct" (forwarding false))
+    (file/save "indirect" (forwarding true))
     (bodies)
-    (save "invalid" "(fn main [] bool/T false)")
-    (save "closure-helper" (text/join (array/literal text/T
+    (file/save "invalid" "(fn main [] bool/T false)")
+    (file/save "closure-helper" (text/join (array/literal text/T
       "(fn (capture A) [(value A)] (-> A A)"
       "  (lambda [unused]"
       "    value))"
       "(fn plus [(x i32/T)] i32/T (+ x 1))"
       "(fn adapter [] (-> i32/T i32/T) plus)") "\n"))
-    (save "closure" (text/join (array/literal text/T
+    (file/save "closure" (text/join (array/literal text/T
       "(module/exports explicit)"
       "(import support :as u)"
       "(import std/cli)"
@@ -93,7 +86,7 @@
       "    (lambda [y]"
       "      (+ x y))))"
       "(export \"make\" make)") "\r\n"))
-    (save "trap-helper" (text/join (array/literal text/T
+    (file/save "trap-helper" (text/join (array/literal text/T
       "(fn choose [(bad bool/T)] unit/T"
       "  (if bad"
       "    (  trap)"
@@ -104,7 +97,7 @@
       "(fn shared [(bad bool/T)] unit/T"
       "  (let check (lambda [(x bool/T)] (if (and x bad) (trap) ()))"
       "    (do (check false) (check bad))))") "\r\n"))
-    (save "trap" (text/join (array/literal text/T
+    (file/save "trap" (text/join (array/literal text/T
       "(import support :as u)"
       "(fn probe [(bad bool/T)] unit/T"
       "  (do \"unreachable (;dx.trap 0 0;)\""
@@ -112,12 +105,12 @@
       "    (let f (u/make) (if bad (u/choose true) (f false)))))"
       "(export \"probe\" probe)"
       "(fn main [] unit/T (probe false))") "\n"))
-    (save "generic-helper" (text/join (array/literal text/T
+    (file/save "generic-helper" (text/join (array/literal text/T
       "(fn/private (pick A) [(x A) (y A)] A x)"
       "(fn (run A) [(v A)] A"
       "  (pick :y (pick v v)"
       "    :x (pick (pick v v) (pick v v))))") "\r\n"))
-    (save "generic" (text/join (array/literal text/T
+    (file/save "generic" (text/join (array/literal text/T
       "(import support :as u)"
       "(fn number [] i32/T (u/run 42))"
       "(fn flag [] bool/T (u/run true))"
@@ -126,4 +119,4 @@
       "(fn next [(n i32/T)] i32/T (let x (+ n 1) (u/run x)))"
       "(export \"next\" next)"
       "(fn main [] unit/T ())") "\n"))
-    (save "dash" "(fn main [] unit/T (trap))")))
+    (file/save "dash" "(fn main [] unit/T (trap))")))

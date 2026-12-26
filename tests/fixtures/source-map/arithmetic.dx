@@ -1,0 +1,33 @@
+(import access)
+(import conversion)
+(import division)
+(import execution :as e)
+(import file)
+(import location)
+(import std/cli)
+(import std/text)
+(import wide)
+
+(fn/private generate [] unit/T
+  (do
+    (file/save "main.dx" (text/replace (text/format (division/source) "\n" (access/source)) "\n" "\r\n"))
+    (file/save "math.dx" (division/helper))
+    (file/save "oracle.wat" (conversion/oracle))
+    (file/save "next" (wide/source))))
+
+; Generates arithmetic sources and checks each compiled module against its instruction listing.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "generate") (generate))
+    ((:array "arithmetic")
+      (let run (e/load)
+        (do
+          (division/verify run)
+          (access/verify run)
+          (location/prepare run)
+          (e/finish run 555 129))))
+    ((:array "wide")
+      (do
+        (file/save "wide-map" (text/trim-end (file/read "mapped.wasm.map")))
+        (wide/verify (e/load))))
+    (_ (trap))))

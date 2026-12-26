@@ -117,7 +117,7 @@ pkg/stream/lib.dx line-count web-echo web-fetch
 plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples
 releases/v0.5.0.md lint
-tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters recover-format reference-widening library-effects expression-depth constructor-depth span-pages motion component-boolean component-string source-map remapped-references command-markers command-references compile-values compile-workspace source-buffer environment
+tests/commands/binary.sh callback-order callback-results callback-fields callback-parameters recover-format reference-widening library-effects expression-depth constructor-depth span-pages motion component-boolean component-string source-map arithmetic-map remapped-references command-markers command-references compile-values compile-workspace source-buffer environment
 tests/commands/callback-fixture.sh callback-results callback-fields callback-parameters
 tests/commands/depth-fixture.sh expression-depth constructor-depth
 tests/commands/edit-fixture.sh fix select-calls select-output select-patch select-source select-tree select-typed
@@ -218,10 +218,19 @@ tests/fixtures/script-depth.dx expression-depth constructor-depth
 tests/fixtures/snapshot/bindings.dx snapshots
 tests/fixtures/snapshot/calls.dx snapshots
 tests/fixtures/snapshot/lib.dx snapshots
+tests/fixtures/source-map/access.dx arithmetic-map
+tests/fixtures/source-map/arithmetic.dx arithmetic-map
 tests/fixtures/source-map/check.dx source-map
+tests/fixtures/source-map/conversion.dx arithmetic-map
+tests/fixtures/source-map/division.dx arithmetic-map
+tests/fixtures/source-map/execution.dx arithmetic-map
+tests/fixtures/source-map/file.dx source-map arithmetic-map
 tests/fixtures/source-map/invoke.wast source-map
-tests/fixtures/source-map/listing.dx source-map
+tests/fixtures/source-map/listing.dx source-map arithmetic-map
+tests/fixtures/source-map/location.dx arithmetic-map
+tests/fixtures/source-map/narrow.wat arithmetic-map
 tests/fixtures/source-map/program.dx source-map
+tests/fixtures/source-map/wide.dx arithmetic-map
 tests/fixtures/span/check.dx span-pages
 tests/fixtures/span/client.dx span-pages span-corpus select-spans
 tests/fixtures/span/corpus.dx span-corpus

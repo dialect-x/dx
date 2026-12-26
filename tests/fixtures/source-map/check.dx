@@ -1,3 +1,4 @@
+(import file)
 (import listing :as w)
 (import program)
 (import std/array)
@@ -124,10 +125,10 @@
     (helper (global/get helper))
     (imports (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
     (functions (w/bodies rows))
-    (lines (text/lines (w/read "src #.dx")))
+    (lines (text/lines (file/read "src #.dx")))
     (source (array/get lines line))
     (greeting (exported rows functions "greeting"))
-    (declaration (array/get (text/lines (w/read "support.dx")) (+ 5 shift)))
+    (declaration (array/get (text/lines (file/read "support.dx")) (+ 5 shift)))
     (called (array/filter (get greeting code) call))]
     (do
       (w/check (text/= (get payload file) "out #.wasm") "Wrong map file")
@@ -185,7 +186,7 @@
     (code (get adapter code))
     (branch (following code "(@metadata.code.branch_hint \"\\01\")"))
     (offset (get (following code "local.set 0") offset))
-    (lambda-at (column (w/read "support.dx") "(lambda"))
+    (lambda-at (column (file/read "support.dx") "(lambda"))
     (actual (array/filter-map functions (lambda [f] (closure map rows functions f))))
     (expected (array/literal text/T "adapter" "../src%20%23.dx:5:4" "../support.dx:2:4"
       "../support.dx:2:4" "../src%20%23.dx:17:4" "../src%20%23.dx:18:6"))]
@@ -207,7 +208,7 @@
 ; Pairs each explicit trap with the source position restored one byte later.
 (fn/private traps [(map w/Trace) (rows (array/T w/Row))] unit/T
   (let/* [
-    (shared (array/get (text/lines (w/read "support.dx")) 8))
+    (shared (array/get (text/lines (file/read "support.dx")) 8))
     (expected (array/literal text/T "2:4 1:2" "3:4 1:2" "6:12 6:4"
       (text/format "8:" (column shared "(trap)") " 8:" (column shared "(if"))))
     (prefix (text/format (global/get helper) ":"))
@@ -228,7 +229,7 @@
   (let/* [
     (next (following (get (w/named (w/bodies rows) "$next") code) "local.tee 1"))
     (offset (get next offset))
-    (line (array/get (text/lines (w/read "src #.dx")) 5))
+    (line (array/get (text/lines (file/read "src #.dx")) 5))
     (calls (array/filter rows (lambda [r] (and (call r) (text/contains (get r code) " $support/pick<")))))
     (expected (array/literal text/T "call 2:11" "call 3:13" "call 3:24" "call 3:7" "return_call 2:2"))]
     (do

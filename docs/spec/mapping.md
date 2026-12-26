@@ -19,7 +19,9 @@ Run `tests/commands.sh source-map` to [compare stripped modules](../../tests/com
 The [dX checks](../../tests/fixtures/source-map/check.dx) compare decoded positions with offsets from `wasm-tools print --print-offsets`.
 The first byte after a mapped function must start a gap even when it is the last segment of the map.
 A mapped module keeps its ordinary exports and bypasses the command trace cache.
-With `./dx build FILE --source-map`, [nested divisions](../../tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
+With `./dx build FILE --source-map`, [nested divisions](../../tests/fixtures/source-map/division.dx) have distinct locations even when the two Wasm opcodes are consecutive.
+Run `tests/commands.sh arithmetic-map` to compare [Wasmtime backtraces](../../tests/commands/arithmetic-map.sh) with the actual instruction listing.
+The [locator comparison](../../tests/fixtures/source-map/location.dx) expands the raw deltas independently and checks every byte against `./dx locate`.
 The self-hosted compiler also maps bounds checks for array, byte-array, table and linear memory accesses, including bulk operations and passive segment reads.
 Each location spans the opcode and any prefix, indices, alignment, offset and SIMD lane immediates.
 Nested accesses on the same line have independent locations.
