@@ -184,7 +184,7 @@ try {
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler(args) { return args.splice(0, 2)[1] }', {flag: 'wx'})
   const modules = [
-    'bytes', 'atomic-recovery', 'simd-recovery', 'wide-recovery', 'record-recovery', 'array-global-recovery',
+    'bytes', 'atomic-recovery', 'simd-recovery', 'wide-recovery', 'start-recovery', 'record-recovery', 'array-global-recovery',
     'aggregate-recovery', 'catch-recovery', 'table-recovery', 'reference-recovery', 'cast-recovery', 'name-recovery', 'concrete-recovery',
     'signature-recovery', 'dependency-recovery', 'packed-recovery', 'boxed-recovery', 'private-recovery', 'layout-recovery', 'recursive-recovery', 'numeric-array-recovery', 'function-array-recovery',
     'array-boundary-recovery', 'inheritance-recovery', 'transfer-recovery',

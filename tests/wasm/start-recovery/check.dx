@@ -1,0 +1,18 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Each start refers directly to a function and needs no element segment.
+(fn/private check [(path text/T) (index i32/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes path 4096) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/sections bytes) ((Ok sections) sections) (_ (trap))))]
+    (if (and (list/all items (lambda [s] (!= (get s id) 9)))
+      (list/any items (lambda [s]
+        (and (= (get s id) 8) (= (get s length) 1)
+          (= (byte-array/get bytes (get s payload-offset)) index)))))
+      () (do (cli/eprintln path) (trap)))))
+
+; Checks the imported and local start indices after recovery.
+(fn main [] unit/T
+  (do (check "imported-first.wasm" 0) (check "local-first.wasm" 1)))

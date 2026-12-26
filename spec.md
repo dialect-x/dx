@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the Wasm start function round trips into the shared dX checks.
-Verify startup per instance, mutable state shared with direct calls and stable bytes after a second recovery.
+Move the conditional and loop frequency round trips into the shared dX checks.
+Check instruction offsets against the emitted bytes and keep the runtime cases for numeric and reference predicates.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

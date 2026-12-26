@@ -3336,36 +3336,6 @@ function checkConditionalFrequencies(compile, {assemble, recover, recoverAll}) {
   assert.equal(new WebAssembly.Instance(folded).exports.run(), 42)
 }
 
-function checkStartFunctions(compile, {assemble, recoverAll}) {
-  for (const source of [
-    '(module (import "host" "boot" (func $boot)) (start $boot))',
-    `(module (import "host" "record" (func $record (param i32)))
-      (func $boot i32.const 7 call $record) (start $boot))`,
-  ]) {
-    const first = compile(recoverAll(assemble(source)))
-    assert.deepEqual(compile(recoverAll(first)), first)
-    assert.ok(!knownSections(first).some(([id]) => id === 9))
-    const events = []
-    const host = {boot() { events.push(7) }, record(value) { events.push(value) }}
-    const module = new WebAssembly.Module(first)
-    for (let i = 0; i < 2; i++) new WebAssembly.Instance(module, {host})
-    assert.deepEqual(events, [7, 7])
-  }
-
-  // Ordinary callers and the initializer must share the same stateful function.
-  const shared = compile(`(global (mut count) i32/T 0)
-    (fn boot [] unit/T (global/set count (+ 1 (global/get count)))) (start boot)
-    (fn read [] i32/T (global/get count))`)
-  const first = compile(recoverAll(shared))
-  assert.deepEqual(compile(recoverAll(first)), first)
-  for (const input of [shared, first]) {
-    const {boot, read} = new WebAssembly.Instance(new WebAssembly.Module(input)).exports
-    assert.equal(read(), 1)
-    boot()
-    assert.equal(read(), 2)
-  }
-}
-
 function checkLoopFrequencies(compile, {assemble, recoverAll}) {
   const unconditional = compile('(fn run [] i32/T (do (while :frequency 47 true (break)) 7))')
   const first = compile(recoverAll(unconditional))
@@ -4112,7 +4082,6 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   {
     checkCallTargets(compile, fixture)
     checkConditionalFrequencies(compile, fixture)
-    checkStartFunctions(compile, fixture)
     checkLoopFrequencies(compile, fixture)
     checkIndirectFrequencies(compile, fixture)
     const label = 'metadata.code.instr_freq'

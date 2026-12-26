@@ -1,0 +1,12 @@
+; Tracks the calls made in this instance.
+(global (mut count) i32/T 0)
+
+; Increments the number of calls in this instance.
+(fn boot [] unit/T
+  (global/set count (+ 1 (global/get count))))
+
+; Calls the exported function once at instantiation.
+(start boot)
+
+; Counts startup and direct calls to the same function.
+(fn read [] i32/T (global/get count))
