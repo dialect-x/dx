@@ -29,14 +29,15 @@ build_helper() {
   fi
   local file=$helper_root/$kind-$name.wasm
   if [[ ! -f $file ]]; then
+    # Propagate a failed build before trying to read the unpublished file on Bash 3.2.
     (
-      flock 8
+      flock 8 || exit $?
       if [[ ! -f $file ]]; then
-        stage=$(mktemp "$file.XXXXXX")
+        stage=$(mktemp "$file.XXXXXX") || exit $?
         "$@" >|"$stage" || exit $?
         mv "$stage" "$file"
       fi
-    ) 8>>"$file.lock"
+    ) 8>>"$file.lock" || return $?
   fi
   cat "$file" >"$work/$name.wasm"
 }

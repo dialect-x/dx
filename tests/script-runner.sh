@@ -97,13 +97,13 @@ cd "$work"
 selected=(--compiler 'candidate compiler.wasm')
 bash "$runner" first --native "${selected[@]}" second first > actual
 printf '%s\n' "$work/candidate compiler.wasm" --native second 'dX command checks passed' | cmp - actual
-[[ ! -e $(< 'sample suite/cache') ]]
+[[ ! -e $(< 'sample suite/cache') ]] || exit 1
 bash "$runner" "${selected[@]}" proof model > flags
 printf '%s\n' --check --compiler "$work/candidate compiler.wasm" 'dX command checks passed' | cmp - flags
 bash "$runner" --native "${selected[@]}" proof model | cmp - flags
 status=0
 bash "$runner" "${selected[@]}" --jobs 1 bad second > continued 2> errors || status=$?
-[[ $status == 1 ]]
+[[ $status == 1 ]] || exit 1
 printf 'second\n' | cmp - continued
 printf 'diagnostic\nbad failed (7)\n' | cmp - errors
 # A late parse error must fail the group even when cleanup succeeds on Bash 3.2.
@@ -114,12 +114,12 @@ bash "$runner" "${selected[@]}" bad > invalid-output 2> invalid-error || status=
 grep -Fxq 'bad failed (2)' invalid-error
 status=0
 bash "$runner" --compiler absent.wasm first 2> missing || status=$?
-[[ $status == 2 && ! -e calls ]]
+[[ $status == 2 && ! -e calls ]] || exit 1
 printf '%s\n' '--compiler requires a standalone compiler file' | cmp - missing
 
 status=0
 bash "$runner" --jobs 0 second 2> invalid || status=$?
-[[ $status == 2 && ! -e calls ]]
+[[ $status == 2 && ! -e calls ]] || exit 1
 printf '%s\n' '--jobs requires a positive integer' | cmp - invalid
 
 # A free slot must run the third group while the first is still waiting.
@@ -132,7 +132,7 @@ done
 : > 'sample suite/release'
 status=0
 wait "$child" || status=$?
-[[ $status == 1 && ! -e calls ]]
+[[ $status == 1 && ! -e calls ]] || exit 1
 printf 'second\nslow\n' | cmp - live
 sed -E 's/ [0-9]+[.][0-9]{2}s$//' times > labels
 printf 'second\nsilent\nsilent failed (9)\nslow\ntotal\n' | cmp - labels
@@ -141,7 +141,7 @@ printf 'second\nsilent\nsilent failed (9)\nslow\ntotal\n' | cmp - labels
 wasm="$work/sample suite/tests/run-wasm.sh"
 candidate="$work/candidate compiler.wasm"
 # Publish only completed helper builds and isolate copies and subsequent invocations.
-(
+check_helper_builds() (
   mkdir -p 'helper suite/tests/wasm/reuse'
   cd 'helper suite'
   cp "$repo/tests/"{run-wasm,group-runner}.sh tests/
@@ -158,7 +158,7 @@ produce() {
   printf ' second'
 }
 build_helper sample produce
-[[ $(<"$work/sample.wasm") == 'first second' ]]
+[[ $(<"$work/sample.wasm") == 'first second' ]] || exit 1
 echo changed >>"$work/sample.wasm"
 SH
   for jobs in 1 2; do
@@ -167,14 +167,15 @@ SH
   done
   expected=4
   if command -v flock >/dev/null; then expected=2; fi
-  [[ $(wc -l < builds) -eq $expected ]]
+  [[ $(wc -l < builds) -eq $expected ]] || exit 1
   : > fail
   status=0
   bash tests/run-wasm.sh --compiler "$candidate" --jobs 1 reuse reuse >retry 2>error || status=$?
-  [[ $status == 1 && $(wc -l < builds) -eq $((expected + 2)) ]]
+  [[ $status == 1 && $(wc -l < builds) -eq $((expected + 2)) ]] || exit 1
   printf 'reuse passed\n' | cmp - retry
   printf 'reuse failed (7)\n' | cmp - error
 )
+check_helper_builds
 
 for group in bytes calls new-group; do
   mkdir -p "sample suite/tests/wasm/$group"
@@ -183,7 +184,7 @@ for group in bytes calls new-group; do
 done
 cat > 'sample suite/tests/wasm/group.sh' <<'SH'
 set -eu
-[[ -f $3 ]]
+[[ -f $3 ]] || exit 1
 case $2 in
   --compiler)
     case $1 in
@@ -208,7 +209,7 @@ esac
 SH
 status=0
 bash "$wasm" --compiler "$candidate" --jobs 2 bytes calls new-group > wasm-out 2> wasm-err || status=$?
-[[ $status == 1 && ! -e calls ]]
+[[ $status == 1 && ! -e calls ]] || exit 1
 printf 'bytes passed\nnew-group passed\n' | cmp - wasm-out
 printf 'unexpected call\ncalls failed (8)\n' | cmp - wasm-err
 bash "$wasm" --adapter "$candidate" --jobs 1 bytes new-group > adapter-out
@@ -219,7 +220,7 @@ mkdir 'sample suite/tests/wasm/other'
 : > 'sample suite/tests/wasm/other/check.dx'
 status=0
 calls="$work/wasm-calls" bash "$wasm" --adapter "$candidate" --jobs 2 bytes other > wasm-mixed || status=$?
-[[ $status == 39 && ! -s wasm-mixed ]]
+[[ $status == 39 && ! -s wasm-mixed ]] || exit 1
 printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --adapter "$candidate" --jobs 2 bytes other | cmp - wasm-calls
 
 # Only shared groups run, and a malformed inventory must fail before the first job.
@@ -229,7 +230,7 @@ printf '%s\n' 'bytes module export-bytes' 'calls focused' 'other command' 'new-g
 : > 'sample suite/tests/wasm/other/run.sh'
 status=0
 calls="$work/adapter-only" bash "$wasm" --adapter "$candidate" other > adapter-only-out || status=$?
-[[ $status == 39 && ! -s adapter-only-out ]]
+[[ $status == 39 && ! -s adapter-only-out ]] || exit 1
 grep -qx 'tests/focused.mjs' adapter-only
 rm 'sample suite/tests/wasm/other/run.sh'
 bash "$wasm" --shared --list > shared-list
@@ -252,7 +253,7 @@ for row in 'other module' 'bytes module' 'bad unknown' 'new-group focused alias'
     'new-group module bytes' 'new-group module bad extra'; do
   printf '%s\n' 'bytes module' "$row" >| "$inventory"
   if bash "$wasm" --shared --compiler "$candidate" >| unexpected 2>/dev/null; then exit 1; fi
-  [[ ! -s unexpected && ! -e calls ]]
+  [[ ! -s unexpected && ! -e calls ]] || exit 1
 done
 printf 'calls focused\n' >| "$inventory"
 if bash "$wasm" --shared --list 2>/dev/null; then exit 1; fi
@@ -260,7 +261,7 @@ if bash "$wasm" --exports --list 2>/dev/null; then exit 1; fi
 printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli-sample command' >| "$inventory"
 
 # Exercise change discovery in an isolated repository with a space in its path.
-(
+check_change_discovery() (
   cd 'sample suite'
   git init -q
   printf '%s\n' 'one.dx first' 'both.dx second first' 'missing.dx absent' > tests/command-inputs.txt
@@ -290,14 +291,14 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli
   bash "$runner" --native --list > ../native
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
-  [[ ! -s ../empty ]]
+  [[ ! -s ../empty ]] || exit 1
   # A mixed selection reaches the existing runner with the original options and no base revision.
   echo edited >>tests/after.mjs
   echo edited >>tests/first.sh
   bash "$runner" --list --changed HEAD | cmp - <(printf 'after\nfirst\n')
   status=0
   calls="$work/mixed-entry" bash "$runner" --native --compiler "$candidate" --changed HEAD || status=$?
-  [[ $status == 39 ]]
+  [[ $status == 39 ]] || exit 1
   printf '%s\n' "$PWD/tests/commands.mjs" --native --compiler "$candidate" after first | cmp - ../mixed-entry
   # A second, unclassified input must still broaden the entire request.
   : >tests/shared.mjs
@@ -472,14 +473,14 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli
   status=0
   bash "$runner" --native --list --changed HEAD 2> ../preview-why | cmp - ../native
   calls="$work/broad" bash "$runner" --native --compiler "$candidate" --changed HEAD > ../out 2> ../why || status=$?
-  [[ $status == 39 && ! -s ../out ]]
+  [[ $status == 39 && ! -s ../out ]] || exit 1
   printf '%s\n' "$PWD/tests/commands.mjs" --native --compiler "$candidate" | cmp - ../broad
   grep -q 'full command suite' ../why
   rm tests/$'other\nscript.sh'
   if bash "$runner" --changed missing-revision 2>/dev/null; then exit 1; fi
   git restore --staged --worktree tests/first.sh tests/second.sh
   bash "$wasm" --list --changed > ../empty-wasm
-  [[ ! -s ../empty-wasm ]]
+  [[ ! -s ../empty-wasm ]] || exit 1
   bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
   # A staged deletion and an untracked replacement must select the group once.
   git rm --cached -q tests/wasm/cli-sample/input.wat
@@ -514,7 +515,7 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli
   : > tests/wasm/calls/$'new\nfixture.dx'
   status=0
   bash "$wasm" --compiler "$candidate" --changed > ../partial 2> ../partial-errors || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   grep -qx 'calls failed (8)' ../partial-errors
   rm export-calls
   : > tests/wasm/trace.dx
@@ -526,11 +527,12 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' 'cli
   if bash "$wasm" --list --changed missing-revision 2>/dev/null; then exit 1; fi
   if bash "$wasm" --shared --list --changed 2>/dev/null; then exit 1; fi
   calls="$work/shared-calls" bash "$wasm" --adapter "$candidate" --changed > ../shared 2> ../notice || status=$?
-  [[ $status == 39 && ! -s ../shared ]]
+  [[ $status == 39 && ! -s ../shared ]] || exit 1
   grep -qx 'tests/runtime.mjs' ../shared-calls
   grep -q 'trace.dx' ../notice
   if bash "$wasm" --compiler "$candidate" --changed missing-revision 2>/dev/null; then exit 1; fi
 )
+check_change_discovery
 
 # Select every script once, retaining manifest order and native flags.
 bash "$runner" --list --scripts > script-list
@@ -539,7 +541,7 @@ for args in '--scripts first' 'first --scripts' '--scripts --changed' '--scripts
   status=0
   read -r -a flags <<< "$args"
   bash "$runner" "${flags[@]}" 2>/dev/null || status=$?
-  [[ $status == 2 && ! -e calls ]]
+  [[ $status == 2 && ! -e calls ]] || exit 1
 done
 cat >| 'sample suite/tests/command-groups.txt' <<'GROUPS'
 all before node before.mjs
@@ -554,11 +556,11 @@ printf '%s\n' "$candidate" --native second --compiler "$candidate" 'dX command c
 printf '%s\n' 'node unexpected.mjs || true' >> 'sample suite/tests/second.sh'
 status=0
 bash "$runner" --scripts "${selected[@]}" > blocked 2> attempted || status=$?
-[[ $status == 1 && ! -e calls ]]
+[[ $status == 1 && ! -e calls ]] || exit 1
 grep -Fxq unexpected.mjs attempted
 
 # A mixed request must reach the full runner exactly once before any group starts.
 status=0
 bash "$runner" "${selected[@]}" first other > mixed || status=$?
-[[ $status == 39 && ! -s mixed ]]
+[[ $status == 39 && ! -s mixed ]] || exit 1
 printf '%s\n' "$work/sample suite/tests/commands.mjs" "${selected[@]}" first other | cmp - calls
