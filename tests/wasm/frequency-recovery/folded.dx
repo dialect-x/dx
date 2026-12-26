@@ -1,0 +1,2 @@
+; Eliminates both hints with the dead branch.
+(fn run [] i32/T (if/likely :frequency 32 true 42 (trap)))

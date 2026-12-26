@@ -103,6 +103,7 @@ transfer-recovery module
 float-recovery module
 wide-recovery module
 start-recovery module
+frequency-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module
 atomic-recovery module

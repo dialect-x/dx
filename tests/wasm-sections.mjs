@@ -3286,104 +3286,6 @@ function checkCallTargets(compile, {assemble, recover, recoverAll}) {
   }
 }
 
-function checkConditionalFrequencies(compile, {assemble, recover, recoverAll}) {
-  const direction = 'metadata.code.branch_hint'
-  const frequency = 'metadata.code.instr_freq'
-  const raw = compile(`(fn run [(x i32/T)] i32/T
-    (if/likely :frequency 255 (= x 0) 42
-      (if/unlikely :frequency 0 (= x 1) 7
-        (if :frequency 32 (= x 2) 9 3))))`)
-  for (const bytes of [raw, compile(recoverAll(raw))]) {
-    const entries = instructionHints(bytes, frequency)
-    assert.deepEqual(instructionFrequencies(bytes), [[4, 255], [4, 0], [4, 32]])
-    assert.deepEqual(instructionHints(bytes, direction),
-      entries.slice(0, 2).map(([op, , index, offset], i) => [op, 1 - i, index, offset]))
-    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    assert.deepEqual([run(0), run(1), run(2), run(3)], [42, 7, 9, 3])
-  }
-  const predicates = assemble(`(module
-    (func (export "numeric") (param i32 i32) (result i32)
-      local.get 0 local.get 1 i32.eq if (result i32) i32.const 1 else i32.const 0 end)
-    (func (export "reference") (param eqref eqref) (result i32)
-      local.get 0 local.get 1 ref.eq if (result i32) i32.const 1 else i32.const 0 end)
-    (func (export "ordinary") (param i32) (result i32)
-      local.get 0 if (result i32) i32.const 1 else i32.const 0 end)
-    (func (export "reversed") (param i32) (result i32)
-      local.get 0 i32.eqz if (result i32) i32.const 0 else i32.const 1 end))`)
-  for (const [label, cases] of [
-    ['numeric', [[1, 1, 1], [2, 3, 0]]],
-    ['reference', [[null, null, 1], [1, null, 0], [2, 2, 1]]],
-    ['ordinary', [[-1, 1], [0, 0], [42, 1]]],
-    ['reversed', [[-1, 1], [0, 0], [42, 1]]],
-  ]) {
-    const source = recover(predicates, label)
-    const first = compile(source)
-    const second = compile(recover(first, label))
-    assert.deepEqual(second, first, label)
-    for (const bytes of [predicates, first]) {
-      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-      for (const entry of cases) assert.equal(api[label](...entry.slice(0, -1)), entry.at(-1), label)
-    }
-  }
-  const annotated = compile(`(fn directed [(x i32/T)] i32/T (if/unlikely (= x 0) 1 0))
-    (fn frequent [(x i32/T)] i32/T (if :frequency 0 (= x 0) 1 0))`)
-  for (const bytes of [annotated, compile(recoverAll(annotated))]) {
-    assert.deepEqual(instructionHints(bytes, direction).map(([op, hint]) => [op, hint]), [[4, 0]])
-    assert.deepEqual(instructionFrequencies(bytes), [[4, 0]])
-  }
-  const folded = new WebAssembly.Module(compile('(fn run [] i32/T (if/likely :frequency 32 true 42 (trap)))'))
-  for (const label of [direction, frequency]) assert.deepEqual(WebAssembly.Module.customSections(folded, label), [])
-  assert.equal(new WebAssembly.Instance(folded).exports.run(), 42)
-}
-
-function checkLoopFrequencies(compile, {assemble, recoverAll}) {
-  const unconditional = compile('(fn run [] i32/T (do (while :frequency 47 true (break)) 7))')
-  const first = compile(recoverAll(unconditional))
-  assert.deepEqual(compile(recoverAll(first)), first)
-  for (const input of [unconditional, first]) {
-    const wat = execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'})
-    assert.doesNotMatch(wat, /\bbr_if\b/)
-    assert.deepEqual(instructionFrequencies(input), [[3, 47]])
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(input)).exports.run(), 7)
-  }
-
-  // The first hint points to the loop and the second points into its block type.
-  const countdown = assemble(String.raw`(module
-    (func (export "run") (param i32) (result i32)
-      (loop local.get 0 i32.const 1 i32.sub local.tee 0 br_if 0)
-      local.get 0)
-    (@custom "metadata.code.instr_freq" (before code) "\01\00\02\01\01\20\02\01\30"))`)
-  const rebuilt = compile(recoverAll(countdown))
-  assert.deepEqual(instructionFrequencies(rebuilt), [[3, 32]])
-  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.run(4), 0)
-
-  const source = `
-    (global (mut count) i32/T 0)
-    (fn run [] i32/T
-      (do
-        (while :outer :frequency 255 (< (global/get count) 5)
-          (do
-            (while :frequency 0 true
-              (do
-                (global/set count (+ (global/get count) 1))
-                (if (> (global/get count) 5) (trap) ())
-                (if (< (global/get count) 3) (continue :outer) (break :outer))))
-            (trap)))
-        (global/get count)))`
-  const plain = compile(source.replaceAll(/ :frequency [0-9]+/g, ''))
-  const raw = compile(source)
-  const code = bytes => {
-    const [, , start, length] = knownSections(bytes).find(([id]) => id === 10)
-    return bytes.slice(start, start + length)
-  }
-  assert.deepEqual(code(raw), code(plain))
-  assert.equal(WebAssembly.Module.customSections(new WebAssembly.Module(plain), 'metadata.code.instr_freq').length, 0)
-  for (const bytes of [raw, compile(recoverAll(raw))]) {
-    assert.deepEqual(instructionFrequencies(bytes), [[3, 255], [3, 0]])
-    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), 3)
-  }
-}
-
 function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
   const raw = compile(`
     (global (mut trace) i32/T 0)
@@ -4081,8 +3983,6 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
 
   {
     checkCallTargets(compile, fixture)
-    checkConditionalFrequencies(compile, fixture)
-    checkLoopFrequencies(compile, fixture)
     checkIndirectFrequencies(compile, fixture)
     const label = 'metadata.code.instr_freq'
     const imports = Array.from({length: 130}, (_, i) =>

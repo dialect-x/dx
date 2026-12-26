@@ -1,0 +1,68 @@
+(import hint)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/equal)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+(fn/private source [(path text/T)] text/T
+  (match (cli/read-file-text path) ((Ok data) data) (_ (trap))))
+
+(fn/private code [(bytes byte-array/T)] byte-array/T
+  (let/* [
+    (items (match (wasm/sections bytes) ((Ok sections) sections) (_ (trap))))
+    (body (match (list/find items (lambda [s] (= (get s id) 10))) ((Some s) s) (_ (trap))))
+    (start (get body payload-offset))]
+    (match (byte-array/slice bytes start (+ start (get body length))) ((Some data) data) (_ (trap)))))
+
+(fn/private conditional [(name text/T)] unit/T
+  (let/* [
+    (bytes (hint/load name))
+    (freq (hint/entries bytes "instr_freq"))
+    (directions (hint/entries bytes "branch_hint"))]
+    (do
+      (hint/check name freq (byte-array/literal 4 255 4 0 4 32))
+      (hint/check name directions (byte-array/literal 4 1 4 0))
+      (hint/expect name (and
+        (hint/same-site (array/get freq 0) (array/get directions 0))
+        (hint/same-site (array/get freq 1) (array/get directions 1)))))))
+
+(fn/private separate [(name text/T)] unit/T
+  (let/* [
+    (bytes (hint/load name))
+    (freq (hint/entries bytes "instr_freq"))
+    (directions (hint/entries bytes "branch_hint"))]
+    (do
+      (hint/check name directions (byte-array/literal 4 0))
+      (hint/check name freq (byte-array/literal 4 0))
+      (hint/expect name (hint/in-export bytes (array/get directions 0) "directed"))
+      (hint/expect name (hint/in-export bytes (array/get freq 0) "frequent")))))
+
+(fn/private loops [(name text/T) (expected byte-array/T)] unit/T
+  (hint/check name (hint/entries (hint/load name) "instr_freq") expected))
+
+(fn/private verify [] unit/T
+  (let/* [
+    (folded (hint/load "folded"))
+    (plain (hint/load "plain"))]
+    (do
+      (hint/expect "Folded branch direction" (= (array/length (hint/sections folded "branch_hint")) 0))
+      (hint/expect "Folded branch frequency" (= (array/length (hint/sections folded "instr_freq")) 0))
+      (hint/expect "Plain loop frequency" (= (array/length (hint/sections plain "instr_freq")) 0))
+      (hint/expect "Loop instructions" (equal/same (code plain) (code (hint/load "nested"))))
+      (loops "countdown-first" (byte-array/literal 3 32))
+      (array/for-each (array/literal _ "" "-first") (lambda [suffix]
+        (do
+          (conditional (text/format "conditional" suffix))
+          (separate (text/format "separate" suffix))
+          (hint/expect "Unexpected conditional branch"
+            (! (text/contains (source (text/format "unconditional" suffix ".wat")) "br_if")))
+          (loops (text/format "unconditional" suffix) (byte-array/literal 3 47))
+          (loops (text/format "nested" suffix) (byte-array/literal 3 255 3 0))))))))
+
+; Strips the nested loop annotations or checks the original and recovered instructions.
+(fn main [] unit/T
+  (if (= (array/length (cli/args)) 0) (verify)
+    (cli/print (text/replace (text/replace (source "nested.dx") " :frequency 255" "") " :frequency 0" ""))))

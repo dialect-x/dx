@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the conditional and loop frequency round trips into the shared dX checks.
-Check instruction offsets against the emitted bytes and keep the runtime cases for numeric and reference predicates.
+Move indirect call frequencies and predicted call targets into the shared dX checks.
+Check operand order, target renumbering and the treatment of malformed predictions.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

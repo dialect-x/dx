@@ -1,0 +1,5 @@
+; Combines directions with three distinct branch frequencies.
+(fn run [(x i32/T)] i32/T
+  (if/likely :frequency 255 (= x 0) 42
+    (if/unlikely :frequency 0 (= x 1) 7
+      (if :frequency 32 (= x 2) 9 3))))

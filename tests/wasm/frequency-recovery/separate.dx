@@ -1,0 +1,5 @@
+; Marks an unlikely condition without a frequency.
+(fn directed [(x i32/T)] i32/T (if/unlikely (= x 0) 1 0))
+
+; Marks a zero frequency without a direction.
+(fn frequent [(x i32/T)] i32/T (if :frequency 0 (= x 0) 1 0))

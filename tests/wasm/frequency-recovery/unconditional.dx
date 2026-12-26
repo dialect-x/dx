@@ -1,0 +1,2 @@
+; Enters a loop without a conditional branch.
+(fn run [] i32/T (do (while :frequency 47 true (break)) 7))

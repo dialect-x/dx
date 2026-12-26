@@ -1,0 +1,15 @@
+(import hint)
+
+(fn/private site [(index i32/T) (offset i32/T)] hint/Entry
+  (new hint/Entry index offset 4 (byte-array/literal 1)))
+
+(test "matching opcodes still require distinct ordered hint offsets"
+  (let/* [
+    (first (site 0 4))
+    (second (site 0 14))
+    (next (site 1 4))]
+    (and
+      (hint/ordered (array/literal _ first second next))
+      (! (hint/ordered (array/literal _ first first)))
+      (! (hint/ordered (array/literal _ second first)))
+      (! (hint/ordered (array/literal _ next second))))))

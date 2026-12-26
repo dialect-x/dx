@@ -119,7 +119,12 @@ The [recovery driver](../../tests/wasm/wide-recovery/check.dx) compares both res
 Run `tests/run-wasm.sh startup start-recovery` to compare [start functions](../../tests/wasm/start-recovery/run.sh) before and after recovery.
 Each instance must call the host exactly once or update its own [mutable counter](../../tests/wasm/start-recovery/shared.dx).
 Calling the initializer directly updates the same counter and a second recovery preserves the module bytes.
-The `wasm-interface` group includes `wide-recovery` and `start-recovery`.
+The `wasm-interface` group includes `wide-recovery`, `start-recovery` and `frequency-recovery`.
+
+Run `tests/run-wasm.sh frequency-recovery` to check conditional and loop frequencies before and after recovery.
+The [hint reader](../../tests/wasm/frequency-recovery/hint.dx) follows each recorded offset to its opcode and rejects duplicate and reversed sites even when the opcode matches.
+The [driver](../../tests/wasm/frequency-recovery/check.dx) compares branch directions with frequencies and verifies that annotations preserve the loop code.
+The [reference checks](../../tests/wasm/frequency-recovery/reference.wast) exercise null, equal and distinct operands.
 
 The [reachability checks](../../tests/commands/command-references.sh) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.

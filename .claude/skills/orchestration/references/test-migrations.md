@@ -23,6 +23,8 @@ When [sourced scripts](../../../../tests/wasm/cli-recovery-pipeline/run.sh) shar
 For generated fixtures, compare each source revision byte for byte even when the expected diagnostic still matches.
 When several exports use the same operator, [check each function body](../../../../tests/wasm/simd-recovery/check.dx) against its own expected operator.
 Replace just one occurrence in a temporary copy and verify that the check names the affected export while the operator still appears elsewhere.
+For [instruction metadata](../../../../tests/wasm/frequency-recovery/hint.dx), redirect an offset to another occurrence of the same opcode in that function.
+Try duplicate and reversed sites even when direction and frequency entries agree.
 When a launcher can retry an entire batch, include a supported file followed by one that needs the fallback.
 Check the [compiler invocation trace](../../../../tests/local-compiler.mjs) for duplicate work even when the output matches.
 When a dX helper replaces JavaScript, count its build, its execution and the compiler requests separately.
