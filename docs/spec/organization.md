@@ -15,6 +15,9 @@ Tag a release when the whole workflow passes its exit checks.
 Keep the [release roadmap](milestones.md#release-roadmap) focused on the next few milestones and describe later experiments by topic.
 Reserve patch releases for fixes that users need before the next milestone.
 
+While the version is `unreleased`, use `gh workflow run compiler-release.yml --ref main` to [check development builds on both platforms](self-checks.md#release-checks).
+This manual run creates a temporary build artifact and leaves tags, releases and the latest installer unchanged.
+
 1. Open a [GitHub milestone](https://github.com/dialect-x/dx/milestones) named after the intended version, such as `v0.6.0`.
    Link it from the [roadmap](milestones.md#release-roadmap) and describe the observable exit conditions under the matching release heading.
    Keep `tools/version.txt` at `unreleased` while implementing the milestone.

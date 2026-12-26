@@ -46,8 +46,15 @@ Exercise the ordinary launcher from a fresh checkout without cached artifacts.
 Cover build, run, test discovery, checking, type and definition queries, dependencies and source tools.
 Check the full conformance suite including failing programs, diagnostic locations and host behavior.
 
+## Release checks
+
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 Use the [release checklist](organization.md#publishing-a-milestone) to match the version to its GitHub milestone, acceptance checks and notes.
+Run `gh workflow run compiler-release.yml --ref main` to rehearse an unversioned build on Linux amd64 and Apple Silicon macOS.
+This manual check verifies the published roadmap, builds the package twice and tests it on both platforms.
+It accepts only `main` with `unreleased` in [tools/version.txt](../../tools/version.txt).
+Only a pushed release tag can run the publication job.
+
 Rehearse on the release runners with a numbered candidate such as `v0.6.0-rc.1`.
 These tags run the full checks and skip the publication job.
 Pushing a `vMAJOR.MINOR.PATCH` tag starts the [release workflow](../../.github/workflows/compiler-release.yml) to build, verify and publish the candidate.

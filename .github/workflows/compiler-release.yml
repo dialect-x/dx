@@ -1,6 +1,7 @@
 name: Compiler milestone
 
 on:
+  workflow_dispatch:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 
@@ -52,6 +53,7 @@ jobs:
         run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 release
 
   verify:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -72,7 +74,7 @@ jobs:
       - uses: bytecodealliance/actions/wasm-tools/setup@v1
         with:
           version: '1.264.0'
-      - name: Check the candidate sources
+      - name: Check the compiler sources
         run: |
           tools/seed.sh
           tools/offline-help.sh --check lib/dx.wasm
@@ -80,15 +82,27 @@ jobs:
           ./dx fmt --check README.md
           tools/check-docs.sh --source
           tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench
-          tools/check-docs.sh --links --release "${GITHUB_REF_NAME%-rc.*}"
-      - name: Check the release notes and previous milestones
+      - name: Check the development version and published roadmap
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(cat tools/version.txt)" = unreleased
+          tools/check-milestones.sh
+      - name: Check the release links for the target tag
+        if: github.event_name == 'push'
+        run: tools/check-docs.sh --links --release "${GITHUB_REF_NAME%-rc.*}"
+      - name: Match the tag to its release notes and milestone
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/check-milestones.sh --candidate "${GITHUB_REF_NAME%-rc.*}"
       - name: Exercise the fresh checkout with its pinned compiler seed
         run: |
           test "$(./dx run app/hello.dx standalone)" = standalone
-          ./dx test README.md docs/spec/*.md "releases/${GITHUB_REF_NAME%-rc.*}.md"
+          examples=(README.md docs/spec/*.md)
+          if [[ $GITHUB_EVENT_NAME == push ]]; then examples+=("releases/${GITHUB_REF_NAME%-rc.*}.md"); fi
+          ./dx test "${examples[@]}"
           ./dx deps --workspace . app/outline
           ./dx deps --json --wit app/viewport
       - name: Rebuild from the trusted seed and verify the resulting command
