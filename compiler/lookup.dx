@@ -282,9 +282,7 @@
       ((ModuleInputs) "dx-module-v1 ")
       ((Tests) "dx-test-v1 ")
       (_ "dx-run-v1 ")))
-    (first (match module
-      ((Some bytes) (sha256/hex bytes))
-      ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
+    (first (test-record/input-digest (text/format repo "/std") module))
     (_ (match query
       ((:or (BuildInputs) (Mapped)) :when (! (text/= tag "")) (text/append sums (text/format tag "\n")))
       ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
@@ -1925,6 +1923,7 @@
       (match names
         ((:array "--stream" _ _ _) true)
         ((:array "--stream" _ _ _ "--save-library" _ _ _) (get entry library))
+        ((:array "--stream" _ _ _ "--save-test" _ _ _) (and (get entry block) (! (get entry library))))
         (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (let/* [
@@ -1935,7 +1934,7 @@
         (framed (match reply
           ((Ok (Bytes data)) :when (= (array/length names) 8)
             (variant _ Ok (variant _ WithProof data
-              (test-record/library-proof (array/get names 5) (option/value-or (get entry entry) "")
+              (test-record/suite-proof (array/get names 5) (option/value-or (get entry entry) "")
                 (array/get names 6) (array/get names 7) filter data))))
           (_ reply)))]
         (binary-reply entry locate framed :tag "DXTEST1 ")))

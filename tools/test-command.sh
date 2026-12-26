@@ -307,21 +307,21 @@ expand_module_examples() {
   elif [[ $? != 3 ]]; then return 1
   fi
 }
-# Compile the source snapshot and retain a library proof only when its reader is available.
+# Compile the source snapshot and retain a proof only when its reader is available.
 prepare_file_suite() {
-  local compiler_sum=$1 reader=$test_record page_root=.
+  local compiler_sum=$1 reader=$test_record page_root=. kind=${2:-library}
   local -a identity=("$dir" "${source[1]}" "$repo/std" "$compiler_sum" "$filter")
   if [[ -z $page_block || $page_block != "$work/stream/input" ]]; then
     mkdir -p -- "$work/stream" && cp -- "$work/source" "$work/stream/input" || return 2
   fi
   if [[ -z $compiler_sum || ! -f $reader || -L $reader ]]; then reader=
-  elif [[ -f $base.library && ! -L $base.library ]] &&
+  elif [[ -f $base.$kind && ! -L $base.$kind ]] &&
       "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" --dir "$work/stream::stream" \
-        "$reader" --load-library "${identity[@]}" 2>/dev/null <"$base.library" >"$run_module" &&
+        "$reader" "--load-$kind" "${identity[@]}" 2>/dev/null <"$base.$kind" >"$run_module" &&
       core_binary <"$run_module"; then return 0
   fi
   local -a save=()
-  if [[ -n $reader ]]; then save=(--save-library "$dir" "$repo/std" "$compiler_sum"); fi
+  if [[ -n $reader ]]; then save=("--save-$kind" "$dir" "$repo/std" "$compiler_sum"); fi
   source+=(--test-block)
   prepare_stream_suite "$dir" ${save[@]+"${save[@]}"} || {
     [[ $? == 1 && -s $work/log ]] || return 2
@@ -332,9 +332,22 @@ prepare_file_suite() {
   proof=$(<"$work/log")
   if [[ -n $reader && $proof =~ ^[0-9a-f]{64}$ ]] &&
       { printf '%s' "$proof" && cat "$run_module"; } >"$work/staged"; then
-    mv -fT -- "$work/staged" "$base.library" || :
+    rename_output "$work/staged" "$base.$kind" 2>/dev/null || :
   fi
   return 0
+}
+# Keep full suites and the last filtered selection separate on portable installations.
+portable_suite_record() {
+  local script_reader=$test_record
+  [[ -z $target && -z $page_block && -z $local_seed && $compiler_choice == default &&
+     ! -f $repo/tools/bootstrap.sh && -f $test_record && ! -L $test_record &&
+     ${#source[@]} == 2 && -f $entry && ! -L $entry && ! -L $cache &&
+     ! -e $dir/lib.dx && ! -L $dir/lib.dx && ${source[1]} != std/* ]] &&
+    stream_arguments "$entry" "$repo" "$filter" || return 1
+  key=$(printf '%s\0%s' "$entry" "${filter:+selected}" | portable_digest) || return 1
+  cp -- "$test_compiler" "$work/dx.wasm" && sum=$(portable_digest < "$work/dx.wasm") || return 1
+  base=$cache/$key
+  session_image=$work/dx.wasm
 }
 # The quoted filter selects a slot and verify_inputs checks the original filter and module.
 has_test_filter() {
@@ -408,7 +421,9 @@ run_focused_test() (
   local filter_hint=
   if fifo_sessions; then
     local session_image=${session_image:-$test_compiler}
-    prepare_file_suite "" || exit $?
+    if portable_suite_record; then prepare_file_suite "$sum" test || exit $?
+    else prepare_file_suite "" || exit $?
+    fi
     core_binary < "$run_module" || exit 2
   elif DX_CACHE_DIR=${cache%/*} cached_test; then :
   elif (( ${#source[@]} != 2 )); then

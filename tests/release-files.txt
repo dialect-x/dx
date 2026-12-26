@@ -23,6 +23,7 @@ lib/session-line.wasm
 lib/target-entry.wasm
 lib/test-files.wasm
 lib/test-output.wasm
+lib/test-record.wasm
 lib/test-wrapper.wasm
 lib/trace.wasm
 tools/build-host.c

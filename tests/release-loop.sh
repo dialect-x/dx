@@ -104,6 +104,23 @@ release_example() {
     "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
 }
 
+# Check the repeated script example before and after a dependency edit.
+check_script_example() (
+  local page=${BASH_SOURCE[0]%/*}/../docs/guide/installation.md
+  mkdir "$work/script example"
+  cd "$work/script example"
+  release_example "$page" lisp 1 > state.dx
+  release_example "$page" lisp 2 > app.dx
+  dx check app.dx
+  expect 42 dx run app.dx
+  dx check app.dx
+  expect 42 dx run app.dx
+  sed 's/42/43/' state.dx > updated.dx
+  mv updated.dx state.dx
+  dx check app.dx
+  expect 43 dx run app.dx
+)
+
 # Check the documented clock calls through both compiler selections.
 check_interval_example() (
   local page=${BASH_SOURCE[0]%/*}/../docs/spec/tests.md

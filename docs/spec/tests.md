@@ -169,6 +169,15 @@ An error in a sibling module retains the module location after the page label, a
 
 ## Portable test execution
 
+On Apple Silicon macOS, an installed command can reuse a compiled test module for a single loose file.
+Run [the same selection twice](../guide/installation.md#repeat-commands-after-an-edit) with the system Bash.
+The launcher stores the full suite and the last filtered selection separately.
+Each invocation runs every selected case again and reports its current output and status.
+The [reader](../../compiler/test-record.dx) compares the saved module's ordered inputs with the current files and the captured source.
+Changing the filter or an import, introducing a library or damaging the module prevents reuse of that record.
+An unsaved test never publishes a record.
+The [focused test checks](../../tests/portable-suite.sh) count compiler launches and case invocations and compare both output streams and status with fresh runs.
+
 On Apple Silicon macOS with the system Bash, a source checkout with only the compiler seed can [run tests without Node](../guide/compiler.md#test-and-evaluate-in-a-checkout).
 The launcher keeps a private copy of the [checkout compiler](../guide/compiler.md#select-a-checkout-compiler) for the request or session.
 It builds the walker, wrapper and reporter as needed with that compiler or the one you supply with `--compiler`.

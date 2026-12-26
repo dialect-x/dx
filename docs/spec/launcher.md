@@ -325,6 +325,26 @@ The publisher checks the marker on fresh and saved modules before staging the gu
 Other imports redirect the request to the general runner before execution.
 The launcher keeps guest stdin separate from compiler input and applies the current environment and directory grants for each invocation.
 
+## Repeating a script or check
+
+For an installed toolchain without GNU checksums, `dx run` and `dx check` can read the same loose file records as the Linux launcher.
+The [reader](../../compiler/test-record.dx) verifies every input in the compiler's original order.
+Each record binds the compiler path and bytes, the entry path and bytes and the contents of each imported file.
+A check also binds the standard directory and a run binds the exact command bytes.
+The launcher uses OpenSSL for file digests when available and otherwise uses the bundled reader.
+Neither path relies on file timestamps to accept a record.
+
+A hit executes the verified copy with the current arguments and grants or returns a successful check.
+A miss builds with the private compiler copy whose bytes were hashed.
+The launcher validates a new command with wasm-tools or Wasmtime before publishing it.
+Incomplete records, changed inputs and a missing cache cannot make a failed check pass.
+The [installation tests](../../tests/portable-cache.sh) count compiler invocations and compare outputs and errors with a separate compiler run.
+They include a same-size edit with an unchanged timestamp and a loose directory that becomes a library.
+
+Try the [repeated commands](../guide/installation.md#repeat-commands-after-an-edit) to compare a saved result with a fresh run after editing a dependency.
+Writing and checking the record adds work on the first invocation and after an edit.
+The [test runner](tests.md#portable-test-execution) can reuse the checked module for a loose test file while still running the selected cases on every invocation.
+
 ## Loose scripts
 
 For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.

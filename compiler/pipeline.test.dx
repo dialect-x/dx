@@ -23,6 +23,7 @@
 (import std/option)
 (import std/reader)
 (import std/result)
+(import std/sha256)
 (import std/text)
 (import std/transfer)
 (import std/utf8)
@@ -261,6 +262,33 @@
         ((Ok bytes) (match (wasm/imports bytes) ((Ok (Link {name "read"} (Empty))) true) (_ false)))
         (_ false))
       (equal/same (adapter/compile-module "app.dx" workspace) plain))))
+
+(test "a loose check binds the standard directory line and a run binds the exact module"
+  (let/* [
+    (dir "/tools directory/std")
+    (line (match (utf8/encode "/tools directory/std\n") ((Ok data) data) (_ (trap))))
+    (module (byte-array/literal 0 97 115 109 1 0 0 0))
+    (check (test-record/input-digest dir (variant _ None)))
+    (run (test-record/input-digest dir (variant _ Some module)))]
+    (and
+      (text/= check (sha256/hex line))
+      (! (text/= check (test-record/input-digest "/std" (variant _ None))))
+      (text/= run (sha256/hex module))
+      (! (text/= run (test-record/input-digest dir (variant _ Some (byte-array/literal))))))))
+
+(test "a saved test module binds each directory, compiler, filter and byte"
+  (let/* [
+    (module (byte-array/literal 0 97 115 109 1 0 0 0))
+    (other (byte-array/literal 0 97 115 109 1 0 0 0 0 2 1 97))
+    (proof (test-record/suite-proof "one" "app" "/std" "compiler" "red blue" module))]
+    (and
+      (text/= proof (test-record/suite-proof "one" "app" "/std" "compiler" "red blue" module))
+      (! (text/= proof (test-record/suite-proof "onea" "pp" "/std" "compiler" "red blue" module)))
+      (! (text/= proof (test-record/suite-proof "one" "app" "/new" "compiler" "red blue" module)))
+      (! (text/= proof (test-record/suite-proof "one" "app" "/std" "other" "red blue" module)))
+      (! (text/= proof (test-record/suite-proof "one" "app" "/std" "compiler" "red" module)))
+      (! (text/= proof (test-record/suite-proof "one" "app" "/std" "compiler" "" module)))
+      (! (text/= proof (test-record/suite-proof "one" "app" "/std" "compiler" "red blue" other))))))
 
 (test "a verified listing applies new labels and filters only to identical compiler inputs"
   (let/* [

@@ -2,6 +2,7 @@
 set -eu
 # Resolve relative paths from the caller's directory without CDPATH output or redirection.
 unset CDPATH
+script_reader=
 # The command grammar and path comparisons stay case-sensitive even when Bash inherits nocasematch.
 shopt -u nocasematch
 # Bash 3.2 can unwind function locals before a subshell runs its exit trap.
@@ -706,6 +707,28 @@ cached_host_command() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
      -d ${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 ]] && cached_inputs --check-times
 }
+# Use the platform digest command when present and fall back to the bundled reader.
+portable_digest() {
+  local value
+  if type -P openssl >/dev/null; then
+    value=$(openssl dgst -sha256) || return 1
+    value=${value##* }
+    [[ $value =~ ^[0-9a-f]{64}$ ]] && printf '%s\n' "$value"
+  else
+    "${wasm_runner[@]}" "$script_reader" --digest
+  fi
+}
+# Use only the bytes that were checked in this invocation.
+restore_command() {
+  local -a probe=("${wasm_runner[@]}" --dir "$cache::cache" --dir "$dir::." --dir "$repo/std::std"
+    "$script_reader" --load-command "$mode" "$entry" "$dir" "$repo/std" "$snapshot")
+  if [[ $mode == check ]]; then
+    local reply
+    reply=$("${probe[@]}" </dev/null) && [[ $reply == ok ]]
+  else
+    "${probe[@]}" </dev/null >| "$run_module" && core_binary <"$run_module"
+  fi
+}
 # Check or build a loose file against a private copy of its compiler.
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 # Exits 5 through 11 identify the same import sets as the library build host.
@@ -713,6 +736,7 @@ refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
   local -a args=("${plain_compiler[@]}")
+  local -a sum=(sha256sum)
   local selected_proof=
   if [[ $compiler_choice == explicit && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
         ( $mode == check || ( ( $name == *.dx || $name != *.* ) &&
@@ -739,7 +763,11 @@ refresh_file() (
      ! -e $dir/lib.dx && ! -L $dir/lib.dx &&
      $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] && proof_directory "$dir" || exit 2
   if [ "$dir" = "$repo/std" ]; then name=std/$name; fi
-  key=$(printf '%s' "$entry" | sha256sum) || exit 2
+  if [[ -n $script_reader ]]; then
+    [[ $cache != *::* && $cache != */../* && ! -L $cache ]] && stream_arguments "$cache" || exit 2
+    sum=(portable_digest)
+  fi
+  key=$(printf '%s' "$entry" | "${sum[@]}") || exit 2
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
   # Loose checks and builds can request a proof before starting the general runner.
@@ -751,7 +779,7 @@ refresh_file() (
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
     commands_available wasmtime mktemp cp mv rm && stream_arguments "$entry" "$repo" "$standalone" || exit 2
   if [[ $mode != check ]]; then
-    type -P wasm-tools >/dev/null || exit 2
+    [[ -n $script_reader ]] || type -P wasm-tools >/dev/null || exit 2
     local host=$repo/lib/build-host
     local found=0
     if [[ ${1-} != --bootstrap && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
@@ -783,10 +811,14 @@ refresh_file() (
     (( ${#snapshot} <= 65536 )) || exit 2
   else
     case $standalone in /*) selected=$standalone ;; *) selected=$PWD/${standalone#./} ;; esac
-    if ! cp -- "$selected" "$work/dx.wasm" 2>/dev/null || ! snapshot=$(sha256sum < "$work/dx.wasm"); then
+    if ! cp -- "$selected" "$work/dx.wasm" 2>/dev/null || ! snapshot=$("${sum[@]}" < "$work/dx.wasm"); then
       exit 2
     fi
     snapshot="${snapshot%% *}  $selected"
+    if [[ -n $script_reader && -z $first_proof ]]; then
+      restore_command 2>/dev/null && exit 0
+      if [[ $mode == run ]]; then rm -f -- "$run_module" || exit 2; fi
+    fi
   fi
   # A byte-identical checkout command can reuse the bootstrap engine on the high-memory tier.
   if large_inspection "$entry" 2>/dev/null ||
@@ -821,6 +853,8 @@ refresh_file() (
       if [[ ${1-} == --bootstrap ]] && type -P cmp >/dev/null && cmp -s -- "$work/dx.wasm" "$run_module"; then
         core_binary < "$run_module" || exit 2
         key=${snapshot%% *}
+      elif [[ -n $script_reader ]]; then
+        validate_private_core "$run_module" && key=$(portable_digest < "$run_module") || exit 2
       else
         validate_core "$run_module" && key=$(sha256sum < "$run_module") || exit 2
       fi
@@ -832,10 +866,10 @@ refresh_file() (
         exit 0
       fi
       if [[ $header == dx-build-v1 ]]; then exit 0; fi
-      printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
+      printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && rename_output "$work/$result" "$base.wasm" 2>/dev/null || exit 0
     fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
-      mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || exit 0
+      rename_output "$work/inputs" "$base.inputs" 2>/dev/null || exit 0
       # Publish lookup hints for direct checks and checkout tools built without saveProof.
       if [[ ( ( -n $local_seed && $mode == check ) || ${1-} == search || ${1-} == select || ${1-} == recover || ${1-} == preview || ${1-} == mapped ) &&
             ( -n $first_proof || ! -f $cache/${entry##*/}.key ) ]]; then
@@ -2522,9 +2556,14 @@ proof_layout() {
   loose_directory "${entry%/*}"
 }
 format=wasm
-if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
-      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout; then
-  format=$mode
+if [[ ( $mode == check || $mode == run ) && $entry != - && ${#map_flags[@]} == 0 ]]; then
+  if can_cache_tool && proof_layout; then
+    format=$mode
+  elif [[ $compiler_choice == default && ! -f $repo/tools/bootstrap.sh && -z $local_seed &&
+          -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] &&
+       portable_tools && proof_layout; then
+    format=$mode script_reader=$repo/lib/test-record.wasm
+  fi
 fi
 # Pass the compiler image and its original pathname for alias checks.
 resident_session() {
@@ -2567,6 +2606,12 @@ native_session() {
   fi
 }
 reuse_file() {
+  if [[ -n $script_reader ]]; then
+    if refresh_file "$@"; then return 0
+    elif [[ $? == 1 ]]; then exit 1
+    fi
+    return 1
+  fi
   local verify=cached_inputs
   if [[ $mode == check && -n $local_seed ]]; then verify=cached_entry; fi
   if "$verify" --check-times 2>/dev/null; then return 0

@@ -28,6 +28,8 @@ bash "$tests/../tools/bootstrap.sh" --check-package "$bundle" "$release/dx.wasm"
 bash "$tests/offline-help.sh" --package "$bundle" "${@:2}"
 if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
   bash "$tests/portable-check.sh" "$bundle"
+  bash "$tests/portable-cache.sh" "$bundle"
+  bash "$tests/portable-suite.sh" "$bundle"
   bash "$tests/portable-test.sh" "$bundle"
   bash "$tests/markdown-discovery.sh" "$bundle"
   bash "$tests/markdown-input.sh" "$bundle"
@@ -62,6 +64,7 @@ check_reader_example
 check_effect_example
 check_package_example "$release/dx.wasm"
 check_interval_example "$release/dx.wasm"
+check_script_example
 check_factory_example
 release_project
 expect 'two words' ./greet 'two words'

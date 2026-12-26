@@ -186,6 +186,10 @@ Keep `mkfifo` available for the private pipes between the launcher and the compi
 Timed value previews use Perl when the native test host is absent.
 On macOS, keep Perl available for publishing build outputs.
 
+With an installed toolchain, try [running a script twice](#repeat-commands-after-an-edit).
+On Apple Silicon macOS and on Linux without `sha256sum`, `dx run` and `dx check` can now [reuse verified work](../spec/launcher.md#repeating-a-script-or-check) for a loose file.
+The first call after changing an input rebuilds the result.
+
 Run `dx fetch --locked` with Git to install pinned libraries.
 Install wasm-tools for WAT output, [source maps](../spec/mapping.md) and [component builds](../spec/components.md).
 Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.10.0.md).
@@ -319,3 +323,61 @@ wasmtime stock.wasm
 ```
 
 Both tests pass, the session returns two `{"ok":true}` replies and the program prints `17`.
+
+### Repeat commands after an edit
+
+Start in an empty directory with the installed toolchain on your path.
+Save this function in `state.dx`.
+
+```lisp
+; Returns the current count.
+(fn value [] i32/T 42)
+```
+
+Save this program in `app.dx`.
+
+```lisp
+(import state)
+(import std/cli)
+
+; Prints the count supplied by the other module.
+(fn main [] unit/T
+  (cli/println (state/value)))
+```
+
+Save these tests in `pick.test.dx`.
+Each test writes to a different stream so you can see which cases run.
+
+```lisp
+(import state)
+(import std/cli)
+
+(test "first case"
+  (do
+    (cli/println "first")
+    (= (state/value) 42)))
+
+(test "second case"
+  (do
+    (cli/eprintln "second")
+    (= (state/value) 42)))
+```
+
+Run the program and repeat a focused test before running both cases.
+
+```sh
+dx check app.dx
+dx run app.dx
+dx check app.dx
+dx run app.dx
+dx test --filter "first case" pick.test.dx
+dx test --filter "first case" pick.test.dx
+dx test pick.test.dx
+```
+
+Both runs print `42`.
+Each filtered test prints `first` and reports one passing case.
+The full run also writes `second` to standard error and reports two passing cases.
+Change `42` to `43` in `state.dx` and repeat the commands.
+The program prints `43` and each selected test fails on every run.
+Restore `42` to make both cases pass again.

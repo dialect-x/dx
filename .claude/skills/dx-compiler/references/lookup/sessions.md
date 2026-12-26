@@ -95,6 +95,8 @@ Stderr holds the ordinary input proof for revalidation before the module enters 
 For library suites, use `--library --test-block` with `tests -- --table --stream` and grant the private snapshot directory on descriptor 5.
 Keep the manifest and standard library on their own grants.
 During directory discovery, `--save-library ROOT STANDARD COMPILER` returns the module digest bound to the root, relative entry and selection on stderr.
+For a loose file with `--test-block`, use `--save-test ROOT STANDARD COMPILER` and replay the result through `--load-test`.
+Keep the layout check separate because a library report tracks the manifest and lockfile.
 The launcher stores its 64 hexadecimal bytes and the framed module payload in a single file.
 The dX record reader checks the digest, the embedded `dx.inputs` and the captured source before returning the module to the batch host.
 For workspace runs, `--libraries CWD ROOT STANDARD COMPILER FILTER` reads the ordered plan from stdin and stages complete hits on descriptor 6.

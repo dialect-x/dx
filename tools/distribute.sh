@@ -55,6 +55,7 @@ compile_entry pkg help build > "$out/lib/help.wasm"
 
 compile_entry compiler test-wrapper build > "$out/lib/test-wrapper.wasm"
 compile_entry compiler test-output build > "$out/lib/test-output.wasm"
+compile_entry compiler test-record build > "$out/lib/test-record.wasm"
 
 # A companion is valid only for a compiler reproduced from these exact sources.
 if compile_entry compiler lookup build >"$work/lookup.wasm" 2>"$work/lookup-error" &&

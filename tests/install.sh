@@ -439,6 +439,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; the
     check_package_example "$RELEASE/dx.wasm"
     check_archive_example "$work/dx-tools/lib/dx.wasm"
     check_interval_example "$RELEASE/dx.wasm"
+    check_script_example
     check_factory_example
     check_mapping_example "$work/dx-tools/lib/dx.wasm"
     check_portable_example
@@ -500,6 +501,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     check_package_example "$RELEASE/dx.wasm"
     check_archive_example "${active%/*}/dx-tools/lib/dx.wasm"
     check_interval_example "$RELEASE/dx.wasm"
+    check_script_example
     check_factory_example
     release_project
     dx build main.dx -o main.wasm

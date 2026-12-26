@@ -234,6 +234,12 @@
 (fn/private hash [(s text/T)] text/T
   (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
 
+; Hashes the compiled bytes for a build or the standard directory line for a check.
+(fn input-digest [(standard text/T) (module (option/T byte-array/T))] text/T
+  (match module
+    ((Some bytes) (sha256/hex bytes))
+    ((None) (hash (text/format standard "\n")))))
+
 ; The first line carries the padded source digest and the proof of all ordered inputs.
 ; Publish the verified module atomically and keep the original padded source for diagnostics.
 (fn/private restore [(page Suite) (i i32/T) (single bool/T)] (option/T unit/T)
@@ -248,37 +254,76 @@
     (module (try/option (verified-module page key source true)))]
     (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
 
-; Loose suites and padded fences bind the same ordered imports and exact filter to a module.
-(fn/private verified-module [(suite Suite) (key text/T) (source byte-array/T) (fence bool/T)] (option/T byte-array/T)
+; A verified cache hit returns the bytes that were checked even during another publication.
+(fn/private saved-module [(key text/T)] (option/T byte-array/T)
+  (let/* [
+    (module (try/option (bytes 3 (text/format key ".wasm"))))
+    (header (try/option (byte-array/slice module 0 8)))]
+    (if (equal/same header (byte-array/literal 0 97 115 109 1 0 0 0)) (variant _ Some module) (variant _ None))))
+
+(enum/private RecordKind (Command) (Tests) (Fence))
+
+; Rejects a missing record before hashing the compiler or loading a module.
+(fn/private input-lines [(key text/T)] (option/T (array/T text/T))
+  (let/* [
+    (record (try/option (bytes 3 (text/format key ".inputs"))))
+    (inputs (try/option (option/of-result (utf8/decode record))))
+    (length (text/code-unit-length inputs))]
+    (if (and (> length 1) (text/ends-with inputs "\n"))
+      (variant _ Some (text/split (text/slice-code-units inputs 0 (- length 1)) "\n"))
+      (variant _ None))))
+
+; Compares the ordered input hashes for a loose file or a padded Markdown fence.
+(fn/private verified-inputs [(suite Suite) (lines (array/T text/T)) (source byte-array/T) (kind RecordKind)
+  (first text/T)] (option/T unit/T)
   (let/* [
     (entry (get suite entry))
     (filter (get suite filter))
-    (record (try/option (bytes 3 (text/format key ".inputs"))))
-    (inputs (try/option (option/of-result (utf8/decode record))))
-    (length (text/code-unit-length inputs))
-    (_ (if (and (> length 0) (text/ends-with inputs "\n")) () (return (variant _ None))))
-    (lines (text/split (text/slice-code-units inputs 0 (- length 1)) "\n"))
     (digest (sha256/hex source))
-    (fields (text/split (array/get lines 0) " "))
-    (proof (if fence
-      (match fields
-        ((:array first sum) :when (text/= first digest) sum)
-        (_ (return (variant _ None))))
+    (line (array/get lines 0))
+    (proof (match kind
+      ((Command) line)
+      ((Fence)
+        (match (text/split line " ")
+          ((:array sum proof) :when (text/= sum digest) proof)
+          (_ (return (variant _ None)))))
       ; The shell-quoted filter hint only chooses a slot and never establishes a hit.
-      (array/get fields (- (array/length fields) 1))))
-    (module (try/option (bytes 3 (text/format key ".wasm"))))
-    (header (try/option (byte-array/slice module 0 8)))
-    (_ (if (equal/same header (byte-array/literal 0 97 115 109 1 0 0 0)) () (return (variant _ None))))
+      ((Tests) (let fields (text/split line " ") (array/get fields (- (array/length fields) 1))))))
     (sums (text/builder))
-    (_ (text/append sums (text/format "dx-test-v1 " filter "\n" (sha256/hex module) "  -\n"
+    (_ (match kind ((Command) ()) (_ (text/append sums (text/format "dx-test-v1 " filter "\n")))))
+    (_ (text/append sums (text/format first "  -\n"
       (get suite compiler) "\n" digest "  " entry "\n")))
     (names (try/option (array/slice lines 1 (array/length lines))))
     (_ (if (array/all names (lambda [name]
       (match (import-sum (get suite local) (get suite standard) name)
         ((Some line) (do (text/append sums line) true))
-        (_ false)))) () (return (variant _ None))))
-    (_ (if (text/= proof (hash (text/of-builder sums))) () (return (variant _ None))))]
+        (_ false)))) () (return (variant _ None))))]
+    (if (text/= proof (hash (text/of-builder sums))) (variant _ Some ()) (variant _ None))))
+
+; Loose suites and padded fences bind the same ordered imports and exact filter to a module.
+(fn/private verified-module [(suite Suite) (key text/T) (source byte-array/T) (fence bool/T)] (option/T byte-array/T)
+  (let/* [
+    (lines (try/option (input-lines key)))
+    (module (try/option (saved-module key)))
+    (kind (if fence (variant RecordKind Fence) (variant RecordKind Tests)))
+    (_ (try/option (verified-inputs suite lines source kind (sha256/hex module))))]
     (variant _ Some module)))
+
+; A check binds the standard preopen and a run binds the emitted module.
+(fn/private saved-command [(run bool/T) (entry text/T) (dir text/T) (std text/T) (snapshot text/T)] (option/T unit/T)
+  (let/* [
+    (key (hash entry))
+    (lines (try/option (input-lines key)))
+    (name (try/option (path/file-name entry)))
+    (_ (if (and (text/= dir (path/parent entry)) (! (text/= name "lib.dx"))) () (return (variant _ None))))
+    (source (try/option (bytes 4 name)))
+    (module (if run (saved-module key) (variant _ None)))
+    (_ (if (and run (option/is-none module)) (return (variant _ None)) ()))
+    (suite (new Suite "" entry snapshot "" (root dir 4) (root std 5)))
+    (_ (try/option (verified-inputs suite lines source (variant RecordKind Command) (input-digest std module))))]
+    (do
+      (match module ((Some bytes) (cli/write-bytes bytes)) ((None) (cli/println "ok")))
+      (variant _ Some ()))))
 
 ; A focused run can cache an empty selection, which needs the aggregate discovery diagnostic.
 (fn/private stage-suite [(fd i32/T) (slot text/T) (source byte-array/T) (module byte-array/T)] (option/T unit/T)
@@ -306,7 +351,7 @@
         (data (try/option (bytes 3 (text/format key ".library"))))
         ; Library records bind the digest without the path in the loose compiler checksum line.
         (digest (text/slice (get request compiler) 0 64))]
-        (return (library-module dir name (get request std) digest filter data local (get request standard)
+        (return (stored-suite dir name (get request std) digest filter data local (get request standard)
           (text/format i) :stage-fd stage))) ()))
     (source (try/option (bytes (get local fd) name)))
     (suite (new Suite "" entry (get request compiler) filter local (get request standard)))
@@ -417,22 +462,23 @@
     (_ (try/option (verified-source entry true rows :examples false)))]
     (variant _ Some frame)))
 
-; Binds the import grant, relative entry, selection and compiler to a discovered library module.
-(fn library-proof [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
+; Binds the import grant, relative entry, selection and compiler to a test module.
+(fn suite-proof [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
   (hash (text/format workspace (nul) entry (nul) standard (nul) compiler (nul) filter (nul) (sha256/hex module))))
 
 ; Verify the module and all inputs before staging any bytes for the batch host.
-(fn/private library-module [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T)
-  (data byte-array/T) (local Root) (std Root) (stage text/T) (stage-fd i32/T :default 6)] (option/T unit/T)
+(fn/private stored-suite [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T)
+  (data byte-array/T) (local Root) (std Root) (stage text/T) (stage-fd i32/T :default 6)
+  (library bool/T :default true)] (option/T unit/T)
   (let/* [
     (module (try/option (byte-array/slice data 64 (byte-array/length data))))
-    (proof (library-proof workspace entry standard compiler filter module))
+    (proof (suite-proof workspace entry standard compiler filter module))
     (stored (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 64))))))
     (_ (if (text/= stored proof) () (return (variant _ None))))
     (sections (try/option (option/of-result (wasm/custom-sections module "dx.inputs"))))
     (inputs (match sections ((:array single) single) (_ (return (variant _ None)))))
     (rows (try/option (read-rows (try/option (option/of-result (utf8/decode inputs))))))
-    (source (try/option (verified-source-in entry true rows true local std)))]
+    (source (try/option (verified-source-in entry library rows true local std)))]
     (if (text/= stage "")
       (let snapshot (try/option (option/of-result (cli/read-file-text-at 5 "input" :follow false)))
         (if (text/= source snapshot) (variant _ Some (cli/write-bytes module)) (variant _ None)))
@@ -454,7 +500,7 @@
     (selection (if (text/= (get batch filter) "") "" "selected"))
     (key (hash (text/format file (nul) selection ":" (get batch workspace))))
     (data (try/option (bytes 5 (text/format key ".library"))))]
-    (library-module (get batch workspace) entry (get batch standard) (get batch compiler) (get batch filter)
+    (stored-suite (get batch workspace) entry (get batch standard) (get batch compiler) (get batch filter)
       data (get batch local) (get batch std) (text/format i))))
 
 (fn/private restore-libraries [(batch Libraries) (items (array/T text/T)) (i i32/T)] unit/T
@@ -481,7 +527,7 @@
     (results (try/option (option/of-result (try/option (iter/next lines)))))]
     (variant _ Some (cli/println (test-output/session file source first count tests results)))))
 
-; Verifies discovery records, runs a saved suite or stages compiled tests for a Markdown page.
+; Verifies discovery records, restores loose commands or stages compiled tests.
 (fn main [] unit/T
   (match (cli/args)
     ((:array (:as (:or "--affected" "--explain-affected") mode) cwd std compiler :rest names)
@@ -521,10 +567,11 @@
       (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter (new Selection (map/create) ""))
         ((Some lines) :when (> (array/length lines) 0) (array/for-each lines cli/println))
         (_ (cli/exit 2))))
-    ((:array "--load-library" workspace entry standard compiler filter)
+    ((:array (:as (:or "--load-library" "--load-test") option) workspace entry standard compiler filter)
       (match (cli/read-stdin-bytes 16777216)
         ((Ok data)
-          (match (library-module workspace entry standard compiler filter data (root workspace 3) (root standard 4) "")
+          (match (stored-suite workspace entry standard compiler filter data (root workspace 3) (root standard 4) ""
+            :library (text/= option "--load-library"))
             ((Some _) ()) (_ (cli/exit 2))))
         (_ (cli/exit 2))))
     ((:array "--libraries" cwd workspace standard compiler filter)
@@ -539,6 +586,12 @@
         (_ (cli/exit 2))))
     ((:array "--check-library" entry dir standard compiler)
       (match (checked entry dir standard compiler) ((Some _) ()) (_ (cli/exit 2))))
+    ((:array "--load-command" (:as (:or "run" "check") kind) entry dir standard snapshot)
+      (match (saved-command (text/= kind "run") entry dir standard snapshot) ((Some _) ()) (_ (cli/exit 2))))
+    ((:array "--digest")
+      (match (cli/read-stdin-bytes 16777216)
+        ((Ok bytes) (cli/println (sha256/hex bytes)))
+        (_ (cli/exit 2))))
     ((:array "--run" entry mode file seed cases)
       (match (run-saved entry (text/= mode "library") file seed cases) ((Some _) ()) (_ (cli/exit 2))))
     ((:array "--pages" dir std compiler filter :rest names)

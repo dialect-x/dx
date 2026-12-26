@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Proves the second script run and check can verify their inputs without starting the compiler.
+set -euCo pipefail
+unset CDPATH DX_COMPILER
+root=$(cd -P -- "$1" && pwd)
+work=$(mktemp -d)
+work=$(cd -P -- "$work" && pwd)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+mkdir bin 'my project'
+# The compiler and standard module edits must stay in this private copy.
+cp -R "$root" 'local tools'
+root=$work/'local tools'
+export DX_CACHE_DIR="$work/reused results" DX_CACHE_CALLS=$work/starts
+export DX_TEST_ENGINE=$(type -P wasmtime)
+platform_digest=$(type -P openssl || :)
+for name in awk basename bash cat chmod cmp cp cut date diff dirname env find grep gzip head ln mkdir mkfifo \
+    mktemp mv od perl readlink rm sed sh shasum sort stat tail tar touch tr uname wasm-tools wc; do
+  ln -s "$(type -P "$name")" "bin/$name"
+done
+if [[ $OSTYPE == linux* ]]; then
+  ln -s "$(type -P timeout)" bin/timeout
+  ln -s "$(type -P realpath)" bin/realpath
+fi
+cat > bin/wasmtime <<'SH'
+#!/usr/bin/env bash
+set -eu
+case " $* " in
+  *' --load-command '*) echo reader >> "$DX_CACHE_CALLS" ;;
+  *' --entry '*) echo compiler >> "$DX_CACHE_CALLS" ;;
+esac
+exec "$DX_TEST_ENGINE" "$@"
+SH
+chmod +x bin/wasmtime
+export PATH=$work/bin
+cd 'my project'
+if type -P node || type -P sha256sum; then exit 1; fi
+printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (value/answer)))' > main.dx
+change() {
+  printf '(fn answer [] i32/T %s)\n' "$1" >| value.dx
+  touch -t 200001010101 value.dx
+}
+invoke() {
+  local mode=$1 expected=$2 trace=$3 status=0
+  : >| "$DX_CACHE_CALLS"
+  "$root/dx" "$mode" main.dx >| out 2>| err || status=$?
+  if [[ $expected == fail ]]; then
+    [[ $status == 1 && ! -s out ]] || exit 1
+    grep -Fq 'value.dx:' err
+  else
+    [[ $status == 0 && $(cat out) == "$expected" && ! -s err ]] || { cat err >&2; exit 1; }
+  fi
+  [[ $(cat "$DX_CACHE_CALLS") == "$trace" ]] || { cat "$DX_CACHE_CALLS" >&2; exit 1; }
+  if [[ ${4-} == compare ]]; then
+    local fresh=0
+    DX_CACHE_DIR="$work/fresh" DX_CACHE_CALLS="$work/independent" \
+      "$root/dx" "$mode" --compiler "$root/lib/dx.wasm" main.dx >| actual 2>| diagnostics || fresh=$?
+    [[ $status == "$fresh" ]] || exit 1
+    cmp out actual
+    cmp err diagnostics
+  fi
+}
+change 41
+invoke run 41 compiler
+invoke check '' compiler
+invoke run 41 reader
+invoke check '' reader
+# Read the same records with the optional platform digest command.
+if [[ -n $platform_digest ]]; then
+  ln -s "$platform_digest" "$work/bin/openssl"
+  invoke run 41 reader
+  invoke check '' reader
+fi
+changed=$'reader\ncompiler'
+change 42
+invoke run 42 "$changed" compare
+invoke check '' "$changed" compare
+invoke run 42 reader
+invoke check '' reader
+change xx
+invoke run fail "$changed" compare
+invoke check fail "$changed" compare
+change 43
+invoke check '' "$changed" compare
+invoke run 43 "$changed" compare
+printf 'corrupt' >| "$DX_CACHE_DIR"/dx-run-v1/*.wasm
+printf 'corrupt\n' >| "$DX_CACHE_DIR"/dx-check-v1/*.inputs
+invoke check '' "$changed"
+invoke run 43 "$changed"
+invoke check '' reader
+invoke run 43 reader
+# Preserve a valid compiler while changing the bytes in its input record.
+printf '\0\2\1x' >> "$root/lib/dx.wasm"
+invoke check '' "$changed"
+invoke run 43 "$changed"
+printf '\n; Marks an edit to an imported module.\n' >> "$root/std/cli.dx"
+invoke check '' "$changed"
+invoke run 43 "$changed"
+printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (+ (value/answer) 1)))' >| main.dx
+touch -t 200001010101 main.dx
+invoke run 44 "$changed"
+invoke check '' "$changed"
+invoke run 44 reader
+invoke check '' reader
+# A directory that becomes a package must bypass a loose record.
+printf '%s\n' '(library "tools" (expose main))' > lib.dx
+invoke run 44 compiler compare
+invoke check '' compiler compare
+rm lib.dx
+invoke run 44 reader
+invoke check '' reader
+# Wasmtime can validate a new build even without wasm-tools.
+rm "$work/bin/wasm-tools"
+change 44
+invoke run 45 "$changed" compare
+invoke run 45 reader
+echo 'Verified repeated checks and script runs without GNU checksums'

@@ -4115,7 +4115,7 @@ async function checkLauncher() {
   assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['check-flow.wasm', 'component-input.wasm', 'component-report.wasm',
     'dependency-report.wasm', 'documentation-reader.wasm', 'dx.wasm',
     ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'lint-files.wasm', 'lint.wasm', 'mapped.wasm', 'preview.wasm', ...companion, 'search.wasm', 'select.wasm',
-    'session-line.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'test-files.wasm', 'test-output.wasm', 'test-wrapper.wasm', 'trace.wasm'])
+    'session-line.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'test-files.wasm', 'test-output.wasm', 'test-record.wasm', 'test-wrapper.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),
     {builtins: ['js-string']})
