@@ -22,6 +22,11 @@ commands_available() {
 apple_bundle() {
   [[ $OSTYPE == darwin* && ! -f $repo/tools/bootstrap.sh ]]
 }
+# Older Bash versions lack coprocess pipes or dynamic file descriptors.
+fifo_sessions() {
+  apple_bundle || [[ $mode == check && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+    $BASH_VERSINFO -lt 5 && ! -f $repo/tools/bootstrap.sh ]]
+}
 # A portable installation can use the scalar relay without building a native host.
 portable_bundle() {
   [[ ! -f $repo/tools/bootstrap.sh && ( $OSTYPE == darwin* ||
@@ -1526,7 +1531,7 @@ try_portable_session() {
     checkout_session=1
   fi
   if { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && -d /proc/self/fd ]] ||
-       { apple_bundle && commands_available mkfifo stat; }; } &&
+       { fifo_sessions && commands_available mkfifo stat; }; } &&
       [[ ( ( -z $local_seed && -f $standalone ) || ( $checkout_session == 1 && -n $local_seed ) ) &&
         ( -f $repo/lib/session-line.wasm || $checkout_session == 1 ) &&
         -f $repo/tools/portable-session.sh && ! -L $repo/tools &&

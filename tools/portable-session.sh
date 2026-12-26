@@ -2,25 +2,27 @@
 # The launcher loads this after native session selection.
 close_session() {
   if [[ -n $worker ]]; then
-    if apple_bundle; then exec 3>&- 4<&-
+    if fifo_sessions; then exec 3>&- 4<&-
     else exec {send}>&- {receive}<&-
     fi
     wait "$worker" || :
     worker=
   fi
-  if apple_bundle; then return 0; fi
+  if fifo_sessions; then return 0; fi
   if [[ -n $project ]]; then exec {project}<&-; project=; fi
   if [[ -n $standard ]]; then exec {standard}<&-; standard=; fi
   if [[ -n $grant ]]; then exec {grant}<&-; grant=; fi
 }
 
 session_directories() {
-  stat -L -f '%d:%i' "$directory" "$repo/std" "${workspace:-$directory}"
+  local -a flags=(-L -c '%d:%i' --)
+  if apple_bundle; then flags=(-L -f '%d:%i'); fi
+  stat "${flags[@]}" "$directory" "$repo/std" "${workspace:-$directory}"
 }
 
 same_session() {
   [[ -n $worker && ! -L $manifest ]] || return 1
-  if apple_bundle; then
+  if fifo_sessions; then
     [[ -n $project && $(session_directories) == "$project" ]] || return 1
   else
     [[ $directory -ef /proc/self/fd/$project && $repo/std -ef /proc/self/fd/$standard &&
@@ -65,7 +67,7 @@ open_session() {
     request_args=(-- tests "$test_label" "$filter" "$first_seed" "$cases")
     table_plan=
   fi
-  if apple_bundle; then
+  if fifo_sessions; then
     project=$(session_directories) || return 1
     open_worker_pipes "${plain_compiler[@]}" ${extra[@]+"${extra[@]}"} --dir "$dir::." --dir "$repo/std::std" \
       "$work/dx.wasm" --std-preopen "${source[@]}" session "${request_args[@]}" || return 1
@@ -143,13 +145,13 @@ portable_session() {
     fi
   else cp -- "$standalone" "$work/dx.wasm"
   fi
-  if ! apple_bundle; then exec {image}<"$work/dx.wasm"; fi
+  if ! fifo_sessions; then exec {image}<"$work/dx.wasm"; fi
   local framer=$repo/lib/session-line.wasm
   if (( checkout_session )); then
     local run_module compiler_choice=default
     prepare_compiler_tool "/proc/self/fd/$image" session-line tools </dev/null || { release_stream_tool; return 0; }
     framer=$run_module
-  elif [[ $mode == check ]] && ! apple_bundle; then release_stream_tool
+  elif [[ $mode == check ]] && ! fifo_sessions; then release_stream_tool
   fi
   if [[ $mode == test ]]; then
     if (( portable_checkout )); then
