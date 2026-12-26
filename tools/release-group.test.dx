@@ -1,0 +1,26 @@
+(import release-group)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(test "release jobs partition command names and keep emission comparisons together"
+  (match (release-group/suites
+    (array/literal text/T "launcher" "new" "provider" "scalar-emission" "local-compiler" "simd-emission"))
+    ((Ok (:array wasm sessions integration commands))
+      (and
+        (text/= "wasm" (get wasm suite))
+        (text/= "" (get wasm groups))
+        (text/= "sessions" (get sessions suite))
+        (text/= "launcher local-compiler" (get sessions groups))
+        (text/= "integration" (get integration suite))
+        (text/= "provider" (get integration groups))
+        (text/= "commands" (get commands suite))
+        (text/= "new scalar-emission simd-emission" (get commands groups))))
+    (_ false)))
+
+(test "release jobs reject duplicates, missing jobs and ambiguous command arguments"
+  (and
+    (result/is-err (release-group/suites (array/literal text/T "launcher" "provider" "files" "files")))
+    (result/is-err (release-group/suites (array/literal text/T "launcher" "provider")))
+    (result/is-err (release-group/suites (array/literal text/T "launcher" "provider" "two words")))
+    (result/is-err (release-group/suites (array/literal text/T "launcher" "provider" "--list")))))

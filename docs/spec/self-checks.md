@@ -61,7 +61,11 @@ Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Ba
 Without GNU `sha256sum`, the launcher builds the [manifest reader](../../compiler/dependency-report.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
 The [component checks](../../tests/commands/component.sh) compare a transitive WIT report with and without the Linux tool cache.
 The Linux jobs run in parallel on the same downloaded candidate.
-One reproduces the compiler byte for byte and runs the Wasm checks while the other tests the downloaded compiler in an isolated checkout.
+One reproduces the compiler byte for byte and runs the Wasm checks.
+The [command planner](../../tools/release-group.dx) assigns session checks, integration checks and the remaining commands to three isolated checkouts.
+Before scheduling them, the workflow compares the combined names with `tests/commands.sh --native --list` and rejects duplicates and omissions.
+New groups join the general command job by default.
+All emission checks stay together so the runner compares the standalone compiler with the adapter.
 The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 The [archive test](../../tests/release.sh) checks both published digests and the release channel before running two independent checks.

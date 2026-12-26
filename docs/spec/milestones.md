@@ -18,16 +18,30 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.5.1 | [Portable launchers and resident test fixes](https://github.com/dialect-x/dx/milestone/10) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.5.1) |
 | v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.6.0) |
 | v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.7.0) |
-| v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Next release](#v080-release-milestone) |
-| v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [In development](#v090-release-milestone) |
-| v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Proposed](#v0100-release-milestone) |
+| v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.8.0) |
+| v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Next release](#v090-release-milestone) |
+| v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [In development](#v0100-release-milestone) |
 | v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Proposed](#v0110-release-milestone) |
 | v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Proposed](#v0120-release-milestone) |
+| v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [Proposed](#v0130-release-milestone) |
+| v0.14.0 | [Portable checkout builds](https://github.com/dialect-x/dx/milestone/15) | [Proposed](#v0140-release-milestone) |
+| v0.15.0 | [Tool archives without JavaScript](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
 The [latest installer](https://github.com/dialect-x/dx/releases/latest) must serve the highest version marked `Released`.
 The check skips historical releases and prereleases when comparing versions.
+
+## First releases
+
+The [v0.1.0 archive](https://github.com/dialect-x/dx/releases/tag/v0.1.0) at `69c218e1` shipped the self-hosted compiler and a launcher for unpacked toolchains.
+[v0.2.0](../../releases/v0.2.0.md) at `709e789b` introduced executable scripts, offline help and managed upgrades.
+The [v0.3.0 example](../../releases/v0.3.0.md) at `01680b53` combines pipelines, Unicode 17 and a checked edit.
+
+For each version, a Linux rebuild from the published compiler reproduced the compiler, tool archive and both checksum files byte for byte.
+The rebuilt compiler also matched the output of the in-memory compiler and the packaged tools passed the external project tests from their own tag.
+The [first greeting](https://github.com/dialect-x/dx/blob/v0.1.0/app/hello.dx), the executable script and the Unicode example ran with their original downloads and the v0.8.0 toolchain.
+Follow the [upgrade guide](../guide/installation.md) to move an older installation to the latest release.
 
 ## v0.6.0 release milestone
 
@@ -65,6 +79,9 @@ The [reader measurements](../../bench/workloads.md#wasm-exports-and-sections) co
 - Use the installed tools to build a sample module, list its exports and reject a truncated input on both release platforms.
 
 ## v0.8.0 release milestone
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/51951904764) and [release](https://github.com/dialect-x/dx/actions/runs/51954145226) passed the Linux and Apple Silicon checks at `2b7cd5ad`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.8.0) matched both local builds and the public compiler rebuilt itself byte for byte.
 
 The [release example](../../releases/v0.8.0.md) uses the same factory to convert a delay and calculate a deadline.
 The [effect checker](row-polymorphism.md) puts both captured callbacks’ host requirements on the returned function.
@@ -117,6 +134,38 @@ Extend [returned callbacks](row-polymorphism.md) to a generic factory that compo
   Reject a missing permission on one call without adding that permission to the other.
 - Keep a conservative result when the checker cannot resolve a captured call or prove that an intermediate value carries only data.
   Include a counterexample that fails when capture tracking is disabled.
+
+## v0.13.0 release milestone
+
+Let a team repeat a [managed install](../guide/installation.md) using the version and archive digest it tested.
+
+- Request a specific published release and verify its compiler and optional saved archive checksum.
+  Reject a malformed version before downloading anything.
+- Keep the current launcher and open sessions working after a failed download, a mismatched digest or a failed sample build.
+- Run the installer twice and check that the second run reuses the same toolchain.
+  Run `dx upgrade` and confirm that it follows the latest release.
+
+## v0.14.0 release milestone
+
+Run the [checkout build](../guide/compiler.md#bootstrap-the-standalone-compiler) with Node blocked on Linux amd64 and Apple Silicon macOS.
+
+- Start with the pinned compiler and exercise `./dx check`, `./dx run` and `./dx build` from a fresh checkout.
+  Repeat with an explicit compiler and with a cache directory containing spaces.
+- Edit a compiler input, verify that automatic selection sees the edit and confirm that explicit selection still uses the supplied bytes.
+  Reject a broken edit without serving the previous build.
+- Compare the rebuilt command and adapter with the independent bootstrap.
+  Keep installed toolchains independent of checkout sources.
+
+## v0.15.0 release milestone
+
+Remove JavaScript from the [portable archive](../guide/installation.md#working-without-node) after verifying its remaining callers.
+
+- Compare the complete archive inventory and reject any remaining JavaScript file.
+  Keep the checkout reference tests available for independent comparisons.
+- Check the installed commands, including sessions, evaluation, checked edits, source maps, locked dependencies and component providers on both native platforms.
+  Exercise automatic and explicit compiler selection and retain diagnostics for unsupported combinations.
+- Upgrade a previous installation with an open session and reproduce the published tools from the new seed.
+  Compare archive size and cold command latency with the previous release.
 
 ## v0.5.1 release milestone
 

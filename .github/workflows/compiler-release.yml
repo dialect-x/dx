@@ -51,6 +51,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      linux: ${{ steps.partition.outputs.linux }}
     permissions:
       contents: read
       issues: read
@@ -92,6 +94,16 @@ jobs:
       - name: Check every standard module as an entry point
         run: |
           for file in std/*.dx; do ./dx check --compiler dx.wasm "$file"; done
+      - name: Assign every native command group to one Linux runner
+        id: partition
+        run: |
+          tests/commands.sh --native --list > "$RUNNER_TEMP/groups"
+          mapfile -t groups < "$RUNNER_TEMP/groups"
+          suites=$(./dx run --compiler dx.wasm tools/release-group.dx "${groups[@]}")
+          jq -e 'map(select(.suite == "wasm")) == [{"suite":"wasm","groups":""}]' <<<"$suites"
+          jq -r '.[] | select(.suite != "wasm") | .groups | split(" ")[]' <<<"$suites" | sort > "$RUNNER_TEMP/assigned"
+          sort "$RUNNER_TEMP/groups" | cmp - "$RUNNER_TEMP/assigned"
+          printf 'linux={"include":%s}\n' "$suites" >> "$GITHUB_OUTPUT"
       - name: Package the verified compiler twice
         run: |
           tools/release.sh dx.wasm release
@@ -109,10 +121,10 @@ jobs:
 
   bootstrap:
     needs: verify
+    name: bootstrap (${{ matrix.suite }})
     strategy:
       fail-fast: false
-      matrix:
-        suite: [wasm, commands]
+      matrix: ${{ fromJSON(needs.verify.outputs.linux) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -141,8 +153,13 @@ jobs:
         if: matrix.suite == 'wasm'
         run: node tests/bootstrap.mjs release/dx.wasm --candidate --native-wasm
       - name: Exercise the candidate in a clean native command suite
-        if: matrix.suite == 'commands'
-        run: node tests/bootstrap.mjs release/dx.wasm --commands-only
+        if: matrix.suite != 'wasm'
+        env:
+          COMMAND_GROUPS: ${{ matrix.groups }}
+        run: |
+          read -r -a groups <<< "$COMMAND_GROUPS"
+          test "${#groups[@]}" -gt 0
+          node tests/bootstrap.mjs release/dx.wasm --commands-only "${groups[@]}"
 
   publish:
     needs: [bootstrap, apple-silicon]

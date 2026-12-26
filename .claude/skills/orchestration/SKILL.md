@@ -66,6 +66,8 @@ For a process timeout, test both a slow sequence with steady replies and a worke
 If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../tests/test-host.mjs).
 For a [discovery timeout](../../../tests/self-host-suite.mjs), compare the Wasmtime heap option with the preceding application checks and time the first two module compilations separately.
 Check that shutdown preserves the first failing request and its diagnostic.
+When dividing [command checks](../../../tools/release-group.dx) across runners, compare the combined names with the full native inventory and keep all emission groups in one job.
+Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
 For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
 Rehearse the first [verification job](../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.

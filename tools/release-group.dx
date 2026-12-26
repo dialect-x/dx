@@ -1,0 +1,51 @@
+; @module
+; Divides the Linux release checks between independent runners.
+
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Names a release job and the command groups it receives in inventory order.
+(struct Suite [(suite text/T) (groups text/T)] :derive [json/Encode])
+
+(fn/private job [(name text/T)] text/T
+  (match name
+    ((:or "launcher" "local-compiler" "build-session" "check-session" "checkout-commands" "eval-terminal") "sessions")
+    ((:or "test-host" "component" "provider" "effect-model" "guide-examples") "integration")
+    ; Keep the complete emission suite together so it also checks the adapter.
+    (_ "commands")))
+
+(fn/private valid [(name text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length name)) (> at 0)
+    (match (text/code-unit-at name at)
+      ((:or (:range 97 122) (:range 48 57)) (valid name (+ at 1)))
+      (45 (and (> at 0) (valid name (+ at 1))))
+      (_ false))))
+
+(fn/private groups-for [(names (array/T text/T)) (label text/T)] (result/T Suite text/T)
+  (let groups (array/filter names (lambda [name] (text/= (job name) label)))
+    (if (= 0 (array/length groups)) (raise (text/format "Empty release job " label))
+      (variant _ Ok (new Suite label (text/join groups " "))))))
+
+; Assigns every distinct command group to one job and reserves a separate Wasm job.
+(fn suites [(names (array/T text/T))] (result/T (array/T Suite) text/T)
+  (let/* [
+    (_ (if (array/all names (lambda [name] (valid name 0))) () (raise "Invalid command group name")))
+    (_ (if (= (set/size (set/of-iter (iter/of-array names))) (array/length names)) ()
+      (raise "Duplicate command group")))
+    (sessions (try/result (groups-for names "sessions")))
+    (integration (try/result (groups-for names "integration")))
+    (commands (try/result (groups-for names "commands")))]
+    (variant _ Ok (array/literal Suite (new Suite "wasm" "") sessions integration commands))))
+
+; Writes the GitHub Actions matrix for the full native command inventory.
+(fn main [] unit/T
+  (match (suites (cli/args))
+    ((Err message) (do (cli/eprintln message) (cli/exit 1)))
+    ((Ok jobs) (match (json/write jobs)
+      ((Ok output) (cli/println output))
+      (_ (do (cli/eprintln "Invalid release matrix") (cli/exit 1)))))))
