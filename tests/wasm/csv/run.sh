@@ -9,6 +9,8 @@ compile_fixture writer.dx std/*.dx >"$work/writer.wasm"
 {
   binary_module writer
   echo '(assert_return (invoke "dense") (i32.const 393218))'
+  echo '(assert_return (invoke "repeated" (i32.const 2)) (i32.const 131072))'
+  echo '(assert_trap (invoke "repeated" (i32.const 32768)) "unreachable")'
   echo '(assert_trap (invoke "invalid" (i32.const 55296)) "unreachable")'
   echo '(assert_trap (invoke "invalid" (i32.const 57343)) "unreachable")'
 } >"$work/writer.wast"

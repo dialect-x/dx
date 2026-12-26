@@ -11,6 +11,7 @@ Use `(csv/write-row fields)` to produce text without a record terminator.
 The writer quotes fields containing comma, double quote, CR or LF and doubles each embedded quote.
 A zero-field row produces empty text.
 A single empty field produces two quote characters.
+The writer traps if the [encoded row](../../../../../docs/spec/xml.md) including commas and quotes exceeds 2147483647 UTF-16 units.
 Append LF or CRLF to delimit each record, including a zero-field row.
 See [csv-row.dx](../../../../../app/csv-row.dx).
 

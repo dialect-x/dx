@@ -32,7 +32,9 @@
   (if (= at (text/code-unit-length s)) at
     (let/* [
       (unit (text/code-unit-at s at))
-      (special (if (< unit 32) (or (= unit 10) (= unit 13)) (or (= unit 34) (= unit 44))))]
+      ; Comma is the highest code unit that requires quoting.
+      (special (and (<= unit 44)
+        (if (< unit 32) (or (= unit 10) (= unit 13)) (or (= unit 34) (= unit 44)))))]
       (if special
         (let size (quoted-end s at (+ (text/code-unit-length s) 2))
           (if (<= size 0) (trap) size))

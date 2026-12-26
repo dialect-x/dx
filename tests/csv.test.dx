@@ -18,6 +18,16 @@
       (text/= (csv/write-row (array/literal _ "")) "\"\"")
       (text/= (csv/write-row (array/literal _ "" "" plain "" "")) ",,abcabc,,"))))
 
+(test "CSV writer quotes only comma, double quote, CR and LF among single UTF-16 units"
+  (iter/all (iter/range 0 65536) (lambda [unit]
+    (let/* [
+      (field (ref/cast text/T (u16-array/literal unit)))
+      (actual (csv/write-row (array/literal _ field)))]
+      (match unit
+        (34 (text/= actual "\"\"\"\""))
+        ((:or 10 13 44) (text/= actual (text/format "\"" field "\"")))
+        (_ (ref/same actual field)))))))
+
 (test "CSV writer doubles adjacent quotes across supplementary characters and newlines"
   (let/* [
     (field (text/repeat "🙂\"\"\r,\n" 4097))
