@@ -45,6 +45,8 @@ For [source maps](references/test-migrations.md#compare-the-original-behavior), 
 For repeated lookups, verify that shifting all intervals by one byte changes the expected result.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
+Before merging a compiler or standard library change, run [the offline help check](../../../tools/offline-help.sh) on Linux with `--check` and the pinned seed.
+If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../tests/offline-help.sh) with Bash.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
 Include sizes just beyond a growth boundary to expose extra copies.
 When removing [text copies](../../../tests/text.test.dx), compare `ref/same` as well as contents on misses and empty inputs.
