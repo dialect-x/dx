@@ -22,14 +22,18 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.9.0) |
 | v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.10.0) |
 | v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.11.0) |
-| v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Next release](#v0120-release-milestone) |
-| v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [In development](#v0130-release-milestone) |
-| v0.14.0 | [Portable checkout builds](https://github.com/dialect-x/dx/milestone/15) | [Proposed](#v0140-release-milestone) |
+| v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.12.0) |
+| v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [Next release](#v0130-release-milestone) |
+| v0.14.0 | [Portable checkout builds](https://github.com/dialect-x/dx/milestone/15) | [In development](#v0140-release-milestone) |
 | v0.15.0 | [Tool archives without JavaScript](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
 | v0.16.0 | [Managed upgrades by version](https://github.com/dialect-x/dx/milestone/17) | [Proposed](#v0160-release-milestone) |
 | v0.17.0 | [Callbacks from generic static methods](https://github.com/dialect-x/dx/milestone/18) | [Proposed](#v0170-release-milestone) |
 | v0.18.0 | [Portable checkout tests](https://github.com/dialect-x/dx/milestone/19) | [Proposed](#v0180-release-milestone) |
 | v0.19.0 | [Portable checkout evaluation](https://github.com/dialect-x/dx/milestone/20) | [Proposed](#v0190-release-milestone) |
+| v0.20.0 | [WASI imports in portable tests](https://github.com/dialect-x/dx/milestone/21) | [Proposed](#v0200-release-milestone) |
+| v0.21.0 | [Offline installation and upgrades](https://github.com/dialect-x/dx/milestone/22) | [Proposed](#v0210-release-milestone) |
+| v0.22.0 | [Faster repeated script runs and checks](https://github.com/dialect-x/dx/milestone/23) | [Proposed](#v0220-release-milestone) |
+| v0.23.0 | [Faster repeated test runs](https://github.com/dialect-x/dx/milestone/24) | [Proposed](#v0230-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -151,6 +155,9 @@ Follow the [release example](../../releases/v0.11.0.md) to reproduce the downloa
 
 ## v0.12.0 release milestone
 
+The [candidate](https://github.com/dialect-x/dx/actions/runs/51990811134) and [release](https://github.com/dialect-x/dx/actions/runs/51991929521) passed the Linux and Apple Silicon checks at `8607c520`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.12.0) matched both local builds and the public compiler rebuilt itself byte for byte.
+
 Use the [order example](../../releases/v0.12.0.md) to check [returned callbacks](row-polymorphism.md) from one imported generic factory.
 
 - Use the same imported factory at two concrete data types with different host requirements.
@@ -234,6 +241,49 @@ Use [expression evaluation](evaluator.md) from a checkout without Node on Linux 
   Check a timed value and recovery after an invalid request.
 - Build only the helpers the session needs and compare them with the packaged modules.
   Keep the seed directory unchanged.
+
+## v0.20.0 release milestone
+
+Run [portable tests](tests.md#portable-test-execution) that import WASI Preview 1 functions.
+
+- Read the monotonic clock and its resolution, yield and verify that the runner grants no preopened directory.
+- Compare import diagnostics and traps with native execution.
+  Keep output from a module start function and distinguish a linking failure from a trap in the first test.
+- Check the same mixed sequence of failing and passing suites through a test session.
+  Run the clock example from the installed toolchain on Linux amd64 and Apple Silicon macOS.
+
+## v0.21.0 release milestone
+
+Reuse a verified tool archive without downloading it again.
+
+- Install with the [installer](../../install.sh) in a new home and upgrade through the installed launcher.
+  Pass a version, a saved digest and a local archive path containing spaces.
+- Block network tools and Node throughout the transaction.
+  Check the toolchain version, a sample command and a failed edit followed by a repair.
+- Reject a bad digest, a mismatched version and a broken archive.
+  Keep the previous launcher and any running commands usable after a failed upgrade.
+
+## v0.22.0 release milestone
+
+Shorten the path from an edit to a result for [installed commands](../guide/installation.md#working-without-node).
+
+- Measure a small script and a check with a new cache and again with the same inputs.
+  Report the runtime, host, sample count and cache state.
+- Match the result of a fresh compiler after changing a source, import, standard module or compiler.
+  Include an edit that preserves the file size and timestamp.
+- Discard a stale proof, a damaged module or an unsupported input layout.
+  Compare successful runs and diagnostics with Node blocked on Linux amd64 and Apple Silicon macOS.
+
+## v0.23.0 release milestone
+
+Make repeated [focused tests](tests.md#portable-test-execution) faster in a small external project.
+
+- Time the first invocation, a repeat and a dependency edit with the installed CLI.
+  Record compiler starts alongside the timings.
+- Exercise unfiltered and selected cases in both orders.
+  Reuse only a module built for the requested selection and run every selected case again.
+- Preserve stdout, stderr and test order across a failed edit and recovery.
+  Compare a damaged cache with a clean run and include execution with the system Bash on Apple Silicon.
 
 ## v0.5.1 release milestone
 

@@ -54,6 +54,7 @@ Check the emitted calls since a second caller can force indirect dispatch in a s
 When optimizing a shared parser, compare the stripped size of each reader alone and a neighboring reader that only shares the low-level decoder.
 Check [malformed inputs and fixed heap limits](../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
 When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
+For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
