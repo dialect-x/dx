@@ -4156,6 +4156,8 @@ async function checkLauncher() {
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
   for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'git', 'ln', 'mktemp', 'mv', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
+  // macOS publishes staged output with Perl's rename because BSD mv treats directories as containers.
+  if (process.platform === 'darwin') linkTool('perl')
   if (focus === '--previews') {
     if (previewHost) {
       // Leave Node out of the launcher's PATH for every value and stream.

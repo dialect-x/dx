@@ -2263,6 +2263,10 @@ async function checkDeadlines(timed, options, general, complete) {
   assert.deepEqual(mixed(), [timeout, answer])
 }
 
+function report(name, start) {
+  if (values.timings) console.error(`test-host/${name} ${((performance.now() - start) / 1000).toFixed(3)}s`)
+}
+
 async function scalarStream() {
   const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
     '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
@@ -2274,7 +2278,11 @@ async function scalarStream() {
   const reference = input => execFileSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
     ...evaluate.slice(1)], {...options, input})
   const scalarOutput = reference(input)
-  assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), scalarOutput)
+  // The first automatic selection rebuilds the checkout compiler before starting the worker.
+  // Give it the same cold start allowance as a changed compiler and keep the warm stream bounded.
+  const cold = performance.now()
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked, timeout: 60000}), scalarOutput)
+  report('checkout-eval', cold)
   assert.equal(execFileSync(launcher, ['eval', '--timeout', '100', ...evaluate.slice(1)], {...options, env: blocked}), scalarOutput)
   // The same compiler bytes and engine need just the worker even at a different compiler path.
   const log = join(cwd, 'compiler.calls')
@@ -2975,9 +2983,6 @@ try {
     .filter(group => group.length)
   mkdirSync(bin)
   writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
-  function report(name, start) {
-    if (values.timings) console.error(`test-host/${name} ${((performance.now() - start) / 1000).toFixed(3)}s`)
-  }
   if (checkout === cwd) {
     const start = performance.now()
     prepare()
