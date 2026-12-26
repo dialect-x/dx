@@ -4,6 +4,20 @@ set -eu
 unset CDPATH
 # The command grammar and path comparisons stay case-sensitive even when Bash inherits nocasematch.
 shopt -u nocasematch
+# Bash 3.2 can unwind function locals before a subshell runs its exit trap.
+# Keep the exact paths allocated by this process, independent of the caller's variables.
+cleanup_directories() {
+  rm -rf -- "${dx_cleanup_directories[@]}" </dev/null
+}
+cleanup_on_exit() {
+  dx_cleanup_directories=("$@")
+  trap cleanup_directories EXIT
+}
+# With several names, Bash 3.2 can report success when only the last command exists.
+commands_available() {
+  local tool
+  for tool in "$@"; do type -P "$tool" >/dev/null || return 1; done
+}
 # Keep help and invalid requests on the same inspection syntax.
 inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
@@ -279,7 +293,12 @@ cached_inputs() {
   # Read the path list once and check each basename with the same ASCII grammar as saveProof.
   local -a inputs
   local LC_ALL=C leaf nested=
-  builtin mapfile -t inputs < "$base.inputs" || return 1
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    builtin mapfile -t inputs < "$base.inputs" || return 1
+  else
+    inputs=()
+    while IFS= read -r name || [[ -n $name ]]; do inputs+=("$name"); done < "$base.inputs" || return 1
+  fi
   proof=${inputs[0]-}
   if [[ $mode == test && -n ${filter_hint-} ]]; then
     [[ $proof == "$filter_hint "* ]] || return 1
@@ -326,7 +345,7 @@ cached_inputs() {
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
     local actual
-    if [[ ${1-} == --parallel && ${#files[@]} -ge 64 ]]; then
+    if [[ ${1-} == --parallel && ${#files[@]} -ge 64 && -n ${BASHPID-} ]]; then
       if [[ ${2-} == --capture ]]; then
         # The digest and the caller's input list must use the same private record.
         local record=$run_module.$BASHPID.$RANDOM.inputs
@@ -352,7 +371,7 @@ cached_inputs() {
 }
 stream_work() {
   work=$(exec mktemp -d "${1:-${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX}" 2>/dev/null) || return 1
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_on_exit "$work"
 }
 # An optional hint selects a proof and may belong to another checkout.
 entry_hint() {
@@ -516,7 +535,7 @@ bootstrap_session() {
   local cache=${DX_CACHE_DIR:-$repo/_build} mode=run local_seed= entry=$repo/compiler/lookup.dx compiler_choice=default
   release_stream_tool
   work=
-  [[ ! -L $repo/compiler ]] && type -P sha256sum wasm-tools mv rm >/dev/null || return 2
+  [[ ! -L $repo/compiler ]] && commands_available sha256sum wasm-tools mv rm || return 2
   if [[ $cache != /* || /$cache/ == */../* ]] ||
       ! mkdir -p -- "$cache/dx-run-v1" "$cache/dx-compiler-v1" 2>/dev/null ||
       ! stream_work "$cache/.bootstrap-XXXXXXXX"; then
@@ -566,7 +585,7 @@ save_host_command() (
   local cache=${cache%/*}/$header stage
   local path=$cache/${base##*/}
   mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.host.XXXXXXXX") || exit 1
-  trap 'rm -rf -- "$stage"' EXIT
+  cleanup_on_exit "$stage"
   cp -- "$run_module" "$stage/command" &&
     printf '%s\n' "${message#*$'\n'}" >"$stage/inputs" &&
     mv -fT -- "$stage/command" "$path.wasm" && mv -fT -- "$stage/inputs" "$path.inputs"
@@ -619,7 +638,7 @@ refresh_file() (
   fi
   [[ ( -n $first_proof || -f $base.inputs ) && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
-    type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || exit 2
+    commands_available wasmtime mktemp cp mv rm && stream_arguments "$entry" "$repo" "$standalone" || exit 2
   if [[ $mode != check ]]; then
     type -P wasm-tools >/dev/null || exit 2
     local host=$repo/lib/build-host
@@ -644,7 +663,7 @@ refresh_file() (
     [[ $cache != */../* ]] && mkdir -p -- "$cache" 2>/dev/null || exit 2
   fi
   work=$(mktemp -d "$cache/.$mode.XXXXXXXX" 2>/dev/null) || exit 2
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_on_exit "$work"
   if [[ -n $local_seed ]]; then
     prepare_checkout "$work/dx.wasm" --capture || exit $?
     # The first line covers the private copy, which the seed and checkout inputs already identify.
@@ -964,14 +983,14 @@ stdin_workspace() {
   local requested=$1 tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
   if [[ -n $requested ]]; then workspace_root "$requested" || return 1; fi
   [[ $repo != *::* && ! -L $repo/tools/standalone.mjs && $tmp == /* ]] &&
-    type -P wasmtime mktemp cat rm >/dev/null &&
+    commands_available wasmtime mktemp cat rm &&
     work=$({ cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]] && cd -P -- "$tmp" &&
       [[ $PWD != *::* ]] && mktemp -d "${PWD%/}/dx-stdin-XXXXXXXX"; } 2>/dev/null) || return 1
   if [[ -z $requested ]] && ! root=$(mktemp -d "$work/root.XXXXXXXX" 2>/dev/null); then
     rm -rf -- "$work"
     return 1
   fi
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_on_exit "$work"
 }
 # Only leading parent components can be removed before following directory links.
 # Start at a physical working directory so the compiler and host agree on the caller.
@@ -1354,7 +1373,7 @@ verified_checkout() {
   local cache=${DX_CACHE_DIR:-$repo/_build} snapshot
   if [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* && /$cache/ != */../* &&
         -f $repo/tools/local-compiler.mjs && ! -L $repo/tools/local-compiler.mjs ]] &&
-     type -P cmp rm >/dev/null && stream_work && cached_checkout "$work/dx.wasm" --capture 2>/dev/null; then
+     commands_available cmp rm && stream_work && cached_checkout "$work/dx.wasm" --capture 2>/dev/null; then
     published=$cache/dx-compiler-v1/${snapshot%% *}.wasm
     [[ -f $published && ! -L $published ]] && cmp -s "$work/dx.wasm" "$published"
   else
@@ -1629,7 +1648,7 @@ package_index_command() (
   local -a identity=() git=()
   local -A contracts=()
   work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_on_exit "$work"
   provider_dependency_query "$compiler" "$root" "$dir" --package-index "$nickname" >"$work/frame"
   source "$repo/tools/component-command.sh"
   prepare_component_reader component-report "$compiler"
@@ -1722,8 +1741,7 @@ publish_pinned_provider() (
 )
 
 dependencies() {
-  # A failing command can unwind the function before the EXIT trap cleans up.
-  work=
+  local work=
   if [[ $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ]]; then
     source "$repo/tools/command-help.sh" direct "$mode"
     exit 0
@@ -2029,7 +2047,7 @@ if [[ $mode == inspect || $prebuilt == 1 ]]; then
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   [[ -f $sdk/lib/libwasmtime.so ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
   work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_on_exit "$work"
   "${CC:-cc}" -O2 -I"$sdk/include" "$repo/tools/capability-host.c" "$sdk/lib/libwasmtime.so" -Wl,-rpath,"$sdk/lib" -ldl -o "$work/host"
   "$work/host" "$mode" "$@"
   exit
@@ -2465,7 +2483,7 @@ query_stdin() {
     if [[ -x $host && -f $host && ! -L $host ]]; then
       relay=("$host" --stream)
     elif [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]] &&
-      type -P bash mkdir mkfifo env timeout head wc od >/dev/null; then
+      commands_available bash mkdir mkfifo env timeout head wc od; then
       relay=(bash "$repo/tools/scalar-stream.sh" "$work")
     fi
   fi
@@ -2744,7 +2762,14 @@ stage_output() {
   [[ $mode == build && -n $output &&
      $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
   if [[ $output == */* ]]; then directory=${output%/*}/; fi
-  { exec {fd}<"$directory"; } 2>/dev/null || return 1
+  if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 1) )); then
+    { exec {fd}<"$directory"; } 2>/dev/null || return 1
+  else
+    # Before Bash 4.1 a redirection needs a literal descriptor number.
+    [[ ! -L /proc/$$/fd/9 && -d $directory && -r $directory ]] || return 1
+    { exec 9<"$directory"; } 2>/dev/null || return 1
+    fd=9
+  fi
   parent=/proc/${BASHPID:-$$}/fd/$fd
   work=$(mktemp -d "$parent/.dx-build-XXXXXXXX" 2>/dev/null) || return 1
   output_parent=$parent
@@ -2765,7 +2790,7 @@ elif [[ -n $buffer_label ]]; then
   exit 1
 else
   stage_output || work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_on_exit "$work"
 fi
 # A mapped command is reusable only with its original source names and marker stream.
 cached_trace() {
@@ -2796,7 +2821,7 @@ save_trace() (
   else
     # Older mv versions and separate cache mounts need a private stage beside the record.
     stage=$(mktemp -d "$cache/.trace.XXXXXXXX") || exit 1
-    trap 'rm -rf -- "$stage"' EXIT
+    cleanup_on_exit "$stage"
     cp -- "$work/trace.frames" "$work/trace.inputs" "$stage/" &&
       mv -fT -- "$stage/trace.frames" "$base.frames" && mv -fT -- "$stage/trace.inputs" "$base.inputs"
   fi
@@ -2810,7 +2835,7 @@ mapped_compile() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
      ( $name == *.dx || $name != *.* ) && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && proof_directory "$root" &&
-    type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
+    commands_available wasmtime wasm-tools head && stream_arguments "$entry" "$repo" || return 1
   # Only loose scripts have an extensionless entry outside the library manifest.
   if [[ $name != *.dx ]]; then
     [[ ! -e $root/lib.dx ]] && has_shebang "$entry" || return 1
@@ -2843,7 +2868,7 @@ mapped_compile() {
   fi
   mapped_root=$root
   if (( ${#source[@]} == 2 )) && [[ $query == mapped-build && $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
-     type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
+     commands_available sha256sum cp mkdir mv && key=$(printf '%s' "$entry" | sha256sum); then
     # A checkout verifies the mapper and guest independently against private copies.
     if [[ $1 == --stream && -f $repo/tools/bootstrap.sh && -d $cache ]]; then
       local mapper hit=
@@ -3155,7 +3180,7 @@ copy_core() (
   if [[ $standalone != /* ]]; then standalone=$PWD/$standalone; fi
   CDPATH= cd -P -- "$directory" || exit 1
   stage=$(mktemp -d ./.dx-build-XXXXXXXX) || exit 1
-  trap 'rm -rf -- "$stage"' EXIT
+  cleanup_on_exit "$stage"
   cp -- "$source" "$stage/output" || exit 1
   replace_core "$stage/output" "${output##*/}"
 )

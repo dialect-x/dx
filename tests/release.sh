@@ -18,6 +18,7 @@ verify_release() (
   fi
 )
 verify_release
+bash "$tests/release-downloads.sh" "$release"
 bash "$tests/seed.sh" "$release/dx.wasm"
 # Exercise the bootstrap argument checks without granting a valid seed.
 reject_output() {

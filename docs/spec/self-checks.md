@@ -47,6 +47,8 @@ Cover build, run, test discovery, checking, type and definition queries, depende
 Check the full conformance suite including failing programs, diagnostic locations and host behavior.
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
+Rehearse on the release runners with a [numbered candidate](organization.md) such as `v0.5.1-rc.1`.
+These tags run the full checks and skip the publication job.
 Pushing a `vMAJOR.MINOR.PATCH` tag starts the [release workflow](../../.github/workflows/compiler-release.yml) to build, verify and publish the candidate.
 The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
 
@@ -62,6 +64,8 @@ On Linux amd64 with multiple CPUs, both jobs run at once with separate temporary
 Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to request parallel execution.
 The project check covers source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
 The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
+The [download check](../../tools/check-release.sh) compares all four public files with the tested package on both the tagged and latest routes.
+If publication succeeded and download verification failed, retry the failed job to check the existing release.
 Downloads from the latest release channel check `dx.wasm.sha256` before execution.
 The [bootstrap test](../../tests/bootstrap.mjs) requires that candidate to reproduce its own bytes.
 It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.

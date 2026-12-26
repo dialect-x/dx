@@ -136,7 +136,7 @@ component_snapshot() {
   # Cache publication is optional even for an installation on a read-only volume.
   (
     mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.stage-XXXXXXXX") || exit 1
-    trap 'rm -rf -- "$stage"' EXIT
+    cleanup_on_exit "$stage"
     digest=$(sha256sum <"$work/frame") &&
       { printf '%s %s\n' "$key" "$digest" && cat "$work/frame"; } >"$stage/record" &&
       mv -fT -- "$stage/record" "$record"
@@ -254,6 +254,7 @@ component_adapters() {
   if [[ $action == --write-adapters ]]; then stage=$(mktemp -d -- "$dir/.dx-adapters-XXXXXXXX")
   else stage=$(mktemp -d)
   fi
+  cleanup_on_exit "$work" "$stage"
   while IFS= read -r -d '' name && IFS= read -r -d '' content; do
     printf '%s' "$content" >"$stage/$name"
     names+=("$name")
@@ -338,11 +339,12 @@ component_publish() (
   dir=$(component_output_directory "$output/builds")
   dir=${dir%/builds}
   transaction=$(mktemp -d -- "$dir/.dx-provider-XXXXXXXX")
-  trap 'if [[ -n $generation ]]; then rm -rf -- "$generation"; fi; rm -rf -- "$transaction"' EXIT
+  cleanup_on_exit "$transaction"
   key=$(printf '%s' "${transaction##*-}" | od -An -tx1 | tr -d '[:space:]')
   folder=$dir/builds/$key
   mkdir -- "$folder"
   generation=$folder
+  cleanup_on_exit "$generation" "$transaction"
   local digests=
   if (( $# )); then digests=$transaction/digests; fi
   component_artifacts "$inventory" "$report" "$decoder" "$generation" "" "$digests" "$contract" >"$transaction/checked"
@@ -355,7 +357,7 @@ component_publish() (
     echo "Invalid provider output inventory: $dir/artifacts.json" >&2
     return 1
   fi
-  generation=
+  cleanup_on_exit "$transaction"
   mv -f -- "$transaction/artifacts.json" "$dir/artifacts.json"
 )
 
@@ -608,7 +610,7 @@ component_command() (
   world=$2
   shift 2
   work=$(mktemp -d)
-  trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
+  cleanup_on_exit "$work"
   if [[ -n $plan_file ]]; then
     if [[ -L $plan_file || ! -f $plan_file || ! -r $plan_file ]]; then
       echo "Expected a readable regular composition plan: $plan_file" >&2
@@ -728,6 +730,7 @@ component_command() (
         "${wasm_runner[@]}" "$decoder" --provider-build-frame "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/argv"
       build_dir=$(component_output_directory "$publish")
       stage=$(mktemp -d -- "$build_dir/.dx-build-XXXXXXXX")
+      cleanup_on_exit "$work" "$stage"
       component_run_builder "$work/argv" "$stage" "${plan[@]:0:4}"
       candidate=$stage/artifacts.json
       action=--check-provider-artifacts
@@ -855,6 +858,7 @@ component_command() (
       exit 0
     fi
     stage=$(mktemp -d -- "$(dirname -- "$output")/.dx-component-XXXXXXXX")
+    cleanup_on_exit "$work" "$stage"
     cat "$work/$artifact" >"$stage/result"
     mv -fT -- "$stage/result" "$output"
   fi
@@ -874,11 +878,11 @@ use_component_bundle() (
   local bundle work run_module action=$2 request=--bundle-component
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
     { echo 'Component bundles require the native Linux amd64 launcher.' >&2; exit 2; }
-  type -P wasmtime wasm-tools >/dev/null || { echo 'Component bundles require Wasmtime and wasm-tools on PATH.' >&2; exit 1; }
+  commands_available wasmtime wasm-tools || { echo 'Component bundles require Wasmtime and wasm-tools on PATH.' >&2; exit 1; }
   bundle=$(cd -P -- "$1" && pwd -P)
   [[ $bundle != *::* ]] || { echo 'Expected a bundle directory without :: in its path.' >&2; exit 1; }
   work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_on_exit "$work"
   prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
   mkdir -- "$work/verified"
   if [[ $action == plan ]]; then request=--bundle-report; fi
@@ -921,7 +925,7 @@ component_bundle() (
     exit 1
   fi
   stage=$(mktemp -d -- "$dir/.dx-component-XXXXXXXX")
-  trap 'rm -rf -- "$stage"' EXIT
+  cleanup_on_exit "$stage"
   if [[ $kind == compose-bundle ]]; then
     roles=(component composition-plan)
     (component_target "$compiler" "$workspace" "$entry" "$stage" "$kind" "$target" "$@")

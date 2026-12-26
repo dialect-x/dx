@@ -498,7 +498,10 @@ query_session() {
 
 # Retry a short copy from the complete revision through the original descriptor.
 copy_revision() {
-  { cat < "$1" >| "$2"; } 2>/dev/null || command -p cat < "$1" >| "$2"
+  { cat < "$1" >| "$2"; } 2>/dev/null && return 0
+  # Bash 3.2 can reuse the failed command's cached path even with command -p.
+  hash -r 2>/dev/null || :
+  command -p cat < "$1" >| "$2"
 }
 # Keep binary and oversized batches in private files when in-memory staging is unavailable.
 stage_format_files() {
@@ -574,7 +577,7 @@ format_files() (
   # Dynamic file descriptors and empty arrays under nounset require Bash 4.4 or newer.
   [[ $OSTYPE == linux* && -d /proc/self/fd ]] &&
     (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4 )) &&
-    type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" || exit 4
+    commands_available wasmtime mktemp rm cat stat && stream_arguments "$@" || exit 4
   stream_regular_files "$@" || exit 4
   if can_frame_sources; then
     prepare_formatter "$selected" || exit 1
@@ -781,7 +784,7 @@ stage_edit() {
 format_file() {
   local work= run_module failure=1 checked=
   [[ $OSTYPE == linux* && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
-    stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
+    stream_arguments "$@" && commands_available wasmtime mktemp rm cat cmp wc || return 0
   stream_work || return 0
   prepare_formatter "" || exit 1
   if { exec 3< "$1"; } 2>/dev/null; then

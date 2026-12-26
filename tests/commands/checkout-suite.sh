@@ -2,9 +2,21 @@
 # Checks portable saved suites, filter reuse and dependency edits with only a seed in lib.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
+# An unavailable test host forces the fallback even for discovery with no arguments.
+: >lib/test-host
+cat >bin/node <<'NODE'
+#!/bin/sh
+case $1 in */tools/test.mjs) shift ;; *) exit 92 ;; esac
+echo "$#"
+for arg do printf '<%s>\n' "$arg"; done
+NODE
+chmod +x bin/node
+PATH="$work/bin:$PATH" invoke 0 $'0\n' test
+PATH="$work/bin:$PATH" invoke 0 $'3\n<--filter>\n<>\n<two words.test.dx>\n' test --filter '' 'two words.test.dx'
+rm lib/test-host
+"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
 export DX_CACHE_DIR="$work/cache"
 mkdir -p "$DX_CACHE_DIR/dx-test-v1"
 printf untouched >"$DX_CACHE_DIR/dx-test-v1/marker"

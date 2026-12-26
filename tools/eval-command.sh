@@ -127,10 +127,19 @@ expression_edit() {
   return "$result"
 }
 
-# A second line while a value is running also wakes the native watchdog.
+# Queue the cancellation after the expression so the watchdog can interrupt that value.
+expression_cancel_value() {
+  if [[ -z $type && -n $submitted && $interrupted == pending ]]; then
+    interrupted=sent
+    printf ':cancel\n' >&3
+  fi
+}
+
 expression_interrupt() {
-  if [[ -z $interrupted && -z $type ]]; then printf ':cancel\n' >&3; fi
-  interrupted=1
+  if [[ -z $interrupted ]]; then
+    interrupted=pending
+    expression_cancel_value
+  fi
   printf '\n'
 }
 
@@ -151,13 +160,14 @@ expression_terminal() {
     wait "$pid" || :
     return 0
   fi
-  local settings editing= key prefix=
+  local settings editing= key prefix= submitted=
   settings=$(stty -g)
-  trap 'if [[ -n ${editing:-} ]]; then stty "$settings" || :; fi; rm -rf -- "$work"' EXIT
+  trap 'if [[ -n ${editing:-} ]]; then stty "$settings" || :; fi; cleanup_directories' EXIT
   # Append a quoted interrupt character at the end of the edit and accept it.
   set -o emacs
   bind '"\C-c":"\C-e\C-v\C-c\C-m"'
   while :; do
+    submitted=
     if [[ -z $pasted ]]; then
       status=0
       expression_edit || status=$?
@@ -174,6 +184,8 @@ expression_terminal() {
     line=${pasted%%$'\n'*}
     pasted=${pasted#*$'\n'}
     printf '%s\n' "$line" >&3 || { status=1; break; }
+    submitted=1
+    expression_cancel_value
     # Ctrl+C just after Enter may already be queued as a complete terminal record.
     # Preserve complete lines typed ahead while terminal settings were changing.
     while [[ -z $interrupted ]] && read -t 0 && IFS= read -r -n 1 -t 0.1 key; do
@@ -288,7 +300,7 @@ expression_query() {
         runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} ${deadline:+--timeout "$deadline"})
       fi
     else
-      type -P head od >/dev/null || return 0
+      commands_available head od || return 0
       if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
     fi
   fi
@@ -317,23 +329,24 @@ expression_query() {
     fi
   fi
   if [[ -n $terminal || -f $repo/tools/bootstrap.sh ]] || (( ! ${#runtime[@]} )); then
-    [[ ${TMPDIR:-/tmp} == /* ]] && type -P mktemp rm cat >/dev/null || return 0
+    [[ ${TMPDIR:-/tmp} == /* ]] && commands_available mktemp rm cat || return 0
     work=$(mktemp -d 2>/dev/null) || return 0
-    local verifier=
-    trap 'if [[ -n $verifier ]]; then wait "$verifier" || :; fi; rm -rf -- "$work"' EXIT
+    dx_eval_verifier=
+    cleanup_on_exit "$work"
+    trap 'if [[ -n $dx_eval_verifier ]]; then wait "$dx_eval_verifier" || :; fi; cleanup_directories' EXIT
     if [[ -f $repo/tools/bootstrap.sh ]] && (( ${#runtime[@]} )); then
       # The native host and the checkout compiler have independent inputs.
       "$repo/tools/test-host.sh" "${verify[@]}" </dev/null 2>/dev/null &
-      verifier=$!
+      dx_eval_verifier=$!
     fi
     if [[ -n $local_seed ]]; then checkout_for_query </dev/null; fi
-    if [[ -n $verifier ]]; then
-      if ! wait "$verifier"; then
+    if [[ -n $dx_eval_verifier ]]; then
+      if ! wait "$dx_eval_verifier"; then
         rm -rf -- "$work"
         trap - EXIT
         return 0
       fi
-      verifier=
+      dx_eval_verifier=
     fi
   fi
   local query=eval-type
