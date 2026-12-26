@@ -57,14 +57,24 @@ When timing the same Wasm gives different results across runs, repeat both versi
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
+For new launcher dependencies, run [the direct build checks](../../../tests/launcher.mjs) with `--compiler FILE.wasm --builds`.
+They exercise the installed launcher on a private path that must include each required utility.
 For [WIT reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
 The archive ships prebuilt helpers and can pass even when the checkout cannot build them.
 For a [Bash 3.2 test run](../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
-An unset array in a subshell can leave the outer command reporting success without running a test.
+For a [checkout launcher change](../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
+Check stderr and fallback calls even when the full test output matches.
+Use explicit exits for failed `[[ ... ]]` assertions and call subshells through named functions because Bash 3.2 can ignore both failures under `set -e`.
+Break a [release example](../../../tests/release-loop.sh) locally and check that both the installer and external project stop at the changed output.
 For a [line protocol](../../../tests/portable-check.sh) behind a shell, wait for a reply to CR before writing LF and include NUL followed by a digit.
 Compare the exact replies with the previous host because Bash can silently join the bytes on either side of NUL.
 For a [terminal interrupt](../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
 For an [installer change](../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
+Use a linked `TMPDIR` and check relative and absolute source names through a linked project directory with Node blocked.
+For a [binary session](../../../tests/portable-check.sh), send adjacent payloads in one write and check the final delimiter on both platforms.
+Include the failing command or missing reply in a timeout diagnostic so the next run can isolate the stalled exchange.
+For launcher path changes, repeat [the standard library checks](../../../tests/build-session.mjs) in both the checkout and the installed package.
+Compare a link to the library itself with a direct library under a linked installation home.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
 If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../tests/test-host.mjs).
@@ -72,6 +82,8 @@ For a [discovery timeout](../../../tests/self-host-suite.mjs), compare the Wasmt
 Check that shutdown preserves the first failing request and its diagnostic.
 When dividing [command checks](../../../tools/release-group.dx) across runners, compare the combined names with the full native inventory and keep all emission groups in one job.
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
+For a timeout on the first checkout request, repeat the hosted groups with a cold engine cache and the same worker count on fewer CPUs.
+Time automatic compiler selection separately from the warm requests before changing a deadline.
 For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
 Rehearse the first [verification job](../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.

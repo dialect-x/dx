@@ -19,13 +19,17 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.6.0) |
 | v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.7.0) |
 | v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.8.0) |
-| v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Next release](#v090-release-milestone) |
-| v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [In development](#v0100-release-milestone) |
-| v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Proposed](#v0110-release-milestone) |
+| v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.9.0) |
+| v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Next release](#v0100-release-milestone) |
+| v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [In development](#v0110-release-milestone) |
 | v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Proposed](#v0120-release-milestone) |
 | v0.13.0 | [Repeatable installs by version](https://github.com/dialect-x/dx/milestone/14) | [Proposed](#v0130-release-milestone) |
 | v0.14.0 | [Portable checkout builds](https://github.com/dialect-x/dx/milestone/15) | [Proposed](#v0140-release-milestone) |
 | v0.15.0 | [Tool archives without JavaScript](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
+| v0.16.0 | [Managed upgrades by version](https://github.com/dialect-x/dx/milestone/17) | [Proposed](#v0160-release-milestone) |
+| v0.17.0 | [Callbacks from generic static methods](https://github.com/dialect-x/dx/milestone/18) | [Proposed](#v0170-release-milestone) |
+| v0.18.0 | [Portable checkout tests](https://github.com/dialect-x/dx/milestone/19) | [Proposed](#v0180-release-milestone) |
+| v0.19.0 | [Portable checkout evaluation](https://github.com/dialect-x/dx/milestone/20) | [Proposed](#v0190-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -95,6 +99,9 @@ The [effect checker](row-polymorphism.md) puts both captured callbacks’ host r
 - Check the installed example on both platforms and exercise the runtime clock grant on Linux amd64.
 
 ## v0.9.0 release milestone
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/51970667377) and [release](https://github.com/dialect-x/dx/actions/runs/51975159936) passed the Linux and Apple Silicon checks at `bfeed930`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.9.0) matched both local builds and the public compiler rebuilt itself byte for byte.
 
 Use the [shipment example](../../releases/v0.9.0.md) to check the installed command on Linux amd64 and Apple Silicon macOS without Node or npm.
 
@@ -175,6 +182,48 @@ Remove JavaScript from the [portable archive](../guide/installation.md#working-w
   Exercise automatic and explicit compiler selection and retain diagnostics for unsupported combinations.
 - Upgrade a previous installation with an open session and reproduce the published tools from the new seed.
   Compare archive size and cold command latency with the previous release.
+
+## v0.16.0 release milestone
+
+Switch a [managed installation](../guide/installation.md) to the toolchain used by a teammate or a build server.
+
+- Select a published version with `dx upgrade --release vX.Y.Z` and verify its compiler and archive.
+  Check a saved archive checksum even when the requested version is active.
+- Reject an invalid version, a failed download and a wrong checksum while keeping the current toolchain usable.
+- Keep an existing session running during the switch.
+  Run an ordinary upgrade and verify that it follows the latest stable release again.
+
+## v0.17.0 release milestone
+
+Track host effects when a generic static method returns a callback.
+
+- Call the same method with two concrete data types in both orders.
+  Compare the inferred effects with the selected implementation.
+- Distinguish effects incurred while building the callback from those incurred when invoking it.
+  Reject a bound that omits a required host operation.
+- Compare compiler decisions and observable results with an independent model.
+  Verify that the model detects a deliberately incorrect prediction.
+
+## v0.18.0 release milestone
+
+Run [checkout tests](tests.md#portable-test-execution) without Node on Linux amd64 and Apple Silicon macOS.
+
+- Start with just the pinned seed in `lib/`.
+  Check saved files, unsaved input, directory discovery, listings, Markdown examples and a resident test session.
+- Compare the discovered names and reports with the ordinary test run.
+  Check startup diagnostics and record any attempt to launch Node.
+- Break a compiler input and confirm that automatic selection reports the error while a supplied compiler still runs the same test.
+
+## v0.19.0 release milestone
+
+Use [expression evaluation](evaluator.md) from a checkout without Node on Linux amd64 and Apple Silicon macOS.
+
+- Check a scalar, a text result and an array with automatic and explicit compiler selection.
+  Compare plain lines and JSON replies with the installed command.
+- Use a standard library import and verify that the expression receives no filesystem grants.
+  Check a timed value and recovery after an invalid request.
+- Build only the helpers the session needs and compare them with the packaged modules.
+  Keep the seed directory unchanged.
 
 ## v0.5.1 release milestone
 
