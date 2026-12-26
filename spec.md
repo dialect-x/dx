@@ -61,6 +61,7 @@ Compare [generic layout checks](bench/generics.md#generic-layouts) with `bench/g
 Run the [prefix benchmark](bench/workloads.md#stored-prefix-lookup) with `./dx run --allow-clock bench/prefix.dx`.
 Use `iter/zip-longest` to [align unequal streams](.claude/skills/dx/references/standard-library/lookahead.md) without losing trailing items.
 The [fallible array operations](.claude/skills/dx/references/standard-library/results.md#collecting-results) grow the output as calls succeed so early failures can return before a large allocation.
+The [array filters](.claude/skills/dx/references/standard-library/packed.md#array-traversal) also grow as they find matches and keep the original order in a single pass.
 Use [paste](docs/guide/filters.md#join-two-inputs-by-line) to pair lines with `cli/file-lines` and `iter/try-zip-longest`.
 Use [option/transpose and result/transpose](.claude/skills/dx/references/standard-library/results.md#transposing-nested-options-and-results) to exchange nested wrappers while preserving errors.
 Use `source-map/segments` to [inspect mapped call positions](bench/emission.md#repeated-call-positions) with `bench/call-positions.sh`.
@@ -165,8 +166,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Bound the space used by sparse array filters when the first match occurs near the start of a long input.
-Check one-pass callbacks, input mutations, dense results and tree shaking.
+Add `array/partition` to split an array in one pass while preserving the order on each side.
+Use it for the compiler's direct and projected callback dependencies and check the printed effects.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

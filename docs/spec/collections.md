@@ -37,7 +37,7 @@ The [source map reader](../../tools/source-map.dx) uses `array/map-indexed` to n
 [`array/try-map-indexed`](../../.claude/skills/dx/references/standard-library/results.md#collecting-results) supplies each index before its element so [JSON decoders](../../std/json.dx) and [JSON-RPC clients](../../std/jsonrpc.dx) can identify the first invalid input.
 The outputs of `array/try-init`, `array/try-map` and `array/try-map-indexed` grow as calls succeed.
 Each operation checks the callback result before reserving more slots and caps capacity at the requested length.
-The [small heap check](../../tests/wasm/arrays/early-error.dx) exercises a failure at index one when the full output cannot fit.
+The [small heap check](../../tests/wasm/arrays/small-heap.dx) exercises a failure at index one when the full output cannot fit.
 The [traversal tests](../../tests/array-traversal.test.dx) cover later writes, empty inputs and failures across growth boundaries.
 The [batch tests](../../tests/jsonrpc.test.dx) distinguish missing fields from explicit nulls and check the original response index.
 Run `tests/run-wasm.sh jsonrpc` to verify [pending request identity and exact batch replies](../../tests/wasm/jsonrpc/check.dx) across Wasm modules.
@@ -56,6 +56,8 @@ The copy preserves iteration order and bucket placement without hashing or compa
 The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
 
 [`array/filter-map`](../../.claude/skills/dx/references/standard-library/packed.md#array-traversal) transforms each element once, collecting the values in `Some` and skipping `None`.
+`array/filter`, `array/filter-indexed` and `array/filter-map` grow the output with the matches and trim spare slots after the last call.
+The [small heap fixture](../../tests/wasm/arrays/small-heap.dx) retains only the first and last of 524,288 elements.
 [Traversal tests](../../tests/array-traversal.test.dx) exercise mutations, nullable elements and long runs of skipped values.
 The [selector](../../std/selector.dx) uses it to collect written declaration names.
 

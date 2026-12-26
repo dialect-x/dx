@@ -126,6 +126,7 @@ Use `iter/filter` when consumption should be lazy.
 
 `(array/filter-map items transform)` calls `transform` once per slot in index order.
 It collects the contents of `Some` and skips `None` in a single traversal.
+All three filters reserve space as they find matches, so a sparse result uses space proportional to the number of retained items.
 For example, `(array/filter-map (array/literal _ "42" "?" "-7") text/parse-i32)` yields an array containing `42` and `-7`.
 Use `iter/filter-map` for a lazy stream.
 

@@ -108,9 +108,9 @@
     (if (= count (array/length out)) out (copy-range out 0 count))
     (let item (array/get items index)
       (if (! (keep index item)) (filter-from items keep out (+ index 1) count)
-        ; The first retained item seeds space for the remaining suffix.
-        (if (= count 0)
-          (filter-from items keep (array/repeat item (- (array/length items) index)) (+ index 1) 1)
+        (if (= count (array/length out))
+          (let limit (+ count (- (array/length items) index))
+            (filter-from items keep (extend-output out count limit item) (+ index 1) (+ count 1)))
           (do (array/set out count item)
             (filter-from items keep out (+ index 1) (+ count 1))))))))
 
@@ -130,8 +130,9 @@
     (match (transform (array/get items index))
       ((None) (filter-map-from items transform out (+ index 1) count))
       ((Some value)
-        (if (= count 0)
-          (filter-map-from items transform (array/repeat value (- (array/length items) index)) (+ index 1) 1)
+        (if (= count (array/length out))
+          (let limit (+ count (- (array/length items) index))
+            (filter-map-from items transform (extend-output out count limit value) (+ index 1) (+ count 1)))
           (do (array/set out count value)
             (filter-map-from items transform out (+ index 1) (+ count 1))))))))
 
@@ -140,13 +141,14 @@
 (fn (filter-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (array/T B)
   (filter-map-from items transform (array/literal B) 0 0))
 
+(fn/private output-capacity [(used i32/T) (limit i32/T)] i32/T
+  (if (= used 0) (if (< limit 16) limit 16)
+    ; Grow fourfold while the new capacity stays well below the limit without overflowing.
+    (if (< used (i32/shift-right-unsigned limit 3)) (* used 4) limit)))
+
 (fn/private (extend-output B) [(out (array/T B)) (index i32/T) (length i32/T) (item B)] (array/T B)
   (if (< index (array/length out)) (do (array/set out index item) out)
-    (let/* [
-      ; Cap growth at the requested length without overflowing on a doubled index.
-      (capacity (if (= index 0) (if (< length 16) length 16)
-        (if (< index (- length index)) (* index 2) length)))
-      (grown (array/repeat item capacity))]
+    (let grown (array/repeat item (output-capacity index length))
       (do (array/copy grown 0 out 0 index) grown))))
 
 (fn/private (try-init-rest B E) [(length i32/T) (make (-> i32/T (result/T B E)))

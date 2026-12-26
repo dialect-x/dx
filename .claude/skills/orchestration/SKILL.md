@@ -40,6 +40,8 @@ For host imports, verify the number, order and types of both parameters and resu
 When several instructions share an opcode, redirect a metadata entry to another matching opcode and verify that the site check fails.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
+For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
+Include sizes just beyond a growth boundary to expose extra copies.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 
 ## Sample quality

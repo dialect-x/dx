@@ -1,4 +1,5 @@
 (import std/array)
+(import std/option)
 (import std/result)
 
 (fn/private stop [(index i32/T)] (result/T i64/T i32/T)
@@ -24,3 +25,20 @@
             ((Err code) code)
             (_ (trap))))
         (_ (trap))))))
+
+; Checks that a match at the start does not reserve a slot for every later input.
+(fn sparse [] i32/T
+  (let/* [
+    (items (array/repeat 0 524288))
+    (_ (array/set items 0 17))
+    (_ (array/set items 524287 25))
+    (hits (array/filter items (lambda [item] (> item 0))))
+    (skip (variant (option/T i64/T) None))
+    (wide (array/filter-map items (lambda [item]
+      (if (= item 0) skip (variant _ Some (i64/from-i32 item))))))]
+    (match hits
+      ((:array 17 25)
+        (match wide
+          ((:array a b) (i64/low-bits (i64/add a b)))
+          (_ (trap))))
+      (_ (trap)))))

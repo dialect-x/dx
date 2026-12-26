@@ -231,7 +231,7 @@
       (= (array/get seen 0) 12324))))
 
 (test "fallible initialization and mapping retain each reference through the final partial growth"
-  (array/all (array/literal _ 0 1 15 16 17 31 32 33 127 128 129 4097) (lambda [n]
+  (array/all (array/literal _ 0 1 15 16 17 63 64 65 127 128 129 255 256 257 4097) (lambda [n]
     (match (array/try-init n (lambda [i] (r/T (array/T i32/T) text/T)
       (variant _ Ok (array/literal _ i))))
       ((Ok rows)
@@ -256,11 +256,11 @@
       (let i (array/get calls 0)
         (do
           (array/set calls 0 (+ i 1))
-          (if (= i 0) (array/set items 32 -1) ())
+          (if (= i 0) (array/set items 16 -1) ())
           (if (= value -1) (raise failure)
-            (if (and (= i value) (< i 32)) (variant _ Ok value) (trap))))))))]
+            (if (and (= i value) (< i 16)) (variant _ Ok value) (trap))))))))]
     (match mapped
-      ((Err error) (and (ref/same error failure) (= (array/get calls 0) 33)))
+      ((Err error) (and (ref/same error failure) (= (array/get calls 0) 17)))
       (_ false))))
 
 (test "indexed fallible maps keep the first failing position and skip later slots"
@@ -428,6 +428,19 @@
     (and (! (ref/same items (array/filter-map items (lambda [_] (option/T i32/T) (trap)))))
       (= 0 (array/length (array/filter-map (array/repeat 0 100000)
         (lambda [_] (variant (option/T text/T) None))))))))
+
+(test "array filters preserve every retained slot across growth and trimming"
+  (array/all (array/literal _ 0 1 15 16 17 63 64 65 127 128 129 255 256 257 4097) (lambda [n]
+    (let/* [
+      (input (array/init (+ n 3) (lambda [i] i)))
+      (dense (array/filter-indexed input (lambda [index value] (and (= index value) (>= index 3)))))
+      (trimmed (array/filter-map input (lambda [item]
+        (if (< item n) (variant _ Some (+ item 3)) (variant _ None)))))]
+      (and
+        (= (array/length dense) n)
+        (= (array/length trimmed) n)
+        (= (array/fold dense 0 (lambda [i value]
+          (if (and (= value (+ i 3)) (= (array/get trimmed i) value)) (+ i 1) (trap)))) n))))))
 
 (test "indexed filtering keeps original positions after discarding elements"
   (let/* [
