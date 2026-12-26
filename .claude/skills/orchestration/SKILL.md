@@ -72,6 +72,9 @@ When tracing a regression across revisions, run the same command with the same s
 Repeat with each rebuilt compiler because some helpers use `lib/dx.wasm` directly.
 For a [Bash 3.2 test run](../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 Use the [two-pipe fixture](../../../tests/stdio-session.sh) for command checks that need a reply before EOF.
+For [closed output](../../../tests/commands/edit-fixture.sh), open the writer with a temporary read/write descriptor and close that descriptor before starting the command.
+Repeat the check under both Bash versions because a background reader can interrupt or block the writer as it opens.
+For [external projects](../../../tests/commands/project-fixture.sh), run with `TMPDIR` linked to a directory with spaces and compare the physical paths in diagnostics.
 Verify timed sessions without GNU `timeout` and check [helper failures](../../../tests/script-runner.sh) with and without `flock`.
 Both paths must preserve the builder's exit status.
 Use [count_forms](../../../tests/wasm/recovery.sh) for repeated forms in recovered dX and check a fixture with several matches on one line.
