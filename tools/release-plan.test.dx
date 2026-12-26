@@ -48,7 +48,26 @@
       (result/is-ok (release-plan/check
         (text/replace (roadmap) "[Candidate](#v050-release-milestone)"
           "[Released](https://github.com/dialect-x/dx/releases/tag/v0.5.0)")
-        (text/replace published "open\ttwo" "closed\ttwo") "" "")))))
+        (text/replace (text/replace published "open\ttwo" "closed\ttwo") "v0.4.0\tlatest" "v0.5.0\tlatest") "" "")))))
+
+(test "latest follows semantic version order and skips historical releases"
+  (let/* [
+    (stable (text/format
+      "| v0.10.0 | [Components](two) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.10.0) |\n"
+      "| v0.9.0 | [Tools](one) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.9.0) |\n"))
+    (entries (text/format
+      "v0.9.0\ttag\nv0.9.0\trelease\t" (assets) "\nv0.9.0\tmilestone\tclosed\tone\n"
+      "v0.10.0\ttag\nv0.10.0\trelease\t" (assets) "\nv0.10.0\tmilestone\tclosed\ttwo\n"
+      "v0.9.0\tlatest\n"))]
+    (and
+      (match (release-plan/check stable entries "" "")
+        ((Err message) (text/= message "v0.10.0 is newer than the latest installer release"))
+        (_ false))
+      (result/is-ok (release-plan/check stable
+        (text/replace entries "v0.9.0\tlatest" "v0.10.0\tlatest") "" ""))
+      (result/is-ok (release-plan/check
+        (text/replace stable "[Released](https://github.com/dialect-x/dx/releases/tag/v0.10.0)"
+          "[Historical release](https://github.com/dialect-x/dx/releases/tag/v0.10.0)") entries "" "")))))
 
 (test "a published prerelease keeps all four files and stays off latest"
   (let/* [
@@ -67,6 +86,7 @@
   (and
     (! (valid (text/replace (history) "v0.4.0\tlatest\n" "")))
     (! (valid (text/format (history) "v0.4.0\tlatest\n")))
+    (! (valid (text/format (history) "v0.5.0-rc.1\tlatest\n")))
     (! (valid (text/replace (history) "v0.4.0\tlatest" "v0.4.0-rc.1\tlatest")))
     (result/is-err (release-plan/check (text/replace (roadmap) "[Released]" "[Historical release]") (history) "" ""))
     (result/is-err (release-plan/check (text/replace (roadmap) "tag/v0.4.0" "tag/v0.3.0") (history) "" ""))

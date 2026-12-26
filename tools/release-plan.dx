@@ -4,17 +4,23 @@
 (import std/array)
 (import std/cli)
 (import std/option)
+(import std/order)
 (import std/result)
 (import std/semver)
 (import std/text)
 
+(fn/private version-of [(tag text/T)] (result/T semver/T text/T)
+  (let/* [
+    (invalid (text/format tag " needs a three-part version"))
+    (_ (if (text/starts-with tag "v") () (raise invalid)))
+    (version (try/result (semver/try-parse (text/slice-code-units tag 1 (text/code-unit-length tag)))
+      :map-error (lambda [_] invalid)))]
+    (if (and (option/is-none (semver/prerelease version)) (option/is-none (semver/build version)))
+      (variant _ Ok version) (raise invalid))))
+
 ; Recognizes three-part version tags regardless of the GitHub release channel.
 (fn is-tag [(tag text/T)] bool/T
-  (and (text/starts-with tag "v")
-    (match (semver/try-parse (text/slice-code-units tag 1 (text/code-unit-length tag)))
-      ((Ok version)
-        (and (option/is-none (semver/prerelease version)) (option/is-none (semver/build version))))
-      (_ false))))
+  (result/is-ok (version-of tag)))
 
 (fn/private field [(line text/T) (separator text/T)] text/T
   (match (text/split-once line separator)
@@ -28,12 +34,13 @@
   (if ok (variant _ Ok ()) (raise (text/format tag " " message))))
 
 ; A candidate can still link to the checklist while its public files are being verified.
-(fn/private check-delivery [(tag text/T) (cell text/T) (current bool/T) (latest bool/T)
+(fn/private check-delivery [(tag text/T) (cell text/T) (current bool/T) (relative order/T)
   (releases (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (url (text/format "](https://github.com/dialect-x/dx/releases/tag/" tag ")"))
     (planned (text/ends-with cell (text/format "](#" (text/replace tag "." "") "-release-milestone)")))
     (historical (text/= cell (text/format "[Historical release" url)))
+    (latest (match relative ((Equal) true) (_ false)))
     (assets "dx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256")]
     (match releases
       ((:array)
@@ -46,25 +53,26 @@
           (_ (try/result (require (text/= line (text/format tag "\t" kind "\t" assets))
             tag "needs the compiler, tool archive and both checksums")))
           (_ (try/result (require (! (and latest (or preview historical)))
-            tag "must stay off the latest channel")))]
+            tag "must stay off the latest channel")))
+          (_ (try/result (require (or preview historical (and current planned)
+            (match relative ((Greater) false) (_ true))) tag "is newer than the latest installer release")))]
           (require (or (text/= cell (text/format label url)) (and historical (! preview)) (and current planned))
             tag (text/format "needs a link to the public " kind))))
       (_ (raise (text/format tag " has multiple public releases"))))))
 
 (fn/private check-row [(row text/T) (headings (array/T text/T)) (entries (array/T text/T))
-  (candidate text/T)] (result/T unit/T text/T)
+  (candidate text/T) (latest semver/T)] (result/T unit/T text/T)
   (let/* [
     (tag (row-tag row))
+    (version (try/result (version-of tag)))
     (current (text/= tag candidate))
     (lines (array/filter entries (lambda [line] (text/= (field line "\t") tag))))
     (tags (array/count-if lines (lambda [line] (text/= line (text/format tag "\ttag")))))
-    (latest (array/any lines (lambda [line] (text/= line (text/format tag "\tlatest")))))
     (releases (array/filter lines (lambda [line]
       (or (text/starts-with line (text/format tag "\trelease\t"))
         (text/starts-with line (text/format tag "\tprerelease\t"))))))
     (published (= (array/length releases) 1))
     (milestones (array/filter lines (lambda [line] (text/starts-with line (text/format tag "\tmilestone\t")))))
-    (_ (try/result (require (is-tag tag) tag "needs a three-part version")))
     (_ (try/result (require (<= tags 1) tag "has duplicate tags")))
     (_ (try/result (require (or (= tags 1) (= (array/length releases) 0)) tag "has no tag for the release")))
     (_ (try/result (require (or current published (= tags 0)) tag "has a tag without a public release")))
@@ -74,7 +82,7 @@
     (link (match (text/split row "|")
       ((:array _ _ milestone delivery _)
         (do
-          (try/result (check-delivery tag (text/trim delivery) current latest releases))
+          (try/result (check-delivery tag (text/trim delivery) current (semver/compare version latest) releases))
           (text/trim milestone)))
       (_ (raise (text/format tag " needs a three-column roadmap row")))))]
     (match milestones
@@ -100,13 +108,13 @@
     (entries (text/lines inventory))
     (listed (lambda [(tag text/T)] (= (array/count-if rows (lambda [row] (text/= tag (row-tag row)))) 1)))
     (_ (try/result (require (> (array/length rows) 0) "Roadmap" "has no versions")))
-    (_ (try/result (require (= (array/count-if entries (lambda [line]
-      (and (is-tag (field line "\t")) (text/ends-with line "\tlatest")))) 1)
-      "GitHub" "needs exactly one latest release")))
+    (latest (match (array/filter entries (lambda [line] (text/ends-with line "\tlatest")))
+      ((:array line) (try/result (version-of (field line "\t"))))
+      (_ (raise "GitHub needs exactly one latest release"))))
     (_ (try/result (array/try-for-each entries (lambda [line]
       (let tag (field line "\t")
         (require (or (! (is-tag tag)) (listed tag)) tag "needs one roadmap row"))))))
-    (_ (try/result (array/try-for-each rows (lambda [row] (check-row row headings entries candidate)))))]
+    (_ (try/result (array/try-for-each rows (lambda [row] (check-row row headings entries candidate latest)))))]
     (if (text/= candidate "") (variant _ Ok ())
       (do
         (try/result (require (and (is-tag candidate) (listed candidate)) candidate "needs one roadmap row"))

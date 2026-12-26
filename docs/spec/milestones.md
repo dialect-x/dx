@@ -15,15 +15,16 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.3.0 | [Pipelines, Unicode 17 and checked edits](https://github.com/dialect-x/dx/milestone/3) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.3.0) |
 | v0.4.0 | [Resident development without Node on Linux amd64](https://github.com/dialect-x/dx/milestone/4) | [Historical release](https://github.com/dialect-x/dx/releases/tag/v0.4.0) |
 | v0.5.0 | [Cross-file lint and pinned component providers](https://github.com/dialect-x/dx/milestone/5) | [Prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) |
-| v0.5.1 | [Portable launchers and resident test fixes](https://github.com/dialect-x/dx/milestone/10) | [Next release](#v051-release-milestone) |
-| v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [In development](#v060-release-milestone) |
-| v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Proposed](#v070-release-milestone) |
+| v0.5.1 | [Portable launchers and resident test fixes](https://github.com/dialect-x/dx/milestone/10) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.5.1) |
+| v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [Next release](#v060-release-milestone) |
+| v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [In development](#v070-release-milestone) |
 | v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Proposed](#v080-release-milestone) |
 | v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Proposed](#v090-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
-The [latest installer](https://github.com/dialect-x/dx/releases/latest) skips historical releases and prereleases.
+The [latest installer](https://github.com/dialect-x/dx/releases/latest) must serve the highest version marked `Released`.
+The check skips historical releases and prereleases when comparing versions.
 
 ## v0.6.0 release milestone
 
@@ -69,12 +70,15 @@ Track [remaining checkout and test dependencies](#removing-node-and-non-browser-
 ## v0.5.1 release milestone
 
 The [maintenance milestone](https://github.com/dialect-x/dx/milestone/10) addresses the [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) failures.
+The [third candidate](https://github.com/dialect-x/dx/actions/runs/51930272779) and the [release](https://github.com/dialect-x/dx/actions/runs/51931934198) passed the same Linux and Apple Silicon checks at `ad68cc63`.
+Both routes to the [published compiler](https://github.com/dialect-x/dx/releases/tag/v0.5.1) served the tested files and the compiler rebuilt itself byte for byte.
 Use the [release example](../../releases/v0.5.1.md) in an empty directory outside the checkout.
 
 - Discover tests without arguments and apply a checked edit with Apple's Bash on Apple Silicon macOS.
 - Check that launcher cleanup preserves the caller's directory on Bash 3.2.
 - Reject a mismatched archive or a failed smoke test before switching the installed launcher.
 - Cancel a running expression immediately after submission and run the next expression on Linux amd64.
+- Give the compatibility probe and the evaluation worker the same heap settings so Wasmtime can reuse the compiled code.
 - Compare resident tests with fresh runs across a long sequence of edits and verify that a stalled reply still times out.
 - Install the same Linux-built archive on both platforms and check the tagged and latest downloads after publication.
 

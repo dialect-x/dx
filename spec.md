@@ -23,9 +23,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.3.0](https://github.com/dialect-x/dx/releases/tag/v0.3.0).
-The public compiler rebuilds itself byte for byte at `01680b53`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/51013348536) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.5.1](https://github.com/dialect-x/dx/releases/tag/v0.5.1).
+The public compiler rebuilds itself byte for byte at `ad68cc63`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/51931934198) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -35,7 +35,7 @@ If an existing checkout has recursive evaluation helpers from before labeled row
 The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm section layout before the bootstrap publishes the directory.
 
 The [historical v0.4.0 release](https://github.com/dialect-x/dx/releases/tag/v0.4.0) and [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) preserve their Linux-tested files and list the known limitations.
-The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone) covers portable launcher and resident test fixes.
+The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone) fixes test discovery on Apple Silicon macOS and interrupt handling in the Linux evaluator.
 The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
