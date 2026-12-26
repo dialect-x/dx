@@ -1,0 +1,129 @@
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/text)
+(import incoming)
+(import wit-type)
+
+(fn/private repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] unit/T
+  (if (= left 0) ()
+    (do (if (wit-type/write--stream--u8 writer bytes) () (trap)) (repeat writer bytes (- left 1)))))
+
+; Writes to a component that reads to the end before it returns.
+(fn/private measured [] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (call (incoming/wire--measure--start reader "label" (variant _ Some 2)))
+    (_ (repeat writer (byte-array/repeat 7 5000) 20))
+    (_ (wit-type/close--stream--u8 writer))
+    ([bytes size] (wit-type/await-call call))]
+    (if (and (= bytes 200000) (= size 5)) 73 (trap))))
+
+; Queues calls behind one that is still reading and awaits them out of order.
+(fn/private overlapping [(left i32/T)] i32/T
+  (if (= left 0) 74
+    (let/* [
+      ([writer reader] (wit-type/create--stream--u8))
+      ([unused empty] (wit-type/create--stream--u8))
+      (outer (incoming/wire--measure--start reader "outer" (variant _ None)))
+      (queued (incoming/wire--measure--start empty "waiting" (variant _ Some 3)))
+      (first (incoming/wire--add--start left 1))
+      (_ (repeat writer (byte-array/repeat 255 90) 2))
+      (_ (wit-type/close--stream--u8 unused))
+      (_ (wit-type/close--stream--u8 writer))
+      (second (incoming/wire--add--start left 2))
+      (one (wit-type/await-call first))
+      (third (incoming/wire--add--start left 3))
+      (sum (+ (wit-type/await-call third) (wit-type/await-call second)))
+      ([bytes size] (wit-type/await-call outer))
+      ([none waiting] (wit-type/await-call queued))]
+      (if (and (= one (+ left 1)) (= sum (+ (* left 2) 5)) (= bytes 180) (= size 5) (= none 0) (= waiting 7))
+        (overlapping (- left 1))
+        (trap)))))
+
+(fn/private described [(items (array/T text/T)) (label text/T) (count i32/T)] unit/T
+  (if (and (= (array/length items) count) (array/all (array/init count (lambda [at] at))
+    (lambda [at] (text/= (array/get items at) (text/format label at))))) () (trap)))
+
+; The provider runs one call at a time, so each text result arrives while a later stream is being written.
+(fn/private arriving [(left i32/T)] i32/T
+  (if (= left 0) 76
+    (let/* [
+      ([writer reader] (wit-type/create--stream--u8))
+      ([later rest] (wit-type/create--stream--u8))
+      (outer (incoming/wire--measure--start reader "outer" (variant _ None)))
+      (long (incoming/wire--describe--start "a long label to cross several words " 40))
+      (inner (incoming/wire--measure--start rest "inner" (variant _ None)))
+      (short (incoming/wire--describe--start "s" 3))
+      (none (incoming/wire--describe--start "" 0))
+      (_ (repeat writer (byte-array/repeat 255 3000) 2))
+      (_ (wit-type/close--stream--u8 writer))
+      (_ (repeat later (byte-array/repeat 255 5000) 2))
+      (_ (wit-type/close--stream--u8 later))
+      (_ (described (incoming/wire--describe "between " 5) "between " 5))
+      (_ (described (wit-type/await-call short) "s" 3))
+      ([bytes size] (wit-type/await-call outer))
+      (_ (described (wit-type/await-call none) "" 0))
+      (_ (repeat-label left))
+      (_ (described (wit-type/await-call long) "a long label to cross several words " 40))
+      ([more _] (wit-type/await-call inner))]
+      (if (and (= bytes 6000) (= size 5) (= more 10000)) (arriving (- left 1)) (trap)))))
+
+(fn/private repeat-label [(left i32/T)] unit/T
+  (described (wit-type/await-call (incoming/wire--describe--start "again" (+ 1 (i32/& left 7)))) "again" (+ 1 (i32/& left 7))))
+
+(fn/private finished [] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--u8))
+    (call (incoming/wire--note--start (variant _ Some reader)))
+    (_ (wit-type/close--stream--u8 writer))
+    (_ (wit-type/await-call call))]
+    (do (wit-type/await-call (incoming/wire--note--start (variant _ None))) 75)))
+
+; Each provider waits for its own input, so closing the writers determines the order.
+(fn/private selected [(left i32/T)] i32/T
+  (if (= left 0) 77
+    (let/* [
+      ([gate data] (wit-type/create--stream--u8))
+      ([writer reader] (wit-type/create--stream--u8))
+      (labels (incoming/labels--collect--start data))
+      (measured (incoming/wire--measure--start reader "other" (variant _ Some 2)))
+      (first (wit-type/waitable labels))
+      (last (wit-type/waitable measured))
+      (expected (i32/& left 1))
+      (calls (array/literal _ first last (wit-type/waitable labels)))
+      (_ (repeat writer (byte-array/repeat 5 13) 3))
+      (_ (wit-type/close--stream--u8 (if (= expected 0) gate writer)))
+      (winner (wit-type/wait-any calls))
+      (again (wit-type/wait-any calls))
+      (_ (wit-type/close--stream--u8 (if (= expected 0) writer gate)))
+      (_ (wit-type/wait-any (array/literal _ (if (= expected 0) last first))))
+      (both (wit-type/wait-any calls))
+      ([bytes size] (wit-type/await-call measured))
+      (_ (described (wit-type/await-call labels) "ready" 10))]
+      (if (and (= winner expected) (= again expected) (= both 0) (= bytes 78) (= size 5))
+        (selected (- left 1))
+        (trap)))))
+
+(fn/private stale [] i32/T
+  (let/* [
+    (ready (incoming/wire--add--start 1 2))
+    (consumed (incoming/wire--add--start 3 4))
+    (values (array/literal _ (wit-type/waitable ready) (wit-type/waitable consumed)))
+    (_ (wit-type/wait-any (array/literal _ (wit-type/waitable ready))))
+    (_ (wit-type/await-call consumed))]
+    (+ (wit-type/wait-any values) (wit-type/await-call ready))))
+
+; Checks started calls, completion order and invalid attempts to reuse a result.
+(fn root--check [(mode i32/T)] i32/T
+  (match mode
+    (0 (measured))
+    (1 (overlapping 3000))
+    (2 (finished))
+    (4 (arriving 500))
+    (5 (selected 3000))
+    (6 (wit-type/wait-any (array/literal wit-type/Waitable)))
+    (7 (stale))
+    (_ (let call (incoming/wire--add--start 1 2)
+      (+ (wit-type/await-call call) (wit-type/await-call call))))))

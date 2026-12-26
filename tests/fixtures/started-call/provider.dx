@@ -1,0 +1,29 @@
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import wit-type)
+
+(fn/private length [(data wit-type/stream--u8) (sum i32/T)] i32/T
+  (match (wit-type/read--stream--u8 data 1000)
+    ((Some bytes) (length data (+ sum (byte-array/length bytes))))
+    (_ (do (wit-type/drop--stream--u8 data) sum))))
+
+; Returns the scaled byte count as a result.
+(fn wire--total [(data wit-type/stream--u8) (scale i32/T)] (result/T i32/T text/T) (variant _ Ok (* (length data 0) scale)))
+
+; Reports the scaled byte count and label width once the stream closes.
+(fn wire--measure [(data wit-type/stream--u8) (label text/T) (scale (option/T i32/T))] (pair/T i32/T i32/T)
+  (pair/make (* (length data 0) (option/value-or scale 1)) (text/code-unit-length label)))
+
+; Returns a list of numbered labels.
+(fn wire--describe [(label text/T) (count i32/T)] (array/T text/T) (array/init count (lambda [at] (text/format label at))))
+
+; Returns a scalar without waiting for input.
+(fn wire--add [(left i32/T) (right i32/T)] i32/T (+ left right))
+
+; Drains the optional stream before returning.
+(fn wire--note [(data (option/T wit-type/stream--u8))] unit/T
+  (match data ((Some stream) (do (length stream 0) ())) (_ ())))

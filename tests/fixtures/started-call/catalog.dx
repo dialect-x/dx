@@ -1,0 +1,12 @@
+(import std/array)
+(import std/option)
+(import std/text)
+(import wit-type)
+
+; Delays a list of strings until the caller closes the empty stream.
+(fn labels--collect [(data wit-type/stream--u8)] (array/T text/T)
+  (match (wit-type/read--stream--u8 data 1)
+    ((Some _) (trap))
+    (_ (do
+      (wit-type/drop--stream--u8 data)
+      (array/init 10 (lambda [at] (text/format "ready" at)))))))

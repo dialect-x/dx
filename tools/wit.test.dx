@@ -457,6 +457,22 @@
     ((Ok (:array {signature "() -> u8"} {signature "async () -> u8"})) true)
     (_ false)))
 
+(test "scalar async imports provide waitable calls without requiring list or option signatures"
+  (let source (text/format
+    "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{\"load\":{\"function\":"
+    "{\"name\":\"load\",\"kind\":\"async-freestanding\",\"params\":[],\"result\":\"u32\"}}},\"exports\":{}}],"
+    "\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"interfaces\":[],\"types\":[]}")
+    (match (json/read source)
+      ((Ok graph)
+        (match (wit/type-declarations graph "demo:fixture/guest@1.0.0")
+          ((Ok types)
+            (and (text/contains types "(import std/array)")
+              (text/contains types "(import std/option)")
+              (text/contains types "(fn (waitable Result) [(value (call Result))] Waitable")
+              (text/contains types "(fn wait-any [(values (array/T Waitable))] i32/T")))
+          (_ false)))
+      (_ false))))
+
 (test "unsupported required types and invalid references fail before producing a report"
   (and
     (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":\"other\",\"params\":[]}}")

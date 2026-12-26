@@ -364,6 +364,27 @@ Text and lists in a result can arrive while the component is doing something els
 Their memory is reclaimed once every started call with such a result has been awaited, so avoid keeping one of these calls open throughout a long run of others.
 Started calls need the same grants as ordinary ones.
 
+### Waiting for any call
+
+Use `wit-type/waitable` to put calls with different result types in the same array.
+`wit-type/wait-any` waits until a call returns and gives its zero-based index.
+It leaves the results available for `wit-type/await-call`.
+
+```lisp
+(fn/private first [(labels (wit-type/call (array/T text/T))) (count (wit-type/call i32/T))] i32/T
+  (wit-type/wait-any (array/literal _ (wit-type/waitable labels) (wit-type/waitable count))))
+```
+
+Wait again on the same array to see the same available call until its result is read.
+If several calls are already known to have returned, the first one in the array wins.
+Repeating a call in the array also selects its first position.
+An empty array or a call whose result has already been read traps.
+Remove the selected call before waiting for the rest and await every result exactly once.
+
+The [composition check](../../tests/fixtures/started-call/bridge.dx) starts one call on each of two providers.
+Closing one input stream lets that provider return while the other still waits for data.
+Calls to a single dX provider cannot run at the same time.
+
 ### Byte streams
 
 A `stream<u8>` that a component receives has the dX type `wit-type/stream--u8`.

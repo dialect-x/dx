@@ -691,7 +691,7 @@
         (finish-arrivals (get block outer))))))
 
 ; Holds a started call until its result is read.
-(struct/opaque (call Result) [(status i32/T) (block Block) (allocates bool/T) (load (-> Result)) (mut finished bool/T)])
+(struct/opaque (call Result) [(mut status i32/T) (block Block) (allocates bool/T) (load (-> Result)) (mut finished bool/T)])
 
 ; Wraps the status of a call that has just started.
 (fn (start-call Result) [(block Block) (allocates bool/T) (status i32/T) (load (-> Result))] (call Result)
@@ -704,6 +704,43 @@
   (do
     (wait-waitable-set set area)
     (if (= (memory/load-i32 abi-memory :offset 4 area) 2) () (wait-returned set area))))
+
+; Identifies a call without exposing its result type.
+(struct/opaque Waitable [(handle (-> i32/T)) (ready (-> unit/T))])
+
+; Allows a started call to be passed to wait-any.
+(fn (waitable Result) [(value (call Result))] Waitable
+  (new Waitable
+    (lambda []
+      (let status (get value status)
+        (if (get value finished) (trap) (if (= (i32/& status 15) 2) 0 (i32/>>> status 4)))))
+    (lambda [] (set value status 2))))
+
+; Waits for a call to return and gives its zero-based index without reading its result.
+; An empty array or a call whose result was already read traps.
+(fn wait-any [(values (array/T Waitable))] i32/T
+  (let/* [
+    (_ (if (= (array/length values) 0) (trap) ()))
+    (handles (array/map values (lambda [item] (apply (get item handle)))))
+    (find (lambda [(handle i32/T)] (array/find-index handles (lambda [id] (= id handle)))))]
+    (match (apply find 0)
+      ((Some index) index)
+      (_ (let/* [
+        (set (create-waitable-set))
+        (area (acquire-area 8))
+        (_ (array/for-each handles (lambda [id] (join-waitable-set id set))))
+        (_ (wait-returned set area))
+        (handle (memory/load-i32 abi-memory area))
+        (_ (array/for-each handles (lambda [id] (join-waitable-set id 0))))
+        (_ (drop-waitable-set set))
+        (_ (release-area area 8))]
+        (match (apply find handle)
+          ((Some index)
+            (do
+              (release-call handle)
+              (apply (get (array/get values index) ready))
+              index))
+          (_ (trap))))))))
 
 ; Waits for a started call and returns its result, and traps if the result was already read.
 (fn (await-call Result) [(value (call Result))] Result

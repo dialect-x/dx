@@ -1400,7 +1400,7 @@ def adapter_pair(root, name, contract, targets=("provider", "bridge")):
         generate = launcher(folder, {**os.environ, "DX_CACHE_DIR": str(root.parent / "adapter-cache")})
         generate(0, "deps", "--wit", "--target", "entry", "--write-adapters", "logic")
         modules = ["wit-type.dx", "adapter.dx"]
-        if target != "provider":
+        if (folder / "incoming.dx").is_file():
             modules.append("incoming.dx")
         generate(0, "fmt", "--check", *modules)
         packages[target] = (folder, generate)
@@ -2661,124 +2661,33 @@ def started_calls(root):
     ]
     contract = f'''package demo:begin@1.0.0;
       interface wire {{ {" ".join(source for _, source, _ in functions)} }}
+      interface labels {{ collect: async func(data: stream<u8>) -> list<string>; }}
       world provider {{ export wire; }}
-      world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}'''.encode()
-    packages = adapter_pair(root, "begin", contract)
-    provider, _ = packages["provider"]
-    bridge, _ = packages["bridge"]
-    put(provider / "logic.dx", b'''(import std/array)
-(import std/byte-array)
-(import std/option)
-(import std/pair)
-(import std/result)
-(import std/text)
-(import wit-type)
-(fn/private length [(data wit-type/stream--u8) (sum i32/T)] i32/T
-  (match (wit-type/read--stream--u8 data 1000)
-    ((Some bytes) (length data (+ sum (byte-array/length bytes))))
-    (_ (do (wit-type/drop--stream--u8 data) sum))))
-(fn wire--total [(data wit-type/stream--u8) (scale i32/T)] (result/T i32/T text/T) (variant _ Ok (* (length data 0) scale)))
-(fn wire--measure [(data wit-type/stream--u8) (label text/T) (scale (option/T i32/T))] (pair/T i32/T i32/T)
-  (pair/make (* (length data 0) (option/value-or scale 1)) (text/code-unit-length label)))
-(fn wire--describe [(label text/T) (count i32/T)] (array/T text/T) (array/init count (lambda [at] (text/format label at))))
-(fn wire--add [(left i32/T) (right i32/T)] i32/T (+ left right))
-(fn wire--note [(data (option/T wit-type/stream--u8))] unit/T
-  (match data ((Some stream) (do (length stream 0) ())) (_ ())))''')
+      world catalog {{ export labels; }}
+      world bridge {{ import wire; import labels; export check: async func(mode: u32) -> u32; }}'''.encode()
+    packages = adapter_pair(root, "begin", contract, ("provider", "catalog", "bridge"))
+    fixtures = Path("tests/fixtures/started-call")
+    for target, (folder, _) in packages.items():
+        put(folder / "logic.dx", (fixtures / f"{target}.dx").read_bytes())
+    bridge, run = packages["bridge"]
+    _, catalog = packages["catalog"]
+    catalog(0, "build", "--target", "entry", "-o", root / "catalog.wasm")
+    publish_component(bridge, run, root / "catalog.wasm", "labels", "demo:begin/labels@1.0.0",
+                      [("collect", "async (data: stream<u8>) -> list<string>")])
     generated = (bridge / "incoming.dx").read_text()
     # Every asynchronous import has both forms.
     assert "(fn wire--total [" in generated and "(fn wire--total--start [" in generated
     assert '"[async-lower]measure" [i32/T i32/T] i32/T' in generated and '"[async-lower]add" [i32/T i32/T i32/T] i32/T' in generated
-    put(bridge / "logic.dx", b'''(import std/array)
-(import std/byte-array)
-(import std/option)
-(import std/pair)
-(import std/text)
-(import incoming)
-(import wit-type)
-(fn/private repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] unit/T
-  (if (= left 0) ()
-    (do (if (wit-type/write--stream--u8 writer bytes) () (trap)) (repeat writer bytes (- left 1)))))
-; Writes to a component that reads to the end before it returns.
-(fn/private measured [] i32/T
-  (let/* [
-    ([writer reader] (wit-type/create--stream--u8))
-    (call (incoming/wire--measure--start reader "label" (variant _ Some 2)))
-    (_ (repeat writer (byte-array/repeat 7 5000) 20))
-    (_ (wit-type/close--stream--u8 writer))
-    ([bytes size] (wit-type/await-call call))]
-    (if (and (= bytes 200000) (= size 5)) 73 (trap))))
-; Queues calls behind one that is still reading and awaits them out of order.
-(fn/private overlapping [(left i32/T)] i32/T
-  (if (= left 0) 74
-    (let/* [
-      ([writer reader] (wit-type/create--stream--u8))
-      ([unused empty] (wit-type/create--stream--u8))
-      (outer (incoming/wire--measure--start reader "outer" (variant _ None)))
-      (queued (incoming/wire--measure--start empty "waiting" (variant _ Some 3)))
-      (first (incoming/wire--add--start left 1))
-      (_ (repeat writer (byte-array/repeat 255 90) 2))
-      (_ (wit-type/close--stream--u8 unused))
-      (_ (wit-type/close--stream--u8 writer))
-      (second (incoming/wire--add--start left 2))
-      (one (wit-type/await-call first))
-      (third (incoming/wire--add--start left 3))
-      (sum (+ (wit-type/await-call third) (wit-type/await-call second)))
-      ([bytes size] (wit-type/await-call outer))
-      ([none waiting] (wit-type/await-call queued))]
-      (if (and (= one (+ left 1)) (= sum (+ (* left 2) 5)) (= bytes 180) (= size 5) (= none 0) (= waiting 7))
-        (overlapping (- left 1))
-        (trap)))))
-(fn/private described [(items (array/T text/T)) (label text/T) (count i32/T)] unit/T
-  (if (and (= (array/length items) count) (array/all (array/init count (lambda [at] at))
-        (lambda [at] (text/= (array/get items at) (text/format label at))))) () (trap)))
-; The provider runs one call at a time, so each text result arrives while a later stream is being written.
-(fn/private arriving [(left i32/T)] i32/T
-  (if (= left 0) 76
-    (let/* [
-      ([writer reader] (wit-type/create--stream--u8))
-      ([later rest] (wit-type/create--stream--u8))
-      (outer (incoming/wire--measure--start reader "outer" (variant _ None)))
-      (long (incoming/wire--describe--start "a long label to cross several words " 40))
-      (inner (incoming/wire--measure--start rest "inner" (variant _ None)))
-      (short (incoming/wire--describe--start "s" 3))
-      (none (incoming/wire--describe--start "" 0))
-      (_ (repeat writer (byte-array/repeat 255 3000) 2))
-      (_ (wit-type/close--stream--u8 writer))
-      (_ (repeat later (byte-array/repeat 255 5000) 2))
-      (_ (wit-type/close--stream--u8 later))
-      (_ (described (incoming/wire--describe "between " 5) "between " 5))
-      (_ (described (wit-type/await-call short) "s" 3))
-      ([bytes size] (wit-type/await-call outer))
-      (_ (described (wit-type/await-call none) "" 0))
-      (_ (repeat-label left))
-      (_ (described (wit-type/await-call long) "a long label to cross several words " 40))
-      ([more _] (wit-type/await-call inner))]
-      (if (and (= bytes 6000) (= size 5) (= more 10000)) (arriving (- left 1)) (trap)))))
-(fn/private repeat-label [(left i32/T)] unit/T
-  (described (wit-type/await-call (incoming/wire--describe--start "again" (+ 1 (i32/& left 7)))) "again" (+ 1 (i32/& left 7))))
-(fn/private finished [] i32/T
-  (let/* [
-    ([writer reader] (wit-type/create--stream--u8))
-    (call (incoming/wire--note--start (variant _ Some reader)))
-    (_ (wit-type/close--stream--u8 writer))
-    (_ (wit-type/await-call call))]
-    (do (wit-type/await-call (incoming/wire--note--start (variant _ None))) 75)))
-(fn root--check [(mode i32/T)] i32/T
-  (match mode
-    (0 (measured))
-    (1 (overlapping 3000))
-    (2 (finished))
-    (4 (arriving 500))
-    (_ (let call (incoming/wire--add--start 1 2)
-      (+ (wit-type/await-call call) (wit-type/await-call call))))))''')
     binary = compose_pair(root, "begin", packages, [(name, signature) for name, _, signature in functions])
     check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75"), ("check(4)", "76")))
-    # A result can only be read once.
-    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(3)", binary), capture_output=True)
-    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+    # Reading a result twice or waiting on an empty array or a consumed call must trap.
+    for mode in (3, 6, 7):
+        failed = subprocess.run(("wasmtime", "run", "--invoke", f"check({mode})", binary), capture_output=True, timeout=30)
+        assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
     # Finished calls give their memory back, so thousands of them fit in a few pages.
-    for invocation, expected in (("check(1)", b"74"), ("check(4)", b"76")):
-        limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=262144", "--invoke", invocation, binary), capture_output=True)
+    for invocation, expected in (("check(1)", b"74"), ("check(4)", b"76"), ("check(5)", b"77")):
+        limited = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=262144", "--invoke", invocation, binary),
+                                 capture_output=True, timeout=30)
         assert limited.returncode == 0 and limited.stdout.strip() == expected, limited
 
 

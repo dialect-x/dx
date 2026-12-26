@@ -1292,13 +1292,31 @@
     "    (let block (ref/require-non-null top)\n      (do\n        (if (get block arrival) (set block live false) ())\n"
     "        (finish-arrivals (get block outer))))))\n"
     "\n; Holds a started call until its result is read.\n"
-    "(struct/opaque (call Result) [(status i32/T) (block Block) (allocates bool/T) (load (-> Result)) (mut finished bool/T)])\n"
+    "(struct/opaque (call Result) [(mut status i32/T) (block Block) (allocates bool/T) (load (-> Result)) (mut finished bool/T)])\n"
     "\n; Wraps the status of a call that has just started.\n"
     "(fn (start-call Result) [(block Block) (allocates bool/T) (status i32/T) (load (-> Result))] (call Result)\n"
     "  (new call status block allocates load false))\n"
     "\n; Drops the raw handle of a finished call.\n(import/fn release-call \"$root\" \"[subtask-drop]\" [i32/T] unit/T)\n"
     "\n(fn/private wait-returned [(set i32/T) (area i32/T)] unit/T\n  (do\n    (wait-waitable-set set area)\n"
     "    (if (= (memory/load-i32 abi-memory :offset 4 area) 2) () (wait-returned set area))))\n"
+    "\n; Identifies a call without exposing its result type.\n"
+    "(struct/opaque Waitable [(handle (-> i32/T)) (ready (-> unit/T))])\n\n"
+    "; Allows a started call to be passed to wait-any.\n(fn (waitable Result) [(value (call Result))] Waitable\n"
+    "  (new Waitable\n    (lambda []\n      (let status (get value status)\n"
+    "        (if (get value finished) (trap) (if (= (i32/& status 15) 2) 0 (i32/>>> status 4)))))\n"
+    "    (lambda [] (set value status 2))))\n\n"
+    "; Waits for a call to return and gives its zero-based index without reading its result.\n"
+    "; An empty array or a call whose result was already read traps.\n(fn wait-any [(values (array/T Waitable))] i32/T\n"
+    "  (let/* [\n    (_ (if (= (array/length values) 0) (trap) ()))\n"
+    "    (handles (array/map values (lambda [item] (apply (get item handle)))))\n"
+    "    (find (lambda [(handle i32/T)] (array/find-index handles (lambda [id] (= id handle)))))]\n"
+    "    (match (apply find 0)\n      ((Some index) index)\n      (_ (let/* [\n        (set (create-waitable-set))\n"
+    "        (area (acquire-area 8))\n        (_ (array/for-each handles (lambda [id] (join-waitable-set id set))))\n"
+    "        (_ (wait-returned set area))\n        (handle (memory/load-i32 abi-memory area))\n"
+    "        (_ (array/for-each handles (lambda [id] (join-waitable-set id 0))))\n        (_ (drop-waitable-set set))\n"
+    "        (_ (release-area area 8))]\n        (match (apply find handle)\n          ((Some index)\n            (do\n"
+    "              (release-call handle)\n              (apply (get (array/get values index) ready))\n"
+    "              index))\n          (_ (trap))))))))\n"
     "\n; Waits for a started call and returns its result, and traps if the result was already read.\n"
     "(fn (await-call Result) [(value (call Result))] Result\n  (let/* [\n"
     "    (_ (if (get value finished) (trap) (set value finished true)))\n    (status (get value status))\n"
@@ -1527,10 +1545,10 @@
       (text/append out (text/format "; @module\n; Defines the WIT types used by `" world "`.\n"))
       (if bytes (text/append out "\n(import std/byte-array)\n") ())
       (if strings (text/append out "(import std/utf8)\n") ())
-      (if (or states listed (> (array/length lists) 0)) (text/append out "\n(import std/array)\n") ())
+      (if (or calls states listed (> (array/length lists) 0)) (text/append out "\n(import std/array)\n") ())
       (if (used has-sum)
         (text/append out "\n(import std/option)\n(import std/result)\n")
-        (if (or states streams) (text/append out "\n(import std/option)\n") ()))
+        (if (or calls states streams) (text/append out "\n(import std/option)\n") ()))
       (if listed (text/append out "\n(import std/enum)\n") ())
       (if enumerated (text/append out "\n(import std/equal)\n(import std/hash)\n") ())
       (if states (text/append out "\n(import wit-state)\n") ())
