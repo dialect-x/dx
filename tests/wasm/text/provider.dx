@@ -125,6 +125,14 @@
 (fn/private raw [] text/T
   (ref/cast text/T (u16-array/literal 56320 97 55357 56898 55296)))
 
+; Replaces adjacent matches under a bounded heap.
+(fn dense-replacement [] i32/T
+  (text/code-unit-length (text/replace (text/repeat "a" 131072) "a" "bc")))
+
+; Exercises the replacement length check with a small input and a large expansion.
+(fn probe-replace [(count i32/T)] i32/T
+  (text/code-unit-length (text/replace (text/repeat "a" count) "a" (text/repeat "b" 65536))))
+
 ; Checks repetition limits before allocating the output.
 (fn probe-repeat [(count i32/T)] i32/T
   (text/code-unit-length (text/repeat "ab" count)))

@@ -415,6 +415,12 @@
   (>= (locate source needle 0) 0))
 
 ; A one-unit separator needs no prefix table, even between adjacent matches.
+(fn/private separator-prefixes [(separator text/T)] (Nullable (array/T i32/T))
+  (let n (text/code-unit-length separator)
+    (if (= n 1) (ref/null (array/T i32/T))
+      (let table (array/new-default i32/T n)
+        (do (build-prefixes separator table 1 0) (ref/nullable table))))))
+
 (fn/private split-fields [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
   (start i32/T) (out (vector/T text/T))] unit/T
   (let at (match prefixes
@@ -440,16 +446,51 @@
     (do
       (if (= n 0) (split-scalars source 0 out)
         (if (> n (text/code-unit-length source)) (vector/push out source)
-          (let prefixes (if (= n 1) (ref/null (array/T i32/T))
-            (let table (array/new-default i32/T n)
-              (do (build-prefixes separator table 1 0) (ref/nullable table))))
-            (split-fields source separator prefixes 0 out))))
+          (split-fields source separator (separator-prefixes separator) 0 out)))
       (array/of-vector out))))
+
+; Records only match offsets so unchanged spans can be copied straight into the result.
+; Keep the unit or prefix choice inside both loops to avoid an extra call for every match.
+(fn/private replacement-offsets [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
+  (start i32/T) (offsets (vector/T i32/T))] unit/T
+  (let at (match table
+    (null (find-unit source (text/code-unit-at search 0) start))
+    ((non-null prefix) (find-prefix source search prefix start 0)))
+    (if (< at 0) ()
+      (do
+        (vector/push offsets at)
+        (replacement-offsets source search table (+ at (text/code-unit-length search)) offsets)))))
+
+(fn/private copy-replacements [(source text/T) (width i32/T) (replacement text/T) (offsets (vector/T i32/T))
+  (index i32/T) (start i32/T) (out u16-array/T) (dest i32/T)] text/T
+  (let/* [
+    (done (= index (vector/length offsets)))
+    (end (if done (text/code-unit-length source) (vector/get offsets index)))
+    (size (- end start))]
+    (do
+      (if (= size 0) () (u16-array/copy out dest (ref/cast u16-array/T source) start size))
+      (if done (ref/cast text/T out)
+        (copy-replacements source width replacement offsets (+ index 1) (+ end width)
+          out (copy-units replacement out (+ dest size)))))))
 
 ; Replaces nonoverlapping literal matches from left to right.
 ; An empty search string leaves the input unchanged.
+; Traps if the result would exceed 2147483647 UTF-16 code units.
 (fn replace [(source text/T) (search text/T) (replacement text/T)] text/T
-  (if (text/= search "") source (join (split source search) replacement)))
+  (let/* [
+    (width (text/code-unit-length search))
+    (length (text/code-unit-length source))]
+    (if (or (= width 0) (> width length)) source
+      (let/* [
+        (offsets ((vector/create i32/T)))
+        (_ (replacement-offsets source search (separator-prefixes search) 0 offsets))
+        (count (vector/length offsets))
+        (delta (- (text/code-unit-length replacement) width))
+        ; Nonoverlapping matches can remove at most the source length.
+        (_ (if (and (> delta 0) (> count (i32/div-unsigned (- 2147483647 length) delta))) (trap) ()))
+        (size (+ length (* count delta)))]
+        (if (= size 0) ""
+          (copy-replacements source width replacement offsets 0 0 (u16-array/repeat 0 size) 0))))))
 
 ; Finds the first CR or LF at or after a UTF-16 offset, or the length if neither occurs.
 ; The offset must be between zero and the code unit length, inclusive.

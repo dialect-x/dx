@@ -480,6 +480,30 @@
         (_ false))
       (text/= (text/dedent (text/indent source "  ")) source))))
 
+(test "replacement preserves sharing for empty and oversized searches and copies other misses"
+  (let source (text/repeat "xy" 2)
+    (and
+      (ref/same (text/replace source "" "z") source)
+      (ref/same (text/replace source "xyxyx" "z") source)
+      (! (ref/same (text/replace source "xz" "z") source)))))
+
+(test "replacement agrees with split and join across paired and isolated UTF-16 units"
+  (let/* [
+    (needles (array/init 14 (lambda [i] (binary-text (+ i 2)))))
+    (values (array/literal _ "" "x" (binary-text 6) "🙂!"))]
+    (iter/all (iter/range 1 256) (lambda [bits]
+      (let source (binary-text bits)
+        (array/all needles (lambda [needle]
+          (let fields (text/split source needle)
+            (array/all values (lambda [value]
+              (text/= (text/replace source needle value) (text/join fields value))))))))))))
+
+(test "replacement preserves the final suffix after many adjacent matches"
+  (let source (text/format (text/repeat "ab" 65537) "a")
+    (and
+      (text/= (text/replace source "ab" "") "a")
+      (text/= (text/replace source "ab" "aba") (text/format (text/repeat "aba" 65537) "a")))))
+
 (test "literal replacements consume nonoverlapping matches and preserve line endings"
   (and
     (text/= (text/replace "aaaaa" "aa" "x") "xxa")

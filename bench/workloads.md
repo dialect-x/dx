@@ -30,6 +30,16 @@ The benchmark prepares the keys once and sums the values during lookups.
 Each workload has ten warmup rounds and nine measured rounds.
 Compare results on the same machine under similar load.
 
+## Literal replacement
+
+Run `./dx run --allow-clock bench/replace.dx` to time [literal replacement](../std/text.dx) on 131,072 UTF-16 code units.
+The [driver](replace.dx) prepares each input and expected result before timing and compares every result after timing.
+It reports median milliseconds over 15 runs after four warmups.
+The sparse case adds a match at each end of the input.
+The lines case replaces CRLF with LF every 128 units.
+
+Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
+
 ## Array filters
 
 Run `./dx run --allow-clock bench/array-filter.dx` to time [filtering](../docs/spec/collections.md) with the checkout compiler.
