@@ -91,6 +91,14 @@ The [installer check](../../tests/install.sh) exercises upgrades and failed down
 The project check [reproduces the extracted toolchain](../guide/compiler.md#reproduce-a-downloaded-toolchain) before the first installed command can change it.
 The [fresh checkout](../../tests/checkout-portable.sh), archive and upgraded launcher exercise the same [shipment program](../guide/installation.md#test-the-unpacked-archive) and [imported value](../guide/installation.md#repeat-commands-after-an-edit).
 The checks preserve the edited import's size and timestamp, require both cases to fail and compare both output streams after restoring the file.
+
+Both hosted platforms use `tests/release.sh --from-seed release` to exercise an upgrade from the [pinned release](../../tools/seed.txt).
+Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
+The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
+The installed updater reads the new package from a local copy of the download route.
+The two projects run before and after the switch with Node blocked.
+Omit `--from-seed` to use only local packages and fixtures.
+
 The [offline check](../../tests/offline-help.sh) runs `dx --version` with only Bash and a checksum reader on the search path.
 Compare the selected digest with the compiler bytes and reject an unavailable override.
 In a portable rehearsal, the help verifier reads the captured pages through a Wasmtime directory grant without the C SDK.

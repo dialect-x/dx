@@ -2,6 +2,12 @@
 set -EeuC -o pipefail
 trap 'echo "Managed installer check failed at ${BASH_SOURCE[0]}:$LINENO (status $?)." >&2' ERR
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+previous=
+if [[ ${1-} == --previous ]]; then
+  previous=$2
+  [[ $previous == /* ]] || previous=$PWD/$previous
+  shift 2
+fi
 export RELEASE=$(cd -- "$1" && pwd)
 sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 unset WASMTIME_C_API
@@ -92,6 +98,42 @@ pack_fixture() (
 )
 # Give only the named release fixtures a version between milestones.
 package_version=$(cat "$repo/tools/version.txt")
+# Use the installed seed's own updater to switch to the exact archive under test.
+check_seed_upgrade() (
+  local seed compiler digest current next status=0
+  read -r seed compiler < "$repo/tools/seed.txt"
+  digest=$(awk -v tag="$seed" -v pin="$compiler" '$1 == tag && $5 == pin {print $3}' "$repo/releases/downloads.txt")
+  [[ $digest =~ ^[0-9a-f]{64}$ ]] || { echo "Missing archive digest for $seed" >&2; exit 1; }
+  export HOME="$work/seed upgrade" DX_CACHE_DIR="$work/upgrade cache"
+  bin=$HOME/.local/bin/dx
+  export PATH="$HOME/.local/bin:$PATH"
+  mkdir "$HOME"
+  cd "$HOME"
+  source "$repo/tests/release-loop.sh"
+  bash "$repo/install.sh" --release "$seed" --sha256 "$digest" --archive "$previous"
+  [[ $(command -v dx) == "$bin" && ! -e downloads ]] || exit 1
+  current=$(readlink "$bin")
+  expect "dX $seed sha256:$compiler" dx --version
+  run_projects() (
+    work=$HOME/$1
+    mkdir "$work"
+    check_archive_example "${2%/*}/dx-tools/lib/dx.wasm"
+    check_script_example
+  )
+  run_projects before "$current"
+  dx upgrade --check > comparison || status=$?
+  [[ $status == 3 && $(readlink "$bin") == "$current" ]] || exit 1
+  dx upgrade
+  next=$(readlink "$bin")
+  [[ $next != "$current" && -x $current ]] || exit 1
+  cmp "$RELEASE/dx.wasm" "${next%/*}/dx-tools/lib/dx.wasm"
+  dx upgrade --check
+  run_projects after "$next"
+  expect "dX $seed sha256:$compiler" "$current" --version
+  [[ ! -s node.log ]] || exit 1
+  echo "Verified both projects across an upgrade from $seed to $package_version"
+)
+if [[ -n $previous ]]; then check_seed_upgrade; fi
 named=$RELEASE
 version=$package_version
 if [[ $package_version == unreleased ]]; then

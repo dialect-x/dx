@@ -50,7 +50,7 @@ jobs:
       - name: Exercise the Node bootstrap argument checks on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/release-node.sh release
       - name: Reproduce, install and upgrade the Linux-built archive without Node on macOS
-        run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 release
+        run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 --from-seed release
 
   verify:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
@@ -169,7 +169,7 @@ jobs:
         run: tests/release-node.sh release --native
       - name: Reproduce the downloaded toolchain and exercise an external project without Node
         if: matrix.suite == 'package'
-        run: tests/release.sh release --native
+        run: tests/release.sh --from-seed release --native
       - name: Rebuild the downloaded candidate and compare its bytes
         if: matrix.suite == 'wasm'
         run: node tests/bootstrap.mjs release/dx.wasm --candidate --native-wasm

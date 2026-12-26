@@ -28,7 +28,7 @@ This manual run creates a temporary build artifact and leaves tags, releases and
    Use the GitHub CLI with read access to run `tools/check-milestones.sh --candidate vX.Y.Z`.
    This allows one pending release and reports older version tags without public files.
 3. Rehearse [packaging and clean bootstrap](../../.claude/skills/dx-compiler/references/migration/bootstrap.md) locally and keep the verified package for comparison.
-   Check an upgrade from the previous published toolchain.
+   Check an upgrade from the previous published toolchain with `tests/release.sh --from-seed DIRECTORY` while that release is still pinned.
    Fetch the destination, review the final commit and push an annotated `vX.Y.Z-rc.N` tag pointing at that exact revision.
 4. Follow the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) workflows.
    A numbered candidate runs both workflows and skips publication.

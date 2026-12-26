@@ -106,6 +106,8 @@ Check the latest installer route separately because a historical release can int
 Rehearse the first [verification job](../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.
 The [roadmap check](../../../tests/release-downloads.sh) must run before the Linux bootstrap jobs install the SDK.
 For a portable [release rehearsal](../../../tests/release.sh), block Node before the download checks and check the log after the installers exit.
+Run `tests/release.sh --from-seed DIRECTORY` to exercise the published updater before changing the seed.
+As a negative control, give [the installer test](../../../tests/install.sh) a different archive with `--previous FILE DIRECTORY` and require a checksum failure before the switch.
 Exercise the checkout and installed launcher separately because Apple's Bash can select a different host for the same build.
 
 ## Sample quality

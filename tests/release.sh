@@ -3,8 +3,10 @@ set -euC -o pipefail
 jobs=1
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $(nproc 2>/dev/null || echo 1) -gt 1 ]]; then jobs=2; fi
 if [[ ${1-} == --jobs && ${2-} =~ ^[12]$ ]]; then jobs=$2; shift 2; fi
+from_seed=false
+if [[ ${1-} == --from-seed ]]; then from_seed=true; shift; fi
 if [[ $# != 1 && ( $# != 2 || ${2-} != --native ) ]]; then
-  echo 'Usage: tests/release.sh [--jobs 1|2] RELEASE_DIRECTORY [--native]' >&2
+  echo 'Usage: tests/release.sh [--jobs 1|2] [--from-seed] RELEASE_DIRECTORY [--native]' >&2
   exit 2
 fi
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -34,13 +36,21 @@ fi
 bash "$tests/../tools/check-release.sh" --local "$release"
 bash "$tests/release-downloads.sh" "$release"
 bash "$tests/seed.sh" "$release/dx.wasm"
+install=("$@")
+if $from_seed; then
+  read -r version _ < "$tests/../tools/seed.txt"
+  [[ $version =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
+  curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 \
+    "https://github.com/dialect-x/dx/releases/download/$version/dx-tools.tar.gz" > "$work/seed.tar.gz"
+  install=(--previous "$work/seed.tar.gz" "$@")
+fi
 # Both checks read the verified archive and create independent homes and caches.
 if (( jobs == 1 )); then
-  bash "$tests/install.sh" "$@"
+  bash "$tests/install.sh" "${install[@]}"
   bash "$tests/release-project.sh" "$@"
   exit 0
 fi
-bash "$tests/install.sh" "$@" >"$work/install" 2>"$work/install-error" &
+bash "$tests/install.sh" "${install[@]}" >"$work/install" 2>"$work/install-error" &
 installer=$!
 project_status=0
 bash "$tests/release-project.sh" "$@" >"$work/project" 2>"$work/project-error" || project_status=$?
