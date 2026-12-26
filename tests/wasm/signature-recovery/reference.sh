@@ -13,16 +13,17 @@ prepare_references() {
   recover_source refs refs-all
   test "$(grep -o '(struct ' "$work/refs-all.dx" | wc -l)" = "${#references[@]}"
   for name in "${references[@]}"; do
-    recover_source refs "$name-one" "keep_$name"
+    queue_recovery refs "$name-one" "keep_$name"
   done
-  recover_source positions positions-all
-  recover_source positions visit-one visit
-  recover_source positions make-one make
-  recover_source disconnected disconnected-one outside
+  queue_recovery positions positions-all
+  queue_recovery positions visit-one visit
+  queue_recovery positions make-one make
+  queue_recovery disconnected disconnected-one outside
+  recover_queued
   grep -Fq '(fn/type ' "$work/disconnected-one.dx"
   grep -Fq '(wasm/rec ' "$work/disconnected-one.dx"
-  recover_source ordered ordered-one sum
-  recover_source ordered ordered-all
+  queue_recovery ordered ordered-one sum
+  queue_recovery ordered ordered-all
 }
 
 check_references() {

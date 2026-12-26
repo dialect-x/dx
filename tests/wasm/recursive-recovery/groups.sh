@@ -11,11 +11,12 @@ count_forms() {
 prepare_groups() {
   local name
   for name in strict optional open separate larger masks pair different ring self required-links; do
-    recover_source "$name" "$name-all"
+    queue_recovery "$name" "$name-all"
   done
   for name in strict optional pair; do
-    recover_source "$name" "$name-cycle" cycle
+    queue_recovery "$name" "$name-cycle" cycle
   done
+  recover_queued
   for name in strict optional; do
     count_forms "$name-cycle" '(struct/private ' 1
     count_forms "$name-cycle" '(type/alias/private ' 1

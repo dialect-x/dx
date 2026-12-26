@@ -12,8 +12,8 @@ WAST
 done >>"$work/check.wast"
 
 # A block-local continuation needs no cell, while an assignment escaping its arm needs one in dX.
-recover_source scoped-1 scoped-2 scoped
-recover_source nested-1 nested-2 nested
+queue_recovery scoped-1 scoped-2 scoped
+queue_recovery nested-1 nested-2 nested
 compile_recovered scoped-2 nested-2
 for suffix in -1 -2; do
   if grep -Fq 'array/literal' "$work/scoped$suffix.dx"; then

@@ -34,12 +34,12 @@ done
 moves=()
 for name in clause relay finish back single triple seen pair; do
   "${validate_recovery[@]}" "$work/$name.wasm"
-  recover_source "$name" "$name-1" run
+  queue_recovery "$name" "$name-1" run
   moves+=("$name-1")
   case $name in
     clause|seen|pair) ;;
     *)
-      recover_source "$name" "$name-all"
+      queue_recovery "$name" "$name-all"
       moves+=("$name-all") ;;
   esac
   binary_module "$name"

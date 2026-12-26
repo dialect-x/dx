@@ -16,10 +16,11 @@ for tag in attribute-tag:17 short-tag:18 extra-tag:17; do
   echo "invalid Wasm tag section at byte ${tag#*:}" | cmp - "$work/${tag%:*}.err"
 done
 wasm-tools parse "$work/labels.wat" -o "$work/labels.wasm"
+input_driver=("$work/recover.wasm")
 check_input() {
   local input=$1 expected=$2 out=$3 err=$4 status=0
   shift 4
-  "${engine[@]}" "$work/recover.wasm" "$@" <"$input" >"$work/result" 2>"$work/error" || status=$?
+  "${engine[@]}" "${input_driver[@]}" "$@" <"$input" >"$work/result" 2>"$work/error" || status=$?
   if [[ $status != "$expected" ]] || ! cmp "$out" "$work/result" || ! cmp "$err" "$work/error"; then
     echo "Unexpected recovery result for $input (status $status)" >&2
     cat "$work/error" >&2
@@ -40,6 +41,17 @@ recover_queued >"$work/batch.out" 2>"$work/batch.err" || status=$?
 cmp "$work/expected.dx" "$work/first.dx"
 cmp "$work/unknown.err" "$work/batch.err"
 
+# The same driver handles individual diagnostics without treating file or export names as modes.
+(
+  input_driver=("$work/batch-recovery.wasm" --stdin)
+  check_input "$work/labels.wasm" 0 "$work/expected.dx" /dev/null "$label" ''
+  check_input "$work/labels.wasm" 1 /dev/null "$work/unknown.err" '' "$label!"
+  cp "$work/labels.wasm" "$work/--stdin.wasm"
+  queue_recovery --stdin --files "$label" ''
+  recover_queued
+  cmp "$work/expected.dx" "$work/--files.dx"
+)
+
 # A single request cannot run ahead of an earlier batch failure.
 queue_recovery labels failed '' "$label!"
 status=0
@@ -56,12 +68,17 @@ echo 'Cannot create first.dx' | cmp - "$work/retry.err"
 cmp "$work/expected.dx" "$work/first.dx"
 
 wasm-tools parse - -o "$work/options.wasm" <<'WAT'
-(module (func (export "--custom-descriptors") (result i32) i32.const 7))
+(module (func (export "--custom-descriptors") (export "--files") (export "--stdin") (result i32) i32.const 7))
 WAT
 recover_source options single -- --custom-descriptors
 queue_recovery options batched -- --custom-descriptors
 recover_queued
 cmp "$work/single.dx" "$work/batched.dx"
+recover_source options modes --files --stdin
+(
+  input_driver=("$work/batch-recovery.wasm" --stdin)
+  check_input "$work/options.wasm" 0 "$work/modes.dx" /dev/null --files --stdin
+)
 
 # Invalid immediates in unselected functions must not prevent recovery.
 for name in lane fence; do

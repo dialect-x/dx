@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker
 "${engine[@]}" "$work/check.wasm" >"$work/pairs.wast"
 
@@ -33,16 +33,16 @@ WAT
   (func (export "read") (param externref) (result i32)
     local.get 0 any.convert_extern ref.cast (ref \$box) $read))
 WAT
-  recover_source "$shape" "$shape-all"
+  queue_recovery "$shape" "$shape-all"
   pending+=("$shape-all")
   for name in object slots reset; do
-    recover_source "$shape" "$shape-$name" "$name"
+    queue_recovery "$shape" "$shape-$name" "$name"
     pending+=("$shape-$name")
   done
 done
 wasm-tools parse "$fixtures/nested.wat" -o "$work/nested.wasm"
-recover_source nested nested-get get
-recover_source nested nested-all
+queue_recovery nested nested-get get
+queue_recovery nested nested-all
 compile_recovered "${pending[@]}" nested-get nested-all
 
 {

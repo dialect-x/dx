@@ -9,7 +9,7 @@ variance_case() {
       echo "unsupported operand type at instruction $error"
     fi | cmp - "$work/$name.err"
   else
-    recover_source "$name" "$name-rebuilt" run
+    queue_recovery "$name" "$name-rebuilt" run
     pending+=("$name-rebuilt")
     variance_cases+=("$name")
   fi

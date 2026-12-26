@@ -20,7 +20,7 @@ prepare_exchange() {
   (func (export "exchange") (param $type) (result $type)
     global.get \$cell local.get 0 global.set \$cell))
 WAT
-    recover_source "$name" "$name-one" exchange
+    queue_recovery "$name" "$name-one" exchange
   done
 }
 

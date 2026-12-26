@@ -5,16 +5,16 @@ prepare_layouts() {
     wasm-tools validate "$work/$module.wasm"
   done
   # Recover the parent before any child instruction populates the layout cache.
-  recover_source graph graph-empty empty
-  recover_source graph graph-all
-  recover_source leaf leaf-all
-  recover_source client client-run run
-  recover_source client client-all
-  recover_source multi multi-run run
-  recover_source multi multi-all
+  queue_recovery graph graph-empty empty
+  queue_recovery graph graph-all
+  queue_recovery leaf leaf-all
+  queue_recovery client client-run run
+  queue_recovery client client-all
+  queue_recovery multi multi-run run
+  queue_recovery multi multi-all
 
   # A direct use must not make a record eligible inside a callback.
-  recover_source callback callback-first first
+  queue_recovery callback callback-first first
   expect_failure callback "$message" both
   expect_failure callback "$message"
   expect_failure array-client "$message" run
@@ -33,7 +33,7 @@ WAT
   done
   "${engine[@]}" "$work/check.wasm" --chain | wasm-tools parse - -o "$work/chain.wasm"
   wasm-tools validate "$work/chain.wasm"
-  recover_source chain chain-depth depth
+  queue_recovery chain chain-depth depth
   local group_type name
   while IFS='|' read -r name group_type; do
     wasm-tools parse - -o "$work/$name.wasm" <<WAT

@@ -20,6 +20,8 @@ Repeat after changing a helper without changing its size or timestamp to verify 
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
 For [batched recovery](../../../../tests/wasm/cli-recovery-input/run.sh), queue a failure before an individual request and check that the later file never appears.
+Time each affected group alone on both compiler interfaces because a second helper build can outweigh the saved process launches.
+Also run the groups together to exercise [shared helper builds](../../../../tests/wasm/group.sh).
 Send shell tracing to a separate descriptor with `BASH_XTRACEFD` so tracing leaves captured diagnostics unchanged.
 When [sourced scripts](../../../../tests/wasm/cli-recovery-pipeline/run.sh) share a work directory, give each case a distinct output prefix and run the whole group with exclusive writes enabled.
 For generated fixtures, compare each source revision byte for byte even when the expected diagnostic still matches.

@@ -20,8 +20,8 @@ WAT
   (func (export "indirect") (result i32) ref.func \$r i32.const 0 call_indirect (type \$run))
   (func (export "tail") (result i32) ref.func \$r i32.const 0 return_call_indirect (type \$run)))
 WAT
-  recover_source client client-all
-  recover_source client client-indirect indirect
+  queue_recovery client client-all
+  queue_recovery client client-indirect indirect
   sibling_builds=(client-all client-indirect)
 
   # A nested record has no package identity at either boundary.

@@ -38,11 +38,11 @@ fields=(callback visitor caught graph view "${arrays[@]}")
 prepare_fields() {
   local name
   check_invalid_fields
-  recover_source chain chain-all
-  recover_source nested nested-run run
-  recover_source callback callback-run run
-  for name in "${arrays[@]}"; do recover_source "$name" "$name-read" read; done
-  for name in "${fields[@]}"; do recover_source "$name" "$name-all"; done
+  queue_recovery chain chain-all
+  queue_recovery nested nested-run run
+  queue_recovery callback callback-run run
+  for name in "${arrays[@]}"; do queue_recovery "$name" "$name-read" read; done
+  for name in "${fields[@]}"; do queue_recovery "$name" "$name-all"; done
 }
 
 check_fields() {

@@ -64,8 +64,8 @@ done
 for name in {struct,array}-{init,boxes,consumer} callback erased converted; do
   entry=run
   if [[ $name == *-consumer ]]; then entry=take; fi
-  recover_source "$name" "$name-$entry" "$entry"
-  recover_source "$name" "$name-all"
+  queue_recovery "$name" "$name-$entry" "$entry"
+  queue_recovery "$name" "$name-all"
   pending+=("$name-$entry" "$name-all")
 done
 compile_recovered "${pending[@]}"

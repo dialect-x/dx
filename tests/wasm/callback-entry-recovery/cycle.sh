@@ -9,7 +9,7 @@ prepare_cycles() {
     count=1
     if [[ $name == mutual ]]; then count=2; fi
     test "$(grep -c '^(fn/type ' "$work/$name-all.dx")" = "$count"
-    recover_source "$name" "$name-run" run
+    queue_recovery "$name" "$name-run" run
   done
 }
 

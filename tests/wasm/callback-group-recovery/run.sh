@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker variance.dx
 "${engine[@]}" --dir "$work::." "$work/check.wasm" generate
 source "$fixtures/variance.sh"

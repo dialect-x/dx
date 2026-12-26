@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 cp "$fixtures/"*.dx "$work/"
 probes=(list joined indices bodies page)
 programs=(check bits "${probes[@]}")

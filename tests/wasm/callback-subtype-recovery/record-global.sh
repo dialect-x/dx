@@ -12,7 +12,7 @@ prepare_record_globals() {
   (func (export "run") (result i32)
     i32.const 41 struct.new \$point global.get \$slot call_ref \$step))
 WAT
-  recover_source record-global-client record-global-client-all
+  queue_recovery record-global-client record-global-client-all
   pending+=(record-global-client-all)
   wasm-tools parse -o "$work/record-global-wrong.wasm" <<'WAT'
 (module
@@ -38,7 +38,7 @@ WAT
       echo "Unexpected export in $name-slot.dx" >&2
       exit 1
     fi
-    recover_source "$name" "$name-all"
+    queue_recovery "$name" "$name-all"
     pending+=("$name-slot" "$name-all")
   done
 

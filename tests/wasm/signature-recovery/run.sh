@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 
@@ -11,11 +11,12 @@ prepare_signatures() {
     wasm-tools validate "$work/$name.wasm"
   done
   expect_failure "$family-separate" 'unsupported function signature or mismatched tail call results' bad
-  recover_source "$family-separate" "$family-distinct" "$distinct"
-  recover_source "$family-original" "$family-all"
+  queue_recovery "$family-separate" "$family-distinct" "$distinct"
+  queue_recovery "$family-original" "$family-all"
+  recover_queued
   test "$(grep -o '(struct ' "$work/$family-all.dx" | wc -l)" = "$#"
   for id in "$@"; do
-    recover_source "$family-original" "$id-one" "${callback}_$id"
+    queue_recovery "$family-original" "$id-one" "${callback}_$id"
   done
 }
 
@@ -48,13 +49,13 @@ prepare_signatures inputs compute swapped "${inputs[@]}"
 compile_recovered refs-all "${references[@]/%/-one}" positions-all visit-one make-one disconnected-one ordered-one ordered-all \
   visits-all "${visitor_exports[@]/#/visits-}" indirect-all indirect-one chain-all \
   {results,inputs}-{distinct,all} "${results[@]/%/-one}" "${inputs[@]/%/-one}"
-recover_source results-all results-again
-recover_source inputs-all inputs-again
-recover_source refs-all refs-again
-recover_source positions-all positions-again
-recover_source visits-all visits-again
-recover_source indirect-all indirect-all-again
-recover_source indirect-one indirect-one-again
+queue_recovery results-all results-again
+queue_recovery inputs-all inputs-again
+queue_recovery refs-all refs-again
+queue_recovery positions-all positions-again
+queue_recovery visits-all visits-again
+queue_recovery indirect-all indirect-all-again
+queue_recovery indirect-one indirect-one-again
 compile_recovered results-again inputs-again refs-again positions-again visits-again indirect-{all,one}-again
 
 {

@@ -26,11 +26,11 @@ WAT
   end))
 WAT
     expect_invalid "$name-bad" 'branch values do not match the label at depth 0' bad
-    recover_source "$name" "$name-pick" pick
+    queue_recovery "$name" "$name-pick" pick
   done
   for name in repeat mixed; do
     wasm-tools parse "$fixtures/$name.wat" -o "$work/$name.wasm"
-    recover_source "$name" "$name-one" "$name"
+    queue_recovery "$name" "$name-one" "$name"
   done
 }
 

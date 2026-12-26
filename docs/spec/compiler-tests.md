@@ -240,8 +240,9 @@ The [reader tests](../../tests/reader.test.dx) also cover synthetic collection h
 
 Use the [shared recovery helpers](../../tests/wasm/recovery.sh) for groups that turn Wasm back into dX and compile the result.
 Register the group for `tools/batch-recovery.dx` in the [input inventory](../../tests/wasm/inputs.txt).
-Use `source "$work/recovery.sh" --batch` when every recovery is queued.
-Omit `--batch` when a group also needs the single-request command for individual results or diagnostics.
+Use `source "$work/recovery.sh" --batch` for a group that queues requests.
+This builds one driver for file batches and individual stdin requests, including failures.
+Omit `--batch` for groups that exercise the standalone recovery command directly.
 
 Queue the same input stem, output stem and optional arguments as `recover_source`.
 The single-request helpers and `compile_recovered` finish queued work before they start.
@@ -256,5 +257,6 @@ compile_recovered all one
 
 The [dX driver](../../tools/batch-recovery.dx) uses the [command's selection rules](../../tools/recover.dx) and creates each output exclusively.
 It stops at the first failure and keeps the preceding results.
+The driver takes `--files` or `--stdin` before the request so a file or export can have either name.
 The [callback fixtures](../../tests/wasm/callback-group-recovery/mixed.sh) mix batched requests with individual failure checks in the same loop.
 Run `tests/run-wasm.sh cli-recovery-input frequency-recovery` to check the exact output, diagnostic and file handling.

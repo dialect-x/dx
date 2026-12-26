@@ -75,8 +75,8 @@ WAT
   (func (export "make") (param (ref \$make)) (result (ref \$relay))
     local.get 0 call_ref \$make))
 WAT
-  recover_source deep deep-apply apply
-  recover_source deep deep-make make
+  queue_recovery deep deep-apply apply
+  queue_recovery deep deep-make make
   nested_builds+=(deep-apply deep-make)
 
   # Change just the innermost parameter, result or nullability.
@@ -99,7 +99,7 @@ WAT
 WAT
     if [[ $name == leaf ]]; then
       wasm-tools validate "$work/leaf.wasm"
-      recover_source leaf leaf-run run
+      queue_recovery leaf leaf-run run
       nested_builds+=(leaf-run)
     else
       reject_recovery "$name" run
@@ -124,7 +124,7 @@ WAT
     wasm-tools parse -o "$work/$name-supply.wasm" <<WAT
 (module $layout (func (export "supply") (type \$outer)))
 WAT
-    recover_source "$name-accept" "$name-run" run
+    queue_recovery "$name-accept" "$name-run" run
     nested_builds+=("$name-run")
   done
   # Only the array element changes nullability in the incompatible group.

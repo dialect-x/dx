@@ -33,7 +33,7 @@ prepare_aliases() {
   (func (export "swap") (param eqref) (result eqref)
     global.get \$slot local.get 0 global.set \$slot))
 WAT
-    recover_source "$name" "$name-one" swap
+    queue_recovery "$name" "$name-one" swap
   done
   for name in integer null-integer; do
     initial='(ref.i31 (i32.const -5))'
@@ -44,7 +44,7 @@ WAT
   (global \$alias eqref (global.get \$packed))
   (func (export "value") (result eqref) global.get \$alias))
 WAT
-    recover_source "$name" "$name-one" value
+    queue_recovery "$name" "$name-one" value
   done
   # A concrete null initializer must preserve the abstract declared type.
   for name in struct array; do
@@ -56,7 +56,7 @@ WAT
   (global \$alias eqref (global.get \$seed))
   (func (export "value") (result eqref) global.get \$alias))
 WAT
-    recover_source "$name" "$name-one" value
+    queue_recovery "$name" "$name-one" value
   done
   wasm-tools parse - -o "$work/live.wasm" <<'WAT'
 (module
@@ -64,7 +64,7 @@ WAT
   (func (export "swap") (param structref) (result structref)
     global.get $slot local.get 0 global.set $slot))
 WAT
-  recover_source live live-one swap
+  queue_recovery live live-one swap
 }
 
 alias_checks() {

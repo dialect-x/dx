@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker
 "${engine[@]}" "$work/check.wasm" >"$work/invalid"
 while IFS='|' read -r name index wat; do
@@ -30,8 +30,9 @@ WAT
 done
 for module in storage convert field input widen; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
-  recover_source "$module" "$module-all"
+  queue_recovery "$module" "$module-all"
 done
+recover_queued
 grep -Fq 'any/of-ref' "$work/widen-all.dx"
 cp "$fixtures/packed.dx" "$fixtures/packed-client.dx" "$work/"
 types=(eqref i31ref structref arrayref)
@@ -39,7 +40,7 @@ locals=()
 for type in "${types[@]}"; do
   sed "s/eqref/$type/g" "$fixtures/local.wat" | wasm-tools parse - -o "$work/$type.wasm"
   for name in choose pick tee; do
-    recover_source "$type" "$type-$name" "$name"
+    queue_recovery "$type" "$type-$name" "$name"
     locals+=("$type-$name")
   done
 done
@@ -55,9 +56,9 @@ prepare_exchange
 for module in channels select; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
 done
-recover_source channels select-channel channel
-recover_source select select-choose choose
-recover_source select select-maybe maybe
+queue_recovery channels select-channel channel
+queue_recovery select select-choose choose
+queue_recovery select select-maybe maybe
 compile_recovered {required,nullable}-{echo,relay} storage-all convert-all field-all input-all widen-all packed packed-client \
   "${locals[@]}" select-{channel,choose,maybe} swap-one "${exchange_names[@]/%/-one}" \
   direct-pick reverse-pick repeat-one mixed-one message "${alias_names[@]/%/-one}" "${array_names[@]}"

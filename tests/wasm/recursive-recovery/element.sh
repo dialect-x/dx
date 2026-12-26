@@ -46,11 +46,11 @@ prepare_elements() {
     wasm-tools validate "$work/$name.wasm"
     recover_source "$name" "$name-all"
     grep -Fq "($element_constructor " "$work/$name-all.dx"
-    recover_source "$name" "$name-make" make
+    queue_recovery "$name" "$name-make" make
     element_names+=("$name-all" "$name-make")
     if $element_writable; then
       grep -Fq '(array/init-elements ' "$work/$name-all.dx"
-      recover_source "$name" "$name-init" init
+      queue_recovery "$name" "$name-init" init
       element_names+=("$name-init")
     fi
 

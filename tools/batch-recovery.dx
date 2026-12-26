@@ -39,6 +39,9 @@
           (if (< end (array/length args)) (requests args end) ()))))
     (_ (fail "Expected input, output, argument count and recovery arguments"))))
 
-; Recovers independent fixtures in order and stops at the first failure.
+; Recovers one standard input or a sequence of files up to the first failure.
 (fn main [] unit/T
-  (requests (cli/args) 0))
+  (match (cli/args)
+    ((:array "--stdin" :rest args) (recover/stdin args))
+    ((:array "--files" :rest args) (requests args 0))
+    (_ (fail "Expected --stdin or --files"))))

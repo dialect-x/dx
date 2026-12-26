@@ -13,17 +13,17 @@ for name in null nofunc; do
 done
 
 # The first generation of each fixture is independent.
-recover_source order selected direct
-recover_source order all
-recover_source null null-1 null
-recover_source nofunc nofunc-1
-recover_source locals locals-rebuilt
-recover_source helpers helpers-selected via absent reuse
-recover_source helpers helpers-rebuilt
-recover_source globals globals-selected before after overwrite again
-recover_source globals globals-rebuilt
-recover_source scoped scoped-1 scoped
-recover_source nested nested-1 nested
+queue_recovery order selected direct
+queue_recovery order all
+queue_recovery null null-1 null
+queue_recovery nofunc nofunc-1
+queue_recovery locals locals-rebuilt
+queue_recovery helpers helpers-selected via absent reuse
+queue_recovery helpers helpers-rebuilt
+queue_recovery globals globals-selected before after overwrite again
+queue_recovery globals globals-rebuilt
+queue_recovery scoped scoped-1 scoped
+queue_recovery nested nested-1 nested
 compile_recovered selected all null-1 nofunc-1 locals-rebuilt helpers-selected helpers-rebuilt \
   globals-selected globals-rebuilt scoped-1 nested-1
 for name in selected all; do

@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 validate_recovery+=(--features stack-switching)
 build_checker handler.dx
 

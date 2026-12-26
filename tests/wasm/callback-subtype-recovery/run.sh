@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 
 types='(type $base (sub (func (param eqref) (result anyref))))
   (type $child (sub final $base (func (param anyref) (result (ref i31)))))'
@@ -75,9 +75,10 @@ WAT
   wasm-tools validate "$work/$name.wasm"
   expect_failure "$name" 'unsupported function signature or mismatched tail call results' use
 done
-recover_source subject subject-all
-recover_source subject selected run
-recover_source copy copy-all run
+queue_recovery subject subject-all
+queue_recovery subject selected run
+queue_recovery copy copy-all run
+recover_queued
 test "$(grep -o ':wasm/parent ' "$work/copy-all.dx" | wc -l)" -eq 1
 build_checker global.dx local-type.dx contravariance.dx covariance.dx
 source "$fixtures/variance.sh"
@@ -92,9 +93,9 @@ prepare_record_globals
 prepare_locals
 prepare_variance
 compile_recovered "${pending[@]}"
-recover_source subject-all subject-again
-recover_source table-all table-again
-recover_source globals-all globals-again
+queue_recovery subject-all subject-again
+queue_recovery table-all table-again
+queue_recovery globals-all globals-again
 compile_recovered subject-again table-again globals-again
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 

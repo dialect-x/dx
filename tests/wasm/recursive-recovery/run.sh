@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 for file in "$work/"*.wat "$fixtures/"*.wat; do
@@ -17,10 +17,10 @@ test "$(grep -Fo '(type/alias/private ' "$work/local-only.dx" | wc -l)" = 4
 recover_source links links-all
 test "$(grep -Eo '\(type/alias R[0-9]+ ' "$work/links-all.dx" | wc -l)" = 4
 test "$(grep -Eo '\(struct R[0-9]+ ' "$work/links-all.dx" | wc -l)" = 1
-recover_source links rows rows
-recover_source twins twins-all
+queue_recovery links rows rows
+queue_recovery twins twins-all
 orders=(reverse inner outer first required)
-for name in "${orders[@]}"; do recover_source "$name" "$name-run" run; done
+for name in "${orders[@]}"; do queue_recovery "$name" "$name-run" run; done
 source "$fixtures/groups.sh"
 prepare_groups
 source "$fixtures/nested.sh"

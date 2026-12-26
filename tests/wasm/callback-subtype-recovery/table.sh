@@ -50,10 +50,10 @@ WAT
   done
   recover_source empty empty-run run
   grep -q ':wasm/parent ' "$work/empty-run.dx"
-  recover_source table table-all
-  recover_source table table-run run
-  recover_source table-client table-client-all
-  recover_source initialized initialized-all
+  queue_recovery table table-all
+  queue_recovery table table-run run
+  queue_recovery table-client table-client-all
+  queue_recovery initialized initialized-all
   pending+=(empty-run table-all table-run table-client-all initialized-all)
 }
 

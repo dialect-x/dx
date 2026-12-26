@@ -111,6 +111,7 @@ Use `tests/commands.sh --list --changed` to preview [affected command checks](do
 Use `tests/changed.sh --explain --list` to [identify changed inputs or stale listings](docs/spec/tests.md#native-test-discovery) before running affected suites.
 Editing the shared CSV reader now selects both filter groups and editing the JSON projection also selects source location and size checks.
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
+The [recovery fixtures](docs/spec/compiler-tests.md#batching-recovery-fixtures) can build one driver for batched files and individual stdin diagnostics.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
 Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implementation) with `--resolve` to choose among implementations of the same interface.
@@ -162,8 +163,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Measure the remaining large Wasm recovery groups and batch the independent requests that improve feedback time.
-Keep the original request order, exact diagnostics and executable comparisons on both compiler interfaces.
+Measure the cost of typed argument validation in stripped commands with and without validators.
+Reduce decoder overhead while preserving callback effects, short-circuit order and exact diagnostics.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

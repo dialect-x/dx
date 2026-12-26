@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker
 inspect() {
   local name=$1
@@ -10,8 +10,8 @@ cp "$fixtures/cell.dx" "$work/"
 compile_fixture cell.dx std/*.dx >"$work/cell.wasm"
 wasm-tools parse "$fixtures/nested.wat" -o "$work/nested.wasm"
 for name in cell nested; do
-  recover_source "$name" "$name-run" run
-  recover_source "$name" "$name-all"
+  queue_recovery "$name" "$name-run" run
+  queue_recovery "$name" "$name-all"
 done
 
 heaps=(structref eqref anyref)
@@ -20,7 +20,7 @@ for heap in "${heaps[@]}"; do
 (module (type \$row (struct (field i32)))
   (global (export "row") $heap (struct.new_default \$row)))
 WAT
-  recover_source "$heap" "$heap-row" row
+  queue_recovery "$heap" "$heap-row" row
 done
 
 wasm-tools parse - -o "$work/skipped.wasm" <<'WAT'
@@ -30,14 +30,15 @@ wasm-tools parse - -o "$work/skipped.wasm" <<'WAT'
   (global (ref $box) (struct.new $box (ref.func $callback)))
   (global (export "answer") i32 (i32.const 42)))
 WAT
-recover_source skipped answer answer
+queue_recovery skipped answer answer
+recover_queued
 if grep -E 'ref/func|fn/private' "$work/answer.dx"; then exit 1; fi
 for module in numeric edit; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
   wasm-tools validate "$work/$module.wasm"
-  recover_source "$module" "$module-all"
+  queue_recovery "$module" "$module-all"
 done
-recover_source numeric numeric-order order
+queue_recovery numeric numeric-order order
 source "$fixtures/layout.sh"
 groups=()
 prepare_layouts

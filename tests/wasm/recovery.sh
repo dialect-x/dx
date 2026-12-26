@@ -16,8 +16,14 @@ build_recovery_entry() {
   fi
 }
 
-# Groups with only queued requests can omit the single-request command.
-if [[ ${1-} != --batch ]]; then build_recovery_entry recover; fi
+# Groups that queue requests can reuse the same driver for individual diagnostics.
+if [[ ${1-} == --batch ]]; then
+  build_recovery_entry batch-recovery
+  single_recovery=("$work/batch-recovery.wasm" --stdin)
+else
+  build_recovery_entry recover
+  single_recovery=("$work/recover.wasm")
+fi
 
 # Queue only independent requests and flush before reading any output.
 recovery_requests=()
@@ -32,20 +38,14 @@ recover_queued() {
   local -a requests=("${recovery_requests[@]}")
   recovery_requests=()
   if [[ ! -f $work/batch-recovery.wasm ]]; then build_recovery_entry batch-recovery || return; fi
-  "${engine[@]}" --dir "$work::." "$work/batch-recovery.wasm" "${requests[@]}"
-}
-
-# A single request must never overtake earlier requests, including a failing batch.
-prepare_single_recovery() {
-  recover_queued || return
-  if [[ ! -f $work/recover.wasm ]]; then build_recovery_entry recover; fi
+  "${engine[@]}" --dir "$work::." "$work/batch-recovery.wasm" --files "${requests[@]}"
 }
 
 recover_source() {
   local before=$1 after=$2
   shift 2
-  prepare_single_recovery || return
-  "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$before.wasm" >"$work/$after.dx"
+  recover_queued || return
+  "${engine[@]}" "${single_recovery[@]}" "$@" <"$work/$before.wasm" >"$work/$after.dx"
 }
 
 recover_module() {
@@ -77,10 +77,10 @@ compile_recovered() {
 expect_failure() {
   local name=$1 message=$2 status=0 output
   shift 2
-  prepare_single_recovery || return
+  recover_queued || return
   output=$(mktemp -d "$work/$name.XXXXXX")
   {
-    "${engine[@]}" "$work/recover.wasm" "$@" || status=$?
+    "${engine[@]}" "${single_recovery[@]}" "$@" || status=$?
   } <"$work/$name.wasm" >"$output/stdout" 2>"$output/stderr"
   if [[ $status != 1 || -s $output/stdout ]] || ! printf '%s\n' "$message" | cmp - "$output/stderr"; then
     echo "Unexpected recovery result for $name (exit $status)" >&2
@@ -103,14 +103,14 @@ expect_invalid() {
 reject_recovery() {
   local before=$1 status=0
   shift
-  prepare_single_recovery || return
+  recover_queued || return
   {
     "${validate_recovery[@]}" "$work/$before.wasm" || status=$?
   } 2>"$work/$before.validation"
   if [[ $status != 1 ]]; then echo "Expected validation failure for $before" >&2; exit 1; fi
   status=0
   {
-    "${engine[@]}" "$work/recover.wasm" "$@" || status=$?
+    "${engine[@]}" "${single_recovery[@]}" "$@" || status=$?
   } <"$work/$before.wasm" >"$work/$before.out" 2>"$work/$before.err"
   if [[ $status != 1 || -s $work/$before.out || ! -s $work/$before.err ]]; then
     echo "Expected recovery failure for $before" >&2

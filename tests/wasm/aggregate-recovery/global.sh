@@ -44,12 +44,12 @@ WAT
     global.get \$root $write
     global.get \$root $read))
 WAT
-  recover_source "$heap-provider" "$heap-provider-all"
-  recover_source "$heap-client" "$heap-client-run" run
-  recover_source "$heap-client" "$heap-client-all"
-  recover_source "$heap-local" "$heap-local-run" run
-  recover_source "$heap-local" "$heap-local-all"
-  recover_source "$heap-local" "$heap-root" root
+  queue_recovery "$heap-provider" "$heap-provider-all"
+  queue_recovery "$heap-client" "$heap-client-run" run
+  queue_recovery "$heap-client" "$heap-client-all"
+  queue_recovery "$heap-local" "$heap-local-run" run
+  queue_recovery "$heap-local" "$heap-local-all"
+  queue_recovery "$heap-local" "$heap-root" root
   pending+=("$heap"-{provider-all,client-run,client-all,local-run,local-all,root})
 
   cat >"$work/$heap-alias.wast" <<WAST

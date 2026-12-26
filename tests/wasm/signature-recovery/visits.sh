@@ -15,12 +15,13 @@ prepare_visitors() {
   sed 's/"dispatch"/"tail"/' "$fixtures/indirect-client.wat" |
     wasm-tools parse - -o "$work/indirect-tail.wasm"
   for name in visits indirect chain; do
-    recover_source "$name" "$name-all"
+    queue_recovery "$name" "$name-all"
   done
-  recover_source indirect indirect-one dispatch
+  queue_recovery indirect indirect-one dispatch
   for name in "${visitor_exports[@]}"; do
-    recover_source visits "visits-$name" "$name"
+    queue_recovery visits "visits-$name" "$name"
   done
+  recover_queued
   for name in all "${visitor_exports[@]}"; do
     test "$(grep -o '(struct ' "$work/visits-$name.dx" | wc -l)" = 1
   done

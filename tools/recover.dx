@@ -24,11 +24,15 @@
     ((:array "--" :rest names) (recovery/source bytes names false))
     (_ (recovery/source bytes args false))))
 
-; Recovers binary stdin and accepts a cast mode before the export names.
-(fn main [] unit/T
+; Recovers binary stdin with the supplied selection and reports errors on stderr.
+(fn stdin [(args (array/T text/T))] unit/T
   (match (cli/read-stdin-bytes 2147483647)
     ((Err (InputLimit)) (fail "Wasm input too large"))
     ((Err (Io _)) (fail "Cannot read Wasm input"))
     ((Ok bytes)
-      (let [status message] (source bytes (cli/args))
+      (let [status message] (source bytes args)
         (if (= status 0) (cli/println message) (fail message))))))
+
+; Recovers binary stdin and accepts a cast mode before the export names.
+(fn main [] unit/T
+  (stdin (cli/args)))

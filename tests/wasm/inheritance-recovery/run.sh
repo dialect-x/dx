@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker
 source "$fixtures/fields.sh"
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
@@ -27,13 +27,14 @@ cp "$fixtures/"*-direct.dx "$work/"
 for name in parent ancestor; do
   # Stop before the first reader to exercise a constructor with no explicit parent use.
   sed '/^(fn make /q' "$fixtures/$name-direct.dx" >"$work/$name-only.dx"
-  recover_source "$name" "$name-make" make
+  queue_recovery "$name" "$name-make" make
 done
 groups=(open exception self packed parent ancestor duplicates recursive refined)
-for name in "${groups[@]}"; do recover_source "$name" "$name-all"; done
-recover_source open open-read read
-recover_source open open-make make
-recover_source depth-63 up up
+for name in "${groups[@]}"; do queue_recovery "$name" "$name-all"; done
+queue_recovery open open-read read
+queue_recovery open open-make make
+queue_recovery depth-63 up up
+recover_queued
 count_forms up ':wasm/parent ' 63
 count_forms open-all ':wasm/open' 1
 count_forms open-all '(struct ' 2
@@ -48,7 +49,7 @@ count_forms recursive-all '(struct ' 2
 prepare_fields
 compile_recovered "${fields[@]/%/-all}" "${arrays[@]/%/-read}" chain-all nested-run callback-run graph-direct visitor-direct \
   "${groups[@]/%/-all}" open-read open-make up {parent,ancestor}-{only,make,direct} recursive-direct
-for name in parent ancestor recursive refined "${fields[@]}"; do recover_source "$name-all" "$name-again"; done
+for name in parent ancestor recursive refined "${fields[@]}"; do queue_recovery "$name-all" "$name-again"; done
 compile_recovered {parent,ancestor,recursive,refined}-again "${fields[@]/%/-again}"
 
 {

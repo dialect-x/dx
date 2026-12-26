@@ -4,14 +4,14 @@ prepare_arrays() {
   local shape side name
   for side in save mixed; do
     wasm-tools parse "$fixtures/array-$side.wat" -o "$work/array-$side.wasm"
-    recover_source "array-$side" "array-$side-one" "$side"
+    queue_recovery "array-$side" "array-$side-one" "$side"
     array_names+=("array-$side-one")
   done
   for shape in eq i31 struct array; do
     for side in provider consumer; do
       name=array-$shape-$side
       sed "s/@kind@/$shape/g" "$fixtures/array-$side.wat.in" | wasm-tools parse -o "$work/$name.wasm"
-      recover_source "$name" "$name-all"
+      queue_recovery "$name" "$name-all"
       array_names+=("$name-all")
     done
   done

@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 source "$fixtures/cycle.sh"
 prepare_cycles
 source "$fixtures/sibling.sh"
@@ -14,28 +14,28 @@ for name in branch fail; do
   reject_recovery "$name-invalid" run
   echo 'unsupported operand type at instruction 4' | cmp - "$work/$name-invalid.err"
   wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"
-  recover_source "$name" "$name-all"
+  queue_recovery "$name" "$name-all"
 done
 for name in provider foreign mark pair cast read; do
   wasm-tools parse "$fixtures/$name.wat" -o "$work/$name.wasm"
 done
-recover_source mark mark-all
-recover_source pair pair-all
-recover_source mark mark-test test
-recover_source pair pair-read read
-recover_source cast cast-all
-recover_source read read-all
+queue_recovery mark mark-all
+queue_recovery pair pair-all
+queue_recovery mark mark-test test
+queue_recovery pair pair-read read
+queue_recovery cast cast-all
+queue_recovery read read-all
 cp "$fixtures"/{api,direct}.dx "$work/"
 compile_recovered mark-all pair-all mark-test pair-read api direct cast-all branch-all fail-all read-all \
   self-all mutual-all self-run mutual-run "${sibling_builds[@]}" "${nested_builds[@]}"
-recover_source mark-all mark-again
-recover_source direct direct-all
+queue_recovery mark-all mark-again
+queue_recovery direct direct-all
 for name in self mutual; do
-  recover_source "$name-all" "$name-again"
-  recover_source "$name-all" "$name-all-run" run
+  queue_recovery "$name-all" "$name-again"
+  queue_recovery "$name-all" "$name-all-run" run
 done
 compile_recovered mark-again direct-all self-again mutual-again self-all-run mutual-all-run
-for name in self mutual; do recover_source "$name-again" "$name-again-run" run; done
+for name in self mutual; do queue_recovery "$name-again" "$name-again-run" run; done
 compile_recovered self-again-run mutual-again-run
 
 build_checker

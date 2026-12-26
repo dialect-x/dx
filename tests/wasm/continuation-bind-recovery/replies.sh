@@ -8,15 +8,15 @@ for name in typed nullable inject routes payload; do
   "${validate_recovery[@]}" "$work/$name.wasm"
 done
 
-recover_source typed typed-1 run
-recover_source nullable nullable-1 run
-recover_source inject inject-selected caught0 caught1 twice0 twice1 escape nullExn
-recover_source inject inject-1
-recover_source routes routes-1
-recover_source payload payload-1 answer twice
+queue_recovery typed typed-1 run
+queue_recovery nullable nullable-1 run
+queue_recovery inject inject-selected caught0 caught1 twice0 twice1 escape nullExn
+queue_recovery inject inject-1
+queue_recovery routes routes-1
+queue_recovery payload payload-1 answer twice
 compile_recovered typed-1 nullable-1 inject-selected inject-1 routes-1 payload-1
-recover_source typed-1 typed-2 run
-recover_source nullable-1 nullable-2 run
+queue_recovery typed-1 typed-2 run
+queue_recovery nullable-1 nullable-2 run
 compile_recovered typed-2 nullable-2
 
 for name in typed nullable; do

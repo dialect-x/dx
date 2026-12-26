@@ -26,9 +26,9 @@ WAT
   assemble alternate <<'WAT'
   (func (export "other") (type $child) i32.const 17 ref.i31)
 WAT
-  recover_source globals globals-all
-  recover_source globals-client globals-client-all
-  for name in run saved slot; do recover_source globals "globals-$name" "$name"; done
+  queue_recovery globals globals-all
+  queue_recovery globals-client globals-client-all
+  for name in run saved slot; do queue_recovery globals "globals-$name" "$name"; done
   pending+=(globals-all globals-client-all globals-run globals-saved globals-slot)
 
   for name in store call direct null copy; do
@@ -57,8 +57,8 @@ WAT
   done
 
   "${engine[@]}" "$work/check.wasm" chain | wasm-tools parse -o "$work/chain.wasm"
-  recover_source chain chain-last last
-  recover_source chain chain-all
+  queue_recovery chain chain-last last
+  queue_recovery chain chain-all
   pending+=(chain-last chain-all)
 }
 
