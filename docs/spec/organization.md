@@ -7,14 +7,32 @@ Keep a single authoritative branch for each project and publish releases only at
 The [pinned seed](../../tools/seed.sh) and latest toolchain downloads come from this repository.
 The bootstrap package identifier is independent of the repository URL.
 
-Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md`.
-Check the examples against the packaged CLI outside the checkout.
-The publish job requires the matching file from the tag.
-Rehearse [packaging and clean bootstrap](../../.claude/skills/dx-compiler/references/migration/bootstrap.md) locally before tagging.
-Push an annotated `vMAJOR.MINOR.PATCH-rc.N` tag to run the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) checks without publishing.
-If a check needs code changes, keep the original tag and increment the candidate number.
-When both workflows pass, tag the same revision as `vMAJOR.MINOR.PATCH` to rerun the checks and publish the verified package.
-Compare both public download routes with the local package using `tools/check-release.sh --latest vMAJOR.MINOR.PATCH DIRECTORY`.
+## Publishing a milestone
+
+1. Open a [GitHub milestone](https://github.com/dialect-x/dx/milestones) named after the intended version, such as `v0.6.0`.
+   Link it from the [roadmap](milestones.md#release-roadmap) and describe the observable exit conditions under the matching release heading.
+2. Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md` under the title `# dX vX.Y.Z`.
+   Check the examples against the packaged CLI outside the checkout.
+   Use the GitHub CLI with read access to run `tools/check-milestones.sh --candidate vX.Y.Z`.
+   This allows one pending release and reports older version tags without public files.
+3. Rehearse [packaging and clean bootstrap](../../.claude/skills/dx-compiler/references/migration/bootstrap.md) locally and keep the verified package for comparison.
+   Check an upgrade from the previous published toolchain.
+   Fetch the destination, review the final commit and push an annotated `vX.Y.Z-rc.N` tag pointing at that exact revision.
+4. Follow the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) workflows.
+   A numbered candidate runs both workflows and skips publication.
+   The compiler workflow checks the milestone, builds the package twice and [tests it on both platforms](self-checks.md).
+   If a job fails, preserve the tag and give any code fix a new candidate number.
+   After both workflows pass, push an annotated `vX.Y.Z` tag at the verified candidate commit to repeat the checks and publish.
+   If a final tag fails, keep it fixed and track code changes in a new release milestone.
+5. Compare the public files with the local package using `tools/check-release.sh --latest vX.Y.Z DIRECTORY`.
+   The [download check](../../tools/check-release.sh) compares the compiler, archive and both checksums on the versioned and latest routes.
+   Omit `--latest` to verify a historical version or a prerelease.
+6. Close the GitHub milestone after verifying publication.
+   Link the download from the roadmap as `Released`, `Historical release` or `Prerelease` and run `tools/check-milestones.sh` without a candidate.
+   Verify a clean rebuild from the public compiler before changing the [seed version and digest](../../tools/seed.txt) together.
+
+## Repository and website
+
 When changing download locations, verify the original tag object and all release files, including both checksums.
 Exercise [release tests](../../tests/release.sh) and rebuild a fresh checkout from the public download before retiring the old location.
 

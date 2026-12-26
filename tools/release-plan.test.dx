@@ -1,0 +1,104 @@
+(import release-plan)
+(import std/result)
+(import std/text)
+
+(fn/private roadmap [] text/T
+  (text/format "| v0.4.0 | [Linux](one) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.4.0) |\n"
+    "| v0.5.0 | [Lint](two) | [Candidate](#v050-release-milestone) |\n"
+    "| v0.6.0 | [Streams](three) | [Planned](#v060-release-milestone) |\n\n"
+    "## v0.5.0 release milestone\n\nCheck an external project.\n\n"
+    "## v0.6.0 release milestone\n\nCheck streaming.\n"))
+
+(fn/private assets [] text/T "dx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256")
+
+(fn/private history [] text/T
+  (text/format "v0.4.0\ttag\n"
+    "v0.4.0\tlatest\n"
+    "v0.4.0\trelease\t" (assets) "\n"
+    "v0.4.0\tmilestone\tclosed\tone\n"
+    "v0.5.0\tmilestone\topen\ttwo\n"
+    "v0.6.0\tmilestone\topen\tthree\n"))
+
+(fn/private notes [] text/T "# dX v0.5.0\n\nRun the linter.\n")
+
+(fn/private valid [(entries text/T) (candidate text/T :default "")] bool/T
+  (result/is-ok (release-plan/check (roadmap) entries candidate (notes))))
+
+(test "three-part version tags exclude candidate suffixes, metadata and noncanonical versions"
+  (and
+    (release-plan/is-tag "v1.23.456")
+    (! (release-plan/is-tag "1.2.3"))
+    (! (release-plan/is-tag "v1.2.03"))
+    (! (release-plan/is-tag "v1.2.3-rc.1"))
+    (! (release-plan/is-tag "v1.2.3+build"))
+    (! (release-plan/is-tag "v1.2.3/other"))))
+
+(test "a candidate can be checked before tagging, during the build and before closing its milestone"
+  (let/* [
+    (tag (text/format (history) "v0.5.0\ttag\n"))
+    (published (text/format tag "v0.5.0\trelease\t" (assets) "\n"))]
+    (and
+      (valid (history))
+      (valid (history) "v0.5.0")
+      (valid tag "v0.5.0")
+      (! (valid tag))
+      (valid published "v0.5.0")
+      (! (valid published))
+      (! (valid (text/replace published "open\ttwo" "closed\ttwo")))
+      (result/is-ok (release-plan/check
+        (text/replace (roadmap) "[Candidate](#v050-release-milestone)"
+          "[Released](https://github.com/dialect-x/dx/releases/tag/v0.5.0)")
+        (text/replace published "open\ttwo" "closed\ttwo") "" "")))))
+
+(test "a published prerelease keeps all four files and stays off latest"
+  (let/* [
+    (plan (text/replace (roadmap) "[Candidate](#v050-release-milestone)"
+      "[Prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0)"))
+    (entries (text/format (text/replace (history) "open\ttwo" "closed\ttwo")
+      "v0.5.0\ttag\nv0.5.0\tprerelease\t" (assets) "\nv0.5.1-rc.1\ttag\n"))]
+    (and
+      (result/is-ok (release-plan/check plan entries "" ""))
+      (result/is-err (release-plan/check (text/replace plan "[Prerelease]" "[Released]") entries "" ""))
+      (result/is-err (release-plan/check plan (text/replace entries "prerelease" "release") "" ""))
+      (result/is-err (release-plan/check plan (text/replace entries "v0.4.0\tlatest" "v0.5.0\tlatest") "" ""))
+      (result/is-err (release-plan/check plan (text/replace entries "prerelease\tdx-tools.tar.gz," "prerelease\t") "" "")))))
+
+(test "the latest route needs one ordinary release and every link must match its version"
+  (and
+    (! (valid (text/replace (history) "v0.4.0\tlatest\n" "")))
+    (! (valid (text/format (history) "v0.4.0\tlatest\n")))
+    (! (valid (text/replace (history) "v0.4.0\tlatest" "v0.4.0-rc.1\tlatest")))
+    (result/is-err (release-plan/check (text/replace (roadmap) "[Released]" "[Historical release]") (history) "" ""))
+    (result/is-err (release-plan/check (text/replace (roadmap) "tag/v0.4.0" "tag/v0.3.0") (history) "" ""))
+    (result/is-err (release-plan/check (text/replace (roadmap) "#v060" "#v050") (history) "" ""))))
+
+(test "a new candidate cannot hide a missing release for an older tag"
+  (let missing (text/replace (history) (text/format "v0.4.0\trelease\t" (assets) "\n") "")
+    (match (release-plan/check (roadmap) missing "v0.5.0" (notes))
+      ((Err message) (text/= message "v0.4.0 has a tag without a public release"))
+      (_ false))))
+
+(test "a release requires its tag and all four uploaded assets"
+  (and
+    (! (valid (text/replace (history) "v0.4.0\ttag\n" "")))
+    (! (valid (text/replace (history) "dx.wasm.sha256" "wrong.sha256")))
+    (! (valid (text/replace (history) "dx-tools.tar.gz," "")))
+    (! (valid (text/format (history) "v0.5.0\ttag\nv0.5.0\trelease\t\n") "v0.5.0"))))
+
+(test "every version needs one linked milestone and one row"
+  (and
+    (! (valid (text/replace (history) "open\tthree" "closed\tthree")))
+    (! (valid (text/replace (history) "open\tthree" "open\ttwo")))
+    (! (valid (text/replace (history) "v0.6.0\tmilestone\topen\tthree\n" "")))
+    (! (valid (text/format (history) "v0.6.0\tmilestone\topen\tthree\n")))
+    (! (valid (text/format (history) "v0.7.0\tmilestone\topen\tfour\n")))
+    (result/is-err (release-plan/check (text/format (roadmap) (roadmap)) (history) "" ""))))
+
+(test "only matching notes and release criteria can start a candidate"
+  (and
+    (result/is-err (release-plan/check (roadmap) (history) "v0.5.0" "# dX v0.5.01\n\nTry it."))
+    (result/is-err (release-plan/check (roadmap) (history) "v0.5.0" "# dX v0.5.0\n"))
+    (result/is-ok (release-plan/check (roadmap) (history) "v0.6.0" "# dX v0.6.0\n\nTry it."))
+    (result/is-err (release-plan/check (text/replace (roadmap) "## v0.6.0" "## v0.6.1") (history) "" ""))
+    (result/is-err (release-plan/check (text/format (roadmap) "## v0.6.0 release milestone\n") (history) "" ""))
+    (result/is-err (release-plan/check (roadmap) (history) "v0.7.0" (notes)))))

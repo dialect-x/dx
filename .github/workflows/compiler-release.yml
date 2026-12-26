@@ -35,6 +35,7 @@ jobs:
           test "$(/bin/bash ./dx run app/hello.dx standalone)" = standalone
           (cd app/replay && /bin/bash ../../dx run --workspace ../.. --target replay)
           tools/check-docs.sh
+          ./dx deps --json --wit app/viewport
           ./dx test README.md
           ./dx test
           tests/run-wasm.sh cli-imports cli-diagnostics
@@ -50,6 +51,9 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -71,11 +75,16 @@ jobs:
           ./dx fmt --check README.md
           tools/check-docs.sh --source
           tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench
+      - name: Check the release notes and previous milestones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/check-milestones.sh --candidate "${GITHUB_REF_NAME%-rc.*}"
       - name: Exercise the fresh checkout with its pinned compiler seed
         run: |
           test "$(./dx run app/hello.dx standalone)" = standalone
-          ./dx test README.md docs/spec/*.md
+          ./dx test README.md docs/spec/*.md "releases/${GITHUB_REF_NAME%-rc.*}.md"
           ./dx deps --workspace . app/outline
+          ./dx deps --json --wit app/viewport
       - name: Rebuild from the trusted seed and verify the resulting command
         run: |
           node tests/bootstrap.mjs lib/dx.wasm --save-command dx.wasm

@@ -28,15 +28,15 @@ The public compiler rebuilds itself byte for byte at `01680b53`.
 The [release run](https://github.com/dialect-x/dx/actions/runs/51013348536) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
-The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers the everyday dX development loop without Node.
+The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
 
 The Node-free bootstrap builds the driver and evaluation helpers in one compiler invocation.
 If an existing checkout has recursive evaluation helpers from before labeled rows, rebuild both with `./dx build tools/eval-tree.dx -o lib/eval-tree.wasm` and `./dx build tools/eval-tree-array.dx -o lib/eval-tree-array.wasm`.
 The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm section layout before the bootstrap publishes the directory.
 
-The [v0.5.0 release rehearsal](docs/spec/milestones.md#package-and-provider-rehearsal-on-linux-amd64) on Linux amd64 reproduced the compiler and package and passed live upgrades from published v0.3.0 and the v0.4.0 tag candidate.
-The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a unit mismatch in a timeout.
-Keep the seed at v0.3.0 until a newer published compiler has been verified.
+The [historical v0.4.0 release](https://github.com/dialect-x/dx/releases/tag/v0.4.0) and [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) preserve their Linux-tested files and list the known limitations.
+The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone) covers portable launcher and resident test fixes.
+The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
 Run `tests/run-wasm.sh export-sections section-layout` for the [Wasm reader checks](docs/spec/compiler-tests.md) without Node.
@@ -643,7 +643,7 @@ Measure representative changes before and after, prioritizing time to the first 
 Use the same behavioral assertions for focused runs and full conformance.
 Batch related changes for the broad run and retain negative cases, cross-module checks and executable round trips.
 
-The [milestone table](docs/spec/milestones.md) describes how to check progress in each area.
+The [release roadmap](docs/spec/milestones.md#release-roadmap) maps these checks to planned versions and published downloads.
 
 ## Organization and website
 

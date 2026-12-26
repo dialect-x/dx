@@ -65,6 +65,8 @@ A candidate must reproduce itself on its first rebuild.
 
 When a compiler response changes, exercise that command with the pinned release as the checkout seed in a fresh cache.
 Leave `DX_COMPILER` unset for this run and repeat with the pinned release selected explicitly.
+Check tools that build helpers directly with the seed, including `./dx deps --json --wit app/viewport`.
+A clean bootstrap can pass after replacing the seed with the rebuilt compiler while the original seed still fails on a helper.
 The [launcher checks](../../../../../tests/launcher.mjs) expect incompatible fetch plans and source maps to fail before replacing files.
 
 When trying new syntax in a standard library module used by the compiler, preserve its namespace in a temporary checkout with its own launcher and `std/` tree.
@@ -82,7 +84,10 @@ Check the actual archive with `tests/release.sh DIRECTORY --native` before publi
 When a test reads a new fixture format, include it in the clean bootstrap copy and verify with `node tests/bootstrap.mjs FILE.wasm --candidate --native`.
 A passing checkout test alone can hide missing files.
 Keep routine commits untagged.
-Rehearse the release locally before pushing a version tag, which starts [Compiler milestone](../../../../../.github/workflows/compiler-release.yml) and publishes the verified candidate.
+Rehearse locally before pushing a `vX.Y.Z-rc.N` tag for the [hosted checks](../../../../../.github/workflows/compiler-release.yml).
+After both platforms and the grammar pass, push the final version tag at the verified commit.
+Follow the [release checklist](../../../../../docs/spec/organization.md#publishing-a-milestone) and keep the package until `tools/check-release.sh --latest VERSION DIRECTORY` verifies the public downloads.
+Run `tools/check-milestones.sh` after closing the corresponding GitHub milestone.
 
 Keep the compiler and library sources unchanged until the run finishes.
 First compare the standalone WASI command with its own rebuild.

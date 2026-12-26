@@ -1487,7 +1487,7 @@ resolve_target() {
       relative=${directory#"${grant%/}/"}
       target_entry=(--entry "$relative/lib.dx")
     fi
-    plan=$("${plain_compiler[@]}" --dir "$grant::." "$1" "${target_entry[@]}" target -- --manifest-root "$grant" "$2" </dev/null)
+    plan=$("${plain_compiler[@]}" --dir "$grant::." "$1" ${target_entry[@]+"${target_entry[@]}"} target -- --manifest-root "$grant" "$2" </dev/null)
   fi
   # The compiler rejects line breaks in every field, including local WIT paths.
   fields=()
@@ -1958,7 +1958,7 @@ dependencies() {
     exit
   fi
   if [[ -n $name ]]; then
-    if [[ ${selection[-1]-} != -- ]]; then
+    if [[ ${selection[${#selection[@]}-1]} != -- ]]; then
       append_provider_dependencies "$compiler" "$root" "$dir" selection
       selection+=(--)
     fi

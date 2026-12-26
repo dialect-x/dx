@@ -47,7 +47,8 @@ Cover build, run, test discovery, checking, type and definition queries, depende
 Check the full conformance suite including failing programs, diagnostic locations and host behavior.
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
-Rehearse on the release runners with a [numbered candidate](organization.md) such as `v0.5.1-rc.1`.
+Use the [release checklist](organization.md#publishing-a-milestone) to match the version to its GitHub milestone, acceptance checks and notes.
+Rehearse on the release runners with a numbered candidate such as `v0.6.0-rc.1`.
 These tags run the full checks and skip the publication job.
 Pushing a `vMAJOR.MINOR.PATCH` tag starts the [release workflow](../../.github/workflows/compiler-release.yml) to build, verify and publish the candidate.
 The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
@@ -61,6 +62,8 @@ A separate job downloads the seed and the toolchain archive and verifies both ch
 The [archive test](../../tests/release.sh) checks both published digests and the release channel before running two independent checks.
 The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
 Verify that a wrong checksum and a failed sample program leave the existing launcher working and preserve the caller's directories.
+The external project builds the [release example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on both platforms.
+Run the generated component with Wasmtime and check both nonempty and empty results.
 On Linux amd64 with multiple CPUs, both jobs run at once with separate temporary homes and caches.
 Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to request parallel execution.
 The project check covers source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.

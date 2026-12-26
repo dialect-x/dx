@@ -40,6 +40,15 @@ For releases with native session support, configure the SDK below before install
 Existing sessions keep their original compiler while the installer switches the launcher.
 Restart them when you want them to use the new toolchain.
 
+## Upgrading older libraries
+
+When upgrading from v0.3.0 or v0.4.0 to v0.5.0 or later, rename each library manifest from `dx.lib` to `lib.dx`.
+Update pinned Git dependencies to revisions with the new filenames and run `dx fetch` again.
+At the workspace root, run `dx deps --workspace . PATH` with the path to each consuming library to check its dependency graph.
+The [historical v0.4.0 release](https://github.com/dialect-x/dx/releases/tag/v0.4.0) documents the known limitations of its original launcher and native process host.
+The [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) also has known issues with Bash 3.2.
+Both versions stay off the latest installer channel.
+
 ## Native sessions on Linux amd64
 
 Bundles after v0.3.0 include the sources for the native session hosts.

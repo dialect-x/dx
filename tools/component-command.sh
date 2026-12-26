@@ -581,7 +581,6 @@ component_command() (
     artifact=compose
   fi
   local -a original=("$@") selection=() packages=() sources=() locked=() build_targets=()
-  local -A dependency_directories=()
   if ! type -P wasm-tools >/dev/null; then echo 'Component targets require wasm-tools on PATH.' >&2; exit 1; fi
   cd -P -- .
   root=$(cd -P -- "${2:-.}" && pwd -P)
@@ -633,7 +632,7 @@ component_command() (
     else
       dest=$work/wit
     fi
-    component_package "$resolved" "$dest" "${locked[@]}"
+    component_package "$resolved" "$dest" ${locked[@]+"${locked[@]}"}
     packages+=("$resolved")
   done
   if [[ $artifact == wit-frame ]]; then
@@ -715,7 +714,7 @@ component_command() (
         cat <&"$index_fd"
         printf '\n'
       else
-        for path in "${selection[@]}"; do component_manifest "$path"; done
+        for path in ${selection[@]+"${selection[@]}"}; do component_manifest "$path"; done
       fi
       cat "$work/contract"
     } >"$work/graph"
@@ -757,7 +756,8 @@ component_command() (
       path=${root%/}/$entry
       component_adapters "$adapters" "$work/adapters" "${path%/*}"
     else
-      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" <"$work/graph"
+      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" \
+        ${plan[@]+"${plan[@]}"} ${selection[@]+"${selection[@]}"} <"$work/graph"
     fi
     exit
   fi
@@ -774,6 +774,7 @@ component_command() (
     for path in "${manifests[@]}"; do selection+=(--provider "$path"); done
   fi
   if (( ${#selection[@]} )); then
+    local -A dependency_directories=()
     local -a requested=("${selection[@]:0:2}")
     local -a scanned=("${selection[@]}")
     local i nickname owner

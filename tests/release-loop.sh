@@ -1455,6 +1455,26 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Build the release example from its published sources in an empty project.
+check_component_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.6.0.md
+  mkdir -p "$work/score example/wit"
+  cd "$work/score example"
+  sed -n '/^```wit$/,/^```$/{ /^```/!p; }' "$page" > wit/scores.wit
+  sed -n '/^```lisp$/,/^```$/{ /^```/!p; }' "$page" > lib.dx
+  sed -n '/^```dx$/,/^```$/{ /^```/!p; }' "$page" > logic.dx
+  dx test logic.dx > results
+  grep -Fxq 'ok logic.dx · scores at the cutoff pass' results
+  dx deps --wit --target scores --write-adapters logic > generated
+  dx deps --wit --target scores --check-adapters logic
+  dx build --target scores -o scores.wasm
+  local call='passing([60, 80, 79, 96], 80)'
+  local -a runner=(wasmtime run -W gc=y,tail-call=y,function-references=y --invoke)
+  grep -Fxq "${runner[*]} '$call' scores.wasm" "$page"
+  expect '[80, 96]' "${runner[@]}" "$call" scores.wasm
+  expect '[]' "${runner[@]}" 'passing([60, 79], 80)' scores.wasm
+)
+
 # Re-encode the installed core and compare provider selection with the public component interface.
 check_component_target() (
   local source=${BASH_SOURCE[0]%/*}/.. world=dx:viewport/widget@0.1.0 wit=wit

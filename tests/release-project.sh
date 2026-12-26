@@ -37,6 +37,7 @@ export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"
 [[ $(command -v dx) == "$bundle/dx" ]]
 source "$tests/release-loop.sh"
+check_component_example
 release_project
 expect 'two words' ./greet 'two words'
 expect --help ./greet --help

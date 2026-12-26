@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Supplies GitHub's version tags, public releases and milestones to the dX roadmap check.
+set -euCo pipefail
+unset CDPATH
+cd -P -- "${BASH_SOURCE[0]%/*}/.."
+api=repos/dialect-x/dx
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+{
+  gh api "$api/tags?per_page=100" --paginate --jq '.[] | [.name, "tag"] | @tsv'
+  gh api "$api/releases?per_page=100" --paginate --jq '
+    .[] | select(.draft == false) |
+    [.tag_name, (if .prerelease then "prerelease" else "release" end),
+     ([.assets[] | select(.state == "uploaded") | .name] | sort | join(","))] | @tsv'
+  gh api "$api/releases/latest" --jq '[.tag_name, "latest"] | @tsv'
+  gh api "$api/milestones?state=all&per_page=100" --paginate --jq '
+    .[] | [.title, "milestone", .state, .html_url] | @tsv'
+} > "$work/inventory"
+./dx run --read-dir . tools/release-plan.dx "$@" < "$work/inventory"

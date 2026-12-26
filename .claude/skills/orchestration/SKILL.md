@@ -55,7 +55,13 @@ When timing the same Wasm gives different results across runs, repeat both versi
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
+For a [terminal interrupt](../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
+For an [installer change](../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
+For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
+Check that shutdown preserves the first failing request and its diagnostic.
+For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
+Check the latest installer route separately because a historical release can intentionally stay off that channel.
 
 ## Sample quality
 

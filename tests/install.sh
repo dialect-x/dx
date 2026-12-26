@@ -147,6 +147,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     cd "managed project"
     [[ $(command -v dx) == "$bin" ]]
     source "$repo/tests/release-loop.sh"
+    check_component_example
     release_project
     dx build main.dx -o main.wasm
     expect 42 wasmtime main.wasm

@@ -1,0 +1,138 @@
+; @module
+; Compares the release roadmap with version tags, public assets and GitHub milestones.
+
+(import std/array)
+(import std/cli)
+(import std/option)
+(import std/result)
+(import std/semver)
+(import std/text)
+
+; Recognizes three-part version tags regardless of the GitHub release channel.
+(fn is-tag [(tag text/T)] bool/T
+  (and (text/starts-with tag "v")
+    (match (semver/try-parse (text/slice-code-units tag 1 (text/code-unit-length tag)))
+      ((Ok version)
+        (and (option/is-none (semver/prerelease version)) (option/is-none (semver/build version))))
+      (_ false))))
+
+(fn/private field [(line text/T) (separator text/T)] text/T
+  (match (text/split-once line separator)
+    ((Some {first name}) (text/trim name))
+    (_ (text/trim line))))
+
+(fn/private row-tag [(row text/T)] text/T
+  (field (text/slice-code-units row 1 (text/code-unit-length row)) "|"))
+
+(fn/private require [(ok bool/T) (tag text/T) (message text/T)] (result/T unit/T text/T)
+  (if ok (variant _ Ok ()) (raise (text/format tag " " message))))
+
+; A candidate can still link to the checklist while its public files are being verified.
+(fn/private check-delivery [(tag text/T) (cell text/T) (current bool/T) (latest bool/T)
+  (releases (array/T text/T))] (result/T unit/T text/T)
+  (let/* [
+    (url (text/format "](https://github.com/dialect-x/dx/releases/tag/" tag ")"))
+    (planned (text/ends-with cell (text/format "](#" (text/replace tag "." "") "-release-milestone)")))
+    (historical (text/= cell (text/format "[Historical release" url)))
+    (assets "dx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256")]
+    (match releases
+      ((:array)
+        (require (and planned (! latest)) tag "needs a link to its release criteria"))
+      ((:array line)
+        (let/* [
+          (preview (text/starts-with line (text/format tag "\tprerelease\t")))
+          (kind (if preview "prerelease" "release"))
+          (label (if preview "[Prerelease" "[Released"))
+          (_ (try/result (require (text/= line (text/format tag "\t" kind "\t" assets))
+            tag "needs the compiler, tool archive and both checksums")))
+          (_ (try/result (require (! (and latest (or preview historical)))
+            tag "must stay off the latest channel")))]
+          (require (or (text/= cell (text/format label url)) (and historical (! preview)) (and current planned))
+            tag (text/format "needs a link to the public " kind))))
+      (_ (raise (text/format tag " has multiple public releases"))))))
+
+(fn/private check-row [(row text/T) (headings (array/T text/T)) (entries (array/T text/T))
+  (candidate text/T)] (result/T unit/T text/T)
+  (let/* [
+    (tag (row-tag row))
+    (current (text/= tag candidate))
+    (lines (array/filter entries (lambda [line] (text/= (field line "\t") tag))))
+    (tags (array/count-if lines (lambda [line] (text/= line (text/format tag "\ttag")))))
+    (latest (array/any lines (lambda [line] (text/= line (text/format tag "\tlatest")))))
+    (releases (array/filter lines (lambda [line]
+      (or (text/starts-with line (text/format tag "\trelease\t"))
+        (text/starts-with line (text/format tag "\tprerelease\t"))))))
+    (published (= (array/length releases) 1))
+    (milestones (array/filter lines (lambda [line] (text/starts-with line (text/format tag "\tmilestone\t")))))
+    (_ (try/result (require (is-tag tag) tag "needs a three-part version")))
+    (_ (try/result (require (<= tags 1) tag "has duplicate tags")))
+    (_ (try/result (require (or (= tags 1) (= (array/length releases) 0)) tag "has no tag for the release")))
+    (_ (try/result (require (or current published (= tags 0)) tag "has a tag without a public release")))
+    (_ (try/result (require (or (and published (! current))
+      (= (array/count-if headings (lambda [line] (text/= line (text/format "## " tag " release milestone")))) 1))
+      tag "needs release criteria")))
+    (link (match (text/split row "|")
+      ((:array _ _ milestone delivery _)
+        (do
+          (try/result (check-delivery tag (text/trim delivery) current latest releases))
+          (text/trim milestone)))
+      (_ (raise (text/format tag " needs a three-column roadmap row")))))]
+    (match milestones
+      ((:array line)
+        (match (text/split line "\t")
+          ((:array _ _ state url)
+            (do
+              (try/result (require (and (! (text/= url "")) (text/starts-with link "[")
+                (text/ends-with link (text/format "](" url ")")))
+                tag "links to the wrong milestone"))
+              (require (if published (or (text/= state "closed") (and current (text/= state "open")))
+                (text/= state "open")) tag (if published "still has an open milestone" "closed before publication"))))
+          (_ (raise (text/format tag " has an invalid milestone")))))
+      (_ (raise (text/format tag " needs one GitHub milestone"))))))
+
+; Checks the roadmap against every three-part version returned by GitHub.
+; The candidate may have a tag awaiting publication or a published release awaiting verification.
+(fn check [(plan text/T) (inventory text/T) (candidate text/T) (notes text/T)] (result/T unit/T text/T)
+  (let/* [
+    (lines (text/lines plan))
+    (rows (array/filter lines (lambda [line] (text/starts-with line "| v"))))
+    (headings (array/filter lines (lambda [line] (text/starts-with line "## v"))))
+    (entries (text/lines inventory))
+    (listed (lambda [(tag text/T)] (= (array/count-if rows (lambda [row] (text/= tag (row-tag row)))) 1)))
+    (_ (try/result (require (> (array/length rows) 0) "Roadmap" "has no versions")))
+    (_ (try/result (require (= (array/count-if entries (lambda [line]
+      (and (is-tag (field line "\t")) (text/ends-with line "\tlatest")))) 1)
+      "GitHub" "needs exactly one latest release")))
+    (_ (try/result (array/try-for-each entries (lambda [line]
+      (let tag (field line "\t")
+        (require (or (! (is-tag tag)) (listed tag)) tag "needs one roadmap row"))))))
+    (_ (try/result (array/try-for-each rows (lambda [row] (check-row row headings entries candidate)))))]
+    (if (text/= candidate "") (variant _ Ok ())
+      (do
+        (try/result (require (and (is-tag candidate) (listed candidate)) candidate "needs one roadmap row"))
+        (require (text/starts-with (text/trim notes) (text/format "# dX " candidate "\n"))
+          candidate "needs matching release notes")))))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private read [(path text/T)] text/T
+  (match (cli/read-file-text path)
+    ((Ok source) source)
+    (_ (do (fail (text/format "Cannot read " path)) (trap)))))
+
+; Checks a GitHub inventory on stdin against this checkout's roadmap and candidate notes.
+(fn main [] unit/T
+  (let/* [
+    (candidate (match (cli/args)
+      ((:array) "")
+      ((:array "--candidate" tag) (if (is-tag tag) tag (do (fail "Expected vMAJOR.MINOR.PATCH") (trap))))
+      (_ (do (fail "Usage: tools/check-milestones.sh [--candidate VERSION]") (trap)))))
+    (notes (if (text/= candidate "") "" (read (text/format "releases/" candidate ".md"))))
+    (plan (read "docs/spec/milestones.md"))]
+    (match (cli/read-stdin-text)
+      ((Ok inventory)
+        (match (check plan inventory candidate notes)
+          ((Ok _) (cli/println "Release milestones agree with GitHub"))
+          ((Err message) (fail message))))
+      (_ (fail "Cannot read the GitHub release inventory")))))

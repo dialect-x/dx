@@ -55,6 +55,7 @@ Run the commands from the repository root unless a guide specifies a different d
 ## Work on the compiler
 
 Read the [current bootstrap](../spec.md#current-bootstrap) and [next milestone](../spec.md#next-small-milestone).
+The [release roadmap](spec/milestones.md#release-roadmap) maps each version to its GitHub milestone, available downloads and planned features.
 Use the [compiler stages table](../.claude/skills/dx-compiler/references/migration/stages.md) to find the first test for a change.
 See [compiler verification](../verify/README.md) for effect models, library laws, WasmGC boundaries and conformance data.
 Use the [benchmark index](../bench/README.md) to measure [edits](../bench/edits.md), [resident queries](../bench/queries.md), [builds](../bench/builds.md) and [binary size](../bench/size.md).

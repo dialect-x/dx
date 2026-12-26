@@ -1,6 +1,6 @@
 # dX
 
-[Documentation](docs/index.md) · [Glossary](docs/glossary.md) · [Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases)
+[Documentation](docs/index.md) · [Glossary](docs/glossary.md) · [Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases) · [Roadmap](docs/spec/milestones.md#release-roadmap)
 
 dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
 We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
@@ -11,6 +11,7 @@ Install the latest [release](https://github.com/dialect-x/dx/releases/latest) fo
 On Linux amd64, the installer can use [wasm-tools](https://github.com/bytecodealliance/wasm-tools) in place of Node.js 26.
 The v0.3.0 bundle still requires Node.js 26 for `dx upgrade`.
 To [upgrade from v0.3.0](docs/guide/installation.md#upgrading-from-v030) without Node, rerun the installer below.
+For projects from v0.3.0 or v0.4.0, [rename library manifests](docs/guide/installation.md#upgrading-older-libraries) to `lib.dx` when upgrading to v0.5.0 or later.
 Other Linux hosts and Apple Silicon macOS require Node.js 26.
 See the [installation guide](docs/guide/installation.md) for commands that still use Node.
 
@@ -88,7 +89,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-See the [language reference and roadmap](spec.md) for details.
+See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start
 

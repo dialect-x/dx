@@ -2,6 +2,70 @@
 
 [Specification](../../spec.md) · [Direction and open work](index.md#direction-and-open-work) · [Glossary](../glossary.md)
 
+## Release roadmap
+
+Each version has a [GitHub milestone](https://github.com/dialect-x/dx/milestones).
+The release links lead to downloadable compilers, tool archives and their checksums.
+Proposed versions describe the order of work and can change as we test the design.
+
+| Version | GitHub milestone | Delivery |
+|---|---|---|
+| v0.1.0 | [Self-hosted WasmGC compiler](https://github.com/dialect-x/dx/milestone/1) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.1.0) |
+| v0.2.0 | [Executable scripts and offline help](https://github.com/dialect-x/dx/milestone/2) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.2.0) |
+| v0.3.0 | [Pipelines, Unicode 17 and checked edits](https://github.com/dialect-x/dx/milestone/3) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.3.0) |
+| v0.4.0 | [Resident development without Node on Linux amd64](https://github.com/dialect-x/dx/milestone/4) | [Historical release](https://github.com/dialect-x/dx/releases/tag/v0.4.0) |
+| v0.5.0 | [Cross-file lint and pinned component providers](https://github.com/dialect-x/dx/milestone/5) | [Prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) |
+| v0.5.1 | [Portable launchers and resident test fixes](https://github.com/dialect-x/dx/milestone/10) | [Next release](#v051-release-milestone) |
+| v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [In development](#v060-release-milestone) |
+| v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Proposed](#v070-release-milestone) |
+| v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Proposed](#v080-release-milestone) |
+| v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Proposed](#v090-release-milestone) |
+
+Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
+Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
+The [latest installer](https://github.com/dialect-x/dx/releases/latest) skips historical releases and prereleases.
+
+## v0.6.0 release milestone
+
+Build a standalone component from a WIT world and a dX implementation.
+The [release example](../../releases/v0.6.0.md) passes a list of scores to a component and returns the scores at or above a cutoff.
+Use the [adapter generator](components.md#generating-all-adapter-modules) to update the imports, exports and shared types together.
+
+- Run the release example from the installed archive on Linux amd64 and Apple Silicon macOS.
+  Check that Apple's Bash can report the WIT package and update the adapter files.
+- Regenerate the [WASI line counters](components.md#wasi-command) and check that the committed adapters match.
+  Count lines in a multi-chunk stream and report errors for paths outside the granted directories.
+- Run the [WASI 0.3 directory listing](../../app/README.md#list-a-directory-through-wasi), HTTP echo service and fetch client with Wasmtime 48.
+  Check typed stream batches, trailers, failed reads and completion futures.
+- Compose a guest with pinned providers and [publish the bundle](providers.md#publishing-a-composed-bundle) for offline use.
+  Verify its recorded file digests before running it.
+- Exercise the installed Linux amd64 tools with Node blocked and repeat the component and provider groups.
+  Check an upgrade from v0.5.1 while an existing build session edits a dependency.
+
+## v0.7.0 release milestone
+
+Inspect large modules with less temporary storage.
+Use the [import reader measurements](../../bench/workloads.md#wasm-imports) as the baseline for exports and section layouts.
+
+- Read 12,000 exports and 12,000 custom sections under fixed heap limits that reject the previous implementations.
+- Compare names, indices, section offsets and errors on both compiler interfaces, including malformed lengths and truncated input.
+- Measure the stripped size of each reader alone and check neighboring readers for code growth.
+  Run the [shared Wasm checks](compiler-tests.md) with Node blocked.
+
+## v0.8.0 release milestone
+
+Extend [effect inference](row-polymorphism.md) beyond the existing callback cases.
+Infer a shared set of host requirements for nested callbacks passed through a generic helper in a separate library.
+Specialize two calls independently so a pure caller stays pure when another caller needs a clock.
+Reject a missing host grant, trace the call to its source and compare accepted programs with the [independent effect model](../../verify/helper-rows.md).
+
+## v0.9.0 release milestone
+
+Run the installed command suite on Linux amd64 and Apple Silicon macOS without Node or npm.
+Exercise a fresh installation, upgrade, evaluation, dependency fetching, component generation and the edit, build and test loop on each host.
+Inspect the portable archive and reproduce the compiler from the public seed.
+Track [remaining checkout and test dependencies](#removing-node-and-non-browser-javascript) separately.
+
 ## v0.5.1 release milestone
 
 The [maintenance milestone](https://github.com/dialect-x/dx/milestone/10) addresses the [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) failures.
@@ -15,6 +79,10 @@ Use the [release example](../../releases/v0.5.1.md) in an empty directory outsid
 - Install the same Linux-built archive on both platforms and check the tagged and latest downloads after publication.
 
 ## v0.5.0 release milestone
+
+The [prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) preserves the original tag at `0cea9590` and its Linux-tested files.
+The [hosted checks](https://github.com/dialect-x/dx/actions/runs/51918150102) exposed a Bash 3.2 discovery error on Apple Silicon and two timing failures on Linux.
+See [v0.5.1](#v051-release-milestone) for the maintenance work.
 
 The opt-in `dx lint` command explains mistakes across files without running the program.
 The [analysis rules](../../pkg/analysis/README.md) use the compiler for resolved names, calls and source locations.
@@ -79,6 +147,12 @@ The portable archive and the checkout still have separate migration work.
   Inspect both tracked sources and archive contents for JavaScript, including embedded scripts, and verify that every exception runs in a browser host.
 
 ## v0.4.0 release milestone
+
+The [historical release](https://github.com/dialect-x/dx/releases/tag/v0.4.0) preserves the original December 23 tag at `f9660608`.
+The Linux amd64 rebuild passed 5,680 tests and reproduced all four original GitHub files byte for byte.
+The [hosted workflow](https://github.com/dialect-x/dx/actions/runs/51392455694) failed the Linux command and Apple Silicon launcher checks.
+The release notes document the process input, help and source-map limitations.
+This version stays off the latest installer channel.
 
 The everyday dX development loop runs without Node on Linux amd64.
 Use dX for the portable command logic and keep the engine integration small.
