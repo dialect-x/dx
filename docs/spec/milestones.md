@@ -17,9 +17,12 @@ Proposed versions describe the order of work and can change as we test the desig
 | v0.5.0 | [Cross-file lint and pinned component providers](https://github.com/dialect-x/dx/milestone/5) | [Prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) |
 | v0.5.1 | [Portable launchers and resident test fixes](https://github.com/dialect-x/dx/milestone/10) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.5.1) |
 | v0.6.0 | [Generated WIT adapters and WASI 0.3 streams](https://github.com/dialect-x/dx/milestone/6) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.6.0) |
-| v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Next release](#v070-release-milestone) |
-| v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [In development](#v080-release-milestone) |
-| v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [Proposed](#v090-release-milestone) |
+| v0.7.0 | [Wasm inspection on a smaller heap](https://github.com/dialect-x/dx/milestone/7) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.7.0) |
+| v0.8.0 | [Shared host effects across generic calls](https://github.com/dialect-x/dx/milestone/8) | [Next release](#v080-release-milestone) |
+| v0.9.0 | [Portable installed tools without Node](https://github.com/dialect-x/dx/milestone/9) | [In development](#v090-release-milestone) |
+| v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Proposed](#v0100-release-milestone) |
+| v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Proposed](#v0110-release-milestone) |
+| v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Proposed](#v0120-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -48,6 +51,9 @@ Use the [adapter generator](components.md#generating-all-adapter-modules) to upd
 
 ## v0.7.0 release milestone
 
+The [candidate](https://github.com/dialect-x/dx/actions/runs/51943998624) and [release](https://github.com/dialect-x/dx/actions/runs/51945783419) passed the Linux and Apple Silicon checks at `6728efa5`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.7.0) matched both local builds and the public compiler rebuilt itself byte for byte.
+
 Inspect large modules with less temporary storage.
 The [release example](../../releases/v0.7.0.md) lists a module's exports without running it.
 The [reader measurements](../../bench/workloads.md#wasm-exports-and-sections) compare the minimum heap, run time and stripped size with the previous readers.
@@ -71,6 +77,40 @@ Run the installed command suite on Linux amd64 and Apple Silicon macOS without N
 Exercise a fresh installation, upgrade, evaluation, dependency fetching, component generation and the edit, build and test loop on each host.
 Inspect the portable archive and reproduce the compiler from the public seed.
 Track [remaining checkout and test dependencies](#removing-node-and-non-browser-javascript) separately.
+
+## v0.10.0 release milestone
+
+Use [source maps](mapping.md) with a portable installation on Linux amd64 and Apple Silicon macOS.
+
+- Block Node and npm and build both a command and a module with `--source-map`.
+  Verify the encoded sidecar URL and every mapped instruction against the original source.
+- Run a command that traps in a local import and another that traps in a workspace dependency.
+  Check the source path, line, column and exit status through both the default compiler and an explicit selection.
+- Change a dependency and verify the remapped trap.
+  A failed compilation or invalid Wasm must preserve the previous module and sidecar.
+
+## v0.11.0 release milestone
+
+Rehearse a release from the downloaded [archive and compiler](bootstrap.md) with Node and npm unavailable.
+
+- Verify the public downloads and compare the compiler in the archive with the standalone file.
+  Reject a changed byte, a wrong checksum and a malformed compiler.
+- Rebuild the compiler, adapter and display helpers from the release seed.
+  Compare them with the independent bootstrap and exercise both compiler interfaces.
+- Use the same checks in a fresh workspace and on the release runners.
+  Preserve the diagnostics and failure cases of each replaced test driver.
+  Track any [remaining JavaScript](#removing-node-and-non-browser-javascript) in the repository and the archive separately.
+
+## v0.12.0 release milestone
+
+Extend [returned callbacks](row-polymorphism.md) to a generic factory that composes two steps.
+
+- Use the same imported factory at two concrete data types with different host requirements.
+  Building the closure stays pure unless its setup itself calls the host.
+- Compare the inferred rows, call paths and actual host calls with [independent examples](../../verify/helper-rows.md).
+  Reject a missing permission on one call without adding that permission to the other.
+- Keep a conservative result when the checker cannot resolve a captured call or prove that an intermediate value carries only data.
+  Include a counterexample that fails when capture tracking is disabled.
 
 ## v0.5.1 release milestone
 
