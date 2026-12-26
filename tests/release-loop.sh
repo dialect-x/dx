@@ -187,6 +187,12 @@ check_archive_example() (
   printf 'check\ncheck\n' | expect $'{"ok":true}\n{"ok":true}' dx check --stdio stock.dx
   dx build --compiler "$1" stock.dx -o stock.wasm
   expect 17 wasmtime stock.wasm
+  # A checked source edit leaves the saved command intact until the next build.
+  dx select --check --write '(replace (atom 71) 65)' stock.dx > edit
+  expect 11 dx run stock.dx
+  expect 17 wasmtime stock.wasm
+  dx build stock.dx -o stock.wasm
+  expect 11 wasmtime stock.wasm
 )
 
 # Compare both call sites of one imported factory with a rejected output permission.
