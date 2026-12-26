@@ -3,6 +3,8 @@
 (import std/immutable-array)
 (import std/u16-array)
 (import std/pair)
+(import std/option)
+(import std/vector)
 
 ; Preserves the native result export in the module build.
 (module/exports explicit)
@@ -69,6 +71,43 @@
     ((None) (return -1))
     ((Some n) (return n)))))
 
+; Grows and replaces the backing array during evaluation of the index.
+(fn grow [] i32/T
+  (let xs (vector/single 17)
+    (match (vector/maybe-get (do (mark 8) xs) (do (vector/push xs (mark 9)) (mark 1)))
+      ((Some item) item)
+      (_ (trap)))))
+
+(fn/private scan [(xs (vector/T i32/T)) (n i32/T) (sum i32/T)] i32/T
+  (if (= n 0) sum
+    (match (vector/maybe-get xs (- (i32/& n 3) 1))
+      ((None) (scan xs (- n 1) (- sum 1)))
+      ((Some x) (scan xs (- n 1) (+ sum x))))))
+
+; Leaves spare slots that must never count as present elements.
+(fn spare [(n i32/T)] i32/T
+  (let xs (vector/with-capacity 4 800)
+    (do (vector/push xs 20) (vector/push xs 24) (scan xs n 0))))
+
+(struct/private Buffer [(unused bool/T) (size i32/T :packed 8) (data byte-array/T)])
+
+(fn/private read-at [(xs Buffer) (i i32/T)] (option/T i32/T)
+  (if (i32/less-unsigned i (get xs size))
+    (variant _ Some (byte-array/get (get xs data) i))
+    (variant _ None)))
+
+; Discards the value while preserving a trap when the reported size exceeds the array length.
+(fn reported [(size i32/T) (i i32/T)] i32/T
+  (match (read-at (new Buffer false size (byte-array/literal 255)) i)
+    ((Some _) 1)
+    (_ 0)))
+
+; Reads both packed fields as unsigned values.
+(fn unpacked [] i32/T
+  (match (read-at (new Buffer true 128 (byte-array/literal 255)) 0)
+    ((Some value) value)
+    (_ (trap))))
+
 ; Exposes ordered arguments.
 (export "ordered" ordered)
 ; Exposes named arguments.
@@ -85,6 +124,14 @@
 (export "guarded" guarded)
 ; Exposes two early exits.
 (export "exits" exits)
+; Exposes the intervening append.
+(export "grow" grow)
+; Exposes the vector loop.
+(export "spare" spare)
+; Exposes the reported length test.
+(export "reported" reported)
+; Exposes the packed element.
+(export "unpacked" unpacked)
 
 ; Starts the command.
 (fn main [] unit/T ())

@@ -42,6 +42,7 @@
       (do (v/push a 1) (v/push b 3)
         (match (order/compare x y) ((Greater) true) (_ false))))))
 
+; Counts comparisons so the tests can detect visits to spare slots.
 (global (mut visits) i32/T 0)
 (struct/private Item [(n i32/T)])
 (fn/private visit [] unit/T (global/set visits (+ 1 (global/get visits))))
@@ -111,6 +112,21 @@
       (match (v/maybe-get xs 1)
         ((Some middle) (ref/same middle (v/get xs 1)))
         (_ false))
+      (match (v/maybe-get xs 3) ((None) true) (_ false)))))
+
+(test "a checked vector read sees growth in its index expression and keeps a captured reference"
+  (let/* [
+    (xs (v/single (ref/null (array/T i32/T))))
+    (row (array/literal _ 7))
+    (read (match (v/maybe-get xs (do (v/push xs (ref/nullable row)) 1))
+      ((Some item) (lambda [] (ref/require-non-null item)))
+      (_ (trap))))
+    (_ (v/push xs (ref/null (array/T i32/T))))
+    (_ (array/set row 0 42))]
+    (and
+      (match (v/maybe-get xs 0) ((Some item) (ref/is-null item)) (_ false))
+      (ref/same row (read))
+      (= (array/get (read) 0) 42)
       (match (v/maybe-get xs 3) ((None) true) (_ false)))))
 
 (test "comparison skips spare capacity and stops at the first difference"

@@ -100,6 +100,11 @@ The [lookup loop](../../bench/workloads.md#checked-array-reads) needs no option 
 Reordered arguments, unresolved guards, aliases and nested patterns keep the ordinary path.
 Mapped builds and explicit instruction hints retain the original call and branch sites.
 
+For [`vector/maybe-get`](../../std/vector.dx), the compiler reads the occupied length and backing array from the same receiver after evaluating the index.
+An [append in the index expression](../../tests/vector.test.dx) can replace the array and increase the length.
+A separate length field cannot guarantee that a read is in bounds.
+The [runtime checks](../../tests/wasm/known-branches/lookup.dx) use a buffer with an inconsistent length to verify that a discarded read can still trap.
+
 ## Boolean matches
 
 A match on `true` and `false` lowers to a single conditional in either arm order when both guards are absent or folded away.

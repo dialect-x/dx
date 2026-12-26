@@ -1797,10 +1797,27 @@
         (binary/value out (try/result (layout state type))))
       (get (get state plan) completed))))
 
-(struct/private ArrayLookup [(data body/Expr) (index body/Expr) (opcode i32/T) (hit body/Arm) (miss body/Arm)])
+(enum/private LookupStorage (Array) (Fields declaration/Field declaration/Field))
+(struct/private ArrayLookup [(data body/Expr) (index body/Expr) (opcode i32/T) (storage LookupStorage)
+  (hit body/Arm) (miss body/Arm)])
+
+; Accept the array itself or two field projections from the same receiver.
+(fn/private lookup-storage [(receiver reader/Form) (bound body/Op) (source body/Op)] (Nullable LookupStorage)
+  (match bound
+    ((Primitive (:or "array/length" "packed-array/length") (:array {op (Local measured)}))
+      :when (ref/same receiver measured)
+      (match source
+        ((Local data) :when (ref/same receiver data) (ref/nullable (variant _ Array)))
+        (_ (ref/null LookupStorage))))
+    ((Get {op (Local measured)} _ length) :when (ref/same receiver measured)
+      (match source
+        ((Get {op (Local data)} _ items) :when (ref/same receiver data)
+          (ref/nullable (variant _ Fields length items)))
+        (_ (ref/null LookupStorage))))
+    (_ (ref/null LookupStorage))))
 
 ; Match the checked definition so a replacement helper keeps its own behavior.
-; The length test and the read must use the same array and index parameters.
+; The length test and the read must use the same receiver and index parameters.
 (fn/private array-lookup [(plan Plan) (subject body/Expr) (arms (array/T body/Arm))] (Nullable ArrayLookup)
   (match (get subject op)
     ((Call {op (Function target _)} (:array {slot 0 omitted false value data} {slot 1 omitted false value index}))
@@ -1808,19 +1825,22 @@
       (match (checked plan target)
         ((Ok {signature {parameters (:array {token xs} {token i})}
           body (Some {form {value (Group 40 (:array {value (Symbol "if")} _ _ _))}
-            op (If {op (Primitive "i32/less-unsigned" (:array {op (Local test)}
-              {op (Primitive (:or "array/length" "packed-array/length") (:array {op (Local measured)}))}))}
+            op (If {op (Primitive "i32/less-unsigned" (:array {op (Local test)} {op bound}))}
               {op (Variant _ yes (:array {op (Primitive (:as (:or "array/get" "packed-array/get") read)
-                (:array {op (Local source)} {op (Local at)}))}))}
+                (:array {op source} {op (Local at)}))}))}
               {op (Variant _ no (:array))})})})
-          :when (and (ref/same xs measured) (ref/same xs source) (ref/same i test) (ref/same i at))
-          (match (fold/flat-arm arms (get yes index) 0)
-            ((non-null hit)
-              (match (fold/flat-arm arms (get no index) 0)
-                ((non-null miss) :when (! (ref/same hit miss))
-                  (ref/nullable (new ArrayLookup data index (if (text/= read "array/get") 11 13) hit miss)))
-                (_ (ref/null ArrayLookup))))
-            (_ (ref/null ArrayLookup))))
+          :when (and (ref/same i test) (ref/same i at))
+          (let/* [
+            (storage (match (lookup-storage xs bound source)
+              ((non-null value) value)
+              (_ (return (ref/null ArrayLookup)))))
+            (hit (match (fold/flat-arm arms (get yes index) 0)
+              ((non-null arm) arm)
+              (_ (return (ref/null ArrayLookup)))))]
+            (match (fold/flat-arm arms (get no index) 0)
+              ((non-null miss) :when (! (ref/same hit miss))
+                (ref/nullable (new ArrayLookup data index (if (text/= read "array/get") 11 13) storage hit miss)))
+              (_ (ref/null ArrayLookup)))))
         (_ (ref/null ArrayLookup))))
     (_ (ref/null ArrayLookup))))
 
@@ -1835,31 +1855,53 @@
     (_ (do (try/result (expression state subject false))
       (store state (get subject type))))))
 
-; Evaluate operands before testing the bound and read a payload only inside the successful arm.
+; A separate size field does not prove that the backing array is large enough.
+; Keep a discarded read in that case so an inconsistent implementation still traps.
+(fn/private lookup-element [(state State) (item ArrayLookup) (data i32/T) (index i32/T) (entry (Nullable storage/Record))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (binding (match (get (get (get item hit) pattern) op)
+      ((Case _ _ _ (:array (:as {op (Bind)} field))) (ref/nullable field))
+      (_ (ref/null declaration/Pattern))))
+    (_ (if (and (ref/is-null binding) (ref/is-null entry)) (return (get (get state plan) completed)) ()))
+    (_ (load out data))
+    (array (match (get item storage)
+      ((Array) (get (get item data) type))
+      ((Fields _ field)
+        (let record (ref/require-non-null entry)
+          (do (access out 2 record field)
+            (get (array/get (get record fields) (get field index)) type))))))]
+    (do
+      (load out index)
+      (gc out (get item opcode) (try/result (array-index state array)))
+      (match binding
+        ((non-null field)
+          (vector/push (get state slots) (new Binding (get field form) (try/result (store state (get field type))))))
+        (_ (vector/push out 26)))
+      (get (get state plan) completed))))
+
+; Evaluate both arguments before reading either field of a mutable receiver.
 (fn/private lookup-branches [(state State) (type signature/Type) (item ArrayLookup) (tail bool/T) (results Results)]
   (result/T bool/T signature/Error)
   (let/* [
     (data (try/result (subject-slot state (get item data))))
     (index (try/result (subject-slot state (get item index))))
     (out (get state out))
-    (inner (nested state))]
+    (inner (nested state))
+    (_ (load out index))
+    (_ (load out data))
+    (entry (match (get item storage)
+      ((Array) (do (vector/push out 251) (vector/push out 15) (ref/null storage/Record)))
+      ((Fields length _)
+        (let record (try/result (shape state (get item data)))
+          (do (access out 2 record length) (ref/nullable record))))))]
     (do
       ; The unsigned comparison rejects a negative index and an index at the end.
-      (load out index)
-      (load out data)
-      (vector/push out 251)
-      (vector/push out 15)
       (vector/push out 73)
       (vector/push out 4)
       (try/result (block-type state type results))
-      (match (get (get (get item hit) pattern) op)
-        ((Case _ _ _ (:array {op (Bind) form token type element}))
-          (do
-            (load out data)
-            (load out index)
-            (gc out (get item opcode) (try/result (array-index state (get (get item data) type))))
-            (vector/push (get state slots) (new Binding token (try/result (store state element))))))
-        (_ ()))
+      (try/result (lookup-element state item data index entry))
       (try/result (emit-results inner (get (get item hit) body) results :tail tail))
       (vector/push out 5)
       (try/result (emit-results inner (get (get item miss) body) results :tail tail))

@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-A [checked array read](docs/spec/control-emission.md#checked-array-reads) followed by a flat match can avoid allocating an option.
-The compiler verifies the helper body and preserves the original calls in mapped builds.
+[Checked array and vector reads](docs/spec/control-emission.md#checked-array-reads) followed by a flat match can avoid allocating an option.
+A vector lookup sees any growth during index evaluation and skips unused capacity.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Extend direct lookup matches to vectors while respecting the occupied length and mutations during argument evaluation.
-Check that a replacement implementation with inconsistent bounds still traps on a discarded read.
+Move the source map command checks to dX and keep an independent comparison with disassembled instruction offsets.
+Start with module exports, trapping calls and late changes to direct closure calls.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

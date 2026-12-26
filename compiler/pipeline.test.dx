@@ -6395,6 +6395,24 @@
       (check "byte-array/T" "byte-array/length" "byte-array/get")
       (check "u16-array/T" "u16-array/length" "u16-array/get"))))
 
+(test "a checked vector lookup tests its size before reading the backing array"
+  (let/* [
+    (program (lambda [(expr text/T)] (client (text/format
+      "(import dep :as d)\n"
+      "(fn read [(xs (d/Buffer i32/T)) (i i32/T)] i32/T " expr ")\n"
+      "(export \"answer\" read) (fn main [] unit/T ())")
+      (text/format
+        "(enum (Entry A) (Hit A) (Miss))\n"
+        "(struct (Buffer A) [(mut used i32/T) (unused bool/T) (mut data (array/T A))])\n"
+        "(fn (read-at T) [(xs (Buffer T)) (i i32/T)] (Entry T)\n"
+        "  (if (i32/less-unsigned i (get xs used)) (variant _ Hit (array/get (get xs data) i)) (variant _ Miss)))"))))
+    (direct (lambda [(body text/T)] (program (text/format "(if (i32/less-unsigned i (get xs used)) " body " 42)"))))]
+    (and
+      (same-output (direct "(let n (array/get (get xs data) i) (+ n 1))")
+        (program "(match (d/read-at xs i) ((Hit n) (+ n 1)) ((Miss) 42))"))
+      (same-output (direct "(do (array/get (get xs data) i) 1)")
+        (program "(match (d/read-at xs i) ((Miss) 42) (_ 1))")))))
+
 (test "testing presence after a checked lookup needs only the bounds check"
   (let program (lambda [(expr text/T)] (client (text/format
     "(import dep)\n"
