@@ -14,6 +14,19 @@
 ; Checks that each signed element arrives in order even when writes are split.
 (fn wire--measure [(data wit-type/stream--s16)] i32/T (consume data 0))
 
+(fn/private take-events [(data wit-type/stream--unit) (left i32/T) (seen i32/T) (batch i32/T)] i32/T
+  (if (= left 0) seen
+    (match (wit-type/read--stream--unit data (if (< left batch) left batch))
+      ((Some count) (if (and (> count 0) (<= count batch) (<= count left))
+        (take-events data (- left count) (+ seen count) batch)
+        (trap)))
+      (_ seen))))
+
+; Stops after the requested number of events or at the end of a shorter stream.
+(fn wire--take [(data wit-type/stream--unit) (limit i32/T)] i32/T
+  (let seen (take-events data limit 0 (if (> limit 40) 268435455 7))
+    (do (wit-type/drop--stream--unit data) seen)))
+
 (fn/private make-label [(index i32/T)] wit-type/record--label
   (new wit-type/record--label index (i64/+ (i64/literal "4294967296") (i64/from-i32 index))
     (text/format "café " index) (array/literal _ 65535 (i32/& index 65535))))

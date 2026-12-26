@@ -435,7 +435,7 @@ Each batch owns its text and nested arrays, so it remains valid after another re
 A write continues from the first unconsumed element after a partial transfer and returns `false` if the reader stops early.
 
 Stream elements can use scalars, lists, records, tuples and tagged choices.
-The generator rejects a stream without an element type and elements containing resources, futures or other streams.
+The generator rejects elements containing resources, futures or other streams.
 Transferring handles for a whole batch would give up ownership of values that a reader might never accept.
 The [provider](../../tests/fixtures/typed-stream/provider.dx) and [consumer](../../tests/fixtures/typed-stream/bridge.dx) exercise split writes, signed integers and records containing text and lists.
 
@@ -443,6 +443,21 @@ The [WASI 0.3 directory command](../../app/list-directory-p3/main.dx) reads `str
 Each record contains a name and a variant describing the file type.
 The command waits for the completion future before sorting and displaying the names, so a failed read cannot print a partial listing.
 The `directory` command group compares the output with the standalone command on the same directory tree.
+
+### Streams without a payload
+
+A WIT `stream` with no element type counts events.
+Use `wit-type/create--stream--unit` to obtain a writer and reader.
+The endpoints follow the [same ownership rules](#byte-streams) as byte streams.
+
+- `(wit-type/read--stream--unit reader limit)` returns `Some` with a positive number of events or `None` at the end.
+  The limit must be between 1 and 268,435,455 inclusive because the canonical status uses 28 bits for the count.
+- `(wit-type/write--stream--unit writer count)` accepts a nonnegative `i32/T` and splits a large write across transfers.
+  It returns `false` if the reader closes early.
+  A count of zero sends nothing and leaves the writer open.
+
+Neither operation allocates space for individual events.
+The [stream test](../../tests/fixtures/typed-stream/bridge.dx) transfers 268,435,465 events under a 128 KiB linear memory limit.
 
 ### Futures
 

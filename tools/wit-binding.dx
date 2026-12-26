@@ -207,7 +207,7 @@
 ; Names a stream after its element and rejects batches that cannot be copied independently.
 ; Lowering handles before a partial write would consume even those the reader never takes.
 (fn stream [(element Value)] (result/T Value text/T)
-  (if (or (unit-value element) (has-handle element false)) (raise "unsupported WIT stream element")
+  (if (has-handle element false) (raise "unsupported WIT stream element")
     (variant _ Ok (variant _ Handle (variant _ Own)
       (new NominalType (variant _ Stream element "" "") (text/format "stream--" (value-key element)))))))
 
@@ -261,7 +261,8 @@
 (fn collect-list-elements [(items (map/T text/T Value)) (value Value)] unit/T
   (match value
     ((List element) (do (map/put items (value-key element) element) (collect-list-elements items element)))
-    ((Handle _ {kind (Stream element _ _)}) (collect-list-elements items (variant _ List element)))
+    ((Handle _ {kind (Stream element _ _)})
+      (if (unit-value element) () (collect-list-elements items (variant _ List element))))
     ((Handle _ {kind (Future payload _ _)}) (collect-list-elements items payload))
     ((Choice _ cases) (array/for-each cases (lambda [item] (collect-list-elements items (case-payload item)))))
     ((Product _ fields)
@@ -1314,23 +1315,25 @@
   (text/format "(import/fn " label "--" (get item name) " " (json/quote module) " " (json/quote (text/format operation "-" position))
     " [" params "] " result ")\n"))
 
-; Transfers batches in the same layout as lists, counting elements at the ABI and bytes in memory.
+; Transfers lists in canonical memory and represents streams without a payload by event counts.
 (fn/private write-stream [(out text/Builder) (item NominalType) (element Value) (module text/T) (position text/T)] unit/T
   (let/* [
     (name (get item name))
+    (events (unit-value element))
     (batch (variant Value List element))
-    (type (typed-type batch :prefix ""))
+    (type (if events "i32/T" (typed-type batch :prefix "")))
     (kind (payload-kind batch false))
     (bytes (text/= kind "bytes"))
-    (variable (if bytes "bytes" "items"))
-    (units (if bytes "bytes" "elements"))
+    (variable (if events "count" (if bytes "bytes" "items")))
+    (units (if events "events" (if bytes "bytes" "elements")))
     (description (match element
+      ((Primitive "unit") "stream without a payload")
       ((Primitive tag) (text/format "`stream<" tag ">`"))
       (_ "stream")))
     (stride (get (memory-layout element) size))
     (allocates (has-payload element))
     (capacity (if (= stride 1) "limit" (text/format "(* limit " stride ")")))
-    (advance (if (= stride 1) "count" (text/format "(* count " stride ")")))]
+    (advance (match stride (0 "0") (1 "count") (_ (text/format "(* count " stride ")"))))]
     (text/append out (text/format
       "\n; Holds the readable end of a WIT " description " until it is dropped or transferred.\n"
       "(struct/opaque " name " [(mut handle i32/T) (mut ended bool/T)])\n"
@@ -1346,13 +1349,15 @@
       "\n; Waits for the next " units " and returns at most the given number, or `None` after the writer closes the stream.\n"
       "(fn read--" name " [(value " name ") (limit i32/T)] (option/T " type ")\n"
       "  (let/* [\n    (handle (get value handle))\n"
-      "    (_ (if (or (= handle 0) (<= limit 0) (> limit " (i32// 268435455 stride) ")) (trap) ()))\n"
+      "    (_ (if (or (= handle 0) (<= limit 0) (> limit " (i32// 268435455 (maximum stride 1)) ")) (trap) ()))\n"
       "    (_ (if (get value ended) (return (variant _ None)) ()))\n"
-      "    (size (+ 8 (i32/& (+ " capacity " 7) -8)))\n    (area (acquire-area size))\n"
+      "    (size " (if events "8" (text/format "(+ 8 (i32/& (+ " capacity " 7) -8))")) ")\n    (area (acquire-area size))\n"
       (if allocates "    (_ (begin-import))\n" "")
       "    (status (finish-copy handle (start-read--" name " handle (+ area 8) limit) area))\n"
       (if allocates "    (_ (end-import))\n" "")
-      "    (count (i32/>>> status 4))\n    (" variable " (read-" kind " (+ area 8) count))]\n    (do\n"
+      "    (count (i32/>>> status 4))"
+      (if events "" (text/format "\n    (" variable " (read-" kind " (+ area 8) count))"))
+      "]\n    (do\n"
       (if allocates "      (restore-areas area)\n" "      (release-area area size)\n")
       "      (if (= (i32/& status 15) 0) () (set value ended true))\n"
       "      (if (> count 0) (variant _ Some " variable ") (read--" name " value limit)))))\n"
@@ -1365,7 +1370,7 @@
       "\n; Creates a stream and returns its writable and readable ends.\n(fn create--" name " [] (pair/T writer--" name " " name ")\n"
       "  (let ends (create-ends--" name ")\n"
       "    (pair/make (new writer--" name " (i64/low-bits (i64/>>> ends (i64/from-i32 32))) false) (of-own--" name " (i64/low-bits ends)))))\n"
-      "\n; Closes a stream, which tells the reader that no more bytes follow, and traps if it was already closed.\n"
+      "\n; Closes a stream, which tells the reader that no more " units " follow, and traps if it was already closed.\n"
       "(fn close--" name " [(writer writer--" name ")] unit/T\n"
       "  (let handle (get writer handle)\n    (if (= handle 0) (trap) (do (set writer handle 0) (release-writer--" name " handle)))))\n"
       "\n(fn/private write-from--" name " [(writer writer--" name ") (area i32/T) (start i32/T) (left i32/T)] unit/T\n"
@@ -1377,9 +1382,12 @@
       "        (write-from--" name " writer area (+ start " advance ") (- left count))))))\n"
       "\n; Waits until the reader accepts all " units " and returns false if it drops the stream first.\n"
       "(fn write--" name " [(writer writer--" name ") (" variable " " type ")] bool/T\n"
-      "  (if (= (get writer handle) 0) (trap)\n    (let/* [\n      (mark (area-mark))\n      (area (acquire-area 8))\n"
-      "      ({:start :size} (lower-" kind " " variable "))]\n      (do\n"
-      "        (write-from--" name " writer area start size)\n        (restore-areas mark)\n        (! (get writer stopped))))))\n"))))
+      "  (if " (if events "(or (= (get writer handle) 0) (< count 0))" "(= (get writer handle) 0)") " (trap)\n"
+      "    (let/* [\n      (mark (area-mark))\n      (area (acquire-area 8))"
+      (if events "" (text/format "\n      ({:start :size} (lower-" kind " " variable "))"))
+      "]\n      (do\n"
+      "        (write-from--" name " writer area " (if events "0 count" "start size") ")\n"
+      "        (restore-areas mark)\n        (! (get writer stopped))))))\n"))))
 
 (fn/private write-future [(out text/Builder) (item NominalType) (payload Value) (module text/T) (position text/T)] unit/T
   (let/* [

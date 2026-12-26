@@ -490,7 +490,7 @@
   (let ends (create-ends--stream--record--directory-entry)
     (pair/make (new writer--stream--record--directory-entry (i64/low-bits (i64/>>> ends (i64/from-i32 32))) false) (of-own--stream--record--directory-entry (i64/low-bits ends)))))
 
-; Closes a stream, which tells the reader that no more bytes follow, and traps if it was already closed.
+; Closes a stream, which tells the reader that no more elements follow, and traps if it was already closed.
 (fn close--stream--record--directory-entry [(writer writer--stream--record--directory-entry)] unit/T
   (let handle (get writer handle)
     (if (= handle 0) (trap) (do (set writer handle 0) (release-writer--stream--record--directory-entry handle)))))

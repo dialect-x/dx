@@ -4,6 +4,23 @@
 (import std/text)
 (import wit-type)
 
+(fn/private events [(count i32/T) (limit i32/T)] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--unit))
+    (call (incoming/wire--take--start reader limit))
+    (empty (wit-type/write--stream--unit writer 0))
+    (sent (wit-type/write--stream--unit writer count))
+    (_ (wit-type/close--stream--unit writer))]
+    (if (and empty (if (<= count limit) sent (! sent))) (wit-type/await-call call) (trap))))
+
+(fn/private invalid-limit [(limit i32/T)] i32/T
+  (let [writer reader] (wit-type/create--stream--unit)
+    (do
+      (wit-type/close--stream--unit writer)
+      (wit-type/read--stream--unit reader limit)
+      (wit-type/drop--stream--unit reader)
+      0)))
+
 (fn/private send [] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--s16))
@@ -29,11 +46,18 @@
         (trap)))
     (_ (do (wit-type/drop--stream--record--label data) at))))
 
-; Exercises partial transfers in both directions, an empty stream and an oversized read limit.
+; Exercises partial transfers, early closure, empty streams and limits on transfer counts.
 (fn root--check [(mode i32/T)] i32/T
   (match mode
     (0 (send))
     (1 (receive (incoming/wire--labels 0) 0))
     (2 (receive (incoming/wire--labels 20000) 0))
+    (4 (events 25 40))
+    (5 (events 25 10))
+    (6 (events 0 40))
+    (7 (events -1 40))
+    (8 (events 268435465 268435500))
+    (9 (invalid-limit 0))
+    (10 (invalid-limit 268435456))
     (_ (let data (incoming/wire--labels 0)
       (do (wit-type/read--stream--record--label data 8388608) 0)))))

@@ -2507,6 +2507,7 @@ def typed_streams(root):
       interface wire {{
         {record}
         measure: async func(data: stream<s16>) -> u32;
+        take: async func(data: stream, limit: u32) -> u32;
         labels: async func(batches: u32) -> stream<label>;
       }}
       world provider {{ export wire; }}
@@ -2519,16 +2520,19 @@ def typed_streams(root):
     put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     binary = compose_pair(root, "batches", packages, [
         ("measure", "async (data: stream<s16>) -> u32"),
+        ("take", "async (data: stream, limit: u32) -> u32"),
         ("labels", f"async (batches: u32) -> stream<{record}>"),
     ])
-    check_invocations(binary, (("check(0)", "22"), ("check(1)", "0")))
     # Both components must reclaim the strings and lists of each batch.
-    result = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=131072", "--invoke", "check(2)", binary),
-                            capture_output=True, timeout=30)
-    assert result.returncode == 0 and result.stdout.strip() == b"60000", result
-    # A batch of 32-byte records cannot exceed the canonical list byte bound.
-    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(3)", binary), capture_output=True, timeout=30)
-    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+    # A count above the 28-bit copy limit must split without allocating a payload.
+    for mode, expected in ((0, 22), (1, 0), (2, 60000), (4, 25), (5, 10), (6, 0), (8, 268435465)):
+        result = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=131072", "--invoke", f"check({mode})", binary),
+                                capture_output=True, timeout=30)
+        assert result.returncode == 0 and result.stdout.strip() == str(expected).encode(), result
+    # Oversized reads of 32-byte records, negative event counts and invalid read limits must trap.
+    for mode in (3, 7, 9, 10):
+        failed = subprocess.run(("wasmtime", "run", "--invoke", f"check({mode})", binary), capture_output=True, timeout=30)
+        assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
 
 
 def received_futures(root):

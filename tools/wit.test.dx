@@ -138,8 +138,19 @@
           (= (array/length (text/split words "(struct/opaque stream--u16 ")) 2)
           (text/contains words "(read-list--u16 (+ area 8) count)")
           (text/contains words "(lower-list--u16 items)")
-          (text/contains words "(+ start (* count 2))")
-          (match (apply types "null") ((Err "unsupported WIT stream element") true) (_ false))))
+          (text/contains words "(+ start (* count 2))")))
+      (_ false))))
+
+(test "a stream without a payload uses counts and needs no element storage"
+  (let graph (variant-contract (text/format
+    "{\"kind\":{\"stream\":null}},{\"kind\":{\"option\":0}},"
+    "{\"kind\":{\"type\":0}}"))
+    (match (wit/type-declarations graph "demo:fixture/guest@1.0.0")
+      ((Ok source)
+        (and (text/contains source "(fn read--stream--unit [(value stream--unit) (limit i32/T)] (option/T i32/T)")
+          (text/contains source "(fn write--stream--unit [(writer writer--stream--unit) (count i32/T)] bool/T")
+          (! (text/contains source "list-size"))
+          (! (text/contains source "std/byte-array"))))
       (_ false))))
 
 (test "stream batches reject handles even inside other values"
