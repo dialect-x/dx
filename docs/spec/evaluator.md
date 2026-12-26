@@ -233,6 +233,8 @@ The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler
 Interactive type and value queries on Linux amd64 use Bash 5 Readline, `stty` and one standalone compiler.
 The editor accepts Ctrl+C as a quoted character while editing so a deferred Bash signal cannot consume the next line.
 It restores the terminal settings before evaluation and checks for an interrupt queued just after Enter.
+The editor handles SIGINT across that transition and the terminal compiler ignores the signal.
+Only the editor sends cancellation requests to the compiler.
 Value sessions also require the [native stream host](../../tools/test-host.c).
 When the host is unavailable or the compiler lacks the terminal protocol, the launcher can still use the [session host](../../tools/eval.mjs).
 
