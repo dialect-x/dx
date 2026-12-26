@@ -26,9 +26,9 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.10.0 | [Portable Wasm source maps](https://github.com/dialect-x/dx/milestone/11) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.10.0) |
 | v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.11.0) |
 | v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.12.0) |
-| v0.13.0 | [Managed installations and upgrades](https://github.com/dialect-x/dx/milestone/14) | [Next release](#v0130-release-milestone) |
-| v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [In development](#v0140-release-milestone) |
-| v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Proposed](#v0150-release-milestone) |
+| v0.13.0 | [Managed installations and upgrades](https://github.com/dialect-x/dx/milestone/14) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.13.0) |
+| v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [Next release](#v0140-release-milestone) |
+| v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [In development](#v0150-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -164,6 +164,9 @@ Use the [order example](../../releases/v0.12.0.md) to check [returned callbacks]
   Include a counterexample that fails when capture tracking is disabled.
 
 ## v0.13.0 release milestone
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52006119665) and [release](https://github.com/dialect-x/dx/actions/runs/52007672202) passed the Linux and Apple Silicon checks at `0be77d37`.
+The [published package](https://github.com/dialect-x/dx/releases/tag/v0.13.0) matched both local builds and the public compiler rebuilt itself byte for byte.
 
 Reproduce a teammate's [managed toolchain](../guide/installation.md#install-a-specific-release), compare it with another release and switch without interrupting an open project.
 
