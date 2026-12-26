@@ -34,8 +34,9 @@ A failed `table/call` or `table/call-values` dispatch points to the call itself.
 A successful tail dispatch replaces the caller’s frame.
 The [CLI trace reader](../../tools/trace.dx) forwards stderr byte for byte as the guest runs and inspects only its final 128 KiB for a trap naming the command.
 It runs without directory grants and passes the reported offsets to the mapper in frame order.
-On Linux amd64 with wasm-tools the default compiler can build mapped modules and commands and run mapped WASI commands without Node for loose files and local or workspace library commands.
-A current compiler selected through `--compiler` or `DX_COMPILER` can also build and run loose `.dx` commands directly.
+With wasm-tools the portable installation can build mapped modules and commands and run mapped WASI commands without Node on Linux amd64 or Apple Silicon macOS.
+The [calibration example](../../releases/v0.10.0.md) locates a division by zero in a workspace dependency and the call that passed the divisor.
+Use the bundled compiler or select a matching command through `--compiler` or `DX_COMPILER`.
 Both compiler selections support extensionless scripts with a shebang and count the interpreter line in reported positions.
 Use a path such as `./-demo.dx` or `./--` for a name that starts with a dash.
 The map and trace retain the file name without the leading `./`.
@@ -61,7 +62,7 @@ A mapped command retaining TCP imports adds `tcp` immediately before `trace` in 
 The launcher supplies the current listen and connect ports even on a cache hit.
 A mapped library run identifies the retained imports without a loose-file proof, including when the compiler is selected explicitly.
 A build with other retained custom host imports can publish its module and map but cannot create a direct-run record.
-For library and module builds with an explicit compiler, the Linux amd64 build host verifies the `DXWASM1` frame before the mapper reads it.
+For library and module builds with an explicit compiler, the Linux amd64 build host or [portable relay](../../tools/scalar-stream.sh) verifies the `DXWASM1` frame before the mapper reads it.
 These builds need no trace cache entry.
 For loose commands built with an explicit compiler, the `dx-mapped-v1` response identifies these frames to the native launcher.
 Run `tests/commands.sh remapped-references` to [verify source positions and execute the retained callbacks](../../tests/commands/remapped-references.sh).

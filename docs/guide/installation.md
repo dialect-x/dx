@@ -94,10 +94,11 @@ Keep `mkfifo` available for the private pipes between the launcher and the compi
 Timed value previews use Perl when the native test host is absent.
 
 Run `dx fetch --locked` with Git to install pinned libraries.
-Install wasm-tools for WAT output and [component builds](../spec/components.md).
+Install wasm-tools for WAT output, [source maps](../spec/mapping.md) and [component builds](../spec/components.md).
+Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.10.0.md).
 The portable installation supports generated adapters, provider reports and offline composition.
 Use the [native Linux hosts](#native-sessions-on-linux-amd64) for embedded command grants.
-The archive still includes JavaScript fallbacks for other layouts and commands such as source maps on macOS.
+The archive still includes JavaScript fallbacks for other layouts and older compiler protocols.
 A source checkout uses Node for parts of the integration suite.
 
 ### Additional Linux commands

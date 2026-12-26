@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Compares actual trap frames with the disassembled instructions and their source positions.
 set -euCo pipefail
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-source "$repo/tests/commands/binary.sh"
-fixture=$repo/tests/fixtures/source-map
+tests=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
+source "$tests/commands/binary.sh"
+fixture=$tests/fixtures/source-map
+repo=$(cd -P -- "${1:-$tests/..}" && pwd)
 if [[ -n ${TMPDIR-} && $TMPDIR != /* ]]; then export TMPDIR=$PWD/$TMPDIR; fi
 if [[ -n ${DX_COMPILER-} && $DX_COMPILER != /* ]]; then export DX_COMPILER=$PWD/$DX_COMPILER; fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-arithmetic-map-XXXXXX")
@@ -107,3 +108,4 @@ mapped wide
 read -r -a offsets <<<"$(<wide-offsets)"
 locate wide-map 0 "${offsets[@]}" | cmp wide-sites -
 plain
+echo 'Mapped traps match disassembled instruction offsets'

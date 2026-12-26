@@ -75,6 +75,10 @@ On Linux amd64 and Apple Silicon both checks block Node, npm and npx while runni
 The installer check runs the [shipment example](../../releases/v0.9.0.md) after an upgrade and again in a copy with all JavaScript files removed.
 Check both named tests before and after the edit, the changed command output, a locked Git dependency and a component target with providers.
 Keep the unmodified installation for the remaining upgrade checks.
+Run the [source map](../../tests/commands/source-map.sh) and [arithmetic trap](../../tests/commands/arithmetic-map.sh) groups against the extracted tools.
+Check the completion messages on both shells.
+Use the [calibration example](../../releases/v0.10.0.md) to compare a workspace trap with its saved map and the same trap through a loose import.
+Shift the division down one line and verify that both the trace and the map change.
 Verify that a wrong checksum and a failed sample program leave the existing launcher working and preserve the caller's directories.
 The external project builds the [component example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on both platforms.
 Run the generated component with Wasmtime and check both nonempty and empty results.

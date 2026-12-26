@@ -39,10 +39,9 @@ The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone)
 The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-The [portable tools](docs/guide/installation.md#working-without-node) run the [shipment example](releases/v0.9.0.md) on Linux amd64 and Apple Silicon macOS without Node.
-Use [`dx --version`](docs/guide/installation.md#identify-the-compiler) to identify the selected Wasm file without a build or network access.
+Use the [portable tools](docs/guide/installation.md#working-without-node) to [trace a trap through a library call](releases/v0.10.0.md) on Linux amd64 and Apple Silicon macOS without Node.
 On Apple Silicon, rerun the [quick installer](README.md#quick-install) once to upgrade from an earlier release without Node.
-Use the [installed project checks](tests/release-project.sh) to exercise evaluation, checked edits, tests, Git dependencies and components.
+Run `tests/commands.sh source-map arithmetic-map` to compare [locations](docs/spec/mapping.md) with the emitted instruction offsets.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -174,8 +173,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.10.0](docs/spec/milestones.md#v0100-release-milestone), use `--source-map` in a portable installation on both release platforms with Node blocked.
-Start with a command that traps in a local import and compare the mapped file, line and column before and after an edit.
+For [v0.11.0](docs/spec/milestones.md#v0110-release-milestone), rehearse a release from its downloads with Node and npm blocked.
+Start with the package checks and compare the rebuilt compiler and display helpers with the independent bootstrap.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

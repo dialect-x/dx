@@ -175,12 +175,14 @@ It passes the resolved file and selected compiler to the [library command path](
 With `--source-map` it uses the same mapped compiler and trap reporting as a direct invocation.
 The launcher validates the resulting Wasm before printing, saving or executing it.
 The optional Linux amd64 build host evaluates compile-time expressions over the same binary protocol as loose builds.
-On Linux amd64 the default compiler and wasm-tools support `dx build --source-map` on loose files and local or workspace library commands and modules without Node.
+On Linux amd64 and Apple Silicon macOS the installed compiler and wasm-tools support `dx build --source-map` on loose files and local or workspace library commands and modules without Node.
 For a loose `.dx` file or an extensionless script with a shebang, a selected compiler can also serve mapped builds and runs when it reports the mapping inputs.
 The launcher grants the physical workspace root only to libraries and uses that same root to resolve the compiler's source labels.
 The compiler sends the core binary, source names and position markers to the [mapped build command](../../tools/mapped.dx) in three length-prefixed frames.
 The command receives physical roots as labels without filesystem grants and emits one JSON line followed by the module with its sourceMappingURL section.
-The launcher stages both files under the pinned output directory and validates the final module before publishing the sidecar and then the module.
+The launcher validates the final module and publishes the sidecar before the module.
+On Linux the launcher stages both files under the pinned output directory.
+On macOS it records the physical destination directory before compilation and checks its device and inode again before staging both files there.
 Compilation or validation failure preserves the previous pair.
 The two renames are separate and readers can observe the new map before the new module.
 For [mapped runs](mapping.md) the compiler checks the imports that survive tree shaking.

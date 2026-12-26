@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Compares source positions with the instruction offsets of freshly built modules and commands.
 set -euCo pipefail
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-source "$repo/tests/commands/binary.sh"
-fixture=$repo/tests/fixtures/source-map
+tests=$(cd -P -- "$(dirname -- "$0")/.." && pwd)
+source "$tests/commands/binary.sh"
+fixture=$tests/fixtures/source-map
+repo=$(cd -P -- "${1:-$tests/..}" && pwd)
 if [[ -n ${TMPDIR-} && $TMPDIR != /* ]]; then export TMPDIR=$PWD/$TMPDIR; fi
 if [[ -n ${DX_COMPILER-} && $DX_COMPILER != /* ]]; then export DX_COMPILER=$PWD/$DX_COMPILER; fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-source-map-XXXXXX")
@@ -61,7 +62,7 @@ cp inputs/switch "$file"
 for kind in command exports command; do
   flags=()
   if [[ $kind == exports ]]; then flags=(--module); fi
-  "$repo/dx" build "${flags[@]}" --source-map "$file" -o "$wasm"
+  "$repo/dx" build ${flags[@]+"${flags[@]}"} --source-map "$file" -o "$wasm"
   check "$kind"
 done
 module direct '$direct'
@@ -136,3 +137,4 @@ check dash
 if "$repo/dx" run --source-map './-trap #.dx' 2>trap.log; then exit 1; fi
 printf 'dX source locations\n  0: -trap%%20%%23.dx:1:20\n' >locations
 tail -n 2 trap.log | cmp locations -
+echo 'Source maps match the emitted commands and modules'

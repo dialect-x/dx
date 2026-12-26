@@ -127,10 +127,10 @@ The build command also accepts `--source-map` before the file, as in `./dx build
 Use `./dx build --module FILE --source-map -o api.wasm` to profile a library through its own exports.
 The compiler keeps private function names for the profiler and requires no command entry point.
 The binary embeds the sidecar’s relative URL.
-On Linux amd64 with wasm-tools, the default compiler can build a mapped command or module from a loose file or a local or workspace library without Node.
+On Linux amd64 and Apple Silicon macOS with wasm-tools, the installed compiler can build a mapped command or module from a loose file or a local or workspace library without Node.
 Use `./dx build --workspace . --source-map app/main.dx -o out/app.wasm` to include sibling libraries.
 Library builds reread the manifest, optional lockfile and imported sources each time.
-Use the native build host for compile-time evaluation.
+The portable launcher supports compile-time expressions in mapped builds and runs.
 A compile error or failed Wasm validation leaves both previous outputs intact.
 Each emitted named function and source-authored lambda defined in FILE or a user module has a range from its first Wasm instruction through the end of the body.
 That range points to the opening token of its dX body in the defining file.

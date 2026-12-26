@@ -150,6 +150,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
     [[ -z $(find "$work/dx-tools" \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print -quit) ]] || exit 1
     export PATH="$work/dx-tools:$PATH"
     [[ $(command -v dx) == "$work/dx-tools/dx" ]] || exit 1
+    check_mapping_example "$work/dx-tools/lib/dx.wasm"
     check_portable_example
     check_effect_example
     check_component_target "$work/dx-tools/lib/dx.wasm"

@@ -1465,6 +1465,81 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Check a cross-library trap against the published frames and the runtime's status.
+check_mapping_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.10.0.md
+  local file='dist/device #1.wasm' direct=0 mapped=0
+  mkdir -p "$work/mapping example"/{demo,scale,dist}
+  cd "$work/mapping example"
+  export DX_CACHE_DIR="$PWD/cache"
+  release_example "$page" lisp 1 > scale/lib.dx
+  release_example "$page" dx 1 > scale/ratio.dx
+  release_example "$page" lisp 2 > demo/lib.dx
+  release_example "$page" dx 2 > demo/measure.dx
+  release_example "$page" text > expected
+  dx test scale/ratio.dx > tests
+  grep -Fxq 'ok scale/ratio.dx · a valid calibration factor' tests
+  dx build --workspace . --source-map demo/measure.dx -o "$file"
+  dx locate --segments < "$file.map" > positions
+  grep -Fq $'\t../scale/ratio.dx:3:3' positions
+  grep -Fq $'\t../demo/measure.dx:6:16' positions
+  wasmtime "$file" > output 2> runtime || direct=$?
+  [[ $direct != 0 && ! -s output ]] || exit 1
+  grep -Fq 'wasm trap: integer divide by zero' runtime
+  dx run --workspace . --source-map demo/measure.dx > actual 2> error || mapped=$?
+  [[ $mapped == "$direct" && ! -s actual ]] || exit 1
+  tail -n 3 error | cmp expected -
+
+  # Exercise the same fault through a loose import with both compiler selections.
+  check_loose_mapping() (
+    mkdir loose
+    cd loose
+    cp ../scale/ratio.dx .
+    sed 's@scale/ratio@ratio@' ../demo/measure.dx > measure.dx
+    sed 's@scale/ratio@ratio@;s@demo/measure@measure@' ../expected > frames
+    for selection in default explicit; do
+      mapped=0
+      if [[ $selection == explicit ]]; then export DX_COMPILER=$1; fi
+      dx run --source-map measure.dx > "$selection.out" 2> "$selection.err" || mapped=$?
+      [[ $mapped == "$direct" && ! -s $selection.out ]] || exit 1
+      tail -n 3 "$selection.err" | cmp frames -
+    done
+  )
+  check_loose_mapping "$1"
+
+  # Keep a good pair through a failed rebuild, then move the fault in the dependency.
+  cp "$file" module.before
+  cp "$file.map" map.before
+  mv scale/ratio.dx saved.dx
+  echo '(' > scale/ratio.dx
+  if dx build --compiler "$1" --workspace . --source-map demo/measure.dx -o "$file" > failed 2> invalid; then exit 1; fi
+  [[ ! -s failed ]] || exit 1
+  grep -Fq 'scale/ratio.dx' invalid
+  cmp "$file" module.before
+  cmp "$file.map" map.before
+  { echo; cat saved.dx; } >| scale/ratio.dx
+  # A validator failure must leave the saved module and its original positions together.
+  mkdir reject
+  printf '%s\n' '#!/bin/sh' 'test "$1" = validate && echo validation > rejected' 'exit 1' > reject/wasm-tools
+  chmod +x reject/wasm-tools
+  if PATH="$PWD/reject:$PATH" dx build --workspace . --source-map demo/measure.dx -o "$file" > refused 2> validation; then exit 1; fi
+  [[ ! -s refused && $(<rejected) == validation ]] || exit 1
+  grep -Fxq 'Invalid mapped build response' validation
+  cmp "$file" module.before
+  cmp "$file.map" map.before
+  dx build --compiler "$1" --workspace . --source-map demo/measure.dx -o "$file"
+  dx locate --segments < "$file.map" > moved
+  grep -Fq $'\t../scale/ratio.dx:4:3' moved
+  if grep -Fq $'\t../scale/ratio.dx:3:3' moved; then exit 1; fi
+  sed 's@ratio.dx:3:3@ratio.dx:4:3@' expected > shifted
+  mapped=0
+  dx run --compiler "$1" --workspace . --source-map demo/measure.dx > after 2> trace || mapped=$?
+  [[ $mapped == "$direct" && ! -s after ]] || exit 1
+  tail -n 3 trace | cmp shifted -
+  dx select --check --workspace . --write '(replace (atom 0) 6 :expect 1)' demo/measure.dx
+  expect 7 dx run --workspace . --source-map demo/measure.dx
+)
+
 # Exercise the published edit with a fresh cache and verify both sides of the change.
 check_portable_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.9.0.md

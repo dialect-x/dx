@@ -2981,8 +2981,7 @@ mapped_compile() {
   if (( ${#module_flags[@]} )); then query=mapped-module; fi
   if [[ $entry == "$PWD"/../* ]]; then relative_query "${entry#"$PWD"/}" || return 1; fi
   root=${entry%/*}
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-     ( $name == *.dx || $name != *.* ) && -f $entry && ! -L $entry && ! -L $repo/std &&
+  [[ ( $name == *.dx || $name != *.* ) && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && proof_directory "$root" &&
     commands_available wasmtime wasm-tools head && stream_arguments "$entry" "$repo" || return 1
   # Only loose scripts have an extensionless entry outside the library manifest.
@@ -3016,7 +3015,7 @@ mapped_compile() {
     fi
   fi
   mapped_root=$root
-  if (( ${#source[@]} == 2 )) && [[ $query == mapped-build && $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
+  if (( ${#source[@]} == 2 )) && [[ $OSTYPE == linux* && $query == mapped-build && $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      commands_available sha256sum cp mkdir mv && key=$(printf '%s' "$entry" | sha256sum); then
     # A checkout verifies the mapper and guest independently against private copies.
     if [[ $1 == --stream && -f $repo/tools/bootstrap.sh && -d $cache ]]; then
@@ -3049,6 +3048,10 @@ mapped_compile() {
     args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
     diagnostic=1
     framed=true
+  elif portable_bundle && [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]]; then
+    args=(bash "$repo/tools/scalar-stream.sh" "$work" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
+    diagnostic=1
+    framed=true
   fi
   [[ $compiler_choice == default || ${#proof[@]} == 1 || $1 == --trace || $framed == true ]] || return 1
   # A loose script named -- would end option parsing as a separate argument.
@@ -3076,47 +3079,79 @@ mapped_compile() {
     [[ $framed == true && $1 == --stream && -z $trace_base ]] || return 1
   fi
 }
-# Compile the entry and keep both artifacts in the pinned output directory until validation.
-mapped_build() {
-  local mapped_root leaf=${output##*/} directory run_module= path trace_base=
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -n $output_parent ]] &&
-    type -P realpath >/dev/null && type -P tail >/dev/null &&
-    IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") &&
-    stream_arguments "$directory" "$leaf" &&
-    check_destination "$output_parent/$leaf" && check_destination "$output_parent/$leaf.map" &&
-    mapped_compile --stream && { [[ -n $run_module ]] || prepare_stream_tool mapped; } || return 1
-  "${plain_compiler[@]}" "$run_module" "$mapped_root" "$repo" "$directory" "$leaf" <"$work/mapping" >"$work/pair" &&
-    head -n 1 "$work/pair" >"$work/map" && tail -n +2 "$work/pair" >"$work/module" &&
-    validate_core "$work/module" || { echo 'Invalid mapped build response' >&2; exit 1; }
+# Keep both artifacts in the same physical directory during publication.
+publish_mapped_pair() (
+  local stage=$work parent=$output_parent path
+  if [[ -n $identity ]]; then
+    cd -P -- "$directory" && [[ $(stat -L -f '%d:%i' .) == "$identity" ]] || exit 1
+    stage=$(mktemp -d ./.dx-build-XXXXXXXX) || exit 1
+    cleanup_on_exit "$stage"
+    cp -- "$work/map" "$work/module" "$stage/" || exit 1
+    parent=.
+  fi
   # A missing lockfile still participates in library resolution.
-  if [[ ( $leaf == lib.dx || $leaf == dx.lock ) && -f $output_parent/lib.dx ]]; then
+  if [[ ( $leaf == lib.dx || $leaf == dx.lock ) && -f $parent/lib.dx ]]; then
     echo "Invalid output path: $output" >&2
     exit 2
   fi
-  for path in "$output_parent/$leaf" "$output_parent/$leaf.map"; do
+  for path in "$parent/$leaf" "$parent/$leaf.map"; do
     if [[ -L $path || ( -e $path && ( ! -f $path || ! -w $path || $entry -ef $path ||
           $local_seed -ef $path || $standalone -ef $path ) ) ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi
-    check_destination "$path" || return 1
+    check_destination "$path" || exit 1
   done
+  if [[ -n $identity && ! $output_parent -ef . ]]; then exit 1; fi
   if [[ -n $trace_base ]]; then save_trace "$trace_base" 2>/dev/null || :; fi
-  mv -fT -- "$work/map" "$output_parent/$leaf.map" &&
-    mv -fT -- "$work/module" "$output_parent/$leaf" || exit 1
-  exit 0
+  rename_output "$stage/map" "$parent/$leaf.map" &&
+    rename_output "$stage/module" "$parent/$leaf"
+)
+# Compile and validate before replacing either file.
+mapped_build() {
+  local mapped_root leaf=${output##*/} directory run_module= trace_base= identity= root
+  local output_parent=$output_parent standalone=$standalone
+  if apple_bundle; then
+    commands_available stat cp perl tail || return 1
+    output_parent=$PWD
+    if [[ $output == */* ]]; then
+      output_parent=${output%/*}/
+      if [[ $output_parent != /* ]]; then output_parent=$PWD/$output_parent; fi
+    fi
+    if [[ $standalone != /* ]]; then standalone=$PWD/$standalone; fi
+    physical_directory "$output_parent" || return 1
+    directory=$root
+    identity=$(stat -L -f '%d:%i' "$directory") && [[ -n $identity ]] || return 1
+  else
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -n $output_parent ]] &&
+      commands_available realpath tail &&
+      IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") || return 1
+  fi
+  stream_arguments "$directory" "$leaf" &&
+    check_destination "$output_parent/$leaf" && check_destination "$output_parent/$leaf.map" &&
+    mapped_compile --stream && { [[ -n $run_module ]] || prepare_stream_tool mapped; } || return 1
+  "${plain_compiler[@]}" "$run_module" "$mapped_root" "$repo" "$directory" "$leaf" <"$work/mapping" >"$work/pair" &&
+    head -n 1 "$work/pair" >"$work/map" && tail -n +2 "$work/pair" >"$work/module" &&
+    validate_core "$work/module" || { echo 'Invalid mapped build response' >&2; exit 1; }
+  publish_mapped_pair
+  exit $?
 }
 if [[ $mode == build && $format == wasm && ${#map_flags[@]} != 0 ]]; then mapped_build || :; fi
 # Extract only the executable frame and leave the position reader cold until a trap.
 mapped_run() {
-  local run_module size directory trace_base=
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] &&
-    type -P realpath >/dev/null && type -P stat >/dev/null && IFS= read -r -d '' directory < <(realpath -ze -- .) &&
-    stream_arguments "$directory" && mapped_compile --trace || return 1
+  local run_module size directory trace_base= root
+  if apple_bundle; then
+    physical_directory . || return 1
+    directory=$root
+  else
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] && commands_available realpath stat &&
+      IFS= read -r -d '' directory < <(realpath -ze -- .) || return 1
+  fi
+  stream_arguments "$directory" && mapped_compile --trace || return 1
   {
     IFS= read -r size && [[ $size =~ ^[1-9][0-9]{0,8}$ ]] &&
       head -c "$size" >"$work/command.wasm"
-  } <"$work/mapping" && [[ $(stat -c %s "$work/command.wasm") == "$size" ]] &&
+  } <"$work/mapping" && [[ $(wc -c <"$work/command.wasm") -eq $size ]] &&
     validate_core "$work/command.wasm" || return 1
   if [[ -n $trace_base ]]; then save_trace "$trace_base" 2>/dev/null || :; fi
   if [[ -z $grant_dir && $trace_mode == trace ]]; then

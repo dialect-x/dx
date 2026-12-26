@@ -119,7 +119,7 @@ Use the [shipment example](../../releases/v0.9.0.md) to check the installed comm
 
 ## v0.10.0 release milestone
 
-Use [source maps](mapping.md) with a portable installation on Linux amd64 and Apple Silicon macOS.
+Use the [calibration example](../../releases/v0.10.0.md) to test [source maps](mapping.md) with a portable installation on Linux amd64 and Apple Silicon macOS.
 
 - Block Node and npm and build both a command and a module with `--source-map`.
   Verify the encoded sidecar URL and every mapped instruction against the original source.

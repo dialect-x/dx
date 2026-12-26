@@ -45,6 +45,9 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
   check_portable_project() (
     work=$work/portable
     mkdir "$work"
+    expect 'Source maps match the emitted commands and modules' bash "$tests/commands/source-map.sh" "$bundle"
+    expect 'Mapped traps match disassembled instruction offsets' bash "$tests/commands/arithmetic-map.sh" "$bundle"
+    check_mapping_example "$bundle/lib/dx.wasm"
     check_portable_example
     check_evaluation "$bundle/lib/dx.wasm"
     check_git_fetch "$bundle/lib/dx.wasm"
