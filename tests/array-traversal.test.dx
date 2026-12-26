@@ -6,6 +6,21 @@
 (import std/text)
 (import std/vector)
 
+(test "checked array reads reject signed extremes and distinguish stored nulls from misses"
+  (let/* [
+    (item (array/literal _ 42))
+    (empty (array/literal (Nullable (array/T i32/T))))
+    (items (array/literal _ (ref/null (array/T i32/T)) (ref/nullable item)))
+    (missing (lambda [(index i32/T)] (option/is-none (array/maybe-get items index))))]
+    (and
+      (option/is-none (array/maybe-get empty 0))
+      (missing -2147483648)
+      (missing -1)
+      (match (array/maybe-get items 0) ((Some null) true) (_ false))
+      (match (array/maybe-get items 1) ((Some (non-null found)) (ref/same item found)) (_ false))
+      (missing 2)
+      (missing 2147483647))))
+
 (test "vector snapshots preserve leading nulls and copy only the occupied slots"
   (let/* [
     (items ((vector/create (Nullable (array/T i32/T)))))

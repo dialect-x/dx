@@ -161,6 +161,10 @@ Test an [expanding generic call](../../../../../compiler/program.test.dx) in a s
 Apply the same rewrite under a drop as in demand analysis so the emitter never asks for an eliminated local.
 Compare [direct, immediate and locally bound constructors](../../../../../tests/wasm/closures/native.sh) with `tests/run-wasm.sh closures closure-command`.
 
+When recognizing a checked helper, compare its parameter tokens with the operands of every test and read.
+Run [`module-inputs`](../../../../../tests/wasm/module-inputs/run.sh) with two bodies that share a signature and return different values for the same input.
+Run [`known-branches`](../../../../../tests/wasm/known-branches/run.sh) to check repeated lookups with a bounded heap and no collection.
+
 A direct call through a closure parameter still needs the environment from that invocation.
 Exercise two different captures of the same literal in [the closure fixture](../../../../../tests/fixtures/closure-capture.dx).
 When forwarding a known code address, delay the final choice until all reachable bodies have been lowered.

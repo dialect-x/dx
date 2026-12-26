@@ -1,0 +1,10 @@
+(import example :as e)
+
+; Reads the current definition.
+(fn run [] i32/T (e/read))
+
+; Matches a lookup whose implementation changes between builds.
+(fn lookup [(i i32/T)] i32/T
+  (match (e/maybe-get (array/literal _ 20 21) i)
+    ((Hit n) n)
+    ((Miss) -1)))

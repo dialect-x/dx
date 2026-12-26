@@ -11,10 +11,9 @@
 ; @param index Zero-based position in `items`.
 ; @returns `Some` with the element or `None` if the index is out of bounds.
 (fn (maybe-get T) [(items (array/T T)) (index i32/T)] (option/T T)
-  (if (< index 0) (variant (option/T T) None)
-    (if (< index (array/length items))
-      (variant (option/T T) Some (array/get items index))
-      (variant (option/T T) None))))
+  (if (i32/less-unsigned index (array/length items))
+    (variant _ Some (array/get items index))
+    (variant _ None)))
 
 (fn/private (copy-range T) [(items (array/T T)) (start i32/T) (length i32/T)] (array/T T)
   (if (= length 0) (array/literal T)

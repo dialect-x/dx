@@ -2,7 +2,7 @@ build_trace
 build_driver known-branches/check
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 build_driver known-branches/effects module
-cp tests/wasm/known-branches/{guarded,logical,decisions,constructor}.dx "$work/"
+cp tests/wasm/known-branches/{guarded,logical,decisions,constructor,lookup,lookup-loop}.dx "$work/"
 branches=(direct false-first true-first always positive)
 constant=(discard never negative)
 if [[ $group != "$suite" ]]; then
@@ -19,6 +19,8 @@ fi
 pair_inputs=(std/{pair,equal,hash,order,bool}.dx)
 compile_provider guarded "${pair_inputs[@]}"
 compile_provider constructor "${pair_inputs[@]}"
+compile_provider lookup std/*.dx
+compile_provider lookup-loop std/*.dx
 if [[ $kind == --adapter ]]; then
   for name in "${branches[@]}" "${constant[@]}" decisions; do compile_provider "$name" "${pair_inputs[@]}"; done
   for name in empty folded matched logical; do compile_provider "$name"; done
@@ -114,3 +116,15 @@ EOF
   done
 } >"$work/branches.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/branches.wast"
+
+# The loop fits only if each iteration avoids allocating an option.
+{
+  binary_module trace
+  echo '(register "host")'
+  binary_module effects '$effects'
+  binary_module lookup-loop '$loop'
+  binary_module lookup
+  cat tests/wasm/known-branches/lookup.wast
+} >"$work/lookup.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
+  -O gc-heap-initial-size=131072,gc-heap-reservation=131072,gc-heap-may-move=n "$work/lookup.wast"

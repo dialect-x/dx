@@ -59,6 +59,24 @@ The benchmark command shrank from 7,953 to 7,939 bytes.
 Compare stripped commands that use each operation alone as well.
 For a four-element input, the plain filter example shrank from 603 to 512 bytes while a command selecting between both signatures grew from 645 to 748 bytes.
 
+## Checked array reads
+
+Build [the lookup loop](../tests/wasm/known-branches/lookup-loop.dx) as a standalone command.
+The exported `measure` function takes an iteration count and sums 20, 24 and two misses worth −1 each per group of four.
+For 4,000,000 iterations the result must be 42,000,000.
+Run `tests/run-wasm.sh known-branches branch-command` to exercise the same loop with a noncollecting 128 KiB heap.
+
+On Linux amd64 with a Ryzen 9 7950X3D and Wasmtime 48.0.11, the following medians include process startup.
+The three versions ran in rotating order on one CPU for twelve samples each.
+The [precompiled inputs](README.md) used the same 128 MiB initial heap and a disabled engine cache.
+The zero-iteration median was 1.3 ms for each version.
+
+| Compiler and library | Stripped bytes | Four million reads |
+| --- | ---: | ---: |
+| Both at `0784448c` | 288 | 36.226 ms |
+| Same compiler with an unsigned bounds check | 275 | 36.249 ms |
+| [Direct lookup match](../docs/spec/control-emission.md#checked-array-reads) | 185 | 4.621 ms |
+
 ## Expression evaluation
 
 Run `bench/eval.sh` with a current standalone compiler.

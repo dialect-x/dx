@@ -1,0 +1,90 @@
+(import std/array)
+(import std/byte-array)
+(import std/immutable-array)
+(import std/u16-array)
+(import std/pair)
+
+; Preserves the native result export in the module build.
+(module/exports explicit)
+
+; Records evaluation order in the shared host.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Updates the element in the index argument before the bounds check and read.
+(fn ordered [(i i32/T)] i32/T
+  (let xs (array/literal _ 0)
+    (match (array/maybe-get (do (mark 1) xs) (do (array/set xs 0 (mark 42)) (mark i)))
+      ((None) (mark 2))
+      ((Some n) n))))
+
+; Preserves the written order of named arguments.
+(fn reversed [] i32/T
+  (match (array/maybe-get :index (mark 0) :items (array/literal _ (mark 3)))
+    ((Some n) n)
+    (_ (trap))))
+
+; Leaves before the index is evaluated or traps while computing it.
+(fn early [(n i32/T)] i32/T
+  (match (array/maybe-get (if (= n 0) (return (mark 4)) (array/literal _ (mark 5)))
+    (i32// (mark 6) (- n 1)))
+    ((Some x) x)
+    (_ 42)))
+
+; Reads unsigned packed values and forwards two native results.
+(fn packed [(i i32/T)] (pair/T i32/T i32/T)
+  (match (byte-array/maybe-get (byte-array/literal 255) i)
+    ((Some n) (match (u16-array/maybe-get (u16-array/literal 65535) i)
+      ((Some m) (pair/make n m))
+      (_ (trap))))
+    (_ (pair/make -1 -1))))
+
+; Captures the original reference even when the containing slot changes.
+(fn captured [] i32/T
+  (let/* [
+    (row (array/literal _ 0))
+    (xs (array/literal _ row))
+    (read (match (array/maybe-get xs 0)
+      ((Some found) (lambda [] (array/get found 0)))
+      (_ (trap))))
+    (_ (array/set xs 0 (array/literal _ 7)))
+    (_ (array/set row 0 42))]
+    (read)))
+
+; Preserves the distinction between a stored null and no payload.
+(fn nullable [(i i32/T)] i32/T
+  (let xs (immutable-array/literal _ (ref/null (array/T i32/T)))
+    (match (immutable-array/maybe-get xs i)
+      ((Some value) (if (ref/is-null value) 42 (trap)))
+      (_ -1))))
+
+; Keeps a nested pattern and its guard on the ordinary match path.
+(fn guarded [(i i32/T)] i32/T
+  (match (array/maybe-get (array/literal _ 7 8) i)
+    ((Some 7) :when (= (mark 7) 7) 7)
+    (_ -1)))
+
+; Leaves through either arm while an addition is pending.
+(fn exits [(i i32/T)] i32/T
+  (+ 100 (match (array/maybe-get (array/literal _ 42) i)
+    ((None) (return -1))
+    ((Some n) (return n)))))
+
+; Exposes ordered arguments.
+(export "ordered" ordered)
+; Exposes named arguments.
+(export "reversed" reversed)
+; Exposes early exits.
+(export "early" early)
+; Exposes packed loads.
+(export/values "packed" packed)
+; Exposes closure captures.
+(export "captured" captured)
+; Exposes nullable elements.
+(export "nullable" nullable)
+; Exposes guarded matching.
+(export "guarded" guarded)
+; Exposes two early exits.
+(export "exits" exits)
+
+; Starts the command.
+(fn main [] unit/T ())

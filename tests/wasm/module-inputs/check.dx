@@ -4,8 +4,15 @@
 (import/fn before "before" "run" [] i32/T)
 ; Reads the replacement after both failed builds.
 (import/fn after "after" "run" [] i32/T)
+; Reads the requested element with the original helper.
+(import/fn original "before" "lookup" [i32/T] i32/T)
+; Reads the first element with the replacement helper.
+(import/fn replacement "after" "lookup" [i32/T] i32/T)
 
 ; Executes both modules and checks that each retained its own dependency.
 (fn main [] unit/T
-  (if (and (= (before) 10) (= (after) 11)) ()
-    (do (cli/eprintln "Expected independent dependency values 10 and 11") (cli/exit 1))))
+  (do
+    (if (and (= (before) 10) (= (after) 11)) ()
+      (do (cli/eprintln "Expected independent dependency values 10 and 11") (cli/exit 1)))
+    (if (and (= (original 1) 21) (= (replacement 1) 20) (= (original -1) -1) (= (replacement 2) -1)) ()
+      (do (cli/eprintln "Expected the replacement to read the first element for valid indices") (cli/exit 1)))))

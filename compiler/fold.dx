@@ -245,20 +245,16 @@
       (ref/nullable (with expr {op (variant _ Variant token item (array/map args (lambda [arg] (get arg value))))})))
     (_ (ref/null body/Expr))))
 
-; A freshly constructed case can expose its payload in evaluation order.
-; A wildcard becomes an unread binding so its initializer still runs for effects and traps.
-(fn/private fresh-case [(original body/Op) (subject body/Expr) (tag i32/T) (args (array/T body/Expr))
-  (arms (array/T body/Arm)) (i i32/T)] body/Op
-  (if (= i (array/length arms)) original
+; Selects an unguarded flat arm when the case tag alone decides the match.
+(fn flat-arm [(arms (array/T body/Arm)) (tag i32/T) (i i32/T)] (Nullable body/Arm)
+  (if (= i (array/length arms)) (ref/null body/Arm)
     (match (array/get arms i)
       ({pattern {op (Case _ item _ _)}} :when (!= tag (get item index))
-        (fresh-case original subject tag args arms (+ i 1)))
-      ({guard (None) pattern {op (Case _ _ _ fields)} body value} :when (pattern/flat-fields fields)
-        (variant _ Let (array/map-indexed args (lambda [index arg]
-          (new body/Binding (get (array/get fields index) form) arg))) value))
-      ({guard (None) pattern {op (Wildcard)} body value}
-        (variant _ Do (array/literal body/Expr subject value)))
-      (_ original))))
+        (flat-arm arms tag (+ i 1)))
+      ((:as {guard (None) pattern {op (Case _ _ _ fields)}} arm) :when (pattern/flat-fields fields)
+        (ref/nullable arm))
+      ((:as {guard (None) pattern {op (Wildcard)}} arm) (ref/nullable arm))
+      (_ (ref/null body/Arm)))))
 
 ; Complementary booleans need only a conditional and a fresh case can bind its fields directly.
 ; Keep unresolved guards and aliases on the general matching path.
@@ -269,7 +265,13 @@
       {pattern {op (Bool second)} guard (None) body b} :rest)) :when (bool/!= first second)
       (if first (variant _ If subject a b) (variant _ If subject b a)))
     ((Match (:as {op (Variant _ item args)} subject) arms)
-      (fresh-case op subject (get item index) args arms 0))
+      (match (flat-arm arms (get item index) 0)
+        ; A wildcard becomes an unread binding so its initializer still runs for effects and traps.
+        ((non-null {pattern {op (Case _ _ _ fields)} body value})
+          (variant _ Let (array/map-indexed args (lambda [index arg]
+            (new body/Binding (get (array/get fields index) form) arg))) value))
+        ((non-null {body value}) (variant _ Do (array/literal body/Expr subject value)))
+        (_ op)))
     ; Move the match inside the binding so any other reads of the constructor keep their scope.
     ((Match {op (Let (:as (:array {token token value target}) bindings)
       (:as {op (Call {op (Local callee)} args)} call))} arms) :when (ref/same token callee)

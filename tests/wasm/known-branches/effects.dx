@@ -25,6 +25,9 @@
 ; Checks the guard and alias paths for repeated payload evaluations.
 (fn alternatives [] bool/T (matches (array/literal _ 14 16 15 16 14 17 15 16 17 18 17 18)))
 
+; Checks lookup operands, named arguments, early exits and a guarded payload.
+(fn lookups [] bool/T (matches (array/literal _ 1 42 0 1 42 -1 2 0 3 4 5 6 5 6 7)))
+
 ; Checks short-circuiting under either host flag.
 (fn logical [(flag bool/T)] bool/T
   (matches (array/literal _ 1 2 3 4 (if flag 6 5))))

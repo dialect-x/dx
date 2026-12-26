@@ -42,6 +42,9 @@ The [traversal tests](../../tests/array-traversal.test.dx) cover later writes, e
 The [batch tests](../../tests/jsonrpc.test.dx) distinguish missing fields from explicit nulls and check the original response index.
 Run `tests/run-wasm.sh jsonrpc` to verify [pending request identity and exact batch replies](../../tests/wasm/jsonrpc/check.dx) across Wasm modules.
 
+[`array/maybe-get`](../../std/array.dx) returns `None` for a negative index or one at or beyond the array length.
+A stored null is still a hit when a [direct lookup match](control-emission.md#checked-array-reads) skips the option allocation.
+
 [`vector/get`](../../std/vector.dx) reads a zero-based index and traps outside the current length, including spare capacity.
 [`vector/maybe-get`](../../.claude/skills/dx/references/standard-library/sequences.md) remains available for uncertain indices.
 The [emitter](../../compiler/emit.dx) searches local slots from the most recent binding and forwards captures from enclosing functions without allocating an option per slot.

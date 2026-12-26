@@ -1,8 +1,6 @@
 build_checker
-printf '%s\n' '(import example :as e) (fn run [] i32/T (e/read))' > "$work/entry.dx"
-printf '%s\n' '(fn read [] i32/T 10)' > "$work/first.dx"
+cp tests/wasm/module-inputs/{entry,first,last}.dx "$work/"
 printf '%s\n' '(fn read [] i32/T false)' > "$work/bad.dx"
-printf '%s\n' '(fn read [] i32/T 11)' > "$work/last.dx"
 missing='example.dx: not found'
 invalid='example.dx:1:19: function result expects i32/T, got bool/T'
 if [[ $kind == --adapter ]]; then

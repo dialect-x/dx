@@ -87,6 +87,19 @@ The checker follows generic calls in every arm before [local demand and emission
 Discarding the result also discards unread locals in the selected body while retaining effects, traps and early exits.
 The [constructor checks](../../tests/wasm/known-branches/constructor.dx) cover operand order, an escaping closure, a returned alias and recursive calls with two native results.
 
+## Checked array reads
+
+A two-arm match on [`array/maybe-get`](../../std/array.dx) can use the unsigned bounds test directly.
+The compiler checks the helper body for the same array and index in the test and read.
+This also covers immutable arrays and unsigned byte and 16-bit reads.
+A [replacement helper](../../tests/wasm/module-inputs/last.dx) that reads a different index keeps its original call.
+
+Both arguments run once in written order before the length test.
+Only a successful lookup with a binding reads the element.
+The [lookup loop](../../bench/workloads.md#checked-array-reads) needs no option allocations.
+Reordered arguments, unresolved guards, aliases and nested patterns keep the ordinary path.
+Mapped builds and explicit instruction hints retain the original call and branch sites.
+
 ## Boolean matches
 
 A match on `true` and `false` lowers to a single conditional in either arm order when both guards are absent or folded away.

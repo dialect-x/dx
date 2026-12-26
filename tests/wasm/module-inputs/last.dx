@@ -1,0 +1,11 @@
+; Returns the replacement value.
+(fn read [] i32/T 11)
+
+; Reports a successful read or a missing element.
+(enum Entry (Hit i32/T) (Miss))
+
+; Reads the first element for every valid index.
+(fn maybe-get [(xs (array/T i32/T)) (i i32/T)] Entry
+  (if (i32/less-unsigned i (array/length xs))
+    (variant _ Hit (array/get xs 0))
+    (variant _ Miss)))

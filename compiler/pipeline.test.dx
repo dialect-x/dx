@@ -6372,6 +6372,70 @@
       (= (byte-array/length (output nine command)) (byte-array/length (output more command)))))]
     (and (same-size false) (same-size true))))
 
+(test "a checked lookup match emits the same bounds check as a direct read"
+  (let check (lambda [(type text/T) (length text/T) (read text/T)] bool/T
+    (let/* [
+      (test (text/format "(i32/less-unsigned i (" length " xs))"))
+      (load (text/format "(" read " xs i)"))
+      (program (lambda [(expr text/T)] (client (text/format
+        "(import dep)\n"
+        "(fn read [(xs " type ") (i i32/T)] i32/T " expr ")\n"
+        "(export \"answer\" read) (fn main [] unit/T ())")
+        (text/format "(enum Entry (Hit i32/T) (Missing))\n"
+          "(fn lookup [(xs " type ") (i i32/T)] Entry\n"
+          "  (if " test " (variant _ Hit " load ") (variant _ Missing)))"))))
+      (direct (program (text/format "(if " test " (let item " load " (+ item 1)) 42)")))]
+      (and
+        (same-output direct (program "(match (dep/lookup xs i) ((Hit item) (+ item 1)) ((Missing) 42))"))
+        (same-output direct (program "(match (dep/lookup xs i) ((Missing) 42) ((Hit item) (+ item 1)))"))
+        (same-output direct (program "(match (dep/lookup xs i) ((Hit item) (+ item 1)) (_ 42))")))))
+    (and
+      (check "(array/T i32/T)" "array/length" "array/get")
+      (check "(immutable-array/T i32/T)" "immutable-array/length" "immutable-array/get")
+      (check "byte-array/T" "byte-array/length" "byte-array/get")
+      (check "u16-array/T" "u16-array/length" "u16-array/get"))))
+
+(test "testing presence after a checked lookup needs only the bounds check"
+  (let program (lambda [(expr text/T)] (client (text/format
+    "(import dep)\n"
+    "(fn read [(xs (array/T text/T)) (i i32/T)] i32/T " expr ")\n"
+    "(export \"answer\" read) (fn main [] unit/T ())")
+    (text/format "(enum (Entry T) (Missing) (Hit T))\n"
+      "(fn (lookup T) [(xs (array/T T)) (i i32/T)] (Entry T)\n"
+      "  (if (i32/less-unsigned i (array/length xs)) (variant _ Hit (array/get xs i)) (variant _ Missing)))")))
+    (let direct (program "(if (i32/less-unsigned i (array/length xs)) 1 0)")
+      (and
+        (same-output direct (program "(match (dep/lookup xs i) ((Hit _) 1) (_ 0))"))
+        (same-output direct (program "(match (dep/lookup xs i) ((Missing) 0) (_ 1))"))))))
+
+(test "checked lookup calls keep frequency hints, branch predictions and mapped positions"
+  (let/* [
+    (program (lambda [(branch text/T) (call text/T)] (editor (text/format
+      "(enum Entry (Missing) (Hit i32/T))\n"
+      "(fn/private lookup [(xs (array/T i32/T)) (i i32/T)] Entry\n"
+      "  (" branch " (i32/less-unsigned i (array/length xs)) (variant _ Hit (array/get xs i)) (variant _ Missing)))\n"
+      "(fn read [(xs (array/T i32/T)) (i i32/T)] i32/T\n"
+      "  (match " call " ((Hit item) item) (_ 42)))"))))
+    (call "(lookup xs i)")
+    (plain (program "if" call))
+    (hinted (output (program "if" (text/format "(call/frequency 7 " call ")")) false))
+    (predicted (output (program "if/likely" call) false))
+    (table (line-map/create))
+    (mapped (build/plain (get plain graph) (get plain index) (variant _ Some table)))
+    (called (lambda [(bytes byte-array/T)] (match (wasm/defined-functions bytes)
+      ((Ok (:array read _))
+        (match (instructions bytes read)
+          ((:array (LocalGet 0) (LocalGet 1) (Call _ 1) :rest) true)
+          (_ false)))
+      (_ false))))]
+    (and
+      (match (wasm/defined-functions (output plain false)) ((Ok (:array _)) true) (_ false))
+      (called hinted)
+      (called predicted)
+      (match (wasm/custom-sections hinted "metadata.code.instr_freq") ((Ok (:array _)) true) (_ false))
+      (match (wasm/custom-sections predicted "metadata.code.branch_hint") ((Ok (:array _)) true) (_ false))
+      (match mapped ((Ok bytes) (called bytes)) (_ false)))))
+
 (test "discarded matches drop unread bindings after payload and boolean selection"
   (let/* [
     (program (lambda [(expr text/T)] (editor (text/format

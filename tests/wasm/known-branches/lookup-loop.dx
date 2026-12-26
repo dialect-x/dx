@@ -1,0 +1,19 @@
+(import std/array)
+
+; Keeps the same export name in the module and command.
+(module/exports explicit)
+
+(fn/private scan [(xs (array/T i32/T)) (n i32/T) (sum i32/T)] i32/T
+  (if (= n 0) sum
+    (match (array/maybe-get xs (- (i32/& n 3) 1))
+      ((Some item) (scan xs (- n 1) (+ sum item)))
+      ((None) (scan xs (- n 1) (- sum 1))))))
+
+; Sums two hits and two misses in every four iterations.
+(fn loop [(n i32/T)] i32/T (scan (array/literal _ 20 24) n 0))
+
+; Exposes the total.
+(export "measure" loop)
+
+; Verifies the result of a small invocation.
+(fn main [] unit/T (if (= (loop 400) 4200) () (trap)))
