@@ -94,13 +94,23 @@ DX
   chmod +x greet
 }
 
+# Compile the Markdown reader with the installed command and copy only the requested source.
+release_example() {
+  if [[ ! -f $work/release-example.wasm ]]; then
+    cp "${BASH_SOURCE[0]%/*}/../tools/release-example.dx" "$work/release-example.dx"
+    dx build "$work/release-example.dx" -o "$work/release-example.wasm"
+  fi
+  wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+    "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
+}
+
 # Compare the release example with the installed command without executing shell text from Markdown.
 check_lint_example() (
   mkdir "$work/lint-example"
   cp "$1" "$work/lint-example/notes.md"
   cd "$work/lint-example"
-  sed -n '/^```dx$/,/^```$/{ /^```/!p; }' notes.md > timeout.dx
-  sed -n '/^```text$/,/^```$/{ /^```/!p; }' notes.md > expected
+  release_example notes.md dx > timeout.dx
+  release_example notes.md text > expected
   dx check timeout.dx
   dx lint timeout.dx > actual
   dx lint --rule flow --explain timeout.dx >> actual
@@ -1455,13 +1465,50 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Check a pure conversion and a clock reading through the same imported helper.
+check_effect_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.8.0.md
+  mkdir -p "$work/effect example/steps" "$work/effect example/demo"
+  cd "$work/effect example"
+  release_example "$page" lisp 1 > steps/lib.dx
+  release_example "$page" dx 1 > steps/pipeline.dx
+  release_example "$page" lisp 2 > demo/lib.dx
+  release_example "$page" dx 2 > demo/delay.dx
+  dx test steps/pipeline.dx > results
+  grep -Fxq 'ok steps/pipeline.dx · the first step runs before the second' results
+  dx check --workspace . demo/delay.dx
+  expect '(reports
+  (report "prepare" (effects))
+  (report "nanos" (effects))
+  (report "deadline" (effects
+    (import/fn "wasi:clocks/monotonic-clock@0.2.0" "now" (path "deadline" "pipeline/chain" "from-now" "clock/read-nanoseconds")))))' \
+    dx effects --workspace . demo/delay.dx prepare nanos deadline
+  sed 's/\[clock\/read-nanoseconds\]/[]/' demo/delay.dx > demo/denied.dx
+  if dx check --workspace . demo/denied.dx > out 2> error; then exit 1; fi
+  [[ ! -s out ]]
+  grep -Fq 'cannot verify :effects []: deadline -> pipeline/chain -> from-now -> clock/read-nanoseconds -> wasi:clocks/monotonic-clock@0.2.0.now' error
+  if [[ ${1-} == --native ]]; then check_effect_clock; fi
+)
+
+# Exercise runtime grants once the release has installed its native command host.
+check_effect_clock() (
+  cd "$work/effect example"
+  if dx run --workspace . demo/delay.dx > denied 2> missing; then exit 1; fi
+  [[ ! -s denied ]]
+  grep -Fxq 'Monotonic clock access requires --allow-clock' missing
+  dx run --workspace . --allow-clock demo/delay.dx > deadlines
+  awk 'NR == 1 && $0 == "1000000" { delay = 1 }
+       NR == 2 && /^[0-9]+$/ && $0 >= 1000000 { clock = 1 }
+       END { exit !(delay && clock && NR == 2) }' deadlines
+)
+
 # Run the reader example on a freshly built module and a truncated input.
 check_reader_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.7.0.md
   mkdir "$work/reader example"
   cd "$work/reader example"
-  awk '/^```dx$/ { n++; next } /^```$/ { if (n == 1) exit } n == 1' "$page" > counter.dx
-  awk '/^```dx$/ { n++; next } /^```$/ { if (n == 2) exit } n == 2' "$page" > inspect.dx
+  release_example "$page" dx 1 > counter.dx
+  release_example "$page" dx 2 > inspect.dx
   dx build --module counter.dx -o counter.wasm
   dx test inspect.dx > results
   grep -Fxq 'ok inspect.dx · a truncated name length stops at the next section' results
@@ -1478,9 +1525,9 @@ check_component_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.6.0.md
   mkdir -p "$work/score example/wit"
   cd "$work/score example"
-  sed -n '/^```wit$/,/^```$/{ /^```/!p; }' "$page" > wit/scores.wit
-  sed -n '/^```lisp$/,/^```$/{ /^```/!p; }' "$page" > lib.dx
-  sed -n '/^```dx$/,/^```$/{ /^```/!p; }' "$page" > logic.dx
+  release_example "$page" wit > wit/scores.wit
+  release_example "$page" lisp > lib.dx
+  release_example "$page" dx > logic.dx
   dx test logic.dx > results
   grep -Fxq 'ok logic.dx · scores at the cutoff pass' results
   dx deps --wit --target scores --write-adapters logic > generated

@@ -27,3 +27,10 @@
 
 ; Returns the original value without calling the argument.
 (fn (skip A) [(x A) (f (-> A A))] A x)
+
+; Applies two transformations in order.
+(fn (compose A B C) [(x A) (a (-> A B)) (b (-> B C))] C (b (a x)))
+
+; Passes two callbacks sharing a row through reordered arguments.
+(fn (send A B C) [(b (-> B C :effects [(row E)])) (x A) (a (-> A B :effects [(row E)]))] C :effects [(row E)]
+  (compose :b b :a a :x x))

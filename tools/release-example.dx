@@ -1,0 +1,33 @@
+; @module
+; Reads examples from release notes without running shell blocks.
+
+(import std/array)
+(import std/cli)
+(import std/markdown)
+(import std/option)
+(import std/text)
+
+; Returns the exact source of a closed fence, counting from one within its language.
+(fn source [(notes text/T) (language text/T) (number i32/T)] (option/T text/T)
+  (let blocks (array/filter (markdown/code-blocks notes) (lambda [block] (text/= language (get block language))))
+    (match (array/maybe-get blocks (- number 1))
+      ((Some {:start :end}) (variant _ Some (text/slice-code-units notes start end)))
+      (_ (variant _ None)))))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Writes one example from a release page on standard input.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array language index)
+      (match (text/parse-i32 index)
+        ((Some number) :when (> number 0)
+          (match (cli/read-stdin-text)
+            ((Ok notes)
+              (match (source notes language number)
+                ((Some body) (cli/print body))
+                (_ (fail (text/format "Missing " language " example " number)))))
+            (_ (fail "Cannot read release notes"))))
+        (_ (fail "Expected a positive example number"))))
+    (_ (fail "Expected a language and an example number"))))

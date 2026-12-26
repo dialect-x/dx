@@ -245,6 +245,39 @@
       (new Case source (transform-path false (> calls 0) false relay true) denied unbounded
         (if denied unbounded source) runs 0 queries)))))
 
+; Invokes one of two closures whose captured callbacks go through an imported generic helper.
+(fn composed-rows [] (array/T Case)
+  (array/init 128 (lambda [i]
+    (let/* [
+      (second (bit i 4))
+      (relay (bit i 5))
+      (allow (bit i 6))
+      (choose (lambda [(slot i32/T)] (if (bit i slot) "change" "local")))
+      (bound (if allow " :effects [read]" " :effects []"))
+      (source (text/format "(import data)\n"
+        "(import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(fn/private change [(x i32/T)] i32/T (+ (* x 10) (read)))\n"
+        "(fn/private local [(x i32/T)] i32/T (+ (* x 10) 1))\n"
+        "(fn/private save [(a (-> i32/T i32/T)) (b (-> i32/T i32/T))] (-> i32/T i32/T)\n"
+        "  (lambda [x] " (if relay "(data/send b x a)" "(data/compose x a b)") "))\n"
+        "(fn root [(n i32/T)] i32/T" bound "\n"
+        "  (let/* [(h (save " (choose 0) " " (choose 1) ")) (g (save " (choose 2) " " (choose 3) "))] "
+        (if second "(g n)" "(h n)") "))"))
+      (unbounded (text/replace source bound ""))
+      (left (bit i (if second 2 0)))
+      (right (bit i (if second 3 1)))
+      (calls (+ (if left 1 0) (if right 1 0)))
+      (denied (and (> calls 0) (! allow)))
+      (path (if (= calls 0) (variant (option/T (array/T text/T)) None)
+        (variant option/T Some (if relay (array/literal _ "root" "data/send" "data/compose" "change" "read")
+          (array/literal _ "root" "data/compose" "change" "read")))))
+      (runs (array/map (array/literal i32/T 0 1) (lambda [n]
+        (new Run n calls (+ (* n 100) (+ (if left 70 10) (if right 7 1)))))))
+      (row (text/format "(-> (-> i32/T i32/T :effects [(row 0)]) (-> i32/T i32/T :effects [(row 1)]) "
+        "(-> i32/T i32/T :effects [(row 0) (row 1)]) :effects [])"))]
+      (new Case source path denied unbounded (if denied unbounded source) runs 0
+        (array/literal _ (array/literal _ "5 13" row)))))))
+
 ; Reads the first code unit or packed element after applying or skipping a transform.
 (fn packed-rows [] (array/T Case)
   (let names (array/literal text/T "text" "byte-array" "immutable-byte-array" "u16-array" "immutable-u16-array")

@@ -39,9 +39,9 @@ The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone)
 The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-The [Wasm reader example](releases/v0.7.0.md) lists exports without running the module.
-The [reader checks](docs/spec/compiler-tests.md) verify 12,000 export names and indices in 3 MiB and 12,000 custom section offsets in 1 MiB with collection disabled.
-Run `tests/run-wasm.sh export-sections section-layout` to check these [heap limits](bench/workloads.md#wasm-exports-and-sections) without Node.
+The [delay example](releases/v0.8.0.md) uses an imported generic helper to compose two steps.
+Building the closure is pure and invoking it combines the host calls of its own steps.
+Run `verify/effect.sh --model composedRows --mutate` to compare [independent calls](verify/helper-rows.md#independent-calls-across-a-library-boundary) with the inferred rows and the executed Wasm.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -173,8 +173,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.8.0](docs/spec/milestones.md#v080-release-milestone), separate callback creation from invocation when an imported generic helper calls two captured functions.
-Compare the inferred effects, missing permission diagnostics and actual host calls with the [independent models](verify/helper-rows.md).
+For [v0.9.0](docs/spec/milestones.md#v090-release-milestone), exercise the installed tools on Apple Silicon and Linux amd64 with Node and npm blocked.
+Start with a clean installation and the edit, build and test loop in an external project.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

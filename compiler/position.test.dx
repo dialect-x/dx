@@ -2402,6 +2402,19 @@
     (let row "(-> i32/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [read (row 1)]) :effects [])"
       (and (at code 3 5 row false) (at code 5 28 row false) (at code 5 41 row false)))))
 
+(test "a helper composes two callback rows on the returned function alone"
+  (let/* [
+    (code (text/format
+      "(fn (chain A B C) [(x A) (a (-> A B)) (b (-> B C))] C (b (a x)))\n"
+      "(fn save [(a (-> i32/T bool/T)) (b (-> bool/T i32/T))] (-> i32/T i32/T)\n"
+      "  (lambda [n] (chain :b b :a a :x n)))"))
+    (row (text/format "(-> (-> i32/T bool/T :effects [(row 0)]) (-> bool/T i32/T :effects [(row 1)]) "
+      "(-> i32/T i32/T :effects [(row 0) (row 1)]) :effects [])"))]
+    (and
+      (at code 2 5 row false)
+      (at (text/replace (text/replace code "A B)" "A B :effects [(row E)])")
+        "B C))] C " "B C :effects [(row E)]))] C :effects [(row E)] ") 2 5 row false))))
+
 (test "a factory with no captures separates helper calls from setup"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

@@ -1,0 +1,12 @@
+(import release-example)
+(import std/option)
+(import std/text)
+
+(test "release examples count closed fences by language and preserve the source"
+  (let notes "🔎\r\n~~~dx\r\n(one)\r\n~~~\n~~~sh\nfalse\n~~~\n~~~dx second\n(two)\n~~~\n~~~dx\n(open)"
+    (and
+      (text/= (option/value-or (release-example/source notes "dx" 1) "") "(one)\r\n")
+      (text/= (option/value-or (release-example/source notes "dx" 2) "") "(two)\n")
+      (option/is-none (release-example/source notes "dx" 3))
+      (option/is-none (release-example/source notes "dx" 0))
+      (option/is-none (release-example/source notes "wit" 1)))))

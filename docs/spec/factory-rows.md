@@ -70,6 +70,11 @@ A returned closure can invoke several captured callbacks in a sequence, a scalar
 The invocation row includes every possible call while the construction row retains setup outside the lambda.
 The checker also follows sequences of scalar-returning calls forwarding the same higher-order parameters in order.
 
+A returned closure can pass its captured callbacks to a [generic helper](row-polymorphism.md) that feeds the result of one into another.
+For example, `(lambda [x] (chain x first second))` can have the invocation row `[(row 0) (row 1)]` when `first` and `second` are the factory’s two parameters.
+The [delay example](../../releases/v0.8.0.md) constructs a pure conversion and a deadline calculation with the same factory.
+Only invoking the second closure requires access to the clock.
+
 A `match` in a binding initializer or an intermediate `do` step can return a callback from one arm and continue from several others.
 The effect checker joins the continuing values before inspecting the suffix once.
 Subject and guard calls contribute to construction and each arm retains its own payload bindings.

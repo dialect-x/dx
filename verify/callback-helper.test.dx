@@ -116,6 +116,23 @@
       (silent (array/get cases 18))
       (silent (array/get cases 33)))))
 
+(test "one composed closure can read twice while the unused one stays silent"
+  (let cases (sample/composed-rows)
+    (and
+      (matrix cases 128 48 32 witness)
+      (silent (array/get cases 12))
+      (silent (array/get cases 19))
+      (match (array/get cases 1)
+        ({runs (:array {calls 1 result 71} {calls 1 result 171})} true)
+        (_ false))
+      (match (array/get cases 56)
+        ({runs (:array {calls 1 result 17} {calls 1 result 117})} true)
+        (_ false))
+      (match (array/get cases 60)
+        ({expected true path (Some (:array "root" "data/send" "data/compose" "change" "read"))
+          runs (:array {calls 2 result 77} {calls 2 result 177})} true)
+        (_ false)))))
+
 (test "each generic transform checks setup and invocation under both root grants"
   (and
     (matrix (sample/packed-rows) 160 50 60 transformed)

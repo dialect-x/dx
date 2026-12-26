@@ -89,6 +89,7 @@ The [dX callback helper models](callback-helper.dx) generate `directHelperRows`,
 Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
 
 The [repeatedRows model](helper-rows.md#independent-calls-across-a-library-boundary) varies two callbacks independently while keeping the imported helper and its type argument fixed.
+The [composedRows model](helper-rows.md#independent-calls-across-a-library-boundary) builds two closures from four independently chosen callbacks and invokes only one closure through a generic helper.
 The [importedRows model](helper-rows.md#independent-calls-across-a-library-boundary) in [row.dx](row.dx) uses the same helper with two independent host grants and an order-sensitive result.
 
 The [importedCaptures model](helper-rows.md#independent-calls-across-a-library-boundary) checks calls made during argument evaluation separately from calls through captured functions.

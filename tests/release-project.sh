@@ -39,6 +39,7 @@ cd "$work/project"
 source "$tests/release-loop.sh"
 check_component_example
 check_reader_example
+check_effect_example
 release_project
 expect 'two words' ./greet 'two words'
 expect --help ./greet --help
@@ -91,6 +92,7 @@ if [[ ${2-} == --native ]]; then
       if (( BASH_VERSINFO >= 5 )); then
         bash "$tests/guest-output.sh" "$bundle" "$work/guest-output" --compare
       fi
+      check_effect_clock
       check_release_loop "$bundle/lib/dx.wasm"
       check_native_package "$bundle/lib/dx.wasm"
       if [[ -s $work/no-node/calls ]]; then

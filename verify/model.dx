@@ -368,6 +368,9 @@
       (register "callback-helper" "recursive-array-rows" 192 rows drop-extra-rows :support data)
       (register "callback-helper" "array-rows" 96 rows drop-extra-rows :support data)
       (register "callback-helper" "repeated-rows" 48 rows drop-extra-rows :support data)
+      (register "callback-helper" "composed-rows" 128 rows
+        (change "(with factory {capture true})"
+          "(with factory {capture (!= (array/length (get sig parameters)) 2)})") :support data)
       (register "callback-helper" "numeric-rows" 64 rows drop-extra-rows :support data)
       (register "callback-helper" "packed-rows" 160 rows drop-extra-rows :support data)
       (register "delivery" "caught-callbacks" 48 run (change "(direct-payloads (list/of-array args))" "true"))

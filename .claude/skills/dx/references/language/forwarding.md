@@ -93,7 +93,32 @@ Copying the captured result into `saved` preserves its case.
 When a closure matches a copy of its own argument, the checker uses the case passed at each invocation.
 A written contract is an upper bound, so callers must allow the promised case even if the current implementation ignores it.
 Setup before the lambda still counts toward construction.
-A cycle, extra setup inside a helper or a dropped, repeated or computed data argument prevents this forwarding check.
+A cycle, extra setup inside a helper or a dropped or repeated argument prevents this forwarding check.
+
+## Composing captured callbacks
+
+A helper can pass the result of one callback directly to another.
+Use each required parameter once, either to make a call or to supply data.
+The helper can be generic and live in a [separate library](../../../../../releases/v0.8.0.md).
+The factory must be able to check that the callback inputs and results are [supported data](../../../../../docs/spec/row-polymorphism.md).
+
+```dx
+(fn/private (chain A B C) [(x A) (first (-> A B)) (second (-> B C))] C
+  (second (first x)))
+
+(fn/private prepare [(a (-> i32/T i32/T)) (b (-> i32/T i32/T))] (-> i32/T i32/T) :effects []
+  (lambda [x] (chain x a b)))
+
+(test "preparing two steps runs neither and calling them preserves their order"
+  (let/* [
+    (unused (prepare (lambda [x] (trap)) (lambda [x] (trap))))
+    (calculate (prepare (lambda [x] (+ x 1)) (lambda [x] (* x 2))))]
+    (= (calculate 20) 42)))
+```
+
+The returned function depends on both `(row 0)` and `(row 1)`.
+The checker substitutes the two arguments independently at each call to `prepare`.
+If you add setup such as a clock read to an argument of `prepare`, the caller needs that permission even when it discards the returned function.
 
 ## Passing a nullable callback
 

@@ -37,7 +37,8 @@
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 ; Invokes records the callback slot and whether every step preserves data order.
-(enum/private Forwarding (Unchecked) (Unsupported) (Invokes i32/T bool/T))
+; Composes marks each invoked parameter in a tree of nested callback calls.
+(enum/private Forwarding (Unchecked) (Unsupported) (Invokes i32/T bool/T) (Composes (array/T bool/T)))
 (type/alias/private Forwarder (-> symbol/Definition Forwarding))
 (enum/private Passing (Same) (Data) (Indexed) (Full))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
@@ -3092,6 +3093,19 @@
       (and (= slot (get edge slot))
         (or ordered (function/callback-data (get (signature/ordinary-reference type) args)
           (lambda [arg] (function/row-data ctx arg))))))
+    ((Composes slots)
+      (match (get (get edge call) op)
+        ((Call _ args)
+          (and (= (array/length args) (array/length slots)) (array/get slots (get edge slot))
+            (function/row-data ctx (get (get edge call) type))
+            (array/all args (lambda [arg]
+              (let value (get (get arg value) type)
+                (if (array/get slots (get arg slot))
+                  (and (signature/callable value)
+                    (function/callback-data (get (signature/ordinary-reference value) args)
+                      (lambda [part] (function/row-data ctx part))))
+                  (function/row-data ctx value)))))))
+        (_ false)))
     (_ false)))
 
 ; Only the result may introduce a lambda or return early in this proof.
@@ -4391,13 +4405,17 @@
       (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents) :tail tail)
       (forwarding-result uses guarded parents :tail tail))))
 
+; A closure adds a captured callback and the final invocation drops it.
+(fn/private matching-arity [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
+  (source i32/T) (destination i32/T)] bool/T
+  (= (- (array/length params) (if (< source 0) 0 1))
+    (- (array/length args) (if (< destination 0) 0 1))))
+
 ; The call planner assigns each slot once, even when labels change evaluation order.
 ; Compare the remaining parameters in order after removing the callback on each side.
-; A closure adds a captured callback and the final invocation drops it.
 (fn/private forwards-inputs [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
   (source i32/T :default -1) (destination i32/T :default -1)] bool/T
-  (and (= (- (array/length params) (if (< source 0) 0 1))
-    (- (array/length args) (if (< destination 0) 0 1)))
+  (and (matching-arity params args source destination)
     (array/all args (lambda [arg]
       (match arg
         ({slot slot omitted false value {op (Local input)}}
@@ -4410,19 +4428,20 @@
 
 ; Equal arity and one occurrence of every other binder exclude drops and duplicates.
 ; Parameters are in source order, so look up each binder by offset and confirm its identity.
-; The callback slot itself is checked separately by forwarded-parameter.
-(fn/private permutes-inputs [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
-  (source i32/T) (destination i32/T)] bool/T
-  (and (= (array/length params) (+ (array/length args) (if (< destination 0) 1 0)))
-    (let seen (array/repeat false (array/length params))
-      (array/all args (lambda [arg]
+; Record each destination so the caller can follow multiple callback slots across a permutation.
+(fn/private input-permutation [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
+  (source i32/T :default -1) (destination i32/T :default -1)] (option/T (array/T i32/T))
+  (if (! (matching-arity params args source destination)) (variant _ None)
+    (let slots (array/repeat -1 (array/length params))
+      (if (array/all args (lambda [arg]
         (match arg
           ({slot target omitted false value {op (Local token)}}
             (or (= destination target)
               (let slot (parameter-slot params token)
-                (and (>= slot 0) (!= source slot) (! (array/get seen slot))
-                  (do (array/set seen slot true) true)))))
-          (_ false)))))))
+                (and (>= slot 0) (!= source slot) (< (array/get slots slot) 0)
+                  (do (array/set slots slot target) true)))))
+          (_ false))))
+        (variant _ Some slots) (variant _ None)))))
 
 (type/alias/private Copies (map/T i32/T (list/T body/Binding)))
 
@@ -4466,6 +4485,30 @@
 
 (struct/private ForwardStep [(entry Body) (args (array/T body/Argument))])
 
+; Each parameter must be the target of one call or one data leaf.
+; Keep the order of invocation in the original body for the effect walk.
+(fn/private composition [(params (array/T declaration/Parameter)) (seen (array/T bool/T))
+  (calls (array/T bool/T)) (copies Copies) (pending (list/T body/Expr))] Forwarding
+  (match pending
+    ((Empty) (if (array/all seen (lambda [used] used)) (variant _ Composes calls) (variant _ Unsupported)))
+    ((Link value rest)
+      (let/* [
+        ([token nested] (match (copied-op copies value)
+          ((Call {op (Local token)} args) :when (! (array/any args (lambda [arg] (get arg omitted))))
+            (pair/make token (variant option/T Some args)))
+          ((Local token) (pair/make token (variant (option/T (array/T body/Argument)) None)))
+          (_ (return (variant Forwarding Unsupported)))))
+        (slot (parameter-slot params token))
+        (_ (if (or (< slot 0) (array/get seen slot)) (return (variant Forwarding Unsupported)) ()))
+        (_ (array/set seen slot true))
+        (next (match nested
+          ((Some args)
+            (do
+              (array/set calls slot true)
+              (array/fold args rest (lambda [items arg] (list/prepend (get arg value) items)))))
+          (_ rest)))]
+        (composition params seen calls copies next)))))
+
 ; Mark each pending helper before following its only call so a cycle cannot certify itself.
 (fn/private forwarding-chain [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
   (pending (list/T ForwardStep))] Forwarding
@@ -4478,6 +4521,13 @@
             ({signature {parameters (:as (:array _ :rest) params)} body (Some expr)}
               :when (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
               (match (forwarding-op expr)
+                ((Call {op (Local _)} args)
+                  :when (array/any args (lambda [arg] (match (get (get arg value) op) ((Call _ _) true) (_ false))))
+                  (let/* [
+                    (count (array/length params))
+                    (result (composition params (array/repeat false count) (array/repeat false count)
+                      (map/create) (list/prepend expr (list/empty))))]
+                    (do (set entry forwards result) (finish-forwarding pending result))))
                 ((Call {op (Local token)} args) (forwarded-parameter entry args token -1 true pending))
                 ((Call {op (Function next _)} args)
                   :when (and (= (array/length args) (array/length params))
@@ -4495,7 +4545,7 @@
     (match (array/find-index params (lambda [param] (ref/same token (get param token))))
       ((Some slot)
         (let same (forwards-inputs params args slot destination)
-          (if (or same (permutes-inputs params args slot destination))
+          (if (or same (option/is-some (input-permutation params args slot destination)))
             (let result (variant Forwarding Invokes slot (and ordered same))
               (do (set entry forwards result) (finish-forwarding pending result)))
             (variant _ Unsupported))))
@@ -4508,6 +4558,12 @@
         ((Invokes slot ordered)
           (match (array/find args (lambda [arg] (= (get arg slot) slot)))
             ((Some {omitted false value {op (Local token)}}) (forwarded-parameter entry args token slot ordered rest))
+            (_ (variant _ Unsupported))))
+        ((Composes calls) :when (= (array/length calls) (array/length args))
+          (match (input-permutation (get (get (get entry original) signature) parameters) args)
+            ((Some slots)
+              (let next (variant Forwarding Composes (array/map slots (lambda [slot] (array/get calls slot))))
+                (do (set entry forwards next) (finish-forwarding rest next))))
             (_ (variant _ Unsupported))))
         (_ (variant _ Unsupported))))
     (_ result)))

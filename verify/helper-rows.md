@@ -106,6 +106,13 @@ Check the root’s reported path, its bound with and without `read`, the two inf
 The 14 denied roots run without their bounds to confirm that the forbidden call executes.
 Dropping the substituted effects must admit a forbidden read.
 
+Run `verify/effect.sh --model composedRows --mutate` for 128 programs and 256 executions.
+Each call to `save` captures two functions that append either the digit one or the result of `read` to the input.
+The root builds two closures, selects one and invokes it through `data/compose` or a relay that moves both callback slots.
+Check the inferred construction and invocation rows, the diagnostic path, the order of the digits and the number of reads.
+The 48 roots missing permission run again without their bounds to confirm the prohibited reads.
+Ignoring captures in two-parameter factories must admit a forbidden call.
+
 Run `verify/effect.sh --model importedRows --mutate` for 108 programs with separate grants for `read` and `tick`.
 Each call supplies an inline callback that multiplies its input by 16 and adds zero, the value of `read` or the value of `tick`.
 The second call receives the first result, so reading then ticking produces 123 while ticking then reading produces 183.

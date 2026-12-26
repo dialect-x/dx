@@ -249,11 +249,13 @@ tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
 tests/median.dx median
+tests/release-loop.sh lint
 tests/select.mjs select
 tests/step-inference.test.dx local-inference
 tests/wasm/group.sh script-runner
 tools/check-docs.sh documentation
 tools/provider-matrix.dx provider
+tools/release-example.dx lint
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
 tools/sexp-query.dx tree-query

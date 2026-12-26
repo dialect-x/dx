@@ -66,10 +66,16 @@ The [reader measurements](../../bench/workloads.md#wasm-exports-and-sections) co
 
 ## v0.8.0 release milestone
 
-Extend [effect inference](row-polymorphism.md) beyond the existing callback cases.
-Infer a shared set of host requirements for nested callbacks passed through a generic helper in a separate library.
-Specialize two calls independently so a pure caller stays pure when another caller needs a clock.
-Reject a missing host grant, trace the call to its source and compare accepted programs with the [independent effect model](../../verify/helper-rows.md).
+The [release example](../../releases/v0.8.0.md) uses the same factory to convert a delay and calculate a deadline.
+The [effect checker](row-polymorphism.md) puts both captured callbacks’ host requirements on the returned function.
+
+- Compose the callbacks through a generic helper in another library.
+  Follow the original parameter slots through aliases, named arguments and a relay that moves the callbacks.
+- Specialize the two calls independently so the conversion stays pure when the deadline needs a clock.
+  Report the full path through the helper when the caller omits the clock permission.
+- Compare the signatures, paths, return values and host calls with the [independent model](../../verify/helper-rows.md#independent-calls-across-a-library-boundary).
+  Check that disabling capture tracking admits a forbidden read.
+- Check the installed example on both platforms and exercise the runtime clock grant on Linux amd64.
 
 ## v0.9.0 release milestone
 

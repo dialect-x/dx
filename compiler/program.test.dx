@@ -14599,6 +14599,57 @@
       (reject input (text/replace dep "(use :f copy :x x)" "(relay copy x)")
         "app.dx:5:69: cannot verify :effects []: save -> dep/use -> indirect call"))))
 
+(test "two captured callbacks keep their effects through a reordered generic helper in another module"
+  (let/* [
+    (dep (text/format
+      "(fn (chain A B C) [(x A) (a (-> A B)) (b (-> B C))] C (b (a x)))\n"
+      "(fn (relay A B C) [(b (-> B C)) (x A) (a (-> A B))] C (chain :b b :a a :x x))"))
+    (input (text/format
+      "(import dep)\n"
+      "(import/fn tick \"env\" \"tick\" [i32/T] i32/T)\n"
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+      "(fn inc [(x i32/T)] i32/T (+ x 1))\n"
+      "(fn save [(a (-> i32/T i32/T)) (b (-> i32/T i32/T))] (-> i32/T i32/T) :effects []\n"
+      "  (lambda [n] (let/* [(copy a) (a inc)] (dep/relay b n copy))))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (let/* [(h (save tick read)) (g (save inc inc))] (g n)))"))
+    (invoke (text/replace input "(g n)" "(h n)"))
+    (grant (lambda [(hosts text/T)] (text/replace invoke "i32/T :effects []" (text/format "i32/T :effects [" hosts "]"))))
+    (reject (lambda [(app text/T) (path text/T)]
+      (match (check app dep)
+        ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:7:28: cannot verify " path)))
+        (_ false))))]
+    (and
+      (result/is-ok (check input dep))
+      (result/is-ok (check (grant "read tick") dep))
+      (reject (grant "read") ":effects [read]: root -> dep/relay -> dep/chain -> tick -> env.tick")
+      (reject (grant "tick") ":effects [tick]: root -> dep/relay -> dep/chain -> read -> env.read")
+      (reject (text/replace input "(save tick" "(save (do (read 0) tick)") ":effects []: root -> read -> env.read"))))
+
+(test "nested callback forwarding checks each data argument, receiver and setup call"
+  (let/* [
+    (program (lambda [(first text/T) (second text/T) (body text/T)]
+      (text/format
+        "(import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(fn chain [(n i32/T) (a " first ") (b " second ")] i32/T " body ") "
+        "(fn save [(left " first ") (right " second ")] (-> i32/T i32/T) :effects [] "
+        "  (lambda [n] (chain n left right)))")))
+    (ordinary (lambda [(body text/T)] (program "(-> i32/T i32/T)" "(-> i32/T i32/T)" body)))
+    (reject (lambda [(app text/T) (path text/T)]
+      (match (check app "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (indirect "save -> chain -> indirect call")
+    (direct "save -> chain -> tick -> env.tick")]
+    (and
+      (result/is-ok (check (ordinary "(let/* [(f a) (a b)] (a (f n)))") ""))
+      (result/is-ok (check (program "(FnRef i32/T i32/T)" "(FnRef i32/T i32/T)" "(apply b (apply a n))") ""))
+      (reject (ordinary "(b (a 1))") indirect)
+      (reject (ordinary "(b (b (a n)))") indirect)
+      (reject (ordinary "(b (a (tick)))") direct)
+      (reject (ordinary "(let _ (tick) (b (a n)))") direct)
+      (reject (program "(-> i32/T (-> i32/T))" "(-> (-> i32/T) i32/T)" "(b (a n))") indirect))))
+
 (test "a moved callback accepts each data argument once in either order without helper setup"
   (let/* [
     (input (text/format

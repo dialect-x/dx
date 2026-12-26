@@ -149,6 +149,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     source "$repo/tests/release-loop.sh"
     check_component_example
     check_reader_example
+    check_effect_example --native
     release_project
     dx build main.dx -o main.wasm
     expect 42 wasmtime main.wasm
