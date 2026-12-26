@@ -53,6 +53,8 @@ When optimizing a shared parser, compare the stripped size of each reader alone 
 Check [malformed inputs and fixed heap limits](../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
 When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
+When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
+Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 
 ## Sample quality

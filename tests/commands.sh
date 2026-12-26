@@ -292,7 +292,7 @@ run_group() {
     '') ;;
     *) echo "Invalid script option $flag" >&2; return 1 ;;
   esac
-  bash "${scripts[i]}" "${args[@]}"
+  bash "${scripts[i]}" ${args[@]+"${args[@]}"}
 }
 
 source "$repo/tests/group-runner.sh"

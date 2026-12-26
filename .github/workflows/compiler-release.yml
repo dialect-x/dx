@@ -28,6 +28,8 @@ jobs:
       - name: Check the checkout with Apple's Bash and the standalone compiler
         run: |
           test "$(uname -m)" = arm64
+          export PATH="/bin:$PATH"
+          /bin/bash -n tests/release-loop.sh
           tools/seed.sh
           test "$(/bin/bash ./dx run app/hello.dx standalone)" = standalone
           (cd app/replay && /bin/bash ../../dx run --workspace ../.. --target replay)
@@ -35,13 +37,14 @@ jobs:
           ./dx test README.md
           ./dx test
           tests/run-wasm.sh cli-imports cli-diagnostics
+          tests/commands.sh motion
           tests/commands.sh launcher
       - uses: actions/download-artifact@v8
         with:
           name: compiler
           path: release
       - name: Install and upgrade the Linux-built archive on macOS
-        run: /bin/bash tests/release.sh release
+        run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 release
 
   verify:
     runs-on: ubuntu-24.04

@@ -710,7 +710,7 @@ check_edit() {
     compiler=$work/dx.wasm
     cached_checkout "$compiler" 2>/dev/null || { echo 'Cannot prepare selector compiler' >&2; exit 2; }
   fi
-  args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" "$query")
+  args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
   if [[ $status == 3 ]]; then print_diagnostic < "$work/error" >&2; exit 2; fi
   if [[ -s $work/error ]]; then cat "$work/error" >&2
@@ -767,7 +767,7 @@ stage_edit() {
     {
       IFS=' ' read -r count bytes && [[ $count =~ ^[1-9][0-9]{0,17}$ ]] &&
         actual=$(wc -c < "$work/report") &&
-        [[ $actual == "$((count + ${#count} + ${#bytes} + 2))" ]] || return 0
+        [[ ${actual//[[:space:]]/} == "$((count + ${#count} + ${#bytes} + 2))" ]] || return 0
       publish_edit "$1" "$bytes"
     } < "$work/report"
     return 0

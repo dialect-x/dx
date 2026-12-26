@@ -1800,7 +1800,6 @@ dependencies() {
   fi
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
-  local -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
   if [[ $query == wit && -n $name && ${1-} == --import-declarations ]]; then
     selection=(--import-declarations --)
     shift
@@ -1845,6 +1844,7 @@ dependencies() {
     selection+=(--)
   elif [[ $query == deps* && -n $name && ${1-} == --resolve ]]; then
     [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
+    local -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
     selection=("$2" "$3")
     shift 3
     local discover=0 explicit=0 artifact_triple= artifact_profile= composition_plan=0
@@ -2481,7 +2481,7 @@ query_stdin() {
     fi
     if "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
         --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
-        "$standalone" --std-preopen "${buffer_source[@]}" "$1" -- "$protocol" "$root" "$repo" >"$2" 2>"$work/error"; then
+        "$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"} "$1" -- "$protocol" "$root" "$repo" >"$2" 2>"$work/error"; then
       return 0
     elif [[ $? == 1 && -s $work/error ]]; then cat "$work/error" >&2; exit 1
     fi
@@ -2493,7 +2493,7 @@ query_stream() {
   local prefix status message
   local -a args=("${plain_compiler[@]}")
   if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi
-  args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen "${buffer_source[@]}")
+  args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"})
   args+=("$1")
   if [[ -n $buffer_label ]]; then
     if "${args[@]}" -- --buffer "$root" "$repo" >"$2" 2>"$work/error"; then return 0; fi
