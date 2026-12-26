@@ -52,5 +52,6 @@ Lambdas and ordinary named function values share a closure representation.
 A recursion group pairs the code signature with an open struct containing the function reference.
 Captured values occupy immutable fields of a subtype and nested lambdas forward outer bindings by binder identity.
 The code receives the closure before its explicit arguments.
-Calls evaluate the callee once and use `call_ref` or `return_call_ref`.
+Calls evaluate the callee once and use `call_ref` or `return_call_ref` unless the compiler can [call the code directly](elimination.md).
+Direct calls still pass the current closure, including when a nested lambda captures a parameter.
 Boolean and unit positions carry type markers so signatures with identical Wasm storage remain distinct.

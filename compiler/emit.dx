@@ -128,35 +128,37 @@
     (if (< (get state depth) 0) (vector/push out 15)
       (do (vector/push out 12) (binary/unsigned out (get state depth))))))
 
+; Look up a local without reordering captures during argument inspection.
+(fn/private bound-slot [(slots (vector/T Binding)) (token reader/Form) (end i32/T)] i32/T
+  (if (= end 0) -1
+    (let binder (vector/get slots (- end 1))
+      (if (ref/same (get binder token) token) (get binder index)
+        (bound-slot slots token (- end 1))))))
+
 ; Resolve captures on first read, forwarding through intervening lambdas.
 (fn/private slot [(state State) (token reader/Form) (type signature/Type)] (result/T i32/T signature/Error)
-  (resolve-slot state token type (vector/length (get state slots))))
-
-(fn/private resolve-slot [(state State) (token reader/Form) (type signature/Type) (end i32/T)] (result/T i32/T signature/Error)
-  (if (> end 0)
-    (let binder (vector/get (get state slots) (- end 1))
-      (if (ref/same (get binder token) token) (variant _ Ok (get binder index))
-        (resolve-slot state token type (- end 1))))
-    (match (get state parent)
-      ((None) (raise (signature/problem (get state source) token "missing local binder")))
-      ((Some parent)
-        (let/* [
-          (outer (try/result (slot parent token type)))
-          (value (try/result (layout state type)))
-          ; Different binders can share one immutable slot in the parent.
-          (existing (vector/find (get state captures) (lambda [item]
-            (and (= outer (get item outer)) (equal/same value (get item type))))))
-          (local (match existing
-            ((Some item) (get item local))
-            (_
-              (let index (+ (get state parameters) (vector/length (get state locals)))
-                (do
-                  (vector/push (get state locals) value)
-                  (vector/push (get state captures) (new Capture outer index value))
-                  index)))))]
-          (do
-            (vector/push (get state slots) (new Binding token local))
-            (variant _ Ok local)))))))
+  (let local (bound-slot (get state slots) token (vector/length (get state slots)))
+    (if (>= local 0) (variant _ Ok local)
+      (match (get state parent)
+        ((None) (raise (signature/problem (get state source) token "missing local binder")))
+        ((Some parent)
+          (let/* [
+            (outer (try/result (slot parent token type)))
+            (value (try/result (layout state type)))
+            ; Different binders can share one immutable slot in the parent.
+            (existing (vector/find (get state captures) (lambda [item]
+              (and (= outer (get item outer)) (equal/same value (get item type))))))
+            (local (match existing
+              ((Some item) (get item local))
+              (_
+                (let index (+ (get state parameters) (vector/length (get state locals)))
+                  (do
+                    (vector/push (get state locals) value)
+                    (vector/push (get state captures) (new Capture outer index value))
+                    index)))))]
+            (do
+              (vector/push (get state slots) (new Binding token local))
+              (variant _ Ok local))))))))
 
 ; Assign an index on discovery, before lowering the callee.
 ; A recursive edge reuses its existing index even when its body is still in progress.
@@ -2584,12 +2586,24 @@
       (binary/unsigned out (if native base (- base 1)))
       (restore state))))
 
+; Follow only actual capture edges since a lambda's own parameters can reuse outer slot numbers.
+; Share the original proof so a later caller or loop edge can still invalidate it.
+(fn/private known-code [(state State) (local i32/T)] (Nullable StaticCode)
+  (match (get state recursion)
+    ((Some {entry (User _ (Some {slot formal code code}))}) :when (= local formal) (ref/nullable code))
+    (_ (match (get state parent)
+      ((Some parent)
+        (match (vector/find (get state captures) (lambda [item] (= (get item local) local)))
+          ((Some item) (known-code parent (get item outer)))
+          (_ (ref/null StaticCode))))
+      (_ (ref/null StaticCode))))))
+
 ; A late second caller can change the parameter after this body has been emitted.
 (fn/private invoke-saved [(state State) (site reader/Form) (native bool/T) (local i32/T)
   (base i32/T) (tail bool/T)] unit/T
-  (match (get state recursion)
-    ((Some {entry (User _ (Some {slot slot code code}))})
-      :when (and (! native) (= slot local) (= base (get code base)) (>= (get code index) 0)
+  (match (known-code state local)
+    ((non-null code)
+      :when (and (! native) (= base (get code base)) (>= (get code index) 0)
         (! (hinted-call site)))
       (let/* [
         (pending (get (get state plan) pending-calls))
@@ -3464,6 +3478,17 @@
         (binary/unit out)
         (finish-writes out rest)))))
 
+; A forwarded argument can be the first read of an outer binder.
+(fn/private forwarded-code [(state State) (token reader/Form)] (Nullable StaticCode)
+  (match (get state recursion)
+    ((Some {entry (User _ (Some _))})
+      (known-code state (bound-slot (get state slots) token (vector/length (get state slots)))))
+    (_ (match (get state parent)
+      ((Some parent)
+        (let local (bound-slot (get state slots) token (vector/length (get state slots)))
+          (if (< local 0) (forwarded-code parent token) (known-code state local))))
+      (_ (ref/null StaticCode))))))
+
 ; Prefer the last argument whose callback code is known.
 ; Only the destination slot travels with the proof, so evaluation still follows the written order.
 (fn/private static-argument [(state State) (args (array/T body/Argument)) (end i32/T)] (option/T StaticArgument)
@@ -3477,12 +3502,9 @@
                 (return (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1) true))))
               (_ (return (variant _ None)))))
           ((Local token)
-            (match (get state recursion)
-              ((Some {entry (User _ (Some {slot formal code code}))}) :when (>= (get code index) 0)
-                (match (slot state token (get (get item value) type))
-                  ((Ok local) :when (= formal local)
-                    (return (variant _ Some (new StaticArgument (get item slot) code false))))
-                  (_ ())))
+            (match (forwarded-code state token)
+              ((non-null code) :when (>= (get code index) 0)
+                (return (variant _ Some (new StaticArgument (get item slot) code false))))
               (_ ())))
           (_ ()))
         (static-argument state args (- end 1))))))

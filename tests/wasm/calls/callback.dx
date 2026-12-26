@@ -22,3 +22,44 @@
 (fn shadow [(bias i32/T)] i32/T
   (let id (lambda [(x i32/T)] (+ x bias))
     (let run (lambda [] (let y (invoke id 41) y)) (run))))
+
+(fn/private nest [(step (-> i32/T i32/T))] (-> i32/T (-> i32/T i32/T))
+  (lambda [m] (let alias step (lambda [x] (alias (alias (+ m x)))))))
+
+(fn/private shifted [(bias i32/T)] (-> i32/T i32/T)
+  (apply (nest (lambda [x] (visit (+ x bias)))) 1))
+
+; Keeps two environments for the same captured code alive at once.
+(fn environments [] i32/T
+  (let/* [
+    (first (shifted 2))
+    (second (shifted 3))]
+    (+ (first 1) (second 10))))
+
+(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T (step (step x)))
+
+(fn/private save [(step (-> i32/T i32/T))] (-> i32/T i32/T)
+  (lambda [x] (twice :step step :x x)))
+
+(fn/private later [(x i32/T)] i32/T
+  (apply (save (lambda [v] (visit (- v 2)))) x))
+
+(fn/private delay [(x i32/T)] i32/T (later x))
+
+; Replaces the target after the forwarded callback body has been emitted.
+(fn conflict [(n i32/T)] i32/T
+  (+ (apply (save (lambda [x] (visit (+ x n)))) 1) (delay n)))
+
+(fn/private walk [(step (-> i32/T i32/T)) (n i32/T)] (-> i32/T i32/T)
+  (if (= n 0) (lambda [x] (step (step x))) (walk (lambda [v] (visit (- v 1))) (- n 1))))
+
+; Uses the incoming callback on the first pass and its replacement after a loop edge.
+(fn replaced [(n i32/T)] i32/T
+  (apply (walk (lambda [x] (visit (+ x n))) n) 10))
+
+(fn/private wrap [(v i32/T) (step (-> i32/T i32/T))] (-> (-> i32/T i32/T) i32/T)
+  (lambda [step] (step (step v))))
+
+; Calls the lambda parameter that shadows the outer callback in the same slot.
+(fn shadowed [(n i32/T)] i32/T
+  (apply (wrap n (lambda [x] (visit (+ x n)))) (lambda [x] (visit (- x 2)))))

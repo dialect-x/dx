@@ -11,6 +11,9 @@ A source map records the selected opcode after the compiler decides between dire
 Several paths can forward the same closure code to the same parameter without duplicating the callee.
 A different code source, a different destination parameter or a self-tail call that changes the parameter invalidates the code address along the forwarding chain.
 Nested closures store one capture per outer slot and Wasm representation.
+The compiler follows those captures through intervening lambdas and local aliases when the nested function calls or forwards the parameter.
+The [nested callback checks](../../tests/wasm/calls/callback.dx) keep two environments for the same code alive at once and exercise a shadowing parameter with the same slot number.
+Looking ahead at a forwarded argument leaves capture allocation until evaluation reaches the argument.
 A computed callee still runs once before its arguments.
 
 Calls and record constructors can fill omitted defaults directly on the Wasm stack when supplied arguments or fields follow declaration order.
