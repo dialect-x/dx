@@ -20,6 +20,8 @@ test_needs_session() {
 # Resolve the page reader and directory walker before consuming test input.
 select_test_reader() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
+  # Reading NUL-separated filenames requires mapfile with a custom delimiter.
+  (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
   if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
     type -P sha256sum >/dev/null || return 1
     portable_checkout=1
@@ -103,7 +105,7 @@ test_request() {
   if (( ! list )); then
     if [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
       [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && ! -e $repo/lib/test-host ]] &&
-        type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
+        commands_available wasmtime sha256sum bash mkdir mkfifo env timeout head wc od || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
         portable_checkout=1
       else
@@ -153,7 +155,8 @@ test_request() {
 }
 # Only portable bundles and source checkouts carry a second test runner.
 test_fallback() {
-  if [[ -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" "${test_args[@]}"; fi
+  # Bash 3 treats an empty array as unset under nounset.
+  if [[ -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" ${test_args[@]+"${test_args[@]}"}; fi
   if [[ ! -f $test_compiler ]]; then
     printf 'Missing test compiler: %s\n' "$test_compiler" >&2
   elif [[ -n $test_workspace && ! -d $test_workspace ]]; then
@@ -365,7 +368,7 @@ run_focused_test() (
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "${5-$discovery_workspace}" --defer-heap && [[ ${#source[@]} == 2 || -n $target ]] &&
-    type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
+    commands_available sha256sum mktemp cp cmp grep rm mv wasmtime || exit 2
   umask 077
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
   stream_work "$cache/.suite-XXXXXXXX" || exit 2
@@ -521,14 +524,14 @@ list_saved() (
   [[ $OSTYPE == linux* && $cache != */../* && ! -L $repo/tools && ! -L $repo/std &&
      ! -L $repo/tools/standalone.mjs && ! -L $repo/tools/local-compiler.mjs &&
      ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
-    type -P sha256sum mktemp grep base64 cp cmp mkdir mv cat rm stat wasmtime >/dev/null &&
+    commands_available sha256sum mktemp grep base64 cp cmp mkdir mv cat rm stat wasmtime &&
     stream_arguments "$filter" "$label" "$repo" && inspection_file "" --saved-test &&
     [[ ${#source[@]} == 2 && -n $heap ]] || exit 1
   key=$(printf 'standalone\0%s\0%s' "$repo/std" "$entry" | sha256sum) || exit 1
   record=$cache/${key%% *}.bin
   umask 077
   mkdir -p -- "$cache" && work=$(mktemp -d "$cache/.list.XXXXXXXX") || exit 1
-  trap 'rm -r -- "$work" </dev/null' EXIT
+  cleanup_on_exit "$work"
   cp -- "$entry" "$work/source" && file_excludes '@example' "$work/source" || exit 1
   if [[ -e $record || -L $record ]]; then
     # Even a timestamp-only edit can reuse a full module.

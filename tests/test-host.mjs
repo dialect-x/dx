@@ -913,14 +913,23 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
 
 // Compare both output streams on each edit against a fresh execution.
 async function resident(options, environment, script, suite = file) {
-  const child = spawn(launcher, ['test', ...options, '--stdio', suite], {cwd, env: environment, timeout: 60000})
+  const child = spawn(launcher, ['test', ...options, '--stdio', suite], {cwd, env: environment})
   const replies = protocolLines(child.stdout)
   const closed = once(child, 'close')
   let errors = ''
   child.stderr.setEncoding('utf8').on('data', text => { errors += text })
+  // A long edit sequence can spend most of its time in the independent reference commands.
+  let timeout
+  function bounded(pending, operation) {
+    const watchdog = setTimeout(() => {
+      timeout = `Timed out waiting for resident ${operation} in ${suite}\n${errors}`
+      child.kill()
+    }, 60000)
+    return pending.finally(() => clearTimeout(watchdog))
+  }
   const next = async () => {
-    const {value, done} = await replies.next()
-    assert.equal(done, false, errors)
+    const {value, done} = await bounded(replies.next(), 'reply')
+    assert.equal(done, false, timeout ?? errors)
     return JSON.parse(value)
   }
   async function check(status, request = 'test') {
@@ -936,14 +945,17 @@ async function resident(options, environment, script, suite = file) {
     assert.deepEqual(actual, {stdout: expected.stdout, stderr: expected.stderr, status})
     return actual
   }
+  let status
   try {
     await script(check, next, child.stdin)
   } finally {
     child.stdin.end()
-    assert.deepEqual(await closed, [0, null], errors)
-    assert.equal(errors, '')
-    assert.equal((await replies.next()).done, true)
+    status = await bounded(closed, 'shutdown')
   }
+  // Report a failed request before checking how its worker shut down.
+  assert.deepEqual(status, [0, null], timeout ?? errors)
+  assert.equal(errors, '')
+  assert.equal((await replies.next()).done, true)
 }
 
 // A repeated worker request must omit module bytes and consume a fresh outcome.
@@ -1155,11 +1167,17 @@ async function librarySessions() {
   assert.equal(fresh.length, 1)
   const saved = join(records, fresh[0])
   const initial = readFileSync(saved)
+  // A first rebuild from an older seed can differ from the checkout's next compiler.
   const identity = statSync(saved).ino
-  cachedSuite(await compareAt(cwd, 0, suite), suite)
-  await compareAt(project, 0, 'value.test.dx')
   await runOnce()
   assert.equal(statSync(saved).ino, identity)
+  const expected = await compareAt(cwd, 0, suite)
+  const explicit = statSync(saved).ino
+  cachedSuite(expected, suite)
+  assert.equal(statSync(saved).ino, explicit)
+  await compareAt(project, 0, 'value.test.dx')
+  await runOnce()
+  assert.deepEqual(readFileSync(saved), initial)
   writeFileSync(lock, '(broken)', {flag: 'wx'})
   await resident([], blocked, async check => { await check(1) }, suite)
   await compareAt(cwd, 1, suite)

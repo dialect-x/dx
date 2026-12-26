@@ -120,7 +120,16 @@ tools/test-host.sh --install
 [[ ! -e tools/eval.mjs && ! -e tools/eval-runtime.mjs ]]
 unset DX_COMPILER
 export DX_TRACE="$work/value-compiler"
+# Deliver an interrupt after Readline returns and before the request reaches the compiler.
+history() {
+  builtin history "$@"
+  if [[ $1 == -s && $2 == 7777 ]]; then kill -INT "$BASHPID"; fi
+}
+export -f history
 start_session 'exec ./dx eval'
+unset -f history
+printf '7777\r' >&3
+expect_reply $'7777\r\n\r\ndx> '
 printf '(+ 1\r' >&3
 expect_reply $'(+ 1\r\n... '
 printf '2)\r' >&3

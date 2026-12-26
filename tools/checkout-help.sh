@@ -31,7 +31,7 @@ build_help() (
   umask 077
   mkdir -p -- "$cache" || return 1
   stage=$(mktemp -d "$cache/.help-XXXXXXXX") || return 1
-  trap 'rm -rf -- "$stage"' EXIT
+  cleanup_on_exit "$stage"
   mkdir -p "$stage/bundle/operation" || return 1
   help_inputs > "$stage/base" || return 1
   "${plain_compiler[@]}" --dir "$repo/pkg::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
@@ -86,7 +86,7 @@ offline_help() (
   [[ -f $help_command ]] || exit 4
   if [[ $kind == library || $kind == module ]]; then
     operations=$(mktemp -d) || exit 4
-    trap 'rm -rf -- "$operations"' EXIT
+    cleanup_on_exit "$operations"
     "${plain_compiler[@]}" --dir "$operations::." --dir "$repo/tools/builtin::builtin" \
       "$repo/tools/offline/operation-example.wasm" </dev/null || exit 4
   fi

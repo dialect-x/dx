@@ -2,10 +2,24 @@
 # Exercises library test batches and provider edits with only a seed in the checkout.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
+"$verified" || exit 0
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
+# A target lookup can unwind its local variables before the subshell runs its exit trap.
+mkdir command 'keep me' 'temporary files'
+printf '%s\n' '(library "app" (target hello (command "main.dx")))' >command/lib.dx
+cd command
+status=0
+work="$PWD/../keep me" TMPDIR="$PWD/../temporary files" \
+  ../dx run --target absent >out 2>err || status=$?
+[[ $status == 1 && ! -s out ]] || exit 1
+printf "%s\n" "lib.dx:1:1: unknown target 'absent'" | cmp - err
+cd ..
+[[ -d 'keep me' && ! -e node-called ]] || exit 1
+left=$(find 'temporary files' "$DX_CACHE_DIR" -name '.dx-tool-*' -o -name '.run.*')
+[[ -z $left ]] || { echo "Leaked temporary paths: $left" >&2; exit 1; }
+(( BASH_VERSINFO >= 5 )) || exit 0
 mkdir consumer provider
 printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/lib.dx
 printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
