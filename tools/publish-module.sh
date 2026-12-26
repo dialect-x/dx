@@ -45,21 +45,25 @@ install_module() (
   rename_output "$stage/output" "$target"
 )
 
-# Copy one payload without consuming bytes from the next payload or the final newline.
-# The macOS head command can read ahead on a pipe and discard those bytes on exit.
-read_publication_part() {
+# Copy both counted payloads without reading ahead into the next reply.
+read_publication() {
   if [[ $OSTYPE == darwin* ]]; then
+    # macOS head can discard buffered pipe data, so bound each read to the current payload.
     perl -e '
-      my $left = shift;
-      while ($left) {
-        my $n = sysread(STDIN, my $buffer, $left > 65536 ? 65536 : $left);
-        exit 1 unless $n && print $buffer;
-        $left -= $n;
+      for my $part (0, 1) {
+        my $left = $ARGV[$part];
+        open my $out, ">", $ARGV[$part + 2] or exit 1;
+        while ($left) {
+          my $n = sysread(STDIN, my $buffer, $left > 65536 ? 65536 : $left);
+          exit 1 unless $n && print {$out} $buffer;
+          $left -= $n;
+        }
+        close $out or exit 1;
       }
-      close STDOUT or exit 1;
-    ' "$1"
+    ' "$1" "$2" "$3" "$4"
   else
-    head -c "$1"
+    head -c "$1" >| "$3" && head -c "$2" >| "$4" &&
+      [[ $(wc -c < "$3") -eq $1 && $(wc -c < "$4") -eq $2 ]]
   fi
 }
 
@@ -79,10 +83,8 @@ build_reply() {
   [[ $line =~ ^DXBUILD1\ ([1-9][0-9]{0,9})\ ([1-9][0-9]{0,9})$ ]] || return 1
   names=${BASH_REMATCH[1]} size=${BASH_REMATCH[2]}
   (( names + size <= 2147483647 )) || return 1
-  read_publication_part "$names" <&"$receive" >| "$work/inputs" &&
-    read_publication_part "$size" <&"$receive" >| "$work/module.wasm" &&
+  read_publication "$names" "$size" "$work/inputs" "$work/module.wasm" <&"$receive" &&
     IFS= read -r -d '' -n 1 end <&"$receive" && [[ $end == $'\n' ]] || return 1
-  [[ $(wc -c < "$work/inputs") -eq $names && $(wc -c < "$work/module.wasm") -eq $size ]] || return 1
   printf '\0' >> "$work/inputs" || return 1
   while IFS= read -r -d '' path; do
     [[ $path == /* ]] || return 1
