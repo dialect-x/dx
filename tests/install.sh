@@ -154,6 +154,17 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
     check_effect_example
     check_component_target "$work/dx-tools/lib/dx.wasm"
     check_git_fetch "$work/dx-tools/lib/dx.wasm"
+    # Only the direct standard library path can select a loose toolchain session.
+    standard=$(cd -P -- "$work/dx-tools/std" && pwd -P)
+    ln -s "$standard" "$work/linked standard"
+    [[ $(dx check --stdio "$standard/result.dx" <<<check) == '{"ok":true}' ]] || exit 1
+    if dx check --stdio "$work/linked standard/result.dx" <<<check > linked.out 2> linked.err; then exit 1; fi
+    [[ ! -s linked.out ]] || exit 1
+    grep -Fq 'Cannot open native check session' linked.err
+    cd "$work/linked standard"
+    if dx build --module --stdio result.dx -o "$work/linked.wasm" <<<build > "$work/out" 2> "$work/error"; then exit 1; fi
+    [[ ! -s $work/out && ! -e $work/linked.wasm ]] || exit 1
+    grep -Fq 'Cannot open native build session' "$work/error"
   )
   check_portable_install
 fi

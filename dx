@@ -127,10 +127,14 @@ if [[ ${1-} == --version ]]; then
   compiler_version "$@"
   exit
 fi
+# Keep aliases of the toolchain distinguishable from its direct session roots.
+project_directory() {
+  [[ ! $1 -ef $repo/std && ! $1 -ef $repo/compiler ]]
+}
 # Bash can inherit a logical PWD such as /var on macOS while the workspace grant uses /private/var.
 # Resolve the caller and installation before joining relative names or comparing directory grants.
 if [[ ! -f $repo/tools/bootstrap.sh ]]; then
-  cd -P -- .
+  if project_directory .; then cd -P -- .; fi
   repo=$(cd -P -- "$repo" && printf '%s/' "$PWD")
   repo=${repo%/}
 fi
@@ -2425,7 +2429,9 @@ else
   # Resolve its parent like sourceLayout and leave the leaf for the usual link and grant checks.
   if [[ ! -f $repo/tools/bootstrap.sh && ${entry%/*} != "$PWD" ]]; then
     lexical_source "$entry"
-    if physical_directory "${resolved%/*}/"; then entry=${root%/}/${resolved##*/}; fi
+    if physical_directory "${resolved%/*}/" && project_directory "$root"; then
+      entry=${root%/}/${resolved##*/}
+    fi
   fi
   # Normalize parent components without turning a directory link into a direct toolchain path.
   if [[ ( $stdio == 1 || -n $native_once ) && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
