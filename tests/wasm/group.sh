@@ -118,7 +118,7 @@ build_checker() {
 # Preserve the exact emitted bytes for trap assertions.
 binary_module() {
   echo "(module ${2-} binary"
-  od -An -v -tx1 "$work/$1.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
+  od -An -v -tx1 "$work/$1.wasm" | sed 's/[[:space:]]//g;/^$/d;s/../\\&/g;s/^/"/;s/$/"/'
   echo ')'
 }
 
