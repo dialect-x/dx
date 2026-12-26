@@ -6,8 +6,15 @@
 Each launch creates a fresh store and applies its own grants.
 The [packaging checks](../../tests/commands/packaging.sh) exercise repeated launches, an empty environment, invalid configuration and the `DX_NATIVE_CACHE=0` opt-out.
 
-The [Linux installer](../../install.sh) manages a complete release under the user’s home directory.
+The [installer](../../install.sh) manages a complete release under the user’s home directory on Linux and Apple Silicon macOS.
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
+Use [a named release](../guide/installation.md#install-a-specific-release) for a single transaction with `bash install.sh --release vX.Y.Z [--sha256 HEX]`.
+The installer validates the version spelling before fetching either file and accepts a saved digest only with a version.
+Both downloads use that tag, including the checksum used to recognize an existing installation.
+The saved digest must match the published archive digest before the installer can reuse a toolchain or extract a new one.
+The installer verifies the embedded version on releases from v0.9.0 onward and checks a new toolchain before publishing its launcher.
+An unavailable release never falls back to the latest one.
+
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
 [`dx help --sexp std`](../../.claude/skills/dx/references/commands/scripts.md) emits module and member forms with queryable signatures and quoted Markdown.
 Use `dx help --file FILE [SYMBOL | --search TERM]` for public declarations in a local module or `--file -` for unsaved source.

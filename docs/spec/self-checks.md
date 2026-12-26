@@ -87,6 +87,11 @@ Check the completion messages on both shells.
 Use the [calibration example](../../releases/v0.10.0.md) to compare a workspace trap with its saved map and the same trap through a loose import.
 Shift the division down one line and verify that both the trace and the map change.
 Verify that a wrong checksum and a failed sample program leave the existing launcher working and preserve the caller's directories.
+The [installer checks](../../tests/install.sh) select a named release with a saved archive digest and exercise both a fresh installation and an unchanged download.
+Reject malformed selectors before contacting GitHub, a mismatched version in the archive and an incorrect digest on a repeated installation.
+Keep one checker running across a failed download, a saved checksum mismatch and a failed sample build.
+Alternate valid and invalid edits in an imported file to verify that the session still reads its dependencies.
+Check that the next upgrade uses the latest release route.
 The external project builds the [component example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on both platforms.
 Run the generated component with Wasmtime and check both nonempty and empty results.
 The [installed tools](../../tests/release-loop.sh) also build the [Wasm reader example](../../releases/v0.7.0.md) in a fresh installation and after an upgrade.

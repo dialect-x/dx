@@ -26,6 +26,7 @@ Search with `dx help --search map` and open a function’s signature and documen
 Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list public function signatures.
 Use `dx help run` for command options.
 Run `dx upgrade` to update the compiler, launcher and standard library together.
+To repeat a build with a known toolchain, [select a release](docs/guide/installation.md#install-a-specific-release) and optionally check the archive against a saved SHA-256 digest.
 [Review the installer](install.sh) or [install manually](docs/guide/installation.md#manual-installation).
 For coding agents, [install the optional dX skill](docs/guide/installation.md#install-the-dx-skill).
 

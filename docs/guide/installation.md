@@ -50,6 +50,37 @@ To identify a local rebuild, pass its output file explicitly.
 The command uses only Bash and a checksum reader and never starts a build, contacts GitHub or fills a cache.
 An argument after a program name still belongs to the program, so `./dx run app/greet.dx --version` prints `greet 1.0`.
 
+## Install a specific release
+
+Use the current installer to select a three-part release tag for one installation.
+For example, a team that tested v0.12.0 can install it again with these commands.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash -s -- --release v0.12.0
+export PATH="$HOME/.local/bin:$PATH"
+dx --version
+```
+
+The installer checks the archive against the checksum published with that tag.
+To compare it with the archive your team tested, save the release's `dx-tools.tar.gz.sha256` alongside the version when you accept the build.
+Read the saved digest on the next installation.
+
+```sh
+read -r digest file < dx-tools.tar.gz.sha256
+bash install.sh --release v0.12.0 --sha256 "$digest"
+```
+
+Run the second example from a checkout containing the [current installer](../../install.sh).
+Supply the 64 lowercase hexadecimal digits for the archive.
+The standalone compiler has a separate digest.
+The installer checks a supplied digest even when the current installation already has that version.
+If the check fails, the existing launcher remains in place.
+
+The selection applies only to this install.
+Run `dx upgrade` to return to the latest release.
+Earlier versions retain their original runtime requirements and known limitations on the [release roadmap](../spec/milestones.md#release-roadmap).
+Use [manual installation](#manual-installation) for the v0.1.0 archive, which predates managed upgrades.
+
 ## Upgrading from v0.3.0
 
 The v0.3.0 launcher runs its bundled updater with Node.js 26.

@@ -170,7 +170,7 @@ Use the [order example](../../releases/v0.12.0.md) to check [returned callbacks]
 
 ## v0.13.0 release milestone
 
-Let a team repeat a [managed install](../guide/installation.md) using the version and archive digest it tested.
+Repeat a [managed install](../guide/installation.md#install-a-specific-release) using the version and archive digest from the [release example](../../releases/v0.13.0.md).
 
 - Request a specific published release and verify its compiler and optional saved archive checksum.
   Reject a malformed version before downloading anything.

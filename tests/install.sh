@@ -22,9 +22,11 @@ cat > bin/curl <<'FAKE'
 #!/usr/bin/env bash
 set -eu
 while [[ $1 != https://* ]]; do shift; done
-[[ $1 == https://github.com/dialect-x/dx/releases/latest/download/* && $2 == -o ]] || exit 1
+[[ $1 == https://github.com/dialect-x/dx/releases/"${DX_TEST_ROUTE-latest/download}"/* && $2 == -o ]] || exit 1
+printf '%s\n' "${1##*/}" >> "$HOME/downloads"
 case ${FAULT-}:${1##*/} in
   invalid:*.sha256) printf 'not a digest\n' > "$3" ;;
+  extra:*.sha256) cat "$RELEASE/${1##*/}" - > "$3" <<<'' ;;
   mismatch:*.sha256) printf '%064d  dx-tools.tar.gz\n' 0 > "$3" ;;
   offline:*) exit 22 ;;
   *) cp -- "$RELEASE/${1##*/}" "$3" ;;
@@ -51,6 +53,68 @@ ln -s /missing "$bin"
 if bash < "$repo/install.sh"; then exit 1; fi
 [[ $(readlink "$bin") == /missing ]] || exit 1
 rm "$bin"
+# Exercise a named release in its own home before testing the default installer.
+check_selected_release() (
+  export HOME="$work/selected release"
+  export PATH="$HOME/.local/bin:$PATH"
+  bin=$HOME/.local/bin/dx
+  mkdir "$HOME"
+  version=$(cat "$repo/tools/version.txt")
+  read -r archive file < "$RELEASE/dx-tools.tar.gz.sha256"
+  [[ $file == dx-tools.tar.gz ]] || exit 1
+  install_version() {
+    DX_TEST_ROUTE="download/$version" bash -s -- --release "$version" "$@" < "$repo/install.sh"
+  }
+  invalid_option() {
+    local status=0
+    bash -O nocasematch "$repo/install.sh" "$@" >| usage.log 2>&1 || status=$?
+    [[ $status == 2 && ! -e $HOME/downloads ]] || exit 1
+    grep -Fq 'Usage: bash install.sh' usage.log
+  }
+  bash "$repo/install.sh" --help | grep -F -- '--release'
+  invalid_option --release
+  invalid_option --release latest
+  invalid_option --release V1.2.3
+  invalid_option --RELEASE "$version"
+  invalid_option --release "$version" --sha256 "A${archive%?}"
+  invalid_option --release v01.2.3
+  invalid_option --release v1.2.3-rc.1
+  invalid_option --release v1.2.3/../v1.2.4
+  invalid_option --sha256 "$archive"
+  invalid_option --release "$version" --sha256
+  invalid_option --release "$version" --sha256 "${archive%?}"
+  invalid_option --release "$version" --sha256 "$archive" extra
+  invalid_option --release "$version" --release "$version"
+  if DX_TEST_ROUTE=download/v1.2.3 bash "$repo/install.sh" --release v1.2.3 2> wrong-download.log; then exit 1; fi
+  grep -Fq 'Expected dX v1.2.3' wrong-download.log
+  [[ ! -L $bin && -z $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -print -quit) ]] || exit 1
+  : >| "$HOME/downloads"
+  install_version --sha256 "$archive"
+  current=$(readlink "$bin")
+  read -r selected _ < "$RELEASE/dx.wasm.sha256"
+  [[ $(dx --version) == "dX $version sha256:$selected" ]] || exit 1
+  [[ $(cat "$HOME/downloads") == $'dx-tools.tar.gz.sha256\ndx-tools.tar.gz' ]] || exit 1
+  : >| "$HOME/downloads"
+  install_version
+  [[ $(readlink "$bin") == "$current" && $(cat "$HOME/downloads") == dx-tools.tar.gz.sha256 ]] || exit 1
+  # Even an up-to-date installation must match a supplied digest.
+  if install_version --sha256 "$(printf '%064d' 0)" 2> pin.log; then exit 1; fi
+  grep -Fq 'does not match the supplied SHA-256' pin.log
+  [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
+  if DX_TEST_ROUTE=download/v1.2.3 bash "$repo/install.sh" --release v1.2.3 2> wrong-version.log; then exit 1; fi
+  grep -Fq 'Expected dX v1.2.3' wrong-version.log
+  [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
+  marker=${current%/*}/dx-tools/tools/version.txt
+  mv "$marker" missing-version
+  if install_version 2> missing-version.log; then exit 1; fi
+  grep -Fq "Expected dX $version" missing-version.log
+  mv missing-version "$marker"
+  if FAULT=offline install_version; then exit 1; fi
+  [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
+  dx upgrade
+  [[ $(readlink "$bin") == "$current" && ! -s $HOME/node.log ]] || exit 1
+)
+check_selected_release
 bash < "$repo/install.sh"
 current=$(readlink "$bin")
 dx help --sexp std/array/map | grep -F '(member "std/array/map"'
@@ -58,7 +122,7 @@ dx upgrade --help | grep -F 'dx upgrade'
 dx upgrade
 [[ $(readlink "$bin") == "$current" ]] || exit 1
 mkdir caller
-for fault in offline invalid mismatch; do
+for fault in offline invalid extra mismatch; do
   if env FAULT="$fault" work="$PWD/caller" stage="$PWD/caller" link="$PWD/caller" dx upgrade; then exit 1; fi
   [[ -d caller && $(readlink "$bin") == "$current" ]] || exit 1
 done
@@ -99,6 +163,38 @@ grep -Fxq 'Simulated smoke failure' rejected.log
 grep -Fxq 'The installed dX launcher failed to run the smoke program.' rejected.log
 [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
 [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]] || exit 1
+# Keep one live checker while rejecting each named installation.
+check_running_session() (
+  local version
+  version=$(cat "$repo/tools/version.txt")
+  export DX_TEST_ROUTE="download/$version"
+  printf '%s\n' '(import value)' '(fn answer [] i32/T (value/read))' > active.dx
+  mkfifo responses
+  check_edit() {
+    local reply
+    printf '(fn read [] i32/T %s)\n' "$1" >| value.dx
+    printf 'check\n'
+    IFS= read -r -t 30 reply <&3 || exit 1
+    [[ $reply == "$2"* && $(readlink "$bin") == "$current" && -x $current ]] ||
+      { printf 'Unexpected checker reply or launcher after edit %s: %s\n' "$1" "$reply" >&2; exit 1; }
+  }
+  # Only checker requests go down this pipe.
+  {
+    check_edit 41 '{"ok":true}'
+    if FAULT=offline bash "$repo/install.sh" --release "$version" > offline.out; then exit 1; fi
+    check_edit xx '{"ok":false,"diagnostic":'
+    if bash "$repo/install.sh" --release "$version" --sha256 "$(printf '%064d' 0)" > wrong.out 2> wrong.err; then exit 1; fi
+    grep -Fq 'does not match the supplied SHA-256' wrong.err || exit 1
+    check_edit 42 '{"ok":true}'
+    if RELEASE="$work/rejected" bash "$repo/install.sh" --release "$version" > sample.out 2> sample.err; then exit 1; fi
+    grep -Fxq 'Simulated smoke failure' sample.err || exit 1
+    check_edit yy '{"ok":false,"diagnostic":'
+    check_edit 43 '{"ok":true}'
+  } 3< responses | dx check --stdio active.dx > responses
+  rm responses active.dx value.dx
+  echo 'A running dX checker observed edits across rejected installations'
+)
+check_running_session
 dx help run >/dev/null
 # Make the installed checksum stale while keeping a running process on the old tree.
 echo old >| "${current%/*}/archive.sha256"

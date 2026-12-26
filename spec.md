@@ -39,9 +39,8 @@ The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone)
 The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-The [order example](releases/v0.12.0.md) uses one generic factory to build two callbacks with different host requirements.
-The checker follows each concrete intermediate type and keeps the cost of setting up a callback separate from the host calls made when it runs.
-Run `verify/effect.sh --model factoryRows --mutate` to compare the [inferred rows](verify/helper-rows.md) with the host calls in the generated Wasm.
+The [versioned installer](releases/v0.13.0.md) accepts `--release vX.Y.Z` and an optional `--sha256 HEX` for the archive.
+The selection applies to one install and `dx upgrade` continues to follow the latest release.
 
 Use `dx --version` to identify the installed toolchain and `tools/bootstrap.sh --check-package dx-tools` to [reproduce an extracted release](docs/guide/compiler.md#reproduce-a-downloaded-toolchain).
 On Apple Silicon, rerun the [quick installer](README.md#quick-install) once to upgrade from an earlier release without Node.
@@ -176,8 +175,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.13.0](docs/spec/milestones.md#v0130-release-milestone), let a team install a specific release and check its archive against a saved digest.
-Verify that a failed install preserves the active version and that a later `dx upgrade` still follows the latest release.
+For [v0.14.0](docs/spec/milestones.md#v0140-release-milestone), run checkout builds on both platforms with Node blocked.
+Test a compiler edit with automatic selection and compare it with an explicit compiler.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
