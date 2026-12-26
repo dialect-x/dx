@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-The [source map encoder](docs/spec/mapping.md) keeps digits in packed chunks and preserves earlier snapshots as the builder grows.
-Run `tests/commands.sh source-map` to exercise [encoding](bench/workloads.md#source-map-encoding), decoding and repeated position lookup on fixed heaps.
+Run `tests/run-wasm.sh import-sections import-section-command` to check the [Wasm import reader](docs/spec/compiler-tests.md) without Node.
+The driver checks all memory flag combinations and exact diagnostics for truncated or invalid limits.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the Wasm memory import reader checks to dX and retain the V8 memory link tests.
-Check every flag combination and the exact byte offsets of malformed limits.
+Move compact import group checks to the dX reader driver.
+Compare grouped and expanded entries, including empty groups and a single shared descriptor with 12,000 names.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

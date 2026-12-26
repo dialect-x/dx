@@ -7,217 +7,7 @@ import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {checkGcRecovery, checkNumericRecords, checkFunctionIdentity, checkArrayBoundary} from './gc-recovery.mjs'
 
-const client = `(import std/array)
-(import std/result)
-(import std/list)
-(import std/option)
-(import std/pair)
-(import std/wasm)
-(import/fn section "test" "section" [i32/T i32/T i32/T i32/T] unit/T)
-(fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
-(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
-(fn/private publish [(items (list/T wasm/Section))] unit/T
-  (match items ((Empty) ())
-    ((Link s rest) (do (section (get s id) (get s header-offset) (get s payload-offset) (get s length))
-                       (publish rest)))))
-(fn/private scan [(input byte-array/T)] (pair/T i32/T i32/T)
-  (match (wasm/sections input)
-    ((Ok items) (do (publish items) (pair/make 0 0)))
-    ((Err e) (read-error e))))
-(fn/private read-error [(e wasm/ReadError)] (pair/T i32/T i32/T)
-  (match e
-      ((UnexpectedEnd at) (pair/make 1 at)) ((InvalidMagic at) (pair/make 2 at))
-      ((UnsupportedVersion at) (pair/make 3 at)) ((LengthTooLong at) (pair/make 4 at))
-      ((LengthOverflow at) (pair/make 5 at)) ((PayloadOutOfBounds at) (pair/make 6 at))
-      ((UnknownSection at) (pair/make 7 at)) ((SectionOutOfOrder at) (pair/make 8 at))))
-(export/values "scan" scan)
-(import/fn emit-unit "test" "unit" [i32/T] unit/T)
-(import/fn emit-export "test" "entry" [i32/T i32/T] unit/T)
-(fn/private send-name [(name text/T) (at i32/T)] unit/T
-  (if (= at (text/code-unit-length name)) ()
-    (do (emit-unit (text/code-unit-at name at)) (send-name name (+ at 1)))))
-(fn/private send-exports [(xs (list/T wasm/Export))] unit/T
-  (match xs ((Empty) ())
-    ((Link e rest)
-      (do (send-name (get e name) 0)
-          (emit-export (match (get e kind) ((Function) 0) ((Table) 1) ((Memory) 2) ((Global) 3) ((Tag) 4)) (get e index))
-          (send-exports rest)))))
-(fn/private inspect [(input byte-array/T)] (pair/T i32/T i32/T)
-  (match (wasm/exports input)
-    ((Ok xs) (do (send-exports xs) (pair/make 0 0)))
-    ((Err (Read e)) (read-error e))
-    ((Err (InvalidNameUtf8 at)) (pair/make 9 at))
-    ((Err (UnknownExportKind at)) (pair/make 10 at))
-    ((Err (TrailingBytes at)) (pair/make 11 at))))
-(export/values "inspect" inspect)
-(fn/private send-debug-name [(value (result/T (option/T text/T) wasm/NameSectionError))] (pair/T i32/T i32/T)
-  (match value
-    ((Ok (Some n)) (do (send-name n 0) (pair/make 0 1)))
-    ((Ok (None)) (pair/make 0 0))
-    ((Err (UnsortedIndex at)) (pair/make 12 at))
-    ((Err (Read e)) (read-error e))
-    ((Err (InvalidUtf8 at)) (pair/make 9 at))
-    ((Err (TrailingBytes at)) (pair/make 11 at))))
-(import/fn feature "test" "feature" [i32/T] unit/T)
-(fn/private target-features [(input byte-array/T)] (pair/T i32/T i32/T)
-  (match (wasm/target-features input)
-    ((Err (Metadata e)) (send-debug-name (variant _ Err e)))
-    ((Err (UnsupportedPrefix at prefix)) (pair/make (+ 100 prefix) at))
-    ((Ok entries)
-      (do
-        (array/for-each entries (lambda [entry]
-          (match entry
-            ((Used name) (do (send-name name 0) (feature 43)))
-            ((Disallowed name) (do (send-name name 0) (feature 45))))))
-        (pair/make 0 0)))))
-(export/values "targetFeatures" target-features)
-(fn rewriteFeatures [(input byte-array/T)] byte-array/T
-  (match (wasm/target-features input)
-    ((Ok entries) (match (wasm/encode-target-features entries) ((Ok bytes) bytes) (_ (trap))))
-    (_ (trap))))
-(fn badFeature [(name text/T)] i32/T
-  (match (wasm/encode-target-features (array/literal wasm/TargetFeature (variant _ Disallowed name)))
-    ((Err (InvalidText at)) at)
-    (_ -1)))
-(import/fn emit-field "test" "producerField" [] unit/T)
-(import/fn emit-producer "test" "producer" [i32/T] unit/T)
-(fn/private producers [(input byte-array/T)] (pair/T i32/T i32/T)
-  (match (wasm/producers input)
-    ((Err e) (send-debug-name (variant _ Err e)))
-    ((Ok fields)
-      (do
-        (array/for-each fields (lambda [field]
-          (do
-            (send-name (get field name) 0)
-            (emit-field)
-            (array/for-each (get field values) (lambda [value]
-              (do
-                (send-name (get value name) 0)
-                (send-name (get value version) 0)
-                (emit-producer (text/code-unit-length (get value name)))))))))
-        (pair/make 0 0)))))
-(export/values "producers" producers)
-(fn rewriteProducers [(input byte-array/T)] byte-array/T
-  (match (wasm/producers input)
-    ((Ok fields) (match (wasm/encode-producers fields) ((Ok bytes) bytes) (_ (trap))))
-    (_ (trap))))
-(fn byteCount [(data byte-array/T)] i32/T (byte-array/length data))
-(fn byteAt [(data byte-array/T) (at i32/T)] i32/T (byte-array/get data at))
-(fn badVersion [(version text/T)] i32/T
-  (let/* [
-    (values (array/literal _ (new wasm/Producer "tool" version)))
-    (fields (array/literal _ (new wasm/ProducerField "sdk" values)))]
-    (match (wasm/encode-producers fields)
-      ((Err (InvalidText at)) at)
-      (_ -1))))
-(fn/private module-name [(input byte-array/T)] (pair/T i32/T i32/T) (send-debug-name (wasm/module-name input)))
-(fn/private function-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/function-name input index)))
-(export/values "moduleName" module-name)
-(fn/private source-map-url [(input byte-array/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/source-map-url input)))
-(export/values "sourceMapURL" source-map-url)
-(export/values "functionName" function-name)
-(fn/private memory-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/memory-name input index)))
-(export/values "memoryName" memory-name)
-(fn/private global-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/global-name input index)))
-(export/values "globalName" global-name)
-(fn/private tag-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/tag-name input index)))
-(export/values "tagName" tag-name)
-(fn/private table-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/table-name input index)))
-(export/values "tableName" table-name)
-(fn/private local-name [(input byte-array/T) (func i32/T) (local i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/local-name input func local)))
-(export/values "localName" local-name)
-(fn/private type-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/type-name input index)))
-(export/values "typeName" type-name)
-(fn/private field-name [(input byte-array/T) (owner i32/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/field-name input owner index)))
-(export/values "fieldName" field-name)
-(fn/private label-name [(input byte-array/T) (func i32/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/label-name input func index)))
-(export/values "labelName" label-name)
-(fn/private element-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/element-name input index)))
-(export/values "elementName" element-name)
-(fn/private data-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
-  (send-debug-name (wasm/data-name input index)))
-(export/values "dataName" data-name)
-(import/fn emit-import "test" "import" [i32/T i32/T i32/T i32/T] unit/T)
-(import/fn emit-limits "test" "limits" [i32/T i32/T i32/T i32/T i64/T i32/T i64/T i32/T] unit/T)
-(fn/private send-limits [(n i32/T) (element i32/T) (limits wasm/Limits) (page i32/T)] unit/T
-  (let maximum (get limits maximum)
-    (emit-limits n element (match (get limits address) ((Address32) 32) ((Address64) 64))
-      (if (get limits shared) 1 0) (get limits minimum)
-      (match maximum ((None) 0) ((Some _) 1)) (option/value-or maximum (i64/from-i32 0)) page)))
-(import/fn emit-ref "test" "ref" [i32/T i32/T i32/T] unit/T)
-(fn/private send-ref [(ref wasm/RefType)] unit/T
-  (let nullable (if (get ref nullable) 1 0)
-    (match (get ref heap)
-      ((Func) (emit-ref nullable 112 0))
-      ((Extern) (emit-ref nullable 111 0))
-      ((Any) (emit-ref nullable 110 0))
-      ((Eq) (emit-ref nullable 109 0))
-      ((I31) (emit-ref nullable 108 0))
-      ((Struct) (emit-ref nullable 107 0))
-      ((Array) (emit-ref nullable 106 0))
-      ((Exn) (emit-ref nullable 105 0))
-      ((Cont) (emit-ref nullable 104 0))
-      ((None) (emit-ref nullable 113 0))
-      ((NoExtern) (emit-ref nullable 114 0))
-      ((NoFunc) (emit-ref nullable 115 0))
-      ((NoExn) (emit-ref nullable 116 0))
-      ((NoCont) (emit-ref nullable 117 0))
-      ((TypeIndex index) (emit-ref nullable 0 index))
-      ((Exact index) (emit-ref nullable 98 index)))))
-(fn/private send-imports [(xs (list/T wasm/Import))] unit/T
-  (match xs ((Empty) ())
-    ((Link entry rest)
-      (let module (get entry module)
-        (let n (text/code-unit-length module)
-          (do (send-name module 0) (send-name (get entry name) 0)
-              (match (get entry descriptor)
-                ((Function t) (emit-import n 0 t 0))
-                ((ExactFunction t) (emit-import n 32 t 0))
-                ((VectorGlobal mutable) (emit-import n 3 123 (if mutable 1 0)))
-                ((Global t mutable) (emit-import n 3 (match t ((I32) 127) ((I64) 126) ((F32) 125) ((F64) 124))
-                                                    (if mutable 1 0)))
-                ((Memory memory) (send-limits n -1 (get memory limits) (option/value-or (get memory page-size-log2) -1)))
-                ((Table ref limits) (do (send-ref ref) (send-limits n 0 limits -1)))
-                ((ReferenceGlobal ref mutable) (do (send-ref ref) (emit-import n 3 0 (if mutable 1 0))))
-                ((Tag t) (emit-import n 4 t 0)))
-              (send-imports rest)))))))
-(fn/private scan-imports [(input byte-array/T)] (pair/T i32/T i32/T)
-  (match (wasm/imports input)
-    ((Ok xs) (do (send-imports xs) (pair/make 0 0)))
-    ((Err (Read e)) (read-error e))
-    ((Err (InvalidNameUtf8 at)) (pair/make 9 at))
-    ((Err (TrailingBytes at)) (pair/make 11 at))
-    ((Err (UnsupportedDescriptor at)) (pair/make 12 at))
-    ((Err (UnsupportedValueType at)) (pair/make 13 at))
-    ((Err (InvalidMutability at)) (pair/make 14 at))
-    ((Err (InvalidTagAttribute at)) (pair/make 15 at))
-    ((Err (InvalidLimitsFlags at)) (pair/make 16 at))
-    ((Err (InvalidPageSize at)) (pair/make 17 at))
-    ((Err (NonemptyGroupName at)) (pair/make 18 at))))
-(export/values "scanImports" scan-imports)
-(import/fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
-(fn/private send-groups [(groups (list/T wasm/ImportGroup))] unit/T
-  (match groups ((Empty) ())
-    ((Link group rest)
-      (do (match group
-            ((Single entry) (do (send-name (get entry module) 0) (emit-group 0 1 -1)))
-            ((Fields module fields) (do (send-name module 0) (emit-group 127 (list/length fields) -1)))
-            ((Shared module desc names)
-              (do (send-name module 0) (emit-group 126 (list/length names) (match desc ((Function index) index) (_ -1))))))
-          (send-groups rest)))))
-(fn scanGroups [(input byte-array/T)] bool/T
-  (match (wasm/import-groups input) ((Ok groups) (do (send-groups groups) true)) ((Err _) false)))`
+const client = readFileSync(new URL('./wasm/section-reader.dx', import.meta.url), 'utf8')
 
 // Read offsets independently from known-valid compiler artifacts.
 function knownSections(bytes) {
@@ -255,7 +45,7 @@ function unsignedLeb64(value) {
   return [...out, Number(value)]
 }
 
-function checkMemories(framed, importsOf) {
+function checkMemoryLinks(framed) {
   function moduleWith(fields) {
     return Uint8Array.from(framed([1, 1, 109, 1, 120, 2, ...fields], 2))
   }
@@ -267,44 +57,12 @@ function checkMemories(framed, importsOf) {
     assert.deepEqual(WebAssembly.Module.imports(mod), [expected])
     const memory = new WebAssembly.Memory({initial: 2, ...(maximum === null ? {} : {maximum}), shared})
     new WebAssembly.Instance(mod, {m: {x: memory}})
-    assert.deepEqual(importsOf(bytes, [0, 0]), [{...expected, address: 32, shared, minimum: 2n,
-      maximum: maximum === null ? null : BigInt(maximum), page: null}])
   }
   const bytes64 = moduleWith([5, 1, 2])
   const module64 = new WebAssembly.Module(bytes64)
   new WebAssembly.Instance(module64, {m: {x: new WebAssembly.Memory({address: 'i64', initial: 1n, maximum: 2n})}})
   assert.throws(() => new WebAssembly.Instance(module64, {m: {x: new WebAssembly.Memory({initial: 1, maximum: 2})}}),
     WebAssembly.LinkError)
-  assert.deepEqual(importsOf(bytes64, [0, 0]), [{...expected, address: 64, shared: false,
-    minimum: 1n, maximum: 2n, page: null}])
-
-  const mixed = framed([2, 1, 109, 1, 120, 2, 9, 2, 4, 16, 0, 0, 0, 1], 2)
-  assert.deepEqual(importsOf(mixed, [0, 0]), [
-    {...expected, address: 32, shared: false, minimum: 2n, maximum: 4n, page: 16},
-    {module: '', name: '', kind: 'function', typeIndex: 1},
-  ])
-  for (let flags = 0; flags < 16; flags++) {
-    const address = flags & 4 ? 64 : 32
-    const minimum = address === 64 ? 0xFEDCBA9876543210n : 0x87654321n
-    const maximum = flags & 1 ? (1n << 64n) - 1n : null
-    const page = flags & 8 ? ((flags & 1) ? 64 : 0) : null
-    const bytes = moduleWith([flags, ...unsignedLeb64(minimum),
-      ...(maximum === null ? [] : unsignedLeb64(maximum)), ...(page === null ? [] : [page])])
-    assert.deepEqual(importsOf(bytes, [0, 0]), [{...expected, address, shared: Boolean(flags & 2),
-      minimum, maximum, page}])
-  }
-  // A following custom section begins exactly at the bound on every failed read.
-  const nine = Array(9).fill(128)
-  const errors = [
-    [[], 1, 16], [[16], 16, 16], [[128], 16, 16], [[0], 1, 17],
-    [[4, ...nine], 1, 26], [[4, ...nine, 2], 5, 26], [[4, ...nine, 128], 4, 26],
-    [[5, 0], 1, 18], [[1, 0, ...nine, 2], 5, 27], [[8, 0], 1, 18],
-    [[8, 0, 65], 17, 18], [[8, 0, 255, 255, 255, 255, 15], 17, 18],
-    [[8, 0, 128, 128, 128, 128, 16], 5, 22],
-  ]
-  for (const [fields, code, at] of errors) assert.deepEqual(importsOf(moduleWith(fields), [code, at]), [])
-  assert.deepEqual(importsOf(moduleWith([1, ...nine, 0, 0]), [0, 0]),
-    [{...expected, address: 32, shared: false, minimum: 0n, maximum: 0n, page: null}])
 }
 
 function checkCompactImports(header, framed, importsOf, groupsOf) {
@@ -852,7 +610,7 @@ export function checkWasmSections(compile, work) {
       return entries.slice()
     }
     checkCompactImports(header, framed, importsOf, groupsOf)
-    checkMemories(framed, importsOf)
+    checkMemoryLinks(framed)
     checkReferenceTypes(header, framed, importsOf)
     for (const [element, jsType] of [[112, 'anyfunc'], [111, 'externref']]) {
       const bytes = Uint8Array.from(framed([1, 1, 109, 1, 116, 1, element, 1, 2, 5], 2))

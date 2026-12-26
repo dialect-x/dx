@@ -1,0 +1,105 @@
+(import std/byte-array)
+(import std/cli)
+(import std/iter)
+(import std/leb128)
+(import std/pair)
+(import std/text)
+
+; Allocates the reader's input buffer.
+(import/fn buffer "reader" "buffer" [i32/T] byte-array/T)
+; Transfers one byte into the reader.
+(import/fn put "reader" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Returns the import status and absolute byte offset.
+(import/values scan "reader" "scanImports" [byte-array/T] (pair/T i32/T i32/T))
+; Begins a callback comparison before the first input byte.
+(import/fn expect "test" "expect" [(array/T i32/T)] unit/T :wasm/type (FnRef (array/T i32/T) unit/T))
+; Requires the expected callbacks in order with no extras.
+(import/fn complete "test" "complete" [] bool/T)
+
+(fn/private join [(parts (array/T byte-array/T))] byte-array/T
+  (match (byte-array/concat parts) ((Some bytes) bytes) (_ (trap))))
+
+; Places a custom section just beyond the import payload to expose out-of-section reads.
+(fn/private framed [(payload byte-array/T)] byte-array/T
+  (join (array/literal _ (byte-array/literal 0 97 115 109 1 0 0 0 2)
+    (leb128/encode-u32 (byte-array/length payload)) payload (byte-array/literal 0 1 0))))
+
+(fn/private memory-input [(fields byte-array/T)] byte-array/T
+  (framed (join (array/literal _ (byte-array/literal 1 1 109 1 120 2) fields))))
+
+(fn/private input [(bytes byte-array/T)] byte-array/T
+  (let/* [
+    (size (byte-array/length bytes))
+    (data (buffer size))]
+    (do
+      (iter/for-each (iter/range 0 size) (lambda [i] (put data i (byte-array/get bytes i))))
+      data)))
+
+(fn/private fail [(label text/T)] unit/T
+  (do (cli/eprintln label) (cli/exit 1)))
+
+(fn/private check [(label text/T) (bytes byte-array/T) (code i32/T) (at i32/T) (events (array/T i32/T))] unit/T
+  (do
+    (expect events)
+    (let [status offset] (scan (input bytes))
+      (if (and (= status code) (= offset at))
+        (if (complete) () (fail (text/format label " callbacks")))
+        (fail (text/format label " expected " code " at " at ", got " status " at " offset))))))
+
+; Each name unit starts with tag 0 and each limits callback starts with tag 1.
+; Each bound contributes its low word followed by its high word, including the unused maximum.
+(fn/private flags [(mask i32/T)] unit/T
+  (let/* [
+    (bounded (i32/& mask 1))
+    (shared (i32/& (i32/>>> mask 1) 1))
+    (wide (!= 0 (i32/& mask 4)))
+    (custom (!= 0 (i32/& mask 8)))
+    (page (if custom (if (= bounded 0) 0 64) -1))
+    (fields (join (array/literal _
+      (byte-array/repeat mask 1)
+      (if wide (byte-array/literal 144 228 208 178 135 211 174 238 254 1)
+        (byte-array/literal 161 134 149 187 8))
+      (if (= bounded 0) (byte-array/literal) (byte-array/literal 255 255 255 255 255 255 255 255 255 1))
+      (if custom (byte-array/repeat page 1) (byte-array/literal)))))]
+    ; The minima are 0xfedcba9876543210 and 0x87654321 in unsigned notation.
+    (check (text/format "Memory flags " mask) (memory-input fields) 0 0
+      (array/literal _ 0 109 0 120 1 1 -1 (if wide 64 32) shared
+        (if wide 1985229328 -2023406815) (if wide -19088744 0) bounded (- 0 bounded) (- 0 bounded) page))))
+
+(fn/private bad [(label text/T) (fields byte-array/T) (code i32/T) (at i32/T)] unit/T
+  (check label (memory-input fields) code at (array/literal i32/T)))
+
+(fn/private malformed [] unit/T
+  (do
+    (bad "Missing flags" (byte-array/literal) 1 16)
+    (bad "Reserved flag" (byte-array/literal 16) 16 16)
+    (bad "Continuation flag" (byte-array/literal 128) 16 16)
+    (bad "Missing minimum" (byte-array/literal 0) 1 17)
+    (bad "Truncated minimum" (byte-array/literal 4 128 128 128 128 128 128 128 128 128) 1 26)
+    (bad "Overflowing minimum" (byte-array/literal 4 128 128 128 128 128 128 128 128 128 2) 5 26)
+    (bad "Long minimum" (byte-array/literal 4 128 128 128 128 128 128 128 128 128 128) 4 26)
+    (bad "Missing maximum" (byte-array/literal 5 0) 1 18)
+    (bad "Overflowing maximum" (byte-array/literal 1 0 128 128 128 128 128 128 128 128 128 2) 5 27)
+    (bad "Missing page" (byte-array/literal 8 0) 1 18)
+    (bad "Large page" (byte-array/literal 8 0 65) 17 18)
+    (bad "Unsigned page" (byte-array/literal 8 0 255 255 255 255 15) 17 18)
+    (bad "Overflowing page" (byte-array/literal 8 0 128 128 128 128 16) 5 22)))
+
+; Verifies native status pairs and the complete callback stream for each import section.
+(fn main [] unit/T
+  (do
+    (check "Unbounded memory" (memory-input (byte-array/literal 0 2)) 0 0
+      (array/literal _ 0 109 0 120 1 1 -1 32 0 2 0 0 0 0 -1))
+    (check "Bounded memory" (memory-input (byte-array/literal 1 2 4)) 0 0
+      (array/literal _ 0 109 0 120 1 1 -1 32 0 2 0 1 4 0 -1))
+    (check "Shared memory" (memory-input (byte-array/literal 3 2 4)) 0 0
+      (array/literal _ 0 109 0 120 1 1 -1 32 1 2 0 1 4 0 -1))
+    (check "Memory64" (memory-input (byte-array/literal 5 1 2)) 0 0
+      (array/literal _ 0 109 0 120 1 1 -1 64 0 1 0 1 2 0 -1))
+    ; Tag 2 records the function import immediately after a memory with a custom page size.
+    (check "Memory then function" (framed (byte-array/literal 2 1 109 1 120 2 9 2 4 16 0 0 0 1)) 0 0
+      (array/literal _ 0 109 0 120 1 1 -1 32 0 2 0 1 4 0 16 2 0 0 1 0))
+    (iter/for-each (iter/range 0 16) flags)
+    (malformed)
+    (check "Padded zero" (memory-input (byte-array/literal 1 128 128 128 128 128 128 128 128 128 0 0)) 0 0
+      (array/literal _ 0 109 0 120 1 1 -1 32 0 0 0 1 0 0 -1))))

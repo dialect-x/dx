@@ -116,6 +116,12 @@ Run `tests/run-wasm.sh type-sections type-section-command` for the [type section
 The [driver](../../tests/wasm/type-sections/check.dx) checks every callback in a 20,000-type recursion group, both directions of descriptor links and the exact offsets of malformed headers.
 The [host checks](../../tests/wasm/type-sections/run.sh) validate [custom descriptors](../../tests/wasm/type-sections/descriptors.wat), reject a descriptor on an array and execute a function whose type follows a recursive group.
 
+Run `tests/run-wasm.sh import-sections import-section-command` for the [import section driver](../../tests/wasm/import-sections/check.dx).
+The [reader](../../tests/wasm/section-reader.dx) reports module and field names one UTF-16 unit at a time before reporting each descriptor.
+The [recorder](../../tests/wasm/import-sections/recorder.dx) checks every callback and both words of each memory limit for all 16 flag combinations.
+Each malformed payload ends immediately before a custom section and must report the exact error and byte offset without emitting an import.
+The [V8 checks](../../tests/wasm-sections.mjs) still link 32-bit, shared and 64-bit memories and reject a 32-bit memory for a 64-bit import.
+
 Run `tests/run-wasm.sh arithmetic wide wide-recovery` to check module operators and the two-word operations.
 The [operator checks](../../tests/wasm/arithmetic/check.dx) cover qualified calls, local shadows, private operators and forward references.
 The [recovery driver](../../tests/wasm/wide-recovery/check.dx) compares both result words with portable arithmetic and checks that dropping one word still evaluates each operand in order.

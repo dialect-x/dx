@@ -1,0 +1,74 @@
+(global/private (mut expected) (array/T i32/T) (array/literal i32/T))
+(global/private (mut position) i32/T 0)
+
+; Starts checking a sequence of callback tags and operands.
+(fn expect [(events (array/T i32/T))] unit/T
+  (do
+    (global/set expected events)
+    (global/set position 0)))
+
+; Checks that the reader emitted exactly the expected sequence.
+(fn complete [] bool/T
+  (= (global/get position) (array/length (global/get expected))))
+
+; A mismatch sticks even if a later callback would otherwise match.
+(fn/private check [(value i32/T)] unit/T
+  (let/* [
+    (at (global/get position))
+    (values (global/get expected))]
+    (global/set position
+      (if (and (i32/less-unsigned at (array/length values)) (= value (array/get values at)))
+        (+ at 1) -1))))
+
+(fn/private unit [(code i32/T)] unit/T
+  (do (check 0) (check code)))
+
+; Checks one code unit of a module or field name.
+(export/values "unit" unit)
+
+(fn/private bound [(n i64/T)] unit/T
+  (do (check (i64/low-bits n)) (check (i64/low-bits (i64/>>> n (i64/from-i32 32))))))
+
+(fn/private limits [(split i32/T) (element i32/T) (address i32/T) (shared i32/T)
+  (minimum i64/T) (bounded i32/T) (maximum i64/T) (page i32/T)] unit/T
+  (do
+    (check 1)
+    (check split)
+    (check element)
+    (check address)
+    (check shared)
+    (bound minimum)
+    (check bounded)
+    (bound maximum)
+    (check page)))
+
+; Checks every field of a memory or table import, including both halves of each limit.
+(export/values "limits" limits)
+
+(fn/private item [(split i32/T) (kind i32/T) (value i32/T) (mutable i32/T)] unit/T
+  (do (check 2) (check split) (check kind) (check value) (check mutable)))
+
+; Checks the other import descriptors in the same stream.
+(export/values "import" item)
+
+; Any unrelated section callback indicates that the reader used the wrong entry point.
+(fn/private reject [] unit/T (trap))
+(fn/private reject-one [(a i32/T)] unit/T (trap))
+(fn/private reject-two [(a i32/T) (b i32/T)] unit/T (trap))
+(fn/private reject-three [(a i32/T) (b i32/T) (c i32/T)] unit/T (trap))
+(fn/private reject-four [(a i32/T) (b i32/T) (c i32/T) (d i32/T)] unit/T (trap))
+
+; Rejects an unexpected section.
+(export/values "section" reject-four)
+; Rejects an unexpected export.
+(export/values "entry" reject-two)
+; Rejects an unexpected target feature.
+(export/values "feature" reject-one)
+; Rejects an unexpected producer field.
+(export/values "producerField" reject)
+; Rejects an unexpected producer.
+(export/values "producer" reject-one)
+; Rejects an unexpected reference type.
+(export/values "ref" reject-three)
+; Rejects an unexpected compact group.
+(export/values "group" reject-three)

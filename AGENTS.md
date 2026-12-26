@@ -100,6 +100,7 @@ For example, run `tests/run-wasm.sh iterators` for iterator changes or `tests/ru
 Use `scalar-memory` for loads and stores and `bulk-memory` for copies, fills and segment drops.
 Use `active-data` for data segment encoding, initialization order and instantiation traps.
 Use `memory-sections` for memory limits and the exact instruction bytes of size, growth, scalar and bulk operations.
+Use `import-sections` for memory import descriptors and the error offsets of malformed limits.
 Use `memory-access` for unaligned words, floating-point payloads, trapping stores and growth at runtime.
 Use `element-segments` for the element section reader and `wide-recovery` for two-word arithmetic round trips.
 Use `type-sections` for recursion groups, custom descriptors and function type lookup.
