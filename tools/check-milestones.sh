@@ -16,4 +16,6 @@ trap 'rm -rf -- "$work"' EXIT
   gh api "$api/milestones?state=all&per_page=100" --paginate --jq '
     .[] | [.title, "milestone", .state, .html_url] | @tsv'
 } > "$work/inventory"
-./dx run --read-dir . tools/release-plan.dx "$@" < "$work/inventory"
+# The release runner checks the roadmap before installing the native host SDK.
+./dx build tools/release-plan.dx -o "$work/plan.wasm"
+wasmtime run -W gc=y,function-references=y,tail-call=y --dir . "$work/plan.wasm" "$@" < "$work/inventory"

@@ -70,3 +70,34 @@ grep -Fq 'Invalid local checksum for dx.wasm' err
 reject 1 v1.2.3 'wrong package'
 grep -Fq 'different compiler' err
 [[ ! -s requests ]]
+
+# The first verification job has the command and Wasmtime but no native host SDK.
+unset WASMTIME_C_API
+export DX_COMPILER="$package/dx.wasm" DX_CACHE_DIR="$work/cache" XDG_DATA_HOME="$work/data"
+export launcher="$repo/dx"
+mkdir -p tools docs/spec releases
+cp "$repo/tools/check-milestones.sh" "$repo/tools/release-plan.dx" tools/
+printf '%s\n' '#!/bin/sh' 'exec "$launcher" "$@"' > dx
+cat > bin/gh <<'GH'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == api ]]
+case $2 in
+  */tags\?*) printf 'v1.2.3\ttag\nv1.2.4\ttag\n' ;;
+  */releases\?*) printf 'v1.2.3\trelease\tdx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256\n' ;;
+  */releases/latest) printf 'v1.2.3\tlatest\n' ;;
+  */milestones\?*) printf 'v1.2.3\tmilestone\tclosed\tone\nv1.2.4\tmilestone\topen\ttwo\n' ;;
+  *) exit 90 ;;
+esac
+GH
+chmod +x dx bin/gh
+cat > docs/spec/milestones.md <<'MD'
+| v1.2.3 | [Commands](one) | [Released](https://github.com/dialect-x/dx/releases/tag/v1.2.3) |
+| v1.2.4 | [Tools](two) | [Next release](#v124-release-milestone) |
+## v1.2.4 release milestone
+MD
+printf '# dX v1.2.4\n\nCheck the tools.\n' > releases/v1.2.4.md
+check=$work/tools/check-milestones.sh
+"$check" --candidate v1.2.4 | grep -Fxq 'Release milestones agree with GitHub'
+reject 1
+grep -Fxq 'v1.2.4 has a tag without a public release' err

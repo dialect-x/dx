@@ -52,6 +52,8 @@ Rehearse on the release runners with a numbered candidate such as `v0.6.0-rc.1`.
 These tags run the full checks and skip the publication job.
 Pushing a `vMAJOR.MINOR.PATCH` tag starts the [release workflow](../../.github/workflows/compiler-release.yml) to build, verify and publish the candidate.
 The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
+It runs the [roadmap checker](../../tools/check-milestones.sh) with standalone Wasmtime before any native host SDK is available.
+The [download tests](../../tests/release-downloads.sh) exercise the same command with a local GitHub fixture and check that only the selected candidate may have an unpublished tag.
 
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
 Publication requires the Linux Wasm and command suites plus the Apple Silicon installation and execution checks.

@@ -63,6 +63,8 @@ If the first reply is late, time cold and warm starts under the same CPU limit a
 Check that shutdown preserves the first failing request and its diagnostic.
 For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
+Rehearse the first [verification job](../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.
+The [roadmap check](../../../tests/release-downloads.sh) must run before the Linux bootstrap jobs install the SDK.
 
 ## Sample quality
 
