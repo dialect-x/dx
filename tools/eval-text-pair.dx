@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/pair)
 
@@ -7,5 +8,5 @@
 ; Quotes the two text fields with independent UTF-16 limits.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (let item (value)
+    (let item (value-call/run (lambda [] (value)))
       (constructor-preview/text-pair preview (get item first) (get item second))))))

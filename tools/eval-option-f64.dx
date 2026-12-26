@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/option)
 (import std/text)
@@ -8,6 +9,6 @@
 ; Formats a present value with the same precision as a standalone double.
 (fn main [] unit/T
   (constructor-preview/display (lambda [_]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((None) "(None)")
       ((Some n) (text/format "(Some " (text/of-f64 n) ")"))))))

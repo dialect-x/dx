@@ -98,6 +98,10 @@ cat > docs/spec/milestones.md <<'MD'
 MD
 printf '# dX v1.2.4\n\nCheck the tools.\n' > releases/v1.2.4.md
 check=$work/tools/check-milestones.sh
+printf '%s\n' v1.2.3 > tools/version.txt
+reject 1 --candidate v1.2.4
+grep -Fxq 'v1.2.4 does not match tools/version.txt' err
+printf '%s\n' v1.2.4 >| tools/version.txt
 "$check" --candidate v1.2.4 | grep -Fxq 'Release milestones agree with GitHub'
 reject 1
 grep -Fxq 'v1.2.4 has a tag without a public release' err

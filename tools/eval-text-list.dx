@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/list)
 
@@ -7,4 +8,4 @@
 ; Quotes the visible list elements with independent UTF-16 limits.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (constructor-preview/linked preview (value) (lambda [s] (constructor-preview/quote preview s))))))
+    (constructor-preview/linked preview (value-call/run (lambda [] (value))) (lambda [s] (constructor-preview/quote preview s))))))

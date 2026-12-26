@@ -4,10 +4,10 @@
 
 The [quick installer](../../README.md#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
 It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
-On Linux amd64 with wasm-tools and GNU mv, the current installer runs without Node.
-Single-file Wasm and WAT builds use GNU mv and chmod to [replace output files atomically](../spec/launcher.md#single-file-publication).
-The installer verifies the compiler with wasm-tools before exercising the packaged launcher.
-Without wasm-tools the installer uses Node.js 26 or later.
+On Linux amd64 with wasm-tools and GNU mv, the installer verifies the compiler and exercises the packaged launcher without Node.
+Other Linux installations use Node.js 26 or later.
+On Apple Silicon the installer runs the packaged compiler with the system Bash, validates a sample build and uses Perl to switch the launcher.
+Single-file builds [stage each output](../spec/launcher.md#single-file-publication) beside its destination before replacing it.
 
 The installer places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
@@ -30,10 +30,31 @@ They check the archive and compile a small example before switching the launcher
 Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
 Source checkouts and manually unpacked bundles are managed separately.
 
+## Identify the compiler
+
+From v0.9.0 onward, `dx --version` prints one line with the SHA-256 of the selected Wasm file.
+An installed release prints `dX v0.9.0 sha256:HEX` for example, with 64 lowercase hexadecimal digits in place of `HEX`.
+A compiler without a matching release record prints `dX sha256:HEX`.
+
+```sh
+dx --version
+DX_COMPILER="$PWD/custom.wasm" dx --version
+dx --version --compiler custom.wasm
+```
+
+An explicit `--compiler` wins over `DX_COMPILER`, which must be an absolute path.
+An unreadable selection fails with an error.
+The default is the toolchain's `lib/dx.wasm`.
+In a source checkout this file is the [bootstrap seed](compiler.md#bootstrap-the-standalone-compiler).
+To identify a local rebuild, pass its output file explicitly.
+The command uses only Bash and a checksum reader and never starts a build, contacts GitHub or fills a cache.
+An argument after a program name still belongs to the program, so `./dx run app/greet.dx --version` prints `greet 1.0`.
+
 ## Upgrading from v0.3.0
 
 The v0.3.0 launcher runs its bundled updater with Node.js 26.
-To upgrade without Node on Linux amd64, rerun the [quick installer](../../README.md#quick-install) from the main branch.
+Apple Silicon bundles through v0.8.0 also use Node for upgrades.
+To upgrade without Node on Linux amd64 or Apple Silicon, rerun the [quick installer](../../README.md#quick-install) from the main branch.
 It downloads the latest published release.
 For releases with native session support, configure the SDK below before installing.
 
@@ -59,13 +80,27 @@ If you already installed a bundle with those sources, set the same variables and
 
 The installer builds and checks the hosts before switching the launcher.
 On Linux amd64 it removes all JavaScript tools from the staged native installation.
-The portable archive still includes them for installations without the native hosts.
-It checks a piped text expression and a test suite before activation.
+The installer checks a piped text expression and a test suite before activation.
 Keep the SDK configured for future release upgrades.
 If setup fails, the old launcher stays active.
 An unchanged release with the hosts already installed skips compilation.
 
-### Working without Node
+## Working without Node
+
+Use Bash 5 on Linux amd64 or the system Bash on Apple Silicon macOS.
+The [shipment example](../../releases/v0.9.0.md) starts with `dx eval`, makes a checked edit and runs the compiled result.
+You can also start a resident session with `dx check --stdio FILE` or `dx build --stdio FILE`.
+Keep `mkfifo` available for the private pipes between the launcher and the compiler.
+Timed value previews use Perl when the native test host is absent.
+
+Run `dx fetch --locked` with Git to install pinned libraries.
+Install wasm-tools for WAT output and [component builds](../spec/components.md).
+The portable installation supports generated adapters, provider reports and offline composition.
+Use the [native Linux hosts](#native-sessions-on-linux-amd64) for embedded command grants.
+The archive still includes JavaScript fallbacks for other layouts and commands such as source maps on macOS.
+A source checkout uses Node for parts of the integration suite.
+
+### Additional Linux commands
 
 With the native hosts installed, run loose scripts, check and build commands and Wasm modules, discover tests and run them.
 If the cache directory is unavailable, `dx check`, `dx build` and `dx run` can still compile files directly with the bundled compiler or a matching `--compiler`.
@@ -102,7 +137,6 @@ Use `dx fetch --plan [DIR]` to inspect direct Git pins and editable paths withou
 With Git and `mkfifo` available, both `dx fetch` and `dx fetch --locked` install pinned libraries without Node.
 With wasm-tools, [component targets](../spec/components.md) support checks, builds and provider reports without Node.
 Install the native build host to use compile-time expressions in components.
-A source checkout still uses Node for parts of the integration suite.
 
 ## Install the dX skill
 
@@ -157,5 +191,5 @@ Keep the directory writable for caches and put your programs elsewhere.
 To store dX caches elsewhere, set `DX_CACHE_DIR` to an absolute directory that only you control.
 The command and Wasm test runners automatically use disposable caches under the system temporary directory.
 The launcher requires Bash and Wasmtime.
-See [Working without Node](#working-without-node) for the commands covered by the native hosts.
+See [Working without Node](#working-without-node) for portable commands and the native hosts.
 Git dependencies, WAT output and native builds need their usual additional tools.

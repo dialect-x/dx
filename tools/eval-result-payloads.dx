@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/text)
 
@@ -11,7 +12,7 @@
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
     (let/* [
-      (fields (value))
+      (fields (value-call/run (lambda [] (value))))
       (kind (get fields kind))
       (reference (get fields reference))
       (item (match reference

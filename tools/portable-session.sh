@@ -1,20 +1,31 @@
 # Runs the selected compiler with one Wasmtime process per stable set of directory grants.
-# Loaded by the Linux launcher after native session selection.
+# The launcher loads this after native session selection.
 close_session() {
   if [[ -n $worker ]]; then
-    exec {send}>&- {receive}<&-
+    if apple_bundle; then exec 3>&- 4<&-
+    else exec {send}>&- {receive}<&-
+    fi
     wait "$worker" || :
     worker=
   fi
+  if apple_bundle; then return 0; fi
   if [[ -n $project ]]; then exec {project}<&-; project=; fi
   if [[ -n $standard ]]; then exec {standard}<&-; standard=; fi
   if [[ -n $grant ]]; then exec {grant}<&-; grant=; fi
 }
 
+session_directories() {
+  stat -L -f '%d:%i' "$directory" "$repo/std" "${workspace:-$directory}"
+}
+
 same_session() {
-  [[ -n $worker && $directory -ef /proc/self/fd/$project &&
-     $repo/std -ef /proc/self/fd/$standard && ! -L $manifest &&
-     ( -z $workspace || $workspace -ef /proc/self/fd/$grant ) ]] || return 1
+  [[ -n $worker && ! -L $manifest ]] || return 1
+  if apple_bundle; then
+    [[ -n $project && $(session_directories) == "$project" ]] || return 1
+  else
+    [[ $directory -ef /proc/self/fd/$project && $repo/std -ef /proc/self/fd/$standard &&
+       ( -z $workspace || $workspace -ef /proc/self/fd/$grant ) ]] || return 1
+  fi
   if (( ${find_library:-0} )); then return 0; fi
   if [[ $library == yes ]]; then [[ -f $manifest ]]; else [[ ! -e $manifest ]]; fi
 }
@@ -47,27 +58,30 @@ open_session() {
   close_session
   inspection_file "$workspace" --skip-size || return 1
   if [[ $mode != test ]] && (( checkout_session )); then session_heap; fi
-  exec {project}<"$directory" || return 1
-  exec {standard}<"$repo/std" || return 1
-  if [[ -n $workspace ]]; then exec {grant}<"$workspace" || return 1; fi
   library=no
-  root_fd=$project
-  if [[ ${source[2]-} == --library ]]; then
-    library=yes
-    if [[ -n $workspace ]]; then root_fd=$grant; fi
-  fi
-  [[ $dir -ef /proc/self/fd/$root_fd ]] || return 1
+  if [[ ${source[2]-} == --library ]]; then library=yes; fi
   local -a request_args=("$operation" "$dir" "$repo")
   if [[ $mode == test ]]; then
     request_args=(-- tests "$test_label" "$filter" "$first_seed" "$cases")
     table_plan=
   fi
-  coproc WORKER {
-    exec "${plain_compiler[@]}" "${extra[@]}" --dir "/proc/self/fd/$root_fd::." --dir "/proc/self/fd/$standard::std" \
-      "/proc/self/fd/$image" --std-preopen "${source[@]}" session "${request_args[@]}"
-  }
+  if apple_bundle; then
+    project=$(session_directories) || return 1
+    open_worker_pipes "${plain_compiler[@]}" ${extra[@]+"${extra[@]}"} --dir "$dir::." --dir "$repo/std::std" \
+      "$work/dx.wasm" --std-preopen "${source[@]}" session "${request_args[@]}" || return 1
+    same_session
+    return
+  fi
+  exec {project}<"$directory" || return 1
+  exec {standard}<"$repo/std" || return 1
+  if [[ -n $workspace ]]; then exec {grant}<"$workspace" || return 1; fi
+  root_fd=$project
+  if [[ $library == yes && -n $workspace ]]; then root_fd=$grant; fi
+  [[ $dir -ef /proc/self/fd/$root_fd ]] || return 1
+  coproc "${plain_compiler[@]}" "${extra[@]}" --dir "/proc/self/fd/$root_fd::." --dir "/proc/self/fd/$standard::std" \
+    "/proc/self/fd/$image" --std-preopen "${source[@]}" session "${request_args[@]}"
   # Keep both pipe ends until the outstanding reply has been read, even on worker exit.
-  worker=$WORKER_PID input=${WORKER[1]} output=${WORKER[0]}
+  worker=$COPROC_PID input=${COPROC[1]} output=${COPROC[0]}
   exec {send}>&"$input" {receive}<&"$output"
   exec {input}>&- {output}<&-
   same_session
@@ -77,6 +91,7 @@ session_loop() {
   local LC_ALL=C directory=${entry%/*} manifest=${entry%/*}/lib.dx
   local worker= project= standard= grant= library= request reply send receive
   local table_plan=
+  if [[ -n $workspace && $workspace != /* ]]; then workspace=$PWD/$workspace; fi
   trap '' PIPE
   while IFS= read -r request; do
     if [[ $mode == test ]]; then
@@ -106,7 +121,7 @@ portable_session() {
   local image label=$entry compiler=$standalone dir heap operation=inspect tools=$repo/tools
   local -a source=() extra=() options=()
   if [[ $mode == build || $mode == test ]]; then
-    type -P mkdir env timeout head wc od >/dev/null || return 0
+    scalar_commands || return 0
     source "$tools/scalar-exchange.sh" || return 0
     if [[ $mode == build ]]; then
       type -P mv chmod stat >/dev/null || return 0
@@ -128,13 +143,13 @@ portable_session() {
     fi
   else cp -- "$standalone" "$work/dx.wasm"
   fi
-  exec {image}<"$work/dx.wasm"
+  if ! apple_bundle; then exec {image}<"$work/dx.wasm"; fi
   local framer=$repo/lib/session-line.wasm
   if (( checkout_session )); then
     local run_module compiler_choice=default
     prepare_compiler_tool "/proc/self/fd/$image" session-line tools </dev/null || { release_stream_tool; return 0; }
     framer=$run_module
-  elif [[ $mode == check ]]; then release_stream_tool
+  elif [[ $mode == check ]] && ! apple_bundle; then release_stream_tool
   fi
   if [[ $mode == test ]]; then
     if (( portable_checkout )); then

@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/option)
 (import std/text)
@@ -8,7 +9,7 @@
 ; Distinguishes absence and null from a quoted string.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((None) "(None)")
       ((Some null) "(Some null)")
       ((Some (non-null item)) (text/format "(Some " (constructor-preview/quote preview item) ")"))))))

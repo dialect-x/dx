@@ -10,7 +10,11 @@ portable_case() {
     status=0
     "${wasm_runner[@]}" "${preload[@]}" --invoke run case.wat "$index" "$seed" \
       </dev/null >| case.stdout 2>| case.stderr || status=$?
-    mapfile -t row < case.stdout || return 2
+    if (( BASH_VERSINFO[0] >= 4 )); then mapfile -t row < case.stdout || return 2
+    else
+      row=()
+      while IFS= read -r frame; do row+=("$frame"); done < case.stdout
+    fi
     # Guest streams span property cases and precede the result, even on a trap.
     if (( capture )); then
       # A module start function can write before the wrapper sends its header.
@@ -35,7 +39,7 @@ portable_case() {
     fi
     if (( ! status )); then
       [[ ${#row[@]} == 4 || ${#row[@]} == 6 ]] || return 2
-      code=${row[-3]}
+      code=${row[${#row[@]}-3]}
       [[ $code =~ ^[0-8]$ ]] || return 2
     else
       [[ ${#row[@]} == 1 ]] || return 2
@@ -143,7 +147,7 @@ test_worker_reply() {
   if (( size )); then
     (( size <= 67108864 )) || return 2
     head -c "$size" <&"$receive" >| "$table/suite.wasm" &&
-      [[ $(wc -c < "$table/suite.wasm") == "$size" ]] || return 1
+      [[ $(wc -c < "$table/suite.wasm") -eq $size ]] || return 1
     table_plan=$(prepare_table "$table" --session) || return 2
   fi
   # Zero reuses the last prepared module, never its results.

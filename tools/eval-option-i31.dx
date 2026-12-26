@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/option)
 (import std/text)
@@ -8,6 +9,6 @@
 ; Prints the signed 31-bit value when present.
 (fn main [] unit/T
   (constructor-preview/display (lambda [_]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((None) "(None)")
       ((Some n) (text/format "(Some " (i32/from-i31 n) ")"))))))

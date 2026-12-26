@@ -12,6 +12,8 @@ The bootstrap package identifier is independent of the repository URL.
 1. Open a [GitHub milestone](https://github.com/dialect-x/dx/milestones) named after the intended version, such as `v0.6.0`.
    Link it from the [roadmap](milestones.md#release-roadmap) and describe the observable exit conditions under the matching release heading.
 2. Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md` under the title `# dX vX.Y.Z`.
+   Set [the toolchain version](../../tools/version.txt) to `vX.Y.Z` and compare the packaged `dx --version` with the compiler download.
+   A numbered candidate uses the target version so the same commit and package can pass the final gate.
    Check the examples against the packaged CLI outside the checkout.
    Use the GitHub CLI with read access to run `tools/check-milestones.sh --candidate vX.Y.Z`.
    This allows one pending release and reports older version tags without public files.

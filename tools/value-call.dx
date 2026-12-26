@@ -1,0 +1,13 @@
+(import std/cli)
+
+; Calls one display import and optionally tells the portable host when to arm and stop the timer.
+(fn (run A) [(value (-> A))] A
+  (match (cli/env "DX_EVAL_WATCH")
+    ((Some "1")
+      (do
+        (cli/print "+")
+        (let result (apply value)
+          (do
+            (cli/print "-")
+            result))))
+    (_ (apply value))))

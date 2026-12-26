@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 
 ; Reads the tree of visible rows and scalar leaves once.
@@ -5,7 +6,7 @@
 
 ; Displays the bounded tree and reports the outer length.
 (fn main [] unit/T
-  (match (value)
+  (match (value-call/run (lambda [] (value)))
     (null (constructor-preview/display-null))
     ((non-null row)
       (constructor-preview/display (lambda [preview] (constructor-preview/tree preview row)) :length (get row length)))))

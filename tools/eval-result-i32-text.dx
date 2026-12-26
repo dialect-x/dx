@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/result)
 (import std/text)
@@ -8,6 +9,6 @@
 ; Prints signed integer successes and quotes text errors.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((Ok n) (text/format "(Ok " n ")"))
       ((Err s) (text/format "(Err " (constructor-preview/quote preview s) ")"))))))

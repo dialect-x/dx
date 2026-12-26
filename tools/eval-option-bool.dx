@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/option)
 (import std/text)
@@ -8,6 +9,6 @@
 ; Displays a present boolean independently of the option tag.
 (fn main [] unit/T
   (constructor-preview/display (lambda [_]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((None) "(None)")
       ((Some flag) (text/format "(Some " flag ")"))))))

@@ -29,11 +29,14 @@ The [resident checker](../../tools/standalone-session.mjs) considers the entry s
 If either spans at least 32 KiB and the system has at least 1 GiB available, a project check starts with 256 MiB to hold its snapshot during an edit.
 Later edits keep the same worker and the [launcher tests](../../tests/local-compiler.mjs) check the threshold and low-memory behavior.
 
-On Linux amd64 with Bash 5 and procfs, a package without the native build host uses the [portable session host](../../tools/portable-session.sh) for direct layouts.
+On Linux amd64 with Bash 5 and procfs or Apple Silicon macOS with the system Bash, an installation without the native build host uses the [portable session host](../../tools/portable-session.sh) for direct layouts.
+On macOS the launcher opens two private pipes, unlinks their names and compares directory device and inode numbers between requests.
+The Linux launcher uses a coprocess and compares each directory with its open descriptor.
+Both launchers keep the selected compiler image for the lifetime of the session.
 A source checkout with only the compiler seed in `lib/` can also run `dx check --stdio FILE` and `dx build --stdio FILE` this way.
 The launcher builds the line reader on demand and selects the worker heap when the first request arrives.
 Run `tests/commands.sh checkout-check` for [dependency diagnostics, positions and overlays](../../tests/commands/checkout-check.sh).
-The session pins a private copy of the compiler and restarts the worker when the manifest appears or disappears or a granted directory changes identity.
+The session restarts the worker when the manifest appears or disappears or a granted directory changes identity.
 The [dX line reader](../../tools/session-line.dx) separates requests on LF, CRLF or CR and escapes backslashes and NUL bytes for the shell.
 The compiler handles checks in `session inspect` mode and resolves diagnostics using the original display paths.
 In `session publish` mode the [portable publisher](../../tools/publish-module.sh) reads the counted input names and Wasm bytes from a private pipe.

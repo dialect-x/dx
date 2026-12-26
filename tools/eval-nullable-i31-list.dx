@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/list)
 (import std/text)
@@ -8,7 +9,7 @@
 ; Displays signed 31-bit list elements and null references.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (constructor-preview/linked preview (value) (lambda [item]
+    (constructor-preview/linked preview (value-call/run (lambda [] (value))) (lambda [item]
       (match item
         (null "null")
         ((non-null n) (text/of-i32 (i32/from-i31 n)))))))))

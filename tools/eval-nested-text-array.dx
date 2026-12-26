@@ -1,3 +1,4 @@
+(import value-call)
 (import array-preview)
 
 ; Reads the checked nested array through the common reference type.
@@ -66,5 +67,5 @@
 
 ; Evaluates the expression once and visits only visible rows and strings.
 (fn main [] unit/T
-  (let items (value)
+  (let items (value-call/run (lambda [] (value)))
     (array-preview/display-nested-text (lambda [type] (load items type)))))

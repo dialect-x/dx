@@ -22,6 +22,10 @@
 (fn is-tag [(tag text/T)] bool/T
   (result/is-ok (version-of tag)))
 
+; Matches the exact version line distributed with the launcher to its candidate tag.
+(fn matches-version [(tag text/T) (source text/T)] bool/T
+  (and (is-tag tag) (text/= source (text/format tag "\n"))))
+
 (fn/private field [(line text/T) (separator text/T)] text/T
   (match (text/split-once line separator)
     ((Some {first name}) (text/trim name))
@@ -137,6 +141,8 @@
       ((:array "--candidate" tag) (if (is-tag tag) tag (do (fail "Expected vMAJOR.MINOR.PATCH") (trap))))
       (_ (do (fail "Usage: tools/check-milestones.sh [--candidate VERSION]") (trap)))))
     (notes (if (text/= candidate "") "" (read (text/format "releases/" candidate ".md"))))
+    (_ (if (or (text/= candidate "") (matches-version candidate (read "tools/version.txt")))
+      () (fail (text/format candidate " does not match tools/version.txt"))))
     (plan (read "docs/spec/milestones.md"))]
     (match (cli/read-stdin-text)
       ((Ok inventory)

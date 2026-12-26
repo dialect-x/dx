@@ -1,3 +1,4 @@
+(import value-call)
 (import std/cli)
 (import std/text)
 
@@ -6,4 +7,4 @@
 
 ; Promotes the result exactly before formatting it like the general evaluator.
 (fn main [] unit/T
-  (cli/println (text/format (text/of-f64 (f64/from-f32 (value))) " : f32/T")))
+  (cli/println (text/format (text/of-f64 (f64/from-f32 (value-call/run (lambda [] (value))))) " : f32/T")))

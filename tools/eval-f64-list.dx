@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/list)
 (import std/text)
@@ -8,4 +9,4 @@
 ; Displays visible elements with the same precision as a scalar result.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (constructor-preview/linked preview (value) (lambda [n] (text/of-f64 n))))))
+    (constructor-preview/linked preview (value-call/run (lambda [] (value))) (lambda [n] (text/of-f64 n))))))

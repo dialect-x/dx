@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 
 ; Reads an optional bounded tree rooted at a record, enum, list or pair.
@@ -5,6 +6,6 @@
 
 ; Displays the tree with the original type and truncation flag.
 (fn main [] unit/T
-  (match (value)
+  (match (value-call/run (lambda [] (value)))
     (null (constructor-preview/display-null))
     ((non-null node) (constructor-preview/display (lambda [preview] (constructor-preview/node preview node))))))

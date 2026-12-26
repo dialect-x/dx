@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/text)
 
@@ -7,6 +8,6 @@
 ; Displays a present pair or the absent constructor without reading any fields.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       (null "(None)")
       ((non-null item) (text/format "(Some " (constructor-preview/pair preview item) ")"))))))

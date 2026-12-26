@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 
 ; Matches a widened scalar payload in the checked constructor wrapper.
@@ -10,7 +11,7 @@
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
     (let/* [
-      (items (ref/cast (array/T (Nullable eq/T)) (value)))
+      (items (ref/cast (array/T (Nullable eq/T)) (value-call/run (lambda [] (value)))))
       (name (match (array/get items 0)
         ((non-null raw) (ref/cast text/T raw))
         (null (trap))))]

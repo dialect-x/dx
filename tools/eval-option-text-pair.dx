@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/option)
 (import std/pair)
@@ -9,7 +10,7 @@
 ; Quotes each side of a present pair with its own UTF-16 limit.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((None) "(None)")
       ((Some {first a second b})
         (text/format "(Some " (constructor-preview/text-pair preview a b) ")"))))))

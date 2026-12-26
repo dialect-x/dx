@@ -9,11 +9,19 @@ install_module() (
   if [[ $parent == "$output" ]]; then parent=.; fi
   parent=${parent:-/}
   [[ -d $parent && -n $leaf ]] || return 1
-  exec {fd}<"$parent" || return 1
-  target=/proc/self/fd/$fd/$leaf
   if [[ $library == yes && $leaf == dx.lock && $parent -ef "$directory" ]]; then return 1; fi
-  stage=$(mktemp -d "/proc/self/fd/$fd/.dx-build-XXXXXXXX") || return 1
-  trap 'rm -rf -- "$stage"' EXIT
+  local base
+  if apple_bundle; then
+    if [[ $parent != /* ]]; then parent=$PWD/$parent; fi
+    cd -P -- "$parent" || return 1
+    base=.
+  else
+    exec {fd}<"$parent" || return 1
+    base=/proc/self/fd/$fd
+  fi
+  target=$base/$leaf
+  stage=$(mktemp -d "$base/.dx-build-XXXXXXXX") || return 1
+  cleanup_on_exit "$stage"
   if [[ $format == wat ]]; then
     if ! wasm-tools print --name-unnamed < "$work/module.wasm" > "$stage/output" 2>| "$work/printer"; then
       return 2
@@ -27,22 +35,15 @@ install_module() (
     for input in "$entry" "$standalone" "${inputs[@]}"; do
       [[ -e $input && ! $target -ef $input ]] || return 1
     done
-    permissions=$(stat -c %a -- "$target") || return 1
+    if apple_bundle; then permissions=$(stat -f %Lp "$target") || return 1
+    else permissions=$(stat -c %a -- "$target") || return 1
+    fi
     printf -v permissions '%03o' "$((8#$permissions & 0777))"
     chmod "$permissions" "$stage/output" || return 1
   fi
-  same_session && [[ $parent -ef /proc/self/fd/$fd ]] || return 1
-  mv -fT -- "$stage/output" "$target"
+  same_session && [[ $parent -ef $base ]] || return 1
+  rename_output "$stage/output" "$target"
 )
-
-valid_module() {
-  local features
-  validate_core "$work/module.wasm" && return 0
-  core_binary < "$work/module.wasm" || return 1
-  runtime_features
-  wasmtime compile -O opt-level=0 -W "$features,exceptions=y" -o "$work/validated.cwasm" \
-    "$work/module.wasm" </dev/null >/dev/null 2>&1
-}
 
 # Consume counted bytes without letting the next public request reach the scalar evaluator.
 build_reply() {
@@ -63,13 +64,13 @@ build_reply() {
   head -c "$names" <&"$receive" >| "$work/inputs" &&
     head -c "$size" <&"$receive" >| "$work/module.wasm" &&
     IFS= read -r -d '' -n 1 end <&"$receive" && [[ $end == $'\n' ]] || return 1
-  [[ $(wc -c < "$work/inputs") == "$names" && $(wc -c < "$work/module.wasm") == "$size" ]] || return 1
+  [[ $(wc -c < "$work/inputs") -eq $names && $(wc -c < "$work/module.wasm") -eq $size ]] || return 1
   printf '\0' >> "$work/inputs" || return 1
   while IFS= read -r -d '' path; do
     [[ $path == /* ]] || return 1
     inputs+=("$path")
   done < "$work/inputs"
-  if ! valid_module; then
+  if ! validate_private_core "$work/module.wasm" >/dev/null 2>&1; then
     printf '%s\n' '{"ok":false,"diagnostic":"Invalid standalone Wasm output"}'
   elif install_module 2>/dev/null; then
     printf '%s\n' '{"ok":true}'

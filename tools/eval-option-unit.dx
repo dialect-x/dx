@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/option)
 
@@ -7,6 +8,6 @@
 ; Displays the constructor even though its payload has only one possible value.
 (fn main [] unit/T
   (constructor-preview/display (lambda [_]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((None) "(None)")
       ((Some _) "(Some ())")))))

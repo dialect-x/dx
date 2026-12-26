@@ -53,6 +53,7 @@ These tags run the full checks and skip the publication job.
 Pushing a `vMAJOR.MINOR.PATCH` tag starts the [release workflow](../../.github/workflows/compiler-release.yml) to build, verify and publish the candidate.
 The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
 It runs the [roadmap checker](../../tools/check-milestones.sh) with standalone Wasmtime before any native host SDK is available.
+The candidate tag must match the single version in [tools/version.txt](../../tools/version.txt).
 The [download tests](../../tests/release-downloads.sh) exercise the same command with a local GitHub fixture and check that only the selected candidate may have an unpublished tag.
 
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
@@ -70,6 +71,10 @@ The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 The [archive test](../../tests/release.sh) checks both published digests and the release channel before running two independent checks.
 The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
+On Linux amd64 and Apple Silicon both checks block Node, npm and npx while running the installed tools.
+The installer check runs the [shipment example](../../releases/v0.9.0.md) after an upgrade and again in a copy with all JavaScript files removed.
+Check both named tests before and after the edit, the changed command output, a locked Git dependency and a component target with providers.
+Keep the unmodified installation for the remaining upgrade checks.
 Verify that a wrong checksum and a failed sample program leave the existing launcher working and preserve the caller's directories.
 The external project builds the [component example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on both platforms.
 Run the generated component with Wasmtime and check both nonempty and empty results.

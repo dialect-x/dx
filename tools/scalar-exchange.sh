@@ -5,6 +5,13 @@ while read -r flag value; do
   options+=("$flag" "$value")
 done < "$tools/scalar-options.txt"
 
+# Keep a wall time limit on compilation and execution even without GNU timeout.
+if [[ $OSTYPE == darwin* ]]; then
+  scalar_deadline=(perl -e 'alarm 3; exec @ARGV; exit 125')
+else
+  scalar_deadline=(timeout --foreground -s KILL 3)
+fi
+
 # Only the wrapper and the temporary computation are visible to the engine.
 evaluate_scalar() {
   local kind=$1 status=0 result=ok file=$work/value bytes
@@ -13,13 +20,13 @@ evaluate_scalar() {
     (
       cd "$work" || exit 125
       ulimit -c 0 && ulimit -f 4 || exit 125
-      exec env -i PATH="$PATH" timeout --foreground -s KILL 3 wasmtime run "${options[@]}" \
+      exec env -i PATH="$PATH" "${scalar_deadline[@]}" wasmtime run "${options[@]}" \
         --preload expr=expression.wasm --invoke value "$tools/scalar-$kind.wat"
     ) </dev/null >| "$work/value" 2>| "$work/failure" || status=$?
   } 2>/dev/null
   case $status in
     0) ;;
-    124|137) result=timeout ;;
+    124|137|142) result=timeout ;;
     153) result=overflow ;;
     125|126|127) result=start ;;
     *) result=fail file=$work/failure ;;
@@ -45,7 +52,7 @@ scalar_reply() {
   count=$((count + 1))
   seen+=" $id "
   head -c "$size" >| "$work/expression.wasm" || return 2
-  [[ $(wc -c < "$work/expression.wasm") == "$size" ]] || return 2
+  [[ $(wc -c < "$work/expression.wasm") -eq $size ]] || return 2
   header=$(od -An -tx1 -N8 "$work/expression.wasm")
   [[ ${header//[[:space:]]/} == 0061736d01000000 ]] || return 2
   evaluate_scalar "$kind"

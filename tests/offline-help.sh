@@ -44,6 +44,55 @@ fi
   PATH=$index/bin "$index/dx" help std > "$work/names" 2> "$work/names.err"
   [[ ! -s $work/names.err ]]
   cmp "$work/expected" "$work/names"
+  # Only Bash and a checksum reader are available, even outside the toolchain.
+  if type -P sha256sum >/dev/null; then ln -s "$(type -P sha256sum)" "$index/bin/sha256sum"
+  else ln -s "$(type -P shasum)" "$index/bin/shasum"
+  fi
+  mkdir "$index/lib" "$work/another directory"
+  cd "$work/another directory"
+  unset DX_COMPILER
+  export DX_CACHE_DIR=$work/unused-cache
+  printf '\0asm\1\0\0\0' > "$index/lib/dx.wasm"
+  printf '\0asm\1\0\0\0\0\2\1x' > 'custom compiler.wasm'
+  seed=93a44bbb96c751218e4c00d479e4c14358122a389acca16205b1e4d0dc5f9476
+  custom=c50e86a2eac362a08107aabb3dfcba703070886e64810653a07b57c6da6a1307
+  printf 'v1.2.3 %s\n' "$seed" > "$index/tools/seed.txt"
+  version_line() {
+    local expected=$1
+    shift
+    PATH=$index/bin "$index/dx" --version "$@" >| actual 2>| err
+    [[ ! -s err && ! -e $DX_CACHE_DIR ]]
+    printf '%s\n' "$expected" | cmp - actual
+  }
+  bad_version() {
+    local status=0
+    PATH=$index/bin "$index/dx" --version "$@" >| actual 2>| err || status=$?
+    [[ $status == 2 && ! -s actual && ! -e $DX_CACHE_DIR ]]
+    grep -Fq 'readable' err
+  }
+  version_line "dX v1.2.3 sha256:$seed"
+  DX_COMPILER="$PWD/custom compiler.wasm" version_line "dX sha256:$custom"
+  DX_COMPILER=missing version_line "dX sha256:$custom" --compiler 'custom compiler.wasm'
+  DX_COMPILER=relative bad_version
+  DX_COMPILER="$PWD/missing.wasm" bad_version
+  DX_COMPILER="$PWD" bad_version
+  bad_version --compiler missing.wasm
+  chmod 000 'custom compiler.wasm'
+  if [[ ! -r 'custom compiler.wasm' ]]; then DX_COMPILER="$PWD/custom compiler.wasm" bad_version; fi
+  chmod 600 'custom compiler.wasm'
+  cp 'custom compiler.wasm' "$index/lib/dx.wasm"
+  version_line "dX sha256:$custom"
+  rm "$index/lib/dx.wasm"
+  bad_version
+  DX_COMPILER="$PWD/custom compiler.wasm" version_line "dX sha256:$custom"
+  if $package; then
+    read -r version < "$root/tools/version.txt"
+    if type -P sha256sum >/dev/null; then sum=$(sha256sum < "$root/lib/dx.wasm")
+    else sum=$(shasum -a 256 < "$root/lib/dx.wasm")
+    fi
+    [[ $(PATH=$index/bin "$root/dx" --version) == "dX $version sha256:${sum%% *}" ]]
+    [[ $(PATH=$index/bin DX_COMPILER="$PWD/custom compiler.wasm" "$root/dx" --version) == "dX sha256:$custom" ]]
+  fi
 )
 
 # Keep stdout and stderr byte-exact, including empty streams and final newlines.
@@ -62,6 +111,7 @@ capture_input() {
 shopt -s nocasematch
 export BASHOPTS
 capture overview help
+capture version-extra --version extra
 while IFS= read -r line; do
   if [[ $line =~ ^'  '([a-zA-Z0-9_]+)' ' ]]; then
     topic=${BASH_REMATCH[1]}

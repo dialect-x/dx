@@ -1,3 +1,4 @@
+(import value-call)
 (import std/cli)
 (import std/json)
 (import std/text)
@@ -9,6 +10,6 @@
 (fn main [] unit/T
   (match (cli/args)
     ((:array _ _ type)
-      (let shown (match (value) (null "null") ((non-null s) (json/quote s)))
+      (let shown (match (value-call/run (lambda [] (value))) (null "null") ((non-null s) (json/quote s)))
         (cli/println (text/format shown " : " type))))
     (_ (trap))))

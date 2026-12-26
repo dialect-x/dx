@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/array)
 
@@ -9,7 +10,7 @@
 
 ; Displays the snapshot with the original collection length and omission count.
 (fn main [] unit/T
-  (let snapshot (value)
+  (let snapshot (value-call/run (lambda [] (value)))
     (constructor-preview/display (lambda [preview]
       (constructor-preview/entries preview (get snapshot length) (ref/cast (array/T eq/T) (get snapshot items)) :label (ref/cast text/T (get snapshot label))))
       :length (get snapshot length))))

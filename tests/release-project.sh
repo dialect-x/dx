@@ -10,19 +10,21 @@ tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 saved_path=$PATH
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
   mkdir "$work/no-node"
   : > "$work/no-node/calls"
   cat > "$work/no-node/node" <<'BLOCK'
 #!/bin/sh
-echo "Unexpected Node invocation: $1" >> "${0%/*}/calls"
+echo "Unexpected invocation: $0 ${1-}" >> "${0%/*}/calls"
 exit 42
 BLOCK
   chmod +x "$work/no-node/node"
-  if (( BASH_VERSINFO >= 5 )); then export PATH="$work/no-node:$PATH"; fi
+  ln -s node "$work/no-node/npm"
+  ln -s node "$work/no-node/npx"
+  if [[ $OSTYPE == darwin* || $BASH_VERSINFO -ge 5 ]]; then export PATH="$work/no-node:$PATH"; fi
 fi
 bash "$tests/offline-help.sh" --package "$bundle"
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]]; then
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
   bash "$tests/portable-check.sh" "$bundle"
   bash "$tests/portable-test.sh" "$bundle"
   bash "$tests/markdown-discovery.sh" "$bundle"
@@ -37,12 +39,23 @@ export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"
 [[ $(command -v dx) == "$bundle/dx" ]]
 source "$tests/release-loop.sh"
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
+  (
+    work=$work/portable
+    mkdir "$work"
+    check_portable_example
+    check_evaluation "$bundle/lib/dx.wasm"
+    check_git_fetch "$bundle/lib/dx.wasm"
+    check_component_target "$bundle/lib/dx.wasm"
+  )
+fi
 check_component_example
 check_reader_example
 check_effect_example
 release_project
 expect 'two words' ./greet 'two words'
 expect --help ./greet --help
+expect --version ./greet --version
 dx check main.dx
 # Check an unsaved revision under the original entry name and return to disk.
 expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx <<'DX'
@@ -70,8 +83,8 @@ expect main.dx dx search -l 'answer/value' main.dx
 expect 'answer.dx:2:1: (fn value [] i32/T (+ 40 2))' dx select '(form fn value)' answer.dx
 dx build main.dx -o main.wasm
 expect 42 wasmtime main.wasm
-[[ -d $bundle/_build ]]
-rm -r -- "$bundle/_build"
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then [[ -d $bundle/_build ]]; fi
+if [[ -d $bundle/_build ]]; then rm -r -- "$bundle/_build"; fi
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 expect 42 dx run main.dx
 if [[ -s $work/no-node/calls ]]; then
@@ -92,7 +105,7 @@ if [[ ${2-} == --native ]]; then
       if (( BASH_VERSINFO >= 5 )); then
         bash "$tests/guest-output.sh" "$bundle" "$work/guest-output" --compare
       fi
-      check_effect_clock
+      check_effect_clock --native
       check_release_loop "$bundle/lib/dx.wasm"
       check_native_package "$bundle/lib/dx.wasm"
       if [[ -s $work/no-node/calls ]]; then

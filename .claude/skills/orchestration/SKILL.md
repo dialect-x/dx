@@ -59,6 +59,10 @@ When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `co
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
 For [WIT reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
 The archive ships prebuilt helpers and can pass even when the checkout cannot build them.
+For a [Bash 3.2 test run](../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
+An unset array in a subshell can leave the outer command reporting success without running a test.
+For a [line protocol](../../../tests/portable-check.sh) behind a shell, wait for a reply to CR before writing LF and include NUL followed by a digit.
+Compare the exact replies with the previous host because Bash can silently join the bytes on either side of NUL.
 For a [terminal interrupt](../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
 For an [installer change](../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.

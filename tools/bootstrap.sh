@@ -105,7 +105,8 @@ while IFS= read -r name; do
   outputs+=("eval-$name.wasm")
 done < "$repo/tools/eval-helpers.txt"
 (( ${#helpers[@]} ))
-cp -- "$repo/tools/unpack-builds.dx" "$repo/tools/bootstrap.dx" "$repo/tools/array-preview.dx" "$repo/tools/constructor-preview.dx" "${helpers[@]}" "$work/source/tools/"
+cp -- "$repo/tools/unpack-builds.dx" "$repo/tools/bootstrap.dx" "$repo/tools/array-preview.dx" "$repo/tools/constructor-preview.dx" \
+  "$repo/tools/value-call.dx" "${helpers[@]}" "$work/source/tools/"
 # An older emitter may need one generation before the command reaches a fixed point.
 command_build ../seed.wasm compiler/lookup.dx build ../first.wasm
 command_build ../first.wasm compiler/lookup.dx build ../output/dx.wasm

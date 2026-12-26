@@ -123,56 +123,62 @@ session=
 exec 3>&- 4<&-
 [[ $status == 1 ]]
 
-# The native distribution needs neither a Node executable nor the hosted evaluator.
+# Run the same terminal checks before and after installing the native host.
 tools/distribute.sh "$DX_COMPILER" "$work/installed"
 cd "$work/installed"
+unset DX_COMPILER
+
+check_value_session() {
+  export DX_TRACE="$work/$1-compiler"
+  start_session 'exec ./dx eval'
+  printf '7777\r' >&3
+  expect_reply $'7777\r\n\r\ndx> '
+  printf '(+ 1\r' >&3
+  expect_reply $'(+ 1\r\n... '
+  printf '2)\r' >&3
+  expect_reply $'2)\r\n3 : i32/T\r\ndx> '
+  printf '(i32// 1 0)\r' >&3
+  expect_reply $'(i32// 1 0)\r\ndivide by zero\r\ndx> '
+
+  # An interrupt during compilation must also cancel a loop once its module arrives.
+  stopped=$(<"$DX_TRACE")
+  kill -STOP "$stopped"
+  printf '(while true ())\r' >&3
+  expect_reply $'(while true ())\r\n'
+  printf '\003' >&3
+  expect_reply $'\r\n' interrupt
+  kill -INT "$stopped"
+  kill -CONT "$stopped"
+  stopped=
+  expect_reply 'dx> '
+  printf '42\r' >&3
+  expect_reply $'42\r\n42 : i32/T\r\ndx> '
+
+  for expression in '(while true ())' '(do (while true ()) (array/literal _ 1))'; do
+    printf '%s\r' "$expression" >&3
+    expect_reply "$expression"$'\r\n'
+    sleep 0.2
+    printf '\003' >&3
+    expect_reply $'^C\r\ndx> '
+    printf '(array/literal _ "ok")\r' >&3
+    expect_reply $'(array/literal _ "ok")\r\n["ok"] : (array/T text/T)\r\ndx> '
+  done
+  [[ $(wc -l <"$DX_TRACE") == 1 ]]
+  finish_session 0
+
+  start_session 'exec ./dx eval --timeout 50 --import std/text'
+  printf '(while true ())\r' >&3
+  expect_reply $'(while true ())\r\nexecution timed out after 50 ms\r\ndx> '
+  printf '(text/builder)\r' >&3
+  expect_reply $'(text/builder)\r\n"" : text/Builder\r\ndx> '
+  finish_session 0
+}
+
+check_value_session portable
 tools/test-host.sh --install
 [[ ! -e tools/eval.mjs && ! -e tools/eval-runtime.mjs ]]
-unset DX_COMPILER
-export DX_TRACE="$work/value-compiler"
-start_session 'exec ./dx eval'
+check_value_session native
 unset -f history
-printf '7777\r' >&3
-expect_reply $'7777\r\n\r\ndx> '
-printf '(+ 1\r' >&3
-expect_reply $'(+ 1\r\n... '
-printf '2)\r' >&3
-expect_reply $'2)\r\n3 : i32/T\r\ndx> '
-printf '(i32// 1 0)\r' >&3
-expect_reply $'(i32// 1 0)\r\ndivide by zero\r\ndx> '
-
-# An interrupt during compilation must also cancel a loop once its module arrives.
-stopped=$(<"$DX_TRACE")
-kill -STOP "$stopped"
-printf '(while true ())\r' >&3
-expect_reply $'(while true ())\r\n'
-printf '\003' >&3
-expect_reply $'\r\n' interrupt
-kill -INT "$stopped"
-kill -CONT "$stopped"
-stopped=
-expect_reply 'dx> '
-printf '42\r' >&3
-expect_reply $'42\r\n42 : i32/T\r\ndx> '
-
-for expression in '(while true ())' '(do (while true ()) (array/literal _ 1))'; do
-  printf '%s\r' "$expression" >&3
-  expect_reply "$expression"$'\r\n'
-  sleep 0.2
-  printf '\003' >&3
-  expect_reply $'^C\r\ndx> '
-  printf '(array/literal _ "ok")\r' >&3
-  expect_reply $'(array/literal _ "ok")\r\n["ok"] : (array/T text/T)\r\ndx> '
-done
-[[ $(wc -l <"$DX_TRACE") == 1 ]]
-finish_session 0
-
-start_session 'exec ./dx eval --timeout 50 --import std/text'
-printf '(while true ())\r' >&3
-expect_reply $'(while true ())\r\nexecution timed out after 50 ms\r\ndx> '
-printf '(text/builder)\r' >&3
-expect_reply $'(text/builder)\r\n"" : text/Builder\r\ndx> '
-finish_session 0
 
 # Check exit status and both channels against the same installation with Node blocked.
 expect_eval() {

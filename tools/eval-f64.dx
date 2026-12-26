@@ -1,3 +1,4 @@
+(import value-call)
 (import std/cli)
 (import std/text)
 
@@ -6,4 +7,4 @@
 
 ; Displays the result with its shortest round-trip decimal representation.
 (fn main [] unit/T
-  (cli/println (text/format (text/of-f64 (value)) " : f64/T")))
+  (cli/println (text/format (text/of-f64 (value-call/run (lambda [] (value)))) " : f64/T")))

@@ -1,3 +1,4 @@
+(import value-call)
 (import array-preview)
 (import std/text)
 
@@ -6,6 +7,6 @@
 
 ; Displays visible elements with the same precision as a scalar result.
 (fn main [] unit/T
-  (let items (value)
+  (let items (value-call/run (lambda [] (value)))
     (array-preview/display "(array/T f64/T)" (array/length items)
       (lambda [i] (text/of-f64 (array/get items i))))))

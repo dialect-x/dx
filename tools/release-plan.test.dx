@@ -33,6 +33,14 @@
     (! (release-plan/is-tag "v1.2.3+build"))
     (! (release-plan/is-tag "v1.2.3/other"))))
 
+(test "the distributed launcher has one exact candidate version"
+  (and
+    (release-plan/matches-version "v0.11.0" "v0.11.0\n")
+    (! (release-plan/matches-version "v0.11.0" "v0.10.0\n"))
+    (! (release-plan/matches-version "v0.11.0" "v0.11.0"))
+    (! (release-plan/matches-version "v0.11.0" "v0.11.0\nv0.12.0\n"))
+    (! (release-plan/matches-version "v0.11.0-rc.1" "v0.11.0-rc.1\n"))))
+
 (test "a candidate can be checked before tagging, during the build and before closing its milestone"
   (let/* [
     (tag (text/format (history) "v0.5.0\ttag\n"))

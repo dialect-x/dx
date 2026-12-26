@@ -34,6 +34,37 @@ expression_compiler() {
   IFS= read -r _ || return 1
   exec "$@"
 }
+# The Wasmtime CLI arms its epoch deadline after loading imports.
+# A timed preload with a reference global can therefore trap before calling the expression.
+# Watch only the interval marked by the bundled display helper.
+expression_display() {
+  local -a command=("${wasm_runner[@]}")
+  if [[ -n $deadline && -n $portable ]]; then
+    command=(perl -e '
+      use strict;
+      my $ms = shift;
+      my $pid = open(my $stream, "-|", @ARGV) or die "Cannot start display: $!\n";
+      my $flags = "";
+      vec($flags, fileno($stream), 1) = 1;
+      my $marker;
+      if (sysread($stream, $marker, 1) && $marker eq "+") {
+        my $ready = select($flags, undef, undef, $ms / 1000);
+        if ($ready == 0) {
+          kill 9, $pid;
+          close $stream;
+          die "execution timed out after $ms ms\n";
+        }
+        if ($ready > 0 && sysread($stream, $marker, 1) && $marker eq "-") {
+          print while <$stream>;
+          exit(close($stream) ? 0 : 1);
+        }
+      }
+      close($stream) or exit 1;
+      die "Missing display markers\n";
+    ' "$deadline" "${wasm_runner[@]}" --env DX_EVAL_WATCH=1)
+  fi
+  "${command[@]}" --preload "expr=$work/value.wasm" "$@"
+}
 # Read the checked module from stdin and use descriptor 3 only for scalar replies.
 expression_reply() {
   local -a guest=("${wasm_runner[@]}")
@@ -45,7 +76,7 @@ expression_reply() {
     [[ -z $text_limit || $text_limit =~ ^[1-9][0-9]*$ ]] || return 1
     exec 3>&-
     cat >"$work/value.wasm" || return 1
-    if [[ -n $deadline ]]; then
+    if [[ -n $deadline && -z $portable ]]; then
       local status=0
       "$repo/lib/test-host" --timed-display "$deadline" "$repo/lib/eval-$helper.wasm" \
         "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} <"$work/value.wasm" || status=$?
@@ -55,7 +86,7 @@ expression_reply() {
       fi
       return "$status"
     fi
-    if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" \
+    if ! expression_display "$repo/lib/eval-$helper.wasm" \
         "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} </dev/null 2>"$work/trap"; then
       scalar_trap >&2
       return 1
@@ -83,6 +114,78 @@ expression_reply() {
   exec 3>&-
   cat
 }
+# An interrupt can arrive while the compiler is still preparing the checked module.
+expression_header() {
+  local status
+  while :; do
+    status=0
+    IFS= read -r reply <&4 || status=$?
+    if (( status != 130 )); then return "$status"; fi
+  done
+}
+
+# Consume exactly one module before acknowledging a cancelled expression.
+expression_exchange() {
+  local tag fields bytes value kind
+  local -a args guest=("${wasm_runner[@]}")
+  if [[ -n $deadline ]]; then guest+=(-W "timeout=${deadline}ms"); fi
+  expression_header || return 1
+  case $reply in
+    reply|skip|\{*) ;;
+    *)
+      tag=${reply%% *}
+      fields=${reply#* }
+      IFS=$'\t' read -r -a args <<<"$fields"
+      bytes=${args[0]-}
+      [[ $bytes =~ ^[1-9][0-9]{0,8}$ ]] || return 1
+      head -c "$bytes" <&4 >"$work/value.wasm" || return 1
+      [[ $(wc -c <"$work/value.wasm") -eq $bytes ]] || return 1
+      if [[ $tag == scalar ]]; then
+        kind=value
+        args=("${guest[@]}" --invoke value "$work/value.wasm")
+      else
+        [[ $tag =~ ^[a-z][a-z0-9-]*$ && " $helpers " == *" $tag "* ]] || return 1
+        kind=display
+        args=(expression_display "$repo/lib/eval-$tag.wasm" "${args[@]:1}")
+      fi
+      if [[ -n $interrupted ]]; then
+        kind=trap
+        value=interrupted
+      elif ! value=$("${args[@]}" </dev/null 3>&- 4<&- 2>"$work/trap"); then
+        kind=trap
+        if [[ -n $interrupted ]]; then value=interrupted
+        else value=$(scalar_trap)
+        fi
+        value=${value%%$'\n'*}
+      fi
+      printf '%s %s\n' "$kind" "$value" >&3 || return 1
+      expression_header || return 1 ;;
+  esac
+}
+
+# A portable value session keeps the compiler warm and starts Wasmtime for each checked module.
+# The guest inherits neither the compiler's standard library grant nor its input pipe.
+expression_stream() (
+  local line reply status=0 send receive interrupted=
+  open_worker_pipes "$@" || exit 1
+  trap 'exec 3>&- 4<&-; wait "$worker" || :' EXIT
+  # Restore the backslashes and NUL bytes escaped by the dX session reader.
+  while IFS= read -r line; do
+    builtin printf '%b\n' "$line" >&3 || exit 1
+    expression_exchange || exit 1
+    case $reply in
+      skip) ;;
+      'print '*) printf '%s\n' "${reply#print }" ;;
+      \{*) printf '%s\n' "$reply" ;;
+      *) echo 'Invalid evaluation reply' >&2; exit 1 ;;
+    esac
+  done
+  trap - EXIT
+  exec 3>&- 4<&-
+  wait "$worker" || status=$?
+  if (( status == 3 )); then status=1; fi
+  exit "$status"
+)
 expression_once() {
   local pid input output status=0 reply=0
   local -a statuses
@@ -121,7 +224,11 @@ expression_edit() {
   local result=0
   editing=1
   stty intr undef eol '^C'
-  IFS= read -er -i "$prefix" -d $'\r' -p "$prompt" line 2>&1 || result=$?
+  if (( BASH_VERSINFO[0] < 4 )); then
+    IFS= read -er -d $'\r' -p "$prompt" line 2>&1 || result=$?
+  else
+    IFS= read -er -i "$prefix" -d $'\r' -p "$prompt" line 2>&1 || result=$?
+  fi
   prefix=
   stty "$settings"
   editing=
@@ -131,7 +238,7 @@ expression_edit() {
 
 # Queue the cancellation after the expression so the watchdog can interrupt that value.
 expression_cancel_value() {
-  if [[ -z $type && -n $submitted && $interrupted == pending ]]; then
+  if [[ -z $portable$type && -n $submitted && $interrupted == pending ]]; then
     interrupted=sent
     printf ':cancel\n' >&3
   fi
@@ -150,13 +257,19 @@ expression_terminal() {
   local LC_ALL=$terminal_locale pid input output line pasted= reply prompt='dx> ' interrupted= status=0
   local greeting=DXTYPE1
   if [[ -z $type ]]; then greeting=DXVALUE1; fi
-  coproc expression_compiler "$@" 2>"$work/error"
-  pid=$COPROC_PID
-  input=${COPROC[1]}
-  output=${COPROC[0]}
-  exec 3>&"$input" 4<&"$output"
-  exec {input}>&- {output}<&-
-  printf '\n' >&3
+  if [[ -n $portable ]]; then
+    local worker send receive
+    open_worker_pipes "$@" 2>"$work/error" || return 1
+    pid=$worker
+  else
+    coproc expression_compiler "$@" 2>"$work/error"
+    pid=$COPROC_PID
+    input=${COPROC[1]}
+    output=${COPROC[0]}
+    exec 3>&"$input" 4<&"$output"
+    exec {input}>&- {output}<&-
+    printf '\n' >&3
+  fi
   if ! IFS= read -r reply <&4 || [[ $reply != "$greeting" ]]; then
     exec 3>&- 4<&-
     wait "$pid" || :
@@ -191,7 +304,7 @@ expression_terminal() {
     expression_cancel_value
     # Ctrl+C just after Enter may already be queued as a complete terminal record.
     # Preserve complete lines typed ahead while terminal settings were changing.
-    while [[ -z $interrupted ]] && read -t 0 && IFS= read -r -n 1 -t 0.1 key; do
+    while [[ -z $interrupted && $BASH_VERSINFO -ge 5 ]] && read -t 0 && IFS= read -r -n 1 -t 0.1 key; do
       if [[ $key == $'\003' ]]; then expression_interrupt; break; fi
       if [[ -z $key || $key == $'\r' ]]; then
         pasted+=$prefix$'\n'
@@ -202,15 +315,20 @@ expression_terminal() {
     done
     # Drain an in-flight reply before clearing the compiler's pending source.
     while :; do
-      status=0
-      IFS= read -r -d '' reply <&4 || status=$?
-      if ((status == 130)); then continue; fi
+      if [[ -n $portable && -z $type ]]; then
+        expression_exchange && [[ $reply == reply ]] || { status=1; break 2; }
+      fi
+      while :; do
+        status=0
+        IFS= read -r -d '' reply <&4 || status=$?
+        if ((status != 130)); then break; fi
+      done
       if ((status)); then break 2; fi
       [[ -n $interrupted ]] || break
       interrupted=
       prefix=
       pasted=
-      if [[ -n $type ]]; then printf ':cancel\n' >&3 || { status=1; break 2; }; fi
+      if [[ -n $portable$type ]]; then printf ':cancel\n' >&3 || { status=1; break 2; }; fi
     done
     prompt='dx> '
     case $reply in
@@ -241,7 +359,7 @@ expression_usage() {
 
 expression_query() {
   local terminal_locale=${LC_ALL-}
-  local compiler type= deadline= status=0 work native= LC_ALL=C
+  local compiler type= deadline= status=0 work native= portable= LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
     if [[ -z ${2-} ]]; then echo '--compiler requires FILE.wasm' >&2; exit 1; fi
@@ -279,10 +397,13 @@ expression_query() {
     expression_usage "$@"
   fi
   local lines= terminal=
-  if [[ $# == 0 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -d /dev/stdin ]]; then
+  if [[ ! -f $repo/tools/bootstrap.sh && ( $OSTYPE == darwin* ||
+        ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -x $repo/lib/test-host ) ) ]] &&
+      commands_available head od wc mkfifo; then portable=1; fi
+  if [[ $# == 0 && ( -n $portable || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ) && ! -d /dev/stdin ]]; then
     lines=1
     if [[ -t 0 && -t 1 ]]; then
-      [[ ${BASH_VERSINFO[0]} -ge 5 ]] && type -P stty >/dev/null || return 0
+      [[ -n $portable || $BASH_VERSINFO -ge 5 ]] && type -P stty >/dev/null || return 0
       terminal=1
       set -- --terminal
     else
@@ -292,9 +413,11 @@ expression_query() {
   [[ $# == 1 && ( $1 != --stdio || ! -d /dev/stdin ) ]] || return 0
   local -a runtime=()
   if [[ -z $type ]]; then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
-    if [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host ]]; then native=1; fi
-    if [[ -n $lines || $1 == --stdio ]]; then
+    [[ -n $portable || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] || return 0
+    if [[ -n $portable || ( -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host ) ]]; then native=1; fi
+    if [[ -n $portable ]]; then
+      if [[ $1 == --stdio ]]; then set -- --stream; fi
+    elif [[ -n $lines || $1 == --stdio ]]; then
       [[ -n $native && ! -L $repo/lib/dx.wasm ]] || return 0
       [[ ! -f $repo/tools/bootstrap.sh || -f $repo/lib/test-host.inputs ]] || return 0
       if [[ -n $terminal ]]; then
@@ -318,8 +441,8 @@ expression_query() {
   type -P wasmtime >/dev/null || return 0
   local -a eval_engine=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432)
   local -a verify=(--check-eval)
-  if [[ -z $terminal && $compiler_choice == explicit && ( -n $lines || $1 == --stdio ) ]]; then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
+  if [[ -z $terminal && $compiler_choice == explicit && ( -n $lines || $1 == --stdio || $1 == --stream ) ]]; then
+    [[ -n $portable || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] || return 0
     # A checkout seed may predate the protocol, while the packaged command matches the launcher.
     local bundled=$repo/lib/dx.wasm
     if [[ -f $repo/tools/bootstrap.sh ]] && (( ${#runtime[@]} )); then
@@ -358,7 +481,7 @@ expression_query() {
     query=eval-once
     local name path helpers= list=$repo/tools/eval-helpers.txt
     # Timed displays need a host that can interrupt just the imported value call.
-    if [[ -n $deadline && ${#runtime[@]} == 0 ]] && { [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]] ||
+    if [[ -z $portable && -n $deadline && ${#runtime[@]} == 0 ]] && { [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]] ||
        { [[ -f $repo/tools/bootstrap.sh ]] && ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; }; then
       list=
     fi
@@ -395,6 +518,11 @@ expression_query() {
     exit "$status"
   fi
   if [[ -z $type ]]; then
+    if [[ -n $portable && ( -n $lines || $1 == --stream ) ]]; then
+      set -o pipefail
+      "${wasm_runner[@]}" "$repo/lib/session-line.wasm" | expression_stream "${run[@]}" || status=$?
+      exit "$status"
+    fi
     expression_once "${run[@]}"
     rm -rf -- "$work"
     trap - EXIT

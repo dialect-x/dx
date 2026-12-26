@@ -8,12 +8,11 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 ## Quick install
 
 Install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user with Bash and [Wasmtime 48](#quick-start).
-On Linux amd64, the installer can use [wasm-tools](https://github.com/bytecodealliance/wasm-tools) in place of Node.js 26.
-The v0.3.0 bundle still requires Node.js 26 for `dx upgrade`.
-To [upgrade from v0.3.0](docs/guide/installation.md#upgrading-from-v030) without Node, rerun the installer below.
+Use Bash 5 and [wasm-tools](https://github.com/bytecodealliance/wasm-tools) on Linux amd64 or the system Bash and Perl on Apple Silicon macOS to install and use dX without Node.
+Other Linux hosts require Node.js 26.
+To [upgrade from v0.3.0](docs/guide/installation.md#upgrading-from-v030) or an Apple Silicon release before v0.9.0 without Node, rerun the installer below.
 For projects from v0.3.0 or v0.4.0, [rename library manifests](docs/guide/installation.md#upgrading-older-libraries) to `lib.dx` when upgrading to v0.5.0 or later.
-Other Linux hosts and Apple Silicon macOS require Node.js 26.
-See the [installation guide](docs/guide/installation.md) for commands that still use Node.
+See the [installation guide](docs/guide/installation.md#working-without-node) for portable commands and the Linux native hosts.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash
@@ -22,6 +21,7 @@ dx help
 ```
 
 Browse the standard library offline with `dx help std`.
+Run [`dx --version`](docs/guide/installation.md#identify-the-compiler) to print the selected compiler's SHA-256 and its release when known.
 Search with `dx help --search map` and open a function’s signature and documentation with `dx help std/array/map`.
 Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list public function signatures.
 Use `dx help run` for command options.

@@ -1,3 +1,4 @@
+(import value-call)
 (import std/cli)
 (import std/text)
 
@@ -6,6 +7,6 @@
 
 ; Displays null references and signed 31-bit results from a single expression call.
 (fn main [] unit/T
-  (cli/println (text/format (match (value)
+  (cli/println (text/format (match (value-call/run (lambda [] (value)))
     (null "null")
     ((non-null n) (text/of-i32 (i32/from-i31 n)))) " : (Nullable i31/T)")))

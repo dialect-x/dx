@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/option)
 (import std/text)
@@ -8,6 +9,6 @@
 ; Quotes a present string using the nested text limit.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (match (value)
+    (match (value-call/run (lambda [] (value)))
       ((None) "(None)")
       ((Some s) (text/format "(Some " (constructor-preview/quote preview s) ")"))))))

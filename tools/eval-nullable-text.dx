@@ -1,3 +1,4 @@
+(import value-call)
 (import std/cli)
 (import std/json)
 (import std/text)
@@ -7,7 +8,7 @@
 
 ; Quotes present text and displays a null reference without quotes.
 (fn main [] unit/T
-  (let result (value)
+  (let result (value-call/run (lambda [] (value)))
     (cli/println (text/format
       (if (ref/is-null result) "null" (json/quote (ref/require-non-null result)))
       " : (Nullable text/T)"))))

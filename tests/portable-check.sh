@@ -17,11 +17,11 @@ printf '%s\n' '(library "numbers" (expose api))' > dependency/lib.dx
 printf '%s\n' '(fn value [] i32/T 42)' > dependency/api.dx
 cp "$root/lib/dx.wasm" pinned.wasm
 start_session() {
-  coproc CLIENT { exec "$root/dx" "$@" 2>| errors; }
-  pid=$CLIENT_PID
-  input=${CLIENT[1]} output=${CLIENT[0]}
-  exec 3>&"$input" 4<&"$output"
-  exec {input}>&- {output}<&-
+  mkfifo requests replies
+  "$root/dx" "$@" < requests > replies 2>| errors &
+  pid=$!
+  exec 3>requests 4<replies
+  rm requests replies
 }
 finish_session() {
   if IFS= read -r extra <&4; then echo "Unexpected reply $extra" >&2; exit 1; fi
@@ -36,6 +36,17 @@ reply() {
 }
 ok='{"ok":true}'
 bad='{"ok":false,"diagnostic":'
+start_session eval --stdio
+# Respond to CR immediately and keep embedded NUL distinct from the following digit.
+printf '21\r' >&3
+reply '{"ok":true,"type":"i32/T","value":"21"}'
+printf '\n4\0002\r\n"\\n"\n42' >&3
+exec 3>&-
+reply "$bad\"<eval>:1:1: unbound name '4\\u00002'\"}"
+reply '{"ok":true,"type":"text/T","value":"\"\\n\""}'
+reply '{"ok":true,"type":"i32/T","value":"42"}'
+finish_session
+
 start_session check --compiler "$work/pinned.wasm" --workspace . --stdio project/main.dx
 # CR must deliver the first request before the optional LF arrives.
 printf 'check\r' >&3
@@ -96,7 +107,9 @@ exec 3>&-
 reply "$ok"
 finish_session
 cmp saved.wasm result.wasm
-[[ $(stat -c %a result.wasm) == 640 ]]
+if [[ $OSTYPE == darwin* ]]; then [[ $(stat -f %Lp result.wasm) == 640 ]]
+else [[ $(stat -c %a result.wasm) == 640 ]]
+fi
 
 # Verify reuse independently of the responses and keep the compiler pinned through edits.
 engine=$(type -P wasmtime)

@@ -1465,6 +1465,24 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Exercise the published edit with a fresh cache and verify both sides of the change.
+check_portable_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.9.0.md
+  local results=$'ok shipment.dx · a full box\nok shipment.dx · one more item\n2 passed, 0 failed, 0 file errors'
+  mkdir "$work/portable example"
+  cd "$work/portable example"
+  export DX_CACHE_DIR="$PWD/cache"
+  expect '3 : i32/T' dx eval '(i32// (+ 25 11) 12)'
+  release_example "$page" dx > shipment.dx
+  expect "$results" dx test shipment.dx
+  expect 3 dx run shipment.dx
+  dx select --check --write '(replace (exact (boxes 25)) (boxes 37))' shipment.dx
+  dx check shipment.dx
+  dx build shipment.dx -o shipment.wasm
+  expect 4 wasmtime shipment.wasm
+  expect "$results" dx test shipment.dx
+)
+
 # Check a pure conversion and a clock reading through the same imported helper.
 check_effect_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.8.0.md
@@ -1487,15 +1505,17 @@ check_effect_example() (
   if dx check --workspace . demo/denied.dx > out 2> error; then exit 1; fi
   [[ ! -s out ]]
   grep -Fq 'cannot verify :effects []: deadline -> pipeline/chain -> from-now -> clock/read-nanoseconds -> wasi:clocks/monotonic-clock@0.2.0.now' error
-  if [[ ${1-} == --native ]]; then check_effect_clock; fi
+  check_effect_clock "${1-}"
 )
 
-# Exercise runtime grants once the release has installed its native command host.
+# Identify the clock import before selecting a runtime and check the grant on the native host.
 check_effect_clock() (
+  local result=${1:-portable}
   cd "$work/effect example"
-  if dx run --workspace . demo/delay.dx > denied 2> missing; then exit 1; fi
-  [[ ! -s denied ]]
-  grep -Fxq 'Monotonic clock access requires --allow-clock' missing
+  if dx run --workspace . demo/delay.dx > "denied.$result" 2> "missing.$result"; then exit 1; fi
+  [[ ! -s denied.$result ]]
+  grep -Fxq 'Monotonic clock access requires --allow-clock' "missing.$result"
+  if [[ $result != --native ]]; then exit 0; fi
   dx run --workspace . --allow-clock demo/delay.dx > deadlines
   awk 'NR == 1 && $0 == "1000000" { delay = 1 }
        NR == 2 && /^[0-9]+$/ && $0 >= 1000000 { clock = 1 }
@@ -1937,6 +1957,121 @@ check_uncached_commands() (
   done
 )
 
+# Run the installed evaluation cases against both the native and portable display hosts.
+check_evaluation() {
+  printf '(path/resolve "a"\n "b")\n(\n:cancel\ntrue\n' |
+    expect $'text/T\nbool/T' dx eval --type --import std/path
+  printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --type --stdio
+  printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --compiler "$1" --type --stdio
+  printf '(+ 20\n22)\n' | expect '42 : i32/T' dx eval --compiler "$1"
+  printf 'false\n' | DX_COMPILER="$1" expect '{"ok":true,"type":"bool/T","value":"false"}' dx eval --stdio
+  printf '%s\n' '(vector/with-capacity 32 99)' '(vector/single (ref/null text/T))' '(vector/single "🌱")' |
+    expect '(vector) : (vector/T i32/T)
+(vector null) : (vector/T (Nullable text/T))
+(vector "🌱") : (vector/T text/T)' dx eval --import std/vector
+  expect '(Some null) : (option/T (Nullable i31/T))' dx eval --import std/option \
+    '(variant (option/T (Nullable i31/T)) Some (ref/null i31/T))'
+  printf '%s\n' '(variant (option/T (Nullable text/T)) None)' \
+    '(variant (option/T (Nullable text/T)) Some (ref/null text/T))' \
+    '(variant (option/T (Nullable text/T)) Some (ref/nullable "null"))' |
+    expect '(None) : (option/T (Nullable text/T))
+(Some null) : (option/T (Nullable text/T))
+(Some "null") : (option/T (Nullable text/T))' dx eval --import std/option
+  expect '(Some -1073741824) : (option/T i31/T)' dx eval --import std/option \
+    '(variant (option/T i31/T) Some (i31/from-i32 1073741824))'
+  printf '%s\n' '(variant (option/T i31/T) None)' '(variant (option/T i31/T) Some (i31/from-i32 -1073741825))' |
+    expect $'(None) : (option/T i31/T)\n(Some 1073741823) : (option/T i31/T)' dx eval --import std/option
+  printf '%s\n' '(variant (option/T bool/T) Some false)' '(variant (option/T bool/T) None)' |
+    expect '{"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(Some false)"}
+{"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(None)"}' dx eval --import std/option --stdio
+  printf '42\r\n(text/parse-i32 "7")\n(array/literal i32/T 1 2)\n(i32// 1 0)\nfalse' |
+    expect '{"ok":true,"type":"i32/T","value":"42"}
+{"ok":true,"type":"(std/option/T i32/T)","truncated":false,"value":"(Some 7)"}
+{"ok":true,"type":"(array/T i32/T)","truncated":false,"length":2,"value":"[1 2]"}
+{"ok":false,"diagnostic":"divide by zero"}
+{"ok":true,"type":"bool/T","value":"false"}' dx eval --import std/text --stdio
+  printf '; ignored\r\n(+ 20\r 22)\n(\n:cancel\n(text/parse-i32\n "7")\n(array/literal i32/T 1 2)\nfalse' |
+    expect $'42 : i32/T\n(Some 7) : (std/option/T i32/T)\n[1 2] : (array/T i32/T)\nfalse : bool/T' dx eval --import std/text
+  expect '(Pair "left" "right") : (pair/T text/T text/T)' dx eval --import std/pair '(pair/make "left" "right")'
+  expect '(list -9223372036854775808) : (list/T i64/T)' dx eval --import std/list \
+    '(list/prepend (i64/literal "-9223372036854775808") (list/empty))'
+  expect '(list 0.10000000149011612) : (list/T f32/T)' dx eval --import std/list \
+    '(list/prepend (f32/literal "0.1") (list/empty))'
+  printf '%s\n' '(list/of-array (array/literal f64/T (f64/literal -0.0) (f64/from-bits 2146435072 0)))' |
+    expect '(list -0 Infinity) : (list/T f64/T)' dx eval --import std/list
+  expect '(list -1) : (list/T i31/T)' dx eval --import std/list '(list/prepend (i31/from-i32 2147483647) (list/empty))'
+  expect '(list null -1073741824) : (list/T (Nullable i31/T))' dx eval --import std/list \
+    '(list/of-array (array/literal (Nullable i31/T) (ref/null i31/T) (ref/nullable (i31/from-i32 1073741824))))'
+  printf '%s\n' '(list/of-array (array/literal (Nullable text/T) (ref/null text/T) (ref/nullable "null")))' |
+    expect '(list null "null") : (list/T (Nullable text/T))' dx eval --import std/list
+  expect '(list false true) : (list/T bool/T)' dx eval --import std/list '(list/of-array (array/literal bool/T false true))'
+  printf '(list/prepend () (list/empty))\n' | expect '(list ()) : (list/T unit/T)' dx eval --import std/list
+  expect '(list -1 0 1) : (list/T i32/T)' dx eval --import std/list '(list/of-array (array/literal i32/T -1 0 1))'
+  printf '(list/prepend "π" (list/empty))\n' | expect '(list "π") : (list/T text/T)' dx eval --import std/list
+  expect '42 : i32/T' dx eval '(+ 20 22)'
+  expect '-1073741824 : i31/T' dx eval '(i31/from-i32 1073741824)'
+  expect 'null : (Nullable i31/T)' dx eval '(ref/null i31/T)'
+  expect '[[() ()]] : (array/T (immutable-array/T unit/T))' dx eval \
+    '(array/literal _ (immutable-array/literal _ () ()))'
+  expect '[[null 0]] : (immutable-array/T (array/T (Nullable i31/T)))' dx eval \
+    '(immutable-array/literal _ (array/literal _ (ref/null i31/T) (ref/nullable (i31/from-i32 0))))'
+  expect '[[true false]] : (immutable-array/T (array/T bool/T))' dx eval \
+    '(immutable-array/literal _ (array/literal _ true false))'
+  expect '[[-0 NaN]] : (array/T (immutable-array/T f64/T))' dx eval \
+    '(array/literal _ (immutable-array/literal _ (f64/literal -0.0) (f64/from-bits -1 -1)))'
+  expect '[[null "π"]] : (array/T (immutable-array/T (Nullable text/T)))' dx eval \
+    '(array/literal _ (immutable-array/literal _ (ref/null text/T) (ref/nullable "π")))'
+  expect '[[] [-1]] : (array/T (immutable-array/T i64/T))' dx eval \
+    '(array/literal _ (immutable-array/literal i64/T) (immutable-array/literal _ (i64/literal "-1")))'
+  printf '%s\n' '(array/repeat (array/repeat 7 8) 3)' | \
+    expect '{"ok":true,"type":"(array/T (array/T i32/T))","truncated":true,"length":3,"value":"[[7 7 7 7 7 7 7 7] [7 7 7 7 7 7 … 2 more] … 1 more]"}' dx eval --stdio
+  expect '[-1] : (array/T i31/T)' dx eval '(array/literal _ (i31/from-i32 2147483647))'
+  expect '[null 0] : (immutable-array/T (Nullable i31/T))' dx eval '(immutable-array/literal _ (ref/null i31/T) (ref/nullable (i31/from-i32 0)))'
+  expect '0.10000000149011612 : f32/T' dx eval '(f32/literal "0.1")'
+  expect '-0 : f64/T' dx eval '(f64/literal -0.0)'
+  expect '[0.10000000149011612] : (array/T f32/T)' dx eval '(array/literal _ (f32/literal "0.1"))'
+  expect '[-0 Infinity] : (immutable-array/T f64/T)' dx eval '(immutable-array/literal _ (f64/literal -0.0) (f64/from-bits 2146435072 0))'
+  expect 'false : bool/T' dx eval '(= 20 22)'
+  expect '() : unit/T' dx eval '()'
+  expect '[() ()] : (array/T unit/T)' dx eval '(array/literal _ () ())'
+  expect '[] : (immutable-array/T unit/T)' dx eval '(immutable-array/literal unit/T)'
+  expect '[0x01 0x02 0x03 0x04 0x01 0x02 0x03 0x04 0x01 0x02 0x03 0x04 0x01 0x02 0x03 0x04] : v128/T' dx eval '(i32x4/splat 67305985)'
+  expect '[-2147483648 2147483647] : (array/T i32/T)' dx eval '(array/literal _ -2147483648 2147483647)'
+  expect '[null "" "null"] : (array/T (Nullable text/T))' dx eval '(array/literal _ (ref/null text/T) (ref/nullable "") (ref/nullable "null"))'
+  expect '["🙂" null] : (immutable-array/T (Nullable text/T))' dx eval '(immutable-array/literal _ (ref/nullable "🙂") (ref/null text/T))'
+  expect '["π" "🌱"] : (array/T text/T)' dx eval '(array/literal _ "π" "🌱")'
+  expect '["" "a\nb"] : (immutable-array/T text/T)' dx eval '(immutable-array/literal _ "" "a\nb")'
+  expect '[true false] : (array/T bool/T)' dx eval '(array/literal _ true false)'
+  expect '[9223372036854775807] : (immutable-array/T i64/T)' dx eval '(immutable-array/literal _ (i64/literal "9223372036854775807"))'
+  expect '[] : (immutable-array/T i32/T)' dx eval '(immutable-array/literal i32/T)'
+  expect '[0x00 0x0a 0xff] : byte-array/T' dx eval '(byte-array/literal 0 10 255)'
+  expect '[0xffff] : immutable-u16-array/T' dx eval '(immutable-u16-array/literal 65535)'
+  expect 'null : (Nullable text/T)' dx eval '(ref/null text/T)'
+  expect '"" : (Nullable text/T)' dx eval '(ref/nullable "")'
+  expect '"null" : (Nullable text/T)' dx eval '(ref/nullable "null")'
+  expect '"main.dx" : text/T' dx eval --import std/path '(path/resolve "lib" "../main.dx")'
+  expect '(Some "../b") : (std/option/T text/T)' dx eval --import std/path '(path/maybe-relative "a" "b")'
+  expect '(None) : (option/T text/T)' dx eval --import std/option '(variant (option/T text/T) None)'
+  expect '(Some -2147483648) : (std/option/T i32/T)' dx eval --import std/text '(text/parse-i32 "-2147483648")'
+  expect '(Some false) : (std/option/T bool/T)' dx eval --import std/array '(array/maybe-get (array/literal bool/T false) 0)'
+  expect '(Err "missing") : (result/T i32/T text/T)' dx eval --import std/result --import std/option \
+    '(result/of-option (variant (option/T i32/T) None) "missing")'
+  expect '(Some ()) : (option/T unit/T)' dx eval --import std/option '(variant (option/T unit/T) Some ())'
+  expect '(Some false) : (option/T bool/T)' dx eval --import std/option '(variant (option/T bool/T) Some false)'
+  expect '(None) : (option/T i32/T)' dx eval --import std/option '(variant (option/T i32/T) None)'
+  expect '(Ok "🌱") : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 240 159 140 177))'
+  expect '(Err 1) : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'
+  expect '(Err -1) : (result/T text/T i32/T)' dx eval --import std/result '(variant (result/T text/T i32/T) Err -1)'
+  expect '7 : i32/T' dx eval --import std/path --import std/text '(text/code-unit-length (path/resolve "lib" "../main.dx"))'
+  expect '9223372036854775807 : i64/T' dx eval '(i64/literal "9223372036854775807")'
+  expect '"π🌱" : text/T' dx eval --timeout 200 '"π🌱"'
+  printf '%s\n' '(do (while true ()) "wait")' '"π🌱"' '(if true (trap) "error")' '"ok"' |
+    expect '{"ok":false,"diagnostic":"execution timed out after 200 ms"}
+{"ok":true,"type":"text/T","value":"\"π🌱\""}
+{"ok":false,"diagnostic":"unreachable"}
+{"ok":true,"type":"text/T","value":"\"ok\""}' dx eval --timeout 200 --stdio
+}
+
 check_release_loop() {
   # Load coprocess syntax only for native checks because Apple ships Bash 3.2.
   source "${BASH_SOURCE[0]%/*}/release-session.sh"
@@ -2357,111 +2492,7 @@ DX
     local listing='{"status":0,"stdout":"answer.test.dx:3:16 answer\n","stderr":""}'
     local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
     if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-      printf '(path/resolve "a"\n "b")\n(\n:cancel\ntrue\n' |
-        expect $'text/T\nbool/T' dx eval --type --import std/path
-      printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --type --stdio
-      printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --compiler "$1" --type --stdio
-      printf '(+ 20\n22)\n' | expect '42 : i32/T' dx eval --compiler "$1"
-      printf 'false\n' | DX_COMPILER="$1" expect '{"ok":true,"type":"bool/T","value":"false"}' dx eval --stdio
-      printf '%s\n' '(vector/with-capacity 32 99)' '(vector/single (ref/null text/T))' '(vector/single "🌱")' |
-        expect '(vector) : (vector/T i32/T)
-(vector null) : (vector/T (Nullable text/T))
-(vector "🌱") : (vector/T text/T)' dx eval --import std/vector
-      expect '(Some null) : (option/T (Nullable i31/T))' dx eval --import std/option \
-        '(variant (option/T (Nullable i31/T)) Some (ref/null i31/T))'
-      printf '%s\n' '(variant (option/T (Nullable text/T)) None)' \
-        '(variant (option/T (Nullable text/T)) Some (ref/null text/T))' \
-        '(variant (option/T (Nullable text/T)) Some (ref/nullable "null"))' |
-        expect '(None) : (option/T (Nullable text/T))
-(Some null) : (option/T (Nullable text/T))
-(Some "null") : (option/T (Nullable text/T))' dx eval --import std/option
-      expect '(Some -1073741824) : (option/T i31/T)' dx eval --import std/option \
-        '(variant (option/T i31/T) Some (i31/from-i32 1073741824))'
-      printf '%s\n' '(variant (option/T i31/T) None)' '(variant (option/T i31/T) Some (i31/from-i32 -1073741825))' |
-        expect $'(None) : (option/T i31/T)\n(Some 1073741823) : (option/T i31/T)' dx eval --import std/option
-      printf '%s\n' '(variant (option/T bool/T) Some false)' '(variant (option/T bool/T) None)' |
-        expect '{"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(Some false)"}
-{"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(None)"}' dx eval --import std/option --stdio
-      printf '42\r\n(text/parse-i32 "7")\n(array/literal i32/T 1 2)\n(i32// 1 0)\nfalse' |
-        expect '{"ok":true,"type":"i32/T","value":"42"}
-{"ok":true,"type":"(std/option/T i32/T)","truncated":false,"value":"(Some 7)"}
-{"ok":true,"type":"(array/T i32/T)","truncated":false,"length":2,"value":"[1 2]"}
-{"ok":false,"diagnostic":"divide by zero"}
-{"ok":true,"type":"bool/T","value":"false"}' dx eval --import std/text --stdio
-      printf '; ignored\r\n(+ 20\r 22)\n(\n:cancel\n(text/parse-i32\n "7")\n(array/literal i32/T 1 2)\nfalse' |
-        expect $'42 : i32/T\n(Some 7) : (std/option/T i32/T)\n[1 2] : (array/T i32/T)\nfalse : bool/T' dx eval --import std/text
-      expect '(Pair "left" "right") : (pair/T text/T text/T)' dx eval --import std/pair '(pair/make "left" "right")'
-      expect '(list -9223372036854775808) : (list/T i64/T)' dx eval --import std/list \
-        '(list/prepend (i64/literal "-9223372036854775808") (list/empty))'
-      expect '(list 0.10000000149011612) : (list/T f32/T)' dx eval --import std/list \
-        '(list/prepend (f32/literal "0.1") (list/empty))'
-      printf '%s\n' '(list/of-array (array/literal f64/T (f64/literal -0.0) (f64/from-bits 2146435072 0)))' |
-        expect '(list -0 Infinity) : (list/T f64/T)' dx eval --import std/list
-      expect '(list -1) : (list/T i31/T)' dx eval --import std/list '(list/prepend (i31/from-i32 2147483647) (list/empty))'
-      expect '(list null -1073741824) : (list/T (Nullable i31/T))' dx eval --import std/list \
-        '(list/of-array (array/literal (Nullable i31/T) (ref/null i31/T) (ref/nullable (i31/from-i32 1073741824))))'
-      printf '%s\n' '(list/of-array (array/literal (Nullable text/T) (ref/null text/T) (ref/nullable "null")))' |
-        expect '(list null "null") : (list/T (Nullable text/T))' dx eval --import std/list
-      expect '(list false true) : (list/T bool/T)' dx eval --import std/list '(list/of-array (array/literal bool/T false true))'
-      printf '(list/prepend () (list/empty))\n' | expect '(list ()) : (list/T unit/T)' dx eval --import std/list
-      expect '(list -1 0 1) : (list/T i32/T)' dx eval --import std/list '(list/of-array (array/literal i32/T -1 0 1))'
-      printf '(list/prepend "π" (list/empty))\n' | expect '(list "π") : (list/T text/T)' dx eval --import std/list
-      expect '42 : i32/T' dx eval '(+ 20 22)'
-      expect '-1073741824 : i31/T' dx eval '(i31/from-i32 1073741824)'
-      expect 'null : (Nullable i31/T)' dx eval '(ref/null i31/T)'
-      expect '[[() ()]] : (array/T (immutable-array/T unit/T))' dx eval \
-        '(array/literal _ (immutable-array/literal _ () ()))'
-      expect '[[null 0]] : (immutable-array/T (array/T (Nullable i31/T)))' dx eval \
-        '(immutable-array/literal _ (array/literal _ (ref/null i31/T) (ref/nullable (i31/from-i32 0))))'
-      expect '[[true false]] : (immutable-array/T (array/T bool/T))' dx eval \
-        '(immutable-array/literal _ (array/literal _ true false))'
-      expect '[[-0 NaN]] : (array/T (immutable-array/T f64/T))' dx eval \
-        '(array/literal _ (immutable-array/literal _ (f64/literal -0.0) (f64/from-bits -1 -1)))'
-      expect '[[null "π"]] : (array/T (immutable-array/T (Nullable text/T)))' dx eval \
-        '(array/literal _ (immutable-array/literal _ (ref/null text/T) (ref/nullable "π")))'
-      expect '[[] [-1]] : (array/T (immutable-array/T i64/T))' dx eval \
-        '(array/literal _ (immutable-array/literal i64/T) (immutable-array/literal _ (i64/literal "-1")))'
-      printf '%s\n' '(array/repeat (array/repeat 7 8) 3)' | \
-        expect '{"ok":true,"type":"(array/T (array/T i32/T))","truncated":true,"length":3,"value":"[[7 7 7 7 7 7 7 7] [7 7 7 7 7 7 … 2 more] … 1 more]"}' dx eval --stdio
-      expect '[-1] : (array/T i31/T)' dx eval '(array/literal _ (i31/from-i32 2147483647))'
-      expect '[null 0] : (immutable-array/T (Nullable i31/T))' dx eval '(immutable-array/literal _ (ref/null i31/T) (ref/nullable (i31/from-i32 0)))'
-      expect '0.10000000149011612 : f32/T' dx eval '(f32/literal "0.1")'
-      expect '-0 : f64/T' dx eval '(f64/literal -0.0)'
-      expect '[0.10000000149011612] : (array/T f32/T)' dx eval '(array/literal _ (f32/literal "0.1"))'
-      expect '[-0 Infinity] : (immutable-array/T f64/T)' dx eval '(immutable-array/literal _ (f64/literal -0.0) (f64/from-bits 2146435072 0))'
-      expect 'false : bool/T' dx eval '(= 20 22)'
-      expect '() : unit/T' dx eval '()'
-      expect '[() ()] : (array/T unit/T)' dx eval '(array/literal _ () ())'
-      expect '[] : (immutable-array/T unit/T)' dx eval '(immutable-array/literal unit/T)'
-      expect '[0x01 0x02 0x03 0x04 0x01 0x02 0x03 0x04 0x01 0x02 0x03 0x04 0x01 0x02 0x03 0x04] : v128/T' dx eval '(i32x4/splat 67305985)'
-      expect '[-2147483648 2147483647] : (array/T i32/T)' dx eval '(array/literal _ -2147483648 2147483647)'
-      expect '[null "" "null"] : (array/T (Nullable text/T))' dx eval '(array/literal _ (ref/null text/T) (ref/nullable "") (ref/nullable "null"))'
-      expect '["🙂" null] : (immutable-array/T (Nullable text/T))' dx eval '(immutable-array/literal _ (ref/nullable "🙂") (ref/null text/T))'
-      expect '["π" "🌱"] : (array/T text/T)' dx eval '(array/literal _ "π" "🌱")'
-      expect '["" "a\nb"] : (immutable-array/T text/T)' dx eval '(immutable-array/literal _ "" "a\nb")'
-      expect '[true false] : (array/T bool/T)' dx eval '(array/literal _ true false)'
-      expect '[9223372036854775807] : (immutable-array/T i64/T)' dx eval '(immutable-array/literal _ (i64/literal "9223372036854775807"))'
-      expect '[] : (immutable-array/T i32/T)' dx eval '(immutable-array/literal i32/T)'
-      expect '[0x00 0x0a 0xff] : byte-array/T' dx eval '(byte-array/literal 0 10 255)'
-      expect '[0xffff] : immutable-u16-array/T' dx eval '(immutable-u16-array/literal 65535)'
-      expect 'null : (Nullable text/T)' dx eval '(ref/null text/T)'
-      expect '"" : (Nullable text/T)' dx eval '(ref/nullable "")'
-      expect '"null" : (Nullable text/T)' dx eval '(ref/nullable "null")'
-      expect '"main.dx" : text/T' dx eval --import std/path '(path/resolve "lib" "../main.dx")'
-      expect '(Some "../b") : (std/option/T text/T)' dx eval --import std/path '(path/maybe-relative "a" "b")'
-      expect '(None) : (option/T text/T)' dx eval --import std/option '(variant (option/T text/T) None)'
-      expect '(Some -2147483648) : (std/option/T i32/T)' dx eval --import std/text '(text/parse-i32 "-2147483648")'
-      expect '(Some false) : (std/option/T bool/T)' dx eval --import std/array '(array/maybe-get (array/literal bool/T false) 0)'
-      expect '(Err "missing") : (result/T i32/T text/T)' dx eval --import std/result --import std/option \
-        '(result/of-option (variant (option/T i32/T) None) "missing")'
-      expect '(Some ()) : (option/T unit/T)' dx eval --import std/option '(variant (option/T unit/T) Some ())'
-      expect '(Some false) : (option/T bool/T)' dx eval --import std/option '(variant (option/T bool/T) Some false)'
-      expect '(None) : (option/T i32/T)' dx eval --import std/option '(variant (option/T i32/T) None)'
-      expect '(Ok "🌱") : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 240 159 140 177))'
-      expect '(Err 1) : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'
-      expect '(Err -1) : (result/T text/T i32/T)' dx eval --import std/result '(variant (result/T text/T i32/T) Err -1)'
-      expect '7 : i32/T' dx eval --import std/path --import std/text '(text/code-unit-length (path/resolve "lib" "../main.dx"))'
-      expect '9223372036854775807 : i64/T' dx eval '(i64/literal "9223372036854775807")'
+      check_evaluation "$1"
     fi
     # Drive both sessions from dX while the child inherits the Node blocker.
     local launcher

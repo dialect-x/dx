@@ -96,10 +96,19 @@ The [effect checker](row-polymorphism.md) puts both captured callbacks’ host r
 
 ## v0.9.0 release milestone
 
-Run the installed command suite on Linux amd64 and Apple Silicon macOS without Node or npm.
-Exercise a fresh installation, upgrade, evaluation, dependency fetching, component generation and the edit, build and test loop on each host.
-Inspect the portable archive and reproduce the compiler from the public seed.
-Track [remaining checkout and test dependencies](#removing-node-and-non-browser-javascript) separately.
+Use the [shipment example](../../releases/v0.9.0.md) to check the installed command on Linux amd64 and Apple Silicon macOS without Node or npm.
+
+- Check the [compiler digest](../guide/installation.md#identify-the-compiler) offline from another directory with automatic selection, `DX_COMPILER` and `--compiler`.
+  Keep `--version` available to guest programs.
+- Start with an empty home directory, install the archive and upgrade through the managed launcher.
+  After a failed upgrade the previous launcher must still work.
+- Test the program, apply a checked edit and run the resulting module.
+  Repeat in a copy without JavaScript files, including a pinned Git dependency and a component with providers.
+- Check evaluation, build and test sessions across edits and traps.
+  Send one request terminated by CR and require a reply before sending LF.
+  Reject a NUL inside a number and accept the following request.
+- Compare all 70 display helpers with an independent bootstrap and reproduce the compiler from the public seed.
+  Track [remaining JavaScript dependencies](#removing-node-and-non-browser-javascript) separately.
 
 ## v0.10.0 release milestone
 
@@ -241,7 +250,8 @@ The exception excludes Node-based tests of browser hosts, development tools and 
 Track these separately from whether a particular command can run with Node blocked.
 At the v0.4.0 tag the repository tracks 227 `.mjs` files and one `.js` grammar, and the toolchain ships 30 `.mjs` files.
 The [native installation checks](../../tests/release-loop.sh) now require an empty JavaScript inventory under `tools/` on Linux amd64.
-The portable archive and the checkout still have separate migration work.
+The v0.9.0 portable archive still includes 19 JavaScript files under `tools/`.
+The [installer checks](../../tests/install.sh) set those files aside in a separate copy and repeat the edit, provider and dependency workflows.
 
 - Move remaining command behavior into dX, including package fetching, general evaluation and component tooling.
   Keep platform integration in small hosts and verify the [supported commands](../guide/installation.md#working-without-node) on each native platform before removing their fallbacks.

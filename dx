@@ -18,6 +18,39 @@ commands_available() {
   local tool
   for tool in "$@"; do type -P "$tool" >/dev/null || return 1; done
 }
+# An Apple installation uses prebuilt helper modules and the system Bash.
+apple_bundle() {
+  [[ $OSTYPE == darwin* && ! -f $repo/tools/bootstrap.sh ]]
+}
+# A portable installation can use the scalar relay without building a native host.
+portable_bundle() {
+  [[ ! -f $repo/tools/bootstrap.sh && ( $OSTYPE == darwin* ||
+     ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -x $repo/lib/build-host ) ) ]] &&
+    scalar_commands
+}
+scalar_commands() {
+  local deadline=timeout
+  if [[ $OSTYPE == darwin* ]]; then deadline=perl; fi
+  commands_available bash mkdir mkfifo env "$deadline" head wc od
+}
+# The shell and worker open the request pipe before the reply pipe.
+# Keep the descriptors private to the session subshell.
+open_worker_pipes() {
+  mkfifo "$work/send" "$work/receive" || return 1
+  "$@" <"$work/send" >"$work/receive" &
+  worker=$!
+  exec 3>"$work/send" 4<"$work/receive"
+  send=3 receive=4
+  rm -f -- "$work/send" "$work/receive"
+}
+# Replace the staged file without treating a directory as a destination folder.
+rename_output() {
+  if apple_bundle; then
+    perl -e 'rename $ARGV[0], $ARGV[1] or die "Cannot publish $ARGV[1]: $!\n"' -- "$1" "$2"
+  else
+    mv -fT -- "$1" "$2"
+  fi
+}
 # Keep help and invalid requests on the same inspection syntax.
 inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
@@ -50,6 +83,50 @@ case $repo in
   /*) ;;
   *) repo=$(cd -- "${repo:-/}" && pwd) ;;
 esac
+require_compiler_override() {
+  if [[ $DX_COMPILER != /* || ! -f $DX_COMPILER || ! -r $DX_COMPILER ]]; then
+    echo 'DX_COMPILER must be an absolute path to a readable standalone compiler file.' >&2
+    exit 2
+  fi
+}
+# Identify the selected file without invoking the compiler or reading a project.
+compiler_version() {
+  local file=$repo/lib/dx.wasm version= expected= digest
+  if [[ $# == 2 && $1 == --compiler && -n $2 ]]; then
+    file=$2
+  elif (( $# )); then
+    echo 'Usage: dx --version [--compiler FILE.wasm]' >&2
+    exit 2
+  elif [[ -n ${DX_COMPILER-} ]]; then
+    require_compiler_override
+    file=$DX_COMPILER
+  fi
+  if [[ ! -f $file || ! -r $file ]]; then
+    echo "Expected a readable compiler file: $file" >&2
+    exit 2
+  fi
+  if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$file")
+  else digest=$(shasum -a 256 <"$file")
+  fi
+  digest=${digest%% *}
+  # A checkout pin identifies the seed and a package records its reproduced compiler.
+  if [[ -f $repo/tools/seed.txt ]]; then
+    read -r version expected < "$repo/tools/seed.txt" || expected=
+  elif [[ -f $repo/tools/version.txt && -f $repo/lib/resident-compiler.sha256 ]]; then
+    read -r version < "$repo/tools/version.txt" || version=
+    read -r expected < "$repo/lib/resident-compiler.sha256" || expected=
+  fi
+  if [[ $digest == "$expected" && $version =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+    printf 'dX %s sha256:%s\n' "$version" "$digest"
+  else
+    printf 'dX sha256:%s\n' "$digest"
+  fi
+}
+if [[ ${1-} == --version ]]; then
+  shift
+  compiler_version "$@"
+  exit
+fi
 has_shebang() {
   local LC_ALL=C prefix
   # A NUL ends the two-byte probe so Bash cannot skip it.
@@ -119,10 +196,7 @@ fi
 case $mode in
   eval|build|check|run|test|deps|fetch|bindings|calls|effects|type|definition|references|rename|search|select|fix|locate|size|recover)
     if [[ $prebuilt == 0 && -n ${DX_COMPILER-} && ${1-} != --compiler ]]; then
-      if [[ $DX_COMPILER != /* || ! -f $DX_COMPILER || ! -r $DX_COMPILER ]]; then
-        echo 'DX_COMPILER must be an absolute path to a readable standalone compiler file.' >&2
-        exit 2
-      fi
+      require_compiler_override
       set -- --compiler "$DX_COMPILER" "$@"
     elif [[ $prebuilt == 0 && ${1-} != --compiler ]]; then
       if [[ ! -f $repo/lib/dx.wasm ]]; then
@@ -196,6 +270,14 @@ validate_wasm() {
 }
 validate_core() {
   core_binary < "$1" && validate_wasm "$1" </dev/null >/dev/null 2>&1
+}
+# Validate private output with Wasmtime when wasm-tools lacks a requested feature.
+validate_private_core() {
+  local features
+  validate_core "$1" && return 0
+  core_binary < "$1" || { echo 'Invalid standalone Wasm output' >&2; return 1; }
+  runtime_features
+  wasmtime compile -O opt-level=0 -W "$features,exceptions=y" -o "$work/validated.cwasm" "$1" </dev/null
 }
 # Check feature support on a minimal module before building a query cache entry.
 query_validator() {
@@ -1432,11 +1514,12 @@ try_portable_session() {
         ( $mode == test || ${find_library:-0} == 1 || ! -e $repo/lib/build-host ) ]]; then
     checkout_session=1
   fi
-  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
-        ( ( -z $local_seed && -f $standalone ) || ( $checkout_session == 1 && -n $local_seed ) ) &&
+  if { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 && -d /proc/self/fd ]] ||
+       { apple_bundle && commands_available mkfifo stat; }; } &&
+      [[ ( ( -z $local_seed && -f $standalone ) || ( $checkout_session == 1 && -n $local_seed ) ) &&
         ( -f $repo/lib/session-line.wasm || $checkout_session == 1 ) &&
         -f $repo/tools/portable-session.sh && ! -L $repo/tools &&
-        -d /proc/self/fd && -d ${entry%/*} && $entry != *::* && $repo != *::* ]] &&
+        -d ${entry%/*} && $entry != *::* && $repo != *::* ]] &&
       stream_arguments "$entry" "$repo" "$workspace" "${output-}"; then
     source "$repo/tools/portable-session.sh"
     portable_session
@@ -1542,7 +1625,8 @@ require_target_entry() {
   fi
 }
 component_target() {
-  if [[ $5 == wit || $5 == wit-json || $5 == wit-frame || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+  if [[ $5 == wit || $5 == wit-json || $5 == wit-frame || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] ||
+      apple_bundle; then
     source "$repo/tools/component-command.sh"
     component_command "$@"
   elif [[ ${9-} == --discover-providers ]]; then
@@ -1580,25 +1664,50 @@ provider_dependency_directory() (
 # Records a dependency once for resolution or composition.
 add_provider_dependency() {
   local nickname
-  for nickname in "${provider_dependencies[@]}"; do
+  for nickname in ${provider_dependencies[@]+"${provider_dependencies[@]}"}; do
     [[ $nickname != "$1" ]] || { echo "Duplicate provider dependency: $1" >&2; exit 2; }
   done
   provider_dependencies+=("$1")
 }
 
+# Look up a literal provider key in alternating keys and values on Bash 3.2 and later.
+provider_lookup() {
+  local key=$1
+  shift
+  setting=
+  while (( $# )); do
+    if [[ $1 == "$key" ]]; then setting=$2; return 0; fi
+    shift 2
+  done
+  return 1
+}
+
+# Reads the three lines that identify a provider from a locked repository.
+provider_pin() {
+  local setting line
+  provider_lookup "$1" ${locked_provider_pins[@]+"${locked_provider_pins[@]}"} || return 1
+  git=()
+  while IFS= read -r line; do git+=("$line"); done <<<"$setting"
+  (( ${#git[@]} == 3 ))
+}
+
 # Records the owning build target separately from dependency discovery.
 add_provider_target() {
-  [[ -n ${2-} && $2 != -* && $1 != *$'\t'* && -z ${provider_targets[$1]+set} ]] || { usage; exit 2; }
-  provider_targets[$1]=$2
+  local setting
+  [[ -n ${2-} && $2 != -* && $1 != *$'\t'* ]] || { usage; exit 2; }
+  if provider_lookup "$1" ${provider_targets[@]+"${provider_targets[@]}"}; then usage; exit 2; fi
+  provider_targets+=("$1" "$2")
 }
 
 # Appends resolution flags with checked package locations and optional build targets.
 append_provider_dependencies() {
   local compiler=$1 root=$2 dir=$3 nickname owner found frame kind directory destination row binding repository commit digest
-  local -n flags=$4
-  for owner in "${!provider_targets[@]}"; do
+  local i setting
+  local -a flags=()
+  for (( i=0; i<${#provider_targets[@]}; i+=2 )); do
+    owner=${provider_targets[i]}
     found=0
-    for nickname in "${provider_dependencies[@]}"; do
+    for nickname in ${provider_dependencies[@]+"${provider_dependencies[@]}"}; do
       if [[ $owner == "$nickname" ]]; then found=1; break; fi
     done
     (( found )) || { echo "Provider build target requires --provider-dependency $owner" >&2; exit 2; }
@@ -1613,27 +1722,30 @@ append_provider_dependencies() {
       IFS= read -r repository
       IFS= read -r commit
       IFS= read -r digest
-      locked_provider_pins[$nickname]=$repository$'\n'$commit$'\n'$digest
+      locked_provider_pins+=("$nickname" "$repository"$'\n'"$commit"$'\n'"$digest")
       flags+=(--locked-dependency "$nickname")
       while IFS= read -r row && [[ -n $row ]]; do
         binding=$nickname$'\t'$destination/${row#*$'\t'}
-        locked_provider_frames[$binding]=${row%%$'\t'*}
+        locked_provider_frames+=("$binding" "${row%%$'\t'*}")
         flags+=(--dependency-provider "$binding")
       done
     else
       flags+=(--dependency-directory "$nickname"$'\t'"$destination")
     fi
-    if [[ $kind == editable && -n ${provider_targets[$nickname]+set} ]]; then
-      flags+=(--dependency-target "$nickname"$'\t'"${provider_targets[$nickname]}")
+    if [[ $kind == editable ]] && provider_lookup "$nickname" ${provider_targets[@]+"${provider_targets[@]}"}; then
+      flags+=(--dependency-target "$nickname"$'\t'"$setting")
     fi
   done <<<"$frame"
+  if [[ $4 == selection ]]; then selection+=("${flags[@]}")
+  else compose_flags+=("${flags[@]}")
+  fi
 }
 
 # Stages one complete WIT selection with the same checks used for component builds.
 package_contract_frame() (
-  local compiler=$1 root=$2 destination=$3
-  local -a packages
-  mapfile -t packages <<<"$4"
+  local compiler=$1 root=$2 destination=$3 package
+  local -a packages=()
+  while IFS= read -r package; do packages+=("$package"); done <<<"$4"
   cd -P -- "$destination"
   component_target "$compiler" "$root" "" "" wit-frame "" -- "" "${packages[@]}"
 )
@@ -1648,7 +1760,7 @@ package_provider_frame() (
   else
     cd -P -- "$destination"
     component_discover . "$optional"
-    for path in "${selection[@]}"; do
+    for path in ${selection[@]+"${selection[@]}"}; do
       encoded=$(component_manifest "$path")
       printf '%s\t%s\n' "$encoded" "$path"
     done
@@ -1659,9 +1771,8 @@ package_provider_frame() (
 # Assembles one report after the compiler and every selected package index succeed.
 package_index_command() (
   local compiler=$1 root=$2 dir=$3 nickname=${4-} graph library directory wit manifests pin destination index separator=
-  local target world target_wit slot count run_module= work
-  local -a identity=() git=()
-  local -A contracts=()
+  local target world target_wit slot count run_module= work field
+  local -a identity=() git=() contracts=()
   work=$(mktemp -d)
   cleanup_on_exit "$work"
   provider_dependency_query "$compiler" "$root" "$dir" --package-index "$nickname" >"$work/frame"
@@ -1682,12 +1793,12 @@ package_index_command() (
       if [[ -n $nickname ]]; then
         identity=("$nickname" "$library" "$directory")
         if [[ -n $pin ]]; then
-          mapfile -t git <<<"$pin"
+          git=()
+          while IFS= read -r field; do git+=("$field"); done <<<"$pin"
           identity+=("${git[@]}")
         fi
       fi
-      contracts=()
-      contracts["$wit"]=0
+      contracts=("$wit")
       count=0
       {
         package_provider_frame "$destination" "$pin" "$manifests" "$(( ${#identity[@]} == 0 ))"
@@ -1695,18 +1806,20 @@ package_index_command() (
         while IFS= read -r -d '' target && [[ -n $target ]]; do
           IFS= read -r -d '' world
           IFS= read -r -d '' target_wit
-          slot=${contracts[$target_wit]-}
-          if [[ -z $slot ]]; then
-            slot=$(( ++count ))
+          for (( slot=0; slot<=count; ++slot )); do
+            if [[ ${contracts[slot]} == "$target_wit" ]]; then break; fi
+          done
+          if (( slot > count )); then
+            count=$slot
             package_contract_frame "$compiler" "$root" "$destination" "$target_wit" >|"$work/contract-$slot"
-            contracts["$target_wit"]=$slot
+            contracts+=("$target_wit")
           fi
           printf '%s\t%s\t%s\n' "$target" "$world" "$slot"
         done
         printf '\n'
         for (( slot=1; slot<=count; ++slot )); do cat "$work/contract-$slot"; done
       } >|"$work/contracts"
-      index=$("${wasm_runner[@]}" "$run_module" --index-package "${identity[@]}" <"$work/contracts")
+      index=$("${wasm_runner[@]}" "$run_module" --index-package ${identity[@]+"${identity[@]}"} <"$work/contracts")
       if [[ -n $nickname ]]; then printf '%s\n' "$index"
       else printf '%s%s:%s' "$separator" "$library" "$index"
       fi
@@ -1877,7 +1990,7 @@ dependencies() {
     selection+=(--)
   elif [[ $query == deps* && -n $name && ${1-} == --resolve ]]; then
     [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
-    local -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
+    local -a provider_targets=() locked_provider_frames=() locked_provider_pins=()
     selection=("$2" "$3")
     shift 3
     local discover=0 explicit=0 artifact_triple= artifact_profile= composition_plan=0
@@ -2207,7 +2320,7 @@ if [[ ${1-} == --target ]]; then
     compose_discover=0
     compose_verification=()
     declare -a provider_dependencies=()
-    declare -A provider_targets=() locked_provider_frames=() locked_provider_pins=()
+    declare -a provider_targets=() locked_provider_frames=() locked_provider_pins=()
     shift 6
     while [[ ${1-} == --feature || ${1-} == --select-provider || ${1-} == --grant ||
         ${1-} == --provider-dependency || ${1-} == --provider-target || ${1-} == --discover-providers ||
@@ -2410,7 +2523,8 @@ check_file() (
   local label=$entry compiler=$standalone session_image=$standalone dir heap work= digest key record=
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-check-v1 reader=$repo/lib/test-record.wasm
   local -a source=() query
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $entry != */-* && ! -L $repo/std &&
+  { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_bundle; } &&
+    [[ $entry != */-* && ! -L $repo/std &&
      ( $standalone == /* || -n $local_seed ) ]] &&
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" || exit 2
   workspace_entry --skip-size || exit 2
@@ -2418,7 +2532,7 @@ check_file() (
   if (( find_library )); then cache+=-find-library; fi
   if [[ -n ${DX_TARGET_LIBRARY-} ]]; then cache+=-target; fi
   if [[ ${source[2]-} == --library && $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
-      digest=$(sha256sum <"$session_image") &&
+      can_cache_tool && digest=$(sha256sum <"$session_image") &&
       key=$({ printf '%s\0%s' "$dir" "$entry"; if [[ -n ${DX_TARGET_LIBRARY-} ]]; then printf '\0%s' "${source[4]}"; fi; } | sha256sum); then
     digest=${digest%% *}
     record=$cache/${key%% *}
@@ -2494,11 +2608,12 @@ query_stdin() {
   local host=$repo/lib/build-host protocol=--stream
   if [[ -n $buffer_label ]]; then protocol=--buffer; fi
   local -a relay=()
-  if [[ $1 != check && $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -L $repo/tools ]]; then
+  if [[ $1 != check && ! -L $repo/tools ]] &&
+      { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_bundle; }; then
     if [[ -x $host && -f $host && ! -L $host ]]; then
       relay=("$host" --stream)
     elif [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]] &&
-      commands_available bash mkdir mkfifo env timeout head wc od; then
+      scalar_commands; then
       relay=(bash "$repo/tools/scalar-stream.sh" "$work")
     fi
   fi
@@ -2582,7 +2697,7 @@ if [[ $mode == check ]]; then
   fi
   if prepare_stdin; then query_stdin check /dev/null; exit; fi
   if [[ -n $buffer_label ]]; then echo "Cannot prepare input buffer: $buffer_label" >&2; exit 1; fi
-  if [[ -n $native_once && $entry != - && ! -f ${entry%/*}/lib.dx ]]; then
+  if [[ $entry != - && ! -f ${entry%/*}/lib.dx ]] && { [[ -n $native_once ]] || portable_bundle; }; then
     if check_file; then exit 0
     elif [[ $? == 1 ]]; then exit 1
     fi
@@ -3066,10 +3181,17 @@ native_destination() {
   fi
 }
 # Stdin and uncached sources need the same retained imports as a command proof.
-native_compile() {
+compile_source() {
   local compiler=$standalone label=$entry dir heap status=0 tag kind host=$repo/lib/build-host protocol=--native
-  local -a source=() input=()
-  [[ -x $host && ! -L $host && ! -L $repo/tools ]] || return 1
+  local query=build
+  local -a source=() input=() relay=()
+  [[ ! -L $repo/tools ]] || return 1
+  if [[ -x $host && ! -L $host ]]; then
+    relay=("$host" --stream)
+  elif portable_bundle; then
+    relay=(bash "$repo/tools/scalar-stream.sh" "$work")
+  else return 1
+  fi
   if [[ $entry == - ]]; then
     (( stream )) || return 1
     dir=$root
@@ -3085,15 +3207,23 @@ native_compile() {
       compiler=$work/dx.wasm
       prepare_checkout "$compiler" || return 1
     fi
+    if (( ${#module_flags[@]} )); then
+      query=module
+      protocol=--buffer
+      [[ -f $entry && ! -L $entry ]] && mkdir -- "$work/stream" &&
+        cp -- "$entry" "$work/stream/input" || return 1
+      input=(--dir "$work/stream::stream")
+    fi
   fi
-  "$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
-    --dir "$dir::." --dir "$repo/std::std" "${input[@]}" "$compiler" --std-preopen \
-    "${source[@]}" build -- "$protocol" "$dir" "$repo" </dev/null >"$run_module" 2>"$work/error" || status=$?
+  "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+    --dir "$dir::." --dir "$repo/std::std" ${input[@]+"${input[@]}"} "$compiler" --std-preopen \
+    ${source[@]+"${source[@]}"} "$query" -- "$protocol" "$dir" "$repo" </dev/null >"$run_module" 2>"$work/error" || status=$?
   if (( status )); then
     if [[ -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
     return 1
   fi
   tag=$(< "$work/error")
+  if [[ $query == module && -z $tag ]]; then script_features ""; return 0; fi
   if [[ $tag == dx-run-v1 ]]; then script_features ""; return 0; fi
   for kind in "${script_kinds[@]:1}"; do
     if [[ $tag == dx-$kind-v1 ]]; then script_features "$kind"; return 0; fi
@@ -3116,7 +3246,7 @@ if [[ $format == native ]]; then
   fi
   if [[ $entry != - && -f ${DX_TARGET_LIBRARY:-${entry%/*}}/lib.dx ]] && run_file; then :
   elif [[ $compiler_format == run ]] && reuse_wasm; then :
-  elif ! native_compile; then
+  elif ! compile_source; then
     echo 'Cannot compile native command. Check the compiler and installed build host.' >&2
     exit 1
   fi
@@ -3125,12 +3255,7 @@ elif (( stream )); then
   query=build
   if (( ${#module_flags[@]} )); then query=module; fi
   query_stdin "$query" "$run_module"
-  # Retry only the private binary if wasm-tools is absent or lacks a feature flag.
-  if ! validate_core "$run_module"; then
-    core_binary < "$run_module" || { echo 'Invalid standalone Wasm output' >&2; exit 1; }
-    runtime_features
-    wasmtime compile -O opt-level=0 -W "$features,exceptions=y" -o "$work/validated.cwasm" "$run_module" </dev/null
-  fi
+  validate_private_core "$run_module"
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
@@ -3143,6 +3268,10 @@ elif [[ -n $target_name && $compiler_format == run && ( $mode != run || ! -x $re
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports=$command_imports
 elif [[ -n $native_once && $mode == run && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/lib.dx ]] && run_file; then
+  imports=$command_imports
+elif portable_bundle && (( ! ${#map_flags[@]} )) && compile_source; then
+  validate_private_core "$run_module"
+  compiler_format=run
   imports=$command_imports
 else
   if [[ -n $native_once && $mode == build && $entry != - && ${#map_flags[@]} == 0 &&
@@ -3184,8 +3313,14 @@ replace_core() {
   if [[ $format == native ]]; then
     if ! native_destination "$destination"; then echo "Invalid output path: $output" >&2; exit 2; fi
     chmod 755 -- "$source" || exit 1
-  elif [[ -f $destination ]]; then chmod --reference="$destination" -- "$source" || exit 1; fi
-  mv -fT -- "$source" "$destination"
+  elif [[ -f $destination ]]; then
+    if apple_bundle; then
+      local permissions
+      permissions=$(stat -f %Lp "$destination") && chmod "$permissions" "$source" || exit 1
+    else chmod --reference="$destination" -- "$source" || exit 1
+    fi
+  fi
+  rename_output "$source" "$destination"
 }
 # A streamed build already owns a workspace outside the output directory.
 copy_core() (
@@ -3201,7 +3336,7 @@ copy_core() (
 )
 publish_core() {
   if [[ -n $output_parent ]]; then replace_core "$1" "$output_parent/${output##*/}"
-  elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then copy_core "$1"
+  elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || apple_bundle; then copy_core "$1"
   else cp -- "$1" "$output"
   fi
 }

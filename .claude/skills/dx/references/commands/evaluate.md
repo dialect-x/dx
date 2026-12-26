@@ -46,7 +46,8 @@ You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` f
 The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
 With Bash 5, `stty` and a current compiler on Linux amd64, interactive value sessions use the native host.
 If a display helper is missing, the terminal reports the problem and accepts the next expression.
-Portable installations can still use Node when the native host is unavailable.
+Installed tools on Linux amd64 and Apple Silicon macOS can also run value sessions without Node or a native host.
+Use the system Bash on macOS and Bash 5 or newer on Linux.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.
@@ -147,7 +148,8 @@ The optional limit applies separately to each call into the compiled expression.
 It excludes compilation, module instantiation and display formatting.
 Supply a positive decimal integer from 1 through 2147483647 in milliseconds.
 The default has no deadline.
-On Linux amd64 the native host supports deadlines for one-shot expressions and streams.
+Both the native Linux host and the portable launcher support deadlines for one-shot expressions and streams.
+Timed portable value previews require Perl.
 After a timeout the stream accepts another expression with its full time allowance.
 Time spent waiting for input does not count toward that allowance.
 

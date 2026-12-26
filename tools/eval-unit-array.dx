@@ -1,3 +1,4 @@
+(import value-call)
 (import array-preview)
 
 ; Evaluates the checked expression supplied by the launcher.
@@ -5,4 +6,4 @@
 
 ; Displays one unit per visible slot using only the length of the result.
 (fn main [] unit/T
-  (array-preview/display "(array/T unit/T)" (array/length (value)) (lambda [_] "()")))
+  (array-preview/display "(array/T unit/T)" (array/length (value-call/run (lambda [] (value)))) (lambda [_] "()")))

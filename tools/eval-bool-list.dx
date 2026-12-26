@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/list)
 
@@ -7,4 +8,4 @@
 ; Displays the visible prefix of a boolean list.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (constructor-preview/linked preview (value) (lambda [flag] (if flag "true" "false"))))))
+    (constructor-preview/linked preview (value-call/run (lambda [] (value))) (lambda [flag] (if flag "true" "false"))))))

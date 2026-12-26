@@ -1,3 +1,4 @@
+(import value-call)
 (import std/cli)
 (import std/json)
 (import std/text)
@@ -7,4 +8,4 @@
 
 ; Displays a checked text expression once.
 (fn main [] unit/T
-  (cli/println (text/format (json/quote (value)) " : text/T")))
+  (cli/println (text/format (json/quote (value-call/run (lambda [] (value)))) " : text/T")))

@@ -16,7 +16,7 @@ exchange() {
     if [[ $line =~ ^$tag\ ([1-9][0-9]{0,9})$ ]]; then
       size=${BASH_REMATCH[1]}
       head -c "$((size + 1))" > output
-      [[ $(wc -c < output) == "$size" ]] || exit 2
+      [[ $(wc -c < output) -eq $size ]] || exit 2
       return 0
     fi
     if [[ $line == DXERROR1 ]]; then exit 1; fi

@@ -24,14 +24,16 @@ case ${FAULT-}:${1##*/} in
 esac
 FAKE
 chmod +x bin/curl
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
   : > "$HOME/node.log"
   cat >bin/node <<'BLOCK'
 #!/bin/sh
-echo "Unexpected Node invocation: $1" >> "$HOME/node.log"
+echo "Unexpected invocation: $0 ${1-}" >> "$HOME/node.log"
 exit 45
 BLOCK
   chmod +x bin/node
+  ln -s node bin/npm
+  ln -s node bin/npx
 fi
 bin=$HOME/.local/bin/dx
 echo existing > "$bin"
@@ -117,12 +119,39 @@ dx upgrade
 updated=$(readlink "$bin")
 [[ $updated != "$current" && -x $current ]]
 cmp "$RELEASE/dx.wasm" "${updated%/*}/dx-tools/lib/dx.wasm"
+read -r selected _ < "$RELEASE/dx.wasm.sha256"
+[[ $(dx --version) == "dX $(cat "$repo/tools/version.txt") sha256:$selected" ]]
 dx upgrade
 [[ $(readlink "$bin") == "$updated" ]]
 printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > sample.dx
 chmod +x sample.dx
 [[ $(./sample.dx) == 42 ]]
 [[ $(dx run sample.dx) == 42 ]]
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
+  # Check the managed launcher first and then set aside the fallback scripts in a separate copy.
+  (
+    source "$repo/tests/release-loop.sh"
+    check_portable_example
+    work=$work/standalone
+    mkdir -p "$work/fallbacks"
+    cp -R "${updated%/*}/dx-tools" "$work/"
+    for script in "$work/dx-tools/tools/"*.mjs; do
+      if [[ -f $script ]]; then mv "$script" "$work/fallbacks/"; fi
+    done
+    [[ -z $(find "$work/dx-tools" \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print -quit) ]]
+    export PATH="$work/dx-tools:$PATH"
+    [[ $(command -v dx) == "$work/dx-tools/dx" ]]
+    check_portable_example
+    check_effect_example
+    check_component_target "$work/dx-tools/lib/dx.wasm"
+    check_git_fetch "$work/dx-tools/lib/dx.wasm"
+  )
+fi
+if [[ $OSTYPE == darwin* ]]; then
+  [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
+  printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx
+  dx test answer.test.dx | grep -F '1 passed, 0 failed'
+fi
 if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   # Request native sessions for an already installed archive.
   if WASMTIME_C_API="$work/missing" dx upgrade 2> sdk.log; then exit 1; fi

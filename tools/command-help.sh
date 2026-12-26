@@ -453,4 +453,4 @@ describe upgrade 'Update a managed installation to the latest release.'
 describe help 'Browse commands, standard library documentation and local modules.'
 
 [[ -z $topic ]] || unknown_topic
-printf '\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --search TERM\ndx help --sexp std\n'
+printf '\ndx --version [--compiler FILE.wasm]\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --search TERM\ndx help --sexp std\n'

@@ -268,6 +268,8 @@
         ((:array) ())
         (_ (require false "verifier arguments")))
       (require (text/contains (page "upgrade" :error true) "managed installation") "upgrade")
+      (require (text/contains overview "dx --version [--compiler FILE.wasm]\n") "version help")
+      (require (text/= (page "version-extra" :error true) "Usage: dx --version [--compiler FILE.wasm]\n") "version arguments")
       (array/for-each (array/literal text/T "-h" "--help") (lambda [flag]
         (do
           (require (text/= (page (text/format "overview" flag)) overview) flag)

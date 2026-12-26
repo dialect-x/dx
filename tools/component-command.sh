@@ -1,3 +1,10 @@
+# Read the digest from stdin so spaces in a path never affect the recorded checksum.
+component_checksum() {
+  if type -P sha256sum >/dev/null; then sha256sum
+  else shasum -a 256
+  fi
+}
+
 # Stage only declared packages and remember their files for output alias checks.
 component_package() {
   local dir=$1 dest=$2 parent file name sum count=0
@@ -38,9 +45,7 @@ component_package() {
     name=${file##*/}
     cp -- "$file" "$dest/"
     if (( ${#digests[@]} )); then
-      if type -P sha256sum >/dev/null; then sum=$(sha256sum <"$dest/$name")
-      else sum=$(shasum -a 256 <"$dest/$name")
-      fi
+      sum=$(component_checksum <"$dest/$name")
       if [[ ${sum%% *} != "${digests[count]}" ]]; then
         echo "Git dependency content differs from dx.lock: $file" >&2
         return 1
@@ -81,8 +86,8 @@ component_frame() {
     if [[ $digest == - ]]; then
       [[ ! -e $file && ! -L $file ]] || return 1
     else
-      [[ -f $file && ! -L $file && $(realpath -e -- "$file") == "$file" ]] || return 1
-      sum=$(sha256sum <"$file") || return 1
+      [[ -f $file && ! -L $file && $(cd -P -- "${file%/*}/" && pwd -P)/${file##*/} == "$file" ]] || return 1
+      sum=$(component_checksum <"$file") || return 1
       [[ ${sum%% *} == "$digest" ]] || return 1
       files+=("$file")
       if [[ $file == "$PWD/lib.dx" ]]; then manifest=1; fi
@@ -98,12 +103,12 @@ component_frame() {
 # A single record binds the core, host declarations and source digests to the compiler.
 component_snapshot() {
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-component-v1 key record digest expected
-  key=$({ printf '%s\0' "$root" "$entry" "$repo" "$owner"; sha256sum <"$compiler"; sha256sum <"$decoder"; } | sha256sum)
+  key=$({ printf '%s\0' "$root" "$entry" "$repo" "$owner"; component_checksum <"$compiler"; component_checksum <"$decoder"; } | component_checksum)
   key=${key%% *}
   record=$cache/$key
   if [[ -f $record && ! -L $record ]] && {
     IFS= read -r expected && cat >"$work/cached"
-  } <"$record" && digest=$(sha256sum <"$work/cached") && [[ $expected == "$key $digest" ]] &&
+  } <"$record" && digest=$(component_checksum <"$work/cached") && [[ $expected == "$key $digest" ]] &&
       component_frame <"$work/cached"; then
     return 0
   fi
@@ -113,9 +118,16 @@ component_snapshot() {
   args+=(component-inputs)
   "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer "${args[@]}" </dev/null >"$work/reply" 2>"$work/error" || status=$?
   if [[ $status == 4 && $(<"$work/error") == DXSCALAR1 ]]; then
+    local -a relay=()
     if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+      relay=("$host" --stream)
+    elif [[ ! -f $repo/tools/bootstrap.sh && ! -L $repo/tools && -f $repo/tools/scalar-stream.sh &&
+            ! -L $repo/tools/scalar-stream.sh ]] && scalar_commands; then
+      relay=(bash "$repo/tools/scalar-stream.sh" "$work")
+    fi
+    if (( ${#relay[@]} )); then
       status=0
-      "$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary "${args[@]}" \
+      "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary "${args[@]}" \
         -- --stream "$root" "$repo" </dev/null >|"$work/reply" 2>|"$work/error" || status=$?
       if [[ $status == 1 ]]; then cat "$work/error" >&2; exit 1; fi
     fi
@@ -137,9 +149,9 @@ component_snapshot() {
   (
     mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.stage-XXXXXXXX") || exit 1
     cleanup_on_exit "$stage"
-    digest=$(sha256sum <"$work/frame") &&
+    digest=$(component_checksum <"$work/frame") &&
       { printf '%s %s\n' "$key" "$digest" && cat "$work/frame"; } >"$stage/record" &&
-      mv -fT -- "$stage/record" "$record"
+      rename_output "$stage/record" "$record"
   ) 2>/dev/null || :
 }
 
@@ -184,7 +196,7 @@ component_artifacts() (
       file=$copied
     fi
     if [[ -n $expected || -n $record_digests ]]; then
-      digest=$(sha256sum <"$file")
+      digest=$(component_checksum <"$file")
       digest=${digest%% *}
       if [[ -n $expected && $digest != "$expected" ]]; then
         echo "Published provider artifact digest mismatch: ${stage%/}/$path" >&2
@@ -385,20 +397,20 @@ component_discover() {
 
 # The dX report command receives provider contents and the final public interface.
 component_report() {
-  local i file id qualifier
+  local i file id qualifier setting
   printf '%s\n' "$hosts"
   for (( i=2; i<${#selection[@]}; i+=2 )); do
     if [[ ${selection[i]} == --dependency-provider ]]; then
       file=${selection[i+1]#*$'\t'}
-      if [[ -n ${locked_provider_frames[${selection[i+1]}]+set} ]]; then
+      if provider_lookup "${selection[i+1]}" ${locked_provider_frames[@]+"${locked_provider_frames[@]}"}; then
         if [[ $artifact == compose ]]; then sources+=("$file"); fi
         if [[ -n $published_triple ]]; then
           id=${file%/provider.json}
           id=${selection[i+1]%%$'\t'*}:${id##*/}
-          printf '%s\n' "${locked_provider_frames[${selection[i+1]}]}" >"$work/provider-frames/$id"
+          printf '%s\n' "$setting" >"$work/provider-frames/$id"
           cat "$work/provider-frames/$id"
         else
-          printf '%s\n' "${locked_provider_frames[${selection[i+1]}]}"
+          printf '%s\n' "$setting"
         fi
         continue
       fi
@@ -446,10 +458,10 @@ component_published() {
     git=("" "" "")
     if [[ $id == */* ]]; then
       nickname=${id%%/*}
-      if [[ -n ${locked_provider_pins[$nickname]+set} ]]; then
-        mapfile -t git <<<"${locked_provider_pins[$nickname]}"
-      else
-        base=${dependency_directories[$nickname]}
+      if ! provider_pin "$nickname"; then
+        local setting
+        provider_lookup "$nickname" "${dependency_directories[@]}" || return 1
+        base=$setting
         relative=.
         if [[ $base != "$root" ]]; then relative=${base#"${root%/}/"}; fi
       fi
@@ -772,7 +784,8 @@ component_command() (
     for path in "${manifests[@]}"; do selection+=(--provider "$path"); done
   fi
   if (( ${#selection[@]} )); then
-    local -A dependency_directories=()
+    local setting
+    local -a dependency_directories=()
     local -a requested=("${selection[@]:0:2}")
     local -a scanned=("${selection[@]}")
     local i nickname owner
@@ -781,18 +794,19 @@ component_command() (
       if [[ ${scanned[i]} == --dependency-directory ]]; then
         nickname=${scanned[i+1]%%$'\t'*}
         owner=${scanned[i+1]#*$'\t'}
-        dependency_directories[$nickname]=$owner
+        dependency_directories+=("$nickname" "$owner")
         if [[ $artifact == compose ]]; then sources+=("$owner/lib.dx"); fi
         component_discover "$owner"
-        for path in "${selection[@]}"; do
+        for path in ${selection[@]+"${selection[@]}"}; do
           requested+=(--dependency-provider "$nickname"$'\t'"$owner/$path")
         done
       elif [[ ${scanned[i]} == --dependency-target ]]; then
         build_targets+=("${scanned[i+1]%%$'\t'*}" "${scanned[i+1]#*$'\t'}" "" "" "")
       elif [[ ${scanned[i]} == --locked-dependency ]]; then
         nickname=${scanned[i+1]}
-        mapfile -t git <<<"${locked_provider_pins[$nickname]}"
-        build_targets+=("$nickname" "${provider_targets[$nickname]-}" "${git[@]}")
+        provider_pin "$nickname"
+        provider_lookup "$nickname" ${provider_targets[@]+"${provider_targets[@]}"} || :
+        build_targets+=("$nickname" "$setting" "${git[@]}")
       else
         requested+=("${scanned[i]}" "${scanned[i+1]}")
       fi
@@ -829,7 +843,7 @@ component_command() (
       fi
     else
       if [[ -n $published_triple ]]; then exec {report_fd}>"$work/resolution"; fi
-      if ! "${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" "${selection[@]}" \
+      if ! "${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" ${selection[@]+"${selection[@]}"} \
           <"$work/request" >&"$report_fd" 2>"$work/diagnostic"; then
         component_report_failure
       fi
@@ -859,7 +873,7 @@ component_command() (
     stage=$(mktemp -d -- "$(dirname -- "$output")/.dx-component-XXXXXXXX")
     cleanup_on_exit "$work" "$stage"
     cat "$work/$artifact" >"$stage/result"
-    mv -fT -- "$stage/result" "$output"
+    rename_output "$stage/result" "$output"
   fi
 )
 
@@ -936,9 +950,7 @@ component_bundle() (
     if [[ $kind == bundle ]]; then printf '"component":%s,' "$(<"$stage/metadata")"; fi
     printf '"files":['
     for role in "${roles[@]}"; do
-      if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$stage/$role")
-      else digest=$(shasum -a 256 <"$stage/$role")
-      fi
+      digest=$(component_checksum <"$stage/$role")
       extension=wasm
       if [[ $role == composition-plan ]]; then extension=json; fi
       file=$role-${digest%% *}.$extension

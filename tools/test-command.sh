@@ -19,9 +19,10 @@ test_needs_session() {
 }
 # Resolve the page reader and directory walker before consuming test input.
 select_test_reader() {
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
-  # Reading NUL-separated filenames requires mapfile with a custom delimiter.
-  (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
+  if ! apple_bundle; then
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
+    (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
+  fi
   if [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
     type -P sha256sum >/dev/null || return 1
     portable_checkout=1
@@ -111,9 +112,10 @@ test_request() {
   fi
   if (( ! list )); then
     if (( find_library && resident )) || [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
-      [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]] &&
+      { apple_bundle || { [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ]] &&
+          type -P sha256sum >/dev/null; }; } &&
         { (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; } &&
-        commands_available wasmtime sha256sum bash mkdir mkfifo env timeout head wc od || return 1
+        type -P wasmtime >/dev/null && scalar_commands || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
         portable_checkout=1
       else
@@ -135,8 +137,8 @@ test_request() {
   fi
   # Give the dX walker one preopen per directory and explicit files as labels only.
   [[ ! -L $repo/std && ! -L $repo/tools ]] && select_test_reader || return 1
-  stream_arguments "$PWD" "${test_roots[@]}" || return 1
   (( ${#test_roots[@]} )) || test_roots=(.)
+  stream_arguments "$PWD" "${test_roots[@]}" || return 1
   action=--discover
   if [[ -n $workspace ]]; then action=--discover-workspace; fi
   if (( ! list )); then action=--selected; fi
@@ -228,7 +230,7 @@ prepare_stream_suite() {
   shift
   prepare_test_module "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
-    "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" "$@" \
+    "$session_image" --std-preopen ${source[@]+"${source[@]}"} tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" "$@" \
     >"$work/suite.wasm" 2>"$work/log"
 }
 # Check helper proofs against the same compiler used to produce the table.
@@ -300,8 +302,8 @@ expand_module_examples() {
   elif [[ $? != 3 ]]; then return 1
   fi
 }
-# Only the batch host runs tests, after all modules have passed preflight.
-prepare_library_suite() {
+# Compile the source snapshot and retain a library proof only when its reader is available.
+prepare_file_suite() {
   local compiler_sum=$1 reader=$test_record page_root=.
   local -a identity=("$dir" "${source[1]}" "$repo/std" "$compiler_sum" "$filter")
   if [[ -z $page_block || $page_block != "$work/stream/input" ]]; then
@@ -380,7 +382,8 @@ run_focused_test() (
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "${5-$discovery_workspace}" --defer-heap && [[ ${#source[@]} == 2 || -n $target ]] &&
-    commands_available sha256sum mktemp cp cmp grep rm mv wasmtime || exit 2
+    commands_available mktemp cp cmp grep rm mv wasmtime &&
+    { apple_bundle || type -P sha256sum >/dev/null; } || exit 2
   umask 077
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
   stream_work "$cache/.suite-XXXXXXXX" || exit 2
@@ -393,15 +396,19 @@ run_focused_test() (
       expand_module_examples || exit 2
     fi
   fi
-  if [[ -n $page_block ]]; then
+  if [[ -n $page_block ]] && ! apple_bundle; then
     sum=$(sha256sum <"$page_block") || exit 2
     page_digest=${sum%% *}
   fi
   local filter_hint=
-  if DX_CACHE_DIR=${cache%/*} cached_test; then :
+  if apple_bundle; then
+    local session_image=${session_image:-$test_compiler}
+    prepare_file_suite "" || exit $?
+    core_binary < "$run_module" || exit 2
+  elif DX_CACHE_DIR=${cache%/*} cached_test; then :
   elif (( ${#source[@]} != 2 )); then
     inspection_heap --saved-test "${6-}"
-    prepare_library_suite "${4-}" || exit $?
+    prepare_file_suite "${4-}" || exit $?
   else
     if [[ -z $target && -z $page_block ]]; then inspection_heap --focused-test
     else inspection_heap --saved-test "${6-}"
@@ -651,7 +658,7 @@ list_input() {
 # Wait for every worker before removing scratch files or redirecting the complete request.
 collect_listings() {
   local pid
-  for pid in "${pids[@]}"; do
+  for pid in ${pids[@]+"${pids[@]}"}; do
     if wait "$pid"; then :
     elif [[ $? == 3 ]]; then failed=1
     else retry=1
@@ -717,14 +724,14 @@ list_suites() {
   elif (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap")
   fi
-  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${listing_grant[@]+"${listing_grant[@]}"} "$session_image" --std-preopen \
     "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
 }
 # Each worker sees only its own source directory and the standard library.
 list_test_file() (
   local label=$1 entry dir heap compiler=$test_compiler
   if [[ $label == *.dx ]]; then
-    local session_image=$test_compiler digest= shared_heap=0
+    local session_image=$test_compiler digest= shared_heap=0 group_heap=0
     local -a listing_grant=()
     list_suites "$label"
     exit $?
@@ -754,11 +761,27 @@ prepare_test_reader() {
   fi
   if (( portable_tests )); then prepare_test_helpers "/proc/self/fd/$fd" </dev/null || return 2; fi
 }
+# Read NUL-separated names without losing empty slots on Apple's Bash.
+read_test_records() {
+  if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+    mapfile -d '' -t "$1"
+    return
+  fi
+  local index=0
+  case $1 in
+    files) files=() ;;
+    items) items=() ;;
+    fields) fields=() ;;
+    *) return 1 ;;
+  esac
+  while IFS= read -r -d '' "$1[$index]"; do index=$((index+1)); done
+  unset "$1[$index]"
+}
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {
-  "${wasm_runner[@]}" "${test_grants[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" "${test_selection[@]}" "$PWD" "$filter" "${test_roots[@]}" \
+  "${wasm_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "${portable_reader:-$repo/lib/test-files.wasm}" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
-  mapfile -d '' -t files <"$work/files" || return 2
+  read_test_records files <"$work/files" || return 2
   (( ${#files[@]} )) || return 2
 }
 discover_pages() {
@@ -904,6 +927,7 @@ suite_grant() {
 # A filtered batch needs a matching module even for its first suite.
 # This hint can skip an unlikely attempt, but only the verifier can accept a module.
 try_suite_batch() {
+  [[ -n $digest ]] || return 1
   local entry=${files[1]} key filter_hint modules=$test_tables
   [[ -n $filter ]] || return 0
   [[ $entry == /* ]] || entry=$PWD/${entry#./}
@@ -915,6 +939,7 @@ try_suite_batch() {
 }
 # Check each directory once and let dX merge consecutive cache hits in discovery order.
 cached_listings() {
+  [[ -n $digest ]] || return 1
   local file dir
   local -A seen=()
   (( ${#files[@]} > 1 )) || return 1
@@ -1086,7 +1111,7 @@ stage_siblings() {
   mkdir -p -- "${dirs[@]}" || return 2
   "${wasm_runner[@]}" --dir "$pages::stage" --dir "$dir::." "${portable_reader:-$repo/lib/test-files.wasm}" \
     --pages "$PWD" "${test_roots[@]}" </dev/null >"$work/files" || return 2
-  mapfile -d '' -t fields <"$work/files" || return 2
+  read_test_records fields <"$work/files" || return 2
   (( ${#fields[@]} && ${#fields[@]} % 2 == 0 )) || return 2
   dirs=() files=("")
   for (( i=0; i<${#fields[@]}; i+=2 )); do
@@ -1145,7 +1170,10 @@ run_pages() {
   if [[ -n $page_stamp ]]; then
     session_image=$test_compiler snapshot=$page_stamp
   else
-    cp -- "$test_compiler" "$session_image" && snapshot=$(sha256sum <"$session_image") || return 2
+    cp -- "$test_compiler" "$session_image" || return 2
+    if apple_bundle; then snapshot=$(shasum -a 256 <"$session_image") || return 2
+    else snapshot=$(sha256sum <"$session_image") || return 2
+    fi
     snapshot="${snapshot%% *}  $test_compiler"
   fi
   if [[ -n $count ]]; then
@@ -1191,8 +1219,8 @@ restore_suites() {
   local root modules=$test_tables reader=$test_record
   local compiler=$test_compiler k entry dir
   local -a slots=() roots=() grants=()
-  local -A seen=()
   [[ -n $digest && -d $modules && $modules != *::* && -f $reader && ! -L $reader && $stage != *::* ]] || return 1
+  local -A seen=()
   for k in "${!items[@]}"; do
     [[ ${items[k]} == T?* ]] || continue
     slots+=("$stage/$k")
@@ -1277,7 +1305,7 @@ run_plan() {
     stage=$work/verified
     mkdir -- "$stage" && printf 'T%s\0' "${files[@]:1}" >"$stage/list" || return 2
   fi
-  mapfile -d '' -t items <"$stage/list" || return 2
+  read_test_records items <"$stage/list" || return 2
   mv -- "$stage/list" "$stage/plan" || return 2
   local restored=0
   # A module miss can leave the selected paths and positions unchanged.
@@ -1344,7 +1372,7 @@ run_plan() {
     printf '%s\0' "${items[@]}" >"$stage/plan" || return 2
   fi
   local -a report=(--batch "$first_seed" "$cases")
-  report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" "${suites[@]}"
+  report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (
@@ -1360,7 +1388,7 @@ list_discovered() (
   fi
   if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
   if [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
-      type -P sha256sum >/dev/null && digest=$(sha256sum <"$session_image"); then
+      can_cache_tool && digest=$(sha256sum <"$session_image"); then
     listing_grant=(--dir "$cache::cache")
     digest=${digest%% *}
   else digest=

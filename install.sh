@@ -22,7 +22,7 @@ install_dx() (
   if [[ $system == Linux && $(uname -m) == x86_64 ]] && command -v wasm-tools >/dev/null; then
     native=true
     command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
-  else
+  elif [[ $system == Linux ]]; then
     command -v node >/dev/null &&
       node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
       { echo 'Install Node.js 26 or later, or use wasm-tools on Linux amd64.' >&2; exit 1; }
@@ -133,6 +133,8 @@ LAUNCH
     if $native; then
       # The temporary link lives beside the destination on the same filesystem.
       mv -fT -- "$link/dx" "$bin"
+    elif [[ $system == Darwin ]]; then
+      perl -e 'rename $ARGV[0], $ARGV[1] or die "Cannot replace dX launcher: $!\n"' -- "$link/dx" "$bin"
     else
       node -e 'require("node:fs").renameSync(...process.argv.slice(1))' -- "$link/dx" "$bin"
     fi

@@ -24,10 +24,11 @@ cat > second.test.dx <<'DX'
 (test "trap" (= (i32/div 1 0) 0))
 (test "replay" [seed] (= seed 2147483647))
 DX
-"$dx" test --filter quote > out
+"$dx" test --filter quote > out 2> err
+[[ ! -s err ]] || { cat err >&2; exit 1; }
 grep -Fx 'ok first.test.dx · quote " 🌍' out
 grep -Fx '1 passed, 0 failed, 0 file errors' out
-[[ $("$dx" test --list --filter isolated | wc -l) == 1 ]]
+[[ $("$dx" test --list --filter isolated | wc -l) -eq 1 ]]
 reject() {
   if "$dx" test "$@" >| out 2>| err; then exit 1; else [[ $? == 1 ]]; fi
 }

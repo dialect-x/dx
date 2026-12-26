@@ -1,6 +1,6 @@
 # Expression evaluation and value previews
 
-On Linux amd64 the [launcher](../../dx) sends a single expression to the standalone compiler.
+On Linux amd64 and in an Apple Silicon macOS installation the [launcher](../../dx) sends a single expression to the standalone compiler.
 Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
 The launcher gives the expression itself no directory grants.
 The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for direct evaluation.
@@ -8,6 +8,16 @@ The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview 
 On Bash 5 or newer the launcher starts a coprocess and saves both pipe descriptors before letting the compiler run.
 It closes both pipes before waiting for the compiler, even when an older compiler returns an unsupported header.
 Earlier Bash versions use a named reply pipe in the request's temporary directory.
+
+Without the native test host the installed [evaluator](../../tools/eval-command.sh) keeps one compiler process for a stream of expressions.
+The [session reader](../../tools/session-line.dx) delivers a request on CR, LF or CRLF and preserves embedded NUL and backslashes.
+The launcher reads one counted module, invokes Wasmtime and sends its scalar, displayed value or trap back to the compiler before reading the next request.
+It never passes the compiler's pipes or standard library grant to the expression.
+
+For a timed portable preview the [display helper](../../tools/value-call.dx) writes a byte before the imported call and another on return.
+The host starts the timer after the first byte and discards both markers.
+This avoids arming a Wasmtime deadline while preloading a module with a reference global.
+Compilation, module loading and formatting are outside the timed interval.
 
 For integers, booleans and unit results the compiler uses the reply pipe to format the result.
 It writes the module length and bytes to stdout and waits for a signed integer.
@@ -56,7 +66,7 @@ It evaluates the pair once and widens both fields into a single structural recor
 Kinds 4 and 5 carry nullable text and nullable signed 31-bit references in the reference slot.
 For example, `(pair/make (ref/null text/T) (ref/nullable "null"))` displays as `(Pair null "null")`.
 The compiler requests `pair-values` or `option-pair-values` for mixed fields.
-Only the portable evaluator can use a general preview when the required helper is missing.
+Only the JavaScript evaluator can use a general preview when the required helper is missing.
 Each field uses the same formatter as a result payload, preserving signed 64-bit integers and clipping text independently.
 The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
 The [optional mixed pair helper](../../tools/eval-option-pair-values.dx) handles all other combinations supported by direct pairs.
@@ -230,13 +240,13 @@ The preview never clears a builder or changes the order of appends.
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
 The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
-Interactive type and value queries on Linux amd64 use Bash 5 Readline, `stty` and one standalone compiler.
+Interactive type and value queries use Readline, `stty` and one standalone compiler.
 The editor accepts Ctrl+C as a quoted character while editing so a deferred Bash signal cannot consume the next line.
 It restores the terminal settings before evaluation and checks for an interrupt queued just after Enter.
 The editor handles SIGINT across that transition and the terminal compiler ignores the signal.
 Only the editor sends cancellation requests to the compiler.
-Value sessions also require the [native stream host](../../tools/test-host.c).
-When the host is unavailable or the compiler lacks the terminal protocol, the launcher can still use the [session host](../../tools/eval.mjs).
+Installed value sessions use the [native stream host](../../tools/test-host.c) when available and private pipes otherwise.
+For an older compiler without the terminal protocol the portable archive retains the [JavaScript session host](../../tools/eval.mjs).
 
 For a type query with both standard input and output attached to a terminal, the launcher starts `eval-type -- --terminal` with the requested modules.
 It waits for `DXTYPE1` before reading user input, so an older compiler can fall back without losing a line.

@@ -20,6 +20,10 @@ If nothing matches, the command reports the source and term on stderr and exits 
 Each local member carries `(location LINE FORM-OFFSET NAME-OFFSET)` in its structured output.
 The line counts from one and both offsets count UTF-16 units from zero in the original source.
 The [packaged help checks](../../tests/offline-help.sh) use the installed selector to recover form and name spans.
+The same checks verify [compiler identity](../guide/installation.md#identify-the-compiler) with only Bash and a checksum reader on the path.
+The launcher hashes the selected file on every request.
+It adds the checkout seed version or packaged release version only when the recorded digest matches.
+Neither the caller's directory nor its Git revision determines the label.
 The [dX verifier](../../verify/help.dx) compares the positions and checks definitions queried at the reported name offsets.
 On Linux amd64 the full packaged help suite runs with Node blocked.
 Use `(clause :effects [])` in a structural selector to find groups with an explicit empty host bound.

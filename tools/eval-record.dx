@@ -1,3 +1,4 @@
+(import value-call)
 (import constructor-preview)
 (import std/text)
 
@@ -10,7 +11,7 @@
 ; Renders the checked expression once in declaration order.
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
-    (let items (ref/cast (array/T (Nullable eq/T)) (value))
+    (let items (ref/cast (array/T (Nullable eq/T)) (value-call/run (lambda [] (value))))
       (constructor-preview/aggregate preview (array/length items) (lambda [i]
         (match (array/get items i)
           ((non-null raw) (let item (ref/cast Field raw)
