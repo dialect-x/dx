@@ -228,6 +228,7 @@ tests/fixtures/source-map/file.dx source-map arithmetic-map
 tests/fixtures/source-map/invoke.wast source-map
 tests/fixtures/source-map/listing.dx source-map arithmetic-map
 tests/fixtures/source-map/location.dx arithmetic-map
+tests/fixtures/source-map/lookup.dx source-map
 tests/fixtures/source-map/narrow.wat arithmetic-map
 tests/fixtures/source-map/program.dx source-map
 tests/fixtures/source-map/wide.dx arithmetic-map

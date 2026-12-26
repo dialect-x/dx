@@ -41,6 +41,7 @@ For host imports, verify the number, order and types of both parameters and resu
 When a provider returns fixed values, [count calls](../../../tests/wasm/wide-recovery/run.sh) around each invocation and check that skipped and repeated calls both fail.
 When several instructions share an opcode, redirect a metadata entry to another matching opcode and verify that the site check fails.
 For [source maps](references/test-migrations.md#compare-the-original-behavior), check both the start and the contents of each gap against the disassembly.
+For repeated lookups, verify that shifting all intervals by one byte changes the expected result.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.

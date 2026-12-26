@@ -98,7 +98,11 @@
 
 ; Resolves many byte offsets against one source map.
 ; Keeps decoded segments in generated order for binary search.
-(struct/opaque Index [(segments (array/T Segment))])
+(struct/opaque Index [(segments (array/T Segment)) (before (option/T Location))])
+
+; Shares a missing position across all lookups before the first marker.
+(fn/private index-of [(segments (array/T Segment))] Index
+  (new Index segments (variant _ None)))
 
 ; Diagnoses invalid encoded mappings.
 ; Reports the position of a bad digit, malformed field or invalid offset.
@@ -160,7 +164,7 @@
     (do
       (vector/push out (new Segment offset (if gap (variant _ None) (variant _ Some current))))
       (if (= at (text/code-unit-length (get r input)))
-        (variant _ Ok (new Index (array/of-vector out)))
+        (variant _ Ok (index-of (array/of-vector out)))
         (do
           (set r at (+ at 1))
           (read-segments r out offset current))))))
@@ -169,7 +173,7 @@
 ; Validates the segment encoding and builds an index or reports a decoding error.
 (fn try-decode [(mappings text/T)] (result/T Index DecodeError)
   (if (= (text/code-unit-length mappings) 0)
-    (variant _ Ok (new Index (array/literal Segment)))
+    (variant _ Ok (index-of (array/literal Segment)))
     (read-segments (new Reader mappings 0) (vector/create) 0 (new Location 0 0 0))))
 
 ; Visits all decoded segments in generated order, including gaps and repeated offsets.
@@ -188,11 +192,26 @@
           (variant _ None)
           (variant _ Some row)))))))
 
-; Resolves a Wasm instruction offset.
-; Uses the last segment at or before the byte and returns None for gaps.
+; Compares offsets directly so a point lookup needs no projection or ordering objects.
+(fn/private preceding [(rows (array/T Segment)) (offset i32/T) (low i32/T) (high i32/T)] i32/T
+  (if (= low high) (- low 1)
+    (let mid (+ low (i32/>>> (- high low) 1))
+      (if (<= (get (array/get rows mid) offset) offset)
+        (preceding rows offset (+ mid 1) high)
+        (preceding rows offset low mid)))))
+
+(fn/private segment-index [(index Index) (offset i32/T)] i32/T
+  (let rows (get index segments)
+    (preceding rows offset 0 (array/length rows))))
+
+; Finds the last segment starting at or before the requested Wasm byte.
+; Returns None before the first segment and preserves explicit unmapped gaps.
+(fn maybe-segment [(index Index) (offset i32/T)] (option/T Segment)
+  (array/maybe-get (get index segments) (segment-index index offset)))
+
+; Resolves a Wasm instruction offset to its original source position.
+; Returns None before the first segment and in unmapped gaps.
 (fn maybe-lookup [(index Index) (offset i32/T)] (option/T Location)
-  (let/* [
-    (segments (get index segments))
-    (end (array/upper-bound-by segments offset (lambda [s] (get s offset))))]
-    (if (= end 0) (variant _ None)
-      (get (array/get segments (- end 1)) location))))
+  (let i (segment-index index offset)
+    (if (< i 0) (get index before)
+      (get (array/get (get index segments) i) location))))

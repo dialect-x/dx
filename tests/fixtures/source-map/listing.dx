@@ -67,7 +67,7 @@
 (struct Payload [(version i32/T) (file text/T) (sources (array/T text/T)) (mappings text/T)] :derive [json/Decode])
 
 ; Retains explicit gaps as well as source positions for instruction boundary checks.
-(struct Trace [(payload Payload) (markers (array/T sm/Segment))])
+(struct Trace [(payload Payload) (index sm/Index)])
 
 ; Decodes the emitted map separately from the disassembler.
 (fn trace [(path text/T)] Trace
@@ -80,27 +80,27 @@
       (_ (do (cli/eprintln (text/format "Invalid mappings in " path)) (trap)))))]
     (do
       (check (= (get data version) 3) "Expected a version 3 map")
-      (new Trace data (array/of-iter (sm/effective-segments index))))))
-
-(fn/private marker [(map Trace) (offset i32/T)] (option/T sm/Segment)
-  (let markers (get map markers)
-    (array/maybe-get markers (- (array/upper-bound-by markers offset (lambda [s] (get s offset))) 1))))
+      (new Trace data index))))
 
 ; Finds the last generated column up to the requested offset, including an explicit gap.
 (fn generated [(map Trace) (offset i32/T)] i32/T
-  (match (marker map offset) ((Some s) (get s offset)) (_ -1)))
+  (match (sm/maybe-segment (get map index) offset) ((Some s) (get s offset)) (_ -1)))
+
+(fn/private render [(map Trace) (location (option/T sm/Location))] text/T
+  (match location
+    ((Some {:source :line :column})
+      (text/format (array/get (get (get map payload) sources) source) ":" line ":" column))
+    (_ "")))
 
 ; Renders a zero-based source position or an empty string for an unmapped byte.
 (fn site [(map Trace) (offset i32/T)] text/T
-  (match (marker map offset)
-    ((Some {location (Some {:source :line :column})})
-      (text/format (array/get (get (get map payload) sources) source) ":" line ":" column))
-    (_ "")))
+  (render map (sm/maybe-lookup (get map index) offset)))
 
 ; Checks the effective position and the exact byte where its segment started.
 (fn position [(map Trace) (offset i32/T) (start i32/T) (expected text/T)] unit/T
   (let/* [
-    (actual (site map offset))
-    (origin (generated map offset))]
+    (segment (sm/maybe-segment (get map index) offset))
+    (actual (match segment ((Some s) (render map (get s location))) (_ "")))
+    (origin (match segment ((Some s) (get s offset)) (_ -1)))]
     (check (and (= start origin) (text/= actual expected))
       (text/format "Offset " offset " expected " expected " from " start ", got " actual " from " origin))))

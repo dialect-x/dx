@@ -1,0 +1,16 @@
+(import std/source-map :as sm)
+
+(fn/private walk [(index sm/Index) (n i32/T) (sum i32/T)] i32/T
+  (if (= n 0) sum
+    (let offset (i32/& n 31)
+      (match (sm/maybe-lookup index offset)
+        ((Some {:line}) (walk index (- n 1) (+ sum (+ offset line))))
+        (_ (walk index (- n 1) (- sum 1)))))))
+
+; Resolves four million bytes on a fixed heap without a collector.
+(fn main [] unit/T
+  (match (sm/try-decode "CAAA,gBCoBG,C,CDpBH,AACC,E")
+    ((Ok index)
+      ; Each sweep adds 136 + 37 + 41 for mapped bytes and subtracts 13 for missing positions.
+      (if (= (walk index 4000000 0) 25125000) () (trap)))
+    (_ (trap))))

@@ -1,5 +1,6 @@
 (import std/array)
 (import std/iter)
+(import std/option)
 (import std/result)
 (import std/source-map :as sm)
 
@@ -28,7 +29,38 @@
 
 (test "an empty source map yields no segments"
   (match (sm/try-decode "")
-    ((Ok index) (match (iter/next (sm/segments index)) ((None) true) (_ false)))
+    ((Ok index)
+      (and (match (iter/next (sm/segments index)) ((None) true) (_ false))
+        (match (sm/maybe-segment index 2147483647) ((None) true) (_ false))))
+    (_ false)))
+
+(test "segment lookup distinguishes a missing prefix from an explicit gap"
+  (match (sm/try-decode "GAAA,A,I,ACCG,G")
+    ((Ok index)
+      (and
+        (match (sm/maybe-segment index -1) ((None) true) (_ false))
+        (match (sm/maybe-segment index 2) ((None) true) (_ false))
+        (match (sm/maybe-segment index 3) ((Some {offset 3 location (None)}) true) (_ false))
+        (match (sm/maybe-segment index 6) ((Some {offset 3 location (None)}) true) (_ false))
+        (match (sm/maybe-segment index 7)
+          ((Some {offset 7 location (Some {source 1 line 1 column 3})}) true) (_ false))
+        (match (sm/maybe-segment index 9) ((Some {offset 7 location (Some _)}) true) (_ false))
+        (match (sm/maybe-segment index 2147483647) ((Some {offset 10 location (None)}) true) (_ false))))
+    (_ false)))
+
+(fn/private linear [(index sm/Index) (offset i32/T)] (option/T sm/Segment)
+  (iter/fold (sm/segments index) (variant _ None) (lambda [last row]
+    (if (<= (get row offset) offset) (variant _ Some row) last))))
+
+(test "point queries agree with a full scan through repeated markers"
+  (match (sm/try-decode "C,A,ACCC,CAAA,C,A,A,EAAG,CAAA,ADAH,CAAC")
+    ((Ok index)
+      (iter/all (iter/range -1 16) (lambda [offset]
+        (match (linear index offset)
+          ((Some row)
+            (match (sm/maybe-segment index offset)
+              ((Some actual) (ref/same actual row)) (_ false)))
+          (_ (match (sm/maybe-segment index offset) ((None) true) (_ false)))))))
     (_ false)))
 
 (test "source changes and unmapped offsets retain the previous original position"
@@ -99,6 +131,8 @@
     ((Ok index)
       (and
         (match (sm/maybe-lookup index 0) ((Some {column 2147483647}) true) (_ false))
+        (match (sm/maybe-segment index 2147483646) ((Some {offset 0}) true) (_ false))
+        (match (sm/maybe-segment index 2147483647) ((Some {offset 2147483647}) true) (_ false))
         (match (sm/maybe-lookup index 2147483647) ((Some {column 0}) true) (_ false))))
     (_ false)))
 

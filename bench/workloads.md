@@ -77,6 +77,24 @@ The zero-iteration median was 1.3 ms for each version.
 | Same compiler with an unsigned bounds check | 275 | 36.249 ms |
 | [Direct lookup match](../docs/spec/control-emission.md#checked-array-reads) | 185 | 4.621 ms |
 
+## Source map lookups
+
+Build [the lookup command](../tests/fixtures/source-map/lookup.dx) with `./dx build tests/fixtures/source-map/lookup.dx -o lookup.wasm`.
+It decodes six markers once and queries four million byte offsets in a repeating range of 32.
+Each pass covers the missing prefix, a mapped interval, repeated offsets and two explicit gaps.
+The command checks the sum of each mapped byte offset and its source line, counting misses as −1.
+Run `tests/commands.sh source-map` to check the same workload on a fixed 128 KiB heap without collection.
+
+On Linux amd64 with a Ryzen 9 7950X3D and Wasmtime 48.0.11, each row gives medians from nine alternating measurements after a warmup.
+Both versions used the compiler at `a5d7a6b8`.
+Checking used a warm engine cache and execution used [private precompiled inputs](README.md#compare-two-revisions) with the cache disabled.
+Both timings include process startup.
+
+| Library | Stripped bytes | Check | Four million lookups |
+| --- | ---: | ---: | ---: |
+| Generic upper bound at `a5d7a6b8` | 2,411 | 54.784 ms | 320.460 ms |
+| [Direct offset comparison](../std/source-map.dx) | 2,185 | 52.523 ms | 37.333 ms |
+
 ## Expression evaluation
 
 Run `bench/eval.sh` with a current standalone compiler.

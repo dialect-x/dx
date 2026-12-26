@@ -83,6 +83,11 @@ Check the outcome with `result/is-ok` or `result/is-err` and match the error for
 
 [`./dx locate OFFSET... < FILE.wasm.map`](../../.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index.
 [`std/source-map`](../../std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
+Use `source-map/maybe-segment` to find the last marker at or before a byte, including the start of an unmapped gap.
+It returns `None` before the first marker and on an empty map.
+When several markers start at the same byte, the final one wins.
+Use `source-map/maybe-lookup` for the source position alone.
+It returns `None` for all unmapped bytes and [reuses positions](../../bench/workloads.md#source-map-lookups) stored in the index.
 Use [`dx locate --segments`](../../tools/locate.dx) or `source-map/segments` to inspect the original segment order, including explicit gaps and entries superseded at the same byte offset.
 Use `dx locate --source URL LINE` to list the segment starts that map back to an exact source URL and one-based line.
 With `--json`, all three queries emit JSON Lines with numeric byte offsets.

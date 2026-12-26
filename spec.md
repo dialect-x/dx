@@ -39,8 +39,8 @@ The [release notes](releases/v0.5.0.md) demonstrate an unread parameter and a un
 Keep the seed at v0.3.0 until a newer published compiler has been verified.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-Run `tests/commands.sh source-map arithmetic-map` to check [mapped builds and runs](docs/spec/mapping.md) without Node on Linux amd64 with the native build host.
-The tests compare actual trap frames with disassembled instructions and verify the source position of each byte in a mapped command.
+Use [source-map/maybe-segment](docs/spec/mapping.md) to find where a mapping or explicit gap starts.
+The [position lookup](bench/workloads.md#source-map-lookups) reuses decoded locations even for repeated queries on a fixed heap.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +172,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Expose the effective segment at a byte offset in `std/source-map` so callers can distinguish a gap from a position before the first marker.
-Use it in the source map tests without copying the decoded index.
+Reduce temporary allocations when decoding large source maps.
+Keep the first malformed field and its exact UTF-16 offset in every diagnostic.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
