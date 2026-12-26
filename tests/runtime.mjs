@@ -6,7 +6,6 @@ import {takeCompiler} from '../tools/standalone.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
 import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
-import {checkModuleOperators} from './wide.mjs'
 
 const [work, ...args] = process.argv.slice(2)
 const command = takeCompiler(args)
@@ -4013,5 +4012,4 @@ checkTypeSection(compile)
 checkWasmSections(compile, work)
 if (!core) checkFunctionInterface(compile, work)
 checkBinaryEmission(compile, command, work, memory?.buildCommand)
-checkModuleOperators(compile)
 console.log((adapter ? 'In-memory' : 'Standalone') + ' WasmGC runtime checks passed')

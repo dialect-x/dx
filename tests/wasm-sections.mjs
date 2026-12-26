@@ -6,7 +6,6 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {checkGcRecovery, checkNumericRecords, checkFunctionIdentity, checkArrayBoundary} from './gc-recovery.mjs'
-import {checkRecoveredWide} from './wide.mjs'
 
 const client = `(import std/array)
 (import std/result)
@@ -3680,7 +3679,6 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     assert.throws(() => present(null), WebAssembly.RuntimeError)
   }
   for (const check of Object.values(checks)) check(compile, fixture)
-  checkRecoveredWide(compile, recover, work)
   assert.equal(recover(bytes, 'absent'), 'missing')
   const reexported = new WebAssembly.Module(compile(recover(bytes, '広')))
   const host = new WebAssembly.Instance(reexported, {m: {first: BigInt}})

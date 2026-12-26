@@ -1,0 +1,18 @@
+; Limits the module interface to the declared entry points.
+(module/exports explicit)
+(import demo/ops :as i64)
+
+; Exposes a function that uses both public and private operators.
+(export "demo/ops/forward" i64/forward)
+; Exposes the operator reference through its original qualified name.
+(export "demo/ops/through" i64/through)
+; Exposes arithmetic through the imported namespace.
+(export "run" run)
+; Exposes a call through an operator parameter.
+(export "shadowed" shadowed)
+
+; Mixes imported operators under a primitive alias with primitive arithmetic.
+(fn run [] i32/T (+ (i64/+ 8 3) (* 2 (i64/- 1 2))))
+
+; Supplies a function that triples its argument.
+(fn shadowed [] i32/T (i64/shadow (lambda [x] (* x 3))))

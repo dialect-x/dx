@@ -101,6 +101,7 @@ array-boundary-recovery module
 inheritance-recovery module
 transfer-recovery module
 float-recovery module
+wide-recovery module
 continuation-bind-recovery module
 continuation-link-recovery module
 atomic-recovery module

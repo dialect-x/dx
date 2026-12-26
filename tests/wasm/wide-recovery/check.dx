@@ -1,0 +1,98 @@
+(import std/array)
+(import std/cli)
+(import std/pair)
+(import std/text)
+(import std/utf8)
+(import std/wide)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file name bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private load [(name text/T)] text/T
+  (match (cli/read-file-text name) ((Ok source) source) (_ (trap))))
+
+(fn/private check [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln label) (cli/exit 1))))
+
+; Marks operands in order and traps if a discarded word changes their evaluation.
+(fn/private original [(arity i32/T) (opcode text/T) (high bool/T)] text/T
+  (text/format
+    "(module\n"
+    "  (global $visits (mut i32) (i32.const 0))\n"
+    "  (func $mark (param i32 i64) (result i64)\n"
+    "    local.get 0 global.get $visits i32.ne if unreachable end\n"
+    "    global.get $visits i32.const 1 i32.add global.set $visits local.get 1)\n"
+    "  (func (export \"run\") (param" (text/repeat " i64" arity) ") (result i64) (local $hi i64)\n"
+    (text/join (array/init arity (lambda [i] (text/format "    i32.const " i " local.get " i " call $mark\n"))) "")
+    "    i64." opcode (if high " local.set $hi drop local.get $hi" " drop") "\n"
+    "    global.get $visits i32.const " arity " i32.ne if unreachable end))\n"))
+
+(type/alias/private Evaluate (-> wide/T wide/T wide/T))
+
+; Uses portable two-word operations to predict the native instruction's selected word.
+(fn/private assertion [(arity i32/T) (high bool/T) (evaluate Evaluate) (a i64/T) (b i64/T) (c i64/T) (d i64/T)] text/T
+  (let [lo hi] (apply evaluate (pair/make a b) (pair/make c d))
+    (text/format "(assert_return (invoke \"run\" (i64.const " a ") (i64.const " b ")"
+      (if (= arity 2) "" (text/format " (i64.const " c ") (i64.const " d ")"))
+      ") (i64.const " (if high hi lo) "))\n")))
+
+(fn/private projection [(verify bool/T) (opcode text/T) (primitive text/T) (arity i32/T) (evaluate Evaluate) (high bool/T)] unit/T
+  (let name (text/format primitive (if high "-high" "-low"))
+    (if verify
+      (let source (load (text/format name "-rebuilt.dx"))
+        (do
+          (check name (= (array/length (text/split source (text/format "(i64/" primitive " "))) 2))
+          (check name (= (array/length (text/split source "(import std/pair)")) 2))))
+      (let/* [
+        (negative (i64/from-i32 -1))
+        (minimum (i64/literal "-9223372036854775808"))]
+        (do
+          (save (text/format name ".wat") (original arity opcode high))
+          (save (text/format name "-one.wast") (assertion arity high evaluate
+            negative negative (i64/from-i32 1) (i64/from-i32 0)))
+          (save (text/format name "-two.wast") (assertion arity high evaluate
+            minimum (i64/from-i32 2) negative (i64/from-i32 3)))
+          (cli/println name))))))
+
+(fn/private operation [(verify bool/T) (opcode text/T) (primitive text/T) (arity i32/T) (evaluate Evaluate)] unit/T
+  (do
+    (projection verify opcode primitive arity evaluate false)
+    (projection verify opcode primitive arity evaluate true)))
+
+(fn/private calls [] unit/T
+  (let/* [
+    (host "(import \"host\" \"words\" (func $words (result i64 i64)))")
+    (read "(func (export \"read\") (result i64 i64) ")]
+    (do
+      (array/for-each (array/literal _
+        (pair/make "call" "call $words")
+        (pair/make "return" "i32.const 1 call $words return")
+        (pair/make "tail" "return_call $words")
+        (pair/make "block" "block (result i64 i64) call $words br 0 end")
+        (pair/make "branch" "block call $words br 1 end unreachable"))
+        (lambda [[name body]] (save (text/format name ".wat") (text/format "(module " host " " read body "))"))))
+      (array/for-each (array/literal _
+        (pair/make "low" "i32.const 1 i64.const 2")
+        (pair/make "high" "i64.const 1 i32.const 2"))
+        (lambda [[word operands]]
+          (array/for-each (array/literal _ (pair/make "end" "") (pair/make "return" "return") (pair/make "branch" "br 0"))
+            (lambda [[name exit]]
+              (save (text/format "bad-" word "-" name ".wat") (text/format "(module " read operands " " exit "))"))))))
+      (save "bad-tail.wat" (text/format "(module " host " (func (export \"read\") (result i32 i32) return_call $words))")))))
+
+(fn/private direct [(name text/T)] unit/T
+  (let wat (load (text/format name "-rebuilt.wat"))
+    (array/for-each (array/literal _ "struct.new" "struct.get" "local.set" "local.tee") (lambda [op]
+      (check (text/format name " contains " op) (! (text/contains wat op)))))))
+
+; Generates ordered operand fixtures or verifies the recovered source and direct result lowering.
+(fn main [] unit/T
+  (let verify (match (cli/args) ((:array) false) ((:array "check") true) (_ (trap)))
+    (do
+      (if verify (do (direct "add") (direct "mul")) (calls))
+      (operation verify "mul_wide_s" "mul-wide" 2 (lambda [[a b] _] (wide/mul-signed a b)))
+      (operation verify "mul_wide_u" "mul-wide-unsigned" 2 (lambda [[a b] _] (wide/mul-unsigned a b)))
+      (operation verify "add128" "add128" 4 wide/+)
+      (operation verify "sub128" "sub128" 4 wide/-))))

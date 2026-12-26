@@ -1,0 +1,10 @@
+(import std/pair)
+
+(fn/private reverse [(a i64/T) (b i64/T)] (pair/T i64/T i64/T)
+  (new pair/T b a))
+
+(fn/private product [(x i64/T) (y i64/T)] (pair/T i64/T i64/T)
+  (let [lo hi] (i64/mul-wide x y) (reverse lo hi)))
+
+; Exports the high word before the low word through a helper with swapped fields.
+(export/values "product" product)

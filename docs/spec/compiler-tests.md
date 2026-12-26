@@ -112,6 +112,11 @@ Run `tests/run-wasm.sh element-segments element-segment-command` to check the [e
 The [driver](../../tests/wasm/element-segments/check.dx) compares ordered events for all eight flag encodings, empty sections and an [assembled table](../../tests/wasm/element-segments/table.wat).
 Malformed inputs must report one error with the expected byte offset.
 
+Run `tests/run-wasm.sh arithmetic wide wide-recovery` to check module operators and the two-word operations.
+The [operator checks](../../tests/wasm/arithmetic/check.dx) cover qualified calls, local shadows, private operators and forward references.
+The [recovery driver](../../tests/wasm/wide-recovery/check.dx) compares both result words with portable arithmetic and checks that dropping one word still evaluates each operand in order.
+The `wasm-interface` group includes `wide-recovery`.
+
 The [reachability checks](../../tests/commands/command-references.sh) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
 The [pipeline tests](../../compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.

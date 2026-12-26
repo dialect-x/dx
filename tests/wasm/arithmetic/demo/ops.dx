@@ -1,0 +1,16 @@
+; Resolves the local operators before their definitions.
+(fn forward [(a i32/T) (b i32/T)] i32/T (i32/+ (+ a b) (* b a)))
+
+; Shadows addition with subtraction.
+(fn + [(a i32/T) (b i32/T)] i32/T (i32/- a b))
+
+(fn/private * [(a i32/T) (b i32/T)] i32/T (i32/+ a b))
+
+; Delegates to the private operator.
+(fn - [(a i32/T) (b i32/T)] i32/T (* a b))
+
+; Calls the local addition operator through a function reference.
+(fn through [(a i32/T)] i32/T (apply (ref/func +) a 2))
+
+; Lets a parameter shadow the local addition operator.
+(fn shadow [(+ (-> i32/T i32/T))] i32/T (i32/+ (+ 5) 1))

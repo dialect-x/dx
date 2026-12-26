@@ -1,5 +1,7 @@
 (import std/cli)
+(import std/list)
 (import std/text)
+(import std/wasm)
 
 ; Reinterprets the raw bits through f64 without changing the payload.
 (import/fn roundtrip "deep" "roundtrip" [i64/T] i64/T)
@@ -24,6 +26,22 @@
 (import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
 ; Calls an imported operator that shadows addition.
 (import/fn nested "shadow" "nested" [] i32/T)
+; Calls two imported operators under a primitive alias.
+(import/fn combined "operator" "run" [] i32/T)
+; Calls a function parameter that shadows an operator.
+(import/fn shadowed "operator" "shadowed" [] i32/T)
+; Calls operators declared later in the same module.
+(import/fn forward "operator" "demo/ops/forward" [i32/T i32/T] i32/T)
+; Uses a reference to an operator function.
+(import/fn through "operator" "demo/ops/through" [i32/T] i32/T)
+
+(fn/private check-exports [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "operator.wasm" 1048576) ((Ok b) b) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))]
+    (if (list/any exports (lambda [item] (text/= (get item name) "demo/ops/*")))
+      (do (cli/eprintln "Exported a private operator") (cli/exit 1))
+      ())))
 
 (fn/private expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
   (if (= actual expected) ()
@@ -46,4 +64,9 @@
     (if (matches (array/literal _ 5 2 3 4)) () (do (cli/eprintln "Wrong operand order") (cli/exit 1)))
     (expect "interrupted" (interrupted) 8)
     (if (matches (array/literal _ 7 8)) () (do (cli/eprintln "Wrong early exit") (cli/exit 1)))
-    (expect "shadow" (nested) 42)))
+    (expect "shadow" (nested) 42)
+    (expect "imported operators" (combined) 11)
+    (expect "operator parameter" (shadowed) 16)
+    (expect "forward operators" (forward 8 3) 16)
+    (expect "operator reference" (through 11) 9)
+    (check-exports)))

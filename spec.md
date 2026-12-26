@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the module operator and recovered wide arithmetic checks into dX.
-Keep the public export checks, exact instruction selection, paired results and side effects of discarded values.
+Move the Wasm start function round trips into the shared dX checks.
+Verify startup per instance, mutable state shared with direct calls and stable bytes after a second recovery.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
