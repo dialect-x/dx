@@ -117,7 +117,7 @@ The command reads the selected WIT contract before either source module is neede
 
 ## Sharing nominal types between adapters
 
-Generate the companion module when generated adapters use WIT records, tuples, variants, enums, flags, resources or strings.
+Generate the companion module when generated adapters use WIT records, tuples, variants, enums, flags, resources, strings, lists, streams or futures.
 
 ```sh
 dx deps --wit --target guest --type-declarations > wit-type.dx
@@ -387,7 +387,7 @@ A stream that has reached its end can only be dropped.
 Using a released stream traps.
 
 Only an [asynchronous export](#asynchronous-functions) can wait for bytes.
-Only `u8` elements are supported.
+Other element types use [typed streams](#typed-streams).
 
 A component can also create a stream and write to it.
 
@@ -414,6 +414,30 @@ It passes the stream on before writing because each write waits for a reader.
 This function returns a future before it reads to the end, so the component can call it and then write.
 If a function reads the whole stream before it returns, [start the call without waiting](#starting-a-call-without-waiting).
 An export that returns a stream has to [write to it after returning](#continuing-after-an-export-returns).
+
+### Typed streams
+
+For `stream<T>`, the generated reader and writer exchange batches with the same dX type as [`list<T>`](#lists).
+A byte stream uses `byte-array/T` and all other supported streams use `array/T` of the element type.
+For example, `stream<s16>` uses `array/T i32/T` and `stream<label>` for a record named `label` uses `array/T wit-type/record--label`.
+
+```lisp
+(fn/private sum [(data wit-type/stream--s16) (total i32/T)] i32/T
+  (match (wit-type/read--stream--s16 data 64)
+    ((Some items) (sum data (array/fold items total (lambda [n item] (+ n item)))))
+    (_ (do (wit-type/drop--stream--s16 data) total))))
+```
+
+The limit counts elements and must be positive.
+The fixed part of a read batch must fit in 268,435,455 bytes of canonical memory.
+A read returns a nonempty batch or `None` at the end.
+Each batch owns its text and nested arrays, so it remains valid after another read.
+A write continues from the first unconsumed element after a partial transfer and returns `false` if the reader stops early.
+
+Stream elements can use scalars, lists, records, tuples and tagged choices.
+The generator rejects a stream without an element type and elements containing resources, futures or other streams.
+Transferring handles for a whole batch would give up ownership of values that a reader might never accept.
+The [provider](../../tests/fixtures/typed-stream/provider.dx) and [consumer](../../tests/fixtures/typed-stream/bridge.dx) exercise split writes, signed integers and records containing text and lists.
 
 ### Futures
 

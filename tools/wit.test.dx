@@ -132,9 +132,22 @@
       "{\"kind\":{\"stream\":" element "}},{\"kind\":{\"option\":0}},{\"kind\":{\"list\":0}},"
       "{\"kind\":{\"tuple\":{\"types\":[1,2]}}},{\"kind\":{\"option\":3}}")) world)))]
     (match (pair/make (apply types "\"u8\"") (apply types "\"u16\""))
-      ([(Ok source) (Err "unsupported WIT stream element")]
+      ([(Ok source) (Ok words)]
         (and (= (array/length (text/split source "(import/fn start-read--stream--u8 \"$root\" \"[async-lower][stream-read-0]load\"")) 2)
-          (= (array/length (text/split source "(struct/opaque stream--u8 ")) 2)))
+          (= (array/length (text/split source "(struct/opaque stream--u8 ")) 2)
+          (= (array/length (text/split words "(struct/opaque stream--u16 ")) 2)
+          (text/contains words "(read-list--u16 (+ area 8) count)")
+          (text/contains words "(lower-list--u16 items)")
+          (text/contains words "(+ start (* count 2))")
+          (match (apply types "null") ((Err "unsupported WIT stream element") true) (_ false))))
+      (_ false))))
+
+(test "stream batches reject handles even inside other values"
+  (let graph (variant-contract (text/format
+    "{\"kind\":{\"future\":\"u32\"}},{\"kind\":{\"option\":0}},"
+    "{\"kind\":{\"stream\":1}}"))
+    (match (wit/type-declarations graph "demo:fixture/guest@1.0.0")
+      ((Err "unsupported WIT stream element") true)
       (_ false))))
 
 (test "an exported resource keeps its state and destructor when no function mentions it"

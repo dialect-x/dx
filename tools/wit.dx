@@ -435,13 +435,9 @@
               (err (try/result (optional-payload graph budget (field body "err") (+ depth 1))))]
               (variant _ Ok (wit-binding/outcome ok err))))
           ((Object (:array {key "stream" value body}))
-            (match (try/result (resolve-alias graph body (+ depth 1)))
-              ((String "u8")
-                (do
-                  (try/result (take-slot budget))
-                  ; The function that names the stream operations is filled in when the type is collected.
-                  (variant _ Ok (variant _ Handle (variant _ Own) (new wit-binding/NominalType (variant _ ByteStream "" "") "stream--u8")))))
-              (_ (raise "unsupported WIT stream element"))))
+            (do
+              (try/result (take-slot budget))
+              (wit-binding/stream (try/result (optional-payload graph budget body (+ depth 1))))))
           ((Object (:array {key "future" value body}))
             (do
               (try/result (take-slot budget))
@@ -508,7 +504,7 @@
 
 (fn/private remember-value [(items (map/T text/T wit-binding/NominalType)) (value wit-binding/Value)] unit/T
   (match value
-    ((Handle _ (:as {kind (Future payload _ _)} type)) (do (remember-value items payload) (remember-type items type)))
+    ((Handle _ (:as {kind (:or (Stream payload _ _) (Future payload _ _))} type)) (do (remember-value items payload) (remember-type items type)))
     ((:or (Nominal type) (Handle _ type)) (remember-type items type))
     ((List element) (remember-value items element))
     ((Product (Named label) fields) (remember-type items (new wit-binding/NominalType (variant _ Record fields) label)))
@@ -574,8 +570,8 @@
           (key (wit-binding/type-name end))
           (position (text/format at "]" label))]
           (match (map/get items key)
-            ((Some {kind (ByteStream "" _)})
-              (map/put items key (new wit-binding/NominalType (variant _ ByteStream module position) key)))
+            ((Some {kind (Stream element "" _)})
+              (map/put items key (new wit-binding/NominalType (variant _ Stream element module position) key)))
             ((Some {kind (Future payload "" _)})
               (map/put items key (new wit-binding/NominalType (variant _ Future payload module position) key)))
             (_ ())))))))))

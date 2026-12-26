@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Extend generated WIT streams beyond bytes, starting with typed batches of integers.
-Check partial writes and reads across a composed component boundary before streaming directory entries.
+Read WASI 0.3 directory entries through a generated stream of records.
+Compare the result with the existing directory listing command and check errors and cleanup across multiple batches.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
@@ -207,6 +207,7 @@ A component can [import and export the same interface](docs/spec/components.md#i
 An asynchronous export can [continue after it returns](docs/spec/components.md#continuing-after-an-export-returns) to write a stream or future that it handed out.
 Generated adapters [call and export asynchronous functions](docs/spec/components.md#asynchronous-functions) one at a time.
 A component can [read a byte stream](docs/spec/components.md#byte-streams) from another component or pass it on.
+[Typed streams](docs/spec/components.md#typed-streams) transfer batches of values such as records containing strings and lists.
 It can [create and write a stream](docs/spec/components.md#byte-streams) and [start a call without waiting](docs/spec/components.md#starting-a-call-without-waiting) so that the callee reads while it writes.
 It can also [create a future or wait for one](docs/spec/components.md#futures), which is enough to filter standard streams through WASI 0.3.
 [Named variants](docs/spec/components.md#variants) share that case layout and keep one nominal dX type across aliases.

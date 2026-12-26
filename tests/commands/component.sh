@@ -706,7 +706,7 @@ def scalar_import_declarations(root):
       }
       world unsupported {
         include guest;
-        import non-scalar: func(value: stream<u16>);
+        import non-scalar: func(value: stream<future<u16>>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--import-declarations")
@@ -759,7 +759,7 @@ def scalar_export_adapters(root):
         export signal: func(value: bool);
       }
       world complex {
-        export show: func(value: stream<u16>);
+        export show: func(value: stream<future<u16>>);
       }''')
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--export-adapters", "impl/logic")
@@ -2501,6 +2501,36 @@ def byte_streams(root):
     assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
 
 
+def typed_streams(root):
+    record = "record label { id: u32, wide: u64, text: string, ids: list<u16> }"
+    contract = f"""package demo:batches@1.0.0;
+      interface wire {{
+        {record}
+        measure: async func(data: stream<s16>) -> u32;
+        labels: async func(batches: u32) -> stream<label>;
+      }}
+      world provider {{ export wire; }}
+      world bridge {{ import wire; export check: async func(mode: u32) -> u32; }}""".encode()
+    packages = adapter_pair(root, "batches", contract)
+    fixtures = Path("tests/fixtures/typed-stream")
+    for target, (folder, _) in packages.items():
+        put(folder / "logic.dx", (fixtures / f"{target}.dx").read_bytes())
+    bridge, run = packages["bridge"]
+    put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
+    binary = compose_pair(root, "batches", packages, [
+        ("measure", "async (data: stream<s16>) -> u32"),
+        ("labels", f"async (batches: u32) -> stream<{record}>"),
+    ])
+    check_invocations(binary, (("check(0)", "22"), ("check(1)", "0")))
+    # Both components must reclaim the strings and lists of each batch.
+    result = subprocess.run(("wasmtime", "run", "-W", "max-memory-size=131072", "--invoke", "check(2)", binary),
+                            capture_output=True, timeout=30)
+    assert result.returncode == 0 and result.stdout.strip() == b"60000", result
+    # A batch of 32-byte records cannot exceed the canonical list byte bound.
+    failed = subprocess.run(("wasmtime", "run", "--invoke", "check(3)", binary), capture_output=True, timeout=30)
+    assert failed.returncode == 134 and b"unreachable" in failed.stderr, failed
+
+
 def received_futures(root):
     record = "record label { text: string, ids: list<u32> }"
     functions = [
@@ -3791,6 +3821,7 @@ with tempfile.TemporaryDirectory(prefix="dx component ") as name:
     wrapped_resources(directory / "wrapped resources")
     async_functions(directory / "async functions")
     byte_streams(directory / "byte streams")
+    typed_streams(directory / "typed streams")
     received_futures(directory / "received futures")
     started_calls(directory / "started calls")
     created_streams(directory / "created streams")

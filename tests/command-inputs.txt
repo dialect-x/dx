@@ -220,6 +220,8 @@ tests/fixtures/span/host.dx span-pages span-corpus select-spans
 tests/fixtures/span/selection.dx select-spans
 tests/fixtures/span/range.dx span-pages
 tests/fixtures/span/session.dx span-pages
+tests/fixtures/typed-stream/bridge.dx component
+tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
 tests/median.dx median
 tests/select.mjs select

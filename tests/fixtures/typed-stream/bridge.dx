@@ -1,0 +1,39 @@
+(import incoming)
+(import std/array)
+(import std/option)
+(import std/text)
+(import wit-type)
+
+(fn/private send [] i32/T
+  (let/* [
+    ([writer reader] (wit-type/create--stream--s16))
+    (call (incoming/wire--measure--start reader))
+    (empty (wit-type/write--stream--s16 writer (array/literal i32/T)))
+    (ok (wit-type/write--stream--s16 writer (array/init 22 (lambda [index] (- (* index 3000) 32000)))))
+    (_ (wit-type/close--stream--s16 writer))]
+    (if (and empty ok) (wit-type/await-call call) (trap))))
+
+(fn/private check-label [(index i32/T) (entry wit-type/record--label)] i32/T
+  (if (and (= (get entry id) index)
+    (i64/= (get entry wide) (i64/+ (i64/literal "4294967296") (i64/from-i32 index)))
+    (text/= (get entry text) (text/format "café " index))
+    (match (get entry ids) ((:array 65535 low) (= low (i32/& index 65535))) (_ false)))
+    (+ index 1)
+    (trap)))
+
+(fn/private receive [(data wit-type/stream--record--label) (at i32/T)] i32/T
+  (match (wit-type/read--stream--record--label data 2)
+    ((Some items)
+      (if (and (> (array/length items) 0) (<= (array/length items) 2))
+        (receive data (array/fold items at check-label))
+        (trap)))
+    (_ (do (wit-type/drop--stream--record--label data) at))))
+
+; Exercises partial transfers in both directions, an empty stream and an oversized read limit.
+(fn root--check [(mode i32/T)] i32/T
+  (match mode
+    (0 (send))
+    (1 (receive (incoming/wire--labels 0) 0))
+    (2 (receive (incoming/wire--labels 20000) 0))
+    (_ (let data (incoming/wire--labels 0)
+      (do (wit-type/read--stream--record--label data 8388608) 0)))))

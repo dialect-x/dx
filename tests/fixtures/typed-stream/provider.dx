@@ -1,0 +1,36 @@
+(import std/array)
+(import std/option)
+(import std/text)
+(import wit-type)
+
+(fn/private consume [(data wit-type/stream--s16) (at i32/T)] i32/T
+  (match (wit-type/read--stream--s16 data 2)
+    ((Some items)
+      (let next (array/fold items at (lambda [index value]
+        (if (= value (- (* index 3000) 32000)) (+ index 1) (trap))))
+        (consume data next)))
+    (_ (do (wit-type/drop--stream--s16 data) at))))
+
+; Checks that each signed element arrives in order even when writes are split.
+(fn wire--measure [(data wit-type/stream--s16)] i32/T (consume data 0))
+
+(fn/private make-label [(index i32/T)] wit-type/record--label
+  (new wit-type/record--label index (i64/+ (i64/literal "4294967296") (i64/from-i32 index))
+    (text/format "café " index) (array/literal _ 65535 (i32/& index 65535))))
+
+(fn/private write-labels [(writer wit-type/writer--stream--record--label) (at i32/T) (count i32/T)] unit/T
+  (if (= at count) ()
+    (let items (array/init 3 (lambda [i] (make-label (+ at i))))
+      (if (wit-type/write--stream--record--label writer items)
+        (write-labels writer (+ at 3) count)
+        ()))))
+
+; Returns a stream and writes records with aligned fields and nested payloads in threes.
+(fn wire--labels [(batches i32/T)] wit-type/stream--record--label
+  (let [writer reader] (wit-type/create--stream--record--label)
+    (do
+      (wit-type/after-return (lambda []
+        (do
+          (write-labels writer 0 (* batches 3))
+          (wit-type/close--stream--record--label writer))))
+      reader)))
