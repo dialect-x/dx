@@ -2182,13 +2182,20 @@ async function compareStreams(native, evaluate, options, inputs) {
     outputs[name] = pair
     function schedule(key, command, args, env) {
       tasks.push(() => new Promise((resolve, reject) => {
-        let writeError
-        const child = execFile(command, args, {cwd, env, timeout: options.timeout}, (error, stdout) => {
-          if (error || writeError) return reject(error ?? writeError)
+        let failure
+        const child = execFile(command, args, {cwd, env}, (error, stdout) => {
+          clearTimeout(watchdog)
+          if (error || failure) return reject(failure ?? error)
           pair[key] = stdout
           resolve()
         })
-        child.stdin.on('error', error => { writeError = error })
+        // Bound silence while a long sequence is producing results under load.
+        const watchdog = setTimeout(() => {
+          failure ??= new Error(`Timed out waiting for ${key} evaluation output for ${name}`)
+          child.kill()
+        }, options.timeout)
+        child.stdout.on('data', () => watchdog.refresh())
+        child.stdin.on('error', error => { failure ??= error })
         child.stdin.end(input)
       }))
     }
