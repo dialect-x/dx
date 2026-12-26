@@ -1,13 +1,3 @@
-# Count declarations even when several members share one source line.
-count_forms() {
-  local actual
-  actual=$(grep -Fo "$2" "$work/$1.dx" | wc -l) || true
-  if [[ $actual != "$3" ]]; then
-    echo "Expected $3 occurrences of '$2' in $1.dx, found $actual" >&2
-    exit 1
-  fi
-}
-
 prepare_groups() {
   local name
   for name in strict optional open separate larger masks pair different ring self required-links; do

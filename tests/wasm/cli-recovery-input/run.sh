@@ -37,7 +37,7 @@ queue_recovery labels missing '' "$label!"
 queue_recovery labels later "$label"
 status=0
 recover_queued >"$work/batch.out" 2>"$work/batch.err" || status=$?
-[[ $status == 1 && ! -s $work/batch.out && ! -e $work/missing.dx && ! -e $work/later.dx ]]
+[[ $status == 1 && ! -s $work/batch.out && ! -e $work/missing.dx && ! -e $work/later.dx ]] || exit 1
 cmp "$work/expected.dx" "$work/first.dx"
 cmp "$work/unknown.err" "$work/batch.err"
 
@@ -56,14 +56,14 @@ cmp "$work/unknown.err" "$work/batch.err"
 queue_recovery labels failed '' "$label!"
 status=0
 recover_source labels skipped '' 2>"$work/order.err" || status=$?
-[[ $status == 1 && ! -e $work/failed.dx && ! -e $work/skipped.dx ]]
+[[ $status == 1 && ! -e $work/failed.dx && ! -e $work/skipped.dx ]] || exit 1
 cmp "$work/unknown.err" "$work/order.err"
 
 # A new batch must start empty and must not overwrite a previous result.
 queue_recovery labels first ''
 status=0
 recover_queued >"$work/retry.out" 2>"$work/retry.err" || status=$?
-[[ $status == 1 && ! -s $work/retry.out ]]
+[[ $status == 1 && ! -s $work/retry.out ]] || exit 1
 echo 'Cannot create first.dx' | cmp - "$work/retry.err"
 cmp "$work/expected.dx" "$work/first.dx"
 
@@ -85,7 +85,7 @@ for name in lane fence; do
   wasm-tools validate "$work/$name.wasm"
   status=0
   wasm-tools validate "$work/$name-bad.wasm" 2>"$work/$name.validation" || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
 done
 check_input "$work/lane-bad.wasm" 1 /dev/null "$work/lane.err" lane
 recover_module lane-bad unaffected ok

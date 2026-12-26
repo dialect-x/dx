@@ -8,7 +8,7 @@ group_input() {
 prune_group() {
   local name=$1 status=0
   "${engine[@]}" "$work/recover.wasm" <"$work/$name.wasm" >"$work/$name.out" 2>"$work/$name.err" || status=$?
-  [[ $status == 1 && ! -s $work/$name.out ]]
+  [[ $status == 1 && ! -s $work/$name.out ]] || exit 1
   printf '%s\n' "$2" | cmp - "$work/$name.err"
   recover_edit "$name" ok
 }

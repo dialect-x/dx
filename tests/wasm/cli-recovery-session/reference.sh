@@ -31,7 +31,7 @@ reject_reference_global() {
   local name=reference-global-rejection-$1 status=0
   printf '(module %s)' "$2" | wasm-tools parse - -o "$work/$name.wasm"
   "${engine[@]}" "$work/recover.wasm" <"$work/$name.wasm" >"$work/$name.out" 2>"$work/$name.err" || status=$?
-  [[ $status == 1 && ! -s $work/$name.out ]]
+  [[ $status == 1 && ! -s $work/$name.out ]] || exit 1
   printf '%s\n' "$3" | cmp - "$work/$name.err"
 }
 

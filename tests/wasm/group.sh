@@ -13,10 +13,18 @@ readonly kind=$2
 selected=$3
 helper_root=${4-}
 work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
 driver=$selected
 if [[ $kind == --adapter ]]; then driver=lib/dx.wasm; fi
+
+# Keep the names in driver order, including a final name without a newline.
+read_fixture_names() {
+  local line
+  fixture_names=()
+  while IFS= read -r line || [[ -n $line ]]; do fixture_names+=("$line"); done <"$1"
+}
 
 # A scheduler supplies a fresh directory for one compiler selection and removes it after all workers exit.
 # Each fixture gets a private copy and standalone invocations need no lock.
@@ -162,4 +170,5 @@ while read -r -a row; do
     if [[ $consumer == "$suite" ]]; then cp "${row[0]}" "$work/"; fi
   done
 done < tests/wasm/inputs.txt
-source "tests/wasm/$suite/run.sh"
+# Keep cleanup in the parent because a Bash 3.2 EXIT trap can turn an expansion error into success.
+(source "tests/wasm/$suite/run.sh")

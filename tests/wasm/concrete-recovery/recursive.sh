@@ -13,7 +13,7 @@ prepare_recursive() {
   done
   for name in duplicate-one duplicate-all; do
     grep -Eq '\(visit \(FnRef (R[0-9]+) \1\)\)' "$work/$name.dx"
-    test "$(grep -o '(struct ' "$work/$name.dx" | wc -l)" = 1
+    count_forms "$name" '(struct ' 1
   done
   recover_source slot-provider slot-one slot
   for method in dispatch tail; do

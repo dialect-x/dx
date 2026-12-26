@@ -11,8 +11,8 @@ wasm-tools parse - -o "$work/siblings.wasm" <<'WAT'
     local.get 0 call_indirect (type $f) struct.get $s 0))
 WAT
 recover_module siblings merged run
-[[ $(grep -Fo ':wasm/structural' "$work/merged.dx" | wc -l) -eq 2 ]]
-[[ $(grep -Fo '(wasm/rec ' "$work/merged.dx" | wc -l) -eq 1 ]]
+count_forms merged ':wasm/structural' 2
+count_forms merged '(wasm/rec ' 1
 for module in siblings merged; do
   binary_module "$module"
   echo '(assert_return (invoke "run" (i32.const 0)) (i32.const 42))'
@@ -30,5 +30,5 @@ WAT
 wasm-tools validate "$work/mutable.wasm"
 status=0
 "${engine[@]}" "$work/recover.wasm" run <"$work/mutable.wasm" >"$work/mutable.out" 2>"$work/mutable.err" || status=$?
-[[ $status == 1 && ! -s $work/mutable.out ]]
+[[ $status == 1 && ! -s $work/mutable.out ]] || exit 1
 printf 'unsupported call target or signature at index 1\n' | cmp - "$work/mutable.err"

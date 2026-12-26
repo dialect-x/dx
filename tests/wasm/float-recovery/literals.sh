@@ -9,13 +9,13 @@ sed -n '/^(module binary/,/^(assert_malformed/{ /^(assert_return/p; }' "$literal
 sed -n 's/^  (func (export "\([^"]*\)".*/\1/p' "$work/literals.wat" >"$work/literals.names"
 echo 4294967249 >"$work/binary.names"
 for name in literals binary; do
-  mapfile -t names <"$work/$name.names"
-  test "${#names[@]}" -gt 0
+  read_fixture_names "$work/$name.names"
+  test "${#fixture_names[@]}" -gt 0
   sort "$work/$name.names" >"$work/$name.expected"
   sed -n 's/^(assert_return (invoke "\([^"]*\)".*/\1/p' "$work/$name.assert" | sort >"$work/$name.actual"
   diff -u "$work/$name.expected" "$work/$name.actual"
   wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"
-  check_exports "$name" "${names[@]}"
+  check_exports "$name" "${fixture_names[@]}"
   for module in "$name" "$name-rebuilt"; do
     binary_module "$module"
     cat "$work/$name.assert"

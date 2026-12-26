@@ -51,7 +51,7 @@ unsupported_callback() {
     wasm-tools parse - -o "$work/$opcode.wasm"
   wasm-tools validate "$work/$opcode.wasm"
   "${engine[@]}" "$work/recover.wasm" run <"$work/$opcode.wasm" >"$work/$opcode.out" 2>"$work/$opcode.err" || status=$?
-  [[ $status == 1 && ! -s $work/$opcode.out ]]
+  [[ $status == 1 && ! -s $work/$opcode.out ]] || exit 1
   echo "unsupported source recovery for $opcode at instruction 1" | cmp - "$work/$opcode.err"
 }
 

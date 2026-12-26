@@ -18,7 +18,7 @@ if [[ $group == "$suite" ]]; then
 else
   compile_batch "${cases[@]}"
   # Replace the same input between replies to exercise resident invalidation at depth.
-  source tests/stdio-session.sh
+  source "$work/stdio-session.sh"
   cp "$work/right.dx" "$work/main.dx"
   start_session ./dx build --compiler "$selected" --stdio "$work/main.dx" -o "$work/current.wasm"
   for name in "${cases[@]}"; do
@@ -28,6 +28,7 @@ else
     cmp "$work/current.wasm" "$work/$name.wasm"
   done
   stop_session
+  trap - EXIT
 fi
 build_driver conditional-depth/check
 "${engine[@]}" --dir "$work::." "${modules[@]}" "$work/check.wasm"

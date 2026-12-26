@@ -9,9 +9,9 @@ assert_slot() {
   printf '(assert_trap (invoke "%s" (i32.const 2)) "out of bounds table access")\n' "$name"
 }
 for choice in all named ordinary; do
-  labels=()
-  if [[ $choice != all ]]; then labels=("$choice"); fi
-  recover_module original "$choice" "${labels[@]}"
+  request=(original "$choice")
+  if [[ $choice != all ]]; then request+=("$choice"); fi
+  recover_module "${request[@]}"
   for file in original "$choice"; do
     binary_module "$file"
     if [[ $choice != ordinary ]]; then assert_slot named 0; fi

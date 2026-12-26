@@ -14,15 +14,6 @@ for file in "$fixtures/"*.wat "$work/"*.wat; do
   fi
 done
 
-count_forms() {
-  local actual
-  actual=$(grep -Fo "$2" "$work/$1.dx" | wc -l) || true
-  if [[ $actual != "$3" ]]; then
-    echo "Expected $3 occurrences of '$2' in $1.dx, found $actual" >&2
-    exit 1
-  fi
-}
-
 cp "$fixtures/"*-direct.dx "$work/"
 for name in parent ancestor; do
   # Stop before the first reader to exercise a constructor with no explicit parent use.

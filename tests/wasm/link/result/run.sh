@@ -8,13 +8,13 @@ for name in entry receiver alias; do
   wasm-tools print "$work/$name.wasm" >"$work/$name.wat"
 done
 notify=$(sed -nE 's/^  \(export "notify" \(func ([0-9]+)\)\)$/\1/p' "$work/entry.wat")
-[[ -n $notify ]]
+[[ -n $notify ]] || exit 1
 grep -Fq "2 funcref ref.func $notify)" "$work/entry.wat"
 grep -Fq "funcref (ref.func $notify))" "$work/entry.wat"
 grep -Eq "^  \(global .* funcref ref.func $notify\)$" "$work/entry.wat"
 grep -Fxq "    ref.func $notify" "$work/entry.wat"
 grep -Fq '(export "again" (func 0))' "$work/receiver.wat"
-[[ $(grep -Fxc '    ref.func 0' "$work/receiver.wat") == 2 ]]
+[[ $(grep -Fxc '    ref.func 0' "$work/receiver.wat") == 2 ]] || exit 1
 sed -nE 's/^  \(import "h" "([^"]+)".*/\1/p' "$work/alias.wat" >"$work/imports"
 printf '%s\n' seed put result sample split | cmp - "$work/imports"
 for name in split alias; do

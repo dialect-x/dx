@@ -16,8 +16,8 @@ done
 for name in operations bytes data i64 f32 f64 v128; do
   recover_source "$name" "$name-all"
 done
-test "$(grep -Fo '(type/alias/private ' "$work/operations-all.dx" | wc -l)" = 1
-test "$(grep -Eo '\(type/alias/private [[:alnum:]_]+ byte-array/T\)' "$work/bytes-all.dx" | wc -l)" = 1
+count_forms operations-all '(type/alias/private ' 1
+count_forms bytes-all '\(type/alias/private [[:alnum:]_]+ byte-array/T\)' 1 -E
 for method in literal length get-signed; do grep -Fq "byte-array/$method" "$work/bytes-all.dx"; done
 recover_source bytes bytes-length length
 recover_source operations length length

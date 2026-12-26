@@ -34,12 +34,12 @@ for name in left right mixed point; do
   for variant in one all; do
     pattern='\((struct|type/alias) '
     if [[ $name == point ]]; then pattern='\(struct '; fi
-    test "$(grep -Eo "$pattern" "$work/$name-$variant.dx" | wc -l)" = 2
+    count_forms "$name-$variant" "$pattern" 2 -E
   done
 done
 
 recover_source earlier earlier-one run
-test "$(grep -o '(struct ' "$work/earlier-one.dx" | wc -l)" = 3
+count_forms earlier-one '(struct ' 3
 for name in explicit extended; do
   recover_source "$name" "$name-one" run
   grep -Fq '(wasm/rec ' "$work/$name-one.dx"
@@ -48,7 +48,7 @@ expect_failure outside 'unsupported function signature or mismatched tail call r
 for name in private distinct record array; do
   recover_source "$name" "$name-all"
 done
-test "$(grep -o '(struct/private ' "$work/private-all.dx" | wc -l)" = 2
+count_forms private-all '(struct/private ' 2
 source "$fixtures/result.sh"
 prepare_results
 variants=({left,right,mixed,point}-{one,all})

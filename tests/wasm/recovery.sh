@@ -25,6 +25,17 @@ else
   single_recovery=("$work/recover.wasm")
 fi
 
+# Count declarations even when several members share one source line.
+# Use fixed strings by default and pass -E for an extended regular expression.
+count_forms() {
+  local actual
+  actual=$(grep "${4:--F}" -o -- "$2" "$work/$1.dx" | wc -l) || [[ $? == 1 ]] || exit 1
+  if [[ $actual -ne $3 ]]; then
+    echo "Expected $3 occurrences of '$2' in $1.dx, found $actual" >&2
+    exit 1
+  fi
+}
+
 # Queue only independent requests and flush before reading any output.
 recovery_requests=()
 queue_recovery() {

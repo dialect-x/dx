@@ -9,9 +9,9 @@ done
 
 # Linking requires all four names and the count excludes accidental extra exports.
 wasm-tools print "$work/exports.wasm" >"$work/exports.wat"
-[[ $(grep -c '^  (export ' "$work/exports.wat") == 4 ]]
+[[ $(grep -c '^  (export ' "$work/exports.wat") == 4 ]] || exit 1
 wasm-tools print "$work/indices.wasm" >"$work/indices.wat"
-[[ $(grep -c '^  (import ' "$work/indices.wat") == 130 ]]
+[[ $(grep -c '^  (import ' "$work/indices.wat") == 130 ]] || exit 1
 grep -Fq '(export "again" (func 128))' "$work/indices.wat"
 # Check actual function indices as well as invoking each returned callback.
 grep -Fq '(import "p" "inc" (func (;128;)' "$work/indices.wat"

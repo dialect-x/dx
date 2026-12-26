@@ -1,10 +1,10 @@
 compile_literal() {
-  local -a imports=()
   if [[ $group == literal-array-command ]]; then
     "${engine[@]}" --dir "$work::." --dir std::std "$selected" --std-preopen --entry "$1.dx" build
+  elif [[ $1 == large-dynamic ]]; then
+    compile_fixture "$1.dx" std/*.dx
   else
-    if [[ $1 == large-dynamic ]]; then imports=(std/*.dx); fi
-    compile_fixture "$1.dx" "${imports[@]}"
+    compile_fixture "$1.dx"
   fi
 } >"$work/$1.wasm"
 

@@ -1,15 +1,15 @@
 build_driver "$suite/check"
 check_memory=("${engine[@]}" --dir "$work::." "$work/check.wasm")
 "${check_memory[@]}" generate "$group" >"$work/names"
-mapfile -t names <"$work/names"
-[[ ${#names[@]} == 15 && ${names[0]} == empty ]]
-compile_provider "${names[0]}"
+read_fixture_names "$work/names"
+[[ ${#fixture_names[@]} == 15 && ${fixture_names[0]} == empty ]] || exit 1
+compile_provider "${fixture_names[0]}"
 if [[ $kind == --adapter ]]; then
-  compile_fixture --modules "${names[@]:1}" --
+  compile_fixture --modules "${fixture_names[@]:1}" --
 else
-  compile_batch "${names[@]:1}"
+  compile_batch "${fixture_names[@]:1}"
 fi
-for name in "${names[@]}"; do wasm-tools validate "$work/$name.wasm"; done
+for name in "${fixture_names[@]}"; do wasm-tools validate "$work/$name.wasm"; done
 "${check_memory[@]}" check "$group"
 
 # Skip instantiation when the minimum would allocate 4 GiB.

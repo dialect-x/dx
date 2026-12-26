@@ -13,7 +13,7 @@ WAT
     status=0
     "${engine[@]}" "$work/recover.wasm" "$label" <"$work/$name.wasm" \
       >"$work/$name-$label.out" 2>"$work/$name-$label.err" || status=$?
-    [[ $status == 1 && ! -s $work/$name-$label.out ]]
+    [[ $status == 1 && ! -s $work/$name-$label.out ]] || exit 1
     printf 'unsupported operand type at instruction 1\n' | cmp - "$work/$name-$label.err"
   done
 }

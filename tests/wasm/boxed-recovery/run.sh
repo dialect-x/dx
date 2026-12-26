@@ -36,7 +36,7 @@ recover_source client client-one make
 recover_source ops ops-all
 recover_source ops invoke invoke
 recover_source writer writer-one write
-test "$(grep -Fo ':wasm/structural' "$work/ops-all.dx" | wc -l)" = 4
+count_forms ops-all ':wasm/structural' 4
 grep -Fq '(Nullable (FnRef eq/T [i32/T i32/T]))' "$work/ops-all.dx"
 source "$fixtures/markers.sh"
 prepare_markers

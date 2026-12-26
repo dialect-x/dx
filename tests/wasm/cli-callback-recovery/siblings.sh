@@ -47,5 +47,5 @@ WAT
 wasm-tools validate "$work/hidden.wasm"
 status=0
 "${engine[@]}" "$work/recover.wasm" field <"$work/hidden.wasm" >"$work/hidden.out" 2>"$work/hidden.err" || status=$?
-[[ $status == 1 && ! -s $work/hidden.out ]]
+[[ $status == 1 && ! -s $work/hidden.out ]] || exit 1
 echo 'unsupported function signature or mismatched tail call results' | cmp - "$work/hidden.err"

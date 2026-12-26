@@ -16,7 +16,7 @@ printf '%s' '(module
 wasm-tools parse casts.txt -o casts.wasm
 status=0
 recover "$PWD/casts.wasm" >strict.out 2>strict.err || status=$?
-[[ $status == 1 && ! -s strict.out ]]
+[[ $status == 1 && ! -s strict.out ]] || exit 1
 grep -Fq 'unsupported operand type' strict.err
 recover "$flag" "$PWD/casts.wasm" >casts.dx
 recover --wat "$flag" "$PWD/casts.txt" | cmp - casts.dx
@@ -27,7 +27,7 @@ grep -Fq '(export "--custom-descriptors" ' selected.dx
 if grep -Fq '(export "fail" ' selected.dx; then exit 1; fi
 status=0
 recover "$flag" >usage.out 2>usage.err || status=$?
-[[ $status == 2 ]]
+[[ $status == 2 ]] || exit 1
 status=0
 recover "$flag" "$flag" "$PWD/casts.wasm" >duplicate.out 2>duplicate.err || status=$?
-[[ $status == 2 ]]
+[[ $status == 2 ]] || exit 1
