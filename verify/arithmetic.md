@@ -2,7 +2,8 @@
 
 [Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
 
-Run `tests/run-wasm.sh wide` for the [executable checks](../tests/wide.mjs) of portable and native two-word arithmetic against BigInt.
+Run `tests/run-wasm.sh wide` to compare [portable two-word arithmetic](../tests/wasm/wide/check.dx) and native instructions with an [independent base-256 calculation](../tests/wasm/wide/native.dx).
+Use `tests/run-wasm.sh wide-recovery` to check [both result words and operand order](../tests/wasm/wide-recovery/check.dx) after recovering Wasm as dX.
 
 ## Run the proofs
 

@@ -31,6 +31,7 @@ When a dX helper replaces JavaScript, count its build, its execution and the com
 Check each count and compare heap settings across compiler calls under the same worker budget.
 For [affected test selection](../../../../docs/spec/compiler-tests.md), commit the candidate runner in a disposable checkout before replaying a real change.
 Compare the exact group list and run it because editing the runner itself triggers full coverage.
+After removing a driver, run `tools/check-docs.sh --links` across the checkout to find references in unchanged guides.
 For nested schedulers, [count driver invocations](../../../../tests/command-runner.mjs) with enough workers to trigger delegation and request a group both explicitly and through its parent.
 
 ## Queries and resident sessions
