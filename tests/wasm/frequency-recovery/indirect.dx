@@ -1,0 +1,30 @@
+; Records the order of callee, operand and target evaluation.
+(global (mut trace) i32/T 0)
+
+(fn/private record [(n i32/T)] i32/T
+  (do (global/set trace (+ (* (global/get trace) 10) n)) n))
+
+(fn/private add [(n i32/T)] i32/T (+ n (record 3)))
+
+(fn/private choose [] (FnRef i32/T i32/T) (do (record 1) (ref/func add)))
+
+; Reserves an empty slot before the callee.
+(table t funcref 2)
+; Places the callee at the index produced by the first operand.
+(elements t 1 [add])
+
+; Includes the trace after a function reference call.
+(fn run [] i32/T
+  (do (global/set trace 0)
+    (+ (call/frequency 12 (apply (choose) (record 2))) (global/get trace))))
+
+; Includes the trace after a table call.
+(fn via [] i32/T
+  (do (global/set trace 0)
+    (+ (call/frequency 37 (table/call t (record 1) [i32/T] i32/T (record 2))) (global/get trace))))
+
+; Calls a computed reference in tail position.
+(fn tail [] i32/T (call/frequency 0 (apply (choose) 39)))
+
+; Calls the second table entry in tail position.
+(fn slot [] i32/T (call/frequency 255 (table/call t 1 [i32/T] i32/T 39)))

@@ -1,0 +1,11 @@
+(module
+  (type $sig (func (param i32) (result i32)))
+  (func $a (type $sig) local.get 0 i32.const 42 i32.add)
+  (func $b (type $sig) i32.const 7)
+  (func $unused (type $sig) i32.const 99)
+  (table 2 funcref)
+  (elem (i32.const 0) func $a $b)
+  (func (export "run") (type $sig)
+    local.get 0 local.get 0 call_indirect (type $sig))
+  (@custom "metadata.code.instr_freq" (before code) "\01\03\01\05\01\10")
+  (@custom "metadata.code.call_targets" (before code) "\01\03\01\05\06\00\49\01\15\02\05"))

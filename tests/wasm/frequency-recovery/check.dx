@@ -1,3 +1,4 @@
+(import call)
 (import hint)
 (import std/array)
 (import std/byte-array)
@@ -52,6 +53,7 @@
       (hint/expect "Folded branch frequency" (= (array/length (hint/sections folded "instr_freq")) 0))
       (hint/expect "Plain loop frequency" (= (array/length (hint/sections plain "instr_freq")) 0))
       (hint/expect "Loop instructions" (equal/same (code plain) (code (hint/load "nested"))))
+      (call/verify)
       (loops "countdown-first" (byte-array/literal 3 32))
       (array/for-each (array/literal _ "" "-first") (lambda [suffix]
         (do
@@ -62,7 +64,9 @@
           (loops (text/format "unconditional" suffix) (byte-array/literal 3 47))
           (loops (text/format "nested" suffix) (byte-array/literal 3 255 3 0))))))))
 
-; Strips the nested loop annotations or checks the original and recovered instructions.
+; Generates call fixtures and a plain loop or checks the original and recovered instructions.
 (fn main [] unit/T
   (if (= (array/length (cli/args)) 0) (verify)
-    (cli/print (text/replace (text/replace (source "nested.dx") " :frequency 255" "") " :frequency 0" ""))))
+    (do
+      (call/generate)
+      (cli/print (text/replace (text/replace (source "nested.dx") " :frequency 255" "") " :frequency 0" "")))))

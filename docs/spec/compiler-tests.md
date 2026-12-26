@@ -126,6 +126,12 @@ The [hint reader](../../tests/wasm/frequency-recovery/hint.dx) follows each reco
 The [driver](../../tests/wasm/frequency-recovery/check.dx) compares branch directions with frequencies and verifies that annotations preserve the loop code.
 The [reference checks](../../tests/wasm/frequency-recovery/reference.wast) exercise null, equal and distinct operands.
 
+The same group checks [indirect calls](../../tests/wasm/frequency-recovery/call.dx), target renumbering and prediction records with invalid indices or weights.
+The [padded module](../../tests/wasm/padded-table.wat) forces two-byte type and table indices.
+Wasmtime 48 limits a module to 100 tables, so it runs the recovered version with a single table.
+The focused group also runs the original 131-table module when `wasm-opt` provides `--fuzz-exec-before`.
+The `wasm-interface` group always runs that original module on V8.
+
 The [reachability checks](../../tests/commands/command-references.sh) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
 The [pipeline tests](../../compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.

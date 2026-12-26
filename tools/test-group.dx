@@ -98,7 +98,7 @@
       (new Row "float-recovery" (variant Area Wasm) "Float round trips")
       (new Row "wide-recovery" (variant Area Wasm) "Two-word results, projections and operand order")
       (new Row "start-recovery" (variant Area Wasm) "Start functions, shared state and instance isolation")
-      (new Row "frequency-recovery" (variant Area Wasm) "Branch and loop frequencies and predicate recovery")
+      (new Row "frequency-recovery" (variant Area Wasm) "Branch, loop and call frequencies and predicted targets")
       (new Row "record-recovery" (variant Area Wasm) "Record global initializers, shared fields and nested defaults")
       (new Row "array-global-recovery" (variant Area Wasm) "Array global initializers, literal limits and shared elements")
       (new Row "aggregate-recovery" (variant Area Wasm) "Converted records and arrays across globals and tables")

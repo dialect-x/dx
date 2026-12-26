@@ -1,0 +1,130 @@
+(import hint)
+(import std/array)
+(import std/cli)
+(import std/equal)
+(import std/iter)
+(import std/list)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+(fn/private source [(path text/T)] text/T
+  (match (cli/read-file-text path) ((Ok data) data) (_ (trap))))
+
+(fn/private save [(path text/T) (value text/T)] unit/T
+  (match (utf8/encode value)
+    ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Generates a truncated integer, a weight over 100, duplicate targets, an excessive total and an unknown index.
+(fn/private invalid [] unit/T
+  (let/* [
+    (original (source "targets.wat"))
+    (payload "\\06\\00\\49\\01\\15\\02\\05")
+    (malformed (array/literal _ "\\01\\80" "\\02\\00\\65" "\\04\\00\\01\\00\\02" "\\04\\00\\60\\01\\60" "\\02\\7f\\01"))]
+    (iter/for-each (iter/range 0 (array/length malformed)) (lambda [i]
+      (save (text/format "bad-target-" i ".wat") (text/replace original payload (array/get malformed i)))))))
+
+; Generates indirect calls with long chains, late targets and multi-byte indices.
+(fn generate [] unit/T
+  (let/* [
+    (parameter "(fn run [(f (FnRef i32/T i32/T))] i32/T ")
+    (helper "(fn/private inc [(n i32/T)] i32/T (+ n 1))")
+    (invoke "(call/targets [(inc 95)] (apply f 40))")
+    (chain (iter/fold (iter/range 0 12) "30" (lambda [arg i] (text/format "(call/frequency " i " (apply f " arg "))"))))
+    (imports (text/join (array/init 130 (lambda [i] (text/format "(import/fn ext" i " \"m\" \"step\" [i32/T] i32/T)"))) "\n"))]
+    (do
+      (save "chain.dx" (text/format parameter chain ")"))
+      (save "late.dx" (text/format helper parameter "(+ " invoke " (inc 0)))"))
+      (save "ignored.dx" (text/format helper parameter invoke ")"))
+      (save "unhinted.dx" (text/format helper parameter "(apply f 40))"))
+      (save "imported.dx" (text/format imports parameter "(call/targets [(ext129 100)] (apply f (ext129 40))))"))
+      (invalid))))
+
+(fn/private indirect [(name text/T)] unit/T
+  (let/* [
+    (bytes (hint/load name))
+    (items (array/sorted-by (hint/entries bytes "instr_freq") (lambda [entry] (get entry opcode))))]
+    (do
+      (hint/check name items (byte-array/literal 17 37 19 255 20 12 21 0))
+      (hint/expect name (and
+        (hint/in-export bytes (array/get items 0) "via")
+        (hint/in-export bytes (array/get items 1) "slot")
+        (hint/in-export bytes (array/get items 2) "run")
+        (hint/in-export bytes (array/get items 3) "tail"))))))
+
+(fn/private chain [(name text/T)] unit/T
+  (let entries (hint/entries (hint/load name) "instr_freq")
+    (do
+      (hint/expect name (= (array/length entries) 12))
+      (iter/for-each (iter/range 0 12) (lambda [i]
+        (let entry (array/get entries i)
+          (hint/expect name (and
+            (= (get entry opcode) (if (= i 11) 21 20))
+            (= (byte-array/length (get entry data)) 1)
+            (= (byte-array/get (get entry data) 0) i)))))))))
+
+; Checks the complete prediction record and its position relative to any frequency.
+(fn/private target [(name text/T) (imports i32/T) (opcode i32/T) (expected byte-array/T) (frequency i32/T)] unit/T
+  (let/* [
+    (bytes (hint/load name))
+    (predictions (hint/entries bytes "call_targets" imports))
+    (site (match predictions ((:array one) one) (_ (trap))))
+    (label (if (= opcode 19) "dispatch" "run"))]
+    (do
+      (hint/expect name (and
+        (hint/in-export bytes site label)
+        (= (get site opcode) opcode)
+        (equal/same (get site data) expected)))
+      (if (text/= name "targets")
+        (hint/expect name (and (= (get site index) 3) (= (get site offset) 5)))
+        (hint/expect name (= (get site index) imports)))
+      (if (< frequency 0)
+        (hint/expect name (= (array/length (hint/sections bytes "instr_freq")) 0))
+        (let frequencies (hint/entries bytes "instr_freq" imports)
+          (do
+            (hint/check name frequencies (byte-array/literal opcode frequency))
+            (hint/expect name (hint/same-site site (array/get frequencies 0)))))))))
+
+(fn/private selected [] unit/T
+  (let text (source "targets-one.dx")
+    (do
+      (hint/expect "Selected predictions" (and
+        (text/contains text "call/targets [(a 73) (b 21)] :frequency 16")
+        (! (text/contains text "unused"))))
+      (iter/for-each (iter/range 0 5) (lambda [i]
+        (let/* [
+          (file (text/format "bad-target-" i ".dx"))
+          (plain (source file))]
+          (hint/expect file (and
+            (! (text/contains plain "call/targets"))
+            (text/contains plain "call/frequency 16")))))))))
+
+; Checks that recovery drops the padding and selects a direct call for the known reference.
+(fn/private padded [(name text/T) (tables i32/T) (types i32/T) (calls byte-array/T)] unit/T
+  (let/* [
+    (bytes (hint/load name))
+    (slots (match (wasm/defined-tables bytes) ((Ok items) items) (_ (trap))))
+    (section (match (wasm/type-section bytes) ((Ok data) data) (_ (trap))))]
+    (do
+      (hint/expect name (= (list/length slots) tables))
+      (hint/expect name (= (array/length (get section types)) types))
+      (hint/check name (hint/entries bytes "instr_freq") calls))))
+
+; Checks call frequencies, predicted target indices and malformed hint recovery.
+(fn verify [] unit/T
+  (do
+    (selected)
+    (padded "padded" 131 132 (byte-array/literal 20 16 19 32))
+    (padded "padded-first" 1 2 (byte-array/literal 16 16 19 32))
+    (target "targets" 0 17 (byte-array/literal 0 73 1 21 2 5) 16)
+    (target "targets-one" 0 17 (byte-array/literal 1 73 2 21) 16)
+    (target "targets-first" 0 17 (byte-array/literal 1 73 2 21) 16)
+    (target "imported" 130 21 (byte-array/literal 129 1 100) -1)
+    (target "imported-first" 1 21 (byte-array/literal 0 100) -1)
+    (array/for-each (array/literal _ "" "-first") (lambda [suffix]
+      (do
+        (indirect (text/format "indirect" suffix))
+        (chain (text/format "chain" suffix))
+        (target (text/format "multiple" suffix) 0 19 (byte-array/literal 1 100) 12)
+        (target (text/format "late" suffix) 0 20 (byte-array/literal 1 95) -1))))))

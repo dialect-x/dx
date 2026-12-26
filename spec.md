@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move indirect call frequencies and predicted call targets into the shared dX checks.
-Check operand order, target renumbering and the treatment of malformed predictions.
+Move direct call frequencies and compilation priorities into the shared dX checks.
+Check the encoded call targets, remapped function indices and recovery of malformed metadata.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

@@ -1,0 +1,13 @@
+(import std/pair)
+
+(fn/private supply [(n i32/T)] (pair/T i32/T i64/T) (pair/make n (i64/from-i32 7)))
+
+; Holds a function returning two native values.
+(table slots funcref 1 :init (ref/values supply))
+
+(fn/private dispatch [(n i32/T)] (pair/T i32/T i64/T)
+  (call/targets [(supply 100)] :frequency 12
+    (table/call-values slots 0 [i32/T] (pair/T i32/T i64/T) n)))
+
+; Returns both results across the predicted indirect call.
+(export/values "dispatch" dispatch)
