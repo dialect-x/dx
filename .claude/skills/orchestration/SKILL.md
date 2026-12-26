@@ -88,6 +88,8 @@ Check the logs for a self-build comparison in every emission group because a par
 For a timeout on the first checkout request, repeat the hosted groups with a cold engine cache and the same worker count on fewer CPUs.
 Time automatic compiler selection separately from the warm requests before changing a deadline.
 For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
+Run [archive checks](../../../tests/release.sh) from a clean copy of the artifact's revision when editing package tests.
+The runner loads child scripts as it goes and a newer test can call a helper missing from the archive.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
 Rehearse the first [verification job](../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.
 The [roadmap check](../../../tests/release-downloads.sh) must run before the Linux bootstrap jobs install the SDK.

@@ -110,12 +110,21 @@ finish_session
 # Send adjacent binary payloads in one write so a buffered reader cannot hide a lost suffix.
 source "$root/tools/publish-module.sh"
 printf 'a\0b\0asm\n' | {
-  read_publication_part 3 > paths
-  read_publication_part 4 > magic
+  read_publication 3 4 paths magic
   IFS= read -r end && [[ -z $end ]] || exit 1
 }
 printf 'a\0b' | cmp - paths
 printf '\0asm' | cmp - magic
+
+# Reject EOF in either payload and preserve the next byte after a multi-chunk module.
+if printf 'ab' | read_publication 3 4 paths magic; then exit 1; fi
+if printf 'abc123' | read_publication 3 4 paths magic; then exit 1; fi
+printf '%65537s' '' > large
+{ printf 'abc'; cat large; printf 'next\n'; } | {
+  read_publication 3 65537 paths magic
+  IFS= read -r end && [[ $end == next ]] || exit 1
+}
+cmp large magic
 
 # Recheck output aliases after a successful publication in the same session.
 printf '%s\n' '(import leaf)' '(fn f [] i32/T (leaf/value))' >| project/main.dx
