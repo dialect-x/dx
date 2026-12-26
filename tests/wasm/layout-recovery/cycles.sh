@@ -21,11 +21,12 @@ prepare_cycles() {
     wasm-tools validate "$work/$name.wasm"
   done
   expect_failure mutable 'unsupported function signature or mismatched tail call results' left
-  recover_source cycle cycle-all
-  recover_source cycle apply apply
-  recover_source cycle-client client-one left
-  recover_source family family-all
-  recover_source family selected read
+  queue_recovery cycle cycle-all
+  queue_recovery cycle apply apply
+  queue_recovery cycle-client client-one left
+  queue_recovery family family-all
+  queue_recovery family selected read
+  recover_queued
   test "$(grep -Fo ':wasm/structural' "$work/selected.dx" | wc -l)" = 5
 }
 

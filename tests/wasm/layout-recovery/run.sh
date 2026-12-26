@@ -3,11 +3,11 @@ cp "$fixtures/"*.dx "$work/"
 probes=(list joined indices bodies page)
 programs=(check bits "${probes[@]}")
 compile_recovered "${programs[@]}" suffix names
-for name in "${probes[@]}"; do recover_source "$name" "$name-one" probe; done
-recover_source bits bits-one count
-recover_source check check-one suffix
-recover_source suffix suffix-one suffix
-recover_source suffix suffix-all
+for name in "${probes[@]}"; do queue_recovery "$name" "$name-one" probe; done
+queue_recovery bits bits-one count
+queue_recovery check check-one suffix
+queue_recovery suffix suffix-one suffix
+queue_recovery suffix suffix-all
 
 variant() {
   local source=$1 name=$2 extra=$3 after=${4-}
@@ -21,7 +21,7 @@ variant() {
 # Only references to the packed arrays can cross the private layout boundary.
 variant mixed nullable '(import "host" "maybe" (func (param (ref null $u)) (result (ref null $u))))'
 variant mixed byte '(type $bytes (array (mut i8))) (import "host" "echo" (func (param (ref null $bytes)) (result (ref null $bytes))))'
-for name in nullable byte; do recover_source "$name" "$name-one" probe; done
+for name in nullable byte; do queue_recovery "$name" "$name-one" probe; done
 variant mixed host '(import "host" "leak" (func (param eqref)))'
 variant mixed export '(func (export "leak") (result (ref $baseA)) i32.const 1 call $make)'
 variant mixed global '(global (export "leak") (ref null $baseA) ref.null $baseA)'
@@ -45,15 +45,16 @@ done
 for name in mixed sibling parents numeric; do
   wasm-tools parse "$fixtures/$name.wat" -o "$work/$name.wasm"
 done
-recover_source numeric numeric-one size
-recover_source mixed mixed-scalar numeric
-recover_source mixed mixed-one probe
-recover_source mixed mixed-all
-recover_source sibling sibling-all
-recover_source sibling sibling-one read
-recover_source parents parents-all
-recover_source parents record record
-recover_source parents array array
+queue_recovery numeric numeric-one size
+queue_recovery mixed mixed-scalar numeric
+queue_recovery mixed mixed-one probe
+queue_recovery mixed mixed-all
+queue_recovery sibling sibling-all
+queue_recovery sibling sibling-one read
+queue_recovery parents parents-all
+queue_recovery parents record record
+queue_recovery parents array array
+recover_queued
 
 for name in check-one suffix-one bits-one mixed-one mixed-all numeric-one nullable-one byte-one; do
   grep -Fq '(namespace recovered-layout' "$work/$name.dx"
@@ -73,9 +74,9 @@ compile_recovered cycle-all apply client-one family-all selected \
   test reader {abstract,packed}-client-one {abstract,packed}{,-client}-all \
   "${programs[@]/%/-one}" suffix-{one,all} mixed-{scalar,one,all} numeric-one \
   nullable-one byte-one sibling-{all,one} parents-all record array
-for name in "${programs[@]}"; do recover_source "$name-one" "$name-again"; done
+for name in "${programs[@]}"; do queue_recovery "$name-one" "$name-again"; done
 repeat=(mixed-one mixed-all cycle-all family-all packed-all packed-client-all)
-for name in "${repeat[@]}"; do recover_source "$name" "$name-again"; done
+for name in "${repeat[@]}"; do queue_recovery "$name" "$name-again"; done
 compile_recovered "${programs[@]/%/-again}" "${repeat[@]/%/-again}"
 
 {

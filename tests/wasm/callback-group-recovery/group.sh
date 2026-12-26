@@ -16,10 +16,10 @@ prepare_groups() {
   (func (export "right") (type \$right) i32.const 12)
   (func (export "plain") (type \$plain) i32.const 20))
 WAT
-    recover_source "$name" "$name-all"
+    queue_recovery "$name" "$name-all"
   done
   for name in left right plain; do
-    recover_source group "$name" "$name"
+    queue_recovery group "$name" "$name"
   done
 
   # Selecting the first member still requires validating its unused siblings.
@@ -34,7 +34,7 @@ WAT
   (func (export "first") (type \$first)))
 WAT
     wasm-tools validate "$work/unused-$name.wasm"
-    recover_source "unused-$name" "first-$name" first
+    queue_recovery "unused-$name" "first-$name" first
   done
 
   wasm-tools parse -o "$work/consumer.wasm" <<WAT
@@ -50,8 +50,8 @@ WAT
   (func (export "wrong") (result i32) i32.const 0 call_indirect (type \$right))
   (func (export "invoke") (param (ref \$right)) (result i32) local.get 0 return_call_ref \$right))
 WAT
-  recover_source consumer consumer-all
-  recover_source consumer consumer-sum sum
+  queue_recovery consumer consumer-all
+  queue_recovery consumer consumer-sum sum
   group_builds=(left right plain group-all repeated-all first-nullable first-result first-record consumer-all consumer-sum)
 }
 

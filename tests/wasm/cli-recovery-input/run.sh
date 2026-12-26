@@ -40,6 +40,13 @@ recover_queued >"$work/batch.out" 2>"$work/batch.err" || status=$?
 cmp "$work/expected.dx" "$work/first.dx"
 cmp "$work/unknown.err" "$work/batch.err"
 
+# A single request cannot run ahead of an earlier batch failure.
+queue_recovery labels failed '' "$label!"
+status=0
+recover_source labels skipped '' 2>"$work/order.err" || status=$?
+[[ $status == 1 && ! -e $work/failed.dx && ! -e $work/skipped.dx ]]
+cmp "$work/unknown.err" "$work/order.err"
+
 # A new batch must start empty and must not overwrite a previous result.
 queue_recovery labels first ''
 status=0

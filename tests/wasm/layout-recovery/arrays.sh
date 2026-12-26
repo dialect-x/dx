@@ -10,16 +10,17 @@ prepare_arrays() {
   reject_recovery immutable run
   echo 'unsupported operand type at instruction 3' | cmp - "$work/immutable.err"
 
-  recover_source abstract test test
+  queue_recovery abstract test test
+  queue_recovery abstract-client abstract-client-one read
+  queue_recovery packed reader read
+  queue_recovery packed-client packed-client-one run
+  for name in abstract{,-client} packed{,-client}; do
+    queue_recovery "$name" "$name-all"
+  done
+  recover_queued
   grep -Fq '(immutable-array/T (Nullable eq/T)) :wasm/structural' "$work/test.dx"
-  recover_source abstract-client abstract-client-one read
-  recover_source packed reader read
-  recover_source packed-client packed-client-one run
   for name in reader packed-client-one; do
     test "$(grep -Fo ':wasm/structural' "$work/$name.dx" | wc -l)" = 4
-  done
-  for name in abstract{,-client} packed{,-client}; do
-    recover_source "$name" "$name-all"
   done
 }
 

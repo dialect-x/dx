@@ -19,12 +19,6 @@ build_recovery_entry() {
 # Groups with only queued requests can omit the single-request command.
 if [[ ${1-} != --batch ]]; then build_recovery_entry recover; fi
 
-recover_source() {
-  local before=$1 after=$2
-  shift 2
-  "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$before.wasm" >"$work/$after.dx"
-}
-
 # Queue only independent requests and flush before reading any output.
 recovery_requests=()
 queue_recovery() {
@@ -34,10 +28,24 @@ queue_recovery() {
 }
 
 recover_queued() {
+  if (( ${#recovery_requests[@]} == 0 )); then return 0; fi
   local -a requests=("${recovery_requests[@]}")
   recovery_requests=()
   if [[ ! -f $work/batch-recovery.wasm ]]; then build_recovery_entry batch-recovery || return; fi
   "${engine[@]}" --dir "$work::." "$work/batch-recovery.wasm" "${requests[@]}"
+}
+
+# A single request must never overtake earlier requests, including a failing batch.
+prepare_single_recovery() {
+  recover_queued || return
+  if [[ ! -f $work/recover.wasm ]]; then build_recovery_entry recover; fi
+}
+
+recover_source() {
+  local before=$1 after=$2
+  shift 2
+  prepare_single_recovery || return
+  "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$before.wasm" >"$work/$after.dx"
 }
 
 recover_module() {
@@ -50,6 +58,7 @@ recover_module() {
 # Batch independent module builds, then validate every output before it is used.
 compile_recovered() {
   local name
+  recover_queued || return
   # The batch writer does not inherit the shell's noclobber setting.
   for name in "$@"; do
     if [[ -e $work/$name.wasm || -L $work/$name.wasm ]]; then
@@ -68,6 +77,7 @@ compile_recovered() {
 expect_failure() {
   local name=$1 message=$2 status=0 output
   shift 2
+  prepare_single_recovery || return
   output=$(mktemp -d "$work/$name.XXXXXX")
   {
     "${engine[@]}" "$work/recover.wasm" "$@" || status=$?
@@ -93,6 +103,7 @@ expect_invalid() {
 reject_recovery() {
   local before=$1 status=0
   shift
+  prepare_single_recovery || return
   {
     "${validate_recovery[@]}" "$work/$before.wasm" || status=$?
   } 2>"$work/$before.validation"

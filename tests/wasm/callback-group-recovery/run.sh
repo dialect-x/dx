@@ -23,7 +23,7 @@ compile_recovered "${group_builds[@]}" "${mixed_builds[@]}" "${member_builds[@]}
   "${earlier_builds[@]}" outside-f storage-all storage-run "${subtype_builds[@]}" \
   visitor-all keep-required keep-optional records-all records-client-all plain-is "${variance_builds[@]}"
 for name in earlier member mixed storage subtype records visitor; do
-  recover_source "$name-all" "$name-again"
+  queue_recovery "$name-all" "$name-again"
 done
 compile_recovered earlier-again member-again mixed-again storage-again subtype-again records-again visitor-again
 

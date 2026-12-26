@@ -33,6 +33,7 @@ Have workers return their changes, verification results and unresolved assumptio
 
 Review each change against the original behavior and correct omissions before integration.
 For generated test matrices, trace assertion calls by kind in the original runner before assigning a port.
+When batching requests, compare successful and failing calls in one ordered trace.
 Check side effects separately from return values, including memory that must remain untouched.
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
 For host imports, verify the number, order and types of both parameters and results and link a real call with the target runtime.

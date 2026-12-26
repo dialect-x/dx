@@ -35,7 +35,6 @@ compile_recovered "${modules[@]/%/-first}" "${predicates[@]/%/-first}" "${single
   priority-first large-run branch-run prioritized-run hinted-run direct-{0..3}-run
 queue_recovery unconditional-first unconditional-again
 for name in "${predicates[@]}"; do queue_recovery "$name-first" "$name-again" "$name"; done
-recover_queued
 compile_recovered unconditional-again "${predicates[@]/%/-again}"
 for name in unconditional "${predicates[@]}"; do cmp "$work/$name-first.wasm" "$work/$name-again.wasm"; done
 for name in unconditional unconditional-first hinted-run branch-run; do wasm-tools print "$work/$name.wasm" >"$work/$name.wat"; done

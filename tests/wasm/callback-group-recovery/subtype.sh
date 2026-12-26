@@ -39,10 +39,10 @@ WAT
   (func (export "cast") (param funcref) (result (ref \$base)) local.get 0 ref.cast (ref \$base))
   (func (export "is") (param funcref) (result i32) local.get 0 ref.test (ref \$again)))
 WAT
-  recover_source subtype subtype-all
-  recover_source subtype subtype-other other
-  recover_source subtype-client subtype-client-all
-  recover_source subtype-client subtype-indirect indirect
+  queue_recovery subtype subtype-all
+  queue_recovery subtype subtype-other other
+  queue_recovery subtype-client subtype-client-all
+  queue_recovery subtype-client subtype-indirect indirect
   for op in call_ref return_call_ref; do
     wasm-tools parse -o "$work/null-$op.wasm" <<WAT
 (module
@@ -50,7 +50,7 @@ WAT
     (type \$child (sub final \$parent (func (result i32)))))
   (func (export "run") (result i32) ref.null \$child $op \$parent))
 WAT
-    recover_source "null-$op" "null-$op-run" run
+    queue_recovery "null-$op" "null-$op-run" run
   done
   wasm-tools parse -o "$work/parents.wasm" <<'WAT'
 (module
@@ -59,7 +59,7 @@ WAT
   (func $f (type 3)) (elem declare func $f)
   (func (export "is") (result i32) ref.func $f ref.test (ref 0)))
 WAT
-  recover_source parents parents-is is
+  queue_recovery parents parents-is is
   subtype_builds=(subtype-all subtype-client-all subtype-indirect null-call_ref-run null-return_call_ref-run parents-is)
 }
 

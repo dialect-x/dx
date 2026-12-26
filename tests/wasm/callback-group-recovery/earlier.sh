@@ -33,11 +33,11 @@ WAT
 WAT
   # The imported function only takes an integer but a sibling needs a nominal record identity.
   expect_failure earlier-client "$message" run
-  recover_source earlier earlier-all
+  queue_recovery earlier earlier-all
   earlier_exports=(inc make apply invoke arg field)
   earlier_builds=(earlier-all)
   for name in "${earlier_exports[@]}"; do
-    recover_source earlier "earlier-$name" "$name"
+    queue_recovery earlier "earlier-$name" "$name"
     earlier_builds+=("earlier-$name")
   done
 
@@ -53,8 +53,8 @@ WAT
   (func (export "run") (result i32)
     i32.const 41 ref.func \$inc array.new_fixed \$array 1 i32.const 0 array.get \$array call_ref \$inc))
 WAT
-  recover_source stored-client stored-run run
-  recover_source stored stored-inc inc
+  queue_recovery stored-client stored-run run
+  queue_recovery stored stored-inc inc
 
   for name in immutable mutable; do
     base='(ref null $base)'

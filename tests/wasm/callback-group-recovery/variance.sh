@@ -7,8 +7,11 @@ prepare_variance() {
     for item in "$name" "$name-client" "$name-null"; do
       wasm-tools parse "$work/$item.wat" -o "$work/$item.wasm"
     done
-    recover_source "$name" "$name-produce" produce
-    recover_source "$name" "$name-all"
+    queue_recovery "$name" "$name-produce" produce
+    queue_recovery "$name" "$name-all"
+  done
+  recover_queued
+  for name in "${variance_names[@]}"; do
     for item in "$name-produce" "$name-all"; do
       grep -q ':wasm/parent ' "$work/$item.dx"
       variance_builds+=("$item")

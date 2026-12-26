@@ -16,10 +16,10 @@ prepare_members() {
     local.get 0 local.get 0 struct.get \$copyrow 0 call_ref \$visit
     i32.const 0 array.get \$copyrows struct.get \$row 1))
 WAT
-  recover_source member member-all
+  queue_recovery member member-all
   member_builds=(member-all)
   for name in visit other make run; do
-    recover_source member "member-$name" "$name"
+    queue_recovery member "member-$name" "$name"
     member_builds+=("member-$name")
   done
   for name in accept swapped changed; do

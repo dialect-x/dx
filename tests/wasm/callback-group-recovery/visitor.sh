@@ -30,7 +30,7 @@ WAT
     done
     echo ')'
   } | wasm-tools parse -o "$work/visitor.wasm"
-  recover_source visitor visitor-all
+  queue_recovery visitor visitor-all
   for name in required optional; do
     slot=$(visitor_slot "$name")
     wasm-tools parse -o "$work/visit-$name.wasm" <<WAT
@@ -42,7 +42,7 @@ WAT
   (func (export "run") (param $slot) (result $slot)
     ref.func \$keep struct.new \$node_$name local.get 0 call \$dispatch))
 WAT
-    recover_source visitor "keep-$name" "keep_$name"
+    queue_recovery visitor "keep-$name" "keep_$name"
   done
 }
 

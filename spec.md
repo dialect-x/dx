@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Extend [batched recovery](docs/spec/compiler-tests.md#batching-recovery-fixtures) to the largest callback and layout checks.
-Compare the inputs, recovered sources, diagnostics and rebuilt modules before changing each group.
+Measure the remaining large Wasm recovery groups and batch the independent requests that improve feedback time.
+Keep the original request order, exact diagnostics and executable comparisons on both compiler interfaces.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

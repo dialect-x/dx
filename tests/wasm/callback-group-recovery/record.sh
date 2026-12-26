@@ -28,8 +28,8 @@ WAT
   (func (export "run") (result i32) call \$parent)
   (func (export "same") (param funcref) (result i32) local.get 0 ref.test (ref \$gb)))
 WAT
-  recover_source records records-all
-  recover_source records-client records-client-all
+  queue_recovery records records-all
+  queue_recovery records-client records-client-all
 
   wasm-tools parse -o "$work/plain-member.wasm" <<'WAT'
 (module
@@ -44,7 +44,7 @@ WAT
   (func (export "is") (param funcref) (result i32) local.get 0 ref.test (ref \$f)))
 WAT
   done
-  recover_source plain-test plain-is is
+  queue_recovery plain-test plain-is is
   wasm-tools validate "$work/hidden-test.wasm"
   expect_failure hidden-test 'unsupported operand type at instruction 1' is
 

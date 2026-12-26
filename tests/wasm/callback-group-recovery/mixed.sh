@@ -30,11 +30,12 @@ WAT
   (func (export "field") (param anyref) (result i32) local.get 0 ref.cast (ref \$entry) struct.get \$entry 1)
   (func (export "item") (param anyref) (result i32) local.get 0 ref.cast (ref \$data) i32.const 0 array.get_u \$data))
 WAT
-  recover_source mixed mixed-all
-  recover_source mixed mixed-read read
+  queue_recovery mixed mixed-all
+  queue_recovery mixed mixed-read read
+  queue_recovery mixed-client mixed-run run
+  queue_recovery mixed-client mixed-wrong wrong
+  recover_queued
   grep -q ':wasm/type ' "$work/mixed-read.dx"
-  recover_source mixed-client mixed-run run
-  recover_source mixed-client mixed-wrong wrong
   mixed_builds=(mixed-all mixed-read mixed-run mixed-wrong)
 
   # A hidden sibling contributes to the type of the exported function.
@@ -62,8 +63,8 @@ WAT
 (module (rec (type \$f (func)) $siblings)
   (import "api" "f" (func \$f (type \$f))) (func (export "run") call \$f))
 WAT
-    recover_source "hidden-$name" "$name-f" f
-    recover_source "hidden-$name" "$name-all"
+    queue_recovery "hidden-$name" "$name-f" f
+    queue_recovery "hidden-$name" "$name-all"
     mixed_builds+=("$name-f" "$name-all")
   done
 }

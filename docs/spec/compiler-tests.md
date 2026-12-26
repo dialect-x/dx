@@ -244,16 +244,17 @@ Use `source "$work/recovery.sh" --batch` when every recovery is queued.
 Omit `--batch` when a group also needs the single-request command for individual results or diagnostics.
 
 Queue the same input stem, output stem and optional arguments as `recover_source`.
-Flush the queue before inspecting or compiling the outputs.
+The single-request helpers and `compile_recovered` finish queued work before they start.
+Call `recover_queued` before inspecting the output files directly.
 The [frequency checks](../../tests/wasm/frequency-recovery/run.sh) use a second batch for sources that depend on the first build.
 
 ```bash
 queue_recovery module all
 queue_recovery module one run
-recover_queued
 compile_recovered all one
 ```
 
 The [dX driver](../../tools/batch-recovery.dx) uses the [command's selection rules](../../tools/recover.dx) and creates each output exclusively.
 It stops at the first failure and keeps the preceding results.
+The [callback fixtures](../../tests/wasm/callback-group-recovery/mixed.sh) mix batched requests with individual failure checks in the same loop.
 Run `tests/run-wasm.sh cli-recovery-input frequency-recovery` to check the exact output, diagnostic and file handling.
