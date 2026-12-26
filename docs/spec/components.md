@@ -821,7 +821,9 @@ List additional packages explicitly on the world, including transitive dependenc
 The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
 
-On Linux amd64 the [component launcher](../../tools/component-command.sh) passes the compiler reply to a [dX decoder](../../tools/component-input.dx).
+On Linux amd64 and Apple Silicon macOS the [component launcher](../../tools/component-command.sh) passes the compiler reply to a [dX decoder](../../tools/component-input.dx).
+On macOS a checkout uses the current compiler for `dx deps --json --target NAME` and builds both readers in a private directory.
+An installed toolchain uses the readers supplied in its archive.
 The decoder separates the host declarations and file digests from the adapted core bytes.
 When a world has dependencies, it also checks the canonical root package so a qualified world name cannot select a dependency.
 The launcher caches the decoded record under `dx-component-v1` using the compiler and decoder contents, workspace, declaring package, entry and installation path.

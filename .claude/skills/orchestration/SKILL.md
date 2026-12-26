@@ -64,7 +64,9 @@ When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `co
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
 For new launcher dependencies, run [the direct build checks](../../../tests/launcher.mjs) with `--compiler FILE.wasm --builds`.
 They exercise the installed launcher on a private path that must include each required utility.
-For [WIT reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
+For [component reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
+Check both `deps --json --wit` and `deps --json --target NAME` because only the target also requires the component input reader.
+Repeat the target query in the [checkout check](../../../tests/checkout-portable.sh) with Node blocked and `DX_COMPILER` unset because the command runner exports a compiler.
 The archive ships prebuilt helpers and can pass even when the checkout cannot build them.
 When tracing a regression across revisions, run the same command with the same seed on both sides of the change.
 Repeat with each rebuilt compiler because some helpers use `lib/dx.wasm` directly.

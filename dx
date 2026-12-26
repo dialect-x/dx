@@ -22,7 +22,8 @@ commands_available() {
 # Apple's Bash can use the same file protocol for explicit and rebuilt checkout compilers.
 apple_tools() {
   [[ $OSTYPE == darwin* && ( ! -f $repo/tools/bootstrap.sh ||
-     ${mode-} == check || ${mode-} == build || ${mode-} == run || ${mode-} == test || ${mode-} == eval ) ]]
+     ${mode-} == check || ${mode-} == build || ${mode-} == run ||
+     ${mode-} == test || ${mode-} == eval || ${mode-} == deps ) ]]
 }
 # Portable Linux installations can run the shell protocols wherever Bash 5 and Wasmtime run.
 linux_tools() {
@@ -2018,6 +2019,10 @@ dependencies() {
   if [[ -n $local_seed ]]; then
     if [[ $query == wit* && ${1-} != --target && ${1-} != --provider-dependency ]]; then
       compiler=$local_seed
+    elif apple_tools; then
+      stream_work || exit 1
+      compiler=$work/dx.wasm
+      private_query_compiler "$compiler" 1
     elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
       compiler=$(manifest_compiler)
     elif [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then

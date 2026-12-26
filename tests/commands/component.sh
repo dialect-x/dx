@@ -531,6 +531,10 @@ world api {
         (portable / name).symlink_to(shutil.which(name))
     uncached = launcher(app, {**os.environ, "PATH": str(portable), "DX_CACHE_DIR": str(root / "empty cache")})
     assert uncached(0, "deps", *scope, "--json", "--wit") == report
+    # Component targets also need a checksum for the compiler and the input reader.
+    (portable / "shasum").symlink_to(shutil.which("shasum"))
+    inspect = (*scope, "--json", "--target", "api")
+    assert uncached(0, "deps", *inspect) == run(0, "deps", *inspect)
     output = app / "answer.component.wasm"
     run(0, "check", *target)
     run(0, "build", *target)

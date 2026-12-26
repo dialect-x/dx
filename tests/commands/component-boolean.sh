@@ -79,7 +79,7 @@ mv ../required logic.dx
 reject() {
   local status=0
   "$dx" build "$@" --target flag >../out 2>../err || status=$?
-  [[ $status == 1 && ! -s ../out ]]
+  [[ $status == 1 && ! -s ../out ]] || exit 1
   grep -Fq 'dx:viewport/metrics@0.1.0' ../err
   cmp ../trimmed "$core"
   cmp ../pure "$output"
@@ -111,3 +111,15 @@ only_import "$core" '$root' source
   echo '(assert_return (invoke "answer" (i32.const 0)) (i32.const 1))'
 } >../adapted.wast
 wasmtime wast -W "$features" ../adapted.wast
+
+# Diagnostics must name the original WIT directory and file even with spaces in the path.
+reject_wit() {
+  local status=0
+  "$dx" check --target flag >../out 2>../err || status=$?
+  [[ $status == 1 && ! -s ../out ]] || exit 1
+  grep -Fq -- "$1" ../err
+}
+rm flag.wit
+reject_wit "No .wit files in $PWD"
+printf '%s\n' 'bad world' >flag.wit
+reject_wit "$PWD/flag.wit"
