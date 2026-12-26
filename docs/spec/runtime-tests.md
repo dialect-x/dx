@@ -94,6 +94,12 @@ Run `tests/run-wasm.sh scalar-memory bulk-memory` for the [scalar layouts](../..
 The scalar checks read the stored bits from the host memory at an unaligned address and at the end of the page.
 The bulk checks retain the same memory across traps and instantiate the same binary with a new memory after dropping a segment.
 
+Run `tests/run-wasm.sh memory-access memory-access-command` for [unaligned integer operations, floating-point copies and memory growth](../../tests/wasm/memory-access/check.dx).
+The [driver](../../tests/wasm/memory-access/run.sh) keeps an instance alive across trapping loads and stores and checks that the affected bytes stay unchanged.
+The floating-point cases use integer loads to preserve NaN payload bits.
+The [operand trace](../../tests/wasm/memory-access/order.dx) distinguishes a return before a store from a bounds trap after both operands run.
+The [library expression](../../tests/wasm/memory-access/library.dx) uses the module entry point in both runs so the host can check its return value.
+
 Run `tests/run-wasm.sh atomic-memory atomic-command` for shared memories with 32-bit and 64-bit addresses.
 The [worker checks](../../tests/wasm/atomic-memory/wait.sh) share a memory with a new instance, wait on 32-bit and 64-bit cells and require one notification to wake each worker.
 The [full-width checks](../../tests/wasm/atomic-memory/full.dx) compare updates at the end of a page with ordinary arithmetic.

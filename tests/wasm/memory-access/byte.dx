@@ -1,0 +1,4 @@
+; Reads one byte at a byte address.
+(fn read [(p i32/T)] i32/T (memory/load-byte heap p))
+; Writes one byte at a byte address.
+(fn put [(p i32/T) (v i32/T)] unit/T (memory/store-byte heap p v))

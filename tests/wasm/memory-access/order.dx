@@ -1,0 +1,17 @@
+; Records the digits of evaluated operands.
+(global (mut trace) i32/T 0)
+; Reads the evaluation trace.
+(fn events [] i32/T (global/get trace))
+; Appends a digit before returning the operand.
+(fn/private mark [(digit i32/T) (val i32/T)] i32/T
+  (do (global/set trace (+ (* (events) 10) digit)) val))
+; Evaluates the destination before the value even when the store traps.
+(fn ordered [(p i32/T)] unit/T (memory/store-byte heap (mark 1 p) (mark 2 511)))
+; Returns from the address without evaluating the value.
+(fn stop-address [] i32/T (memory/store-byte heap (return 42) (mark 3 0)))
+; Evaluates the address before returning from the value.
+(fn stop-value [] i32/T (memory/store-byte heap (mark 4 0) (return 7)))
+; Returns from a byte load before accessing memory.
+(fn stop-read [] bool/T (memory/load-byte heap (return true)))
+; Adds one zeroed page.
+(fn grow [] i32/T (memory/grow heap 1))

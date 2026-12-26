@@ -118,6 +118,7 @@ Use `tests/run-wasm.sh --changed` to [select affected module and command fixture
 The [recovery fixtures](docs/spec/compiler-tests.md#batching-recovery-fixtures) can build one driver for batched files and individual stdin diagnostics.
 Run `tests/run-wasm.sh type-sections` to check [recursive type groups, descriptor links and function signatures](tests/wasm/type-sections/check.dx) without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover active data segments, memory limits and instruction encodings.
+Use `tests/run-wasm.sh memory-access` for [unaligned scalar accesses, floating-point payloads and traps](tests/wasm/memory-access/check.dx) without Node.
 
 Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implementation) with `--resolve` to choose among implementations of the same interface.
 The report retains all candidates and checks the chosen provider against the target and grants.
@@ -168,8 +169,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the remaining scalar memory execution checks into shared dX fixtures on both compiler interfaces.
-Preserve unaligned reads, floating-point payloads, operand order, traps and memory growth while keeping JavaScript object identity checks on V8.
+Reduce the cost of dense array filters while preserving bounded allocation for sparse results.
+Compare callback order, heap limits, standalone size and throughput across growth boundaries.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

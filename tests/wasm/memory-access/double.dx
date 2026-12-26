@@ -1,0 +1,6 @@
+; Loads a binary64 value from a byte address.
+(fn get-f64 [(p i32/T)] f64/T (memory/load-f64 heap p))
+; Stores a binary64 value at a byte address.
+(fn put-f64 [(p i32/T) (value f64/T)] unit/T (memory/store-f64 heap p value))
+; Copies one value without converting its payload.
+(fn copy [(dest i32/T) (src i32/T)] unit/T (put-f64 dest (get-f64 src)))

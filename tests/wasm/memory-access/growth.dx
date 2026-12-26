@@ -1,0 +1,16 @@
+; Allows two successful single-page expansions.
+(memory heap 1 3)
+; Counts evaluations of the growth operand.
+(global (mut calls) i32/T 0)
+; Reads the number of operand evaluations.
+(fn count [] i32/T (global/get calls))
+; Reads the current size in pages.
+(fn pages [] i32/T (memory/size heap))
+; Evaluates the page delta once, including on failed growth.
+(fn grow [(n i32/T)] i32/T (memory/grow heap (do (global/set calls (+ (global/get calls) 1)) n)))
+; Can return before growing the memory.
+(fn maybe-grow [(stop bool/T)] i32/T (memory/grow heap (if stop (return 42) 1)))
+; Returns while evaluating a page delta.
+(fn quit [] bool/T (memory/grow heap (return true)))
+; Breaks out of a loop before growing the memory.
+(fn breakGrow [] i32/T (do (while true (memory/grow heap (break))) (memory/size heap)))

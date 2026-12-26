@@ -25,6 +25,7 @@ data-lifetimes module lifetime-command
 memory-imports module memory-command
 active-data module active-data-command
 memory-sections module memory-section-command
+memory-access module memory-access-command
 integer-data module integer-command
 scalar-memory module scalar-command
 bulk-memory module bulk-command

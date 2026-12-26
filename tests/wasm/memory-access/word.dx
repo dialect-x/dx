@@ -1,0 +1,4 @@
+; Reads one 32-bit word at a byte address.
+(fn read32 [(p i32/T)] i32/T (memory/load-i32 heap p))
+; Writes one 32-bit word at a byte address.
+(fn put32 [(p i32/T) (v i32/T)] unit/T (memory/store-i32 heap p v))

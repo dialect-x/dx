@@ -1,0 +1,3 @@
+(import buffers)
+; Returns the page count of the library's memory from the expression entry point.
+(memory/size buffers/storage)

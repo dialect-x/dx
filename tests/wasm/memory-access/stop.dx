@@ -1,0 +1,4 @@
+; Returns before computing a load address.
+(fn stop-read [] bool/T (memory/load-i64 heap (return true)))
+; Returns before the store can change memory.
+(fn stop-store [] i32/T (memory/store-i64 heap 1 (return 7)))

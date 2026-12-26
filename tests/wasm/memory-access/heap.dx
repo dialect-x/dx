@@ -1,0 +1,2 @@
+; Holds one page for the scalar access checks.
+(memory heap 1)

@@ -1,0 +1,6 @@
+; Loads a binary32 value from a byte address.
+(fn get-f32 [(p i32/T)] f32/T (memory/load-f32 heap p))
+; Stores a binary32 value at a byte address.
+(fn put-f32 [(p i32/T) (value f32/T)] unit/T (memory/store-f32 heap p value))
+; Copies one value without converting its payload.
+(fn copy [(dest i32/T) (src i32/T)] unit/T (put-f32 dest (get-f32 src)))
