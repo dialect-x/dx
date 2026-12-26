@@ -24,6 +24,10 @@ interface stderr {
   write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
 }
 
+interface exit {
+  exit-with-code: func(status-code: u8);
+}
+
 interface run {
   run: async func() -> result;
 }

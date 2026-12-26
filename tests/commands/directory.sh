@@ -41,6 +41,22 @@ check_directory() {
   done
 }
 check_directory wasmtime run --dir 'grant dir::.' list.wasm
+
+# Compare the generated WASI 0.3 command against the same names, grants and argument diagnostics.
+(
+  cd "$repo/app/list-directory-p3"
+  "$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
+  "$repo/dx" build --workspace "$repo" --target command -o "$work/list-p3.wasm"
+)
+p3=(wasmtime run -W gc=y,tail-call=y,function-references=y -S p3)
+if command -v timeout >/dev/null; then p3=(timeout 30 "${p3[@]}"); fi
+check_directory "${p3[@]}" --dir 'grant dir::.' list-p3.wasm
+"${p3[@]}" --dir outside::/other --dir 'grant dir::.' list-p3.wasm > out
+cmp expected out
+if "${p3[@]}" list-p3.wasm > out 2> err; then exit 1; fi
+[[ ! -s out ]]
+grep -Fxq 'Cannot list directory: .' err
+
 if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
 [[ ! -s out ]]
 grep -Fxq 'Cannot list directory: .' err

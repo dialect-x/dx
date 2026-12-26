@@ -1,0 +1,6 @@
+; Lists a preopened directory through WASI 0.3 record streams.
+(library "list-directory-p3"
+  (target command (component "adapter.dx")
+    (world "dx:list-directory-p3/command@0.1.0" (path "wit")
+      (depend (path "../../wit/wasi/0.3.0/cli"))
+      (depend (path "../../wit/wasi/0.3.0/filesystem")))))

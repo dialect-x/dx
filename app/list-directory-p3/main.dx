@@ -1,0 +1,90 @@
+; @module
+; Lists the entries of a directory beneath the WASI 0.3 working directory preopen.
+
+(import incoming)
+(import wit-type)
+(import std/argument)
+(import std/array)
+(import std/command)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+; Sends one complete reply and waits for the host to consume the bytes.
+(fn/private write [(message text/T) (error bool/T)] (result/T unit/T unit/T)
+  (let/* [
+    (bytes (try/result (utf8/encode message) :map-error (lambda [_] ())))
+    ([writer reader] (wit-type/create--stream--u8))
+    (finished (if error (incoming/stderr--write-via-stream reader) (incoming/stdout--write-via-stream reader)))
+    (sent (wit-type/write--stream--u8 writer bytes))
+    (_ (wit-type/close--stream--u8 writer))
+    (_ (try/result (wit-type/await--future--result--unit--enum--error-code finished) :map-error (lambda [_] ())))]
+    (if (and sent (! error)) (variant _ Ok ()) (raise ()))))
+
+; Retains complete batches in dX so sorting can use the names before adding display suffixes.
+(fn/private collect [(data wit-type/stream--record--directory-entry) (rows (vector/T wit-type/record--directory-entry))] unit/T
+  (match (wit-type/read--stream--record--directory-entry data 32)
+    ((Some batch)
+      (do
+        (vector/append-range rows batch 0 (array/length batch))
+        (collect data rows)))
+    (_ (wit-type/drop--stream--record--directory-entry data))))
+
+(fn/private listing [(dir wit-type/resource--descriptor)] (result/T text/T unit/T)
+  (let/* [
+    (rows ((vector/create wit-type/record--directory-entry)))
+    ([data finished] (incoming/types--descriptor--read-directory dir))
+    (_ (collect data rows))
+    (_ (try/result (wit-type/await--future--result--unit--variant--error-code finished) :map-error (lambda [_] ())))
+    (entries (array/sorted-by (array/of-vector rows) (lambda [entry] (get entry name))))
+    (out (text/builder))]
+    (do
+      (array/for-each entries (lambda [entry]
+        (let suffix (match (get entry type) ((case-directory) "/") ((case-symbolic-link) "@") (_ ""))
+          (text/append out (text/format (get entry name) suffix "\n")))))
+      (variant _ Ok (text/of-builder out)))))
+
+(fn/private read [(root wit-type/resource--descriptor) (path text/T)] (result/T text/T unit/T)
+  (if (text/= path ".") (listing root)
+    (let/* [
+      (dir (try/result (incoming/types--descriptor--open-at root (wit-type/empty--path-flags) path
+        (wit-type/singleton--open-flags (variant _ flag-directory))
+        (wit-type/singleton--descriptor-flags (variant _ flag-read))) :map-error (lambda [_] ())))
+      (entries (listing dir))]
+      (do
+        (wit-type/drop--descriptor dir)
+        entries))))
+
+(fn/private show [(path text/T)] (result/T unit/T unit/T)
+  (let/* [
+    (directories (incoming/preopens--get-directories))
+    (root (array/find-map directories (lambda [[dir name]] (if (text/= name ".") (variant _ Some dir) (variant _ None)))))
+    (entries (match root ((Some dir) (read dir path)) (_ (variant _ Err ()))))
+    (_ (array/for-each directories (lambda [[dir _]] (wit-type/drop--descriptor dir))))]
+    (match entries
+      ((Ok value) (write value false))
+      (_ (write (text/format "Cannot list directory: " path "\n") true)))))
+
+; Lists one directory in name order and marks subdirectories and symlinks.
+(fn run--run [] (result/T unit/T unit/T)
+  (let/* [
+    (words (match (incoming/environment--get-arguments)
+      ((:array _ :rest tail) tail)
+      (_ (array/literal text/T))))
+    (parser (command/optional-or "path" "." "Relative directory."))]
+    (match words
+      ((:array "--dx-complete" :rest rest)
+        (let items (command/complete parser rest)
+          (write (text/join (array/map items (lambda [item] (text/format item "\u0000"))) "") false)))
+      (_ (match (command/parse "list-directory" "List a granted directory in name order." parser words)
+        ((Ok (Run path)) (show path))
+        ((Ok (Help message)) (write message false))
+        ((Err why)
+          (do
+            (write (text/format (argument/diagnostic "list-directory" why) "\n") true)
+            (incoming/exit--exit-with-code 2)
+            (raise ())))
+        (_ (trap)))))))

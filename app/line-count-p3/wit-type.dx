@@ -205,10 +205,10 @@
 (struct/opaque future--result--unit--variant--error-code [(mut handle i32/T)])
 
 ; Drops a raw readable end.
-(import/fn release-handle--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[future-drop-readable-1][method]descriptor.read-via-stream" [i32/T] unit/T)
+(import/fn release-handle--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[future-drop-readable-1][method]descriptor.read-directory" [i32/T] unit/T)
 
 ; Starts to read the value into canonical memory and returns -1 if it has to wait.
-(import/fn start-read--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[async-lower][future-read-1][method]descriptor.read-via-stream" [i32/T i32/T] i32/T)
+(import/fn start-read--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[async-lower][future-read-1][method]descriptor.read-directory" [i32/T i32/T] i32/T)
 
 ; Wraps a readable end received through the canonical ABI.
 (fn of-own--future--result--unit--variant--error-code [(handle i32/T)] future--result--unit--variant--error-code
@@ -243,13 +243,13 @@
 (struct/opaque writer--future--result--unit--variant--error-code [(mut handle i32/T)])
 
 ; Creates a raw future with the readable end in the low half.
-(import/fn create-ends--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[future-new-1][method]descriptor.read-via-stream" [] i64/T)
+(import/fn create-ends--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[future-new-1][method]descriptor.read-directory" [] i64/T)
 
 ; Drops a raw writable end.
-(import/fn release-writer--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[future-drop-writable-1][method]descriptor.read-via-stream" [i32/T] unit/T)
+(import/fn release-writer--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[future-drop-writable-1][method]descriptor.read-directory" [i32/T] unit/T)
 
 ; Starts to write the value from canonical memory and returns -1 if it has to wait.
-(import/fn start-write--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[async-lower][future-write-1][method]descriptor.read-via-stream" [i32/T i32/T] i32/T)
+(import/fn start-write--future--result--unit--variant--error-code "wasi:filesystem/types@0.3.0" "[async-lower][future-write-1][method]descriptor.read-directory" [i32/T i32/T] i32/T)
 
 ; Creates a future and returns its writable and readable ends.
 (fn create--future--result--unit--variant--error-code [] (pair/T writer--future--result--unit--variant--error-code future--result--unit--variant--error-code)
@@ -399,6 +399,9 @@
           (release-writer--future--result--unit--variant--error-code handle)
           (= (i32/& status 15) 0))))))
 
+; Represents WIT record `directory-entry` in field order.
+(struct record--directory-entry [(type variant--descriptor-type) (name text/T)])
+
 ; Holds a handle to WIT resource `descriptor` until it is dropped, transferred or no longer lent.
 (struct/opaque resource--descriptor [(mut handle i32/T) (owned bool/T)])
 
@@ -428,6 +431,92 @@
 ; Drops an owned handle and traps if it was already released or is only lent.
 (fn drop--descriptor [(value resource--descriptor)] unit/T
   (release-handle--descriptor (take--descriptor value)))
+
+; Holds the readable end of a WIT stream until it is dropped or transferred.
+(struct/opaque stream--record--directory-entry [(mut handle i32/T) (mut ended bool/T)])
+
+; Drops a raw readable end.
+(import/fn release-handle--stream--record--directory-entry "wasi:filesystem/types@0.3.0" "[stream-drop-readable-0][method]descriptor.read-directory" [i32/T] unit/T)
+
+; Starts a read into canonical memory and returns -1 if it has to wait.
+(import/fn start-read--stream--record--directory-entry "wasi:filesystem/types@0.3.0" "[async-lower][stream-read-0][method]descriptor.read-directory" [i32/T i32/T i32/T] i32/T)
+
+; Wraps a readable end received through the canonical ABI.
+(fn of-own--stream--record--directory-entry [(handle i32/T)] stream--record--directory-entry
+  (new stream--record--directory-entry handle false))
+
+; Gives up a readable end and traps if it was already released or has ended.
+(fn take--stream--record--directory-entry [(value stream--record--directory-entry)] i32/T
+  (let handle (get value handle)
+    (if (or (= handle 0) (get value ended)) (trap) (do (set value handle 0) handle))))
+
+; Drops a readable end, which tells the writer to stop, and traps if it was already released.
+(fn drop--stream--record--directory-entry [(value stream--record--directory-entry)] unit/T
+  (let handle (get value handle)
+    (if (= handle 0) (trap) (do (set value handle 0) (release-handle--stream--record--directory-entry handle)))))
+
+; Waits for the next elements and returns at most the given number, or `None` after the writer closes the stream.
+(fn read--stream--record--directory-entry [(value stream--record--directory-entry) (limit i32/T)] (option/T (array/T record--directory-entry))
+  (let/* [
+    (handle (get value handle))
+    (_ (if (or (= handle 0) (<= limit 0) (> limit 11184810)) (trap) ()))
+    (_ (if (get value ended) (return (variant _ None)) ()))
+    (size (+ 8 (i32/& (+ (* limit 24) 7) -8)))
+    (area (acquire-area size))
+    (_ (begin-import))
+    (status (finish-copy handle (start-read--stream--record--directory-entry handle (+ area 8) limit) area))
+    (_ (end-import))
+    (count (i32/>>> status 4))
+    (items (read-list--record--directory-entry (+ area 8) count))]
+    (do
+      (restore-areas area)
+      (if (= (i32/& status 15) 0) () (set value ended true))
+      (if (> count 0) (variant _ Some items) (read--stream--record--directory-entry value limit)))))
+
+; Holds the writable end of a WIT stream until it is closed.
+(struct/opaque writer--stream--record--directory-entry [(mut handle i32/T) (mut stopped bool/T)])
+
+; Creates a raw stream with the readable end in the low half.
+(import/fn create-ends--stream--record--directory-entry "wasi:filesystem/types@0.3.0" "[stream-new-0][method]descriptor.read-directory" [] i64/T)
+
+; Drops a raw writable end.
+(import/fn release-writer--stream--record--directory-entry "wasi:filesystem/types@0.3.0" "[stream-drop-writable-0][method]descriptor.read-directory" [i32/T] unit/T)
+
+; Starts a write from canonical memory and returns -1 if it has to wait.
+(import/fn start-write--stream--record--directory-entry "wasi:filesystem/types@0.3.0" "[async-lower][stream-write-0][method]descriptor.read-directory" [i32/T i32/T i32/T] i32/T)
+
+; Creates a stream and returns its writable and readable ends.
+(fn create--stream--record--directory-entry [] (pair/T writer--stream--record--directory-entry stream--record--directory-entry)
+  (let ends (create-ends--stream--record--directory-entry)
+    (pair/make (new writer--stream--record--directory-entry (i64/low-bits (i64/>>> ends (i64/from-i32 32))) false) (of-own--stream--record--directory-entry (i64/low-bits ends)))))
+
+; Closes a stream, which tells the reader that no more bytes follow, and traps if it was already closed.
+(fn close--stream--record--directory-entry [(writer writer--stream--record--directory-entry)] unit/T
+  (let handle (get writer handle)
+    (if (= handle 0) (trap) (do (set writer handle 0) (release-writer--stream--record--directory-entry handle)))))
+
+(fn/private write-from--stream--record--directory-entry [(writer writer--stream--record--directory-entry) (area i32/T) (start i32/T) (left i32/T)] unit/T
+  (if (or (= left 0) (get writer stopped)) ()
+    (let/* [
+      (handle (get writer handle))
+      (limit (if (> left 268435455) 268435455 left))
+      (status (finish-copy handle (start-write--stream--record--directory-entry handle start limit) area))
+      (count (i32/>>> status 4))]
+      (do
+        (if (= (i32/& status 15) 0) () (set writer stopped true))
+        (write-from--stream--record--directory-entry writer area (+ start (* count 24)) (- left count))))))
+
+; Waits until the reader accepts all elements and returns false if it drops the stream first.
+(fn write--stream--record--directory-entry [(writer writer--stream--record--directory-entry) (items (array/T record--directory-entry))] bool/T
+  (if (= (get writer handle) 0) (trap)
+    (let/* [
+      (mark (area-mark))
+      (area (acquire-area 8))
+      ({:start :size} (lower-list--record--directory-entry items))]
+      (do
+        (write-from--stream--record--directory-entry writer area start size)
+        (restore-areas mark)
+        (! (get writer stopped))))))
 
 ; Holds the readable end of a WIT `stream<u8>` until it is dropped or transferred.
 (struct/opaque stream--u8 [(mut handle i32/T) (mut ended bool/T)])
@@ -512,6 +601,9 @@
         (write-from--stream--u8 writer area start size)
         (restore-areas mark)
         (! (get writer stopped))))))
+
+; Represents WIT variant `descriptor-type` in case order.
+(enum variant--descriptor-type (case-block-device) (case-character-device) (case-directory) (case-fifo) (case-symbolic-link) (case-regular-file) (case-socket) (case-other (option/T text/T)))
 
 ; Represents WIT variant `error-code` in case order.
 (enum variant--error-code (case-access) (case-already) (case-bad-descriptor) (case-busy) (case-deadlock) (case-quota) (case-exist) (case-file-too-large) (case-illegal-byte-sequence) (case-in-progress) (case-interrupted) (case-invalid) (case-io) (case-is-directory) (case-loop) (case-too-many-links) (case-message-size) (case-name-too-long) (case-no-device) (case-no-entry) (case-no-lock) (case-insufficient-memory) (case-insufficient-space) (case-not-directory) (case-not-empty) (case-not-recoverable) (case-unsupported) (case-no-tty) (case-no-such-device) (case-overflow) (case-not-permitted) (case-pipe) (case-read-only) (case-invalid-seek) (case-text-file-busy) (case-cross-device) (case-other (option/T text/T)))
@@ -793,6 +885,70 @@
     (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal "65536")))
     (end (i64/+ (i64/from-i32 start) (i64/from-i32 bytes)))]
     (if (and (>= start 0) (= (i32/& start (- alignment 1)) 0) (i64/<= end limit)) () (trap))))
+
+; Copies a canonical list into an owned dX array.
+(fn read-list--record--directory-entry [(start i32/T) (count i32/T)] (array/T record--directory-entry)
+  (do
+    (check-list-range start count 24 4)
+    (array/init count (lambda [index]
+      (let address (+ start (* index 24))
+        (new record--directory-entry (match (memory/load-byte abi-memory :offset 0 address) (0 (variant variant--descriptor-type case-block-device)) (1 (variant variant--descriptor-type case-character-device)) (2 (variant variant--descriptor-type case-directory)) (3 (variant variant--descriptor-type case-fifo)) (4 (variant variant--descriptor-type case-symbolic-link)) (5 (variant variant--descriptor-type case-regular-file)) (6 (variant variant--descriptor-type case-socket)) (7 (variant variant--descriptor-type case-other (match (memory/load-byte abi-memory :offset 4 address) (0 (variant (option/T text/T) None)) (1 (variant (option/T text/T) Some (read-text (memory/load-i32 abi-memory :offset 8 address) (memory/load-i32 abi-memory :offset 12 address)))) (_ (trap))))) (_ (trap))) (read-text (memory/load-i32 abi-memory :offset 16 address) (memory/load-i32 abi-memory :offset 20 address))))))))
+
+(fn/private copy-list--record--directory-entry [(start i32/T) (items (array/T record--directory-entry)) (index i32/T)] unit/T
+  (if (= index (array/length items)) ()
+    (let/* [
+      (item (array/get items index))
+      (address (+ start (* index 24)))]
+      (do
+        (match (get item type)
+          ((case-block-device)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 0)))
+          ((case-character-device)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 1)))
+          ((case-directory)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 2)))
+          ((case-fifo)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 3)))
+          ((case-symbolic-link)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 4)))
+          ((case-regular-file)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 5)))
+          ((case-socket)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 6)))
+          ((case-other case-value)
+            (do
+              (memory/store-byte abi-memory :offset 0 address 7)
+              (match case-value
+                ((None)
+                  (do
+                    (memory/store-byte abi-memory :offset 4 address 0)))
+                ((Some case-value)
+                  (do
+                    (memory/store-byte abi-memory :offset 4 address 1)
+                    (write-text (+ address 8) case-value)))))))
+        (write-text (+ address 16) (get item name))
+        (copy-list--record--directory-entry start items (+ index 1))))))
+
+; Copies a dX array and its nested payloads into canonical memory.
+(fn lower-list--record--directory-entry [(items (array/T record--directory-entry))] PayloadSlice
+  (let/* [
+    (count (array/length items))
+    (bytes (list-size count 24))
+    (start (if (= bytes 0) 0 (acquire-area (i32/& (+ bytes 7) -8))))]
+    (do
+      (copy-list--record--directory-entry start items 0)
+      (new PayloadSlice start count))))
+
+; Stores the canonical descriptor and contents of a list.
+(fn write-list--record--directory-entry [(descriptor i32/T) (items (array/T record--directory-entry))] unit/T
+  (store-descriptor descriptor (lower-list--record--directory-entry items)))
 
 ; Copies a canonical list into an owned dX array.
 (fn read-list--string [(start i32/T) (count i32/T)] (array/T text/T)

@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Read WASI 0.3 directory entries through a generated stream of records.
-Compare the result with the existing directory listing command and check errors and cleanup across multiple batches.
+Support WIT streams without a payload as batches of events.
+Check partial transfers, early closure and counts at a composed component boundary.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
@@ -198,6 +198,7 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 One command [writes or checks all generated adapter modules](docs/spec/components.md#generating-all-adapter-modules) of a component target.
 The [line counters](docs/spec/components.md#wasi-command) share the same counting logic across WASI 0.2 and 0.3.
 The [WASI 0.3 command](app/line-count-p3/main.dx) opens files asynchronously and checks each transfer's completion future.
+The [WASI 0.3 directory command](app/list-directory-p3/main.dx) reads batches of records and sorts their names before printing.
 The [WASI 0.2 HTTP service](docs/spec/components.md#wasi-http-service) implements `incoming-handler` and streams request bodies back.
 The [WASI 0.2 fetch command](docs/spec/components.md#wasi-http-client) sends requests through `outgoing-handler` and waits with a pollable.
 The [WASI 0.3 echo service](app/web-echo-p3/main.dx) forwards the request stream and trailers future directly to the response.

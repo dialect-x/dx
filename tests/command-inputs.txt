@@ -30,6 +30,12 @@ app/line-count/wit-type.dx line-count
 app/line-count/wit/command.wit line-count
 app/line-counter/counter.dx line-count
 app/line-counter/lib.dx line-count
+app/list-directory-p3/adapter.dx directory
+app/list-directory-p3/incoming.dx directory
+app/list-directory-p3/lib.dx directory
+app/list-directory-p3/main.dx directory
+app/list-directory-p3/wit-type.dx directory
+app/list-directory-p3/wit/command.wit directory
 app/list-directory.dx directory
 app/median.dx median
 app/motion/lib.dx component motion provider
@@ -267,6 +273,6 @@ wit/wasi/0.2.6/cli/cli.wit line-count web-fetch component-guide
 wit/wasi/0.2.6/filesystem/filesystem.wit line-count
 wit/wasi/0.2.6/http/http.wit web-echo web-fetch
 wit/wasi/0.2.6/io/io.wit line-count web-echo web-fetch component-guide
-wit/wasi/0.3.0/cli/cli.wit line-count web-fetch
-wit/wasi/0.3.0/filesystem/filesystem.wit line-count
+wit/wasi/0.3.0/cli/cli.wit line-count web-fetch directory
+wit/wasi/0.3.0/filesystem/filesystem.wit line-count directory
 wit/wasi/0.3.0/http/http.wit web-echo web-fetch

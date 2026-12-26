@@ -30,6 +30,22 @@ Each `--dir` option grants one directory and other paths are rejected before any
 The [WASI 0.3 command](line-count-p3/main.dx) uses the same arguments and produces the same counts.
 With Wasmtime 48, change the build directory to `app/line-count-p3` and add `-S p3` after `wasmtime run`.
 
+## List a directory through WASI
+
+The [WASI 0.3 directory command](list-directory-p3/main.dx) reads batches of entries and sorts them by name.
+Like [the standalone command](list-directory.dx), it marks directories with `/` and symbolic links with `@`.
+Grant a directory as `.` and optionally supply a relative path below it.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  (cd app/list-directory-p3 && ../../dx build --workspace ../.. --target command -o "$work/list.wasm")
+  wasmtime run -W gc=y,tail-call=y,function-references=y -S p3 --dir 'app::.' "$work/list.wasm" line-count
+)
+```
+
 ## Serve HTTP through WASI
 
 The [echo service](web-echo/main.dx) implements the WASI `incoming-handler` interface.

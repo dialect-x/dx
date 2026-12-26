@@ -1,8 +1,17 @@
-// Selects read-only file operations from Wasmtime v48.0.11 for the line counter.
+// Selects read-only file operations from Wasmtime v48.0.11 for the command examples.
 package wasi:filesystem@0.3.0;
 
 interface types {
   type filesize = u64;
+
+  variant descriptor-type {
+    block-device, character-device, directory, fifo, symbolic-link, regular-file, socket, other(option<string>),
+  }
+
+  record directory-entry {
+    %type: descriptor-type,
+    name: string,
+  }
 
   variant error-code {
     access, already, bad-descriptor, busy, deadlock, quota, exist, file-too-large,
@@ -21,6 +30,7 @@ interface types {
   flags open-flags { create, directory, exclusive, truncate }
 
   resource descriptor {
+    read-directory: func() -> tuple<stream<directory-entry>, future<result<_, error-code>>>;
     read-via-stream: func(offset: filesize) -> tuple<stream<u8>, future<result<_, error-code>>>;
     open-at: async func(path-flags: path-flags, path: string, open-flags: open-flags, %flags: descriptor-flags)
       -> result<descriptor, error-code>;

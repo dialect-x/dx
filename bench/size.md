@@ -119,7 +119,7 @@ Replacing a loop in each program with the generic functions and their callbacks 
 Both versions of the line counter took between 0.15 and 0.17 seconds in four runs over a 93-megabyte file.
 The `web-echo` figures also include splitting writes, which its own loop avoided by reading smaller chunks.
 
-On December 26, 2026, the [shared line counter](../app/line-counter/counter.dx) added 265 bytes to the WASI 0.2 core module compared with `196edd10`.
+At `fccf1a5a`, the [shared line counter](../app/line-counter/counter.dx) added 265 bytes to the WASI 0.2 core module compared with `196edd10`.
 Each adapter reads its own stream and the shared code visits arguments without copying the path array.
 The figures below use `dx build --target command` for the component and `dx build --module adapter.dx` for the core module without source maps or postprocessing.
 

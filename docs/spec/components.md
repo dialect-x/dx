@@ -439,6 +439,11 @@ The generator rejects a stream without an element type and elements containing r
 Transferring handles for a whole batch would give up ownership of values that a reader might never accept.
 The [provider](../../tests/fixtures/typed-stream/provider.dx) and [consumer](../../tests/fixtures/typed-stream/bridge.dx) exercise split writes, signed integers and records containing text and lists.
 
+The [WASI 0.3 directory command](../../app/list-directory-p3/main.dx) reads `stream<directory-entry>` in batches of up to 32 records.
+Each record contains a name and a variant describing the file type.
+The command waits for the completion future before sorting and displaying the names, so a failed read cannot print a partial listing.
+The `directory` command group compares the output with the standalone command on the same directory tree.
+
 ### Futures
 
 A future that a component receives gives one value later.
