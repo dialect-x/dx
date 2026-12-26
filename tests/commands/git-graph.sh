@@ -158,12 +158,13 @@ printf '(library "app" (depend caller (git "../repos/monorepo" "%s" "pkg/client"
 printf '%s\n' '(import std/cli) (import caller/api :as client) (import direct/api :as events) (import again/api :as alias)
 (fn same [(item alias/T)] i32/T (events/read item))
 (fn main [] unit/T (cli/println (same (client/make))))' >main.dx
-mkdir "$work/trace-bin"
-ln -s "$(type -P git)" "$work/trace-bin/real-git"
+# Apple's developer tool launcher selects the program by its file name.
+mkdir -p "$work/trace-bin/real"
+ln -s "$(type -P git)" "$work/trace-bin/real/git"
 (set -C; cat >"$work/trace-bin/git" <<'SH'
 #!/bin/sh
 if [ "${5-}" = fetch ]; then printf '%s\n' fetch >> "${0%/*}/trace"; fi
-exec "${0%/*}/real-git" "$@"
+exec "${0%/*}/real/git" "$@"
 SH
 )
 chmod +x "$work/trace-bin/git"
