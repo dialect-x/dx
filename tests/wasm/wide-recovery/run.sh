@@ -45,8 +45,16 @@ for name in bad-{low,high}-{end,return,branch} bad-tail; do
 done
 
 {
-  echo '(module (func (export "words") (result i64 i64) i64.const -7 i64.const 1152921504606846976))'
-  echo '(register "host")'
+  cat <<'WAST'
+(module $host
+  (global $calls (mut i32) (i32.const 0))
+  (func (export "words") (result i64 i64)
+    global.get $calls i32.const 1 i32.add global.set $calls
+    i64.const -7 i64.const 1152921504606846976)
+  (func (export "take") (result i32)
+    global.get $calls i32.const 0 global.set $calls))
+(register "host" $host)
+WAST
   for suffix in '' -rebuilt; do
     if [[ -z $suffix ]]; then binary_module pair; else binary_module add-rebuilt; fi
     echo '(assert_return (invoke "add" (i64.const -1) (i64.const 7) (i64.const 1) (i64.const 10)) (i64.const 0) (i64.const 18))'
@@ -56,7 +64,9 @@ done
     echo '(assert_return (invoke "product" (i64.const -3) (i64.const 2)) (i64.const -1) (i64.const -6))'
     for name in "${calls[@]}"; do
       binary_module "$name$suffix"
+      echo '(assert_return (invoke $host "take") (i32.const 0))'
       echo '(assert_return (invoke "read") (i64.const -7) (i64.const 1152921504606846976))'
+      echo '(assert_return (invoke $host "take") (i32.const 1))'
     done
     # Each projection needs a fresh operand counter for each input.
     for name in "${projections[@]}"; do

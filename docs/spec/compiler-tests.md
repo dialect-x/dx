@@ -119,6 +119,7 @@ The [host checks](../../tests/wasm/type-sections/run.sh) validate [custom descri
 Run `tests/run-wasm.sh arithmetic wide wide-recovery` to check module operators and the two-word operations.
 The [operator checks](../../tests/wasm/arithmetic/check.dx) cover qualified calls, local shadows, private operators and forward references.
 The [recovery driver](../../tests/wasm/wide-recovery/check.dx) compares both result words with portable arithmetic and checks that dropping one word still evaluates each operand in order.
+The [host counter](../../tests/wasm/wide-recovery/run.sh) checks that each two-word read calls its provider exactly once and that instantiation makes no call.
 
 Run `tests/run-wasm.sh startup start-recovery` to compare [start functions](../../tests/wasm/start-recovery/run.sh) before and after recovery.
 Each instance must call the host exactly once or update its own [mutable counter](../../tests/wasm/start-recovery/shared.dx).
