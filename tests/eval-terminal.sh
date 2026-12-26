@@ -60,7 +60,15 @@ finish_session() {
   [[ $status == "$1" ]]
 }
 
+# Deliver an interrupt after Readline returns and before the request reaches the compiler.
+history() {
+  builtin history "$@"
+  if [[ $1 == -s && $2 == 7777 ]]; then kill -INT "$BASHPID"; fi
+}
+export -f history
 start_session
+printf '7777\r' >&3
+expect_reply $'7777\r\n\r\ndx> '
 printf '(+ 1\r' >&3
 expect_reply $'(+ 1\r\n... '
 printf '2)\r' >&3
@@ -94,6 +102,8 @@ printf '42\r' >&3
 expect_reply $'42\r\n'
 printf '\003' >&3
 expect_reply $'\r\n' interrupt
+# Cover the signal delivered to the compiler when Ctrl+C follows terminal restoration.
+kill -INT "$stopped"
 kill -CONT "$stopped"
 stopped=
 expect_reply 'dx> '
@@ -120,12 +130,6 @@ tools/test-host.sh --install
 [[ ! -e tools/eval.mjs && ! -e tools/eval-runtime.mjs ]]
 unset DX_COMPILER
 export DX_TRACE="$work/value-compiler"
-# Deliver an interrupt after Readline returns and before the request reaches the compiler.
-history() {
-  builtin history "$@"
-  if [[ $1 == -s && $2 == 7777 ]]; then kill -INT "$BASHPID"; fi
-}
-export -f history
 start_session 'exec ./dx eval'
 unset -f history
 printf '7777\r' >&3
@@ -144,6 +148,7 @@ printf '(while true ())\r' >&3
 expect_reply $'(while true ())\r\n'
 printf '\003' >&3
 expect_reply $'\r\n' interrupt
+kill -INT "$stopped"
 kill -CONT "$stopped"
 stopped=
 expect_reply 'dx> '

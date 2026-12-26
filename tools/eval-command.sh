@@ -28,6 +28,9 @@ scalar_trap() {
 }
 # Wait until the launcher has saved both pipe descriptors even for an immediate diagnostic.
 expression_compiler() {
+  # The terminal editor handles Ctrl+C and sends cancellation over the pipe.
+  # Bash versions differ in the signal disposition inherited by a coprocess.
+  if [[ -n $terminal ]]; then trap '' INT; fi
   IFS= read -r _ || return 1
   exec "$@"
 }
@@ -115,15 +118,14 @@ expression_once() {
 }
 # Handle Ctrl+C inside Readline so a deferred SIGINT cannot discard the next edit.
 expression_edit() {
-  local result=0 cancelled=
-  trap 'cancelled=1; printf "\n"' INT
+  local result=0
   editing=1
   stty intr undef eol '^C'
   IFS= read -er -i "$prefix" -d $'\r' -p "$prompt" line 2>&1 || result=$?
   prefix=
   stty "$settings"
   editing=
-  if [[ -n $cancelled || $line == *$'\003' ]]; then return 130; fi
+  if [[ -n $interrupted || $line == *$'\003' ]]; then return 130; fi
   return "$result"
 }
 
@@ -163,6 +165,8 @@ expression_terminal() {
   local settings editing= key prefix= submitted=
   settings=$(stty -g)
   trap 'if [[ -n ${editing:-} ]]; then stty "$settings" || :; fi; cleanup_directories' EXIT
+  # Keep interrupts visible across the return from Readline and submission of the line.
+  trap expression_interrupt INT
   # Append a quoted interrupt character at the end of the edit and accept it.
   set -o emacs
   bind '"\C-c":"\C-e\C-v\C-c\C-m"'
@@ -171,10 +175,9 @@ expression_terminal() {
     if [[ -z $pasted ]]; then
       status=0
       expression_edit || status=$?
-      trap expression_interrupt INT
       case $status in
         0) if [[ -n $line ]]; then history -s "$line"; fi ;;
-        130) line=:cancel ;;
+        130) interrupted=; line=:cancel ;;
         *) status=0; break ;;
       esac
       # A bracketed paste can deliver several physical lines in one edit.

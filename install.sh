@@ -2,6 +2,7 @@
 # Keep the installation transaction self-contained so upgrades can run it locally.
 install_dx() (
   set -euC -o pipefail
+  unset CDPATH
   umask 022
   [[ ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
   local system tool lock=flock native=false
@@ -26,9 +27,14 @@ install_dx() (
       node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
       { echo 'Install Node.js 26 or later, or use wasm-tools on Linux amd64.' >&2; exit 1; }
   fi
-  local base=$HOME/.local/share/dx/toolchains bin=$HOME/.local/bin/dx
+  local base=$HOME/.local/share/dx/toolchains
   local release=https://github.com/dialect-x/dx/releases/latest/download
-  local work stage='' link='' previous='' checksum hash tools
+  local previous='' checksum hash tools
+  # Bash 3.2 can unwind function locals before the exit trap runs on failure.
+  # Keep cleanup paths in this subshell and discard any inherited names.
+  unset work stage link bin
+  bin=$HOME/.local/bin/dx
+  stage='' link=''
   mkdir -p -- "$base" "${bin%/*}"
   exec 9< "$base"
   if [[ $system == Darwin ]]; then
@@ -68,7 +74,8 @@ install_dx() (
     exit 1
   fi
   fetch_dx "$release/dx-tools.tar.gz" "$work/dx-tools.tar.gz"
-  (cd "$work" && printf '%s\n' "$checksum" | "${verify[@]}")
+  # Older Bash can continue after a failed subshell even with errexit enabled.
+  (cd "$work" && "${verify[@]}" <<<"$checksum") || exit 1
   stage=$(mktemp -d "$base/release.XXXXXXXXXX")
   tar --no-same-owner -xzf "$work/dx-tools.tar.gz" -C "$stage"
   tools=$stage/dx-tools
@@ -103,10 +110,10 @@ LAUNCH
   "$stage/launch" help std/array/map >/dev/null
   (
     unset DX_COMPILER
-    cd "$work"
-    printf '%s\n' '(import std/array)' '(fn main [] unit/T ())' > smoke.dx
+    cd "$work" || exit 1
+    printf '%s\n' '(import std/array)' '(fn main [] unit/T ())' > smoke.dx || exit 1
     export DX_CACHE_DIR="$PWD/cache"
-    "$stage/launch" run smoke.dx
+    "$stage/launch" run smoke.dx || exit 1
     if [[ -x $tools/lib/build-host ]]; then
       [[ $("$stage/launch" check --stdio smoke.dx <<<check) == '{"ok":true}' ]] &&
         [[ $("$stage/launch" build --stdio smoke.dx -o smoke.wasm <<<build) == '{"ok":true}' ]] ||
@@ -115,10 +122,10 @@ LAUNCH
         [[ $("$stage/launch" eval <<<'"ready"') == '"ready" : text/T' ]] ||
           { echo 'Native evaluation check failed.' >&2; exit 1; }
       fi
-      printf '%s\n' '(test "smoke" true)' > smoke.test.dx
-      "$stage/launch" test smoke.test.dx >/dev/null
+      printf '%s\n' '(test "smoke" true)' > smoke.test.dx || exit 1
+      "$stage/launch" test smoke.test.dx >/dev/null || exit 1
     fi
-  )
+  ) || exit 1
   link=$(mktemp -d "${bin%/*}/.dx.XXXXXXXXXX")
   ln -s -- "$stage/launch" "$link/dx"
   if [[ -n $previous ]]; then
