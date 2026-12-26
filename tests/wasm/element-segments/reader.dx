@@ -1,0 +1,51 @@
+(import std/list)
+(import std/wasm)
+
+; Reports a reader event and its operand or byte offset.
+(import/fn emit "test" "emit" [i32/T i32/T] unit/T)
+
+; Creates the caller's module buffer.
+(fn buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
+
+; Stores one byte received across the module boundary.
+(fn put [(bytes byte-array/T) (at i32/T) (value i32/T)] unit/T
+  (byte-array/set bytes at value))
+
+(fn/private instructions [(items (list/T wasm/Instruction))] unit/T
+  (list/fold items () (lambda [_ item]
+    (match item
+      ((RefFunc index) (emit 210 index))
+      ((RefNull _) (emit 208 0))
+      ((GlobalGet index) (emit 35 index))
+      ((I32Const value) (emit 65 value))
+      ((I32Add) (emit 106 0))
+      ((End) (emit 11 0))
+      (_ (trap))))))
+
+(fn/private segment [(item wasm/ElementSegment)] unit/T
+  (do
+    (match (get item mode)
+      ((Active table offset) (do (emit 0 table) (instructions offset)))
+      ((Passive) (emit 1 0))
+      ((Declarative) (emit 3 0)))
+    (let type (get item type)
+      (emit (if (get type nullable) 10 9)
+        (match (get type heap) ((Func) -1) ((TypeIndex index) index) (_ -2))))
+    (match (get item items)
+      ((Functions indices) (list/fold indices () (lambda [_ index] (emit 8 index))))
+      ((Expressions items) (list/fold items () (lambda [_ expression] (instructions expression)))))))
+
+; Emits each segment in order or one diagnostic at the offending byte.
+(fn read [(bytes byte-array/T)] unit/T
+  (match (wasm/element-segments bytes)
+    ((Ok segments) (list/fold segments () (lambda [_ item] (segment item))))
+    ((Err error)
+      (match error
+        ((InvalidFlags at) (emit -1 at))
+        ((InvalidKind at) (emit -2 at))
+        ((UnsupportedReference at) (emit -3 at))
+        ((TrailingBytes at) (emit -4 at))
+        ((Read (UnexpectedEnd at)) (emit -5 at))
+        ((Instructions (Read (UnexpectedEnd at))) (emit -6 at))
+        ((Instructions (UnsupportedOpcode at)) (emit -7 at))
+        (_ (emit -8 0))))))

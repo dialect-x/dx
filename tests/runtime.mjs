@@ -7,7 +7,6 @@ import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBit
 import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 import {checkModuleOperators} from './wide.mjs'
-import {checkElementSegments} from './wasm-elements.mjs'
 
 const [work, ...args] = process.argv.slice(2)
 const command = takeCompiler(args)
@@ -4014,6 +4013,5 @@ checkTypeSection(compile)
 checkWasmSections(compile, work)
 if (!core) checkFunctionInterface(compile, work)
 checkBinaryEmission(compile, command, work, memory?.buildCommand)
-checkElementSegments(compile)
 checkModuleOperators(compile)
 console.log((adapter ? 'In-memory' : 'Standalone') + ' WasmGC runtime checks passed')

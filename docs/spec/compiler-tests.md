@@ -108,6 +108,10 @@ The [session checks](../../tests/check-session.mjs) track inferred types across 
 The [array checks](../../tests/wasm/arrays/link-check.dx) exercise captured closures across module boundaries.
 The [reference array matrix](../../tests/wasm/arrays/matrix.dx) checks casts, type tests and patterns for every pair of 20 element types in independently compiled modules.
 
+Run `tests/run-wasm.sh element-segments element-segment-command` to check the [element section reader](../../tests/wasm/element-segments/reader.dx) as a module and a command.
+The [driver](../../tests/wasm/element-segments/check.dx) compares ordered events for all eight flag encodings, empty sections and an [assembled table](../../tests/wasm/element-segments/table.wat).
+Malformed inputs must report one error with the expected byte offset.
+
 The [reachability checks](../../tests/commands/command-references.sh) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
 The [pipeline tests](../../compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.

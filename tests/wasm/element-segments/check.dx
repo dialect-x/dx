@@ -1,0 +1,81 @@
+(import std/byte-array)
+(import std/cli)
+(import std/iter)
+
+; Asks the reader for a module buffer.
+(import/fn buffer "reader" "buffer" [i32/T] byte-array/T)
+; Copies one input byte into the reader's buffer.
+(import/fn put "reader" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Decodes the element section and reports the events to the shared recorder.
+(import/fn read "reader" "read" [byte-array/T] unit/T :wasm/type (FnRef byte-array/T unit/T))
+; Compares every event and operand before resetting the recorder.
+(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+
+(fn/private check [(label text/T) (bytes byte-array/T) (expected (array/T i32/T))] unit/T
+  (let/* [
+    (size (byte-array/length bytes))
+    (data (buffer size))]
+    (do
+      (iter/for-each (iter/range 0 size) (lambda [at] (put data at (byte-array/get bytes at))))
+      (read data)
+      (if (matches expected) () (do (cli/eprintln label) (cli/exit 1))))))
+
+(fn/private header [] byte-array/T
+  (byte-array/of-array (array/literal _ 0 97 115 109 1 0 0 0)))
+
+(fn/private section [(payload (array/T i32/T))] byte-array/T
+  (let/* [
+    (size (array/length payload))
+    (bytes (byte-array/create (+ 10 size)))]
+    (do
+      (if (>= size 128) (trap) ())
+      (byte-array/copy bytes 0 (header) 0 8)
+      (byte-array/set bytes 8 9)
+      (byte-array/set bytes 9 size)
+      (byte-array/copy bytes 10 (byte-array/of-array payload) 0 size)
+      bytes)))
+
+; Each row encodes one flag, from active function indices to declarative expressions.
+(fn/private all-flags [] unit/T
+  (check "element flags"
+    (section (array/literal _ 8
+      0 65 11 65 1 106 11 2 11 130 1
+      1 0 2 11 130 1
+      2 129 1 65 11 65 1 106 11 0 2 11 130 1
+      3 0 2 11 130 1
+      4 65 11 65 1 106 11 2 210 11 11 208 112 11
+      5 99 0 2 210 11 11 208 112 11
+      6 129 1 65 11 65 1 106 11 99 0 2 210 11 11 208 112 11
+      7 99 0 2 210 11 11 208 112 11))
+    (array/literal _
+      0 0 65 11 65 1 106 0 11 0 9 -1 8 11 8 130
+      1 0 9 -1 8 11 8 130
+      0 129 65 11 65 1 106 0 11 0 9 -1 8 11 8 130
+      3 0 9 -1 8 11 8 130
+      0 0 65 11 65 1 106 0 11 0 10 -1 210 11 11 0 208 0 11 0
+      1 0 10 0 210 11 11 0 208 0 11 0
+      0 129 65 11 65 1 106 0 11 0 10 0 210 11 11 0 208 0 11 0
+      3 0 10 0 210 11 11 0 208 0 11 0)))
+
+; Checks every section encoding, missing and empty sections, malformed inputs and an assembled module.
+(fn main [] unit/T
+  (do
+    (all-flags)
+    (check "absent section" (header) (array/literal _))
+    (check "empty section" (section (array/literal _ 0)) (array/literal _))
+    (check "global offset" (section (array/literal _ 1 0 35 130 1 11 0))
+      (array/literal _ 0 0 35 130 11 0 9 -1))
+    (check "non-null reference" (section (array/literal _ 1 7 100 0 1 210 0 11))
+      (array/literal _ 3 0 9 0 210 0 11 0))
+    (check "invalid flags" (section (array/literal _ 1 8)) (array/literal _ -1 11))
+    (check "invalid kind" (section (array/literal _ 1 3 1)) (array/literal _ -2 12))
+    (check "unsupported reference" (section (array/literal _ 1 5 127)) (array/literal _ -3 12))
+    (check "trailing bytes" (section (array/literal _ 0 0)) (array/literal _ -4 11))
+    (check "truncated index" (section (array/literal _ 1 3 0 1 128)) (array/literal _ -5 15))
+    (check "truncated offset" (section (array/literal _ 1 4 65 11)) (array/literal _ -6 14))
+    (check "invalid opcode" (section (array/literal _ 1 7 112 1 255 11)) (array/literal _ -7 14))
+    (match (cli/read-file-bytes "table.wasm" 1048576)
+      ((Ok bytes) (check "assembled module" bytes (array/literal _
+        0 0 65 0 11 0 9 -1 8 0
+        3 0 10 -1 208 0 11 0 210 0 11 0)))
+      (_ (trap)))))

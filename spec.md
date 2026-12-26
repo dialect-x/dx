@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Move the Wasm element segment reader checks into dX and run them with both compiler entry points.
-Keep the ordered instruction checks, exact error positions and independent validation of the assembled module.
+Move the module operator and recovered wide arithmetic checks into dX.
+Keep the public export checks, exact instruction selection, paired results and side effects of discarded values.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

@@ -2,6 +2,7 @@
 
 ; Stores recorded operands until the next comparison.
 (memory records 1 1)
+; Counts the recorded values since the last comparison.
 (global (mut count) i32/T 0)
 
 ; Records an operand in evaluation order and returns it unchanged.
@@ -16,6 +17,12 @@
 
 ; Records a closure evaluation under the fixture's host name.
 (fn trace [(n i32/T)] i32/T (mark n))
+
+(fn/private record [(event i32/T) (operand i32/T)] unit/T
+  (do (mark event) (mark operand) ()))
+
+; Records an event and its operand as a consecutive pair with no Wasm result.
+(export/values "emit" record)
 
 ; Checks the exact number and order of calls before clearing the trace.
 (fn matches [(values (array/T i32/T))] bool/T

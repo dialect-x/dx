@@ -35,7 +35,7 @@ Review each change against the original behavior and correct omissions before in
 For generated test matrices, trace assertion calls by kind in the original runner before assigning a port.
 Check side effects separately from return values, including memory that must remain untouched.
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
-For host imports, verify the parameter order and count against the interface and link a real call with the target runtime.
+For host imports, verify the number, order and types of both parameters and results and link a real call with the target runtime.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.

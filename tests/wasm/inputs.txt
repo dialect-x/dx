@@ -3,7 +3,7 @@ tests/wasm/recovery.sh cli-array-recovery cli-callback-recovery cli-indirect-rec
 tests/wasm/fixture.h global-recovery aggregate-recovery table-recovery
 tests/wasm/native.sh global-recovery aggregate-recovery table-recovery
 tests/wasm/opaque.c aggregate-recovery table-recovery
-tests/wasm/trace.dx arithmetic booleans calls depth conditional-depth inference iterators record-fields loops trait-objects literal-arrays literals closures aggregates fresh-results match-results host-bindings known-branches known-selection known-propagation fallbacks discard discarded-branches discarded-calls export-interface
+tests/wasm/trace.dx arithmetic booleans calls depth conditional-depth inference iterators record-fields loops trait-objects literal-arrays literals closures aggregates fresh-results match-results host-bindings known-branches known-selection known-propagation fallbacks discard discarded-branches discarded-calls export-interface element-segments
 tests/fixtures/wasm-spec/float-literals.wast float-recovery
 tests/fixtures/wasm-spec/global.wast float-recovery
 tests/fixtures/command-exports/helper.dx export-declarations export-interface

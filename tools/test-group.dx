@@ -43,6 +43,7 @@
       (new Row "indirect-calls" (variant Area Wasm) "Indirect result signatures, tail dispatch and callback identity")
       (new Row "table-limits" (variant Area Wasm) "Unsigned table limits")
       (new Row "active-elements" (variant Area Wasm) "Active elements and table initialization")
+      (new Row "element-segments" (variant Area Wasm) "Element section encodings and diagnostic offsets")
       (new Row "bindings" (variant Area Wasm) "Shared tables and forwarded tags")
       (new Row "boolean-globals" (variant Area Wasm) "Boolean global normalization and aliases")
       (new Row "global-cells" (variant Area Wasm) "Mutable cells and floating-point copies")

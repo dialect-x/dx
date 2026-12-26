@@ -72,6 +72,11 @@ Trace the process ID and input bytes at each request to verify that a fresh proc
 
 ## Callbacks and fixtures
 
+When replacing a host callback with no Wasm result, use [`export/values`](../../../../tests/wasm/trace.dx) for its dX implementation.
+An ordinary dX function returning `unit/T` exports one `i32` result.
+Use [`:wasm/type`](../../../../tests/wasm/element-segments/check.dx) on the importing side when a fixture needs to preserve that dX result.
+Link both ends and check the complete event trace.
+
 For [callback traces](../../../../tests/commands/callback-results.sh), check host calls after each invocation, including calls that discard a callback.
 Move an expected event across an invocation boundary and confirm the check fails even though the combined trace stays the same.
 For [line ending tests](../../../../tests/commands/comment-examples.sh), capture fixture bytes before each invocation because text readers can silently normalize CRLF and CR to LF.
