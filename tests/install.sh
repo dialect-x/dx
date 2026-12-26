@@ -158,6 +158,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_
     standard=$(cd -P -- "$work/dx-tools/std" && pwd -P)
     ln -s "$standard" "$work/linked standard"
     [[ $(dx check --stdio "$standard/result.dx" <<<check) == '{"ok":true}' ]] || exit 1
+    [[ $(dx check --stdio "$work/dx-tools/std/result.dx" <<<check) == '{"ok":true}' ]] || exit 1
     if dx check --stdio "$work/linked standard/result.dx" <<<check > linked.out 2> linked.err; then exit 1; fi
     [[ ! -s linked.out ]] || exit 1
     grep -Fq 'Cannot open native check session' linked.err
