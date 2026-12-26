@@ -59,6 +59,7 @@ For a [terminal interrupt](../../../tests/eval-terminal.sh), replay with the run
 For an [installer change](../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
+If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../tests/test-host.mjs).
 Check that shutdown preserves the first failing request and its diagnostic.
 For a [release review](../../../docs/spec/organization.md#publishing-a-milestone), match the tag to the tested commit and compare the public downloads with the local package.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
