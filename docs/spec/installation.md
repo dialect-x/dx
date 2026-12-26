@@ -9,11 +9,28 @@ The [packaging checks](../../tests/commands/packaging.sh) exercise repeated laun
 The [installer](../../install.sh) manages a complete release under the user’s home directory on Linux and Apple Silicon macOS.
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use [a named release](../guide/installation.md#install-a-specific-release) for a single transaction with `bash install.sh --release vX.Y.Z [--sha256 HEX]`.
+The managed launcher forwards `dx upgrade --release vX.Y.Z [--sha256 HEX]` to the same installer bundled in its toolchain.
+Only the installer parses the selection, so both commands reject the same malformed options before downloading anything.
+The selection leaves the next plain `dx upgrade` on the latest channel.
+
+With [`--check`](../guide/installation.md#check-for-a-different-release) before the release options, the installer reads the current link and archive digest under the installation lock.
+It returns 0 for a matching digest or 3 for a different digest and prints the target digest in both cases.
+It reports malformed metadata, a failed request or a missing managed install as errors.
+It checks a supplied local archive in a temporary directory and never fetches or extracts a tool archive in this mode.
+The comparison needs no Wasmtime, compiler or session SDK.
+It does not verify the unpacked files or predict whether a new installation will pass its smoke test.
+
 The installer validates the version spelling before fetching either file and accepts a saved digest only with a version.
 Both downloads use that tag, including the checksum used to recognize an existing installation.
 The saved digest must match the published archive digest before the installer can reuse a toolchain or extract a new one.
 The installer verifies the embedded version on releases from v0.9.0 onward and checks a new toolchain before publishing its launcher.
 An unavailable release never falls back to the latest one.
+
+With [`--archive FILE`](../guide/installation.md#install-from-a-saved-archive), both the version and saved digest are required.
+The installer copies the readable file into a private directory and checks that copy before reusing a toolchain or extracting the archive.
+This path skips the curl prerequisite and both requests.
+As with a download, archives older than v0.9.0 have no embedded version to compare.
+Use the saved digest to identify those versions.
 
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
 [`dx help --sexp std`](../../.claude/skills/dx/references/commands/scripts.md) emits module and member forms with queryable signatures and quoted Markdown.

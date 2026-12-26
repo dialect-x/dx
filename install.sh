@@ -7,24 +7,34 @@ install_dx() (
   set -euC -o pipefail
   unset CDPATH
   umask 022
-  local usage='Usage: bash install.sh [--release vX.Y.Z [--sha256 HEX]]'
+  local options='[--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
+  local usage="Usage: bash install.sh $options
+       dx upgrade $options"
   local release=https://github.com/dialect-x/dx/releases/latest/download
-  local version='' digest=''
+  local version='' digest='' archive='' check=false
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
     printf '%s\n' "$usage"
     echo 'Select one release for this installation and optionally verify its archive against a saved SHA-256.'
+    echo 'Add --archive FILE after the saved digest to install a local copy without downloading it.'
+    echo 'Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).'
     echo 'With no arguments, install the latest release.'
     exit 0
+  fi
+  if [[ ${1-} == --check ]]; then
+    check=true
+    shift
   fi
   if (( $# )); then
     local tag='^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$'
     if [[ $1 != --release || ! ${2-} =~ $tag ]] ||
-      [[ $# != 2 && ( $# != 4 || ${3-} != --sha256 || ! ${4-} =~ ^[0-9a-f]{64}$ ) ]]; then
+      [[ $# != 2 && ( ${3-} != --sha256 || ! ${4-} =~ ^[0-9a-f]{64}$ ) ]] ||
+      [[ $# != 2 && $# != 4 && ( $# != 6 || ${5-} != --archive || -z ${6-} ) ]]; then
       printf '%s\n' "$usage" >&2
       exit 2
     fi
     version=$2
     digest=${4-}
+    archive=${6-}
     release=https://github.com/dialect-x/dx/releases/download/$version
   fi
   [[ ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
@@ -39,16 +49,26 @@ install_dx() (
       verify=(shasum -a 256 -c -) ;;
     *) echo 'Expected Linux or Apple Silicon macOS.' >&2; exit 1 ;;
   esac
-  for tool in curl tar cmp wasmtime "${verify[0]}" "$lock"; do
+  for tool in cmp "${verify[0]}" "$lock"; do
     command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
   done
-  if [[ $system == Linux && $(uname -m) == x86_64 ]] && command -v wasm-tools >/dev/null; then
-    native=true
-    command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
-  elif [[ $system == Linux ]]; then
-    command -v node >/dev/null &&
-      node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
-      { echo 'Install Node.js 26 or later, or use wasm-tools on Linux amd64.' >&2; exit 1; }
+  if [[ -n $archive ]]; then
+    [[ -f $archive && -r $archive ]] || { echo "Expected a readable archive file: $archive" >&2; exit 1; }
+  else
+    command -v curl >/dev/null || { echo 'Missing required command: curl' >&2; exit 1; }
+  fi
+  if ! $check; then
+    for tool in tar wasmtime; do
+      command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
+    done
+    if [[ $system == Linux && $(uname -m) == x86_64 ]] && command -v wasm-tools >/dev/null; then
+      native=true
+      command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
+    elif [[ $system == Linux ]]; then
+      command -v node >/dev/null &&
+        node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
+        { echo 'Install Node.js 26 or later, or use wasm-tools on Linux amd64.' >&2; exit 1; }
+    fi
   fi
   local base=$HOME/.local/share/dx/toolchains
   local previous='' checksum hash tools
@@ -57,7 +77,11 @@ install_dx() (
   unset work stage link bin
   bin=$HOME/.local/bin/dx
   stage='' link=''
-  mkdir -p -- "$base" "${bin%/*}"
+  if $check; then
+    [[ -d $base && -L $bin ]] || { echo "No managed dX installation at $bin" >&2; exit 1; }
+  else
+    mkdir -p -- "$base" "${bin%/*}"
+  fi
   exec 9< "$base"
   if [[ $system == Darwin ]]; then
     # The lock stays with the open directory descriptor in this shell.
@@ -73,20 +97,37 @@ install_dx() (
     echo "Refusing to overwrite $bin" >&2
     exit 1
   fi
+  local recorded
+  if $check; then
+    [[ -n $previous && -x $previous ]] || { echo "No managed dX installation at $bin" >&2; exit 1; }
+    recorded=$(cat "${previous%/*}/archive.sha256")
+    if [[ ! $recorded =~ ^[0-9a-f]{64}$ ]] ||
+      ! printf '%s\n' "$recorded" | cmp -s - "${previous%/*}/archive.sha256"; then
+      echo 'Invalid installed archive checksum.' >&2
+      exit 1
+    fi
+  fi
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"; if [[ -n $stage && ! $bin -ef $stage/launch ]]; then rm -rf -- "$stage"; fi; if [[ -n $link ]]; then rm -rf -- "$link"; fi' EXIT
   fetch_dx() {
     curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 "$1" -o "$2"
   }
-  fetch_dx "$release/dx-tools.tar.gz.sha256" "$work/checksum"
-  checksum=$(cat "$work/checksum")
-  local pattern='^([0-9a-f]{64})  dx-tools[.]tar[.]gz$'
-  [[ $checksum =~ $pattern ]] || { echo 'Invalid release checksum.' >&2; exit 1; }
-  hash=${BASH_REMATCH[1]}
-  printf '%s\n' "$checksum" | cmp -s - "$work/checksum" || { echo 'Invalid release checksum.' >&2; exit 1; }
-  if [[ -n $digest && $digest != "$hash" ]]; then
-    echo "The archive for $version does not match the supplied SHA-256." >&2
-    exit 1
+  if [[ -n $archive ]]; then
+    # Check a private copy before trusting even an up-to-date installation.
+    cat < "$archive" > "$work/dx-tools.tar.gz"
+    hash=$digest
+    (cd "$work" && "${verify[@]}" <<<"$digest  dx-tools.tar.gz") >/dev/null || exit 1
+  else
+    fetch_dx "$release/dx-tools.tar.gz.sha256" "$work/checksum" || exit 1
+    checksum=$(cat "$work/checksum")
+    local pattern='^([0-9a-f]{64})  dx-tools[.]tar[.]gz$'
+    [[ $checksum =~ $pattern ]] || { echo 'Invalid release checksum.' >&2; exit 1; }
+    hash=${BASH_REMATCH[1]}
+    printf '%s\n' "$checksum" | cmp -s - "$work/checksum" || { echo 'Invalid release checksum.' >&2; exit 1; }
+    if [[ -n $digest && $digest != "$hash" ]]; then
+      echo "The archive for $version does not match the supplied SHA-256." >&2
+      exit 1
+    fi
   fi
   verify_version() {
     [[ -n $version ]] || return 0
@@ -100,6 +141,15 @@ install_dx() (
       exit 1
     fi
   }
+  if $check; then
+    if [[ $recorded == "$hash" ]]; then
+      verify_version "${previous%/*}/dx-tools"
+      echo "Installed dX archive matches ${version:-latest} (sha256:$hash)"
+      exit 0
+    fi
+    echo "Installed dX archive differs from ${version:-latest} (sha256:$hash)"
+    exit 3
+  fi
   local sessions=false installed=false
   if $native && [[ -n ${WASMTIME_C_API-} ]]; then sessions=true; fi
   if [[ -n $previous && -x ${previous%/*}/dx-tools/lib/build-host ]]; then installed=true; fi
@@ -113,9 +163,11 @@ install_dx() (
     echo 'Upgrading native sessions requires wasm-tools and WASMTIME_C_API.' >&2
     exit 1
   fi
-  fetch_dx "$release/dx-tools.tar.gz" "$work/dx-tools.tar.gz"
-  # Older Bash can continue after a failed subshell even with errexit enabled.
-  (cd "$work" && "${verify[@]}" <<<"$checksum") || exit 1
+  if [[ -z $archive ]]; then
+    fetch_dx "$release/dx-tools.tar.gz" "$work/dx-tools.tar.gz"
+    # Older Bash can continue after a failed subshell even with errexit enabled.
+    (cd "$work" && "${verify[@]}" <<<"$checksum") || exit 1
+  fi
   stage=$(mktemp -d "$base/release.XXXXXXXXXX")
   tar --no-same-owner -xzf "$work/dx-tools.tar.gz" -C "$stage"
   tools=$stage/dx-tools
@@ -141,9 +193,12 @@ install_dx() (
 set -eu -o pipefail
 root=$(dirname -- "$(readlink -f -- "$0")")
 if [[ ${1-} == upgrade ]]; then
-  if [[ $# == 1 ]]; then exec bash "$root/dx-tools/install.sh"; fi
-  if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then set -- help upgrade
-  else echo 'Usage: dx upgrade' >&2; exit 2; fi
+  shift
+  if [[ $# == 1 && ( $1 == -h || $1 == --help ) ]]; then
+    set -- help upgrade
+  else
+    exec bash "$root/dx-tools/install.sh" "$@"
+  fi
 fi
 exec "$root/dx-tools/dx" "$@"
 LAUNCH

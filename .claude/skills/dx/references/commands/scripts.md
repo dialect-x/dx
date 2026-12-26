@@ -56,6 +56,11 @@ The final pipeline prints the quoted paths of members whose signatures explicitl
 Using `child` excludes nested callbacks that declare their own bounds.
 
 Run `dx upgrade` only through the [managed launcher](../../../../../README.md#quick-install).
+Start with [`dx upgrade --check`](../../../../../docs/guide/installation.md#check-for-a-different-release) to compare the recorded archive digest without switching.
+Status 0 means the archive matches and 3 means it differs.
+Use [`dx upgrade --release vX.Y.Z`](../../../../../docs/guide/installation.md#install-a-specific-release) to select one version and add `--sha256 HEX` to compare the archive with a saved digest.
+After the digest, add [`--archive FILE`](../../../../../docs/guide/installation.md#install-from-a-saved-archive) to use a local copy offline.
+The next plain `dx upgrade` uses the latest release.
 Use `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives in a temporary home.
 On Linux amd64 this check blocks Node and simulates failure during the final launcher rename.
 Append `--native` with the Wasmtime C API SDK configured to check managed session setup and rollback when the C compiler fails.

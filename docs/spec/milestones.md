@@ -7,8 +7,9 @@
 Each version has a [GitHub milestone](https://github.com/dialect-x/dx/milestones).
 The release links lead to downloadable compilers, tool archives and their checksums.
 Each planned release groups the changes needed to complete a workflow.
-The next milestones cover [managing a toolchain](#v0130-release-milestone), [developing without Node](#v0140-release-milestone) and [using generic methods](#v0150-release-milestone).
-Work beyond those milestones stays unversioned until its scope is clear.
+Work beyond the next few milestones stays unversioned until its scope is clear.
+The [package version](../../tools/version.txt) identifies the build under test.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies the default download.
 
 | Version | GitHub milestone | Delivery |
 |---|---|---|

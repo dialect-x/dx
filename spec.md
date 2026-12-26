@@ -39,8 +39,9 @@ The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone)
 The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-The [versioned installer](releases/v0.13.0.md) accepts `--release vX.Y.Z` and an optional `--sha256 HEX` for the archive.
-The selection applies to one install and `dx upgrade` continues to follow the latest release.
+The [versioned installer](releases/v0.13.0.md) and `dx upgrade` share release selection, saved digests and local archives.
+Use [`dx upgrade --check`](docs/guide/installation.md#check-for-a-different-release) to compare digests without switching.
+The next plain `dx upgrade` follows the latest release.
 
 Use `dx --version` to identify the installed toolchain and `tools/bootstrap.sh --check-package dx-tools` to [reproduce an extracted release](docs/guide/compiler.md#reproduce-a-downloaded-toolchain).
 On Apple Silicon, rerun the [quick installer](README.md#quick-install) once to upgrade from an earlier release without Node.
@@ -175,8 +176,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Complete [v0.13.0](docs/spec/milestones.md#v0130-release-milestone) by extending version selection to managed upgrades, saved archives and read-only comparisons.
-Check a running session across both a rejected update and a successful switch.
+For [v0.14.0](docs/spec/milestones.md#v0140-release-milestone), develop the same project from a fresh checkout and an installed archive with Node blocked.
+Start with checking and building after a compiler edit, then verify tests and evaluation against the packaged command.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

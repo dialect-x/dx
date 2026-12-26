@@ -316,7 +316,7 @@ describe() {
   shift 2
   for form in "$@"; do printf '%s\n\n' "$form"; done
   command_forms
-  syntax+=('dx upgrade  (quick installs only)'
+  syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
     "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}]
 Use --file - to read source from stdin.\
  Local help reads declarations without resolving imports.")
@@ -449,7 +449,11 @@ describe inspect 'Inspect a Wasm command and its requested permissions.'
 describe size 'List Wasm section sizes.'
 describe locate 'Map Wasm offsets to source positions.'
 describe recover 'Recover dX from Wasm (- for stdin) or WAT (--wat - for stdin, requires wasm-tools).'
-describe upgrade 'Update a managed installation to the latest release.'
+describe upgrade 'Update a managed installation to the latest release or a selected version.' \
+  'Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).
+Use --sha256 with --release to verify a saved archive digest.
+Add --archive FILE to install the local archive without a download.
+The next plain dx upgrade follows the latest release again.'
 describe help 'Browse commands, standard library documentation and local modules.'
 
 [[ -z $topic ]] || unknown_topic

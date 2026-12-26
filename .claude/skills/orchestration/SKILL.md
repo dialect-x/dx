@@ -89,6 +89,10 @@ When dividing [command checks](../../../tools/release-group.dx) across runners, 
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
 For a timeout on the first checkout request, repeat the hosted groups with a cold engine cache and the same worker count on fewer CPUs.
 Time automatic compiler selection separately from the warm requests before changing a deadline.
+For a cancelled job, check the runner assignment, step count and annotations before attributing a delay to the tests.
+When an emulated run disagrees with native execution, repeat the smallest command with the same resource limits and a cold cache.
+Keep native coverage for operating system and shell behavior.
+
 Review a [planned release](../../../docs/spec/organization.md#publishing-a-milestone) against a complete user workflow.
 Group its related changes in one milestone and keep later prototypes unversioned.
 Before tagging, check every exit condition in the [roadmap](../../../docs/spec/milestones.md#release-roadmap).

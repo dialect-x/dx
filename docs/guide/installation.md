@@ -25,10 +25,35 @@ dx upgrade
 Help reads signatures and Markdown from the installed library without starting the compiler.
 In a source checkout, try `./dx help std/array/get` or `./dx help 'std/i64/*'` to see built-in operations that need no import.
 
-The installer and updater download the archive and its SHA-256 checksum from the same GitHub release channel.
+By default the installer and updater download the archive and its SHA-256 checksum from the same GitHub release channel.
 They check the archive and compile a small example before switching the launcher.
 Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
 Source checkouts and manually unpacked bundles are managed separately.
+
+## Check for a different release
+
+In a managed installation from v0.13.0 onward, run `dx upgrade --check` to compare the recorded archive digest with the latest release.
+Only the checksum is downloaded.
+The command leaves the launcher and installed toolchains alone.
+
+```sh
+status=0
+dx upgrade --check || status=$?
+case $status in
+  0) echo 'Already on this archive.' ;;
+  3) echo 'Review the release before switching.' ;;
+  *) echo 'Could not check the release.' >&2 ;;
+esac
+```
+
+To compare with a specific version, use `dx upgrade --check --release v0.12.0`.
+A difference can mean an older or newer target.
+Use the same [saved digest and archive](#install-from-a-saved-archive) options for an offline comparison.
+An older managed installation can use `bash install.sh --check` from a [recent installer](../../install.sh).
+
+The check compares the installation record with the target archive digest.
+Two releases can share the same compiler and ship different libraries or launchers.
+Use [`dx --version`](#identify-the-compiler) to check the selected compiler file itself.
 
 ## Identify the compiler
 
@@ -52,7 +77,20 @@ An argument after a program name still belongs to the program, so `./dx run app/
 
 ## Install a specific release
 
-Use the current installer to select a three-part release tag for one installation.
+Starting with v0.13.0, a managed installation can select a release without downloading the installer again.
+For example, to repeat a build with the archive your team tested, read its saved checksum and run the following commands.
+
+```sh
+read -r digest file < dx-tools.tar.gz.sha256
+dx upgrade --release v0.13.0 --sha256 "$digest"
+dx --version
+```
+
+You can omit `--sha256` to use the checksum published with the selected release.
+The installer switches the launcher after the new toolchain runs a sample program.
+An open session keeps its original compiler.
+If you switch to a version before v0.13.0, its older updater takes over.
+Use the current installer to select another three-part release tag for one installation.
 For example, a team that tested v0.12.0 can install it again with these commands.
 
 ```sh
@@ -81,11 +119,32 @@ Run `dx upgrade` to return to the latest release.
 Earlier versions retain their original runtime requirements and known limitations on the [release roadmap](../spec/milestones.md#release-roadmap).
 Use [manual installation](#manual-installation) for the v0.1.0 archive, which predates managed upgrades.
 
+## Install from a saved archive
+
+Starting with v0.13.0, the installer and managed updater can use a local archive without curl.
+Save the [installer](../../install.sh), the tool archive and its trusted checksum before going offline.
+Install the runtime prerequisites on the destination machine and copy the three files into one directory.
+Run these commands there for the v0.13.0 archive.
+
+```sh
+read -r digest file < dx-tools.tar.gz.sha256
+bash install.sh --release v0.13.0 --sha256 "$digest" --archive dx-tools.tar.gz
+export PATH="$HOME/.local/bin:$PATH"
+dx --version
+```
+
+With a managed launcher from v0.13.0 or later, run `dx upgrade --release v0.13.0 --sha256 "$digest" --archive dx-tools.tar.gz` to switch versions offline.
+Keep the installer if you select an older release because that release's updater takes over.
+Use the archive digest saved when you accepted the build.
+You can also look up the archive digest in the third column of the [download records](../../releases/downloads.txt).
+The installer verifies the local bytes even if the same version is already installed.
+The next plain `dx upgrade` contacts GitHub again.
+
 ## Upgrading from v0.3.0
 
 The v0.3.0 launcher runs its bundled updater with Node.js 26.
 Apple Silicon bundles through v0.8.0 also use Node for upgrades.
-To upgrade without Node on Linux amd64 or Apple Silicon, rerun the [quick installer](../../README.md#quick-install) from the main branch.
+On Linux amd64 with wasm-tools or on Apple Silicon, rerun the [quick installer](../../README.md#quick-install) to upgrade without Node.
 It downloads the latest published release.
 For releases with native session support, configure the SDK below before installing.
 

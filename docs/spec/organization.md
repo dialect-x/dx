@@ -29,6 +29,7 @@ Reserve patch releases for fixes that users need before the next milestone.
 4. Follow the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) workflows.
    A numbered candidate runs both workflows and skips publication.
    The compiler workflow checks the milestone, builds the package twice and [tests it on both platforms](self-checks.md).
+   If GitHub reports that a runner never acquired the job and no steps ran, retry the failed jobs on the same revision.
    If a job fails, preserve the tag and give any code fix a new candidate number.
    After both workflows pass, push an annotated `vX.Y.Z` tag at the verified candidate commit to repeat the checks and publish.
    If a final tag fails, keep it fixed and track code changes in a new release milestone.

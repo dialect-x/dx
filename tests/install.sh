@@ -53,6 +53,15 @@ ln -s /missing "$bin"
 if bash < "$repo/install.sh"; then exit 1; fi
 [[ $(readlink "$bin") == /missing ]] || exit 1
 rm "$bin"
+pack_fixture() (
+  cd "$1"
+  tar -czf dx-tools.tar.gz dx-tools
+  if [[ $(uname -s) == Darwin ]]; then
+    shasum -a 256 dx-tools.tar.gz > dx-tools.tar.gz.sha256
+  else
+    sha256sum dx-tools.tar.gz > dx-tools.tar.gz.sha256
+  fi
+)
 # Exercise a named release in its own home before testing the default installer.
 check_selected_release() (
   export HOME="$work/selected release"
@@ -84,7 +93,20 @@ check_selected_release() (
   invalid_option --release "$version" --sha256
   invalid_option --release "$version" --sha256 "${archive%?}"
   invalid_option --release "$version" --sha256 "$archive" extra
+  invalid_option --archive path
+  invalid_option --release "$version" --archive path
+  invalid_option --release "$version" --sha256 "$archive" --archive
+  invalid_option --release "$version" --sha256 "$archive" --archive ''
+  invalid_option --release "$version" --sha256 "$archive" --file path
+  invalid_option --release "$version" --sha256 "$archive" --archive path extra
   invalid_option --release "$version" --release "$version"
+  invalid_option --check --check
+  invalid_option --release "$version" --check
+  invalid_option --check --release latest
+  status=0
+  bash "$repo/install.sh" --check > "$HOME/uninstalled.log" 2>&1 || status=$?
+  [[ $status == 1 && ! -e $HOME/.local && ! -e $HOME/downloads ]] || exit 1
+  grep -Fq 'No managed dX installation' "$HOME/uninstalled.log"
   if DX_TEST_ROUTE=download/v1.2.3 bash "$repo/install.sh" --release v1.2.3 2> wrong-download.log; then exit 1; fi
   grep -Fq 'Expected dX v1.2.3' wrong-download.log
   [[ ! -L $bin && -z $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -print -quit) ]] || exit 1
@@ -111,10 +133,145 @@ check_selected_release() (
   mv missing-version "$marker"
   if FAULT=offline install_version; then exit 1; fi
   [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
+  # The managed launcher shares validation with the installer and keeps help offline.
+  : >| "$HOME/downloads"
+  dx upgrade --help | grep -Fq 'dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
+  status=0
+  dx upgrade --release latest 2> invalid-upgrade.log || status=$?
+  [[ $status == 2 && ! -s $HOME/downloads ]] || exit 1
+  grep -Fq 'dx upgrade [--check] [--release' invalid-upgrade.log
+  # Rehearse a switch to a different archive and a return to the default channel.
+  mkdir alternate
+  tar -xzf "$RELEASE/dx-tools.tar.gz" -C alternate
+  printf '%s\n' v1.2.3 >| alternate/dx-tools/tools/version.txt
+  pack_fixture alternate
+  read -r expected _ < alternate/dx-tools.tar.gz.sha256
+  alternate_upgrade() {
+    DX_TEST_ROUTE=download/v1.2.3 RELEASE="$work/alternate" dx upgrade --release v1.2.3 "$@"
+  }
+  # The two releases share a compiler but differ in their tool archives.
+  compare_archive() {
+    local status=0 want=$1 requests=$2
+    shift 2
+    : >| "$HOME/downloads"
+    dx upgrade --check "$@" >| check.out 2>| check.err || status=$?
+    [[ $status == "$want" && $(cat "$HOME/downloads") == "$requests" ]] || exit 1
+    [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
+    [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]] || exit 1
+  }
+  compare_archive 0 dx-tools.tar.gz.sha256
+  grep -Fxq "Installed dX archive matches latest (sha256:$archive)" check.out
+  # A digest comparison needs no runtime, compiler or unpacker.
+  (
+    mkdir check-path
+    for tool in bash dirname readlink uname cat mktemp cmp cp rm curl flock sha256sum shasum perl; do
+      if command -v "$tool" >/dev/null; then ln -s "$(command -v "$tool")" "check-path/$tool"; fi
+    done
+    PATH="$work/check-path" "$bin" upgrade --check > minimal.out
+    cmp check.out minimal.out
+  )
+  DX_TEST_ROUTE="download/$version" compare_archive 0 dx-tools.tar.gz.sha256 --release "$version" --sha256 "$archive"
+  DX_TEST_ROUTE=download/v1.2.3 RELEASE="$work/alternate" compare_archive 3 dx-tools.tar.gz.sha256 --release v1.2.3
+  grep -Fxq "Installed dX archive differs from v1.2.3 (sha256:$expected)" check.out
+  RELEASE="$work/alternate" compare_archive 3 dx-tools.tar.gz.sha256
+  grep -Fxq "Installed dX archive differs from latest (sha256:$expected)" check.out
+  DX_TEST_ROUTE=download/v1.2.3 compare_archive 1 dx-tools.tar.gz.sha256 --release v1.2.3
+  grep -Fq 'Expected dX v1.2.3' check.err
+  FAULT=invalid compare_archive 1 dx-tools.tar.gz.sha256
+  grep -Fq 'Invalid release checksum' check.err
+  FAULT=offline compare_archive 1 dx-tools.tar.gz.sha256
+  DX_TEST_ROUTE="download/$version" compare_archive 1 dx-tools.tar.gz.sha256 --release "$version" --sha256 "$expected"
+  grep -Fq 'does not match the supplied SHA-256' check.err
+  echo >> "${current%/*}/archive.sha256"
+  compare_archive 1 ''
+  grep -Fq 'Invalid installed archive checksum' check.err
+  printf '%s\n' "$archive" >| "${current%/*}/archive.sha256"
+  : >| "$HOME/downloads"
+  if alternate_upgrade --sha256 "$archive" 2> bad-digest.log; then exit 1; fi
+  grep -Fq 'does not match the supplied SHA-256' bad-digest.log
+  [[ $(readlink "$bin") == "$current" && $(cat "$HOME/downloads") == dx-tools.tar.gz.sha256 ]] || exit 1
+  : >| "$HOME/downloads"
+  alternate_upgrade --sha256 "$expected"
+  changed=$(readlink "$bin")
+  [[ $changed != "$current" && -x $current && $(dx --version) == "dX v1.2.3 sha256:$selected" ]] || exit 1
+  [[ $(cat "$HOME/downloads") == $'dx-tools.tar.gz.sha256\ndx-tools.tar.gz' ]] || exit 1
+  : >| "$HOME/downloads"
+  alternate_upgrade
+  [[ $(readlink "$bin") == "$changed" && $(cat "$HOME/downloads") == dx-tools.tar.gz.sha256 ]] || exit 1
   dx upgrade
-  [[ $(readlink "$bin") == "$current" && ! -s $HOME/node.log ]] || exit 1
+  [[ $(readlink "$bin") != "$changed" && -x $changed && ! -s $HOME/node.log ]] || exit 1
+  [[ $(dx --version) == "dX $version sha256:$selected" ]] || exit 1
 )
 check_selected_release
+
+# Install from a path with spaces, switch versions offline and then resume ordinary upgrades.
+check_saved_archive() (
+  export HOME="$work/offline installation" FAULT=offline
+  export PATH="$HOME/.local/bin:$PATH"
+  bin=$HOME/.local/bin/dx
+  mkdir "$HOME"
+  cd "$HOME"
+  version=$(cat "$repo/tools/version.txt")
+  read -r digest _ < "$RELEASE/dx-tools.tar.gz.sha256"
+  read -r other _ < "$work/alternate/dx-tools.tar.gz.sha256"
+  cp "$RELEASE/dx-tools.tar.gz" 'saved tools.tar.gz'
+  bash "$repo/install.sh" --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz'
+  [[ $(dx eval '(+ 20 22)') == '42 : i32/T' ]] || exit 1
+  current=$(readlink "$bin")
+  dx upgrade --check --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz' |
+    grep -Fxq "Installed dX archive matches $version (sha256:$digest)"
+  status=0
+  dx upgrade --check --release v1.2.3 --sha256 "$other" --archive "$work/alternate/dx-tools.tar.gz" > compare || status=$?
+  [[ $status == 3 && $(readlink "$bin") == "$current" && ! -e downloads ]] || exit 1
+  grep -Fxq "Installed dX archive differs from v1.2.3 (sha256:$other)" compare
+  dx upgrade --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz'
+  [[ $(readlink "$bin") == "$current" ]] || exit 1
+  reject_local() {
+    if dx upgrade --release "$1" --sha256 "$2" --archive "$3" >| out 2>| err; then exit 1; fi
+    [[ -s err && $(readlink "$bin") == "$current" && -x $current && ! -e downloads ]] || exit 1
+  }
+  reject_local "$version" "$digest" missing
+  reject_local "$version" "$digest" .
+  reject_local "$version" "$other" 'saved tools.tar.gz'
+  reject_local v1.2.3 "$digest" 'saved tools.tar.gz'
+  grep -Fq 'Expected dX v1.2.3' err
+  echo changed >> 'saved tools.tar.gz'
+  status=0
+  dx upgrade --check --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz' >| out 2>| err || status=$?
+  [[ $status == 1 && -s err && ! -e downloads ]] || exit 1
+  reject_local "$version" "$digest" 'saved tools.tar.gz'
+  echo 'incomplete archive' > damaged
+  if [[ $(uname -s) == Darwin ]]; then bad=$(shasum -a 256 damaged)
+  else bad=$(sha256sum damaged)
+  fi
+  reject_local "$version" "${bad%% *}" damaged
+  [[ $(find .local/share/dx/toolchains -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]] || exit 1
+  echo '(import std/cli) (fn main [] unit/T (cli/println "ready"))' > example.dx
+  [[ $(dx run example.dx) == ready ]] || exit 1
+  echo '(fn main [] unit/T 1)' >| example.dx
+  if dx check example.dx >| out 2>| err; then exit 1; fi
+  grep -Fq 'example.dx:' err
+  # Keep the original checker reading edits while the launcher switches to a different archive.
+  mkfifo responses
+  {
+    printf 'check\n'
+    IFS= read -r -t 30 reply <&3 && [[ $reply == '{"ok":false,"diagnostic":'* ]] || exit 1
+    dx upgrade --release v1.2.3 --sha256 "$other" --archive "$work/alternate/dx-tools.tar.gz" > switch.log || exit 1
+    [[ $(readlink "$bin") != "$current" ]] || exit 1
+    echo '(import std/cli) (fn main [] unit/T (cli/println "repaired"))' >| example.dx
+    printf 'check\n'
+    IFS= read -r -t 30 reply <&3 && [[ $reply == '{"ok":true}' ]] || exit 1
+  } 3< responses | dx check --stdio example.dx > responses
+  rm responses
+  echo 'A running dX checker observed a repair across an offline upgrade'
+  [[ $(readlink "$bin") != "$current" && -x $current && $(dx --version) == "dX v1.2.3 "* ]] || exit 1
+  [[ $(dx run example.dx) == repaired && $("$current" run example.dx) == repaired ]] || exit 1
+  [[ ! -e downloads && ! -s node.log ]] || exit 1
+  unset FAULT
+  dx upgrade
+  [[ $(dx --version) == "dX $version "* && -s downloads && ! -s node.log ]] || exit 1
+)
+check_saved_archive
 bash < "$repo/install.sh"
 current=$(readlink "$bin")
 dx help --sexp std/array/map | grep -F '(member "std/array/map"'
@@ -130,15 +287,6 @@ done
 mkdir broken
 tar -xzf "$RELEASE/dx-tools.tar.gz" -C broken
 printf invalid >| broken/dx-tools/lib/dx.wasm
-pack_fixture() (
-  cd "$1"
-  tar -czf dx-tools.tar.gz dx-tools
-  if [[ $(uname -s) == Darwin ]]; then
-    shasum -a 256 dx-tools.tar.gz > dx-tools.tar.gz.sha256
-  else
-    sha256sum dx-tools.tar.gz > dx-tools.tar.gz.sha256
-  fi
-)
 pack_fixture broken
 if RELEASE="$work/broken" dx upgrade 2> broken.log; then exit 1; fi
 [[ -s broken.log && $(readlink "$bin") == "$current" ]] || exit 1
@@ -290,6 +438,8 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
   CC=false dx upgrade
   [[ $(readlink "$bin") == "$active" ]]
+  WASMTIME_C_API= CC=false dx upgrade --check | grep -Fq 'archive matches latest'
+  [[ $(readlink "$bin") == "$active" ]] || exit 1
   printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx
   # Repeat the packaged workflows through the upgraded symlink in an external project.
   (
