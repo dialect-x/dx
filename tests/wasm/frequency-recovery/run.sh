@@ -1,4 +1,4 @@
-source "$work/recovery.sh"
+source "$work/recovery.sh" --batch
 build_checker hint.dx fixture.dx call.dx metadata.dx
 check_hints=("${engine[@]}" --dir "$work::." "$work/check.wasm")
 cp "$fixtures"/{conditional,separate,folded,unconditional,nested,indirect,multiple,priority}.dx "$fixtures/targets.wat" "$work/"
@@ -22,17 +22,20 @@ fi
 predicates=(numeric reference ordinary reversed)
 modules=(conditional separate unconditional countdown nested indirect multiple targets)
 singles=(padded chain late imported)
-for name in "${modules[@]}"; do recover_source "$name" "$name-first"; done
-for name in "${predicates[@]}"; do recover_source predicates "$name-first" "$name"; done
-for name in "${singles[@]}"; do recover_source "$name" "$name-first" run; done
-recover_source targets targets-one run
-for name in bad-target-{0..4}; do recover_source "$name" "$name" run; done
+for name in "${modules[@]}"; do queue_recovery "$name" "$name-first"; done
+for name in "${predicates[@]}"; do queue_recovery predicates "$name-first" "$name"; done
+for name in "${singles[@]}"; do queue_recovery "$name" "$name-first" run; done
+queue_recovery targets targets-one run
+for name in bad-target-{0..4}; do queue_recovery "$name" "$name" run; done
 source "$fixtures/metadata.sh"
-prepare_metadata
+queue_metadata
+recover_queued
+for name in bad-priority-{0..8}; do cmp "$work/conditions-run.dx" "$work/$name-run.dx"; done
 compile_recovered "${modules[@]/%/-first}" "${predicates[@]/%/-first}" "${singles[@]/%/-first}" targets-one \
   priority-first large-run branch-run prioritized-run hinted-run direct-{0..3}-run
-recover_source unconditional-first unconditional-again
-for name in "${predicates[@]}"; do recover_source "$name-first" "$name-again" "$name"; done
+queue_recovery unconditional-first unconditional-again
+for name in "${predicates[@]}"; do queue_recovery "$name-first" "$name-again" "$name"; done
+recover_queued
 compile_recovered unconditional-again "${predicates[@]/%/-again}"
 for name in unconditional "${predicates[@]}"; do cmp "$work/$name-first.wasm" "$work/$name-again.wasm"; done
 for name in unconditional unconditional-first hinted-run branch-run; do wasm-tools print "$work/$name.wasm" >"$work/$name.wat"; done

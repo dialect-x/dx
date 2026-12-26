@@ -1,0 +1,22 @@
+(import batch-recovery)
+
+(test "a recovery argument count preserves empty and option-like export names"
+  (let args (array/literal _ "one" "first" "3" "--" "" "--custom-descriptors" "two" "second" "0")
+    (and
+      (match (batch-recovery/argument-end args 0) ((Some 6) true) (_ false))
+      (match (batch-recovery/argument-end args 6) ((Some 9) true) (_ false)))))
+
+(fn/private invalid [(args (array/T text/T)) (at i32/T)] bool/T
+  (match (batch-recovery/argument-end args at) ((None) true) (_ false)))
+
+(test "missing and overflowing counts cannot consume a later recovery"
+  (let args (array/literal _ "one" "first" "0" "two" "second" "2" "only-one")
+    (and
+      (invalid args -1)
+      (invalid args 3)
+      (invalid args 5)
+      (invalid args 7)
+      (invalid (array/literal _ "in" "out" "-1") 0)
+      (invalid (array/literal _ "in" "out" "x") 0)
+      (invalid (array/literal _ "in" "out" "2147483647") 0)
+      (invalid (array/literal _ "in" "out" "2147483648") 0))))

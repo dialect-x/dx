@@ -162,8 +162,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Reduce repeated recovery startup in the shared Wasm checks.
-Measure the focused runs on each compiler interface and compare every generated source, diagnostic and binary with the single-request path.
+Extend [batched recovery](docs/spec/compiler-tests.md#batching-recovery-fixtures) to the largest callback and layout checks.
+Compare the inputs, recovered sources, diagnostics and rebuilt modules before changing each group.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

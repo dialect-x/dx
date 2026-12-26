@@ -1,14 +1,13 @@
-prepare_metadata() {
+queue_metadata() {
   local name
-  recover_source priority priority-first
-  recover_source branch branch-run count
-  for name in hinted prioritized; do recover_source "$name" "$name-plain" plain; done
+  queue_recovery priority priority-first
+  queue_recovery branch branch-run count
+  for name in hinted prioritized; do queue_recovery "$name" "$name-plain" plain; done
   for name in combined bad-frequency bad-direction short-direction hinted truncated conditions prioritized large direct-{0..3}; do
-    recover_source "$name" "$name-run" run
+    queue_recovery "$name" "$name-run" run
   done
   for name in bad-priority-{0..8}; do
-    recover_source "$name" "$name-run" run
-    cmp "$work/conditions-run.dx" "$work/$name-run.dx"
+    queue_recovery "$name" "$name-run" run
   done
 }
 

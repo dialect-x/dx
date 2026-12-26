@@ -1,17 +1,43 @@
 # Recover whole modules or selected exports and compile the generated dX again.
 fixtures=tests/wasm/$group
 validate_recovery=(wasm-tools validate)
-if [[ $kind == --adapter ]]; then
-  cp tools/recover.dx tools/recovery.dx "$work/"
-  build_helper recover compile_fixture --command recover.dx recovery.dx std/*.dx
-else
-  build_helper recover "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry recover.dx build
-fi
+if [[ $kind == --adapter ]]; then cp tools/recover.dx tools/recovery.dx "$work/"; fi
+
+build_recovery_entry() {
+  local entry=$1
+  if [[ $kind == --adapter ]]; then
+    if [[ $entry == batch-recovery ]]; then
+      build_helper batch-recovery compile_fixture --command batch-recovery.dx recover.dx recovery.dx std/*.dx
+    else
+      build_helper recover compile_fixture --command recover.dx recovery.dx std/*.dx
+    fi
+  else
+    build_helper "$entry" "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry "$entry.dx" build
+  fi
+}
+
+# Groups with only queued requests can omit the single-request command.
+if [[ ${1-} != --batch ]]; then build_recovery_entry recover; fi
 
 recover_source() {
   local before=$1 after=$2
   shift 2
   "${engine[@]}" "$work/recover.wasm" "$@" <"$work/$before.wasm" >"$work/$after.dx"
+}
+
+# Queue only independent requests and flush before reading any output.
+recovery_requests=()
+queue_recovery() {
+  local before=$1 after=$2
+  shift 2
+  recovery_requests+=("$before" "$after" "$#" "$@")
+}
+
+recover_queued() {
+  local -a requests=("${recovery_requests[@]}")
+  recovery_requests=()
+  if [[ ! -f $work/batch-recovery.wasm ]]; then build_recovery_entry batch-recovery || return; fi
+  "${engine[@]}" --dir "$work::." "$work/batch-recovery.wasm" "${requests[@]}"
 }
 
 recover_module() {

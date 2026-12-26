@@ -235,3 +235,25 @@ The [dX tests](../../tests/reader.test.dx) distinguish unfinished strings from i
 The [frontend suite](../../tests/frontend.mjs) checks reader diagnostics and symbol lookup across independently emitted modules during clean bootstrap.
 It checks all six reader errors, scalar columns at UTF-16 offsets, declaration locations, visibility and invalid names.
 The [reader tests](../../tests/reader.test.dx) also cover synthetic collection heads, escaped strings and numeric spellings.
+
+## Batching recovery fixtures
+
+Use the [shared recovery helpers](../../tests/wasm/recovery.sh) for groups that turn Wasm back into dX and compile the result.
+Register the group for `tools/batch-recovery.dx` in the [input inventory](../../tests/wasm/inputs.txt).
+Use `source "$work/recovery.sh" --batch` when every recovery is queued.
+Omit `--batch` when a group also needs the single-request command for individual results or diagnostics.
+
+Queue the same input stem, output stem and optional arguments as `recover_source`.
+Flush the queue before inspecting or compiling the outputs.
+The [frequency checks](../../tests/wasm/frequency-recovery/run.sh) use a second batch for sources that depend on the first build.
+
+```bash
+queue_recovery module all
+queue_recovery module one run
+recover_queued
+compile_recovered all one
+```
+
+The [dX driver](../../tools/batch-recovery.dx) uses the [command's selection rules](../../tools/recover.dx) and creates each output exclusively.
+It stops at the first failure and keeps the preceding results.
+Run `tests/run-wasm.sh cli-recovery-input frequency-recovery` to check the exact output, diagnostic and file handling.

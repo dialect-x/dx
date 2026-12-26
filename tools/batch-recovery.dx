@@ -1,0 +1,44 @@
+(import recover)
+(import std/array)
+(import std/cli)
+(import std/option)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private request [(before text/T) (after text/T) (selection (array/T text/T))] unit/T
+  (let/* [
+    (input (text/format before ".wasm"))
+    (output (text/format after ".dx"))
+    (bytes (match (cli/read-file-bytes input 2147483647)
+      ((Ok data) data)
+      (_ (do (fail (text/format "Cannot read " input)) (trap)))))
+    ([status message] (recover/source bytes selection))]
+    (if (!= status 0) (fail message)
+      (let data (match (utf8/encode (text/format message "\n")) ((Ok data) data) (_ (trap)))
+        (match (cli/with-create-new output (lambda [writer] (cli/write-chunk writer data)))
+          ((Ok _) ())
+          (_ (fail (text/format "Cannot create " output))))))))
+
+; Reads a count so empty names and option-like names cannot be mistaken for delimiters.
+(fn argument-end [(args (array/T text/T)) (at i32/T)] (option/T i32/T)
+  (let left (- (array/length args) at)
+    (if (or (< at 0) (< left 3)) (variant _ None)
+      (match (text/parse-i32 (array/get args (+ at 2)))
+        ((Some n) :when (and (>= n 0) (<= n (- left 3))) (variant _ Some (+ (+ at 3) n)))
+        (_ (variant _ None))))))
+
+(fn/private requests [(args (array/T text/T)) (at i32/T)] unit/T
+  (match (argument-end args at)
+    ((Some end)
+      (let selection (match (array/slice args (+ at 3) end) ((Some items) items) (_ (trap)))
+        (do
+          (request (array/get args at) (array/get args (+ at 1)) selection)
+          (if (< end (array/length args)) (requests args end) ()))))
+    (_ (fail "Expected input, output, argument count and recovery arguments"))))
+
+; Recovers independent fixtures in order and stops at the first failure.
+(fn main [] unit/T
+  (requests (cli/args) 0))

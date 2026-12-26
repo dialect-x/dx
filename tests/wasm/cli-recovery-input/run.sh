@@ -30,6 +30,32 @@ check_input() {
 check_input "$work/labels.wasm" 0 "$work/expected.dx" /dev/null "$label" ''
 check_input "$work/labels.wasm" 1 /dev/null "$work/unknown.err" '' "$label!"
 
+# A failed request preserves earlier output and stops before the next file.
+queue_recovery labels first "$label" ''
+queue_recovery labels missing '' "$label!"
+queue_recovery labels later "$label"
+status=0
+recover_queued >"$work/batch.out" 2>"$work/batch.err" || status=$?
+[[ $status == 1 && ! -s $work/batch.out && ! -e $work/missing.dx && ! -e $work/later.dx ]]
+cmp "$work/expected.dx" "$work/first.dx"
+cmp "$work/unknown.err" "$work/batch.err"
+
+# A new batch must start empty and must not overwrite a previous result.
+queue_recovery labels first ''
+status=0
+recover_queued >"$work/retry.out" 2>"$work/retry.err" || status=$?
+[[ $status == 1 && ! -s $work/retry.out ]]
+echo 'Cannot create first.dx' | cmp - "$work/retry.err"
+cmp "$work/expected.dx" "$work/first.dx"
+
+wasm-tools parse - -o "$work/options.wasm" <<'WAT'
+(module (func (export "--custom-descriptors") (result i32) i32.const 7))
+WAT
+recover_source options single -- --custom-descriptors
+queue_recovery options batched -- --custom-descriptors
+recover_queued
+cmp "$work/single.dx" "$work/batched.dx"
+
 # Invalid immediates in unselected functions must not prevent recovery.
 for name in lane fence; do
   wasm-tools validate "$work/$name.wasm"
