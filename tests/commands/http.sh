@@ -2,33 +2,27 @@
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+source "$repo/tests/stdio-session.sh"
 cd "$work"
 
 # Receive the exit status on a separate pipe so a complete request cannot rely on EOF.
-inspect() (
-  local request=$1 end=$2 expected=$3 stdout=$4 stderr=$5
+serve() {
+  local status=0
+  "$repo/dx" run "$repo/app/http.dx" "$@" >out 2>err || status=$?
+  printf '%d\n' "$status"
+}
+
+inspect() {
+  local request=$1 end=$2 expected=$3 stdout=$4 stderr=$5 status
   shift 5
-  coproc HTTP {
-    # Wait until the parent has saved the pipe descriptors, even for immediate usage errors.
-    IFS= read -r start
-    status=0
-    "$repo/dx" run "$repo/app/http.dx" "$@" >out 2>err || status=$?
-    printf '%d\n' "$status"
-  }
-  pid=$HTTP_PID
-  input=${HTTP[1]}
-  exec 3<&"${HTTP[0]}"
-  printf '\n' >&"$input"
-  if [[ -s $request ]]; then cat "$request" >&"$input"; fi
-  if [[ $end == eof ]]; then exec {input}>&-; fi
-  if ! IFS= read -r -t 30 status <&3; then
+  start_session serve "$@"
+  if [[ -s $request ]]; then cat "$request" >&3; fi
+  if [[ $end == eof ]]; then exec 3>&-; fi
+  if ! IFS= read -r -t 30 status <&4; then
     echo "Expected HTTP completion with $end input for $request $*" >&2
-    if [[ $end == open ]]; then exec {input}>&-; fi
-    kill "$pid" 2>/dev/null || true
     exit 1
   fi
-  wait "$pid"
+  stop_session
   if [[ $status != "$expected" ]]; then
     cat err >&2
     echo "$request $* returned $status, expected $expected" >&2
@@ -36,7 +30,7 @@ inspect() (
   fi
   cmp "$stdout" out
   cmp "$stderr" err
-)
+}
 
 : > empty
 head=$'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5000\r\n\r\n'

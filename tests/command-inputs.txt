@@ -255,6 +255,7 @@ tests/median.dx median
 tests/release-loop.sh checkout-portable lint
 tests/select.mjs select
 tests/step-inference.test.dx local-inference
+tests/stdio-session.sh checkout-build checkout-check checkout-session csv-json formats http libraries local-definitions paste position-queries repository-queries search select-data select-directory select-resident select-session type-query type-reports
 tests/wasm/group.sh script-runner
 tools/check-docs.sh documentation
 tools/provider-matrix.dx provider

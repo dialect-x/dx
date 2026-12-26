@@ -2,14 +2,14 @@
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+source "$repo/tests/stdio-session.sh"
 cd "$work"
 
 reject() {
   local source=$1 message=$2 prefix=$3 status=0
   shift 3
   printf '%s' "$source" | "$@" > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '%s' "$prefix" | cmp - out
   printf '%s\n' "$message" | cmp - err
 }
@@ -19,7 +19,7 @@ check_rows() {
   grep -Fxq 'Usage: csv-json [OPTIONS] [name...]' help
   "$@" id id --help | cmp - help
   "$@" id name </dev/null > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   printf '0012,"Ada, Jr."\n3,\n' | "$@" id name > out
   printf '%s\n' '{"id":"0012","name":"Ada, Jr."}' '{"id":"3","name":""}' | cmp - out
   printf 'value\n' | "$@" -- --help > out
@@ -27,17 +27,17 @@ check_rows() {
   reject '1' 'record 1, field 2: expected 2 fields, got 1' '' "$@" id name
   local status=0
   printf '"unfinished' | "$@" id id > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   printf '%s\n' 'csv-json: name 2: duplicate column "id"' "Try 'csv-json --help' for usage." | cmp - err
   status=0
   "$@" '' </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fxq 'csv-json: name 1: empty column name' err
   printf 'b,a\r\n' | "$@" > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   printf 'id,"a,b","two\nlines","a""b"\r\n0012,,"🙂\r\nz","x""y"\r\nnull,true,1e3,\\' |
     "$@" > out 2> err
-  [[ ! -s err ]]
+  [[ ! -s err ]] || exit 1
   printf '%s\n' '{"id":"0012","a,b":"","two\nlines":"🙂\r\nz","a\"b":"x\"y"}' \
     '{"id":"null","a,b":"true","two\nlines":"1e3","a\"b":"\\"}' | cmp - out
 
@@ -65,18 +65,10 @@ wasmtime run filter.wasm id name note < records |
   wasmtime run projection.wasm --no-header id name note | cmp - records
 
 # Leave the input open until the first complete row has arrived.
-(
-  coproc FILTER { exec wasmtime run filter.wasm; }
-  pid=$FILTER_PID
-  trap 'kill "$pid" 2>/dev/null || true' EXIT
-  printf 'x\n42\n' >&"${FILTER[1]}"
-  read -r -t 10 row <&"${FILTER[0]}"
-  [[ $row == '{"x":"42"}' ]]
-  input=${FILTER[1]}
-  exec {input}>&-
-  wait "$pid"
-  trap - EXIT
-)
+start_session wasmtime run filter.wasm
+printf 'x\n42\n' >&3
+expect_line '{"x":"42"}'
+stop_session
 
 if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$script" --format native -o filter

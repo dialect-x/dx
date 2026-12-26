@@ -1,3 +1,4 @@
+tests/stdio-session.sh conditional-depth
 tests/wasm/wasi.wast directory scoped-file stdin
 tests/wasm/padded-table.wat frequency-recovery wasm-interface
 tests/wasm/memory-operation.dx bulk-memory memory-sections

@@ -9,15 +9,7 @@ fi
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx search XXXXXX")
-pid=
-cleanup() {
-  if [[ -n $pid ]]; then
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" || true
-  fi
-  rm -rf -- "$work"
-}
-trap cleanup EXIT
+source "$repo/tests/stdio-session.sh"
 cd "$work"
 mkdir -p .local .claude/skills _build .checks
 flags=(--compiler "$compiler")
@@ -32,7 +24,7 @@ ln -s "$PWD" cycle
 check() {
   local expected=$1 diagnostic=$2 status=0
   shift 2
-  "$repo/dx" search "${flags[@]}" "$@" < .checks/in > .checks/out 2> .checks/err || status=$?
+  "$repo/dx" search ${flags[@]+"${flags[@]}"} "$@" < .checks/in > .checks/out 2> .checks/err || status=$?
   if [[ $status != "$expected" ]]; then
     cat .checks/err >&2
     echo "Search returned $status, expected $expected" >&2
@@ -97,10 +89,10 @@ text_case "needle${padding:6}" $'-\n' -l needle -
 letters=$(printf '%150000s' '' | tr ' ' a)
 term=${letters:0:66000}
 text_case "${letters:0:100000}" $'-\n' -l "$term" -
-huge=$term🙂$term
+huge=${term}🙂$term
 text_case "$huge"$'\r\n'"$term" "-:1:$huge"$'\n'"-:2:$term"$'\n' "$term" -
 prefix=${padding}xx
-text_case "$prefix🙂$prefix"$'\xf0\x90\x80!z' "-:1:$prefix🙂$prefix�!z"$'\n' x -
+text_case "${prefix}🙂$prefix"$'\xf0\x90\x80!z' "-:1:${prefix}🙂${prefix}�!z"$'\n' x -
 mkdir -p 'tree/🙂 folder'
 printf '%sb' "$letters" > 'tree/🙂 folder/β'
 printf aaaab > tree/z
@@ -145,15 +137,10 @@ text_case aaaab '{"ok":true,"matches":["tree/z:1:aaaab","tree/z:1:aaaab"]}'$'\n'
 text_case aaaab '{"ok":false,"diagnostic":"Cannot read tree/../x.txt"}'$'\n' --stdio tree -- ../x.txt
 
 # An error drops partial matches and leaves the same process ready for edits.
-coproc SEARCH { exec timeout 15 "$repo/dx" search "${flags[@]}" --stdio . -- x.txt live; }
-pid=$SEARCH_PID
-input=${SEARCH[1]}
-exec 3<&"${SEARCH[0]}"
+start_session timeout 15 "$repo/dx" search "${flags[@]}" --stdio . -- x.txt live
 ask() {
-  local reply
-  printf %s "$1" >&"$input"
-  IFS= read -r -t 15 reply <&3
-  [[ $reply == "$2" ]] || { echo "Unexpected search reply $reply" >&2; exit 1; }
+  printf %s "$1" >&3
+  expect_line "$2" 15
 }
 ask $'aaaab\r' '{"ok":false,"diagnostic":"Cannot read live"}'
 printf 'aaaab\r\n--stdio\n  🙂  ' > live
@@ -169,11 +156,7 @@ rm live
 mkdir live
 printf other > live/new
 ask $'other\n' '{"ok":true,"matches":["live/new:1:other"]}'
-exec {input}>&-
-cmp /dev/null - <&3
-exec 3<&-
-wait "$pid"
-pid=
+stop_session
 
 # Reject binary input even when the NUL follows a matching line in any vector lane.
 mkdir lanes

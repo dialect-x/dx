@@ -2,7 +2,7 @@
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+source "$repo/tests/stdio-session.sh"
 cd "$work"
 "$repo/dx" run "$repo/app/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
 printf '%s\n' '""' '"a\"b"' '"one\ntwo"' '"🙂"' | cmp - quoted
@@ -23,67 +23,67 @@ check_csv_columns() {
   grep -Fq -- '-n, --name <NAME> (repeatable)' out
   grep -Fq 'range: 0..2147483647' out
   "$@" > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   printf "%s\n" 'csv-columns: expected --column or --name' "Try 'csv-columns --help' for usage." | cmp - err
   status=0
   "$@" -c0 -nitem </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   printf "%s\n" 'csv-columns: cannot combine --column and --name' "Try 'csv-columns --help' for usage." | cmp - err
   status=0
   "$@" -nitem </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'csv-columns: expected a CSV header\n' | cmp - err
   printf 'id,"item,name",x,x\r\n42,"a,b"\r\n8\n9,\n' | "$@" -nitem,name --name=id -n 'item,name' > out
   printf '%s\n' '["a,b","42","a,b"]' '[null,"8",null]' '["","9",""]' | cmp - out
   printf 'id,"two\nlines"\n' | "$@" -n $'two\nlines' > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   status=0
   printf 'id,item\n1,x\n' | "$@" -nItem > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf '%s\n' 'csv-columns: missing column "Item"' | cmp - err
   status=0
   printf 'id,"id"\n1,x\n' | "$@" -nid > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf '%s\n' 'csv-columns: ambiguous column "id"' | cmp - err
   status=0
   printf 'id\n42\n"x' | "$@" -nid > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '["42"]\n' | cmp - out
   printf 'record 3, field 1: invalid CSV at UTF-16 offset 8\n' | cmp - err
   status=0
   "$@" -c0 --column=bad -c2 > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fxq "csv-columns: invalid --column 'bad', expected an integer in 0..2147483647" err
   status=0
   "$@" -c1 </dev/null > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   "$@" -c1 < csv-input > out
   cmp expected-column out
   printf 'a,"b,c",d\nx,,y\n' | "$@" -c2 --column=1 -c 2 -c5 > out
   printf '%s\n' '["d","b,c","d",null]' '["y","","y",null]' | cmp - out
   printf 'ok\n"x' | "$@" -c0 > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '["ok"]\n' | cmp - out
   printf 'record 2, field 1: invalid CSV at UTF-16 offset 5\n' | cmp - err
   status=0
   printf 'head,score\r\n"🙂\r\nentry",12\r\nbad,"oops"x\r\nnext,5' | "$@" -c1 > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '["score"]\n["12"]\n' | cmp - out
   printf 'record 3, field 2: invalid CSV at UTF-16 offset 38\n' | cmp - err
   status=0
   printf 'x,\xf0\x9f' | "$@" -c1 > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'record 1, field 2: invalid UTF-8 at byte 2\n' | cmp - err
   status=0
   printf 'ok\npartial\xff' | "$@" -c0 > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '["ok"]\n' | cmp - out
   printf 'record 2, field 1: invalid UTF-8 at byte 10\n' | cmp - err
   # Split the header CRLF and the malformed scalar at consecutive 4096-byte boundaries.
   printf 'head,%4090s\r\n"🙂\r\n",,%4084s\xf0\x9fx\n' '' '' > damaged-csv
   status=0
   "$@" -c0 < damaged-csv > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '["head"]\n' | cmp - out
   printf 'record 2, field 3: invalid UTF-8 at byte 8191\n' | cmp - err
 }
@@ -97,7 +97,7 @@ check_format_modes() {
   "$@" --help > help
   "$@" --write --check --help | cmp - help
   "$@" --check --write --progress missing > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   printf "%s\n" 'format-json: --check and --write cannot be combined' "Try 'format-json --help' for usage." | cmp - err
 }
 format_script="$repo/app/format-json.dx"
@@ -134,10 +134,10 @@ check_json_field() {
   printf '{"-h":42}\n' | "$@" -- -h > out
   printf '42\n' | cmp - out
   "$@" </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fq 'key' err
   "$@" k </dev/null > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   # Split the first four-byte scalar between reads and leave the final record unterminated.
   printf '%4088s{"k":"🙂"}\r\n{"k":42}' '' > json-input
   "$@" k < json-input > out
@@ -147,7 +147,7 @@ check_json_field() {
     "$@" k > out
   printf 'null\n1\n[true,9007199254740993]\n' | cmp - out
   printf '{"k":false}\n{"🙂🍋":}\n{"k":true}' | "$@" k > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'false\n' | cmp - out
   printf 'line 2, column 7: invalid JSON\n' | cmp - err
   printf '%s\n' '{"/a":1,"a":2}' | "$@" /a > out
@@ -159,11 +159,11 @@ check_json_field() {
   printf '[]\nfalse\nnull\n' | cmp - out
   status=0
   "$@" --pointer '/🍋/~2' </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   printf "%s\n" 'json-field: invalid JSON Pointer at UTF-16 offset 4' "Try 'json-field --help' for usage." | cmp - err
   status=0
   printf 'not JSON\n' | "$@" --default '["🙂",]' k > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   printf "%s\n" 'json-field: invalid --default JSON at UTF-16 offset 6' "Try 'json-field --help' for usage." | cmp - err
   printf '%s\n' '{}' '{"k":null}' '{"k":false}' '{"k":0}' '{"k":""}' |
     "$@" --default $'{\n "id": 9007199254740993\n}' k > out
@@ -173,7 +173,7 @@ check_json_field() {
   printf '%s\n' null '"missing"' '"missing"' '"missing"' | cmp - out
   status=0
   printf '{}\n{\n' | "$@" --default null k > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'null\n' | cmp - out
   printf 'line 2, column 2: invalid JSON\n' | cmp - err
   local fallback
@@ -181,12 +181,12 @@ check_json_field() {
     status=0
     printf '%s\n' '{"a":{"k":1}}' '{"a":{"k":2,"\u006b":3}}' '{"a":{"k":4}}' |
       "$@" --pointer /a/k ${fallback:+"$fallback"} > out 2> err || status=$?
-    [[ $status == 1 ]]
+    [[ $status == 1 ]] || exit 1
     printf '1\n' | cmp - out
     printf 'line 2: duplicate field at token 2\n' | cmp - err
     status=0
     printf '%s\n' '{"00":"ok"}' '[false]' | "$@" --pointer /00 ${fallback:+"$fallback"} > out 2> err || status=$?
-    [[ $status == 1 ]]
+    [[ $status == 1 ]] || exit 1
     printf '"ok"\n' | cmp - out
     printf 'line 2: invalid array index at token 1\n' | cmp - err
   done
@@ -208,26 +208,26 @@ check_csv_pointers() {
   printf '%s\n' '{"/a":1,"a":2}' | "$@" /a > out
   printf '/a\n1\n' | cmp - out
   printf 'bad input\n' | "$@" --pointer /ok '/🍋/~2' > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   printf "%s\n" 'json-csv: invalid JSON Pointer in column 2 at UTF-16 offset 4' "Try 'json-csv --help' for usage." | cmp - err
   status=0
   printf '%s\n' '{"a":[2]}' '{"a":[]}' | "$@" --pointer /a/0 > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '/a/0\n2\n' | cmp - out
   printf '%s\n' 'line 2, $: validation failed: "column 1 (/a/0): missing array element at token 2"' | cmp - err
   status=0
   printf '%s\n' '{"a":[2]}' '{"a":1,"\u0061":2}' | "$@" --pointer --missing NA /z /a/0 > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '/z,/a/0\nNA,2\n' | cmp - out
   printf '%s\n' 'line 2, $: validation failed: "column 2 (/a/0): duplicate field at token 1"' | cmp - err
   status=0
   printf '%s\n' '{"01":true}' '[]' | "$@" --pointer --missing NA /01 > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '/01\ntrue\n' | cmp - out
   printf '%s\n' 'line 2, $: validation failed: "column 1 (/01): invalid array index at token 1"' | cmp - err
   status=0
   printf '%s\n' '{"x":{}}' | "$@" --pointer --missing NA /x > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '/x\n' | cmp - out
   printf '%s\n' 'line 1, $: validation failed: "column 1 (/x): expected a scalar or null"' | cmp - err
 }
@@ -240,11 +240,11 @@ check_json_csv() {
   grep -Fq -- '--pointer' out
   grep -Fq -- '--missing <TEXT>' out
   "$@" --no-header x </dev/null > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   printf '%s\n' '{}' '{"a":[null]}' | "$@" --pointer --no-header --missing NA /a/0 > out
   printf '%s\n' NA '""' | cmp - out
   "$@" </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fxq 'json-csv: missing argument <key>' err
   "$@" x </dev/null > out
   printf 'x\n' | cmp - out
@@ -256,7 +256,7 @@ check_json_csv() {
   printf '%s\n' '"a,b"' '"start' 'end"' | cmp - out
   status=0
   printf '%s\n' '{"x":null}' '{}' '{"x":true}' | "$@" x > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '%s\n' x '""' | cmp - out
   printf '%s\n' 'line 2, $["x"]: missing field' | cmp - err
   printf '%s\n' '{"y":null}' '{"x":"","y":false}' | "$@" --missing $'a,"b"\nc' x y x > out
@@ -265,21 +265,21 @@ check_json_csv() {
   printf 'x\n""\n' | cmp - out
   status=0
   printf '%s\n' '{}' '{"x":{}}' | "$@" x --missing absent > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'x\nabsent\n' | cmp - out
   printf '%s\n' 'line 2, $["x"]: validation failed: "expected a scalar or null"' | cmp - err
   status=0
   printf '%s\n' '{"x":[]}' | "$@" x > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'x\n' | cmp - out
   printf '%s\n' 'line 1, $["x"]: validation failed: "expected a scalar or null"' | cmp - err
   status=0
   printf '%s\n' '{"🙂":}' | "$@" x > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'line 1, column 6: invalid JSON\n' | cmp - err
   status=0
   printf '{"x":false}\n\377' | "$@" x > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'x\nfalse\n' | cmp - out
   printf 'line 2: invalid UTF-8 at byte 12\n' | cmp - err
 }
@@ -289,20 +289,11 @@ check_json_csv "$repo/dx" run "$projection"
 check_json_csv wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm
 
 # Require output before EOF so buffering the entire input fails this test.
-(
-  coproc FILTER { exec wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm x; }
-  pid=$FILTER_PID
-  trap 'kill "$pid" 2>/dev/null || true' EXIT
-  read -r -t 10 header <&"${FILTER[0]}"
-  [[ $header == x ]]
-  printf '%s\n' '{"x":42}' >&"${FILTER[1]}"
-  read -r -t 10 row <&"${FILTER[0]}"
-  [[ $row == 42 ]]
-  input=${FILTER[1]}
-  exec {input}>&-
-  wait "$pid"
-  trap - EXIT
-)
+start_session wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm x
+expect_line x
+printf '%s\n' '{"x":42}' >&3
+expect_line 42
+stop_session
 
 check_json_total() {
   local status=0
@@ -310,24 +301,24 @@ check_json_total() {
   grep -Fxq 'Usage: json-total [OPTIONS]' out
   printf '%s\r\n%s' '{"payments":[]}' '{"payments":[{"paid":true,"cents":2147483647},{"paid":false,"cents":2},{"paid":true,"cents":1}]}' |
     "$@" > out 2> err
-  [[ ! -s err ]]
+  [[ ! -s err ]] || exit 1
   printf '0\n2147483648\n' | cmp - out
   printf '%s\n' '{"payments":[]}' '{"payments":[{"paid":true,"cents":1},{"paid":true,"cents":1.00}]}' '{"payments":[]}' |
     "$@" > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf '0\n' | cmp - out
   printf '%s\n' 'line 2, column 59: $["payments"][1]["cents"]: expected a signed 32-bit integer, got "1.00"' | cmp - err
   status=0
   printf '%s\n' '{"🙂":}' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'line 1, column 6: invalid JSON\n' | cmp - err
   status=0
   printf '%s\n' '{"payments":[{"paid":false}]}' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf '%s\n' 'line 1, column 27: $["payments"][0]["cents"]: missing field' | cmp - err
   status=0
   printf '%s\n' '{"🍋":0,"pay\u006dents":[{"paid":true,"c\u0065nts":"5"}]}' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf '%s\n' 'line 1, column 51: $["payments"][0]["cents"]: expected number, got string' | cmp - err
 }
 total_script="$repo/app/json-total.dx"
@@ -360,25 +351,25 @@ check_base64() {
   "$@" -d --stream < encoded > out
   cmp raw out
   "$@" --stream < raw > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fxq 'base64: --stream requires --decode' err
   status=0
   printf 'Zm9vZh==' | "$@" -d > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'nonzero Base64 padding bits at 5\n' | cmp - err
   status=0
   printf 'Zm9vZh==' | "$@" -d --stream > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'foo' | cmp - out
   printf 'nonzero Base64 padding bits at 5\n' | cmp - err
   status=0
   printf 'Zm9vZg=' | "$@" -d --stream > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   printf 'foo' | cmp - out
   printf 'incomplete Base64 at 7\n' | cmp - err
   status=0
   printf 'AA==\n' | "$@" -d > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'invalid Base64 padding at 4\n' | cmp - err
 }
 base64_script="$repo/app/base64.dx"
@@ -394,12 +385,12 @@ check_wasm_features() {
   printf '\0asm\1\0\0\0\0\x24\x0ftarget_features\2+\7simd128-\x08new\nname' | "$@" > out
   printf '%s\n' '(target-features (used "simd128") (disallowed "new\nname"))' | cmp - out
   printf '\0asm\1\0\0\0\0\x13\x0ftarget_features\1=\0' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   grep -Fxq 'Unsupported target feature prefix 61 at byte 27' err
   # Invalid UTF-8 in the second custom section must suppress the first section's output.
   status=0
   printf '\0asm\1\0\0\0\0\x14\x0ftarget_features\1+\1x\0\x14\x0ftarget_features\1-\1\xff' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   grep -Fxq 'Cannot read Wasm target features at byte 51' err
 }
 feature_script="$repo/tools/wasm-features.dx"
@@ -416,15 +407,15 @@ check_latest() {
   printf '1.0.0+%05000d\n1.0.1-dev' 0 | "$@" > out
   printf '1.0.1-dev\n' | cmp - out
   printf '1.0.0\n1.0.1-rc.01\n3.0.0\n' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'line 2: leading zero at offset 9\n' | cmp - err
   status=0
   "$@" </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'latest: expected at least one version\n' | cmp - err
   status=0
   printf '1.0.0\n\377' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'invalid UTF-8 at byte 6\n' | cmp - err
 }
 latest_script="$repo/app/latest.dx"

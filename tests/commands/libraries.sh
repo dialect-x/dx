@@ -2,33 +2,17 @@
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx libraries XXXXXX")
-cleanup() {
-  if [[ -n ${pid-} ]]; then
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" || true
-  fi
-  rm -rf -- "$work"
-}
-trap cleanup EXIT
+source "$repo/tests/stdio-session.sh"
 mkdir -p "$work/app/numbers"
 cd "$work/app"
 entry=$PWD/main.dx
 scope=(--workspace "$work")
 
 # Keep one checker alive from before the first source exists until the final edit.
-coproc CHECKER { exec "$repo/dx" check "${scope[@]}" --stdio "$entry"; }
-pid=$CHECKER_PID
-input=${CHECKER[1]}
-output=${CHECKER[0]}
-
+start_session "$repo/dx" check "${scope[@]}" --stdio "$entry"
 query() {
-  local request=${1-check} reply
-  printf '%s\n' "$request" >&"$input"
-  IFS= read -r -t 30 reply <&"$output" || { echo "No reply to $request" >&2; exit 1; }
-  if [[ $reply != "${2-$ok}" ]]; then
-    printf 'Unexpected reply to %s\n%s\n' "$request" "$reply" >&2
-    exit 1
-  fi
+  printf '%s\n' "${1-check}" >&3
+  expect_line "${2-$ok}" 30
 }
 ok='{"ok":true}'
 
@@ -187,7 +171,7 @@ python3 -I -c 'import json, sys
 assert "../second/src/detail.dx" in json.load(sys.stdin)["sources"]' < app.wasm.map
 printf %s '(import numbers/math :as m) (test "message" (text/= (m/message) "second"))' > client.test.dx
 scoped 0 test "$PWD/client.test.dx"
-printf %s "${program/m\/message/m\/secret}" > main.dx
+printf %s "${program/m\/message/m/secret}" > main.dx
 reject_query "$entry:3:34: unbound name 'm/secret'"
 printf %s '(import numbers/detail)' > main.dx
 scoped 1 check "$entry"
@@ -244,7 +228,7 @@ assert json.loads(pathlib.Path('../out').read_bytes()) == dict(root='app', libra
     library('right', ['api'], data='common'),
 ])
 PY
-[[ $(grep -Fo '(library "common"' ../report | wc -l) == 1 ]]
+[[ $(grep -Fo '(library "common"' ../report | wc -l) -eq 1 ]] || exit 1
 grep -Fq '(depend "data" "common")' ../report
 printf %s '(import factory/api :as f) (import query/api :as q) (import std/cli) (fn main [] unit/T (cli/println (q/read (f/make))))' > main.dx
 query
@@ -293,6 +277,4 @@ fresh=$(<../err)
 reject_query "$fresh"
 scoped 1 run "$entry"
 grep -Fq "$fresh" ../err
-exec {input}>&-
-wait "$pid"
-pid=
+stop_session

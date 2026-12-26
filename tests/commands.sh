@@ -292,6 +292,8 @@ run_group() {
     '') ;;
     *) echo "Invalid script option $flag" >&2; return 1 ;;
   esac
+  # Bash 3.2 can return success after a syntax error when the script has an EXIT trap.
+  if (( BASH_VERSINFO < 4 )); then bash -n "${scripts[i]}" || return $?; fi
   bash "${scripts[i]}" ${args[@]+"${args[@]}"}
 }
 
