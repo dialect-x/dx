@@ -133,8 +133,10 @@ Use the [calibration example](../../releases/v0.10.0.md) to test [source maps](m
 
 ## v0.11.0 release milestone
 
-Rehearse a release from the downloaded [archive and compiler](bootstrap.md) with Node and npm unavailable.
+Follow the [release example](../../releases/v0.11.0.md) to reproduce the downloaded [archive and compiler](bootstrap.md) with Node and npm unavailable.
 
+- Print the installed toolchain version with `dx --version` and require a matching candidate in the [release check](../../tools/release-plan.dx).
+  Preserve `--version` as a program argument when running a script.
 - Verify the public downloads and compare the compiler in the archive with the standalone file.
   Reject a changed byte, a wrong checksum and a malformed compiler.
 - Rebuild the compiler, adapter and display helpers from the release seed.
@@ -302,7 +304,10 @@ The exception excludes Node-based tests of browser hosts, development tools and 
 Track these separately from whether a particular command can run with Node blocked.
 At the v0.4.0 tag the repository tracks 227 `.mjs` files and one `.js` grammar, and the toolchain ships 30 `.mjs` files.
 The [native installation checks](../../tests/release-loop.sh) now require an empty JavaScript inventory under `tools/` on Linux amd64.
-The v0.9.0 portable archive still includes 19 JavaScript files under `tools/`.
+At v0.11.0 the repository tracks 81 `.mjs` files and one `.js` grammar.
+The portable archive still includes 19 JavaScript files under `tools/`.
+The [package rehearsal](../../tests/release.sh) blocks the JavaScript commands throughout both checks, including the bootstrap.
+The [Node comparisons](../../tests/release-node.sh) still exercise the JavaScript bootstrap options and native build session reference.
 The [installer checks](../../tests/install.sh) set those files aside in a separate copy and repeat the edit, provider and dependency workflows.
 
 - Move remaining command behavior into dX, including package fetching, general evaluation and component tooling.

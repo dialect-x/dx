@@ -31,7 +31,7 @@
     (if (= 0 (array/length groups)) (raise (text/format "Empty release job " label))
       (variant _ Ok (new Suite label (text/join groups " "))))))
 
-; Assigns every distinct command group to one job and reserves a separate Wasm job.
+; Assigns every distinct command group to one job and reserves separate Wasm and package jobs.
 (fn suites [(names (array/T text/T))] (result/T (array/T Suite) text/T)
   (let/* [
     (_ (if (array/all names (lambda [name] (valid name 0))) () (raise "Invalid command group name")))
@@ -40,7 +40,7 @@
     (sessions (try/result (groups-for names "sessions")))
     (integration (try/result (groups-for names "integration")))
     (commands (try/result (groups-for names "commands")))]
-    (variant _ Ok (array/literal Suite (new Suite "wasm" "") sessions integration commands))))
+    (variant _ Ok (array/literal Suite (new Suite "wasm" "") (new Suite "package" "") sessions integration commands))))
 
 ; Writes the GitHub Actions matrix for the full native command inventory.
 (fn main [] unit/T

@@ -63,15 +63,22 @@ Without GNU `sha256sum`, the launcher builds the [manifest reader](../../compile
 The [component checks](../../tests/commands/component.sh) compare a transitive WIT report with and without the Linux tool cache.
 The Linux jobs run in parallel on the same downloaded candidate.
 One reproduces the compiler byte for byte and runs the Wasm checks.
+Another checks the installer and an external project with Node blocked and runs the [Node reference checks](../../tests/release-node.sh) separately.
 The [command planner](../../tools/release-group.dx) assigns session checks, integration checks and the remaining commands to three isolated checkouts.
 Before scheduling them, the workflow compares the combined names with `tests/commands.sh --native --list` and rejects duplicates and omissions.
 New groups join the general command job by default.
 All emission checks stay together so the runner compares the standalone compiler with the adapter.
 The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
-The [archive test](../../tests/release.sh) checks both published digests and the release channel before running two independent checks.
+Run `tests/release.sh release` in a checkout of the release tag with its four downloads in `release/`.
+The [archive test](../../tests/release.sh) blocks Node, npm and npx throughout the rehearsal on Linux amd64 with Bash 5 and Apple Silicon macOS with Apple's Bash.
+It checks both published digests and the release channel before running two independent checks.
 The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
-On Linux amd64 and Apple Silicon both checks block Node, npm and npx while running the installed tools.
+The project check [reproduces the extracted toolchain](../guide/compiler.md#reproduce-a-downloaded-toolchain) before the first installed command can change it.
+The [offline check](../../tests/offline-help.sh) runs `dx --version` with only Bash and a checksum reader on the search path.
+Compare the selected digest with the compiler bytes and reject an unavailable override.
+The [Node comparisons](../../tests/release-node.sh) run separately in the release workflow.
+They retain the bootstrap option diagnostics, the Apple checkout's roadmap check and the native build session comparison with the JavaScript host.
 The installer check runs the [shipment example](../../releases/v0.9.0.md) after an upgrade and again in a copy with all JavaScript files removed.
 Check both named tests before and after the edit, the changed command output, a locked Git dependency and a component target with providers.
 Keep the unmodified installation for the remaining upgrade checks.
@@ -89,6 +96,7 @@ Use the [clock example](../../releases/v0.8.0.md) to check that only the deadlin
 Check the complete diagnostic for a missing permission and run the native program with and without the clock grant.
 On Linux amd64 with multiple CPUs, both jobs run at once with separate temporary homes and caches.
 Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to request parallel execution.
+Run `tests/release-node.sh release --native` to include the reference comparisons on Linux amd64 with the Wasmtime C API installed.
 The project check covers source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
 The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
 The [download check](../../tools/check-release.sh) compares all four public files with the tested package on both the tagged and latest routes.

@@ -104,6 +104,18 @@ release_example() {
     "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
 }
 
+# Compare a command built with the bundled compiler and the standalone download.
+check_package_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.11.0.md
+  mkdir "$work/package example"
+  cd "$work/package example"
+  release_example "$page" dx > probe.dx
+  dx build probe.dx -o bundled.wasm
+  dx build --compiler "$1" probe.dx -o standalone.wasm
+  cmp bundled.wasm standalone.wasm
+  expect 'same bytes' wasmtime bundled.wasm
+)
+
 # Compare the release example with the installed command without executing shell text from Markdown.
 check_lint_example() (
   mkdir "$work/lint-example"

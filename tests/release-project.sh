@@ -10,7 +10,6 @@ mkdir "$work/installed tools" "$work/project" "$work/home"
 tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
-saved_path=$PATH
 if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
   mkdir "$work/no-node"
   : > "$work/no-node/calls"
@@ -24,6 +23,8 @@ BLOCK
   ln -s node "$work/no-node/npx"
   if [[ $OSTYPE == darwin* || $BASH_VERSINFO -ge 5 ]]; then export PATH="$work/no-node:$PATH"; fi
 fi
+# Compare a pristine archive before any command creates its own cache.
+bash "$tests/../tools/bootstrap.sh" --check-package "$bundle" "$release/dx.wasm"
 bash "$tests/offline-help.sh" --package "$bundle"
 if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
   bash "$tests/portable-check.sh" "$bundle"
@@ -58,6 +59,7 @@ fi
 check_component_example
 check_reader_example
 check_effect_example
+check_package_example "$release/dx.wasm"
 release_project
 expect 'two words' ./greet 'two words'
 expect --help ./greet --help
@@ -93,18 +95,12 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then [[ -d $bundle/_build ]];
 if [[ -d $bundle/_build ]]; then rm -r -- "$bundle/_build"; fi
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 expect 42 dx run main.dx
-if [[ -s $work/no-node/calls ]]; then
-  cat "$work/no-node/calls" >&2
-  exit 1
-fi
-export PATH="$bundle:$saved_path"
 if [[ ${2-} == --native ]]; then
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     bash "$bundle/tools/build-host.sh"
     bash "$bundle/tools/test-host.sh" --install
     bash "$tests/markdown-discovery.sh" "$bundle"
     bash "$tests/markdown-input.sh" "$bundle"
-    node "$tests/build-session.mjs" --compiler "$bundle/lib/dx.wasm" --launcher "$bundle/dx"
     (
       # Keep the earlier general runner from warming any dX command or tool cache.
       export PATH="$work/no-node:$PATH" DX_CACHE_DIR="$work/native cache"
@@ -114,13 +110,13 @@ if [[ ${2-} == --native ]]; then
       check_effect_clock --native
       check_release_loop "$bundle/lib/dx.wasm"
       check_native_package "$bundle/lib/dx.wasm"
-      if [[ -s $work/no-node/calls ]]; then
-        cat "$work/no-node/calls" >&2
-        exit 1
-      fi
     )
   fi
   dx build main.dx --format native -o main
   PATH='' expect 42 ./main
+fi
+if [[ -s $work/no-node/calls ]]; then
+  cat "$work/no-node/calls" >&2
+  exit 1
 fi
 echo 'Packaged dX passed external project and cache reset checks'

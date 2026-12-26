@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Compares public release downloads with a tested local package.
+# Verifies a local package and optionally compares public release downloads with its files.
 set -euCo pipefail
 unset CDPATH
 latest=
 if [[ ${1-} == --latest ]]; then latest=1; shift; fi
-if [[ $# != 2 || ! $1 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+if [[ $# != 2 || ( -n $latest || $1 != --local ) && ! $1 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   echo 'Usage: tools/check-release.sh [--latest] VERSION RELEASE_DIRECTORY' >&2
+  echo '       tools/check-release.sh --local RELEASE_DIRECTORY' >&2
   exit 2
 fi
 version=$1
@@ -22,6 +23,10 @@ done
 if ! tar -xOzf "$release/dx-tools.tar.gz" dx-tools/lib/dx.wasm | cmp -s - "$release/dx.wasm"; then
   echo 'The local archive contains a different compiler' >&2
   exit 1
+fi
+if [[ $version == --local ]]; then
+  echo "Verified both checksums and the packaged compiler in $release"
+  exit 0
 fi
 
 work=$(mktemp -d)

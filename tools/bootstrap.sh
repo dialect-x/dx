@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Builds one compiler artifact or verifies both compilers before publishing a directory.
+# Builds one artifact, publishes a verified bootstrap or checks an extracted release.
 set -euCo pipefail
 mode=
+package=
 case ${1-} in
   --command|--module) mode=$1; shift ;;
+  --check-package) package=1; shift ;;
 esac
 usage() {
   echo 'Usage: tools/bootstrap.sh [NEW_DIRECTORY [TRUSTED_COMMAND.wasm]]' >&2
+  echo '       tools/bootstrap.sh --check-package DX_TOOLS_DIRECTORY [TRUSTED_COMMAND.wasm]' >&2
   echo '       tools/bootstrap.sh (--command | --module) OUTPUT.wasm [TRUSTED_COMMAND.wasm | --from-adapter ADAPTER.wasm DRIVER.wasm]' >&2
   exit 2
 }
-if [[ ${1-lib} == '' || ${1-} == --* || ( -n $mode && $# == 0 ) ]]; then usage; fi
+if [[ ${1-lib} == '' || ${1-} == --* || ( -n $mode$package && $# == 0 ) ]]; then usage; fi
 from_adapter=
 if [[ ${2-} == --from-adapter ]]; then
   from_adapter=1
@@ -20,9 +23,28 @@ fi
 repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 out=${1-"$repo/lib"}
 [[ $out == /* ]] || out=$PWD/$out
-if [[ -e $out || -L $out ]]; then echo "Output already exists: $out" >&2; exit 1; fi
 umask 077
-work=$(mktemp -d "${out%/*}/.bootstrap-XXXXXXXX")
+if [[ -n $package ]]; then
+  if [[ ! -f $out/lib/dx.wasm || ! -f $out/tools/eval-helpers.txt ]]; then
+    echo "Expected an extracted dX toolchain in $out" >&2
+    exit 1
+  fi
+  # A recursive diff can follow a link to identical bytes or block on a pipe.
+  special=$(find "$out" ! -type f ! -type d -print)
+  if [[ -n $special ]]; then
+    echo "Expected only regular files and directories in $out" >&2
+    exit 1
+  fi
+  if [[ ! -f $out/dx || ! -x $out/dx ]]; then
+    echo "Expected an executable launcher at $out/dx" >&2
+    exit 1
+  fi
+  work=$(mktemp -d)
+  work=$(cd -P -- "$work" && pwd)
+else
+  if [[ -e $out || -L $out ]]; then echo "Output already exists: $out" >&2; exit 1; fi
+  work=$(mktemp -d "${out%/*}/.bootstrap-XXXXXXXX")
+fi
 trap 'rm -rf -- "$work"' EXIT
 if [[ -n $from_adapter ]]; then
   cp -- "$3" "$work/adapter.wasm"
@@ -124,6 +146,16 @@ done
 cmp ../output/adapter.wasm ../adapter.wasm
 cmp ../output/dx.wasm ../lookup.wasm
 cd "$repo"
+if [[ -n $package ]]; then
+  # Check the compiler and each helper from the independent bootstrap before rebuilding the entire archive.
+  cmp "$work/output/dx.wasm" "$out/lib/dx.wasm"
+  cmp "$repo/tools/eval-helpers.txt" "$out/tools/eval-helpers.txt"
+  for file in "${outputs[@]}"; do cmp "$work/output/$file" "$out/lib/$file"; done
+  bash "$repo/tools/distribute.sh" "$work/output/dx.wasm" "$work/dx-tools"
+  diff -rq "$work/dx-tools" "$out"
+  echo "Reproduced both compilers, ${#outputs[@]} evaluation helpers and the extracted toolchain"
+  exit 0
+fi
 mv -Tn -- "$work/output" "$out"
 if [[ -d $work/output ]]; then echo "Output already exists: $out" >&2; exit 1; fi
 echo "Reproduced dx.wasm and adapter.wasm in $out"

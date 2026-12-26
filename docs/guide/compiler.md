@@ -31,6 +31,28 @@ For an offline build, pass a new directory and a trusted WASI compiler command.
 tools/bootstrap.sh verified /path/to/seed.wasm
 ```
 
+### Reproduce a downloaded toolchain
+
+Use a checkout of the release tag and put the four downloaded files in `release/`.
+Run these commands on Linux amd64 or Apple Silicon macOS with Bash and Wasmtime 48.
+The [local check](../../tools/check-release.sh) compares each file with its checksum and checks that the archive contains the same compiler.
+
+```sh
+tools/check-release.sh --local release
+tar -xzf release/dx-tools.tar.gz
+tools/bootstrap.sh --check-package dx-tools
+```
+
+The last command downloads the [pinned seed](../../tools/seed.txt) and uses it to rebuild the compiler in a private directory.
+For an offline check, append the path to a trusted compiler, such as `release/dx.wasm` from a verified release.
+The [bootstrap](../../tools/bootstrap.sh) compares the command and in-memory compilers across generations.
+It checks every evaluation helper against a separate batch build and compares the entire extracted tree with a newly packaged copy.
+The extracted launcher must be executable and the tree can contain only regular files and directories.
+Use a fresh extraction because running the launcher can create extra cache files.
+The check leaves the extracted directory and the checkout's `lib` directory unchanged.
+
+### Build a single compiler
+
 To build just one compiler from a trusted WASI command, add `--command` or `--module` and choose a new output file.
 These modes run the seed with a private copy of the compiler and standard library sources.
 With a local command seed they need only Bash, core utilities and Wasmtime.

@@ -6,10 +6,12 @@
 (test "release jobs partition command names and keep emission comparisons together"
   (match (release-group/suites
     (array/literal text/T "launcher" "new" "provider" "scalar-emission" "local-compiler" "simd-emission"))
-    ((Ok (:array wasm sessions integration commands))
+    ((Ok (:array wasm package sessions integration commands))
       (and
         (text/= "wasm" (get wasm suite))
         (text/= "" (get wasm groups))
+        (text/= "package" (get package suite))
+        (text/= "" (get package groups))
         (text/= "sessions" (get sessions suite))
         (text/= "launcher local-compiler" (get sessions groups))
         (text/= "integration" (get integration suite))

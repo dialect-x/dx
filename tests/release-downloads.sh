@@ -29,13 +29,16 @@ check=$repo/tools/check-release.sh
 reject() {
   local status=$1
   shift
-  if "$check" "$@" >|out 2>|err; then exit 1; else [[ $? == "$status" ]]; fi
+  if "$check" "$@" >|out 2>|err; then exit 1; else [[ $? == "$status" ]] || exit 1; fi
 }
 for tag in v1.2 v1.2.03 v1.2.3-rc.1 1.2.3 v1.2.3/other; do
   reject 2 "$tag" "$package"
 done
 reject 2 --latest
-[[ ! -e requests ]]
+reject 2 --local
+reject 2 --latest --local "$package"
+"$check" --local "$package" >/dev/null
+[[ ! -e requests ]] || exit 1
 files=(dx.wasm dx.wasm.sha256 dx-tools.tar.gz dx-tools.tar.gz.sha256)
 "$check" v1.2.3 "$package" >/dev/null
 printf 'download/v1.2.3/%s\n' "${files[@]}" > expected
@@ -61,6 +64,8 @@ cp "$package/dx.wasm.sha256" 'wrong package/'
 : >| requests
 reject 1 v1.2.3 'wrong package'
 grep -Fq 'Invalid local checksum for dx.wasm' err
+reject 1 --local 'wrong package'
+grep -Fq 'Invalid local checksum for dx.wasm' err
 (
   cd 'wrong package'
   if type -P sha256sum >/dev/null; then sha256sum dx.wasm
@@ -69,12 +74,37 @@ grep -Fq 'Invalid local checksum for dx.wasm' err
 ) >| 'wrong package/dx.wasm.sha256'
 reject 1 v1.2.3 'wrong package'
 grep -Fq 'different compiler' err
-[[ ! -s requests ]]
+reject 1 --local 'wrong package'
+grep -Fq 'different compiler' err
+[[ ! -s requests ]] || exit 1
+
+# Reject links to matching bytes and a disabled launcher before starting the compiler.
+mkdir -p partial/lib partial/tools
+printf '\0asm\1' > partial/lib/dx.wasm
+ln -s "$repo/tools/eval-helpers.txt" partial/tools/eval-helpers.txt
+printf '%s\n' '#!/bin/sh' 'exit 90' > partial/dx
+check=$repo/tools/bootstrap.sh
+reject 1 --check-package partial partial/lib/dx.wasm
+grep -Fq 'Expected only regular files and directories' err
+rm partial/tools/eval-helpers.txt
+cp "$repo/tools/eval-helpers.txt" partial/tools/
+reject 1 --check-package partial partial/lib/dx.wasm
+grep -Fq 'Expected an executable launcher' err
+chmod +x partial/dx
+# Check that a truncated seed fails before any compiler or tool can be published.
+reject 1 --check-package partial partial/lib/dx.wasm
+grep -Fq 'failed to parse WebAssembly module' err
+[[ ! -s out && ! -e partial/lib/adapter.wasm ]] || exit 1
 
 # The first verification job has the command and Wasmtime but no native host SDK.
 unset WASMTIME_C_API
 export DX_COMPILER="$package/dx.wasm" DX_CACHE_DIR="$work/cache" XDG_DATA_HOME="$work/data"
 export launcher="$repo/dx"
+# The Apple checkout uses the JavaScript host for plain builds and the installed launcher uses the scalar relay.
+if [[ $OSTYPE == darwin* && ${2-} != --checkout ]]; then
+  tar -xzf "$package/dx-tools.tar.gz"
+  export launcher="$work/dx-tools/dx"
+fi
 mkdir -p tools docs/spec releases
 cp "$repo/tools/check-milestones.sh" "$repo/tools/release-plan.dx" tools/
 printf '%s\n' '#!/bin/sh' 'exec "$launcher" "$@"' > dx

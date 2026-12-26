@@ -45,7 +45,9 @@ jobs:
         with:
           name: compiler
           path: release
-      - name: Install and upgrade the Linux-built archive on macOS
+      - name: Exercise the Node bootstrap argument checks on macOS
+        run: PATH="/bin:$PATH" /bin/bash tests/release-node.sh release
+      - name: Reproduce, install and upgrade the Linux-built archive without Node on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 release
 
   verify:
@@ -100,8 +102,8 @@ jobs:
           tests/commands.sh --native --list > "$RUNNER_TEMP/groups"
           mapfile -t groups < "$RUNNER_TEMP/groups"
           suites=$(./dx run --compiler dx.wasm tools/release-group.dx "${groups[@]}")
-          jq -e 'map(select(.suite == "wasm")) == [{"suite":"wasm","groups":""}]' <<<"$suites"
-          jq -r '.[] | select(.suite != "wasm") | .groups | split(" ")[]' <<<"$suites" | sort > "$RUNNER_TEMP/assigned"
+          jq -e 'map(select(.groups == "") | .suite) == ["wasm","package"]' <<<"$suites"
+          jq -r '.[] | select(.groups != "") | .groups | split(" ")[]' <<<"$suites" | sort > "$RUNNER_TEMP/assigned"
           sort "$RUNNER_TEMP/groups" | cmp - "$RUNNER_TEMP/assigned"
           printf 'linux={"include":%s}\n' "$suites" >> "$GITHUB_OUTPUT"
       - name: Package the verified compiler twice
@@ -146,14 +148,17 @@ jobs:
         with:
           name: compiler
           path: release
-      - name: Check the downloaded toolchain on an external project
-        if: matrix.suite == 'wasm'
+      - name: Check the Node bootstrap options and the installed native build sessions
+        if: matrix.suite == 'package'
+        run: tests/release-node.sh release --native
+      - name: Reproduce the downloaded toolchain and exercise an external project without Node
+        if: matrix.suite == 'package'
         run: tests/release.sh release --native
       - name: Rebuild the downloaded candidate and compare its bytes
         if: matrix.suite == 'wasm'
         run: node tests/bootstrap.mjs release/dx.wasm --candidate --native-wasm
       - name: Exercise the candidate in a clean native command suite
-        if: matrix.suite != 'wasm'
+        if: matrix.groups != ''
         env:
           COMMAND_GROUPS: ${{ matrix.groups }}
         run: |

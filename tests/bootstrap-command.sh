@@ -60,6 +60,9 @@ reject() {
   grep -Fq "$expected" "$work/error"
 }
 reject 'Usage:' --command
+reject 'Usage:' --check-package
+reject 'Usage:' --check-package "$work" --from-adapter "$module" "$driver"
+reject 'Expected an extracted dX toolchain' --check-package "$work/one pass" missing.wasm
 reject 'Usage:' --module '' "$seed"
 reject 'Output already exists' --command "$command" missing.wasm
 reject 'Output already exists' --module "$module" missing.wasm

@@ -13,6 +13,8 @@ A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
 The [release workflow](../../.github/workflows/compiler-release.yml) builds the current compiler from the pinned Wasm seed and verifies that the downloaded candidate can reproduce itself.
+The [package check](../guide/compiler.md#reproduce-a-downloaded-toolchain) rebuilds the command, adapter and evaluation helpers without Node on Linux amd64 and Apple Silicon macOS.
+It also compares the entire extracted archive against a fresh distribution before running any installed command.
 The clean bootstrap runs the [compiler tool checks](../../tests/compiler-tools.mjs) against that rebuilt command and its import-free adapter.
 The checks cover recovery from diagnostics, JSON conversion, repository search, directory traversal, test reports and source map lookup.
 

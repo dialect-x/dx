@@ -39,9 +39,10 @@ The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone)
 The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-Use the [portable tools](docs/guide/installation.md#working-without-node) to [trace a trap through a library call](releases/v0.10.0.md) on Linux amd64 and Apple Silicon macOS without Node.
+Use `dx --version` to identify the installed toolchain without starting the compiler.
+Run `tools/bootstrap.sh --check-package dx-tools` to [reproduce an extracted release](docs/guide/compiler.md#reproduce-a-downloaded-toolchain) on Linux amd64 and Apple Silicon macOS without Node.
+Run `tests/release.sh release` to check the four downloads, installation, upgrades and a separate project with Node and npm blocked.
 On Apple Silicon, rerun the [quick installer](README.md#quick-install) once to upgrade from an earlier release without Node.
-Run `tests/commands.sh source-map arithmetic-map` to compare [locations](docs/spec/mapping.md) with the emitted instruction offsets.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -173,8 +174,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.11.0](docs/spec/milestones.md#v0110-release-milestone), rehearse a release from its downloads with Node and npm blocked.
-Start with the package checks and compare the rebuilt compiler and display helpers with the independent bootstrap.
+For [v0.12.0](docs/spec/milestones.md#v0120-release-milestone), follow the effects of a generic factory that returns a composition of two callbacks.
+Compare two concrete uses of the same imported factory with the independent model and reject a missing host grant at the right call.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 
