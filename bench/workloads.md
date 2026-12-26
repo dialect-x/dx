@@ -133,6 +133,24 @@ Checking used a warm cache and execution used the default collector with the eng
 | Per-field results at `eb43b7de` | 2,891 | 14,528 KiB | 51.742 ms | 94.761 ms |
 | Reader with shared gaps at `8c9ff8c3` | 2,617 | 4,800 KiB | 52.522 ms | 14.498 ms |
 
+## Wasm imports
+
+Build [the import fixture](../tests/wasm/import-sections/small-heap.dx) with `./dx build --module tests/wasm/import-sections/small-heap.dx -o imports.wasm`.
+Run `wasmtime run --invoke expanded imports.wasm` and `wasmtime run --invoke ranges imports.wasm` separately.
+Both return 8,192 after checking every result.
+The first checks ordinary function imports and the second checks the positions of names sharing one descriptor.
+Run `tests/run-wasm.sh import-sections` for the [fixed heap checks](../docs/spec/compiler-tests.md).
+
+The comparison used Linux amd64, a Ryzen 9 7950X3D, Wasmtime 48.0.11 and the compiler at `406f4642`.
+The heap columns give the smallest working size in 64 KiB steps with the null collector.
+Timings include process startup and report the median of 31 alternating measurements after three warmups.
+Checking used a warm cache and execution used the default collector with [private precompiled modules](README.md#compare-two-revisions) and the engine cache disabled.
+
+| Reader | Module bytes | Check | Expansion heap | Expansion | Range heap | Ranges |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Materialized groups at `406f4642` | 14,634 | 55.154 ms | 4,864 KiB | 6.314 ms | 2,112 KiB | 4.277 ms |
+| Direct collection | 13,122 | 54.329 ms | 2,944 KiB | 4.970 ms | 704 KiB | 3.230 ms |
+
 ## Expression evaluation
 
 Run `bench/eval.sh` with a current standalone compiler.

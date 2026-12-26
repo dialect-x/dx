@@ -1,0 +1,46 @@
+(import std/list)
+(import std/wasm)
+
+; Both payloads start after the eight-byte header, section id and three-byte length.
+(fn/private fixture [(prefix byte-array/T) (entry byte-array/T)] byte-array/T
+  (let/* [
+    (start (byte-array/length prefix))
+    (bytes (byte-array/repeat 0 (+ start (* (byte-array/length entry) 8192))))]
+    (do
+      (byte-array/copy bytes 0 prefix 0 start)
+      (fill bytes start entry)
+      bytes)))
+
+(fn/private fill [(bytes byte-array/T) (at i32/T) (entry byte-array/T)] unit/T
+  (if (= at (byte-array/length bytes)) ()
+    (let width (byte-array/length entry)
+      (do (byte-array/copy bytes at entry 0 width) (fill bytes (+ at width) entry)))))
+
+; Checks the module name, field name and type index of every ordinary import.
+(fn expanded [] i32/T
+  (let bytes (fixture (byte-array/literal 0 97 115 109 1 0 0 0 2 130 128 3 128 64)
+    (byte-array/literal 1 109 1 120 0 7))
+    (match (wasm/imports bytes)
+      ((Ok items)
+        (list/fold items 0 (lambda [count item]
+          (match item
+            ({module "m" name "x" descriptor (Function 7)} (+ count 1))
+            (_ (trap))))))
+      (_ (trap)))))
+
+(fn/private verify [(ranges (array/T wasm/NameRange)) (i i32/T)] i32/T
+  (if (= i (array/length ranges)) i
+    (let/* [
+      (field (array/get ranges i))
+      (start (+ 22 (* 2 i)))]
+      (if (and (= (get field start) start) (= (get field end) (+ start 1)))
+        (verify ranges (+ i 1))
+        (trap)))))
+
+; Checks every field offset in one group with a shared function descriptor.
+(fn ranges [] i32/T
+  (let bytes (fixture (byte-array/literal 0 97 115 109 1 0 0 0 2 137 128 1 1 1 109 0 126 0 7 128 64)
+    (byte-array/literal 1 120))
+    (match (wasm/import-name-ranges bytes)
+      ((Ok items) (verify items 0))
+      (_ (trap)))))

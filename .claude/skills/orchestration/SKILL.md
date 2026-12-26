@@ -49,6 +49,8 @@ For changes to collection growth, compare [small heap failures](../../../tests/w
 Include sizes just beyond a growth boundary to expose extra copies.
 For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../tests/wasm/arrays/small-heap.dx).
 Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
+When optimizing a shared parser, compare the stripped size of each reader alone and a neighboring reader that only shares the low-level decoder.
+Check [malformed inputs and fixed heap limits](../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
 When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.

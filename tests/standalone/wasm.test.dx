@@ -2111,6 +2111,42 @@
     (match (wasm/import-name-ranges (binary (byte-array/literal 2 4 1 0 0 255)))
       ((Err (UnsupportedDescriptor 13)) true) (_ false))))
 
+(test "import fields preserve byte offsets across the one-byte length boundary"
+  (let bytes (binary (match (byte-array/concat (array/literal _
+    (byte-array/literal 2 137 2 2 0 127) (byte-array/repeat 97 127)
+    (byte-array/literal 0 0 0 128 1) (byte-array/repeat 98 128) (byte-array/literal 0 1)))
+    ((Some payload) payload) (_ (trap))))
+    (and
+      (match (wasm/import-name-ranges bytes)
+        ((Ok (:array {start 14 end 141} {start 146 end 274})) true)
+        (_ false))
+      (match (wasm/imports bytes)
+        ((Ok (Link {name a descriptor (Function 0)} (Link {name b descriptor (Function 1)} (Empty))))
+          (and (= (text/code-unit-length a) 127) (= (text/code-unit-at a 126) 97)
+            (= (text/code-unit-length b) 128) (= (text/code-unit-at b 127) 98)))
+        (_ false)))))
+
+(fn/private import-error [(payload byte-array/T) (expected (-> wasm/ImportError bool/T))] bool/T
+  (let bytes (binary payload)
+    (and
+      (match (wasm/imports bytes) ((Err e) (expected e)) (_ false))
+      (match (wasm/import-groups bytes) ((Err e) (expected e)) (_ false))
+      (match (wasm/import-name-ranges bytes) ((Err e) (expected e)) (_ false)))))
+
+(test "import readers reject a malformed name before inspecting its descriptor"
+  (and
+    (import-error (byte-array/literal 2 9 1 2 195 40 0 126 0 0 0)
+      (lambda [e] (match e ((InvalidNameUtf8 12) true) (_ false))))
+    (import-error (byte-array/literal 2 14 1 0 0 127 2 1 120 0 0 130 0 195 40 255)
+      (lambda [e] (match e ((InvalidNameUtf8 21) true) (_ false))))))
+
+(test "import readers report group name prefixes and overflowing shared field lengths"
+  (and
+    (import-error (byte-array/literal 2 9 1 0 129 0 120 126 0 0 0)
+      (lambda [e] (match e ((NonemptyGroupName 12) true) (_ false))))
+    (import-error (byte-array/literal 2 13 1 0 0 126 0 0 2 0 128 128 128 128 16)
+      (lambda [e] (match e ((Read (LengthOverflow 22)) true) (_ false))))))
+
 (test "an empty shared import group keeps its descriptor without creating imports"
   (let bytes (binary (byte-array/literal 2 8 1 1 109 0 126 0 7 0))
     (and

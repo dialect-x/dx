@@ -101,7 +101,9 @@ Use `wasm/import-name-ranges` to find the field names in the same expanded order
 Each `wasm/NameRange` starts at the first UTF-8 byte after the length prefix and ends just past the last byte.
 Both offsets are relative to the start of the binary.
 An empty field has equal offsets and an empty group contributes no ranges.
-The reader validates the entire import section before returning ranges.
+The range reader validates UTF-8 without allocating text for the names.
+It checks the entire import section before returning ranges, including names and descriptors of empty groups.
+All three readers report the same first error and absolute byte offset for malformed imports.
 
 To inspect the original layout, use `wasm/import-groups`.
 Its `Single`, `Fields` and `Shared` variants preserve group boundaries, empty groups and the common descriptor of an empty shared group.

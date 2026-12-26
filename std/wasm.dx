@@ -878,11 +878,29 @@
 (enum ImportError (Read ReadError) (InvalidNameUtf8 i32/T) (UnsupportedDescriptor i32/T)
   (UnsupportedValueType i32/T) (InvalidMutability i32/T) (InvalidTagAttribute i32/T) (TrailingBytes i32/T) (InvalidLimitsFlags i32/T) (InvalidPageSize i32/T) (NonemptyGroupName i32/T))
 
-(fn/private import-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name ImportError)
-  (match (read-name bytes at end)
-    ((Ok name) (variant (result/T Name ImportError) Ok name))
-    ((Err (Read e)) (variant (result/T Name ImportError) Err (variant ImportError Read e)))
-    ((Err (InvalidUtf8 i)) (variant (result/T Name ImportError) Err (variant ImportError InvalidNameUtf8 i)))))
+; The import cursor stays within its validated section.
+; Short names need no intermediate length object.
+(fn/private import-name [(bytes byte-array/T) (at i32/T) (end i32/T) (out ImportTarget)] (result/T Name ImportError)
+  (if (and (< at end) (< (byte-array/get bytes at) 128))
+    (import-name-contents bytes (+ at 1) (byte-array/get bytes at) end out)
+    (let size (try/result (import-u32 bytes at end))
+      (import-name-contents bytes (get size end) (get size value) end out))))
+
+; Range queries validate the UTF-8 and keep only the offsets.
+(fn/private import-name-contents [(bytes byte-array/T) (start i32/T) (size i32/T) (end i32/T) (out ImportTarget)]
+  (result/T Name ImportError)
+  (if (i32/greater-unsigned size (- end start))
+    (raise (variant ImportError Read (variant ReadError PayloadOutOfBounds start)))
+    (let next (+ start size)
+      (let value (match out
+        ((Ranges _)
+          (match (utf8/scalar-count-range bytes start next)
+            ((Err offset) (raise (variant ImportError InvalidNameUtf8 offset)))
+            ((Ok _) "")))
+        (_ (match (utf8/decode-range bytes start next)
+          ((Err offset) (raise (variant ImportError InvalidNameUtf8 offset)))
+          ((Ok text) text))))
+        (variant _ Ok (new Name value start next))))))
 
 (fn/private import-u32 [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T leb128/U32 ImportError)
   (match (read-u32 bytes at end)
@@ -1072,110 +1090,120 @@
     (let [item next] (try/result (read at))
       (vector-items next (- remaining 1) (list/prepend item items) read))))
 
-(fn/private (import-vector T) [(bytes byte-array/T) (at i32/T) (end i32/T)
-  (read (-> i32/T (ReadStep T ImportError)))]
-  (ReadStep (list/T T) ImportError)
-  (let count (try/result (import-u32 bytes at end))
-    (vector-items (get count end) (get count value) ((list/empty T)) read)))
+; Identifies a half-open byte range in the original Wasm binary.
+(struct NameRange [(start i32/T) (end i32/T)])
 
-(fn/private read-field [(bytes byte-array/T) (at i32/T) (end i32/T) (visit (-> Name unit/T))] (ReadStep ImportField ImportError)
-  (let name (try/result (import-name bytes at end))
-    (let desc (try/result (import-descriptor bytes (get name end) end))
-      (do
-        (visit name)
-        (variant (ReadStep ImportField ImportError) Ok
-          (pair/make (new ImportField (get name value) (get desc value)) (get desc end)))))))
+; Flat readers send compact fields straight to the outer result.
+; The grouped reader collects each nested vector separately to preserve empty groups.
+(enum/private ImportTarget
+  (Entries (vector/T Import)) (Ranges (vector/T NameRange)) (Groups (vector/T ImportGroup))
+  (Fields (vector/T ImportField)) (Names (vector/T text/T)))
 
-(fn/private read-field-name [(bytes byte-array/T) (at i32/T) (end i32/T) (visit (-> Name unit/T))] (ReadStep text/T ImportError)
-  (let name (try/result (import-name bytes at end))
-    (do
-      (visit name)
-      (variant (ReadStep text/T ImportError) Ok (pair/make (get name value) (get name end))))))
+(fn/private record-import [(out ImportTarget) (module text/T) (field Name) (desc ImportDescriptor)] unit/T
+  (match out
+    ((Entries items) (vector/push items (new Import module (get field value) desc)))
+    ((Ranges items) (vector/push items (new NameRange (get field start) (get field end))))
+    ((Groups items) (vector/push items (variant ImportGroup Single (new Import module (get field value) desc))))
+    ((Fields items) (vector/push items (new ImportField (get field value) desc)))
+    ((Names items) (vector/push items (get field value)))))
 
-(fn/private compact-group [(bytes byte-array/T) (at i32/T) (end i32/T) (module text/T) (kind i32/T) (visit (-> Name unit/T))]
-  (ReadStep ImportGroup ImportError)
-  (if (= kind 127)
-    (let [fields next] (try/result (import-vector bytes at end
-      (lambda [(pos i32/T)] (ReadStep ImportField ImportError)
-        (read-field bytes pos end visit))))
-      (variant (ReadStep ImportGroup ImportError) Ok
-        (pair/make (variant ImportGroup Fields module fields) next)))
-    (let desc (try/result (import-descriptor bytes at end))
-      (let [names next] (try/result (import-vector bytes (get desc end) end
-        (lambda [(pos i32/T)] (ReadStep text/T ImportError)
-          (read-field-name bytes pos end visit))))
-        (variant (ReadStep ImportGroup ImportError) Ok
-          (pair/make (variant ImportGroup Shared module (get desc value) names) next))))))
+; The count is unsigned and may exceed the remaining bytes.
+; Decode one complete entry before growing any output.
+(fn/private import-fields [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (module text/T)
+  (shared (option/T Descriptor)) (out ImportTarget)] (result/T i32/T ImportError)
+  (if (= remaining 0) (variant _ Ok at)
+    (let name (try/result (import-name bytes at end out))
+      (let next (match shared
+        ((Some desc) (do (record-import out module name (get desc value)) (get name end)))
+        ((None)
+          (let desc (try/result (import-descriptor bytes (get name end) end))
+            (do (record-import out module name (get desc value)) (get desc end)))))
+        (import-fields bytes next end (- remaining 1) module shared out)))))
 
-(fn/private read-group [(bytes byte-array/T) (at i32/T) (end i32/T) (visit (-> Name unit/T))] (ReadStep ImportGroup ImportError)
-  (let owner (try/result (import-name bytes at end))
-    (let field (try/result (import-name bytes (get owner end) end))
-      (let kind-at (get field end)
-        (let kind (try/result (import-byte bytes kind-at end))
-          (if (or (= kind 127) (= kind 126))
-            (if (= 0 (text/code-unit-length (get field value)))
-              (compact-group bytes (+ kind-at 1) end (get owner value) kind visit)
-              (variant (ReadStep ImportGroup ImportError) Err
-                (variant ImportError NonemptyGroupName (get owner end))))
-            (let desc (try/result (descriptor-for-kind bytes kind-at end kind))
-              (let entry (new Import (get owner value) (get field value) (get desc value))
-                (do
-                  (visit field)
-                  (variant (ReadStep ImportGroup ImportError) Ok
-                    (pair/make (variant ImportGroup Single entry) (get desc end))))))))))))
+(fn/private compact-group [(bytes byte-array/T) (at i32/T) (end i32/T) (module text/T) (kind i32/T)
+  (out ImportTarget)] (result/T i32/T ImportError)
+  (let/* [
+    (shared (if (= kind 127) (variant (option/T Descriptor) None)
+      (variant _ Some (try/result (import-descriptor bytes at end)))))
+    (count-at (match shared ((Some desc) (get desc end)) (_ at)))
+    (count (try/result (import-u32 bytes count-at end)))
+    (start (get count end))
+    (n (get count value))]
+    (match out
+      ((Groups items)
+        (match shared
+          ((None)
+            (let/* [
+              (fields ((vector/create ImportField)))
+              (next (try/result (import-fields bytes start end n module shared (variant ImportTarget Fields fields))))]
+              (do
+                (vector/push items (variant ImportGroup Fields module (list/of-vector fields)))
+                (variant _ Ok next))))
+          ((Some desc)
+            (let/* [
+              (names ((vector/create text/T)))
+              (next (try/result (import-fields bytes start end n module shared (variant ImportTarget Names names))))]
+              (do
+                (vector/push items (variant ImportGroup Shared module (get desc value) (list/of-vector names)))
+                (variant _ Ok next))))))
+      (_ (import-fields bytes start end n module shared out)))))
+
+(fn/private read-groups [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (out ImportTarget)]
+  (result/T unit/T ImportError)
+  (if (= remaining 0)
+    (if (= at end) (variant _ Ok ()) (raise (variant ImportError TrailingBytes at)))
+    (let/* [
+      (owner (try/result (import-name bytes at end out)))
+      (field (try/result (import-name bytes (get owner end) end out)))
+      (kind-at (get field end))
+      (kind (try/result (import-byte bytes kind-at end)))
+      (next (if (or (= kind 127) (= kind 126))
+        (if (= (get field start) (get field end))
+          (try/result (compact-group bytes (+ kind-at 1) end (get owner value) kind out))
+          (raise (variant ImportError NonemptyGroupName (get owner end))))
+        (let desc (try/result (descriptor-for-kind bytes kind-at end kind))
+          (do (record-import out (get owner value) field (get desc value)) (get desc end)))))]
+      (read-groups bytes next end (- remaining 1) out))))
+
+(fn/private visit-imports [(bytes byte-array/T) (sections (list/T Section)) (out ImportTarget)]
+  (result/T unit/T ImportError)
+  (match (first-section sections 2)
+    ((None) (variant _ Ok ()))
+    ((Some s)
+      (let/* [
+        (start (get s payload-offset))
+        (end (+ start (get s length)))
+        (count (try/result (import-u32 bytes start end)))]
+        (read-groups bytes (get count end) end (get count value) out)))))
 
 ; Inspects compact import encodings.
 ; Reads imports while preserving their group boundaries.
 (fn import-groups [(bytes byte-array/T)] (result/T (list/T ImportGroup) ImportError)
-  (let directory (try/result (sections bytes) :map-error (lambda [e] (variant ImportError Read e)))
-    (import-groups-in bytes directory)))
-
-; Identifies a half-open byte range in the original Wasm binary.
-(struct NameRange [(start i32/T) (end i32/T)])
+  (let/* [
+    (directory (try/result (sections bytes) :map-error (lambda [e] (variant ImportError Read e))))
+    (groups ((vector/create ImportGroup)))
+    (_ (try/result (visit-imports bytes directory (variant ImportTarget Groups groups))))]
+    (variant _ Ok (list/of-vector groups))))
 
 ; Locates each field name in the order returned by `imports`, excluding its length prefix.
 (fn import-name-ranges [(bytes byte-array/T)] (result/T (array/T NameRange) ImportError)
   (let/* [
     (directory (try/result (sections bytes) :map-error (lambda [e] (variant ImportError Read e))))
     (ranges ((vector/create NameRange)))
-    (_ (try/result (visit-imports bytes directory (lambda [name]
-      (vector/push ranges (new NameRange (get name start) (get name end)))))))]
+    (_ (try/result (visit-imports bytes directory (variant ImportTarget Ranges ranges))))]
     (variant _ Ok (array/of-vector ranges))))
 
-(fn/private import-groups-in [(bytes byte-array/T) (sections (list/T Section))] (result/T (list/T ImportGroup) ImportError)
-  (visit-imports bytes sections (lambda [_] ())))
-
-(fn/private visit-imports [(bytes byte-array/T) (sections (list/T Section)) (visit (-> Name unit/T))]
-  (result/T (list/T ImportGroup) ImportError)
-  (match (first-section sections 2)
-    ((None) (variant (result/T (list/T ImportGroup) ImportError) Ok ((list/empty ImportGroup))))
-    ((Some s)
-      (let start (get s payload-offset)
-        (let end (+ start (get s length))
-          (let [groups next] (try/result (import-vector bytes start end
-            (lambda [(pos i32/T)] (ReadStep ImportGroup ImportError)
-              (read-group bytes pos end visit))))
-            (if (= next end) (variant (result/T (list/T ImportGroup) ImportError) Ok groups)
-              (variant (result/T (list/T ImportGroup) ImportError) Err (variant ImportError TrailingBytes next)))))))))
+(fn/private imports-in [(bytes byte-array/T) (directory (list/T Section))] (result/T (list/T Import) ImportError)
+  (let/* [
+    (entries ((vector/create Import)))
+    (_ (try/result (visit-imports bytes directory (variant ImportTarget Entries entries))))]
+    (variant _ Ok (list/of-vector entries))))
 
 ; Enumerates the dependencies a host must supply.
 ; Expands compact groups into individual imports in declaration order.
 (fn imports [(bytes byte-array/T)] (result/T (list/T Import) ImportError)
-  (let groups (try/result (import-groups bytes))
-    (variant result/T Ok (flatten-imports groups))))
-
-(fn/private flatten-imports [(groups (list/T ImportGroup))] (list/T Import)
-  (let reversed (list/fold groups ((list/empty Import))
-    (lambda [(acc (list/T Import)) (group ImportGroup)] (list/T Import)
-      (match group
-        ((Single entry) (list/prepend entry acc))
-        ((Fields module fields)
-          (list/fold fields acc (lambda [(xs (list/T Import)) (f ImportField)] (list/T Import)
-            (list/prepend (new Import module (get f name) (get f descriptor)) xs))))
-        ((Shared module desc names)
-          (list/fold names acc (lambda [(xs (list/T Import)) (name text/T)] (list/T Import)
-            (list/prepend (new Import module name desc) xs)))))))
-    (list/reverse reversed)))
+  (let directory (try/result (sections bytes) :map-error (lambda [e] (variant ImportError Read e)))
+    (imports-in bytes directory)))
 
 ; Inspects a run of identically typed locals.
 ; Pairs the number of consecutive locals with their shared type.
@@ -2362,8 +2390,7 @@
 (fn/private open-globals [(bytes byte-array/T) (names (map/T i32/T text/T))] (result/T GlobalReader GlobalError)
   (let/* [
     (directory (try/result (sections bytes) :map-error global-read-error))
-    (groups (try/result (import-groups-in bytes directory) :map-error (lambda [e] (variant GlobalError Imports e))))
-    (entries (flatten-imports groups))]
+    (entries (try/result (imports-in bytes directory) :map-error (lambda [e] (variant GlobalError Imports e))))]
     (open-globals-in bytes directory entries names)))
 
 (fn/private open-globals-in [(bytes byte-array/T) (directory (list/T Section)) (imports (list/T Import)) (names (map/T i32/T text/T))] (result/T GlobalReader GlobalError)
@@ -9569,13 +9596,13 @@
     (_ (match directions
       ((None) (match frequencies ((None) (return (empty-hints))) (_ ())))
       (_ ())))
-    (groups (match (import-groups-in bytes directory)
+    (dependencies (match (imports-in bytes directory)
       ((Ok items) items) (_ (return (empty-hints)))))
     (entries (match (function-entries bytes directory 10)
       ((Ok code) code) (_ (return (empty-hints)))))
     (bodies (match (index-bodies bytes entries)
       ((Ok items) items) (_ (return (empty-hints)))))
-    (imports (vector/length (function-imports (flatten-imports groups))))]
+    (imports (vector/length (function-imports dependencies)))]
     (new InstructionHints (decode-instruction-hints bytes directions imports bodies)
       (decode-instruction-hints bytes frequencies imports bodies))))
 
@@ -9981,11 +10008,10 @@
 (fn/private function-interface-in [(bytes byte-array/T) (directory (list/T Section))] (result/T FunctionInterface InterfaceError)
   (let/* [
     (types (try/result (type-section-in bytes directory descriptor-group) :map-error (lambda [e] (variant InterfaceError Types e))))
-    (groups (try/result (import-groups-in bytes directory) :map-error (lambda [e] (variant InterfaceError Imports e))))
+    (imports (try/result (imports-in bytes directory) :map-error (lambda [e] (variant InterfaceError Imports e))))
     (decls (try/result (function-entries bytes directory 3) :map-error (lambda [e] (variant InterfaceError Functions e))))
     (local (try/result (read-indices bytes decls) :map-error (lambda [e] (variant InterfaceError Functions e))))
     (entries (try/result (exports-in bytes directory) :map-error (lambda [e] (variant InterfaceError Exports e))))
-    (imports (flatten-imports groups))
     (memories ((vector/create Import)))
     (tables ((vector/create Import)))
     (tags ((vector/create Import)))]

@@ -126,6 +126,9 @@ The expansion check compares every name and descriptor in a group of 12,000 fiel
 The [reference type checks](../../tests/wasm/import-sections/reference.dx) cover the short and padded encodings of abstract heap types and all 256 possible final bytes of a five-byte signed 33-bit value.
 They distinguish a type index with its high bit set from a negative heap type, overflow and an unterminated encoding.
 The [descriptor checks](../../tests/wasm/import-sections/descriptor.dx) include exact functions, tags, vector globals and 12,000 consecutive function indices.
+The [heap checks](../../tests/wasm/import-sections/small-heap.dx) expand 8,192 ordinary imports in 3,584 KiB and locate 8,192 names sharing a descriptor in 1,024 KiB.
+Each check runs with collection disabled in a fresh instance.
+See the [import measurements](../../bench/workloads.md#wasm-imports) for a comparison with the previous reader.
 The [V8 checks](../../tests/wasm-sections.mjs) still link 32-bit, shared and 64-bit memories and reject a 32-bit memory for a 64-bit import.
 They also link imported tables and globals and compare the expanded imports with `WebAssembly.Module.imports`.
 
