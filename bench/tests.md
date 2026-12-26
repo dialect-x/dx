@@ -2,6 +2,19 @@
 
 [Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
 
+## Installed test workers
+
+Run [`bench/portable-tests.sh release`](portable-tests.sh) with the four [release files](../docs/spec/organization.md#publishing-a-milestone) in `release/`.
+The benchmark verifies both checksums and the compiler in the archive before extracting a private copy.
+It times twelve library suites with one worker and then with up to three workers.
+Each setting starts with a separate empty dX and Wasmtime cache and repeats the same request.
+The comparison checks every output byte across the four runs and matches the test names against a separate listing.
+
+The [manual release workflow](../docs/spec/self-checks.md#release-checks) runs the same archive on Linux amd64 and Apple Silicon macOS.
+Compare the SHA-256 of `1-cold` in both logs before comparing elapsed times.
+Each time describes a single invocation and excludes runner assignment, setup and package extraction.
+Use repeated runs on an idle machine to estimate a speedup.
+
 ## Test runner feedback
 
 Run `bench/test-runner.sh 3` on Linux amd64 with a trusted seed at `lib/dx.wasm` and a native build host.

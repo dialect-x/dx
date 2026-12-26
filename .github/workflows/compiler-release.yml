@@ -59,6 +59,9 @@ jobs:
         run: PATH="/bin:$PATH" /bin/bash tests/release-node.sh release
       - name: Reproduce, install and upgrade the Linux-built archive without Node on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 --from-seed release
+      - name: Compare installed test workers on Apple Silicon
+        if: github.event_name == 'workflow_dispatch'
+        run: PATH="/bin:$PATH" /bin/bash bench/portable-tests.sh release
 
   verify:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
@@ -178,6 +181,9 @@ jobs:
       - name: Reproduce the downloaded toolchain and exercise an external project without Node
         if: matrix.suite == 'package'
         run: tests/release.sh --from-seed release --native
+      - name: Compare installed test workers on Linux
+        if: github.event_name == 'workflow_dispatch' && matrix.suite == 'package'
+        run: bench/portable-tests.sh release
       - name: Rebuild the downloaded candidate and compare its bytes
         if: matrix.suite == 'wasm'
         run: node tests/bootstrap.mjs release/dx.wasm --candidate --native-wasm

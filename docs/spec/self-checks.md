@@ -52,6 +52,8 @@ Reserve version tags for deliberate milestones such as a working compiler transi
 Use the [release checklist](organization.md#publishing-a-milestone) to match the version to its GitHub milestone, acceptance checks and notes.
 Run `gh workflow run compiler-release.yml --ref main` to rehearse an unversioned build on Linux amd64 and Apple Silicon macOS.
 This manual check verifies the published roadmap, builds the package twice and tests it on both platforms.
+It also [times the installed test workers](../../bench/tests.md#installed-test-workers) with the same inputs on both platforms.
+The timings have no pass threshold and tagged releases skip this benchmark.
 It accepts only `main` with `unreleased` in [tools/version.txt](../../tools/version.txt).
 Only a pushed release tag can run the publication job.
 
