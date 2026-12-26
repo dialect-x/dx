@@ -21,7 +21,7 @@ try {
   checkClosures(file, helper, wasm, map)
   checkTraps(file, helper, wasm, map)
   checkSpecializations(file, helper, wasm, map)
-  // A leading dash in the filename selects the portable path on Linux too.
+  // Resolve a dash-prefixed source relative to the physical output directory.
   writeFileSync(join(work, '-trap #.dx'), '(fn main [] unit/T (trap))', {flag: 'wx'})
   mkdirSync(join(work, 'bin/sub'))
   symlinkSync('bin/sub', join(work, 'linked'))

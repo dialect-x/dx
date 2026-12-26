@@ -1187,7 +1187,7 @@ function checkDirectBuilds() {
       const tools = ['realpath', 'head', 'tail', 'mkdir', 'sha256sum']
       const cache = mkdtempSync(join(work, 'mapped cache '))
       const original = readFileSync(helper)
-      const path = join(app, "λ !'()*#.dx")
+      const path = join(app, "-λ !'()*#.dx")
       const args = ['build', '--source-map', path, '-o', output]
       for (const name of tools) linkTool(name)
       try {

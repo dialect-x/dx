@@ -2808,7 +2808,7 @@ mapped_compile() {
   if [[ $entry == "$PWD"/../* ]]; then relative_query "${entry#"$PWD"/}" || return 1; fi
   root=${entry%/*}
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-     ( $name == *.dx || $name != *.* ) && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
+     ( $name == *.dx || $name != *.* ) && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && proof_directory "$root" &&
     type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
   # Only loose scripts have an extensionless entry outside the library manifest.
@@ -2877,6 +2877,8 @@ mapped_compile() {
     framed=true
   fi
   [[ $compiler_choice == default || ${#proof[@]} == 1 || $1 == --trace || $framed == true ]] || return 1
+  # A loose script named -- would end option parsing as a separate argument.
+  if [[ ${source[1]} == -- ]]; then source=(--entry=--); fi
   "${args[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
     "${source[@]}" "$query" -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi

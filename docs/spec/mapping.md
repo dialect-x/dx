@@ -33,6 +33,8 @@ It runs without directory grants and passes the reported offsets to the mapper i
 On Linux amd64 with wasm-tools the default compiler can build mapped modules and commands and run mapped WASI commands without Node for loose files and local or workspace library commands.
 A current compiler selected through `--compiler` or `DX_COMPILER` can also build and run loose `.dx` commands directly.
 Both compiler selections support extensionless scripts with a shebang and count the interpreter line in reported positions.
+Use a path such as `./-demo.dx` or `./--` for a name that starts with a dash.
+The map and trace retain the file name without the leading `./`.
 The launcher reuses the mapped command only while the selected compiler and reported inputs match.
 A source checkout verifies the cached mapper and guest in parallel before rendering output for the requested directory and filename.
 If the mapper fails verification, the launcher rebuilds it with the checkout seed.

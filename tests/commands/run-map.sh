@@ -162,3 +162,12 @@ fi
 shopt -s dotglob
 files=(*)
 [[ ${#files[@]} == 2 && -f $entry && -f math.dx ]]
+
+# The compiler must receive the script name even when it spells the option terminator.
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  printf '%s\n' '#!/usr/bin/env dx' '(fn main [] unit/T (trap))' >./--
+  run failure /dev/null --source-map ./--
+  locations --:2:20
+  "$repo/dx" build --source-map ./-- -o ../script.wasm
+  grep -Fq '"sources":["guest/--"]' ../script.wasm.map
+fi
