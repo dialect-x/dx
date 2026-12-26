@@ -36,6 +36,7 @@ component_package() {
     fi
     files=("$dir"/*.wit)
   fi
+  if (( ! ${#files[@]} )); then echo "No .wit files in $dir" >&2; return 1; fi
   mkdir -- "$dest"
   for file in "${files[@]}"; do
     if [[ -L $file || ! -f $file ]]; then
@@ -54,19 +55,21 @@ component_package() {
     sources+=("$file")
     (( ++count ))
   done
-  if (( !count )); then echo "No .wit files in $dir" >&2; return 1; fi
 }
 
 # Replace staged paths in diagnostics, matching longer dependency indices first.
 component_tool() {
-  local message i
+  local message i staged=$work/wit pattern
   if wasm-tools "$@" 2>|"$work/tool-error"; then return 0; fi
   message=$(<"$work/tool-error")
-  message=${message//"failed to parse dependency directory: $work/wit/deps: "/}
+  # Bash 3.2 treats a literal slash in a quoted pattern as the replacement separator.
+  pattern="failed to parse dependency directory: $staged/deps: "
+  message=${message//"$pattern"/}
   for (( i=${#packages[@]}-1; i>0; --i )); do
-    message=${message//"$work/wit/deps/$((i-1))"/"${packages[i]}"}
+    pattern=$staged/deps/$((i-1))
+    message=${message//"$pattern"/"${packages[i]}"}
   done
-  printf '%s\n' "${message//"$work/wit"/"${packages[0]}"}" >&2
+  printf '%s\n' "${message//"$staged"/"${packages[0]}"}" >&2
   return 1
 }
 
@@ -559,7 +562,7 @@ component_closure() {
 # Prepares the component reader against the checkout or the packaged toolchain.
 prepare_component_reader() {
   local tool=$1 compiler=$2
-  if [[ $tool == component-report && -f $repo/tools/bootstrap.sh ]] && ! can_cache_tool; then
+  if [[ -f $repo/tools/bootstrap.sh ]] && ! can_cache_tool; then
     private_checkout_tool "$compiler" "$tool" tools
   else
     prepare_stream_tool "$tool" || { echo "Cannot prepare $tool." >&2; return 1; }
@@ -823,7 +826,7 @@ component_command() (
     artifact=deps-json
   fi
   if [[ $artifact == deps* || $artifact == compose || $hosts != '[]' ]]; then
-    prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
+    prepare_component_reader component-report "$compiler"
     if [[ -n $published_triple ]]; then mkdir -- "$work/provider-frames"; fi
     component_report >"$work/request"
     if [[ $artifact == compose ]]; then

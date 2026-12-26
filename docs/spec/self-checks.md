@@ -80,8 +80,9 @@ Compare the duration of this step with time spent waiting for a runner.
 The [streaming checks](../../tests/stdio-session.sh) read replies while the input pipe is open and reject trailing output.
 The [runner check](../../tests/script-runner.sh) requires a malformed script to fail even when its cleanup succeeds.
 Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Bash.
-Without GNU `sha256sum`, the launcher builds the [manifest reader](../../compiler/dependency-report.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
-The [component checks](../../tests/commands/component.sh) compare a transitive WIT report with and without the Linux tool cache.
+Without the Linux tool cache, the checkout builds the [manifest reader](../../compiler/dependency-report.dx), [component input reader](../../tools/component-input.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
+The [component checks](../../tests/commands/component.sh) compare both transitive WIT and component target reports with a restricted tool path.
+The Apple Silicon job also [builds a component and checks retained imports](../../tests/commands/component-boolean.sh) and [runs both WASI line counters](../../tests/commands/line-count.sh).
 The Linux jobs run in parallel on the same downloaded candidate.
 One reproduces the compiler byte for byte and runs the Wasm checks.
 Another checks the installer and an external project with Node blocked and runs the [Node reference checks](../../tests/release-node.sh) separately.

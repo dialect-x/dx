@@ -54,9 +54,10 @@ check_counter() {
     '/database/x: outside the granted directories')
 
   # The diagnostic exceeds the WASI 0.2 limit of 4,096 bytes in one flushed write.
-  long=$(printf 'sub/../%.0s' {1..600})short
+  # Use a single oversized name because some hosts resolve repeated sub/../ segments.
+  printf -v long '%04200d' 1
   count 1 --dir data::. "$guest" "$long"
-  [[ ! -s output ]]
+  [[ ! -s output ]] || exit 1
   cmp errors <(printf 'line-count: %s: name too long\n' "$long")
   echo "$app checks passed"
 }
