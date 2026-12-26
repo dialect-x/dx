@@ -115,6 +115,9 @@ dx effects order.dx commit
 
 Change `i32/T` to `bool/T` in the grant on line 34 alone.
 The checker rejects the integer call even though the receiver and method are unchanged.
+Remove the grant and run `dx effects order.dx order commit`.
+The report for `order` leaves `prepare` unresolved because its receiver is still open.
+The report for `commit` still finds both imports because it selects `Store`.
 Restore the original line before continuing.
 
 ## Compare the report with execution

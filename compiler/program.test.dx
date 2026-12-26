@@ -6398,6 +6398,7 @@
     "(type/alias Count i32/T) (import/fn hit \"store\" \"hit\" [] i32/T) "
     "(fn (emit Item) [] i32/T (hit)) (impl Trace i32/T (mark emit)) (impl Logged i32/T) "
     "(fn (use (X Trace) T) [] i32/T (method/static Trace (mark T) X)) "
+    "(fn (unbound (X Trace)) [] i32/T (method/static Trace (mark Count) X)) "
     "(fn (sample (A Logged)) [] i32/T "
     "  :effects [(call (method/ref Logged (mark Count) A)) (call (method/ref Trace (mark bool/T) A))] "
     "  (+ (+ ((use A Count)) (method/static Logged (mark i32/T) A)) ((use A bool/T)))) "
@@ -6405,6 +6406,8 @@
     (and
       (text/= (report-effects code "use")
         "(effects\n  (unresolved \"trait method mark\" (path \"use\")))")
+      (text/= (report-effects code "unbound")
+        "(effects\n  (unresolved \"trait method mark\" (path \"unbound\")))")
       (text/= (report-effects code "sample") (text/format
         "(effects\n  (method/ref \"Trace\" \"mark\" \"A\" (types \"bool/T\") (path \"sample\" \"use\"))"
         "\n  (method/ref \"Trace\" \"mark\" \"A\" (types \"i32/T\") (path \"sample\")))"))

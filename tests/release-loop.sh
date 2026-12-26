@@ -220,6 +220,13 @@ check_order_example() (
   dx check other.dx > out 2> error || status=$?
   [[ $status == 1 && ! -s out ]] || exit 1
   grep -Fq 'cannot verify :effects [(call (method/ref Order (prepare bool/T text/T) A))]: order -> trait method prepare on A in Order' error
+  sed '34d' order.dx > open.dx
+  expect '(reports
+  (report "order" (effects
+    (unresolved "trait method prepare" (path "order"))))
+  (report "commit" (effects
+    (import/fn "shop" "record" (path "commit" "record"))
+    (import/fn "shop" "reserve" (path "commit" "order" "purchase" "reserve")))))' dx effects open.dx order commit
   dx build --module shop.dx -o shop.wasm
   dx build --module order.dx -o order.wasm
   dx build verify.dx -o verify.wasm
