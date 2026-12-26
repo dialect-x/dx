@@ -1,0 +1,26 @@
+(import std/list)
+(import std/wasm)
+
+; Writes a run of custom sections with empty names.
+(fn/private fill [(bytes byte-array/T) (at i32/T)] unit/T
+  (if (= at (byte-array/length bytes)) ()
+    (do
+      (byte-array/set bytes (+ at 1) 1)
+      (fill bytes (+ at 3)))))
+
+; Checks every section header and payload offset in binary order.
+(fn sections [] i32/T
+  (let/* [
+    (prefix (byte-array/literal 0 97 115 109 1 0 0 0))
+    (bytes (byte-array/repeat 0 36008))]
+    (do
+      (byte-array/copy bytes 0 prefix 0 8)
+      (fill bytes 8)
+      (match (wasm/sections bytes)
+        ((Ok entries)
+          (list/fold entries 0 (lambda [i entry]
+            (let at (+ 8 (* i 3))
+              (if (and (= (get entry id) 0) (= (get entry length) 1)
+                (= (get entry header-offset) at) (= (get entry payload-offset) (+ at 2)))
+                (+ i 1) (trap))))))
+        (_ (trap))))))

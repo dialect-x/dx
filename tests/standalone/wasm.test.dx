@@ -2180,6 +2180,42 @@
     ((Ok (Link {name "e" kind (Tag) index 130} (Empty))) true)
     (_ false)))
 
+(test "padded export fields preserve the name and all unsigned index bits"
+  (match (wasm/exports (binary (byte-array/literal
+    7 142 0 129 0 129 128 128 128 0 97 4 255 255 255 255 15)))
+    ((Ok (Link {name "a" kind (Tag) index -1} (Empty))) true)
+    (_ false)))
+
+(fn/private export-label [(prefix byte-array/T) (length i32/T)] bool/T
+  (match (byte-array/concat (array/literal _ prefix (byte-array/repeat 97 length) (byte-array/literal 0 42)))
+    ((Some section)
+      (match (wasm/exports (binary section))
+        ((Ok (Link {name label kind (Function) index 42} (Empty))) (text/= label (text/repeat "a" length)))
+        (_ false)))
+    (_ false)))
+
+(test "export names cross the single-byte length boundary"
+  (and (export-label (byte-array/literal 7 131 1 1 127) 127)
+    (export-label (byte-array/literal 7 133 1 1 128 1) 128)))
+
+(test "an export cannot read the next section as a length, kind or index"
+  (and
+    (match (wasm/exports (binary (byte-array/literal 7 1 1 0 1 0)))
+      ((Err (Read (UnexpectedEnd 11))) true) (_ false))
+    (match (wasm/exports (binary (byte-array/literal 7 2 1 128 0 1 0)))
+      ((Err (Read (UnexpectedEnd 12))) true) (_ false))
+    (match (wasm/exports (binary (byte-array/literal 7 3 1 1 97 0 1 0)))
+      ((Err (Read (UnexpectedEnd 13))) true) (_ false))
+    (match (wasm/exports (binary (byte-array/literal 7 4 1 1 97 0 0 1 0)))
+      ((Err (Read (UnexpectedEnd 14))) true) (_ false))))
+
+(test "an invalid export name length reports the fifth byte"
+  (and
+    (match (wasm/exports (binary (byte-array/literal 7 6 1 128 128 128 128 16)))
+      ((Err (Read (LengthOverflow 15))) true) (_ false))
+    (match (wasm/exports (binary (byte-array/literal 7 6 1 128 128 128 128 128)))
+      ((Err (Read (LengthTooLong 15))) true) (_ false))))
+
 (test "reference calls retain absolute opcode offsets and multibyte signature indices"
   (let bytes (byte-array/literal 255 0 20 129 1 21 128 128 1 11)
     (match (wasm/body-instructions bytes (new wasm/CodeBody 1 9))

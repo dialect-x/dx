@@ -136,10 +136,13 @@ Run `tests/run-wasm.sh export-sections export-section-command` for [export names
 The [re-export fixture](../../tests/wasm/reexport-kinds.wat) exposes all five external kinds and includes an empty name, a zero byte, a supplementary character and a leading byte order mark.
 V8 compares the same fixture with `WebAssembly.Module.exports`.
 The dX driver checks every name and index in a separate section of 12,000 functions.
+The [fixed heap fixture](../../tests/wasm/export-sections/small-heap.dx) checks 12,000 distinct three-letter names and their function indices in 3,072 KiB.
 
 Run `tests/run-wasm.sh section-layout section-layout-command` for [header and section framing](../../tests/wasm/section-layout/check.dx).
 Each header byte is damaged in turn at every length that includes it.
 The driver checks the order of all standard sections and verifies every offset in a run of 12,000 custom sections.
+The [fixed heap fixture](../../tests/wasm/section-layout/small-heap.dx) verifies all 12,000 header and payload offsets in 1,024 KiB.
+Both [heap measurements](../../bench/workloads.md#wasm-exports-and-sections) use a fresh instance with collection disabled.
 The [runner](../../tests/wasm/section-driver.sh) stages the [inspection module](../../tests/wasm/section-inspection.dx) beside the selected driver for import, export and layout checks.
 
 Run `tests/run-wasm.sh arithmetic wide wide-recovery` to check module operators and the two-word operations.

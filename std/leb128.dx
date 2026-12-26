@@ -5,7 +5,7 @@
 ; Continues parsing after an unsigned 32-bit field.
 ; Keeps the raw bits and the offset of the next byte.
 (struct U32 [(value i32/T) (end i32/T)])
-; Diagnoses a failed integer read or writes.
+; Diagnoses a failed integer read or write.
 ; Distinguishes invalid bounds, truncation, excessive length and overflow.
 (enum Error
   (InvalidRange i32/T i32/T)
@@ -14,16 +14,16 @@
   (Overflow i32/T))
 
 (fn/private valid [(data byte-array/T) (at i32/T) (limit i32/T)] bool/T
-  (and (>= at 0) (<= at limit) (<= limit (byte-array/length data))))
+  (and (i32/less-equal-unsigned at limit) (i32/less-equal-unsigned limit (byte-array/length data))))
 
 (fn/private read-next [(data byte-array/T) (at i32/T) (limit i32/T) (shift i32/T) (bits i32/T)] (result/T U32 Error)
   (if (= at limit) (variant result/T Err (variant Error UnexpectedEnd at))
     (let byte (byte-array/get data at)
-      (if (and (= shift 28) (>= byte 128)) (variant result/T Err (variant Error TooLong at))
-        (if (and (= shift 28) (> byte 15)) (variant result/T Err (variant Error Overflow at))
-          (let value (i32/| bits (i32/<< (i32/& byte 127) shift))
-            (if (< byte 128) (variant result/T Ok (new U32 value (+ at 1)))
-              (read-next data (+ at 1) limit (+ shift 7) value))))))))
+      (if (and (= shift 28) (> byte 15))
+        (raise (if (>= byte 128) (variant Error TooLong at) (variant Error Overflow at)))
+        (let value (i32/| bits (i32/<< (i32/& byte 127) shift))
+          (if (< byte 128) (variant result/T Ok (new U32 value (+ at 1)))
+            (read-next data (+ at 1) limit (+ shift 7) value)))))))
 
 ; Decodes an unsigned 32-bit LEB128 field.
 ; Checks the width and byte limit before returning the value and next offset.

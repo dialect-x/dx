@@ -39,8 +39,9 @@ The [v0.5.1 maintenance release](docs/spec/milestones.md#v051-release-milestone)
 The [v0.6.0 milestone](docs/spec/milestones.md#v060-release-milestone) covers generated component adapters and WASI 0.3 streams.
 See [installation and upgrades](docs/guide/installation.md) for the managed toolchain.
 
-Run `tests/run-wasm.sh export-sections section-layout` for the [Wasm reader checks](docs/spec/compiler-tests.md) without Node.
-The dX drivers check every name and index in 12,000 exports and every offset in 12,000 custom sections.
+The [Wasm reader example](releases/v0.7.0.md) lists exports without running the module.
+The [reader checks](docs/spec/compiler-tests.md) verify 12,000 export names and indices in 3 MiB and 12,000 custom section offsets in 1 MiB with collection disabled.
+Run `tests/run-wasm.sh export-sections section-layout` to check these [heap limits](bench/workloads.md#wasm-exports-and-sections) without Node.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -172,8 +173,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Reduce temporary allocations in the Wasm export and section readers.
-Compare the complete callback traces, malformed input diagnostics and sizes of standalone readers.
+For [v0.8.0](docs/spec/milestones.md#v080-release-milestone), separate callback creation from invocation when an imported generic helper calls two captured functions.
+Compare the inferred effects, missing permission diagnostics and actual host calls with the [independent models](verify/helper-rows.md).
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

@@ -97,6 +97,11 @@
   (if (< id 6) id (if (= id 13) 6 (if (< id 10) (+ id 1)
     (if (= id 12) 11 (+ id 2))))))
 
+; A single byte can give the entire length without allocating a decoder result.
+; A missing byte also takes the full path so the decoder reports the exact error.
+(fn/private first-length-byte [(bytes byte-array/T) (at i32/T) (limit i32/T)] i32/T
+  (if (< at limit) (byte-array/get bytes at) 128))
+
 (fn/private read-sections [(bytes byte-array/T) (component bool/T) (at i32/T)
   (previous i32/T) (sections (list/T Section))]
   (result/T (list/T Section) ReadError)
@@ -104,10 +109,14 @@
     (variant _ Ok (list/reverse sections))
     (let/* [
       (id (byte-array/get bytes at))
-      (size (try/result (read-u32 bytes (+ at 1) (byte-array/length bytes))))
-      (start (get size end))
-      (length (get size value))
-      (_ (if (i32/greater-unsigned length (- (byte-array/length bytes) start))
+      (limit (byte-array/length bytes))
+      (pos (+ at 1))
+      (first (first-length-byte bytes pos limit))
+      ([length start] (if (< first 128)
+        (pair/make first (+ pos 1))
+        (let size (try/result (leb128/read-u32 bytes pos limit) :map-error leb-error)
+          (pair/make (get size value) (get size end)))))
+      (_ (if (i32/greater-unsigned length (- limit start))
         (raise (variant ReadError PayloadOutOfBounds start)) ()))
       (_ (if (> id (if component 12 13)) (raise (variant ReadError UnknownSection at)) ()))
       (ordered (and (! component) (> id 0)))
@@ -116,17 +125,17 @@
         (read-sections bytes component (+ start length) order
           (list/prepend (new Section id at start length) sections))))))
 
+; Each little-endian word holds either the Wasm magic bytes or the two 16-bit version and layer fields.
 (fn/private directory [(bytes byte-array/T) (component bool/T)] (result/T (list/T Section) ReadError)
-  (match bytes
-    ((:bytes 0 97 115 109 :rest)
-      (match bytes
-        ((:bytes _ _ _ _ version 0 layer 0 :rest)
-          :when (and (= version (if component 13 1)) (= layer (if component 1 0)))
-          (read-sections bytes component 8 0 ((list/empty Section))))
-        (_ :when (< (byte-array/length bytes) 8) (raise (variant ReadError UnexpectedEnd 4)))
-        (_ (raise (variant ReadError UnsupportedVersion 4)))))
-    ((:bytes _ _ _ _ :rest) (raise (variant ReadError InvalidMagic 0)))
-    (_ (raise (variant ReadError UnexpectedEnd 0)))))
+  (let/* [
+    (size (byte-array/length bytes))
+    (_ (if (< size 4) (raise (variant ReadError UnexpectedEnd 0)) ()))
+    (_ (if (!= (byte-array/get-i32-le bytes 0) 0x6d736100) (raise (variant ReadError InvalidMagic 0)) ()))
+    (_ (if (< size 8) (raise (variant ReadError UnexpectedEnd 4)) ()))
+    (version (if component 0x0001000d 1))]
+    (if (!= (byte-array/get-i32-le bytes 4) version)
+      (raise (variant ReadError UnsupportedVersion 4))
+      (read-sections bytes component 8 0 ((list/empty Section))))))
 
 ; Checks the header, section ordering and bounds of a core module without decoding payloads.
 (fn sections [(bytes byte-array/T)] (result/T (list/T Section) ReadError)
@@ -263,16 +272,17 @@
 (enum/private NameError (Read ReadError) (InvalidUtf8 i32/T))
 
 (fn/private read-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name NameError)
-  (match (read-u32 bytes at end)
-    ((Err e) (variant (result/T Name NameError) Err (variant NameError Read e)))
-    ((Ok size)
-      (let start (get size end)
-        (if (i32/greater-unsigned (get size value) (- end start))
-          (variant (result/T Name NameError) Err (variant NameError Read (variant ReadError PayloadOutOfBounds start)))
-          (let next (+ start (get size value))
-            (match (utf8/decode-range bytes start next)
-              ((Err offset) (variant (result/T Name NameError) Err (variant NameError InvalidUtf8 offset)))
-              ((Ok value) (variant (result/T Name NameError) Ok (new Name value start next))))))))))
+  (let/* [
+    (first (first-length-byte bytes at end))
+    ([length start] (if (< first 128)
+      (pair/make first (+ at 1))
+      (let size (try/result (leb128/read-u32 bytes at end) :map-error (lambda [e] (variant NameError Read (leb-error e))))
+        (pair/make (get size value) (get size end)))))
+    (_ (if (i32/greater-unsigned length (- end start))
+      (raise (variant NameError Read (variant ReadError PayloadOutOfBounds start))) ()))
+    (next (+ start length))
+    (value (try/result (utf8/decode-range bytes start next) :map-error (variant/fn NameError InvalidUtf8)))]
+    (variant _ Ok (new Name value start next))))
 
 ; Diagnoses malformed custom metadata.
 ; Reports invalid UTF-8, unsorted indices, trailing bytes or a failed read.
@@ -659,42 +669,32 @@
 (fn tag-name [(bytes byte-array/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 11 index))
 
-(fn/private export-name [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T Name ExportError)
-  (match (read-name bytes at end)
-    ((Ok name) (variant (result/T Name ExportError) Ok name))
-    ((Err (Read e)) (variant (result/T Name ExportError) Err (variant ExportError Read e)))
-    ((Err (InvalidUtf8 i)) (variant (result/T Name ExportError) Err (variant ExportError InvalidNameUtf8 i)))))
+(fn/private export-name-error [(error NameError)] ExportError
+  (match error
+    ((Read e) (variant _ Read e))
+    ((InvalidUtf8 at) (variant _ InvalidNameUtf8 at))))
 
-(fn/private export-u32 [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T leb128/U32 ExportError)
-  (match (read-u32 bytes at end)
-    ((Ok n) (variant (result/T leb128/U32 ExportError) Ok n))
-    ((Err e) (variant (result/T leb128/U32 ExportError) Err (variant ExportError Read e)))))
+(fn/private export-integer-error [(error leb128/Error)] ExportError
+  (variant _ Read (leb-error error)))
 
-(fn/private external-kind [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T ExternalKind ExportError)
-  (if (= at end)
-    (variant (result/T ExternalKind ExportError) Err
-      (variant ExportError Read (variant ReadError UnexpectedEnd at)))
-    (let code (byte-array/get bytes at)
-      (if (< 4 code)
-        (variant (result/T ExternalKind ExportError) Err (variant ExportError UnknownExportKind at))
-        (variant (result/T ExternalKind ExportError) Ok
-          (if (= code 0) (variant ExternalKind Function)
-            (if (= code 1) (variant ExternalKind Table)
-              (if (= code 2) (variant ExternalKind Memory)
-                (if (= code 3) (variant ExternalKind Global) (variant ExternalKind Tag))))))))))
-
-(fn/private export-entries [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (entries (list/T Export))]
-  (result/T (list/T Export) ExportError)
+(fn/private export-entries [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T)
+  (entries (list/T Export))] (result/T (list/T Export) ExportError)
   (if (= remaining 0)
-    (if (= at end)
-      (variant (result/T (list/T Export) ExportError) Ok (list/reverse entries))
-      (variant (result/T (list/T Export) ExportError) Err (variant ExportError TrailingBytes at)))
-    (let name (try/result (export-name bytes at end))
-      (let kind-at (get name end)
-        (let kind (try/result (external-kind bytes kind-at end))
-          (let index (try/result (export-u32 bytes (+ kind-at 1) end))
-            (export-entries bytes (get index end) end (- remaining 1)
-              (list/prepend (new Export (get name value) kind (get index value)) entries))))))))
+    (if (= at end) (variant _ Ok (list/reverse entries)) (raise (variant ExportError TrailingBytes at)))
+    (let/* [
+      (name (try/result (read-name bytes at end) :map-error export-name-error))
+      (kind-at (get name end))
+      (_ (if (= kind-at end) (raise (variant ExportError Read (variant ReadError UnexpectedEnd end))) ()))
+      (kind (match (byte-array/get bytes kind-at)
+        (0 (variant ExternalKind Function))
+        (1 (variant ExternalKind Table))
+        (2 (variant ExternalKind Memory))
+        (3 (variant ExternalKind Global))
+        (4 (variant ExternalKind Tag))
+        (_ (raise (variant ExportError UnknownExportKind kind-at)))))
+      (index (try/result (leb128/read-u32 bytes (+ kind-at 1) end) :map-error export-integer-error))]
+      (export-entries bytes (get index end) end (- remaining 1)
+        (list/prepend (new Export (get name value) kind (get index value)) entries)))))
 
 ; Lists the names exposed by a binary.
 ; Reads each export’s kind and index or returns an empty list for a missing section.
@@ -706,10 +706,11 @@
   (match (first-section sections 7)
     ((None) (variant (result/T (list/T Export) ExportError) Ok ((list/empty Export))))
     ((Some section)
-      (let start (get section payload-offset)
-        (let end (+ start (get section length))
-          (let count (try/result (export-u32 bytes start end))
-            (export-entries bytes (get count end) end (get count value) ((list/empty Export)))))))))
+      (let/* [
+        (start (get section payload-offset))
+        (end (+ start (get section length)))
+        (count (try/result (leb128/read-u32 bytes start end) :map-error export-integer-error))]
+        (export-entries bytes (get count end) end (get count value) ((list/empty Export)))))))
 
 ; Identifies the index space of a Component Model external.
 (enum ComponentExternalKind (Module) (Function) (Value) (Type) (Component) (Instance))

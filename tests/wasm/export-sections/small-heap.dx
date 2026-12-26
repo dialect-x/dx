@@ -1,0 +1,42 @@
+(import std/list)
+(import std/wasm)
+
+; Encodes each ordinal as three ASCII letters and a two-byte LEB128 index.
+(fn/private fill [(bytes byte-array/T) (i i32/T)] unit/T
+  (if (= i 12000) ()
+    (let at (+ 14 (* i 7))
+      (do
+        (byte-array/set bytes at 3)
+        (byte-array/set bytes (+ at 1) (+ 97 (i32/div i 676)))
+        (byte-array/set bytes (+ at 2) (+ 97 (i32/rem (i32/div i 26) 26)))
+        (byte-array/set bytes (+ at 3) (+ 97 (i32/rem i 26)))
+        (byte-array/set bytes (+ at 5) (+ 128 (i32/rem i 128)))
+        (byte-array/set bytes (+ at 6) (i32/div i 128))
+        (fill bytes (+ i 1))))))
+
+; Decodes the ordinal independently of the function index.
+(fn/private ordinal [(name text/T)] i32/T
+  (let/* [
+    (a (- (text/code-unit-at name 0) 97))
+    (b (- (text/code-unit-at name 1) 97))
+    (c (- (text/code-unit-at name 2) 97))]
+    (+ (* (+ (* a 26) b) 26) c)))
+
+; Checks the name, kind and index of every export in declaration order.
+(fn exports [] i32/T
+  (let/* [
+    ; The payload is a two-byte count followed by 12,000 entries of seven bytes.
+    (prefix (byte-array/literal 0 97 115 109 1 0 0 0 7 162 144 5 224 93))
+    (bytes (byte-array/repeat 0 84014))]
+    (do
+      (byte-array/copy bytes 0 prefix 0 14)
+      (fill bytes 0)
+      (match (wasm/exports bytes)
+        ((Ok entries)
+          (list/fold entries 0 (lambda [i entry]
+            (match entry
+              ({name name kind (Function) index n}
+                :when (and (= i n) (= 3 (text/code-unit-length name)) (= i (ordinal name)))
+                (+ i 1))
+              (_ (trap))))))
+        (_ (trap))))))

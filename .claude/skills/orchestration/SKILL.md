@@ -47,6 +47,8 @@ Review each new library suite with `./dx test FILE.test.dx` before integration.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
 Include sizes just beyond a growth boundary to expose extra copies.
+For [reader allocation checks](../../../bench/workloads.md#wasm-exports-and-sections), run each fixture in a fresh instance with collection disabled.
+Use the same fixture and compiler for both library revisions and confirm the previous reader fails at the chosen heap limit.
 For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../tests/wasm/arrays/small-heap.dx).
 Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
 When optimizing a shared parser, compare the stripped size of each reader alone and a neighboring reader that only shares the low-level decoder.

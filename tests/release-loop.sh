@@ -1455,7 +1455,25 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
-# Build the release example from its published sources in an empty project.
+# Run the reader example on a freshly built module and a truncated input.
+check_reader_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.7.0.md
+  mkdir "$work/reader example"
+  cd "$work/reader example"
+  awk '/^```dx$/ { n++; next } /^```$/ { if (n == 1) exit } n == 1' "$page" > counter.dx
+  awk '/^```dx$/ { n++; next } /^```$/ { if (n == 2) exit } n == 2' "$page" > inspect.dx
+  dx build --module counter.dx -o counter.wasm
+  dx test inspect.dx > results
+  grep -Fxq 'ok inspect.dx · a truncated name length stops at the next section' results
+  expect increment dx run inspect.dx < counter.wasm
+  dx size counter.wasm > sections
+  grep -Eq $'^7\texport\t[0-9]+\t[0-9]+\t13\tnull$' sections
+  if dx run inspect.dx </dev/null > out 2> error; then exit 1; fi
+  [[ ! -s out ]]
+  grep -Fxq 'Cannot read exports' error
+)
+
+# Build the component example from its published sources in an empty project.
 check_component_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.6.0.md
   mkdir -p "$work/score example/wit"

@@ -151,6 +151,53 @@ Checking used a warm cache and execution used the default collector with [privat
 | Materialized groups at `406f4642` | 14,634 | 55.154 ms | 4,864 KiB | 6.314 ms | 2,112 KiB | 4.277 ms |
 | Direct collection | 13,122 | 54.329 ms | 2,944 KiB | 4.970 ms | 704 KiB | 3.230 ms |
 
+## Wasm exports and sections
+
+Build the [export fixture](../tests/wasm/export-sections/small-heap.dx) and the [section fixture](../tests/wasm/section-layout/small-heap.dx) separately.
+Each call returns 12,000 after checking every entry in binary order.
+
+```sh
+./dx build --module tests/wasm/export-sections/small-heap.dx -o exports.wasm
+./dx build --module tests/wasm/section-layout/small-heap.dx -o sections.wasm
+wasmtime run --invoke exports exports.wasm
+wasmtime run --invoke sections sections.wasm
+```
+
+The export fixture constructs 12,000 distinct three-letter names with two-byte function indices.
+The section fixture constructs 12,000 custom sections with empty names.
+Run `tests/run-wasm.sh export-sections section-layout` to check them with collection disabled in [fixed heaps](../docs/spec/compiler-tests.md).
+For the minimum heap, vary both `gc-heap-initial-size` and `gc-heap-reservation` together in 64 KiB steps with `gc-heap-may-move=n` and `-C collector=null`.
+
+Both builds used these fixtures and the compiler from `41eab101` on a Ryzen 9 7950X3D running Linux amd64 with Wasmtime 48.0.11.
+The [v0.6.0 compiler](https://github.com/dialect-x/dx/releases/tag/v0.6.0) is byte-identical and its standard library contains the same baseline readers.
+Rebuilding with that public compiler reproduced all four fixture binaries and minimum heaps.
+Each time is the median of 31 alternating measurements after three warmups on one logical CPU.
+The measurements include startup with the default collector, [private precompiled modules](README.md#compare-two-revisions) and the engine cache disabled.
+
+| Fixture | Previous heap | Updated heap | Previous time | Updated time | Previous bytes | Updated bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Exports | 3,968 KiB | 2,624 KiB | 20.331 ms | 12.103 ms | 5,000 | 4,447 |
+| Sections | 1,472 KiB | 896 KiB | 8.843 ms | 2.691 ms | 1,896 | 1,768 |
+
+The readers handle one-byte lengths directly and use the full LEB128 decoder for longer or missing fields.
+They translate decoder errors at the call site so successful reads can pass their values through without another result wrapper.
+
+To isolate code size, build one command per reader and strip each binary with `wasm-tools strip`.
+The command passes an empty core module to the reader, counts the results and traps on a count below `-1`.
+Single-value queries return 42 on success and all readers return `-1` on error.
+The unused import and the command without that import produced identical bytes.
+
+| Command | Previous bytes | Updated bytes |
+| --- | ---: | ---: |
+| Core or component sections | 1,726 | 1,605 |
+| Exports | 4,648 | 4,100 |
+| Import groups | 12,141 | 12,127 |
+| Expanded imports | 12,163 | 12,149 |
+| Import name ranges | 11,939 | 11,924 |
+| Function interface | 25,452 | 24,996 |
+| Module name | 10,076 | 10,070 |
+| Unused import | 97 | 97 |
+
 ## Expression evaluation
 
 Run `bench/eval.sh` with a current standalone compiler.

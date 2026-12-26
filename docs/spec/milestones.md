@@ -49,12 +49,14 @@ Use the [adapter generator](components.md#generating-all-adapter-modules) to upd
 ## v0.7.0 release milestone
 
 Inspect large modules with less temporary storage.
-Use the [import reader measurements](../../bench/workloads.md#wasm-imports) as the baseline for exports and section layouts.
+The [release example](../../releases/v0.7.0.md) lists a module's exports without running it.
+The [reader measurements](../../bench/workloads.md#wasm-exports-and-sections) compare the minimum heap, run time and stripped size with the previous readers.
 
 - Read 12,000 exports and 12,000 custom sections under fixed heap limits that reject the previous implementations.
 - Compare names, indices, section offsets and errors on both compiler interfaces, including malformed lengths and truncated input.
 - Measure the stripped size of each reader alone and check neighboring readers for code growth.
   Run the [shared Wasm checks](compiler-tests.md) with Node blocked.
+- Use the installed tools to build a sample module, list its exports and reject a truncated input on both release platforms.
 
 ## v0.8.0 release milestone
 

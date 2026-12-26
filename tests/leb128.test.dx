@@ -1,3 +1,4 @@
+(import std/iter)
 (import std/leb128)
 (import std/result)
 
@@ -20,6 +21,31 @@
 
 (test "LEB128 can read consecutive values using absolute offsets"
   (match (consecutive) ((Ok passed) passed) (_ false)))
+
+(test "LEB128 distinguishes every final u32 byte at a nonzero offset"
+  (iter/all (iter/range 0 256) (lambda [last]
+    (let data (byte-array/literal 0 128 128 128 128 last)
+      (match (leb128/read-u32 data 1 6)
+        ((Ok n) (and (< last 16) (= (get n value) (i32/<< last 28)) (= (get n end) 6)))
+        ((Err (Overflow 5)) (and (>= last 16) (< last 128)))
+        ((Err (TooLong 5)) (>= last 128))
+        (_ false))))))
+
+(fn/private invalid-range [(at i32/T) (limit i32/T)] bool/T
+  (let data (byte-array/literal 1 2 3)
+    (and (match (leb128/read-u32 data at limit)
+      ((Err (InvalidRange start end)) (and (= start at) (= end limit)))
+      (_ false))
+      (match (leb128/write-u32 data at limit 0)
+        ((Err (InvalidRange start end)) (and (= start at) (= end limit)))
+        (_ false))
+      (match data ((:bytes 1 2 3) true) (_ false)))))
+
+(test "LEB128 distinguishes invalid ranges from exhausted input"
+  (and (invalid-range -1 3) (invalid-range 0 -1) (invalid-range -2 -1)
+    (invalid-range 2 1) (invalid-range 0 4)
+    (match (leb128/read-u32 (byte-array/literal 0 128 0) 1 2) ((Err (UnexpectedEnd 2)) true) (_ false))
+    (match (leb128/read-u32 (byte-array/literal 0) 1 1) ((Err (UnexpectedEnd 1)) true) (_ false))))
 
 (test "LEB128 unsigned high bit needs a tenth byte"
   (let/* [
