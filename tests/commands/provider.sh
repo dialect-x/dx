@@ -1436,6 +1436,14 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
 
     assert run(0, 'run', *invoke_bundle, cwd=app).strip() == '85'
     assert run(0, 'deps', *inspect_bundle, cwd=app).encode() == bundle_plan.read_bytes()
+    # A checkout can prepare the bundle reader without the Linux compiler cache.
+    portable = root / 'bundle tools'
+    portable.mkdir()
+    for name in ('bash', 'cat', 'cp', 'mkdir', 'mktemp', 'rm', 'wasm-tools', 'wasmtime'):
+        (portable / name).symlink_to(shutil.which(name))
+    uncached = {**os.environ, 'PATH': str(portable), 'DX_CACHE_DIR': str(root / 'empty cache')}
+    assert run(0, 'run', *invoke_bundle, cwd=app, env=uncached).strip() == '85'
+    assert run(0, 'deps', *inspect_bundle, cwd=app, env=uncached).encode() == bundle_plan.read_bytes()
     for role, file in zip(('component', 'composition-plan'), (bundle_component, bundle_plan)):
         original = file.read_bytes()
         file.write_bytes(original + b' ')
