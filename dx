@@ -765,14 +765,16 @@ prepare_checkout() {
 # A checkout may have rebuilt the same compiler in a different temporary directory.
 # Use a stable name for hashes but check and copy the real file on a cache miss.
 file_proof() {
-  if [[ $OSTYPE == darwin* && $1 == refresh_file ]]; then
+  if [[ $OSTYPE != darwin* || ( ! -f $repo/tools/bootstrap.sh && $compiler_choice == default ) ]]; then
+    # The installed reader and the shell bind the command to the installed compiler path.
+    "$@"
+  elif [[ $1 == refresh_file ]]; then
     # Concurrent metadata queries on /dev/fd can fail even for a readable descriptor.
     shift
     refresh_file --compiler-label /dev/fd/3 "$@"
-  elif [[ $OSTYPE == darwin* ]]; then
+  else
     local compiler=$standalone standalone=/dev/fd/3
     "$@" 3<"$compiler"
-  else "$@"
   fi
 }
 # These launchers can distinguish an executable command from a build with custom imports.
@@ -791,8 +793,8 @@ save_host_command() (
 )
 cached_host_command() {
   local mode=$1
-  command_proofs && [[ -d ${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 ]] &&
-    file_proof cached_inputs --check-times
+  [[ -d ${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 ]] &&
+    file_proof cached_inputs --key "$2" --check-times
 }
 # Use the platform digest command when present and fall back to the bundled reader.
 portable_digest() {
@@ -820,12 +822,13 @@ restore_command() {
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 # Exits 5 through 11 identify the same import sets as the library build host.
 refresh_file() (
-  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
+  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key= base snapshot selected heap message status
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
   local -a args=("${plain_compiler[@]}")
   local -a sum=("${proof_sum[@]}")
   local selected_proof= compiler_label=
   if [[ ${1-} == --compiler-label ]]; then compiler_label=$2; shift 2; fi
+  if [[ ${1-} == --key ]]; then key=$2; shift 2; fi
   if [[ $compiler_choice == explicit ]]; then
     if [[ $mode == check ]] && { linux_tools || apple_tools; }; then selected_proof=1
     elif command_proofs && [[ ( $name == *.dx || $name != *.* ) &&
@@ -856,7 +859,7 @@ refresh_file() (
     [[ $cache != *::* && $cache != */../* && ! -L $cache ]] && stream_arguments "$cache" || exit 2
     sum=(portable_digest)
   fi
-  key=$(printf '%s' "$entry" | "${sum[@]}") || exit 2
+  if [[ -z $key ]]; then key=$(printf '%s' "$entry" | "${sum[@]}") || exit 2; fi
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
   # Loose checks and builds can request a proof before starting the general runner.
@@ -2743,7 +2746,7 @@ proof_layout() {
 }
 # A macOS checkout selects an explicit compiler even after rebuilding it privately.
 can_cache_file() {
-  can_cache_tool || { [[ $OSTYPE == darwin* && $compiler_choice == explicit ]] &&
+  can_cache_tool || { [[ $OSTYPE == darwin* && ( $compiler_choice == explicit || ! -f $repo/tools/bootstrap.sh ) ]] &&
     commands_available sha256sum wasm-tools perl; }
 }
 format=wasm
@@ -2808,18 +2811,26 @@ reuse_file() {
     fi
     return 1
   fi
-  local -a verify=(file_proof cached_inputs)
-  if [[ $mode == check && -n $local_seed ]]; then verify=(cached_entry); fi
+  local -a verify=(file_proof cached_inputs) refresh=(file_proof refresh_file)
+  local key=
+  if [[ $mode == check && -n $local_seed ]]; then verify=(cached_entry)
+  elif [[ $mode == run ]] && command_proofs; then
+    # Each host has a separate record under the same entry key.
+    key=$(printf '%s' "$entry" | "${proof_sum[@]}") || return 1
+    key=${key%% *}
+    verify+=(--key "$key")
+    refresh+=(--key "$key")
+  fi
   if "${verify[@]}" --check-times 2>/dev/null; then return 0
   elif [[ $? == 2 ]]; then return 1
   fi
   local kind status
-  if [[ $mode == run ]]; then
+  if [[ -n $key ]]; then
     for kind in "${script_kinds[@]:1}"; do
-      if cached_host_command "$kind" 2>/dev/null; then script_features "$kind"; return 0; fi
+      if cached_host_command "$kind" "$key" 2>/dev/null; then script_features "$kind"; return 0; fi
     done
   fi
-  if file_proof refresh_file "$@"; then return 0; else status=$?; fi
+  if "${refresh[@]}" "$@"; then return 0; else status=$?; fi
   if (( status == 1 )); then exit 1; fi
   if [[ ${1-} == --execute ]] && (( status >= 5 && status <= 11 )); then
     script_features "${script_kinds[status-4]}"
