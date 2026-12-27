@@ -50,6 +50,66 @@ else
   work=$(mktemp -d "${out%/*}/.bootstrap-XXXXXXXX")
 fi
 trap 'rm -rf -- "$work"' EXIT
+
+# Hash the compiler while the other worker reads the seed and standard library.
+# Wait for both workers before emitting the original seed, compiler and library order.
+checkout_inputs() (
+  local compiler line failed=
+  export LC_ALL=C
+  cd "$1" || exit 1
+  "${sum[@]}" compiler/*.dx >| "$work/compiler.sums" & compiler=$!
+  "${sum[@]}" - std/*.dx >| "$work/standard.sums" || failed=1
+  wait "$compiler" || failed=1
+  [[ -z $failed ]] || exit 1
+  # The seed arrives on stdin but its cache key has always used the name ../seed.wasm.
+  {
+    IFS= read -r line && [[ $line == *' -' ]] &&
+      printf '%s ../seed.wasm\n' "${line% -}" &&
+      cat "$work/compiler.sums" -
+  } < "$work/standard.sums"
+)
+# Check the output before using it as a file name or a record.
+stream_digest() {
+  local digest
+  digest=$("${stream_sum[@]}") && [[ ${digest%% *} =~ ^[0-9a-f]{64}$ ]] &&
+    printf '%s\n' "${digest%% *}"
+}
+# Keep the same relative names for the live checkout and the private source snapshot.
+checkout_slot() {
+  local key
+  [[ $cache == /* && ! -L $cache ]] && type -P "${sum[0]}" >/dev/null &&
+    key=$(checkout_inputs "$1" | stream_digest) || return 1
+  record=$cache/$key.sha256
+  image=$cache/$key.wasm
+}
+restore_command() {
+  [[ -f $record && ! -L $record && -f $image && ! -L $image ]] || return 1
+  cp -- "$image" "$work/cached.wasm" || return 1
+  stream_digest < "$work/cached.wasm" | cmp -s - "$record"
+}
+save_command() (
+  local stage
+  mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.build-XXXXXXXX") || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -- ../artifact.wasm "$stage/command" || exit 1
+  stream_digest < "$stage/command" > "$stage/record" || exit 1
+  mv -f -- "$stage/command" "$image" && mv -f -- "$stage/record" "$record"
+)
+if [[ -n $cached ]]; then
+  cache=${DX_CACHE_DIR:-$repo/_build}/dx-checkout-v1
+  if type -P sha256sum >/dev/null; then sum=(sha256sum)
+  else sum=(shasum -a 256)
+  fi
+  stream_sum=("${sum[@]}")
+  if [[ $OSTYPE == darwin* && ${sum[0]} == shasum ]] && type -P openssl >/dev/null; then
+    stream_sum=(openssl dgst -sha256 -r)
+  fi
+  if [[ -d $cache && -f $2 && -r $2 ]] &&
+      checkout_slot "$repo" < "$2" && restore_command; then
+    link "$work/cached.wasm" "$out"
+    exit 0
+  fi
+fi
 if [[ -n $from_adapter ]]; then
   cp -- "$3" "$work/adapter.wasm"
   cp -- "$4" "$work/driver.wasm"
@@ -58,50 +118,9 @@ elif (( $# == 2 )); then
 else
   bash "$repo/tools/seed.sh" "$work/seed.wasm" >/dev/null
 fi
-
+# Only a build needs private copies of the sources.
 mkdir "$work"/{source,source/compiler,source/std}
 cd "$work/source"
-# Keep the same relative names for the live checkout and the private source snapshot.
-checkout_slot() {
-  local key
-  [[ $cache == /* && ! -L $cache ]] && type -P "${sum[0]}" >/dev/null &&
-    key=$(
-      export LC_ALL=C
-      # Read the seed on stdin so one checksum process can cover both roots.
-      # Preserve the original relative name in the cache key.
-      cd "$1" && "${sum[@]}" - compiler/*.dx std/*.dx < "$work/seed.wasm" |
-        sed '1s| -$| ../seed.wasm|' | "${sum[@]}"
-    ) && [[ ${key%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
-  record=$cache/${key%% *}.sha256
-  image=$cache/${key%% *}.wasm
-}
-restore_command() {
-  [[ -f $record && ! -L $record && -f $image && ! -L $image ]] || return 1
-  local digest
-  cp -- "$image" ../cached.wasm || return 1
-  digest=$("${sum[@]}" < ../cached.wasm) || return 1
-  printf '%s\n' "${digest%% *}" | cmp -s - "$record"
-}
-save_command() (
-  local stage digest
-  mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.build-XXXXXXXX") || exit 1
-  trap 'rm -rf -- "$stage"' EXIT
-  cp -- ../artifact.wasm "$stage/command" || exit 1
-  digest=$("${sum[@]}" < "$stage/command") || exit 1
-  printf '%s\n' "${digest%% *}" > "$stage/record" || exit 1
-  mv -f -- "$stage/command" "$image" && mv -f -- "$stage/record" "$record"
-)
-if [[ -n $cached ]]; then
-  cache=${DX_CACHE_DIR:-$repo/_build}/dx-checkout-v1
-  if type -P sha256sum >/dev/null; then sum=(sha256sum)
-  else sum=(shasum -a 256)
-  fi
-  if [[ -d $cache ]] && checkout_slot "$repo" && restore_command; then
-    link ../cached.wasm "$out"
-    exit 0
-  fi
-fi
-# Only a build needs private copies of the sources.
 cp -- "$repo"/compiler/*.dx compiler/
 cp -- "$repo"/std/*.dx std/
 features=gc=y,function-references=y,tail-call=y,exceptions=y
@@ -158,7 +177,8 @@ if [[ -n $mode ]]; then
     exit 1
   fi
   # Edits during the lookup must never publish a build under the earlier key.
-  if [[ -n $cached ]] && checkout_slot . && [[ ! -d $record && ! -d $image ]]; then
+  if [[ -n $cached ]] && checkout_slot . < ../seed.wasm &&
+      [[ ! -d $record && ! -d $image ]]; then
     save_command 2>/dev/null || :
   fi
   link ../artifact.wasm "$out"
