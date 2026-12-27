@@ -310,7 +310,7 @@ expand_module_examples() {
   elif [[ $? != 3 ]]; then return 1
   fi
 }
-# Compile the source snapshot and retain a proof only when its reader is available.
+# A cold macOS discovery can save library proofs before the first reader is built.
 prepare_file_suite() {
   local compiler_sum=$1 reader=$test_record page_root=. kind=${2:-library}
   local -a identity=("$dir" "${source[1]}" "$repo/std" "$compiler_sum" "$filter")
@@ -324,7 +324,9 @@ prepare_file_suite() {
       core_binary <"$run_module"; then return 0
   fi
   local -a save=()
-  if [[ -n $reader ]]; then save=("--save-$kind" "$dir" "$repo/std" "$compiler_sum"); fi
+  if [[ -n $compiler_sum && ( -n $reader || -n $checkout_identity ) ]]; then
+    save=("--save-$kind" "$dir" "$repo/std" "$compiler_sum")
+  fi
   source+=(--test-block)
   prepare_stream_suite "$dir" ${save[@]+"${save[@]}"} || {
     [[ $? == 1 && -s $work/log ]] || return 2
@@ -333,7 +335,7 @@ prepare_file_suite() {
   }
   local proof
   proof=$(<"$work/log")
-  if [[ -n $reader && $proof =~ ^[0-9a-f]{64}$ ]] &&
+  if (( ${#save[@]} )) && [[ $proof =~ ^[0-9a-f]{64}$ ]] &&
       { printf '%s' "$proof" && cat "$run_module"; } >"$work/staged"; then
     rename_output "$work/staged" "$base.$kind" 2>/dev/null || :
   fi
@@ -368,8 +370,12 @@ test_slot() {
 cached_test() {
   # Keep full suites separate from filtered selections.
   local selection=${filter:+selected} hint= tried= verify=
-  # Page proofs replace the entry or compiler digest with a saved snapshot.
-  if [[ -n $local_seed && -z $target && -z $page_block && -z $page_stamp ]]; then verify=--parallel; fi
+  # Page proofs hash the extracted fence under its original source path.
+  if [[ -n $page_block ]]; then
+    page_digest=$(sha256sum <"$page_block") || exit 2
+    page_digest=${page_digest%% *}
+  elif [[ -n $local_seed && -z $target && -z $test_stamp ]]; then verify=--parallel
+  fi
   if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
   # Give nested libraries a separate module slot for each import grant.
   if [[ ${source[2]-} == --library ]]; then selection+=":$dir"; fi
@@ -390,7 +396,7 @@ cached_test() {
   # Without the batch verifier, check each fence against the same compiler snapshot.
   if [[ -n $page_snapshot ]]; then
     [[ ! -f $repo/lib/test-record.wasm ]] || return 1
-    local page_stamp=$page_snapshot
+    local test_stamp=$page_snapshot
   fi
   if [[ -n $hint ]]; then save_entry_hint "$base" "${selection:+.selected}"; fi
   cached_inputs --key "$key" "$verify" 2>/dev/null
@@ -410,6 +416,17 @@ run_focused_test() (
   stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
+  if [[ -n $checkout_identity && -z $test_stamp ]]; then
+    # Discovery already has a private image and digest for all its suites.
+    if [[ -n ${4-} ]]; then
+      test_compiler=$session_image sum=$4
+    else
+      cp -- "$test_compiler" "$work/dx.wasm" || exit 2
+      test_compiler=$work/dx.wasm
+      sum=$(sha256sum <"$test_compiler") || exit 2
+    fi
+    test_stamp="${sum%% *}  $checkout_identity"
+  fi
   if [[ -z $portable_reader ]]; then prepare_test_helpers || exit 2; fi
   if [[ -z $page_block ]]; then
     if [[ -n $target ]]; then mkdir -p -- "$target" || exit 2; fi
@@ -417,12 +434,8 @@ run_focused_test() (
       expand_module_examples || exit 2
     fi
   fi
-  if [[ -n $page_block ]] && ! fifo_sessions; then
-    sum=$(sha256sum <"$page_block") || exit 2
-    page_digest=${sum%% *}
-  fi
   local filter_hint=
-  if fifo_sessions; then
+  if fifo_sessions && [[ -z $checkout_identity ]]; then
     local session_image=${session_image:-$test_compiler}
     if portable_suite_record; then prepare_file_suite "$sum" test || exit $?
     else prepare_file_suite "" || exit $?
@@ -440,8 +453,8 @@ run_focused_test() (
     if [[ -n $page_snapshot ]]; then
       image=$session_image
       snapshot=$page_snapshot
-    elif [[ -n $page_stamp ]]; then
-      image=$test_compiler snapshot=$page_stamp
+    elif [[ -n $test_stamp ]]; then
+      image=$test_compiler snapshot=$test_stamp
     # Discovery already hashed its private compiler copy or open descriptor.
     elif [[ -n ${4-} && $session_image != "$standalone" ]]; then
       image=$session_image snapshot="$4  $standalone"
@@ -492,8 +505,8 @@ run_focused_test() (
     sum=$(sha256sum < "$run_module") || exit 2
     [[ ${record%%$'\n'*} == "dx-test-v1 ${sum%% *}" ]] || exit 2
     printf '%s%s%s\n' "${filter_hint:+$filter_hint }" "${page_digest:+$page_digest }" "${record#*$'\n'}" >"$work/inputs"
-    cp -- "$run_module" "$work/staged" && mv -fT -- "$work/staged" "$base.wasm" &&
-      mv -fT -- "$work/inputs" "$base.inputs" || :
+    cp -- "$run_module" "$work/staged" && rename_output "$work/staged" "$base.wasm" &&
+      rename_output "$work/inputs" "$base.inputs" || :
     # The evaluator read the entry from disk, so verify its proof against the captured source.
     if [[ $status == 4 ]]; then DX_CACHE_DIR=${cache%/*} cached_inputs --key "$key" || exit 2; fi
   fi
@@ -549,13 +562,18 @@ session_test() {
   if (( resident )); then exec "${host[@]}"; fi
   "${host[@]}" </dev/null
 }
-discover=0 listing=run page_stamp= portable_tests=0 portable_checkout=0
+discover=0 listing=run test_stamp= portable_tests=0 portable_checkout=0
 test_args=("$@")
 test_request "$@" || test_fallback
 # Share helper proofs with checkout commands but isolate portable tables from native literal pools.
 test_table_dir=dx-test-v1
 test_list_dir=dx-tests-v4
-if (( portable_checkout )); then test_table_dir=portable/dx-test-v1; fi
+checkout_identity=
+if (( portable_checkout )); then
+  test_table_dir=portable/dx-test-v1
+  # Each macOS checkout command has a different path even when the compiler bytes match.
+  if apple_tools && type -P sha256sum >/dev/null; then checkout_identity=$repo/compiler/lookup.dx; fi
+fi
 if (( find_library )); then
   test_table_dir+=-find-library
   test_list_dir+=-find-library
@@ -795,7 +813,9 @@ prepare_test_reader() {
   fi
   prepare_compiler_tool "$image" test-files tools </dev/null || return 2
   portable_reader=$run_module
-  if (( discover && portable_tests )) && [[ -n $discovery_workspace ]]; then
+  # A loose checkout only needs the record reader once there are listings to verify.
+  if (( discover )) && [[ ( $portable_tests == 1 && -n $discovery_workspace ) ||
+      ( -n $checkout_identity && -d ${DX_CACHE_DIR:-$repo/_build}/$test_list_dir ) ]]; then
     prepare_compiler_tool "$image" test-record </dev/null || return 2
     test_record=$run_module
   fi
@@ -812,6 +832,7 @@ read_test_records() {
     files) files=() ;;
     items) items=() ;;
     fields) fields=() ;;
+    chunk) chunk=() ;;
     *) return 1 ;;
   esac
   while IFS= read -r -d '' "$1[$index]"; do index=$((index+1)); done
@@ -859,7 +880,7 @@ list_test_files() {
     if (( failed )); then cat "$work/error" >&2; return 1; fi
     return 0
   fi
-  if [[ -z $page_stamp ]]; then
+  if [[ -z $test_stamp ]]; then
     cp -- "$test_compiler" "$work/dx.wasm" || return 2
     test_compiler=$work/dx.wasm
   fi
@@ -894,7 +915,7 @@ page_listing_heap() {
 }
 # Keep the private checkout compiler outside the writable block directory.
 page_test() (
-  local work= snapshot page_stamp= page_heap=
+  local work= snapshot test_stamp= page_heap=
   # Keep one explicit compiler selection without evicting the default compiler's suites.
   if [[ $compiler_choice == explicit ]]; then
     local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
@@ -910,7 +931,7 @@ page_test() (
     prepare_checkout "$work/dx.wasm" --capture || exit $?
     test_compiler=$work/dx.wasm
     # A private path changes on every invocation, so key the digest by its source entry.
-    page_stamp="${snapshot%% *}  $repo/compiler/lookup.dx"
+    test_stamp="${snapshot%% *}  $repo/compiler/lookup.dx"
     local_seed=
   elif (( portable_checkout )); then
     stream_work || exit 2
@@ -918,7 +939,7 @@ page_test() (
     if apple_tools; then snapshot=$(shasum -a 256 <"$work/dx.wasm") || exit 2
     else snapshot=$(sha256sum <"$work/dx.wasm") || exit 2
     fi
-    page_stamp="${snapshot%% *}  $test_compiler"
+    test_stamp="${snapshot%% *}  ${checkout_identity:-$test_compiler}"
     test_compiler=$work/dx.wasm
   fi
   if (( portable_checkout )); then
@@ -960,10 +981,16 @@ process_page() {
 }
 # Each root argument corresponds to a distinct directory descriptor in the reader.
 suite_grant() {
-  local dir=$1
-  [[ -z ${seen[$dir]-} ]] || return 0
+  local dir=$1 other
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    [[ -z ${seen[$dir]-} ]] || return 0
+    seen[$dir]=1
+  else
+    # The system Bash on macOS has indexed arrays only.
+    for other in ${roots[@]+"${roots[@]}"}; do [[ $other != "$dir" ]] || return 0; done
+  fi
+  if [[ ${2-} == --proof ]]; then proof_directory "$dir" || return 1; fi
   [[ $(cd -P -- "$dir" && pwd -P) == "$dir" ]] || return 1
-  seen[$dir]=1
   roots+=("$dir")
   grants+=(--dir "$dir::suite${#roots[@]}")
 }
@@ -984,7 +1011,7 @@ try_suite_batch() {
 cached_listings() {
   [[ -n $digest ]] || return 1
   local file dir
-  local -A seen=()
+  if (( BASH_VERSINFO[0] >= 4 )); then local -A seen=(); fi
   (( ${#files[@]} > 1 )) || return 1
   local total=0 weight
   local -a roots=() grants=() costs=(0)
@@ -995,7 +1022,7 @@ cached_listings() {
     workspace_root "$discovery_workspace" || return 1
     roots+=("$root")
     grants+=(--dir "$root::workspace")
-    seen[$root]=1
+    if (( BASH_VERSINFO[0] >= 4 )); then seen[$root]=1; fi
   fi
   [[ -n $digest && -f $test_record && ! -L $test_record ]] || return 1
   for file in "${files[@]:1}"; do
@@ -1019,7 +1046,7 @@ cached_listings() {
     "$test_record" "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
   if (( count < 32 || limit == 1 )); then
     if "${reader[@]}" <"$work/files" >"$work/plan"; then
-      mapfile -d '' -t files <"$work/plan"
+      read_test_records files <"$work/plan"
       return
     elif [[ $? == 3 && $action != --selected && -s $work/plan ]]; then
       complete=("$work/plan")
@@ -1066,7 +1093,7 @@ cached_listings() {
       staged[${#result[@]}]=${ready[index]}
       result+=("" "")
     else
-      mapfile -d '' -t chunk <"$work/read-$start" || return 1
+      read_test_records chunk <"$work/read-$start" || return 1
       [[ ${chunk[0]-} == "${files[0]}" ]] || return 1
       result+=("${chunk[@]:1}")
     fi
@@ -1210,8 +1237,8 @@ run_pages() {
   elif [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/$test_table_dir" 2>/dev/null; then
     DX_CACHE_DIR=$stage/cache
   fi
-  if [[ -n $page_stamp ]]; then
-    session_image=$test_compiler snapshot=$page_stamp
+  if [[ -n $test_stamp ]]; then
+    session_image=$test_compiler snapshot=$test_stamp
   else
     cp -- "$test_compiler" "$session_image" || return 2
     if apple_tools; then snapshot=$(shasum -a 256 <"$session_image") || return 2
@@ -1260,10 +1287,10 @@ run_pages() {
 # Share import hashes within each reader and preserve the plan positions across readers.
 restore_suites() {
   local root modules=$test_tables reader=$test_record
-  local compiler=$test_compiler k entry dir
+  local compiler=${checkout_identity:-$test_compiler} k entry dir
   local -a slots=() roots=() grants=()
   [[ -n $digest && -d $modules && $modules != *::* && -f $reader && ! -L $reader && $stage != *::* ]] || return 1
-  local -A seen=()
+  if (( BASH_VERSINFO[0] >= 4 )); then local -A seen=(); fi
   for k in "${!items[@]}"; do
     [[ ${items[k]} == T?* ]] || continue
     slots+=("$stage/$k")
@@ -1272,9 +1299,7 @@ restore_suites() {
       [[ $entry == /* ]] || entry=$PWD/${entry#./}
       dir=${entry%/*}
       [[ -n $dir && $dir != *::* ]] || return 1
-      if [[ -z ${seen[$dir]-} ]]; then
-        proof_directory "$dir" && suite_grant "$dir" || return 1
-      fi
+      suite_grant "$dir" --proof || return 1
     fi
   done
   (( ${#slots[@]} > 1 )) && mkdir -- "${slots[@]}" || return 1
@@ -1430,9 +1455,9 @@ list_discovered() (
     session_image=$work/dx.wasm
   fi
   if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
-  # The listing and suite caches use associative arrays to group directory grants.
-  if (( BASH_VERSINFO[0] >= 4 )) && [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
-      can_cache_tool && digest=$(sha256sum <"$session_image"); then
+  if { [[ -n $checkout_identity ]] || { (( BASH_VERSINFO[0] >= 4 )) && can_cache_tool; }; } &&
+      [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
+      digest=$(sha256sum <"$session_image"); then
     listing_grant=(--dir "$cache::cache")
     digest=${digest%% *}
   else digest=
