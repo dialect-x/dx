@@ -2,12 +2,14 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `./dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}` with a quoted S-expression.
+Pass a quoted S-expression and a path to `dx select`.
+For example, `./dx select --forms '(form fn main)' app/hello.dx` prints the whole [entry function](../../../../../app/hello.dx).
+Run `dx select --help` for the command syntax or `dx help select` for the options that check callers and run tests before saving.
 Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#selector-sessions) with a directory grant.
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
-On Linux amd64, `dx select --check --source QUERY -` checks the complete revision without Node before writing any output.
+Use `dx select --check --source PATCH -` to type-check a revision from stdin before printing it.
 Use `--workspace DIR` to allow local imports from a piped program.
 To keep the filename for filters, match positions and imports, replace the input path with `--stdin-file FILE` after the query.
 For example, try a change to a library module before saving an editor buffer.
@@ -25,7 +27,7 @@ If repeated queries are slow on Linux amd64, run `DX_CACHE_TRACE=1 ./dx select -
 A validator that rejects required features forces a [private build](../../../../../docs/spec/launcher.md) on every miss.
 The trace goes to stderr.
 Use [the recommended wasm-tools version](../../../../../docs/guide/scripts.md) to restore caching.
-On Linux amd64, `./dx select --compiler dx.wasm --check --write PATCH FILE` uses the chosen compiler for the selector and the complete revision.
+Use `dx select --compiler dx.wasm --check --write PATCH FILE` to run the selector and check the complete revision with the chosen compiler.
 A failed check leaves the file untouched and prints no match rows.
 Omit `--write` to preview matches or use `--source` to inspect the checked source.
 For a named file in a library, use [`--as-module`](../../../../../docs/spec/commands.md#checking-a-file-as-a-library-module) to check a patch under the file's import name.

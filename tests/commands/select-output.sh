@@ -29,9 +29,15 @@ printf '%s\n' '{}' | cmp - item.json
 printf '# Title\n' >heading
 invoke 0 $'(heading "Title" "1" "1")\n' heading "${query[@]}" --forms '(form heading)' --stdin-file 'new page.md'
 [[ ! -e 'new page.md' ]]
+# The selector and the launcher's offline help must describe the same options.
+"$repo/dx" select --help | sed -n '1p' >usage
 for flag in --json --forms --write; do
   invoke 2 '' /dev/null "${query[@]}" --spans "$flag" '(path 6)' code.dx
-  grep -q '^Usage: dx select ' err
+  cmp usage err
+done
+for flag in --against --test --against-module --test-module; do
+  invoke 2 '' /dev/null "${query[@]}" --check "$flag"
+  cmp usage err
 done
 for expression in '(file "code.dx")' '(replace (at 6) name)'; do
   invoke 2 '' /dev/null "${query[@]}" --spans "$expression" code.dx

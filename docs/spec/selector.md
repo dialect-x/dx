@@ -73,7 +73,7 @@ The comparison host keeps the file names and handles filesystem access.
 Both paths use the same [structural queries](../../std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](../../tests/local-compiler.mjs) check invalidation and the [launcher tests](../../tests/launcher.mjs) exercise edits without Node.
 
-On Linux, `dx select --write PATCH FILE` can apply an edit to one regular file with the same dX selector used for previews.
+On Linux and Apple Silicon macOS, `dx select --write PATCH FILE` applies an edit to one regular file with the same dX selector used for previews.
 The selector takes a source snapshot on stdin without a directory grant.
 It stages the new source and the match listing separately.
 The launcher verifies both lengths before [replacing the file](formatting.md) and prints the listing only after success.
