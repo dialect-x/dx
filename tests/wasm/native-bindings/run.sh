@@ -9,13 +9,7 @@ while read -r name opcode present; do
   fi
   cases+=("$name")
 done <"$work/plan"
-if [[ $kind == --adapter ]]; then
-  for name in "${cases[@]}"; do
-    compile_fixture "$name.dx" std/{pair,equal,hash,order,bool}.dx >"$work/$name.wasm"
-  done
-else
-  compile_batch "${cases[@]}"
-fi
+compile_batch "${cases[@]}"
 
 {
   cat "$fixture/host.wast"

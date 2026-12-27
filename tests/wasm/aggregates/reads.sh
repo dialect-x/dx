@@ -6,11 +6,7 @@ export_provider reads-effects probe run
 export_provider reads-point positional ordered copied trapped early packed same
 reads_cases=(reads-direct reads-positional reads-named reads-effects reads-point)
 if [[ $group != "$suite" ]]; then reads_cases+=(reads-empty reads-unused); fi
-if [[ $kind == --adapter ]]; then
-  for entry in "${reads_cases[@]}"; do compile_provider "$entry"; done
-else
-  compile_batch "${reads_cases[@]}"
-fi
+compile_batch "${reads_cases[@]}"
 cmp "$work/reads-positional.wasm" "$work/reads-direct.wasm"
 cmp "$work/reads-named.wasm" "$work/reads-direct.wasm"
 if [[ $group != "$suite" ]]; then cmp "$work/reads-empty.wasm" "$work/reads-unused.wasm"; fi

@@ -6,11 +6,7 @@ if [[ $group != "$suite" ]]; then
     printf '(export "%s" %s)\n' "$name" "$name" >>"$work/select-loop.dx"
   done
 fi
-if [[ $kind == --adapter ]]; then
-  for name in select-choice select-loop select-eager; do compile_provider "$name"; done
-else
-  compile_batch select-choice select-loop select-eager
-fi
+compile_batch select-choice select-loop select-eager
 build_driver known-selection/check module
 
 # Give each flag fresh state for the snapshot and the outer loop.

@@ -15,14 +15,7 @@ if cmp -s "$work/aggregate-local.dx" "$work/slots-baseline.dx" || grep -Fq '(let
   echo 'Expected to remove all dead bindings from aggregate-local.dx' >&2
   exit 1
 fi
-if [[ $kind == --adapter ]]; then
-  for name in aggregate-field aggregate-local slots-baseline; do
-    compile_provider "$name" std/{pair,equal,hash,order,bool}.dx
-  done
-  for name in slots-dead slots-empty; do compile_provider "$name"; done
-else
-  compile_batch aggregate-field aggregate-local slots-baseline slots-dead slots-empty
-fi
+compile_batch aggregate-field aggregate-local slots-baseline slots-dead slots-empty
 cmp "$work/slots-dead.wasm" "$work/slots-empty.wasm"
 cmp "$work/aggregate-local.wasm" "$work/slots-baseline.wasm"
 build_driver aggregates/slots module

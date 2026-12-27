@@ -9,11 +9,7 @@ sed -e 's|(memory heap 1)|(type/alias/private Index i32/T) (memory heap 1)|' \
 grep -Fq 'i64/mul' "$work/named.dx"
 grep -Fq '(as Index 4)' "$work/annotated.dx"
 grep -Fq '(elements slots (as Index' "$work/annotated.dx"
-if [[ $kind == --adapter ]]; then
-  for name in main named annotated; do compile_provider "$name"; done
-else
-  compile_batch main named annotated
-fi
+compile_batch main named annotated
 cmp "$work/main.wasm" "$work/named.wasm"
 cmp "$work/main.wasm" "$work/annotated.wasm"
 build_driver global-initializers/check

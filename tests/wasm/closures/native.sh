@@ -11,11 +11,7 @@ if [[ $group != "$suite" ]]; then
   done
   echo '(export "address" address)' >>"$work/native-escaped.dx"
 fi
-if [[ $kind == --adapter ]]; then
-  for entry in "${native_cases[@]}"; do compile_provider "$entry"; done
-else
-  compile_batch "${native_cases[@]}"
-fi
+compile_batch "${native_cases[@]}"
 cmp "$work/native-direct.wasm" "$work/native-immediate.wasm"
 cmp "$work/native-immediate.wasm" "$work/native-bound.wasm"
 cmp "$work/native-inferred.wasm" "$work/native-explicit.wasm"

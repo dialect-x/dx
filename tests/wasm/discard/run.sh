@@ -18,11 +18,7 @@ export_provider trimmed nested
 export_provider shadow read
 compile_provider empty
 cases=("${pure[@]}" "${providers[@]}" trimmed)
-if [[ $kind == --adapter ]]; then
-  for name in "${cases[@]}"; do compile_provider "$name"; done
-else
-  compile_batch "${cases[@]}"
-fi
+compile_batch "${cases[@]}"
 if [[ $group != "$suite" ]]; then
   for name in "${pure[@]}"; do cmp "$work/empty.wasm" "$work/$name.wasm"; done
   cmp "$work/trimmed.wasm" "$work/nested.wasm"

@@ -7,13 +7,7 @@ propagate_cases=()
 while read -r name trace exit_kind reference; do
   propagate_cases+=("$name")
 done <"$work/propagate.plan"
-if [[ $kind == --adapter ]]; then
-  for name in "${propagate_cases[@]}"; do
-    compile_provider "$name" std/{pair,option,result,equal,hash,order,bool}.dx
-  done
-else
-  compile_batch "${propagate_cases[@]}"
-fi
+compile_batch "${propagate_cases[@]}"
 for name in propagate-lazy propagate-mapped; do
   direct=$(wc -c <"$work/$name.wasm")
   expanded=$(wc -c <"$work/$name-expanded.wasm")

@@ -5,11 +5,7 @@ while read -r name reference entry argument expected; do
   export_provider "$name" "$entry"
   cases+=("$name")
 done <"$work/plan"
-if [[ $kind == --adapter ]]; then
-  for name in "${cases[@]}"; do compile_provider "$name"; done
-else
-  compile_batch "${cases[@]}"
-fi
+compile_batch "${cases[@]}"
 {
   cat <<'EOF'
 (module $logger

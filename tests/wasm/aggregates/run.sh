@@ -16,12 +16,7 @@ for name in factory wrapped; do
 done
 pairs=(aggregate-pair aggregate-tree aggregate-exit layout sum factory wrapped)
 compile_provider aggregate-record
-if [[ $kind == --adapter ]]; then
-  for name in "${pairs[@]}"; do compile_provider "$name" std/{pair,equal,hash,order,bool}.dx; done
-  for name in aggregate-sequence mutable dynamic; do compile_provider "$name"; done
-else
-  compile_batch "${pairs[@]}" aggregate-sequence mutable dynamic
-fi
+compile_batch "${pairs[@]}" aggregate-sequence mutable dynamic
 cmp "$work/sum.wasm" "$work/factory.wasm"
 cmp "$work/sum.wasm" "$work/wrapped.wasm"
 build_driver aggregates/check

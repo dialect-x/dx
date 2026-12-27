@@ -13,16 +13,8 @@ for name in target capture local immediate; do
     mv "$work/$name-module.dx" "$work/closure-$name.dx"
   fi
 done
-if [[ $kind == --adapter ]]; then
-  compile_provider closure-target
-  compile_provider closure-capture
-  for name in local immediate; do
-    compile_provider "closure-$name" std/{pair,option,result,equal,hash,order,bool}.dx
-  done
-else
-  compile_provider closure-capture
-  compile_batch closure-target closure-local closure-immediate
-fi
+compile_provider closure-capture
+compile_batch closure-target closure-local closure-immediate
 build_driver "$suite/effects" module
 {
   binary_module trace '$trace'

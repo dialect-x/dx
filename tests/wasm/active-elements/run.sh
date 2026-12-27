@@ -3,11 +3,7 @@ if [[ $group == "$suite" ]]; then
   for name in copy active seed; do echo '(module/exports explicit)' >>"$work/$name.dx"; done
 fi
 compile_provider active provider.dx
-if [[ $kind == --adapter ]]; then
-  for name in copy seed dead; do compile_provider "$name"; done
-else
-  compile_batch copy seed dead
-fi
+compile_batch copy seed dead
 build_driver active-elements/check
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 

@@ -15,11 +15,7 @@ if [[ $group == "$suite" ]]; then
   done
 fi
 compile_provider empty
-if [[ $kind == --adapter ]]; then
-  for name in "${cases[@]}"; do compile_provider "$name"; done
-else
-  compile_batch "${cases[@]}"
-fi
+compile_batch "${cases[@]}"
 
 if [[ $group != "$suite" ]]; then
   for name in "${pure[@]}"; do cmp "$work/$name.wasm" "$work/empty.wasm"; done

@@ -20,11 +20,7 @@ for name in "${programs[@]}"; do
     cases+=("$variant")
   done
 done
-if [[ $kind == --adapter ]]; then
-  for variant in "${cases[@]}"; do compile_provider "$variant" "${dependencies[@]}"; done
-else
-  compile_batch "${cases[@]}"
-fi
+compile_batch "${cases[@]}"
 for name in "${programs[@]}"; do
   cmp "$work/$name.wasm" "$work/$name-explicit.wasm"
   {
