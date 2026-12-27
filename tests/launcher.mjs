@@ -2260,11 +2260,9 @@ function checkWarmInputs(mode) {
         writeFileSync(script, source)
         utimesSync(script, 1, 1)
         writeFileSync(join(folder, 'lib.dx'), '(library "app")', {flag: 'wx'})
-        if (process.arch === 'x64') {
-          assert.equal(verify(), '')
-          writeFileSync(join(folder, 'lib.dx'), '(library')
-          assert.match(verify(1), /lib\.dx/)
-        } else assert.equal(verify(91), 'node fallback\n')
+        assert.equal(verify(), '')
+        writeFileSync(join(folder, 'lib.dx'), '(library')
+        assert.match(verify(1), /lib\.dx/)
         const name = join(cache, 'nul.dx')
         writeFileSync(name, '(fn bad [] i32/T missing\0name)', {flag: 'wx'})
         assert.equal(invoke(['check', name], {selected: '', cold: true, status: 1}),
@@ -2334,7 +2332,7 @@ function checkWarmInputs(mode) {
     }
     const manifest = join(app, 'lib.dx')
     writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
-    if (mode === 'check' && process.arch === 'x64') {
+    if (mode === 'check') {
       assert.equal(invoke(args), '')
       writeFileSync(manifest, '(library')
       assert.match(invoke(args, {status: 1}), /lib\.dx/)
@@ -4792,6 +4790,13 @@ function checkRecovery() {
   assert.match(invoke(['recover', 'answer.wasm'], {status: 2, selected: 'dx.wasm'}), /absolute path/)
 }
 
+function checkSessionBuild(name) {
+  const output = name + '-session.wasm'
+  const built = invoke(['build', '--stdio', name + '.dx', '-o', output], {input: 'build\n'})
+  assert.deepEqual(JSON.parse(built), {ok: true})
+  assert.deepEqual(readFileSync(join(app, output)), readFileSync(join(app, name + '.wasm')))
+}
+
 function checkHostPrograms() {
   // Wasmtime needs the WASI memory even if no dX instruction accesses it.
   write('exit-only.dx', '(import std/cli) (fn main [] unit/T (cli/exit 42))')
@@ -4805,15 +4810,14 @@ function checkHostPrograms() {
 (fn main [] unit/T
   (let job (cont/bind (cont/new (ref/func add)) 40)
     (if (= (cont/resume job 2) 42) () (trap))))`)
-  if (process.platform === 'darwin' && process.arch === 'arm64') {
-    // Wasmtime 48 on Apple Silicon needs an external validator for continuations.
-    const validator = execFileSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'}).trim()
-    symlinkSync(resolve(validator), join(bin, 'wasm-tools'))
-    invoke(['build', 'continuation.dx'])
+  // Wasmtime 48 disables stack switching on ARM64, so validate continuations with wasm-tools.
+  if (process.arch === 'arm64') linkTool('wasm-tools')
+  invoke(['build', 'continuation.dx'])
+  checkSessionBuild('continuation')
+  if (process.arch === 'arm64') {
     assert.match(invoke(['run', 'continuation.dx'], {status: 1}), /stack switching is disabled/)
     rmSync(join(bin, 'wasm-tools'))
   } else {
-    invoke(['build', 'continuation.dx'])
     assert.equal(invoke(['run', 'continuation.dx']), '')
   }
   const wide = `(import std/pair)
@@ -4824,9 +4828,7 @@ function checkHostPrograms() {
   write('wide.dx', wide)
   invoke(['build', 'wide.dx'])
   assert.equal(invoke(['run', 'wide.dx']), '')
-  assert.deepEqual(JSON.parse(invoke(['build', '--stdio', 'wide.dx', '-o', 'wide-session.wasm'],
-    {input: 'build\n'})), {ok: true})
-  assert.deepEqual(readFileSync(join(app, 'wide-session.wasm')), readFileSync(join(app, 'wide.wasm')))
+  checkSessionBuild('wide')
   write('wide-clock.dx', '(import std/clock)\n' + wide.replace('() (trap)', '(do (clock/now) ()) (trap)'))
   assert.match(invoke(['run', 'wide-clock.dx'], {status: 1}), /requires --allow-clock/)
   write('pages.dx', `(memory heap i32/T 1 2 :page-size 1)
@@ -4962,9 +4964,7 @@ function checkInstalledCommands() {
   const deferred = ['test-command.sh', 'eval-command.sh'].map(name => join(checkout, 'tools', name))
   for (const path of deferred) renameSync(path, path + '.saved')
   try {
-    const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
-    assert.deepEqual(JSON.parse(built), {ok: true})
-    assert.deepEqual(readFileSync(join(app, 'session.wasm')), readFileSync(join(app, 'main.wasm')))
+    checkSessionBuild('main')
   } finally {
     for (const path of deferred) renameSync(path + '.saved', path)
   }
