@@ -385,6 +385,10 @@
 
 (enum/private RenameFormat (QuotedSource) (RawSource) (EditList))
 
+; A marked module contributes its examples and ordinary tests to one suite.
+(fn/private module-examples [(code text/T)] (option/T text/T)
+  (if (text/contains code "@example") (comment/maybe-example-source code) (variant _ None)))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
@@ -462,6 +466,13 @@
         (variant option/T Some (try/result (cli/read-file-text-at 5 "suite" :follow false)
           :map-error (lambda [why]
             (text/format (option/value-or (get request entry) "") ": " (library-input/read-error why))))))
+      ; Listings receive the proposed dependency on stdin and read the saved suite under the project grant.
+      ((TestList) :when (option/is-some import-file)
+        (let/* [
+          (file (option/value-or (get request entry) ""))
+          (code (try/result (read false file)
+            :map-error (lambda [why] (source/format-error (variant source/Error Unavailable file why)))))]
+          (variant option/T Some (option/value-or (module-examples code) code))))
       ; A saved snapshot keeps its owner and checks declarations even without any test forms.
       ((TestList) :when (and (option/is-some saved) (option/is-none example))
         (variant option/T Some (try/result (stream-source request))))
@@ -797,7 +808,7 @@
       (_ (match overlay ((Some (Entry code)) (variant option/T Some code)) (_ (variant _ None))))))
     (change (match overlay ((Some (Import file)) (variant option/T Some file)) (_ (variant _ None))))
     (block (match content
-      ((Some code) :when (and (get cache test-worker) (text/contains code "@example")) (comment/maybe-example-source code))
+      ((Some code) :when (get cache test-worker) (module-examples code))
       (_ (variant _ None))))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
       :reuse (variant _ Some documents) :overlay content :example block :import-source change)))

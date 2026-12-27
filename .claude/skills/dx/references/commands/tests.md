@@ -35,6 +35,7 @@ Use a saved path or [discover Markdown pages](#testing-markdown) with `--markdow
 
 To exercise a draft of an imported module, pass its project path and one saved dX suite to [`--stdin-import`](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module).
 The suite must import that module directly or through another module.
+Its [marked examples](#testing-source-examples) run alongside ordinary tests and can block a [checked write](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it).
 The runner reads the replacement from stdin, keeps both files intact and skips the saved test cache.
 
 ```sh

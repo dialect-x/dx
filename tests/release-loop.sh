@@ -96,8 +96,18 @@ check_updated_consumer() (
   printf '%s\n' '(import sample/answer)' '(fn total [] i32/T (+ (answer/value) 1))' >client/cost.dx
   printf '%s\n' '(import cost)' '(import std/cli)' '(import std/text)' \
     '(fn main [] unit/T (cli/println (text/format (cost/total))))' >client/order.dx
-  printf '%s\n' '(import cost)' '(test "total" (= (cost/total) 44))' >client/order.test.dx
   local module=lib/src/answer.dx suite=client/order.test.dx
+  cat >"$suite" <<'DX'
+(import cost)
+; Returns the amount due.
+; @example
+; ```dx
+; (test "total" (= (cost/total) 44))
+; ```
+(fn due [] i32/T (cost/total))
+(test "positive" (> (due) 0))
+DX
+  local passed=$'ok client/order.test.dx · total\nok client/order.test.dx · positive\n2 passed, 0 failed, 0 file errors'
   local patch='(replace (inside (form fn value) (atom 2)) 3 :expect 1)'
   "$1" build --workspace . client/order.dx -o order.wasm
   expect 43 wasmtime order.wasm
@@ -123,14 +133,15 @@ test-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
 test
 REQUESTS
   cmp - suite.replies <<'EXPECTED'
-{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:2:15: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
-{"status":0,"stdout":"client/order.test.dx:2:15 total\n","stderr":""}
-{"status":0,"stdout":"ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors\n","stderr":""}
-{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:2:15: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
+{"status":1,"stdout":"ok client/order.test.dx · positive\n1 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:5:17: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
+{"status":0,"stdout":"client/order.test.dx:5:17 total\nclient/order.test.dx:8:18 positive\n","stderr":""}
+{"status":0,"stdout":"ok client/order.test.dx · total\nok client/order.test.dx · positive\n2 passed, 0 failed, 0 file errors\n","stderr":""}
+{"status":1,"stdout":"ok client/order.test.dx · positive\n1 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:5:17: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
 EXPECTED
   "$1" select --check --workspace . --as-module --against client/order.dx --source "$patch" "$module" > preview
-  expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
-    "$1" test --workspace . --stdin-import "$module" "$suite" < preview
+  expect $'client/order.test.dx:5:17 total\nclient/order.test.dx:8:18 positive' \
+    "$1" test --workspace . --list --stdin-import "$module" "$suite" < preview
+  expect "$passed" "$1" test --workspace . --stdin-import "$module" "$suite" < preview
   "$1" build --workspace . --stdin-import "$module" client/order.dx -o preview.wasm < preview
   expect 44 wasmtime preview.wasm
   "$1" build --workspace . client/order.dx -o saved.wasm
@@ -142,8 +153,7 @@ EXPECTED
   "$1" build --workspace . client/order.dx -o order.wasm
   cmp preview.wasm order.wasm
   expect 44 wasmtime order.wasm
-  expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
-    "$1" test --workspace . "$suite"
+  expect "$passed" "$1" test --workspace . "$suite"
 )
 
 # Check the same replies from the ordinary pipeline and the installed dX session driver.

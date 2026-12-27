@@ -112,3 +112,34 @@ run 0 '' "${saved[@]}" "$suite"
 success
 printf '%s\n' '(fn base [] i32/T 41)' | cmp - "$module"
 cmp original "$suite"
+
+# A failing documentation test must keep its physical location even in a CRLF module.
+cat >examples <<'DX'
+(import cost)
+; Uses the saved discount.
+; @example
+; ```dx
+; (test "pay example"
+;   (= (cost/total) 42))
+; ```
+(fn amount [] i32/T (cost/total))
+(test "pay ordinary" (> (amount) 0))
+DX
+while IFS= read -r line; do printf '%s\r\n' "$line"; done <examples >|"$suite"
+cp "$suite" annotated
+run 0 '(fn base [] i32/T 44)' "${changed[@]}" --list
+printf '%s\n' "$suite:6:5 pay example" "$suite:9:22 pay ordinary" | cmp - out
+run 1 '(fn base [] i32/T 44)' "${changed[@]}"
+printf '%s\n' "ok $suite · pay ordinary" '1 passed, 1 failed, 0 file errors' | cmp - out
+printf '%s\n' "$suite:6:5: FAIL pay example (returned false)" '  (= (cost/total) 42)' \
+  '  expected: 42' '    actual: 45' | cmp - err
+run 0 '(fn base [] i32/T 41)' "${changed[@]}"
+grep -Fxq '2 passed, 0 failed, 0 file errors' out
+cmp annotated "$suite"
+
+# The example reader must leave malformed source for the compiler's byte diagnostic.
+printf '; @example\n\377' >|"$suite"
+run 1 '(fn base [] i32/T 41)' "${changed[@]}" --list
+printf '%s\n' 'shop/tests/bill.test.dx: invalid UTF-8 at byte 11' | cmp - err
+run 1 '(fn base [] i32/T 41)' "${changed[@]}"
+printf '%s\n' 'shop/tests/bill.test.dx: invalid UTF-8 at byte 11' | cmp - err

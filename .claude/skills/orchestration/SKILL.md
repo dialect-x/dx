@@ -113,6 +113,8 @@ Repeat with each rebuilt compiler because some helpers use `lib/dx.wasm` directl
 For a [Bash 3.2 test run](../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 When testing an [unsaved dependency](../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.
 Repeat after changing the saved suite during compilation to verify that the reporter uses the compiler's snapshot.
+For [checked writes](../../../tests/commands/select-typed.sh), make a marked example fail while an ordinary test passes.
+Check the listing, failure location and original bytes because a skipped example can allow the write.
 Use the [two-pipe fixture](../../../tests/stdio-session.sh) for command checks that need a reply before EOF.
 For [closed output](../../../tests/commands/edit-fixture.sh), open the writer with a temporary read/write descriptor and close that descriptor before starting the command.
 Repeat the check under both Bash versions because a background reader can interrupt or block the writer as it opens.

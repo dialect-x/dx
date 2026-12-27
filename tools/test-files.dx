@@ -131,6 +131,8 @@
             (match (comment/maybe-example-source source)
               ((Some expanded) (cli/print expanded))
               (_ (cli/exit 3))))
+          ; Leave invalid bytes intact for the compiler to diagnose at the original offset.
+          ((Err (InvalidUtf8 _)) (cli/exit 3))
           (_ (cli/exit 2))))
       ((:array mode) :when (or (text/= mode "--extract") (text/= mode "--examples"))
         (match (cli/read-stdin-text)

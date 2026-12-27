@@ -215,6 +215,21 @@ invoke 0 "$valid" buffer select --check --test "$suite" --as-module --source '(r
 [[ ! -s err ]]
 cmp before "$saved"
 
+# An ordinary passing test cannot hide a failing example in the caller.
+cat >shop/tests/example.dx <<'DX'
+(import menu/items)
+; Returns the selected price.
+; @example
+; ```dx
+; (test "guard" (= (items/select) 43))
+; ```
+(fn price [] i32/T (items/select))
+(test "positive" (> (price) 0))
+DX
+checked 2 '' "$original" --as-module --test shop/tests/example.dx --write "$different"
+grep -Fq 'FAIL guard' err
+grep -Fxq '    actual: 42' err
+
 # Keep output from the tests out of the preview and publish only the successful edit.
 same='(replace (atom 43) (+ 40 3) :expect 1)'
 row='{"path":"'"$file"'","line":1,"column":20,"start":19,"end":21,"text":"43","replacement":"(+ 40 3)"}'

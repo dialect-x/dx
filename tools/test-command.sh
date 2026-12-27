@@ -299,7 +299,17 @@ run_input_snapshot() (
   prepare_test_helpers "$session_image" || exit 2
   mkdir -- "$work/stream" || exit 1
   # Keep exactly the suite the compiler sees for failure locations, even if it changes during execution.
-  if [[ $suite_snapshot == suite ]]; then cat <"$entry" >"$work/stream/suite" || exit 1; fi
+  if [[ $suite_snapshot == suite ]]; then
+    cat <"$entry" >"$work/stream/suite" || exit 1
+    if ! file_excludes '@example' "$work/stream/suite"; then
+      if read_module_examples "$work/stream/suite" "$work/expanded"; then
+        mv -- "$work/expanded" "$work/stream/suite" || exit 1
+      elif [[ $? != 3 ]]; then
+        printf 'Cannot read test examples in %s\n' "$label" >&2
+        exit 1
+      fi
+    fi
+  fi
   cat >"$work/stream/input" || exit 1
   prepare_stream_suite "$root" ${change[@]+"${change[@]}"} || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
@@ -316,8 +326,8 @@ run_input_snapshot() (
   else exit 2
   fi
 )
-# Keep the physical module for edit detection and compile its examples as one private block.
-expand_module_examples() {
+# Status 3 tells the caller to compile the original bytes.
+read_module_examples() {
   local reader=$repo/lib/test-files.wasm
   if [[ -n $portable_reader ]]; then reader=$portable_reader
   elif (( portable_checkout )); then
@@ -328,8 +338,12 @@ expand_module_examples() {
     [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || return 1
   fi
   [[ -f $reader && ! -L $reader ]] || return 1
+  "${wasm_runner[@]}" "$reader" --module <"$1" >"$2" 2>/dev/null
+}
+# Keep the physical module for edit detection and compile its examples as one private block.
+expand_module_examples() {
   mkdir -- "$work/stream" || return 1
-  if "${wasm_runner[@]}" "$reader" --module <"$work/source" >"$work/stream/input" 2>/dev/null; then
+  if read_module_examples "$work/source" "$work/stream/input"; then
     page_block=$work/stream/input
     mv -- "$work/source" "$work/module" && cp -- "$page_block" "$work/source" || return 1
   elif [[ $? != 3 ]]; then return 1
