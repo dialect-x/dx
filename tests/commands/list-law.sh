@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname -- "$0")/replace-fixture.sh"
 verify() {
   if [[ $module == text ]]; then
     ./dx run verify/text-prefix.dx --builder
@@ -26,8 +27,7 @@ check_module() {
 }
 reject_change() {
   local original=$1 replacement=$2 expected=$3 changed diagnostic status=0
-  changed=${source_text/"$original"/"$replacement"}
-  [[ $changed != "$source_text" && ${source_text#*"$original"} != *"$original"* ]]
+  replace_fixture changed "$source_text" "$original" "$replacement"
   revisions+=("$changed"$'\n')
   diagnostic=$(verify <<< "$changed" 2>&1) || status=$?
   [[ $status == 1 && $diagnostic == "$expected" ]] || {

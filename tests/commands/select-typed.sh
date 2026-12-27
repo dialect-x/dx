@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks typed patch previews, writes and recovery from invalid source.
 set -euo pipefail
+source "$(dirname -- "$0")/replace-fixture.sh"
 source "$(dirname -- "$0")/edit-fixture.sh"
 "$repo/dx" check --compiler "$compiler" "$repo/tests/fixtures/select-bounded.dx"
 folder=$(mktemp -d "$work/checked patch XXXXXX")
@@ -19,14 +20,16 @@ checked() {
   printf %s "$contents" | cmp - "$file"
 }
 
-checked 0 "${original/'(dep/value)'/42}" "$original" --source '(replace (exact (dep/value)) 42 :expect 1)'
-wrapped='(+ 1 (dep/value))'
-checked 0 "${original/'(dep/value)'/"$wrapped"}" "$original" --source '(rewrite (form dep/value) (+ 1 (:use)) :expect 1)'
+replace_fixture constant "$original" '(dep/value)' 42
+checked 0 "$constant" "$original" --source '(replace (exact (dep/value)) 42 :expect 1)'
+replace_fixture wrapped "$original" '(dep/value)' '(+ 1 (dep/value))'
+checked 0 "$wrapped" "$original" --source '(rewrite (form dep/value) (+ 1 (:use)) :expect 1)'
 sibling=$'(test "value" (= (answer) 42))\r\n'
 splice="(splice (form fn answer) [${sibling}(:use)] :expect 1)"
 tested=$'(import dep)\r\n'"$sibling$definition"$' ; original\r\n'
 checked 0 "$tested" "$original" --source "$splice"
-checked 2 '' "$original" --write "${splice/'(= (answer) 42)'/'(missing)'}"
+replace_fixture missing "$splice" '(= (answer) 42)' '(missing)'
+checked 2 '' "$original" --write "$missing"
 grep -Fq missing err
 checked 0 "$file:2:1: $definition => $sibling$definition"$'\n' "$tested" --write "$splice"
 
@@ -56,7 +59,8 @@ counted='(patch (replace (atom dep/value) dep/enabled :expect 1) (replace (atom 
 checked 0 "$preview" "$edited" --workspace "$work" --write "$counted"
 
 # Only the complete result needs to type-check.
-printf %s "${original/dep\/value/dep\/enabled}" >"$file"
+replace_fixture broken "$original" dep/value dep/enabled
+printf %s "$broken" >"$file"
 checked 0 "$type_diff" "$edited" --write '(replace (atom i32/T) bool/T)'
 checked 2 '' "$edited" '(atom answer)'
 checked 2 '' "$edited" "$change" "$file"
