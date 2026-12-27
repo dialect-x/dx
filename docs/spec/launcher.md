@@ -29,7 +29,7 @@ The [compiler](../../compiler/source.dx) checks for a leading `#!` in the saved 
 The host resolves logical working directories, paths with an interior parent component and linked parent directories.
 The [inspection checks](../../tests/local-compiler.mjs) cover links whose parents differ from their lexical paths.
 
-On Linux, [checked structural edits](selector.md) can reuse the staged selector and the compiler used for file inspections.
+On Linux and macOS, [checked structural edits](selector.md) can reuse the staged selector and the compiler used for file inspections.
 The selector receives no directory grants.
 Only the compiler receives the [source root](inspection.md) and standard library directories when it checks the proposed source.
 The check does not publish a cache entry for an unsaved revision.
@@ -45,7 +45,10 @@ The [cache tests](../../tests/launcher.mjs) cover an unfinished last path, linke
 On Linux amd64 with wasm-tools, a first checkout search or selection builds its dX command through the checkout launcher without Node.
 The build reads from an empty stream and the launcher verifies the saved command against its inputs before reading the query.
 If the cache cannot supply a verified search or selection command, the launcher builds a private copy with the selected compiler or a fresh checkout compiler.
-On a query cache miss, the launcher [checks the validator](../../tests/commands/select-cache.sh) on an empty Wasm module before building the compiler or command for publication.
+On macOS the [checkout launcher](../../tests/checkout-portable.sh) can reuse `select`, `search` and `recover` with wasm-tools and either `sha256sum` or `shasum -a 256`.
+It checks the private tool, selected compiler and all imported sources by content.
+An explicit compiler builds the requested tool directly.
+On a query cache miss, the launcher [checks the validator](../../tests/commands/select-cache.sh) on an empty Wasm module before publishing a query command.
 It still validates each new artifact before publication.
 If wasm-tools rejects the required features, `DX_CACHE_TRACE=1` prints the first diagnostic line and reports the private fallback on stderr for `select`, `search` and `recover`.
 Warm cache hits skip the probe.

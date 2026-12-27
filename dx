@@ -358,6 +358,8 @@ script_features() {
   case -$1- in *-tcp-*) tcp=true ;; esac
   command_imports="$clock $process $tcp"
 }
+# The portable query helpers can also use the checksum program supplied by macOS.
+proof_sum=(sha256sum)
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
   local proof=$1 actual
@@ -376,9 +378,9 @@ verify_inputs() {
       if (( $# > 2 )); then sha256sum "${@:3}"; fi
     elif [[ $mode == test && -n $test_stamp ]]; then
       sha256sum - && printf '%s\n' "$test_stamp" && sha256sum "${@:2}"
-    else sha256sum - "$@"
+    else "${proof_sum[@]}" - "$@"
     fi
-  } | sha256sum) || return 1
+  } | "${proof_sum[@]}") || return 1
   [[ ${actual%% *} == "$proof" ]]
 }
 # The standard namespace requires the exact installation path even with nocasematch.
@@ -418,7 +420,7 @@ cached_inputs() {
   # An entry edited since the last proof was published can skip this lookup.
   # Timestamps only reject candidates and never validate one.
   if [[ -n $reject_newer && $entry -nt $cache ]]; then return 1; fi
-  if [[ -z $key ]]; then key=$(printf '%s' "$entry" | sha256sum) || return 1; fi
+  if [[ -z $key ]]; then key=$(printf '%s' "$entry" | "${proof_sum[@]}") || return 1; fi
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then
     [[ ! -L $repo/compiler && ! -e $repo/compiler/lib.dx && ! -L $repo/compiler/lib.dx ]] || return 1
@@ -797,7 +799,7 @@ refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
   local -a args=("${plain_compiler[@]}")
-  local -a sum=(sha256sum)
+  local -a sum=("${proof_sum[@]}")
   local selected_proof= compiler_label=
   if [[ ${1-} == --compiler-label ]]; then compiler_label=$2; shift 2; fi
   if [[ $compiler_choice == explicit ]]; then
@@ -919,7 +921,7 @@ refresh_file() (
       elif [[ -n $script_reader ]]; then
         validate_private_core "$run_module" && key=$(portable_digest < "$run_module") || exit 2
       else
-        validate_core "$run_module" && key=$(sha256sum < "$run_module") || exit 2
+        validate_core "$run_module" && key=$("${sum[@]}" < "$run_module") || exit 2
       fi
       [[ ${message%%$'\n'*} == "$header ${key%% *}" ]] || exit 2
       # A retained host import prevents a plain WASI cache entry.
@@ -979,12 +981,17 @@ refresh_file() (
 # Keep the helper private even when the checkout can verify a previous build.
 private_checkout_tool() {
   run_module=$work/$2.wasm
+  if [[ ${4-} == --query ]] && ! type -P sha256sum >/dev/null; then
+    local -a proof_sum=(shasum -a 256)
+  fi
   # Expression displays import the evaluated function and cannot produce a run record.
   if [[ $OSTYPE == darwin* && $2 != eval-* && -f $repo/tools/bootstrap.sh && ! -L $repo/$3 ]] &&
-      commands_available sha256sum wasm-tools; then
+      commands_available "${proof_sum[0]}" wasm-tools; then
     local standalone=$1 entry=$repo/$3/$2.dx mode=run local_seed= compiler_choice=default
     file_proof cached_inputs 2>/dev/null && return 0
-    file_proof refresh_file </dev/null 2>/dev/null && return 0
+    if [[ ${4-} != --query ]] || query_validator "$2"; then
+      file_proof refresh_file </dev/null 2>/dev/null && return 0
+    fi
   fi
   "${plain_compiler[@]}" --dir "$repo/$3::." --dir "$repo/std::std" "$1" \
     --std-preopen --entry "$2.dx" build </dev/null >"$run_module"

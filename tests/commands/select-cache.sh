@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Check the cold fallback and warm selector with a validator missing one required feature.
 set -euCo pipefail
-if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then exit 0; fi
+[[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
+    ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]] || exit 0
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -13,8 +14,9 @@ printf '%s\n' '(fn answer [] i32/T 42)' >sample.dx
 cat >wasm-tools <<'TOOL'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == validate ]]; then
-  [[ $2 == --features && $3 == *custom-descriptors* ]]
+# A cold macOS checkout validates its compiler before probing the query features.
+if [[ $1 == validate && ${2-} == --features ]]; then
+  [[ $3 == *custom-descriptors* ]] || exit 1
   if [[ $4 == - ]]; then echo probe >>calls
   else echo artifact >>calls
   fi

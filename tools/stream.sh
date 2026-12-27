@@ -268,6 +268,10 @@ private_query_command() {
     # A missing proof still permits a fresh private build from the current sources.
     selected=$work/lookup.wasm
     private_query_compiler "$selected" "$failure"
+    if [[ $OSTYPE == darwin* && -f $repo/tools/bootstrap.sh ]]; then
+      private_checkout_tool "$selected" "$tool" tools --query || exit "$failure"
+      return
+    fi
   fi
   run_module=$work/query.wasm
   "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$selected" \

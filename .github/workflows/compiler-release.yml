@@ -56,7 +56,7 @@ jobs:
         run: |
           tests/commands.sh --compiler "$PWD/release/dx.wasm" --jobs 3 --timings \
             checkout-stdin checkout-suite checkout-workspace checkout-batch checkout-markdown checkout-session \
-            launcher build-session
+            launcher build-session select-cache
       - name: Prepare the Linux ARM64 Wasmtime C API
         run: bash .github/wasmtime-c-api.sh
       - name: Reproduce, install and upgrade the archive without Node on Linux ARM64
@@ -113,7 +113,7 @@ jobs:
         run: |
           set -o pipefail
           export PATH="/bin:$PATH"
-          tests/commands.sh --jobs 3 --timings packed-view select-output select-typed \
+          tests/commands.sh --jobs 3 --timings packed-view select-cache select-output select-typed \
             search-reuse codec format-errors list-law directory git-graph test-buffer test-filter \
             checkout-stdin checkout-suite checkout-workspace checkout-batch checkout-markdown checkout-session
           /bin/bash verify/effect.sh --list > "$RUNNER_TEMP/effect-models"

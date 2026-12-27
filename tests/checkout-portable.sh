@@ -12,7 +12,7 @@ mkdir "$scratch/physical"
 ln -s physical "$scratch/linked"
 work=$scratch/linked
 mkdir "$work"/{bin,blocked,scratch}
-unset DX_COMPILER DX_REPORTER_BUILDS DX_SUITE_TRACE
+unset DX_COMPILER DX_REPORTER_BUILDS DX_SUITE_TRACE DX_QUERY_BUILDS
 export TMPDIR=$work/scratch DX_CACHE_DIR="$work/shared cache" PATH="$work/bin:$PATH"
 export DX_UNEXPECTED=$work/unexpected
 for file in bin/node bin/npm bin/npx blocked/wasmtime; do
@@ -232,6 +232,12 @@ case " $* " in
   *' --entry lookup.dx build'*|*' --entry compiler/lookup.dx build'*)
     echo 'Unexpected compiler rebuild' >> "$DX_UNEXPECTED"
     exit 91 ;;
+  *' --entry search.dx build'*|*' --entry select.dx build'*|*' --entry recover.dx build'*)
+    if [[ -n ${DX_QUERY_BUILDS-} ]]; then
+      args=$*
+      input=${args#* --entry }
+      echo "${input%% *}" >> "$DX_QUERY_BUILDS"
+    fi ;;
   *' --entry test-output.dx build'*)
     if [[ -n ${DX_REPORTER_BUILDS-} ]]; then echo build >> "$DX_REPORTER_BUILDS"; fi ;;
 esac
@@ -245,6 +251,7 @@ fi
 exec "$DX_ENGINE" "$@"
 SH
   chmod +x "$work/bin/wasmtime"
+  if type -P wasm-tools >/dev/null; then export DX_QUERY_BUILDS=$work/query-builds; fi
 fi
 [[ $("$dx" search -l answer answer.dx) == answer.dx ]] || exit 1
 [[ $("$dx" type answer.dx 1 5) == '(-> i32/T)' ]] || exit 1
@@ -253,6 +260,25 @@ fi
 grep -Fq '(export "answer"' recovered.dx
 "$dx" select --check --write '(replace (atom 42) 43)' answer.dx > edit
 grep -Fxq '(fn answer [] i32/T 43)' answer.dx
+if [[ -n ${DX_QUERY_BUILDS-} ]]; then
+  # A warm compiler alone must not hide repeated helper builds.
+  [[ $("$dx" search -l answer answer.dx) == answer.dx ]] || exit 1
+  "$dx" recover answer.wasm | cmp - recovered.dx
+  printf '%s\n' search.dx select.dx recover.dx | cmp - "$DX_QUERY_BUILDS"
+  # An imported source can change without a new length or timestamp.
+  dependency=$checkout/tools/selector-command.dx
+  cp -p "$dependency" saved-dependency
+  sed 's/--check requires a patch/--check requires a PATCH/' saved-dependency >| "$dependency"
+  touch -r saved-dependency "$dependency"
+  expect_status 2 "$dx" select --check '(form fn answer)' answer.dx > invalid.out 2> invalid.err
+  grep -Fq -- '--check requires a PATCH' invalid.err
+  [[ ! -s invalid.out ]] || exit 1
+  cp -p saved-dependency "$dependency"
+  expect_status 2 "$dx" select --check '(form fn answer)' answer.dx >| invalid.out 2>| invalid.err
+  grep -Fq -- '--check requires a patch' invalid.err
+  printf '%s\n' search.dx select.dx recover.dx select.dx select.dx | cmp - "$DX_QUERY_BUILDS"
+  unset DX_QUERY_BUILDS
+fi
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
 printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
 if [[ $OSTYPE == linux* ]]; then
