@@ -84,6 +84,12 @@ The unchanged suite then passed, including recovery after a worker closed its in
 | First reply in a second process | 0.053 s | 0.858 s |
 | Complete session suite after both replies | 4.122 s | 49.636 s |
 
+The guest kernel initially reported a date in January 1970.
+Set the guest clock at boot before testing cache reuse because the [launcher](../dx) rejects check records older than an imported source file.
+With the guest clock set to the host time the cold suite still missed its deadline and the warm retry passed.
+In a fresh VM the first reply took 20.118 s and the second took 0.849 s.
+The full session suite then passed in 52.435 s.
+
 To reproduce this comparison, start from a clean checkout of [`90f54094`](https://github.com/dialect-x/dx/commit/90f540943dab6d27e6def8d46c8809fdebc222c21a6664e43ae680c25b0c1a43) and leave `DX_COMPILER` unset.
 On Linux amd64 run `tools/seed.sh` and `tools/release.sh "$(node tools/local-compiler.mjs)" release`.
 The SHA-256 of `release/dx-tools.tar.gz` was `3a8d96d65bbab54a18ae0b7dac16d1724e57e46c27c71b013cfcdddfab6f3dd4`.
