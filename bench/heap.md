@@ -45,10 +45,23 @@ The test runner uses the same bootstrap heap for `dx test --stdin-file compiler/
 Below that threshold the runner keeps the ordinary 32 MiB worker setting for unsaved tests.
 The direct Linux launcher for unsaved listings follows the inspection thresholds and keeps 128 MiB if memory is low or cgroup limits are present or unknown.
 Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` share the bootstrap heap.
-On macOS the launcher selects 512 MiB for these two entries by checking the parent directory as well as the file name.
+On macOS the launcher selects 512 MiB for these two entries and for `.test.dx` files in the same compiler directory.
+It checks the parent directory by identity, so a user project with its own `compiler` directory keeps the ordinary heap.
 On an M1 this cut the median command build from 3.18 s to 0.94 s and raised peak resident memory from 312 MiB to 568 MiB.
 The adapter build fell from 3.72 s to 0.70 s with a rise from 312 MiB to 490 MiB.
 These are medians over four alternating pairs with a warm Wasmtime cache and a fresh dX cache for each build.
+
+With Wasmtime 48.0.11 and the same compiler selected through `DX_COMPILER`, `./dx test --jobs 3 compiler` ran 2,575 tests on the M1 in 54.88 s with 128 MiB, 19.98 s with 256 MiB and 15.96 s with 512 MiB.
+Each time is the median of three runs with a warm engine and a fresh dX cache.
+Repeats with verified test tables took about 5 s at all three settings.
+The largest process grew from 312 MiB to 568 MiB with the bootstrap heap.
+A separate sample of the three workers and their launcher showed a combined peak of 763 MiB with 128 MiB, 963 MiB with 256 MiB and 1,337 MiB with 512 MiB.
+These sums of resident sizes can count shared memory more than once.
+
+For a single saved compiler test, the macOS launcher builds the wrapper and reporter with the same heap as the suite.
+This lets Wasmtime reuse the compiled command when preparing the test table.
+With both caches empty, `./dx test --filter 'binding provenance' compiler/pipeline.test.dx` fell from 6.10 s to 4.10 s across four alternating pairs.
+
 On hosts eligible for the 1.5 GiB setting, `check --stdio` and `build --stdio` also use it for a saved regular file of at least 64 KiB in this checkout’s compiler directory.
 This can save an engine warmup after a compiler rebuild, while switching from a smaller session can require another warmup.
 On the same tier a native `dx test --stdio` session for a regular `.test.dx` file of at least 64 KiB uses the bootstrap heap when it has a nonempty filter.
@@ -69,7 +82,7 @@ The edit-query benchmark explicitly selects the bootstrap heap for both resident
 When comparing settings, record the host, Wasmtime version, worker count, peak resident memory and median elapsed time.
 Measure pipeline suite compilation separately from test execution.
 
-Use the same trusted command for both runs and bypass the test cache when measuring heap changes.
+Use the same trusted command for every size and bypass the test cache when measuring heap changes.
 Repeat with the sizes reversed to check sensitivity to host load and engine caches.
 
 ```sh
@@ -77,13 +90,14 @@ Repeat with the sizes reversed to check sensitivity to host load and engine cach
   set -eC
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
-  for mib in 256 512
+  for mib in 128 256 512
   do
     time wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
       -O "gc-heap-initial-size=$((mib * 1024 * 1024))" \
       --dir compiler::. --dir std::std lib/dx.wasm \
       --std-preopen --entry pipeline.test.dx tests > "$work/$mib.wasm"
   done
+  cmp "$work/128.wasm" "$work/256.wasm"
   cmp "$work/256.wasm" "$work/512.wasm"
 )
 ```

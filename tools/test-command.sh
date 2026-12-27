@@ -478,6 +478,8 @@ run_focused_test() (
     fi
     test_stamp="${sum%% *}  $checkout_identity"
   fi
+  # The macOS stream path runs before cache lookup and the helpers can reuse the suite's heap.
+  if apple_tools; then inspection_heap --focused-test; fi
   if [[ -z $portable_reader ]]; then prepare_test_helpers || exit 2; fi
   if [[ -z $page_block ]]; then
     if [[ -n $target ]]; then mkdir -p -- "$target" || exit 2; fi

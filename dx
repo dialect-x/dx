@@ -568,9 +568,9 @@ available_memory() {
   done < "$proc/meminfo"
   return 1
 }
-# Match the macOS checkout bootstrap for the command and its module adapter.
+# Share the macOS bootstrap heap with the compiler command, adapter and test suites.
 apple_bootstrap_entry() {
-  [[ $OSTYPE == darwin* && ( $1 == */lookup.dx || $1 == */adapter.dx ) &&
+  [[ $OSTYPE == darwin* && ( $1 == */lookup.dx || $1 == */adapter.dx || $1 == *.test.dx ) &&
      ${1%/*} -ef $repo/compiler ]]
 }
 # Keep the smaller heap if any of the memory limits are unknown.

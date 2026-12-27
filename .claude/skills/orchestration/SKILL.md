@@ -96,6 +96,9 @@ An import dated after the cache record forces another check.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
+For [compiler heap changes](../../../bench/heap.md#compiler-heap-sizing), measure a fresh test cache, a verified repeat and an empty Wasmtime cache separately.
+Check the `-O` setting on the [Wasmtime command](../../../tests/checkout-portable.sh) because the test listing also passes the heap size as data to the compiler.
+Repeat discovery without `sha256sum` on macOS because the stream path compiles before the test cache lookup.
 Check optional tools with separate `type -P` calls because Bash 3.2 can report success for a list containing a missing command.
 Run [checkout helpers](../../../tests/checkout-portable.sh) with Node blocked and `DX_CACHE_DIR` under a regular file to exercise the private compiler fallback.
 For [shared session helpers](../../../tests/commands/checkout-session.sh), open a checker and a test session together with the same empty cache.
