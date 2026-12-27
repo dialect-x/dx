@@ -2247,6 +2247,7 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
 fi
 find_library=0
 if [[ $mode == check && ${1-} == --find-library ]]; then
+  [[ $# -ge 2 ]] || { usage; exit 2; }
   enable_library_search
   shift
 fi
