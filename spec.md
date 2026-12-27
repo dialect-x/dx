@@ -46,7 +46,7 @@ The next plain `dx upgrade` follows the latest release.
 
 Use `dx --version` to identify the installed toolchain and `tools/bootstrap.sh --check-package dx-tools` to [reproduce an extracted release](docs/guide/compiler.md#reproduce-a-downloaded-toolchain).
 On Apple Silicon, rerun the [quick installer](README.md#quick-install) once to upgrade from an earlier release without Node.
-Apple Silicon macOS can run [timed scripts](.claude/skills/dx/references/commands/grants.md#monotonic-clock) such as `./dx run --allow-clock bench/prefix.dx` through Wasmtime.
+Apple Silicon macOS and Linux ARM64 can run [timed scripts](.claude/skills/dx/references/commands/grants.md#monotonic-clock) such as `./dx run --allow-clock bench/prefix.dx` through Wasmtime.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.

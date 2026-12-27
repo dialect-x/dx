@@ -2,7 +2,8 @@
 # Exercises checkout selection and bootstrap caching without the JavaScript fallback.
 set -euCo pipefail
 [[ ( $# == 2 && $1 == --compiler ) || ${1-} == --test ]] || exit 2
-[[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]] || exit 0
+[[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $BASH_VERSINFO -ge 5 &&
+    ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]] || exit 0
 source "$PWD/tests/release-loop.sh"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -107,7 +108,7 @@ cmp main.wasm explicit.wasm
 [[ $("$dx" check --stdio main.dx <<<check) == '{"ok":true}' ]] || exit 1
 [[ $("$dx" build --stdio main.dx -o session.wasm <<<build) == '{"ok":true}' ]] || exit 1
 cmp main.wasm session.wasm
-# Check the runtime flags for each Bash machine name on a host that accepts either setting.
+# Only the x86-64 runtime can exercise both stack switching settings.
 if [[ $OSTYPE == linux* ]]; then
   export DX_ENGINE DX_FEATURES=$work/features
   DX_ENGINE=$(type -P wasmtime)
@@ -119,7 +120,9 @@ fi
 exec "$DX_ENGINE" "$@"
 SH
   chmod +x "$work/bin/wasmtime"
-  for machine in x86_64-pc-linux-gnu aarch64-unknown-linux-gnu arm64-apple-darwin24; do
+  machines=(aarch64-unknown-linux-gnu arm64-apple-darwin24)
+  if [[ $HOSTTYPE == x86_64 ]]; then machines+=(x86_64-pc-linux-gnu); fi
+  for machine in "${machines[@]}"; do
     [[ $(MACHTYPE=$machine "$dx" run --compiler "$plain" main.dx) == 42 ]] || exit 1
     flags=,$(<"$DX_FEATURES"),
     [[ $flags == *,shared-memory=y,* ]] || exit 1
@@ -160,6 +163,20 @@ grep -Fxq '(fn answer [] i32/T 43)' answer.dx
 if [[ $OSTYPE == darwin* ]]; then rm "$work/bin/wasmtime"; fi
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
 printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
+# On amd64, exercise ARM64 launcher selection before any of its helper caches are warm.
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  (
+    export HOSTTYPE=aarch64 MACHTYPE=aarch64-unknown-linux-gnu DX_CACHE_DIR="$work/arm"
+    "$dx" build --source-map main.dx -o arm.wasm
+    [[ -s arm.wasm.map && $(wasmtime arm.wasm) == 42 ]] || exit 1
+    expect $'ok greet.test.dx · yes\n1 passed, 0 failed, 0 file errors' "$dx" test greet.test.dx
+    expect '42 : i32/T' "$dx" eval 42
+    printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' > timed.dx
+    "$dx" run --source-map --allow-clock timed.dx
+    if "$dx" run --source-map timed.dx >| out 2>| error; then exit 1; fi
+    [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
+  )
+fi
 checkout_tests() {
   local summary='1 passed, 0 failed, 0 file errors'
   "$dx" test "$@" greet.test.dx >| observed
@@ -211,7 +228,7 @@ cp saved-display "$display"
 printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' > clock-user.dx
 if "$dx" run clock-user.dx >| out 2>| error; then exit 1; fi
 [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
-if [[ $OSTYPE == linux* ]]; then
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   # The checkout needs the C SDK for an embedded host even when other commands use only Wasmtime.
   status=0
   WASMTIME_C_API=$work/missing-sdk "$dx" run --allow-clock clock-user.dx >| out 2>| error || status=$?

@@ -1720,7 +1720,7 @@ check_effect_clock() (
   if dx run --workspace . demo/delay.dx > "denied.$result" 2> "missing.$result"; then exit 1; fi
   [[ ! -s denied.$result ]] || exit 1
   grep -Fxq 'Monotonic clock access requires --allow-clock' "missing.$result"
-  if [[ $OSTYPE != darwin* && $result != --native ]]; then exit 0; fi
+  if [[ $OSTYPE != darwin* && $HOSTTYPE != aarch64 && $HOSTTYPE != arm64 && $result != --native ]]; then exit 0; fi
   dx run --workspace . --allow-clock demo/delay.dx > deadlines
   awk 'NR == 1 && $0 == "1000000" { delay = 1 }
        NR == 2 && /^[0-9]+$/ && $0 >= 1000000 { clock = 1 }

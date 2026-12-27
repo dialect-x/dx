@@ -46,7 +46,8 @@ tools/seed.sh
 The two runs print `checkout` and `pinned`.
 Leave `DX_COMPILER` unset to try changes under `compiler/` with `./dx check`, `./dx run`, `./dx build`, `./dx test` or `./dx eval`.
 Use `--compiler lib/dx.wasm` to compare the same program with the downloaded seed after a change.
-Both selections work without Node on Linux amd64 and Apple Silicon macOS.
+Both selections work without Node on Linux amd64, Linux ARM64 with Bash 5 and Apple Silicon macOS.
+The [portable checkout checks](../../tests/checkout-portable.sh) also run on [ARM64 Linux under QEMU](../../bench/tests.md#arm64-linux-under-qemu).
 The full integration suite uses Node for independent comparisons.
 
 For repeated command builds, run `tools/bootstrap.sh --cached-command NEW.wasm lib/dx.wasm` with a new output path each time.

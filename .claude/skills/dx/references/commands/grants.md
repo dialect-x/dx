@@ -54,10 +54,10 @@ For source commands, pass `--allow-clock` before the entry file.
 A reachable read without the grant fails before execution, including on a cache hit.
 Unused clock functions and [pure durations](../standard-library/time.md#durations-and-monotonic-time) need no grant.
 
-On Apple Silicon macOS and Linux amd64, the default compiler can run scripts that need only WASI Preview 1 and the clock without Node.
+On Apple Silicon macOS, Linux amd64 and Linux ARM64, the default compiler can run scripts that need only WASI Preview 1 and the clock without Node.
 For example, run `./dx run --allow-clock bench/prefix.dx` in a checkout.
-On macOS, Wasmtime supplies clock reads for ordinary and [mapped runs](../../../../../docs/spec/mapping.md).
-Commands that also need a directory grant, child processes or TCP still require the Linux embedded host.
+On macOS and Linux ARM64, Wasmtime supplies clock reads for ordinary and [mapped runs](../../../../../docs/spec/mapping.md).
+Commands that also need a directory grant, child processes or TCP still require the Linux amd64 embedded host.
 
 On Linux amd64, native builds record this permission at packaging time.
 The embedded host cannot combine the clock adapter with stack switching.
