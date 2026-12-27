@@ -150,6 +150,8 @@ Run `tests/commands.sh test-filter` to check [host imports after filtering](../.
 An unused host import can disappear when the selected tests do not need it.
 A start function still runs before the selected tests and an unselected test must still type-check.
 Run `tests/commands.sh test-buffer` to check [named buffers, library imports and saved record preservation](../../tests/commands/test-buffer.sh).
+With an explicit compiler, the [listing checks](../../tests/commands/saved-listing.sh) compare the Linux record's contents, identity and modification time before and after a buffer edit.
+The macOS checkout reads these suites directly and leaves the listing cache empty.
 Run `tests/commands.sh test-stdin` to check [anonymous suite input](../../tests/commands/test-stdin.sh), listing positions, seed replay and invalid argument combinations.
 A named suite can replace the source of an existing test in memory.
 A loose entry resolves imports beside the entry.

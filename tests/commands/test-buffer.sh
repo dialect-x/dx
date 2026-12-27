@@ -5,6 +5,7 @@ set -euCo pipefail
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+source "$repo/tests/commands/saved-listing.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx buffer tests.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd -P "$work"
@@ -24,32 +25,27 @@ run() {
   shift 2
   printf '%s' "$input" | "$repo/dx" test "$@" >|out 2>|err || status=$?
   if [[ $status != "$expected" ]]; then cat out err >&2; exit 1; fi
-  if (( !status )); then [[ ! -s err ]]; fi
+  if (( !status )); then [[ ! -s err ]] || exit 1; fi
 }
 run 1 "$probe" --stdin-file "$file"
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 printf '%s\n' '../provider/lib.dx: outside the granted directory' | cmp - err
 run 1 "$probe" --workspace .input/provider --stdin-file "$file"
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 printf 'Expected an entry inside the granted workspace\n' | cmp - err
 run 0 "$probe" "${args[@]}"
 printf 'ok %s · sum\n1 passed, 0 failed, 0 file errors\n' "$file" | cmp - out
-[[ ! -e $file ]]
+[[ ! -e $file ]] || exit 1
 records=("$DX_CACHE_DIR"/dx-tests-v4/*.bin)
-[[ ! -e ${records[0]} ]]
+[[ ! -e ${records[0]} ]] || exit 1
 
-# Populate the saved listing independently of the execution host's module cache.
+# Check the saved listing independently of the execution host's module cache.
 printf '%s' '(test "saved" true)' >"$file"
 run 0 '' --workspace .input "$file"
 printf 'ok %s · saved\n1 passed, 0 failed, 0 file errors\n' "$file" | cmp - out
 run 0 '' --workspace .input --list "$file"
 printf '%s:1:15 saved\n' "$file" | cmp - out
-records=("$DX_CACHE_DIR"/dx-tests-v4/*.bin)
-[[ ${#records[@]} == 1 && -s ${records[0]} ]]
-record=${records[0]}
-cp "$record" saved
-touch -t 200001010000 "$record" saved
-ln "$record" original
+check_saved_listing --save
 run 0 "$probe" "${args[@]}" --list
 printf '%s:3:13 sum\n' "$file" | cmp - out
 run 1 "${probe/ 5)/ 6)}" "${args[@]}"
@@ -57,11 +53,12 @@ printf '0 passed, 1 failed, 0 file errors\n' | cmp - out
 printf '%s\n' "$file:3:13: FAIL sum (returned false)" '  (= (+ (math/two) (local/three)) 6)' \
   '  expected: 6' '    actual: 5' | cmp - err
 run 1 "${probe/math\/two/math/absent}" "${args[@]}"
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 printf "%s:3:20: unbound name 'math/absent'\n" "$PWD/$file" | cmp - err
 run 1 "$probe" --workspace .input/provider --stdin-file "$file" --list
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 printf 'Expected an entry inside the granted workspace\n' | cmp - err
 printf '%s' '(test "saved" true)' | cmp - "$file"
-[[ $record -ef original && ! $record -nt saved && ! saved -nt $record ]]
-cmp saved "$record"
+check_saved_listing
+run 0 '' --workspace .input --list "$file"
+printf '%s:1:15 saved\n' "$file" | cmp - out

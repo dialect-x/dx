@@ -89,6 +89,8 @@ An empty expansion under `set -u` can [stop the script with status zero](../../.
 For a [checkout launcher change](../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
 Count both `build` and `build-inputs` for lookup.dx in the [warm checkout checks](../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 Trace the same test request on each pass because [explicit Markdown tests](../../../tools/test-command.sh) use a separate cache from saved dX suites.
+For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
+Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
 Check stderr and fallback calls even when the full test output matches.
 Use explicit exits for failed `[[ ... ]]` assertions and call subshells through named functions because Bash 3.2 can ignore both failures under `set -e`.
 Break a [release example](../../../tests/release-loop.sh) locally and check that both the installer and external project stop at the changed output.

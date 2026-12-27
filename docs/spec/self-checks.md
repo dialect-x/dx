@@ -55,6 +55,7 @@ This manual check verifies the published roadmap, builds the package twice and t
 It also [times the installed test workers](../../bench/tests.md#installed-test-workers) with the same inputs on both platforms.
 The timings have no pass threshold and tagged releases skip this benchmark.
 On macOS the rehearsal runs [command fixtures](../../tests/command-groups.txt) that exercise physical paths, closed pipes, long substitutions and empty argument lists under Bash 3.2.
+It also [filters saved tests and checks unsaved buffers](tests.md#unsaved-native-tests) with an explicit compiler.
 It checks the [method models](../../verify/helper-rows.md) in the full inventory and compares the compiler's predictions with both sets of Wasm executions.
 The downloaded compiler exercises [file inputs for wasm-tools](../../tests/fixture.mjs) and [fixed heap limits for JSON](../../tests/wasm/json/run.sh) on the same Mac.
 The same runner uses the [checksum-verified SDK](../../.github/wasmtime-c-api.sh) to check [Apple Silicon executables and directory grants](../guide/scripts.md#native-build-tools).

@@ -5,6 +5,7 @@ set -euCo pipefail
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+source "$repo/tests/commands/saved-listing.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx filter tests.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd -P "$work"
@@ -25,8 +26,8 @@ check() {
   shift 3
   "$repo/dx" test "$@" >|out 2>|err || status=$?
   if [[ $status != "$expected" ]]; then cat out err >&2; exit 1; fi
-  if [[ $stdout ]]; then printf '%s\n' "$stdout" | cmp - out; else [[ ! -s out ]]; fi
-  if [[ $stderr ]]; then printf '%s\n' "$stderr" | cmp - err; else [[ ! -s err ]]; fi
+  if [[ $stdout ]]; then printf '%s\n' "$stdout" | cmp - out; else [[ ! -s out ]] || exit 1; fi
+  if [[ $stderr ]]; then printf '%s\n' "$stderr" | cmp - err; else [[ ! -s err ]] || exit 1; fi
 }
 filter() {
   check "$1" "$2" "$3" --jobs 1 --filter "$4" "$file"
@@ -38,14 +39,9 @@ printf '%s' '(test "explicit only" true)' >ordinary_test.dx
 save "$mixed"
 filter 0 "$pure" '' pure
 # Warm runs and editor requests must leave the saved listing intact.
-records=(cache/dx-tests-v4/*.bin)
-[[ ${#records[@]} == 1 && -f ${records[0]} ]]
-record=${records[0]}
-cp "$record" saved
-touch -t 200001010000 "$record" saved
-ln "$record" original
+check_saved_listing --save
 filter 0 "$pure" '' pure
-[[ $record -ef original ]]
+check_saved_listing
 filter 0 "$pure" '' pure
 filter 1 '' "$file: $missing" attached
 filter 0 "$pure" '' pure
@@ -64,8 +60,7 @@ $passed" '' --filter pure "${args[@]}"
   printf '%s' "$invalid" | check 1 '' "$path:$type_error" --filter pure "${args[@]}"
 done
 printf '%s' "$mixed" | cmp - "$file"
-[[ $record -ef original && ! $record -nt saved && ! saved -nt $record ]]
-cmp saved "$record"
+check_saved_listing
 
 save "${mixed/+ 2 3/+ 2 4}"
 filter 1 '0 passed, 1 failed, 0 file errors' "$file:2:18: FAIL one pure (returned false)
