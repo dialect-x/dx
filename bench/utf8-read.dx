@@ -1,0 +1,38 @@
+(import sample)
+(import std/text)
+(import std/utf8)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok data) data) (_ (trap))))
+
+(fn/private strict [(data byte-array/T) (rounds i32/T)] text/T
+  (match (utf8/decode data)
+    ((Ok s) (if (= rounds 1) s (strict data (- rounds 1))))
+    (_ (trap))))
+
+(fn/private valid [(name text/T) (s text/T) (scalars i32/T)] unit/T
+  (let data (bytes s)
+    (do
+      (sample/measure-text (text/format name "-decode") s (lambda [] (strict data 1)))
+      (sample/measure-text (text/format name "-count") (text/of-i32 scalars)
+        (lambda [] (match (utf8/scalar-count data) ((Ok n) (text/of-i32 n)) (_ (trap)))))
+      (sample/measure-text (text/format name "-chunk") s
+        (lambda [] (match (utf8/decode-chunk (utf8/decoder) data) ((Ok out) out) (_ (trap)))))
+      (sample/measure-text (text/format name "-lossy") s (lambda [] (utf8/decode-lossy data))))))
+
+; Measures strict decoding, scalar counts, streaming and replacement on the same bytes.
+(fn main [] unit/T
+  (let/* [
+    (short (bytes "a/b.dx"))
+    (id (bytes "café🙂"))
+    (bad (byte-array/repeat 255 131072))]
+    (do
+      (sample/measure-text "short" "a/b.dx" (lambda [] (strict short 8192)))
+      (sample/measure-text "short-id" "café🙂" (lambda [] (strict id 8192)))
+      (valid "ascii" (text/repeat "abcdefgh" 16384) 131072)
+      (valid "two" (text/repeat "é" 65536) 65536)
+      (valid "three" (text/repeat "語" 43690) 43690)
+      (valid "four" (text/repeat "🙂" 32768) 32768)
+      (valid "mixed" (text/repeat "abcé語🙂" 10922) 65532)
+      (valid "lines" (text/repeat "a number of regular ASCII words🙂" 4096) 131072)
+      (sample/measure-text "invalid" (text/repeat "\ufffd" 131072) (lambda [] (utf8/decode-lossy bad))))))

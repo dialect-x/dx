@@ -49,6 +49,16 @@ The [sample helper](sample.dx) reports median milliseconds per batch over 15 run
 
 Use `tests/run-wasm.sh csv` to compare output with Python's CSV writer and [encode 131,072 embedded quotes](../tests/wasm/csv/writer.dx) on a fixed 4 MiB heap.
 
+## UTF-8 decoding
+
+Run `./dx run --allow-clock bench/utf8-read.dx` to compare [UTF-8 readers](../std/utf8.dx).
+The [driver](utf8-read.dx) measures 8,192 short strings per batch and one large buffer per sample for each remaining case.
+It builds the input outside the timed interval and checks each final result afterward.
+Each scalar count includes formatting the result as decimal text and each chunk starts with a fresh decoder.
+The last case replaces one invalid lead byte per output character.
+
+Use `tests/run-wasm.sh utf8` for [all scalar values](../tests/wasm/utf8/exchange.dx) and [incremental and replacement checks](../tests/wasm/utf8/check.dx).
+
 ## Array filters
 
 Run `./dx run --allow-clock bench/array-filter.dx` to time [filtering](../docs/spec/collections.md) with the checkout compiler.
