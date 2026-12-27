@@ -9,6 +9,10 @@ import {checkGcRecovery, checkNumericRecords, checkFunctionIdentity, checkArrayB
 
 const client = readFileSync(new URL('./wasm/section-reader.dx', import.meta.url), 'utf8')
 
+function watExports(wat, imports) {
+  return new WebAssembly.Instance(new WebAssembly.Module(assemble(wat)), imports).exports
+}
+
 // Read offsets independently from known-valid compiler artifacts.
 function knownSections(bytes) {
   assert.ok(WebAssembly.validate(bytes))
@@ -2498,7 +2502,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       }
     }
   }
-  const makeStruct = new WebAssembly.Instance(new WebAssembly.Module(assemble('(module (type $s (struct)) (func (export "make") (result eqref) struct.new $s))'))).exports.make
+  const makeStruct = watExports('(module (type $s (struct)) (func (export "make") (result eqref) struct.new $s))').make
   for (const [branch, success] of [['br_on_cast', true], ['br_on_cast_fail', false]]) {
     for (const nullable of [false, true]) {
       const matched = nullable ? 'i31ref' : '(ref i31)'
@@ -2811,12 +2815,12 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     }
   }
   // This Wasm trampoline lets two already-instantiated modules call one another.
-  const trampoline = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+  const trampoline = watExports(`(module
       (type $step (func (param i32)))
       (table (export "table") 1 funcref)
       (func (export "step") (param i32)
         (if (local.get 0) (then
-          (return_call_indirect (type $step) (i32.sub (local.get 0) (i32.const 1)) (i32.const 0))))))`))).exports
+          (return_call_indirect (type $step) (i32.sub (local.get 0) (i32.const 1)) (i32.const 0))))))`)
   const forwarding = callModule([32, 0, 18, 0], procTypes)
   const recovered = compile(recover(forwarding, 'run'))
   assert.match(printWat(recovered), /\breturn_call 0\b/)
@@ -3121,14 +3125,14 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (func (export "single") (param (ref $single) f32) (result f32)
         local.get 1 local.get 0 call_ref $single)
       (func (export "pair") (result i32 (ref null $wide)) i32.const 3 ref.null $wide))`)
-    const provider = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
+    const provider = watExports(`(module ${types}
       (func (export "other") (type $wide) local.get 0)
       (func (export "constant") (type $constant) i64.const 9007199254740993)
       (func $wide (export "wide") (type $wide) local.get 0 local.get 1 i64.extend_i32_s i64.add)
       (func (export "low") (type $narrow) local.get 0 i32.wrap_i64)
       (func (export "float") (type $float) local.get 1 local.get 0 f64.promote_f32 f64.sub)
       (func (export "single") (type $single) local.get 0)
-      (func (export "factory") (type $factory) ref.func $wide))`))).exports
+      (func (export "factory") (type $factory) ref.func $wide))`)
     const slots = new WebAssembly.Table({element: 'anyfunc', initial: 1})
     slots.set(0, provider.factory)
     const item = makeStruct()
@@ -3201,16 +3205,16 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   }
 
   {
-    const makeArray = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+    const makeArray = watExports(`(module
       (type $a (array i32))
-      (func (export "make") (result arrayref) i32.const 2 array.new_default $a))`))).exports.make
+      (func (export "make") (result arrayref) i32.const 2 array.new_default $a))`).make
     // Separate producers force structural matching of the callback ABI.
     for (const [heap, item] of [['eq', makeStruct()], ['struct', makeStruct()], ['array', makeArray()], ['i31', -42]]) {
       for (const nullable of [false, true]) {
         const ref = nullable ? `${heap}ref` : `(ref ${heap})`
         const type = `(type $echo (func (param i64 ${ref}) (result ${ref})))`
-        const {echo} = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${type}
-          (func (export "echo") (type $echo) local.get 1))`))).exports
+        const {echo} = watExports(`(module ${type}
+          (func (export "echo") (type $echo) local.get 1))`)
         const raw = assemble(`(module ${type}
           (func (export "run") (param (ref null $echo) ${ref}) (result ${ref})
             i64.const 9 local.get 1 local.get 0 call_ref $echo)
@@ -3231,8 +3235,8 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (type $echo (func (param eqref) (result eqref)))
       (func (export "run") (param (ref $echo) (ref struct)) (result eqref)
         local.get 1 local.get 0 call_ref $echo))`)
-    const {echo} = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
-      (func (export "echo") (param eqref) (result eqref) local.get 0))`))).exports
+    const {echo} = watExports(`(module
+      (func (export "echo") (param eqref) (result eqref) local.get 0))`)
     const item = makeStruct()
     for (const binary of [widen, compile(recover(widen, 'run'))]) {
       assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.run(echo, item), item)
@@ -3618,13 +3622,13 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     assert.equal(run(1), 0)
     assert.throws(() => run(0), WebAssembly.RuntimeError)
   }
-  const callbackGlobals = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+  const callbackGlobals = watExports(`(module
     (type $f (func (param i32) (result i32)))
     (func $inc (type $f) local.get 0 i32.const 1 i32.add)
     (func $double (type $f) local.get 0 i32.const 2 i32.mul)
     (global (export "inc") (ref $f) (ref.func $inc))
     (global (export "double") (ref null $f) (ref.func $double))
-    (global (export "empty") (ref null $f) (ref.null $f)))`))).exports
+    (global (export "empty") (ref null $f) (ref.null $f)))`)
   for (const nullable of [false, true]) {
     const ref = nullable ? '(ref null $f)' : '(ref $f)'
     const original = assemble(`(module (type $f (func (param i32) (result i32)))
@@ -3958,11 +3962,11 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     const raw = assemble(`(module (type $t ${type})
       (import "env" "cb" (global $g (ref null $t)))
       (func (export "run") (result i32) global.get $g ref.is_null))`)
-    const env = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+    const env = watExports(`(module
       (type $t ${type})
       (func $f (type $t) i32.const 42)
       (global (export "full") (ref null $t) (ref.func $f))
-      (global (export "empty") (ref null $t) (ref.null $t)))`))).exports
+      (global (export "empty") (ref null $t) (ref.null $t)))`)
     for (const bytes of [raw, compile(recover(raw, 'run'))]) {
       const module = new WebAssembly.Module(bytes)
       const run = cb => new WebAssembly.Instance(module, {env: {cb}}).exports.run()
@@ -4425,10 +4429,10 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
         i32.const 21 i64.const 1 local.get 0 i32.const 0 call_indirect (type $choose) call_ref $step)
       (func (export "pair") (param f64 i64) (result i64 f64)
         local.get 0 local.get 1 i32.const 1 return_call_indirect (type $pair)))`)
-    const provider = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
+    const provider = watExports(`(module ${types}
       (func (export "double") (type $step) local.get 0 i32.const 2 i32.mul)
       (func (export "choose") (type $choose) local.get 1)
-      (func (export "pair") (type $pair) local.get 1 local.get 0))`))).exports
+      (func (export "pair") (type $pair) local.get 1 local.get 0))`)
     for (const name of ['choose', 'invoke', 'pair']) {
       const dx = recover(source, name)
       const rebuilt = compile(dx)
@@ -4502,12 +4506,12 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (func (export "gc") (param eqref) (result eqref (ref null $step))
         local.get 0 ref.null $step))`)
     let calls = 0
-    const provider = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
+    const provider = watExports(`(module ${types}
       (import "h" "mark" (func $mark))
       (func (export "double") (type $step) local.get 0 i32.const 2 i32.mul)
       (func (export "maybe") (type $maybe) call $mark local.get 0 i64.const 9007199254740993)
-      (func (export "ready") (type $ready) call $mark i32.const 21 local.get 0))`)),
-      {h: {mark() { calls++ }}}).exports
+      (func (export "ready") (type $ready) call $mark i32.const 21 local.get 0))`,
+      {h: {mark() { calls++ }}})
     const {double, maybe, ready} = provider
     for (const name of ['direct', 'indirect', 'invoke', 'lookup', 'both', 'gc']) {
       const dx = recover(source, name)

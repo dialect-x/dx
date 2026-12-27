@@ -102,6 +102,7 @@ For launcher path changes, repeat [the standard library checks](../../../tests/b
 Compare a link to the library itself with a direct library under a linked installation home.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
+If a synchronous [fixture tool](../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.
 If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../tests/test-host.mjs).
 For a [discovery timeout](../../../tests/self-host-suite.mjs), compare the Wasmtime heap option with the preceding application checks and time the first two module compilations separately.
 Check that shutdown preserves the first failing request and its diagnostic.
