@@ -53,8 +53,8 @@ exercise() {
   : >workers
   change 42
   start_session "$query_dx" test "$@" --workspace . --stdio consumer/use.test.dx
-  check_replies initial
   check_replies draft
+  check_replies initial
   change 43
   check_replies changed
   change 42
@@ -67,3 +67,14 @@ exercise
 # An explicit resident worker does not need the one-shot reporter source.
 mv compiler/test-output.dx reporter.dx
 exercise --compiler "$compiler"
+
+# A checkout host left over from an older protocol must not consume the first request.
+if "$verified"; then
+  printf '%s\n' '#!/bin/sh' 'touch old-host-called' 'exit 97' >lib/test-host
+  chmod +x lib/test-host
+  printf '%s\n' stale >lib/test-host.inputs
+  printf '%s\n' unused >lib/test-output.wasm
+  exercise --compiler "$compiler"
+  [[ ! -e old-host-called && ! -e node-called ]] || exit 1
+  grep -Fxq stale lib/test-host.inputs
+fi

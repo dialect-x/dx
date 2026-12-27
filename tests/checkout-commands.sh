@@ -18,6 +18,23 @@ bash "$work/tools/test-host.sh" --check
 cp "$work/lib/test-host.inputs" "$work/stamp"
 sed -i 's| ./std/command.dx | |' "$work/lib/test-host.inputs"
 if bash "$work/tools/test-host.sh" --check; then exit 1; fi
+# A draft with a marked example must still run before the native helpers are refreshed.
+(
+  cd "$work/app"
+  CC=false dx test --compiler "$work/lib/dx.wasm" --stdin-file price.dx >examples <<'DX'
+; Returns the test price.
+; @example
+; ```dx
+; (test "price" (= (price) 42))
+; ```
+(fn price [] i32/T 42)
+(test "ordinary" true)
+DX
+  grep -Fxq 'ok price.dx · price' examples
+  grep -Fxq '2 passed, 0 failed, 0 file errors' examples
+  [[ ! -e price.dx ]] || exit 1
+)
+if bash "$work/tools/test-host.sh" --check; then exit 1; fi
 mv "$work/stamp" "$work/lib/test-host.inputs"
 # An unused library edit leaves the helpers current until a helper imports it.
 cp "$work/std/xml.dx" "$work/original.dx"

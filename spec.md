@@ -18,6 +18,7 @@ Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discov
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 Both commands include marked `@example` tests in the dX source.
+On Linux amd64, a checkout can [run these examples](docs/spec/tests.md#unsaved-native-tests) and [start test sessions](docs/spec/tests.md#resident-test-execution) through Wasmtime while its native tools are out of date.
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
 On ARM64, native builds and [provider composition](docs/spec/providers.md#composing-a-guest) require v0.15.0 or a current checkout.
 

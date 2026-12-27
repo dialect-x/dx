@@ -274,7 +274,8 @@ A listing returns names and locations without emitting a module.
 Each run creates fresh test instances.
 Close unused sessions to release the compiler heap even if you only requested listings.
 
-On Linux amd64, rebuild the optional host with `tools/test-host.sh` after updating the compiler tools.
+A Linux amd64 checkout uses the portable session if its optional native test host is out of date.
+Run `tools/test-host.sh --refresh` to update the host after a checkout change.
 For a loose file or a library, the [native session](../../../../../docs/spec/tests.md#resident-test-execution) keeps the compiled suite in memory and runs compile-time expressions through isolated Wasmtime processes.
 Use `dx test --workspace . --stdio app/value.test.dx` to let a library import sibling dependencies inside the workspace.
 A loose test file still resolves local imports under its own directory.

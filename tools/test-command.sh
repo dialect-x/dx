@@ -30,6 +30,23 @@ select_test_reader() {
     [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
   fi
 }
+# Use the portable wrapper and reporter when the native host is absent or stale.
+select_portable_tests() {
+  { fifo_sessions || { linux_tools && [[ $BASH_VERSINFO -ge 5 ]] &&
+      type -P sha256sum >/dev/null; }; } &&
+    type -P wasmtime >/dev/null && scalar_commands || return 1
+  if [[ -f $repo/tools/bootstrap.sh ]]; then
+    # A resident worker formats its own replies and only needs the wrapper.
+    [[ -f $repo/compiler/test-wrapper.dx && ( $resident == 1 || -f $repo/compiler/test-output.dx ) ]] || return 1
+    portable_checkout=1
+  else
+    [[ -f $repo/lib/test-wrapper.wasm && ! -L $repo/lib/test-wrapper.wasm &&
+       -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
+    DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/portable
+  fi
+  source "$repo/tools/test-portable.sh" || return 1
+  portable_tests=1
+}
 # Parse once so focused tests, listings and discovery accept the same options.
 test_request() {
   local list=0 has_page=0 number path root
@@ -109,22 +126,13 @@ test_request() {
     fi
   fi
   if (( ! list )); then
-    if (( find_library && resident )) || [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
-      { fifo_sessions || { linux_tools && [[ $BASH_VERSINFO -ge 5 ]] &&
-          type -P sha256sum >/dev/null; }; } &&
-        { (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; } &&
-        type -P wasmtime >/dev/null && scalar_commands || return 1
-      if [[ -f $repo/tools/bootstrap.sh ]]; then
-        # A resident worker formats its own replies and only needs the wrapper.
-        [[ -f $repo/compiler/test-wrapper.dx && ( $resident == 1 || -f $repo/compiler/test-output.dx ) ]] || return 1
-        portable_checkout=1
-      else
-        [[ -f $repo/lib/test-wrapper.wasm && ! -L $repo/lib/test-wrapper.wasm &&
-           -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
-        DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/portable
-      fi
-      source "$repo/tools/test-portable.sh"
-      portable_tests=1
+    if (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; then
+      select_portable_tests || return 1
+    elif [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then return 1
+    elif (( resident )) && [[ -f $repo/tools/bootstrap.sh ]] &&
+        ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; then
+      # Verify the request parser before handing stdin to a checkout host from an earlier build.
+      select_portable_tests || return 1
     elif [[ ! -f $repo/lib/test-output.wasm || -L $repo/lib/test-output.wasm ]]; then return 1
     fi
     if [[ -n $unsaved || $resident == 1 ]]; then return 0; fi
@@ -304,7 +312,7 @@ run_input_snapshot() (
   local snapshot=$work/stream/$suite_snapshot
   # Markdown fences already have their own scope and padded source coordinates.
   if [[ $label != *.[mM][dD] ]] && ! file_excludes '@example' "$snapshot"; then
-    if read_module_examples "$snapshot" "$work/expanded"; then
+    if read_module_examples "$snapshot" "$work/expanded" "$session_image"; then
       mv -- "$work/expanded" "$snapshot" || exit 1
     elif [[ $? != 3 ]]; then
       printf 'Cannot read test examples in %s\n' "$label" >&2
@@ -328,14 +336,17 @@ run_input_snapshot() (
 )
 # Status 3 tells the caller to compile the original bytes.
 read_module_examples() {
-  local reader=$repo/lib/test-files.wasm
+  local reader=$repo/lib/test-files.wasm snapshot_compiler=${3-}
+  if [[ -z $portable_reader && $portable_checkout == 0 && -f $repo/tools/bootstrap.sh ]] &&
+      ! "$repo/tools/test-host.sh" --check </dev/null 2>/dev/null; then
+    # The caller supplies its pinned compiler when it has already consumed stdin.
+    [[ -n $snapshot_compiler ]] && select_portable_tests && prepare_test_helpers "$snapshot_compiler" </dev/null || return 1
+  fi
   if [[ -n $portable_reader ]]; then reader=$portable_reader
   elif (( portable_checkout )); then
     local compiler_choice=default run_module
     prepare_compiler_tool "$portable_image" test-files tools </dev/null || return 1
     reader=$run_module
-  elif [[ -f $repo/tools/bootstrap.sh ]]; then
-    [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || return 1
   fi
   [[ -f $reader && ! -L $reader ]] || return 1
   "${wasm_runner[@]}" "$reader" --module <"$1" >"$2" 2>/dev/null

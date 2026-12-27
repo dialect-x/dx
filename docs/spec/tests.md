@@ -161,6 +161,10 @@ The compiler reads a private snapshot through a separate directory grant so stan
 The reporter uses that same snapshot for failure excerpts.
 The launcher never reads or updates saved test records for these requests.
 
+When an unsaved dX suite contains `@example`, a Linux amd64 checkout checks the native helpers before extracting examples.
+If the helpers are stale, the [launcher](../../tools/test-command.sh) builds the portable helpers with the selected compiler and reuses the captured source.
+The same check applies to the saved suite when its dependency comes from stdin.
+
 Use `dx test --stdin-import MODULE.dx SUITE.dx` to run a single saved suite against a [revised dependency](commands.md#checking-a-change-to-an-imported-module).
 The same workspace, library search and import restrictions apply as for `dx check --stdin-import`.
 The runner snapshots the suite separately from the replacement so a failed assertion quotes the expression the compiler saw.
@@ -433,6 +437,9 @@ The [comparison checks](../../tests/test-host.mjs) run with Node blocked and com
 ## Resident test execution
 
 On Linux amd64, the native test host retains the active module for `dx test --stdio FILE.dx`.
+A checkout [verifies the executable](../../tools/test-host.sh) once before handing it the request stream.
+If the executable is stale, the [portable session](../../tests/commands/checkout-session.sh) reads the first request and all subsequent requests.
+Run `tools/test-host.sh --refresh` to update the local host and helpers.
 With `--workspace DIR`, the native host grants the workspace to libraries and the entry directory to loose files.
 The host checks the manifest beside the entry on every request and keeps the original directory grants for the whole session.
 The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on each request and retains the test table's source ranges.
