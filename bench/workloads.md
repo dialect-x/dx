@@ -44,13 +44,17 @@ Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.s
 
 Run `./dx run bench/json-read.dx` to measure the [JSON parser](../docs/spec/json.md).
 The [driver](json-read.dx) prepares all input text before timing.
-It reads the short document 4,096 times per sample and each larger input once.
+It parses the short document 4,096 times per sample and each larger document once.
 The wide cases include repeated keys, escaped strings and numbers with exponents.
 The deepest inputs contain 8,192 arrays or 4,096 alternating pairs of arrays and objects.
 The [sample helper](sample.dx) reports the median of 15 samples in milliseconds after four warmups.
-After each sample the driver serializes the final tree and compares the entire compact document outside the timed interval.
+After each parse sample the driver serializes the final tree and compares the entire compact document outside the timed interval.
+The string validation cases check the offset after the closing quote.
+Each sample skips a short escaped string 32,768 times or a long string four times.
+The long strings contain consecutive escapes or escapes interleaved with plain text.
 
-Run `tests/run-wasm.sh json` for the [fixed heap check](../tests/wasm/json/provider.dx) with 65,536 singleton arrays and no garbage collection.
+Run `tests/run-wasm.sh json` for the [fixed heap checks](../tests/wasm/json/provider.dx) with 65,536 singleton arrays in 5 MiB and 65,536 escaped backslashes in 384 KiB.
+Both checks disable garbage collection.
 
 ## JSON writing
 
