@@ -141,7 +141,8 @@ if [[ $OSTYPE == darwin* ]]; then
   cat > "$work/bin/wasmtime" <<'SH'
 #!/bin/bash
 case " $* " in
-  *' --entry lookup.dx build '*|*' --entry compiler/lookup.dx build '*)
+  # Rebuilding with build-inputs is just as expensive as a plain build.
+  *' --entry lookup.dx build'*|*' --entry compiler/lookup.dx build'*)
     echo 'Unexpected compiler rebuild' >> "$DX_UNEXPECTED"
     exit 91 ;;
 esac
