@@ -86,6 +86,32 @@ def wit_index(directory):
     matches(r"Expected a versioned WIT package", run(1, "deps", "--wit", "viewport"))
 
 
+def input_batches(directory, wit):
+    # Check the first and last imports in a workspace larger than one validation batch.
+    app = directory / "app/motion"
+    shutil.copytree("app/motion", app)
+    shutil.copytree(wit, directory / wit)
+    parts = [app / f"part-{i}.dx" for i in range(67)]
+    source = b"(fn value [] i32/T 1)\n"
+    for part in parts:
+        put(part, source)
+    main = app / "motion.dx"
+    imports = "".join(f"(import {part.stem})\n" for part in parts)
+    main.write_bytes(imports.encode() + main.read_bytes())
+    run = launcher(app, os.environ)
+    hit = warm_launcher(directory, app)
+    flags = ("check", "--workspace", "../..", "--target", "motion")
+    run(0, *flags)
+    hit(0, *flags)
+    for part in (parts[0], parts[-1]):
+        before = part.stat()
+        part.write_bytes(source.replace(b"1", b"x"))
+        os.utime(part, ns=(before.st_atime_ns, before.st_mtime_ns))
+        assert part.name in run(1, *flags)
+        part.write_bytes(source)
+        hit(0, *flags)
+
+
 def targets(directory, wit, world, component):
     root = directory / "workspace"
     app = root / "app"
@@ -3719,6 +3745,7 @@ def check_all(directory):
     embedded = exec_checked("wasm-tools", "component", "embed", "--world", world, wit, core)
     exec_checked("wasm-tools", "component", "new", "-", "-o", component, input=embedded)
     exec_checked("wasm-tools", "validate", component)
+    input_batches(directory / "many inputs 🌱", wit)
     targets(directory, wit, world, component)
     pinned_target(directory / "pinned", wit, world, component)
     package_wit_dependencies(directory / "package WIT dependencies")
