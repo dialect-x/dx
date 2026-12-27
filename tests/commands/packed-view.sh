@@ -31,7 +31,7 @@ if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 PATH="$repo:$PATH" DX_COMPILER="$compiler" check_order_example
 
 # Keep each session open while only the imported method implementation changes.
-(
+check_order_edits() (
   cd -P -- "$work/order example"
   work=$PWD
   source "$repo/tests/stdio-session.sh"
@@ -104,6 +104,7 @@ DX
   done
   stop_session
 )
+check_order_edits
 
 query() {
   invoke 0 "$1" "$client" "$2" "$3"
