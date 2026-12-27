@@ -1,21 +1,21 @@
 (import std/option)
 (import std/result)
 
-(fn/private encode-into [(data byte-array/T) (digits text/T) (out (array/T i32/T)) (at i32/T)] text/T
-  (if (= at (byte-array/length data)) (text/from-code-units out 0 (array/length out))
+(fn/private encode-into [(data byte-array/T) (digits text/T) (out u16-array/T) (at i32/T)] text/T
+  (if (= at (byte-array/length data)) (ref/cast text/T out)
     (let/* [
       (byte (byte-array/get data at))
       (pos (* 2 at))]
       (do
-        (array/set out pos (text/code-unit-at digits (i32/>>> byte 4)))
-        (array/set out (+ pos 1) (text/code-unit-at digits (i32/& byte 15)))
+        (u16-array/set out pos (text/code-unit-at digits (i32/>>> byte 4)))
+        (u16-array/set out (+ pos 1) (text/code-unit-at digits (i32/& byte 15)))
         (encode-into data digits out (+ at 1))))))
 
 ; Encodes every byte as two lowercase hexadecimal digits.
 ; @param uppercase Selects uppercase letters A through F.
 (fn encode [(data byte-array/T) (uppercase bool/T :default false)] text/T
   (let digits (if uppercase "0123456789ABCDEF" "0123456789abcdef")
-    (encode-into data digits (array/new-default i32/T (* 2 (byte-array/length data))) 0)))
+    (encode-into data digits (u16-array/repeat 0 (* 2 (byte-array/length data))) 0)))
 
 (fn/private digit [(unit i32/T)] i32/T
   (match unit

@@ -1,4 +1,5 @@
 (import std/byte-array)
+(import std/hex)
 (import std/option)
 
 ; Allocates the buffer shared with the caller.
@@ -54,3 +55,7 @@
 ; Writes a wide word if the entire field fits.
 (fn write64 [(b byte-array/T) (i i32/T) (little bool/T) (v i64/T)] bool/T
   (if little (byte-array/write-i64-le b i v) (byte-array/write-i64-be b i v)))
+
+; Counts the two ASCII digits emitted for each of 262,144 source bytes.
+(fn dense-hex [] i32/T
+  (text/code-unit-length (hex/encode (byte-array/repeat 175 262144) :uppercase true)))
