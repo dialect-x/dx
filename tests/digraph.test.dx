@@ -2,6 +2,8 @@
 (import std/bool)
 (import std/digraph)
 (import std/iter)
+(import std/equal)
+(import std/hash)
 
 (test "multiple starts precede shared neighbors and ignore duplicates and absent keys"
   (let/* [
@@ -15,6 +17,58 @@
       (match (array/of-iter (digraph/breadth-first-many graph starts)) ((:array 3 1 4 2) true) (_ false))
       (match (array/of-iter (digraph/reverse-breadth-first-many graph starts)) ((:array 3 1 2 4) true) (_ false))
       (= (array/length (array/of-iter (digraph/breadth-first-many graph (array/literal i32/T)))) 0))))
+
+(fn/private edits [(backward bool/T)] bool/T
+  (let/* [
+    (graph ((digraph/create i32/T)))
+    (edge (lambda [(a i32/T) (b i32/T)] bool/T
+      (if backward (digraph/connect graph b a) (digraph/connect graph a b))))
+    (_ (edge 0 1))
+    (starts (array/literal i32/T 99 0 0))
+    (nodes (if backward (digraph/reverse-breadth-first-many graph starts)
+      (digraph/breadth-first-many graph starts)))]
+    (do
+      (array/set starts 1 1)
+      (digraph/add-node graph 99)
+      (edge 0 2)
+      (and
+        (match (iter/next nodes) ((Some 0) true) (_ false))
+        (edge 0 3)
+        (edge 1 4)
+        (match (array/of-iter nodes) ((:array 1 2 4) true) (_ false))
+        (edge 4 5)
+        (match (iter/next nodes) ((None) true) (_ false))))))
+
+(test "walks capture the starts once and read each node's edges when pulled"
+  (and (edits false) (edits true)))
+
+(struct/private Key [(mut visit (-> unit/T))])
+
+(fn/private same [(left Key) (right Key)] bool/T (ref/same left right))
+(fn/private code [(key Key)] i32/T (do (apply (get key visit)) 0))
+(impl equal/Eq Key (equal same))
+(impl hash/Hash Key (hash code))
+
+(test "adding an edge while hashing a neighbor does not extend the current scan"
+  (let/* [
+    (graph ((digraph/create Key)))
+    (root (new Key (lambda [] ())))
+    (first (new Key (lambda [] ())))
+    (later (new Key (lambda [] ())))
+    (_ (digraph/connect graph root first))
+    (nodes (digraph/breadth-first graph root))]
+    (do
+      (set first visit (lambda []
+        (do
+          (set first visit (lambda [] ()))
+          (digraph/connect graph root later)
+          ())))
+      (and
+        (match (array/of-iter nodes)
+          ((:array a b) (and (ref/same a root) (ref/same b first)))
+          (_ false))
+        (= (digraph/out-degree graph root) 2)
+        (= (array/length (array/of-iter (digraph/breadth-first graph root))) 3)))))
 
 (fn/private reaches [(graph (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T
   (iter/any (digraph/breadth-first graph a) (lambda [key] (= key b))))

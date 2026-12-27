@@ -57,6 +57,8 @@ Include sizes just beyond a growth boundary to expose extra copies.
 For a bounded snapshot, [test the same heap limit](../../../tests/wasm/iterators/map.dx) with a dense result and a large request that can reach only one item.
 Place the only reachable member in the first and last eligible buckets in separate runs.
 Check that a later collision chain can still fill the result after a sparse start.
+For [graph walks](../../../tests/wasm/trees/walk.dx), check a long cycle and a dense graph separately with the same heap limit.
+Keeping the old queue can pass the dense case and copying each neighbor list can pass the cycle.
 For [malformed UTF-16 tests](../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
 When skipping a [shared prefix](../../../tests/text.test.dx), include a string that ends with the high surrogate of a pair in the other string.

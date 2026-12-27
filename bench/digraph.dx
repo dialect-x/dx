@@ -1,0 +1,56 @@
+(import sample)
+(import std/digraph)
+(import std/iter)
+(import std/text)
+
+(fn/private chain [(n i32/T) (star bool/T)] (digraph/T i32/T)
+  (let graph ((digraph/create i32/T))
+    (do
+      (iter/for-each (iter/range 1 n) (lambda [i]
+        (if star
+          (do (digraph/connect graph 0 i) (digraph/connect graph i 0) ())
+          (do (digraph/connect graph (- i 1) i) ()))))
+      graph)))
+
+(fn/private ring [(n i32/T) (degree i32/T)] (digraph/T i32/T)
+  (let graph ((digraph/create i32/T))
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (iter/for-each (iter/range 1 (+ degree 1)) (lambda [k]
+          (do (digraph/connect graph i (i32/rem-unsigned (+ i k) n)) ())))))
+      graph)))
+
+(fn/private batch [(run (-> i32/T)) (rounds i32/T)] i32/T
+  (let value (run)
+    (if (= rounds 1) value (batch run (- rounds 1)))))
+
+(fn/private measure [(name text/T) (rounds i32/T) (expected i32/T) (run (-> i32/T))] unit/T
+  (sample/measure name (lambda [] (batch run rounds)) (lambda [actual] (= actual expected))))
+
+(fn/private total [(items (iter/T i32/T))] i32/T
+  (iter/fold items 0 (lambda [sum key] (+ sum (+ key 1)))))
+
+(fn/private check [(name text/T) (graph (digraph/T i32/T)) (rounds i32/T) (pulls i32/T) (groups i32/T)] unit/T
+  (let/* [
+    (n (digraph/size graph))
+    (expected (i32/>> (* n (+ n 1)) 1))]
+    (do
+      (measure (text/format name "-first") pulls 0 (lambda []
+        (match (iter/next (digraph/breadth-first graph 0)) ((Some key) key) (_ (trap)))))
+      (measure (text/format name "-forward") rounds expected
+        (lambda [] (total (digraph/breadth-first graph 0))))
+      (measure (text/format name "-reverse") rounds expected
+        (lambda [] (total (digraph/reverse-breadth-first graph (- n 1)))))
+      (measure (text/format name "-connected") rounds (if (= groups 1) 1 0)
+        (lambda [] (if (digraph/is-strongly-connected graph) 1 0)))
+      (measure (text/format name "-components") rounds groups
+        (lambda [] (digraph/component-count (digraph/strongly-connected-components graph)))))))
+
+; Times partial and complete graph traversals after constructing each graph.
+(fn main [] unit/T
+  (do
+    (check "single" (ring 1 1) 512 4096 1)
+    (check "chain" (chain 2048 false) 4 4096 2048)
+    (check "star" (chain 2048 true) 4 4 1)
+    (check "ring" (ring 2048 3) 4 2048 1)
+    (check "dense" (ring 256 96) 2 256 1)))

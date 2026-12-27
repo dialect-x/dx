@@ -150,6 +150,19 @@ The last case replaces one invalid lead byte per output character.
 
 Use `tests/run-wasm.sh utf8` for [all scalar values](../tests/wasm/utf8/exchange.dx) and [incremental and replacement checks](../tests/wasm/utf8/check.dx).
 
+## Graph walks
+
+Run `./dx run --allow-clock bench/digraph.dx` to time [breadth-first walks](../std/digraph.dx) in both directions.
+The [driver](digraph.dx) builds a self-loop, a chain, a bidirectional star and two rings before timing each graph.
+The chain, star and first ring have 2,048 nodes.
+The rings have three outgoing edges per node and 96 edges per node respectively, with only 256 nodes in the denser ring.
+
+The first pull includes discovering all neighbors of the start.
+A complete walk sums the node numbers plus one so that skipping node zero changes the sum.
+The other batches check strong connectivity and count components.
+The component count uses separate depth-first passes as a control.
+The [heap checks](../tests/wasm/trees/walk.dx) walk a cycle and a complete graph in separate instances with collection disabled.
+
 ## Map previews
 
 Run `./dx run --allow-clock bench/map-preview.dx` to time [map](../std/map.dx), [set](../std/set.dx), [graph](../std/digraph.dx) and [radix trie](../std/radix-trie.dx) snapshots.
