@@ -1580,8 +1580,22 @@
         (vector/push names (get item name)) ()))))
     (hint (match (suggestion/unique name (array/of-vector names))
       ((Some candidate) (text/format ". Did you mean '" candidate "'?"))
-      ((None) "")))]
+      ((None) (field-hint scope token name usage))))]
     (unbound scope token name hint)))
+
+(fn/private field-hint [(scope Scope) (token reader/Form) (name text/T) (usage NameUse)] text/T
+  (match usage
+    ((Value)
+      (match (text/split-once name ".")
+        ((Some [receiver field]) :when (and (! (text/= receiver "")) (! (text/= field ""))
+          (! (text/contains name "/")) (! (text/contains field ".")))
+          (match (local scope receiver)
+            ((non-null {type (Known type)}) :when (result/is-ok
+              (record/lookup (get scope context) (get scope owner) type (get scope source) token field false))
+              (text/format ". Use (get " receiver " " field ") to read the field"))
+            (_ "")))
+        (_ "")))
+    (_ "")))
 
 (fn/private declared-target [(scope Scope) (token reader/Form) (name text/T)] (result/T Target signature/Error)
   (let/* [

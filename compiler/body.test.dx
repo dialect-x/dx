@@ -267,6 +267,21 @@
     (reports "(fn f [(count (FnRef i32/T)) (court i32/T)] i32/T coust)"
       "unbound name 'coust'")))
 
+(test "record access helps only with a readable field of the visible local"
+  (and
+    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T p.x)"
+      "input.dx:1:44: unbound name 'p.x'. Use (get p x) to read the field" true)
+    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T p.missing)"
+      "unbound name 'p.missing'")
+    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T (let p 2 p.x))"
+      "unbound name 'p.x'")
+    (reports "(namespace n (struct/opaque R [(x i32/T)])) (fn f [(p n/R)] i32/T p.x)"
+      "unbound name 'p.x'")
+    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T (p.x))"
+      "unbound name 'p.x'")
+    (reports "(struct R [(x i32/T)]) (fn f [(p R) (p-x i32/T)] i32/T p.x)"
+      "unbound name 'p.x'. Did you mean 'p-x'?")))
+
 (test "explicit type arguments restrict suggestions to generic aliases"
   (and
     (reports "(fn f [(count (-> i32/T))] i32/T ((cont i32/T)))" "unbound name 'cont'")
