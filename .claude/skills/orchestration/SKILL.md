@@ -51,8 +51,9 @@ Before merging a compiler or standard library change, run [the offline help chec
 If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../tests/offline-help.sh) with Bash.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
 Include sizes just beyond a growth boundary to expose extra copies.
-For [malformed UTF-16 parser tests](../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
-Using `text/format` on an isolated surrogate can trap before the parser runs.
+For [malformed UTF-16 tests](../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
+Using `text/format` on an isolated surrogate can trap before the call under test.
+When skipping a [shared prefix](../../../tests/text.test.dx), include a string that ends with the high surrogate of a pair in the other string.
 When removing [text copies](../../../tests/text.test.dx), compare `ref/same` as well as contents on misses and empty inputs.
 Callers can observe sharing through a packed array reference.
 When changing [literal comparisons](../../../bench/workloads.md#literal-matching), time misses at each end as well as complete matches.

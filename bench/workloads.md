@@ -40,6 +40,14 @@ The relative path cases compare one call per target with reusing a prepared base
 Each line reports median batch milliseconds over 15 samples after four warmups.
 Every sample checks each path after the clock stops.
 
+## Spelling suggestions
+
+Run `./dx run --allow-clock bench/one-edit.dx` to time [single edits](../std/text.dx) on short names and longer shared prefixes and suffixes.
+The [driver](one-edit.dx) includes insertions, deletions, swaps and rejected candidates.
+It also exercises paired and unpaired UTF-16 units.
+Each line reports median batch milliseconds across 15 samples after four warmups.
+Every sample checks each decision after timing.
+
 ## Literal replacement
 
 Run `./dx run --allow-clock bench/replace.dx` to time [literal replacement](../std/text.dx) on 131,072 UTF-16 code units.

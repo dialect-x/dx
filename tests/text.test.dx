@@ -540,6 +540,25 @@
     (! (text/one-edit-apart "🍋🍋" "🍋🍋"))
     (! (text/one-edit-apart "a🍋b" "a🍊c"))))
 
+(test "one edit can swap two supplementary characters but cannot change a later unit as well"
+  (and (text/one-edit-apart "go🙂𐍋" "go𐍋🙂")
+    (! (text/one-edit-apart "go🙂𐍋a" "go𐍋🙂b"))
+    (text/one-edit-apart "go🍋𐍋" "go𐍋🍋")
+    (text/one-edit-apart "go🙂x" "go🙂𐍋x")
+    (text/one-edit-apart "go🙂𐍋x" "go🙂x")))
+
+(test "one edit restores a split pair even at the end of a raw prefix"
+  (let/* [
+    (high (ref/cast text/T (units/literal 55357)))
+    (inserted (ref/cast text/T (units/literal 55357 56898 55357)))
+    (isolated (ref/cast text/T (units/literal 55357 97)))
+    (changed (ref/cast text/T (units/literal 55357 98)))]
+    (and (text/one-edit-apart high inserted)
+      (text/one-edit-apart inserted high)
+      (text/one-edit-apart high "🙂")
+      (text/one-edit-apart isolated changed)
+      (! (text/one-edit-apart isolated "🙂b")))))
+
 (test "Levenshtein counts substitutions and charges twice for a swap"
   (and (= (text/levenshtein "plan" "plants") 2)
     (= (text/levenshtein "" "🍋λ") 2)
