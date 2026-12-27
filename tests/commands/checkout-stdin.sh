@@ -16,6 +16,15 @@ esac
 exec "$RUNTIME" "$@"
 EOF
 chmod +x bin/wasmtime
+if [[ $OSTYPE == darwin* ]]; then
+  # Both helpers must publish their proofs even when cp cannot stat a descriptor.
+  {
+    echo '#!/bin/bash'
+    echo 'for arg; do [[ $arg != /dev/fd/* ]] || exit 92; done'
+    printf 'exec %q "$@"\n' "$(type -P cp)"
+  } >bin/cp
+  chmod +x bin/cp
+fi
 export PATH="$work/bin:$PATH"
 suite='(test "cold" (= (compile (+ 1 1)) 2))'
 check() {
