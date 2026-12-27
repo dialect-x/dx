@@ -59,6 +59,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [CSV reading](workloads.md#csv-reading) compares complete reads with validation after a row limit.
 - [CSV writing](workloads.md#csv-writing) compares plain records, quoted fields and dense escapes.
 - [UTF-8 decoding](workloads.md#utf-8-decoding) measures strict, streaming and lossy decoding and scalar counts.
+- [Map previews](workloads.md#map-previews) compare bounded and complete snapshots of hash collections.
 - [Bitset previews](workloads.md#bitset-previews) time dense, sparse and truncated snapshots.
 - [Array filters](workloads.md#array-filters) compare scalar, indexed, projected and reference results at several match rates.
 - [Checked array reads](workloads.md#checked-array-reads) alternate two hits and two misses in a tail loop.

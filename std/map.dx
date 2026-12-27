@@ -206,63 +206,94 @@
     (if (ref/is-null chain) (variant _ None)
       (variant _ Some (get (ref/require-non-null chain) value)))))
 
-(fn/private (copy-chain K V Item) [(chain (Chain K V)) (out (array/T Item)) (at i32/T)
-  (project (-> (Entry K V) Item))] i32/T
-  (if (ref/is-null chain) at
-    (let entry (ref/require-non-null chain)
-      (do (array/set out at (project entry))
-        (copy-chain (get entry next) out (+ at 1) project)))))
+; Returns the first occupied bucket in the scan or its exclusive end.
+(fn/private (first-bucket K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)] i32/T
+  (if (= i end) i
+    (if (ref/is-null (array/get buckets i)) (first-bucket buckets (+ i 1) end) i)))
 
-(fn/private (copy-buckets K V Item) [(buckets (array/T (Chain K V))) (bucket i32/T) (out (array/T Item))
-  (at i32/T) (project (-> (Entry K V) Item))] (array/T Item)
-  (if (= bucket (array/length buckets)) out
-    (let next (copy-chain (array/get buckets bucket) out at project)
-      (copy-buckets buckets (+ bucket 1) out next project))))
+; A full snapshot stops at the last entry even when many empty buckets follow.
+(fn/private (copy-all K V Item) [(buckets (array/T (Chain K V))) (bucket i32/T) (chain (Chain K V))
+  (out (array/T Item)) (at i32/T) (project (-> (Entry K V) Item))] (array/T Item)
+  (if (= at (array/length out)) out
+    (if (ref/is-null chain)
+      (copy-all buckets (+ bucket 1) (array/get buckets bucket) out at project)
+      (let entry (ref/require-non-null chain)
+        (do
+          (array/set out at (project entry))
+          (copy-all buckets bucket (get entry next) out (+ at 1) project))))))
 
-(fn/private (snapshot K V Item) [(table (T K V)) (bucket i32/T) (project (-> (Entry K V) Item))] (array/T Item)
+(fn/private (snapshot K V Item) [(table (T K V)) (project (-> (Entry K V) Item))] (array/T Item)
   (if (= (size table) 0) (array/literal Item)
     (let/* [
       (buckets (get table buckets))
-      (chain (array/get buckets bucket))]
-      (if (ref/is-null chain) (snapshot table (+ bucket 1) project)
-        (let/* [
-          (first (ref/require-non-null chain))
-          (out (array/repeat (project first) (size table)))
-          (next (copy-chain (get first next) out 1 project))]
-          (copy-buckets buckets (+ bucket 1) out next project))))))
+      (bucket (first-bucket buckets 0 (array/length buckets)))
+      (first (ref/require-non-null (array/get buckets bucket)))
+      (out (array/repeat (project first) (size table)))]
+      (copy-all buckets (+ bucket 1) (get first next) out 1 project))))
 
 ; Snapshots keys without requiring an ordering.
 ; @returns a fresh array in unspecified order.
 (fn (keys-unsorted K V) [(table (T K V))] (array/T K)
-  (snapshot table 0 (lambda [(entry (Entry K V))] K (get entry key))))
+  (snapshot table (lambda [(entry (Entry K V))] K (get entry key))))
 
 ; Inspects all mappings without sorting them.
 ; @returns a snapshot of key and value pairs in unspecified order.
 (fn (entries-unsorted K V) [(table (T K V))] (array/T (pair/T K V))
-  (snapshot table 0 (lambda [(entry (Entry K V))] (pair/T K V)
+  (snapshot table (lambda [(entry (Entry K V))] (pair/T K V)
     (pair/make (get entry key) (get entry value)))))
 
-; Bound occupied chains and empty stretches independently after removals.
-(fn/private (preview-from K V) [(buckets (array/T (Chain K V))) (bucket i32/T) (chain (Chain K V))
-  (limit i32/T) (out (vector/T (pair/T K V)))] unit/T
-  (if (>= (vector/length out) limit) ()
+; Uses the first item to initialize the new slots even for non-nullable elements.
+(fn/private (resize-preview Item) [(items (array/T Item)) (keep i32/T) (size i32/T)] (array/T Item)
+  (let out (array/repeat (array/get items 0) size)
+    (do (array/copy out 0 items 0 keep) out)))
+
+; Keeps the bounded scan separate so complete snapshots can skip the growth checks.
+(fn/private (fill-preview K V Item) [(buckets (array/T (Chain K V))) (bucket i32/T) (end i32/T)
+  (chain (Chain K V)) (out (array/T Item)) (at i32/T) (count i32/T) (project (-> (Entry K V) Item))] (array/T Item)
+  (if (= at count) out
     (if (ref/is-null chain)
-      (if (or (= bucket (array/length buckets)) (and (>= bucket 64) (>= bucket limit))) ()
-        (preview-from buckets (+ bucket 1) (array/get buckets bucket) limit out))
-      (let item (ref/require-non-null chain)
-        (do (vector/push out (pair/make (get item key) (get item value)))
-          (preview-from buckets bucket (get item next) limit out))))))
+      (if (= bucket end)
+        (if (= at (array/length out)) out (resize-preview out at at))
+        (fill-preview buckets (+ bucket 1) end (array/get buckets bucket) out at count project))
+      (let/* [
+        (entry (ref/require-non-null chain))
+        (items (if (< at (array/length out)) out
+          (resize-preview out at (if (> at (- count at)) count (* at 2)))))]
+        (do
+          (array/set items at (project entry))
+          (fill-preview buckets bucket end (get entry next) items (+ at 1) count project))))))
+
+(fn/private (project-preview K V Item) [(table (T K V)) (limit i32/T) (project (-> (Entry K V) Item))] (array/T Item)
+  (if (or (<= limit 0) (= (size table) 0)) (array/literal Item)
+    (let/* [
+      (buckets (get table buckets))
+      (budget (if (< limit 64) 64 limit))
+      (end (if (< budget (array/length buckets)) budget (array/length buckets)))
+      (bucket (first-bucket buckets 0 end))]
+      (if (= bucket end) (array/literal Item)
+        (let/* [
+          (first (ref/require-non-null (array/get buckets bucket)))
+          (count (if (< limit (size table)) limit (size table)))
+          ; A partial scan can end with many entries outside the visited buckets.
+          (capacity (if (and (< end (array/length buckets)) (> count 64)) 64 count))
+          (out (array/repeat (project first) capacity))]
+          (fill-preview buckets (+ bucket 1) end (get first next) out 1 count project))))))
 
 ; Returns a snapshot of at most `limit` entries in the order of `entries-unsorted`.
 ; Reads at most `max(64, limit)` buckets without hashing or comparing keys.
 ; A sparse table can yield fewer entries or none.
 ; A nonpositive limit gives an empty array.
 (fn (preview K V) [(table (T K V)) (limit i32/T)] (array/T (pair/T K V))
-  (if (or (<= limit 0) (= (size table) 0)) (array/literal (pair/T K V))
-    (let out ((vector/create (pair/T K V)))
-      (do
-        (preview-from (get table buckets) 0 (ref/null (Entry K V)) limit out)
-        (array/of-vector out)))))
+  (project-preview table limit (lambda [(entry (Entry K V))] (pair/T K V)
+    (pair/make (get entry key) (get entry value)))))
+
+; Returns keys in the same order and within the same scan limits as `preview`.
+(fn (preview-keys K V) [(table (T K V)) (limit i32/T)] (array/T K)
+  (project-preview table limit (lambda [(entry (Entry K V))] K (get entry key))))
+
+; Returns values in the same order and within the same scan limits as `preview`.
+(fn (preview-values K V) [(table (T K V)) (limit i32/T)] (array/T V)
+  (project-preview table limit (lambda [(entry (Entry K V))] V (get entry value))))
 
 ; Obtains a deterministic list of keys.
 ; @returns a fresh array sorted in ascending order.

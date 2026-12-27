@@ -239,6 +239,11 @@ A nonpositive limit returns an empty array.
 The scan stops after at most `max(64, limit)` buckets, so a sparse table can yield fewer entries or none.
 Subtract the array length from `map/size` or `set/size` to count the omitted entries.
 
+Use `map/preview-keys` or `map/preview-values` to snapshot just one column without creating pairs.
+Both use the same limits and order as `map/preview`.
+Keys and values at the same index correspond as long as the table stays unchanged between calls.
+Editing a returned array leaves the table intact.
+
 ```dx
 (import std/map)
 (import std/set)
@@ -253,6 +258,8 @@ Subtract the array length from `map/size` or `set/size` to count the omitted ent
       (set/insert players "Ben")
       (and
         (match (map/preview scores 1) ((:array ["Ada" 7]) true) (_ false))
+        (match (map/preview-keys scores 1) ((:array "Ada") true) (_ false))
+        (match (map/preview-values scores 1) ((:array 7) true) (_ false))
         (= 1 (- (set/size players) (array/length (set/preview players 1))))))))
 ```
 

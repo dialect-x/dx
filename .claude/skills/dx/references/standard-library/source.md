@@ -41,7 +41,7 @@ The [lookup benchmark](../../../../../bench/workloads.md#stored-prefix-lookup) c
 
 Use `(trie/preview routes limit)` to inspect up to `limit` distinct keys without querying a specific path.
 The snapshot lists stored prefixes before their extensions and leaves sibling order unspecified.
-It visits at most `max(64, limit)` nodes including the root and bounds each branch scan with `map/preview`.
+It visits at most `max(64, limit)` nodes including the root and bounds each branch scan with `map/preview-values`.
 A sparse or deep trie can yield fewer keys or none.
 A nonpositive limit gives an empty array.
 
