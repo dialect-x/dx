@@ -19,6 +19,41 @@ cd ..
 [[ -d 'keep me' && ! -e node-called ]] || exit 1
 left=$(find 'temporary files' "$DX_CACHE_DIR" -name '.dx-tool-*' -o -name '.run.*')
 [[ -z $left ]] || { echo "Leaked temporary paths: $left" >&2; exit 1; }
+# Cleanup alone cannot show that the launcher honored a private TMPDIR.
+# Observe the actual directory while preserving the value granted to the guest.
+mkdir trace
+ln -s 'temporary files' './-scratch link'
+cat >trace/mktemp <<'SH'
+#!/usr/bin/env bash
+dir=$("$REAL_MKTEMP" "$@") || exit $?
+if [[ $dir == /* && ${dir%/*} -ef $EXPECT_TEMP ]]; then printf '%s\n' "$dir" >>"$TEMP_LOG"; fi
+printf '%s\n' "$dir"
+SH
+chmod +x trace/mktemp
+cat >where.dx <<'DX'
+(import std/cli)
+; Prints the temporary directory spelling passed by the caller.
+(fn main [] unit/T
+  (match (cli/env "TMPDIR") ((Some value) (cli/println value)) (_ (trap))))
+DX
+host_mktemp=$(type -P mktemp)
+for tmp in "$work/temporary files" '-scratch link'; do
+  TMPDIR="$tmp" EXPECT_TEMP="$work/temporary files" TEMP_LOG="$work/allocated" \
+    REAL_MKTEMP="$host_mktemp" PATH="$work/trace:$PATH" \
+    invoke 0 "$tmp"$'\n' run --compiler "$compiler" --env TMPDIR where.dx
+  if [[ ! -s allocated || -s err ]]; then
+    echo "Expected a temporary directory inside $tmp" >&2
+    cat err >&2
+    exit 1
+  fi
+  rm allocated
+done
+TMPDIR='-scratch link' invoke 0 $'i32/T\n' eval --compiler "$compiler" --type '(+ 1 2)'
+[[ ! -s err ]] || exit 1
+rm './-scratch link'
+rmdir 'temporary files'
+TMPDIR="$work/absent" invoke 1 '' run --compiler "$compiler" --env TMPDIR where.dx
+[[ ! -e absent && -s err ]] || exit 1
 if "$verified" && (( BASH_VERSINFO < 5 )); then exit 0; fi
 mkdir consumer provider
 printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/lib.dx

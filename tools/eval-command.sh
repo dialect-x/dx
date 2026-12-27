@@ -468,10 +468,8 @@ expression_query() {
     fi
   fi
   if [[ -n $terminal || -f $repo/tools/bootstrap.sh ]] || (( ! ${#runtime[@]} )); then
-    [[ ${TMPDIR:-/tmp} == /* ]] && commands_available mktemp rm cat || return 0
-    work=$(mktemp -d 2>/dev/null) || return 0
+    commands_available mktemp rm cat && stream_work || return 0
     dx_eval_verifier=
-    cleanup_on_exit "$work"
     trap 'if [[ -n $dx_eval_verifier ]]; then wait "$dx_eval_verifier" || :; fi; cleanup_directories' EXIT
     if [[ -f $repo/tools/bootstrap.sh ]] && (( ${#runtime[@]} )); then
       # The native host and the checkout compiler have independent inputs.

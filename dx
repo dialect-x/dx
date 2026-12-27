@@ -499,9 +499,17 @@ cached_inputs() {
     fi
   fi
 }
-stream_work() {
-  work=$(exec mktemp -d "${1:-${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX}" 2>/dev/null) || return 1
+# Keep relative temporary roots anchored to the caller when a command changes directories.
+dx_temp_root=${TMPDIR:-/tmp}
+if [[ $dx_temp_root != /* ]]; then dx_temp_root=$PWD/$dx_temp_root; fi
+# An explicit template also honors TMPDIR on macOS, where bare mktemp can ignore it.
+create_work() {
+  work=$(exec mktemp -d "${1:-${dx_temp_root%/}/.dx-tool-XXXXXXXX}") || return 1
   cleanup_on_exit "$work"
+}
+# Optional streams can fall back without exposing a failed allocation.
+stream_work() {
+  create_work "$@" 2>/dev/null
 }
 # An optional hint selects a proof and may belong to another checkout.
 entry_hint() {
@@ -1914,8 +1922,7 @@ package_index_command() (
   local compiler=$1 root=$2 dir=$3 nickname=${4-} graph library directory wit manifests pin destination index separator=
   local target world target_wit slot count run_module= work field
   local -a identity=() git=() contracts=()
-  work=$(mktemp -d)
-  cleanup_on_exit "$work"
+  create_work || exit 1
   provider_dependency_query "$compiler" "$root" "$dir" --package-index "$nickname" >"$work/frame"
   source "$repo/tools/component-command.sh"
   prepare_component_reader component-report "$compiler"
@@ -2326,8 +2333,7 @@ if [[ $mode == inspect || $prebuilt == 1 ]]; then
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The restricted linker currently supports Linux x86-64.' >&2; exit 2; }
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   [[ -f $sdk/lib/libwasmtime.so ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
-  work=$(mktemp -d)
-  cleanup_on_exit "$work"
+  create_work || exit 1
   "${CC:-cc}" -O2 -I"$sdk/include" "$repo/tools/capability-host.c" "$sdk/lib/libwasmtime.so" -Wl,-rpath,"$sdk/lib" -ldl -o "$work/host"
   "$work/host" "$mode" "$@"
   exit
@@ -3095,9 +3101,10 @@ if [[ $entry == - ]] && { [[ $format == wasm ]] || type -P wasm-tools >/dev/null
 elif [[ -n $buffer_label ]]; then
   echo "Cannot prepare input buffer: $buffer_label" >&2
   exit 1
-else
-  stage_output || work=$(mktemp -d)
+elif stage_output; then
   cleanup_on_exit "$work"
+else
+  create_work || exit 1
 fi
 # A mapped command is reusable only with its original source names and marker stream.
 cached_trace() {

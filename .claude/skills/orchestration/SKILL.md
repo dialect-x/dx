@@ -68,6 +68,7 @@ When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `co
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
 Check optional tools with separate `type -P` calls because Bash 3.2 can report success for a list containing a missing command.
 Run [checkout helpers](../../../tests/checkout-portable.sh) with Node blocked and `DX_CACHE_DIR` under a regular file to exercise the private compiler fallback.
+[Trace the allocated directory](../../../tests/commands/checkout-workspace.sh) before cleanup because macOS `mktemp -d` can ignore `TMPDIR` without an explicit template.
 Point `TMPDIR` at an empty directory and check that `rmdir` succeeds after the command because a helper can replace the compiler's cleanup trap.
 For new launcher dependencies, run [the direct build checks](../../../tests/launcher.mjs) with `--compiler FILE.wasm --builds`.
 They exercise the installed launcher on a private path that must include each required utility.
