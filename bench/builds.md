@@ -42,6 +42,50 @@ Resident builds took 69.1 ms and 69.3 ms respectively.
 The resulting 13,140-byte module took 0.39 ms to instantiate including compilation and 0.97 ms per warm call.
 These are local observations and carry no timing threshold.
 
+## Packages in one Git repository
+
+The [registry fixture](registry.dx) creates 4,096 independent packages in 64 groups.
+Each has a manifest, a module, a README and an unused CSV file.
+Four projects select 1, 8, 32 and 96 scattered directories at one commit.
+The [listing check](../docs/spec/dependencies.md#discovering-packages) verifies every name, directory, source root, exposure and target list in order.
+
+Run this example from a checkout with the current compiler.
+Use a private temporary directory on a filesystem with enough space for 16,384 files.
+
+```sh
+(
+  set -euCo pipefail
+  work=$(mktemp -d "${TMPDIR:-/tmp}/dx-registry-XXXXXXXX")
+  work=$(cd -P -- "$work" && pwd)
+  trap 'rm -rf -- "$work"' EXIT
+  export DX_CACHE_DIR="$work/cache"
+  ./dx run --write-dir "$work" bench/registry.dx create
+  repo=$work/registry
+  ./dx deps --json --registry "$repo" | ./dx run bench/registry.dx verify
+  git -C "$repo" init --quiet --template=
+  git -C "$repo" add .
+  git -C "$repo" -c user.name=Benchmark -c user.email=benchmark@example.invalid \
+    -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm Registry
+  revision=$(git -C "$repo" rev-parse HEAD)
+  ./dx run --write-dir "$work" bench/registry.dx clients "$revision"
+  for size in 1 8 32 96; do
+    client="$work/client-$size"
+    ./dx fetch "$client" > "$work/$size.pins"
+    test "$(wc -l < "$work/$size.pins")" -eq "$size"
+    cp "$client/dx.lock" "$work/$size.lock"
+    time ./dx fetch --locked "$client" | cmp - "$work/$size.pins"
+    cmp "$client/dx.lock" "$work/$size.lock"
+    ./dx deps --json "$client" > "$work/$size.graph"
+  done
+)
+```
+
+The timed command includes Git transfer from a local origin and verification of existing snapshots.
+When comparing revisions, generate one origin and give both compilers copies of the same clients with separate caches.
+Alternate their execution order, warm each compiler before sampling and keep compiler builds and test suites out of the timed runs.
+Compare the lockfiles, graph reports and snapshot files byte for byte.
+For a smaller regression check, `tests/commands.sh git-graph` removes the private Git listing after the first package selects its files and checks that the second package still loads.
+
 ## Build sessions
 
 Run `bench/build-session.sh 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).

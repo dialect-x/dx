@@ -1,5 +1,6 @@
 (import git-tree)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -7,8 +8,13 @@
 (fn/private row [(path text/T) (mode text/T :default "100644") (id text/T :default "0123456789abcdef0123456789abcdef01234567")] text/T
   (text/format mode " blob " id "\t" path "\u0000"))
 
+(fn/private select-blobs [(tree text/T) (width i32/T) (files (array/T text/T))
+  (wit (option/T (set/T text/T)) :default (variant _ None))
+  (directory text/T :default ".")] (result/T (array/T git-tree/Blob) text/T)
+  (git-tree/blobs-for (try/result (git-tree/read tree width)) files :wit wit :directory directory))
+
 (fn/private sources [(tree text/T)] (result/T (array/T git-tree/Blob) text/T)
-  (git-tree/blobs-for tree 40 (array/literal text/T)))
+  (select-blobs tree 40 (array/literal text/T)))
 
 (test "tree selection preserves tabs and Unicode in paths and ignores unused data links"
   (let tree (text/format (row "a\t🌱.dx" "100755") (row "lib.dx") (row "unused.csv" "120000") (row "notes"))
@@ -16,7 +22,7 @@
       (match (sources tree)
         ((Ok (:array {path "a\t🌱.dx"} {path "lib.dx"})) true)
         (_ false))
-      (match (git-tree/blobs-for tree 40 (array/literal text/T "unused.csv"))
+      (match (select-blobs tree 40 (array/literal text/T "unused.csv"))
         ((Err why) (text/contains why "Unsupported Git source entry"))
         (_ false)))))
 
@@ -36,10 +42,10 @@
     (tree (text/format (row "lib.dx") (row "wit/api.wit") (row "contracts/api/api.wit")
       (row "contracts/types/api.wit") (row "contracts/types/ignored/more.wit" "120000")))]
     (and
-      (match (git-tree/blobs-for tree 40 (array/literal text/T) :wit (variant _ Some dirs))
+      (match (select-blobs tree 40 (array/literal text/T) :wit (variant _ Some dirs))
         ((Ok (:array {path "contracts/api/api.wit"} {path "contracts/types/api.wit"})) true)
         (_ false))
-      (result/is-err (git-tree/blobs-for (text/format tree (row "contracts/api/link.wit" "120000"))
+      (result/is-err (select-blobs (text/format tree (row "contracts/api/link.wit" "120000"))
         40 (array/literal text/T) :wit (variant _ Some dirs))))))
 
 (test "the source pass takes provider manifests for each implementation"
@@ -54,17 +60,17 @@
   (let tree (text/format (row "lib.dx") (row "pkg/client/lib.dx") (row "pkg/client/wit/api.wit")
     (row "pkg/client/src/api.dx") (row "pkg/client-other/api.dx" "120000"))
     (and
-      (match (git-tree/blobs-for tree 40 (array/literal text/T) :directory "pkg/client")
+      (match (select-blobs tree 40 (array/literal text/T) :directory "pkg/client")
         ((Ok (:array {path "lib.dx"} {path "wit/api.wit"} {path "src/api.dx"})) true)
         (_ false))
-      (result/is-err (git-tree/blobs-for tree 40 (array/literal text/T) :directory "pkg/client-other")))))
+      (result/is-err (select-blobs tree 40 (array/literal text/T) :directory "pkg/client-other")))))
 
 (test "tree data requests preserve import order with full SHA-256 object IDs"
   (let/* [
     (id "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
     (tree (text/format (row "a.csv" :id id) (row "lib.dx" :id id) (row "🌱.json" :id id)))]
     (and (result/is-err (sources tree))
-      (match (git-tree/blobs-for tree 64 (array/literal text/T "🌱.json" "a.csv"))
+      (match (select-blobs tree 64 (array/literal text/T "🌱.json" "a.csv"))
         ((Ok (:array {path "🌱.json" id value} {path "a.csv"})) (text/= value id))
         (_ false)))))
 
@@ -82,11 +88,58 @@
 (test "missing manifests identify the selected Git package even in an empty repository"
   (and
     (array/all (array/literal _ "" (row "lib.dx") (row "pkg/tools/api.dx")) (lambda [tree]
-      (match (git-tree/blobs-for tree 40 (array/literal text/T) :directory "pkg/tools")
+      (match (select-blobs tree 40 (array/literal text/T) :directory "pkg/tools")
         ((Err "Pinned repository has no \"pkg/tools/lib.dx\"") true)
         (_ false))))
     (match (sources (row "pkg/tools/lib.dx"))
       ((Err "Pinned repository has no root lib.dx") true)
+      (_ false))))
+
+(test "one ordered listing serves adjacent packages and multiple passes without crossing a prefix"
+  (let input (text/format (row "app-old/lib.dx" "120000") (row "app/api.dx")
+    (row "app/data.csv") (row "app/lib.dx") (row "app0/lib.dx") (row "other/lib.dx"))
+    (match (git-tree/read input 40)
+      ((Ok tree)
+        (and
+          (match (git-tree/blobs-for tree (array/literal text/T) :directory "app")
+            ((Ok (:array {path "api.dx"} {path "lib.dx"})) true)
+            (_ false))
+          (match (git-tree/blobs-for tree (array/literal _ "data.csv") :directory "app")
+            ((Ok (:array {path "data.csv"})) true)
+            (_ false))
+          (match (git-tree/blobs-for tree (array/literal text/T) :directory "other")
+            ((Ok (:array {path "lib.dx"})) true)
+            (_ false))
+          (result/is-err (git-tree/blobs-for tree (array/literal text/T) :directory "ap"))
+          (result/is-err (git-tree/blobs-for tree (array/literal text/T) :directory "app-old"))))
+      (_ false))))
+
+(test "sibling data files retain their own IDs across repeated lookups"
+  (let/* [
+    (left "0123456789abcdef0123456789abcdef01234567")
+    (right "123456789abcdef0123456789abcdef012345678")
+    (input (text/format (row "a/lib.dx") (row "a/values.json" :id left)
+      (row "b/lib.dx") (row "b/values.json" :id right)))]
+    (match (git-tree/read input 40)
+      ((Ok tree)
+        (let found (lambda [(dir text/T) (expected text/T)]
+          (match (git-tree/blobs-for tree (array/literal _ "values.json") :directory dir)
+            ((Ok (:array {path "values.json" :id})) (text/= id expected))
+            (_ false)))
+          (and (found "a" left) (found "b" right) (found "a" left))))
+      (_ false))))
+
+(test "Git byte order can differ from text order across package directories"
+  (let input (text/format (row "\uE000/lib.dx") (row "🌱/api.dx") (row "🌱/lib.dx"))
+    (match (git-tree/read input 40)
+      ((Ok tree)
+        (and
+          (match (git-tree/blobs-for tree (array/literal text/T) :directory "\uE000")
+            ((Ok (:array {path "lib.dx"})) true)
+            (_ false))
+          (match (git-tree/blobs-for tree (array/literal text/T) :directory "🌱")
+            ((Ok (:array {path "api.dx"} {path "lib.dx"})) true)
+            (_ false))))
       (_ false))))
 
 (test "package inventory diagnostics use quoted repository paths"
@@ -94,7 +147,7 @@
     (root (row "pkg/tools/lib.dx"))
     (bad (row "pkg/tools/src/link.dx" "120000"))
     (select (lambda [(tree text/T) (names (array/T text/T))]
-      (git-tree/blobs-for tree 40 names :directory "pkg/tools")))]
+      (select-blobs tree 40 names :directory "pkg/tools")))]
     (and
       (match (apply select (text/format root root) (array/literal _))
         ((Err "Duplicate Git entry \"pkg/tools/lib.dx\"") true)

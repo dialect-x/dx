@@ -94,12 +94,14 @@ The [installed checks](../../../../../tests/release-loop.sh) exercise normal and
 
 The [fetch driver](../../../../../compiler/fetch.dx) runs once per graph.
 It sends `fetch`, the pinned commit and the authorized repository on separate lines to the [Git adapter](../../../../../tools/fetch.sh).
-The adapter returns a private staging directory name through the reply pipe.
+The adapter returns a private staging directory name through the reply pipe and reuses it for the same repository and revision.
 The compiler reads the NUL-delimited tree there and writes the selected object IDs to `ids`.
 Each `blobs` request fills `batch` from `git cat-file --batch`.
 Validate the entire batch before creating its files.
 The driver checks the previous pin and renames the snapshot to its digest directory.
-It sends `cleanup` so the adapter can remove the temporary Git repository.
+It sends `cleanup` to remove the current snapshot and keeps the Git repository until the adapter exits.
+Use [the registry benchmark](../../../../../bench/builds.md#packages-in-one-git-repository) to check listing reuse with many siblings.
+Compare an isolated package as well as a larger graph and check non-ASCII directory ordering in `compiler/git-tree.test.dx`.
 Run simultaneous locked fetches against an empty cache and check that the digest directory has no nested snapshot.
 Only after `done` does the adapter forward the remaining output to the caller.
 

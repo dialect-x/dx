@@ -99,9 +99,8 @@ A decentralized Git checkout needs no mandatory publication service.
 
 ### Proposed storage policy
 
-Measure repeated work within one fetch first.
-Reuse Git metadata for sibling packages and continue to check each package's own inventory.
-Then measure repeated file bytes across projects and versions before adding a shared store.
+dX already reuses [Git metadata across consecutive siblings](../../bench/builds.md#packages-in-one-git-repository) and checks each package's own inventory.
+Measure repeated file bytes across projects and versions before adding a shared store.
 Keep the project's verified snapshots sufficient for offline use when the shared store is absent.
 
 A shared store could use immutable file contents keyed by digest.

@@ -5,6 +5,7 @@
 (import std/json)
 (import std/map)
 (import std/option)
+(import std/order)
 (import std/pair)
 (import std/path)
 (import std/result)
@@ -40,25 +41,53 @@
   (if (text/= prefix "") "Pinned repository has no root lib.dx"
     (text/format "Pinned repository has no " (json/quote (text/format prefix "lib.dx")))))
 
+(type/alias/private Row (pair/T text/T text/T))
+
+; Preserves the Git listing order and the expected width of its object IDs.
+(struct/opaque T [(rows (array/T Row)) (width i32/T) (ordered bool/T)])
+
+; Git orders UTF-8 bytes while text keys compare UTF-16 code units.
+(fn/private ordered [(rows (array/T Row)) (i i32/T)] bool/T
+  (if (>= i (array/length rows)) true
+    (match (order/compare (get (array/get rows (- i 1)) second) (get (array/get rows i) second))
+      ((Greater) false)
+      (_ (ordered rows (+ i 1))))))
+
+; Parses one NUL-delimited listing for all package and data queries at a revision.
+; A selected file's mode, type and ID are checked when that file is requested.
+(fn read [(input text/T) (width i32/T)] (result/T T text/T)
+  (let/* [
+    (_ (if (and (or (= width 40) (= width 64)) (or (text/= input "") (text/ends-with input "\u0000"))) ()
+      (raise "Invalid Git tree stream")))
+    (lines (if (text/= input "") (array/literal text/T)
+      (text/split (text/slice input 0 (- (text/code-unit-length input) 1)) "\u0000")))
+    (rows (try/result (array/try-map lines (lambda [line]
+      (result/of-option (text/split-once line "\t") "Invalid Git tree entry")))))]
+    (variant _ Ok (new T rows width (ordered rows 1)))))
+
+; Narrow ordered listings to a contiguous package and preserve the original order otherwise.
+(fn/private candidates [(tree T) (prefix text/T)] (array/T Row)
+  (let rows (get tree rows)
+    (if (or (text/= prefix "") (! (get tree ordered))) rows
+      (let [first end] (array/equal-range-with rows prefix (lambda [row key]
+        (let path (get row second)
+          (if (text/starts-with path key) (variant _ Equal) (order/compare path key)))))
+        (match (array/slice rows first end)
+          ((Some package) package)
+          (_ (trap)))))))
+
 ; Selects package sources or the requested data and extra WIT directories.
-(fn blobs-for [(tree text/T) (width i32/T) (files (array/T text/T))
+(fn blobs-for [(tree T) (files (array/T text/T))
   (wit (option/T (set/T text/T)) :default (variant _ None))
   (directory text/T :default ".")] (result/T (array/T Blob) text/T)
   (let/* [
     (_ (if (manifest/git-directory directory) () (raise "Invalid Git package directory")))
     (prefix (if (text/= directory ".") "" (text/format directory "/")))
-    (_ (if (text/= tree "") (raise (missing-manifest prefix)) ()))
     (sources-only (and (= (array/length files) 0) (option/is-none wit)))
-    (_ (if (and (or (= width 40) (= width 64)) (text/ends-with tree "\u0000")) ()
-      (raise "Invalid Git tree stream")))
     (entries ((map/create text/T text/T)))
     (sources ((vector/create text/T)))
-    (rows (text/split (text/slice tree 0 (- (text/code-unit-length tree) 1)) "\u0000"))
-    (_ (try/result (array/try-for-each rows (lambda [(row text/T)] (result/T unit/T text/T)
+    (_ (try/result (array/try-for-each (candidates tree prefix) (lambda [(parts Row)] (result/T unit/T text/T)
       (let/* [
-        (parts (match (text/split-once row "\t")
-          ((Some fields) fields)
-          (_ (raise "Invalid Git tree entry"))))
         (full (get parts second))
         (_ (if (text/starts-with full prefix) () (return (variant _ Ok ()))))
         (path (text/slice full (text/code-unit-length prefix) (text/code-unit-length full)))
@@ -82,6 +111,6 @@
         ((None) (raise (text/format "Missing Git source entry " (json/quote (text/format prefix path)))))
         ((Some header)
           (match (text/split header " ")
-            ((:array (:or "100644" "100755") "blob" id) :when (valid-blob path id width)
+            ((:array (:or "100644" "100755") "blob" id) :when (valid-blob path id (get tree width))
               (variant _ Ok (new Blob path id)))
             (_ (raise (text/format "Unsupported Git source entry " (json/quote (text/format prefix path))))))))))))

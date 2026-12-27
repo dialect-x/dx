@@ -164,12 +164,21 @@ ln -s "$(type -P git)" "$work/trace-bin/real/git"
 (set -C; cat >"$work/trace-bin/git" <<'SH'
 #!/bin/sh
 if [ "${5-}" = fetch ]; then printf '%s\n' fetch >> "${0%/*}/trace"; fi
+# Take back the private listing on the first batch to catch repeated reads for siblings.
+if [ "${3-}" = cat-file ] && [ "${4-}" = --batch ]; then
+  if [ -f "$2/tree" ]; then
+    mv "$2/tree" "$2/consumed" || exit 1
+    printf '%s\n' tree >> "${0%/*}/batches"
+  fi
+  printf '%s\n' batch >> "${0%/*}/batches"
+fi
 exec "${0%/*}/real/git" "$@"
 SH
 )
 chmod +x "$work/trace-bin/git"
 PATH="$work/trace-bin:$PATH" check 0 fetch
 printf 'fetch\n' | cmp - "$work/trace-bin/trace"
+printf 'tree\nbatch\nbatch\n' | cmp - "$work/trace-bin/batches"
 printf 'client %s\nevents %s\n' "$revision" "$revision" | cmp - ../out
 cp dx.lock ../subdirectory.lock
 python3 -I - "$revision" <<'PY'

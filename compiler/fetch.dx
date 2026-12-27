@@ -17,7 +17,10 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Host [(cache text/T) (replies (iter/T (result/T text/T cli/TextReadError)))])
+(struct/private Listing [(job text/T) (tree git-tree/T)])
+
+(struct/private Host [(cache text/T) (replies (iter/T (result/T text/T cli/TextReadError)))
+  (mut listing (option/T Listing))])
 
 (fn/private ask [(host Host) (command text/T)] (result/T text/T text/T)
   (do
@@ -66,6 +69,15 @@
       (_ (raise (text/format "Invalid snapshot destination " dest)))))]
     (confirm host "cleanup")))
 
+; The host reuses a private job for exactly one repository and revision.
+; Retain only the last listing so unrelated repositories can be collected.
+(fn/private listing [(host Host) (work text/T) (width i32/T)] (result/T git-tree/T text/T)
+  (match (get host listing)
+    ((Some {job saved :tree}) :when (text/= saved work) (variant _ Ok tree))
+    (_
+      (let tree (try/result (git-tree/read (try/result (read (path/join work "tree"))) width))
+        (do (set host listing (variant _ Some (new Listing work tree))) (variant _ Ok tree))))))
+
 (fn/private obtain [(host Host) (pin manifest/Pin)] (result/T fetch-graph/Provider text/T)
   (let/* [
     (repo (get pin repository))
@@ -77,8 +89,8 @@
       (raise "Invalid Git staging directory")))
     (work (path/join (get host cache) job))
     (dir (path/join work "snapshot"))
-    (tree (try/result (read (path/join work "tree"))))
-    (sources (try/result (git-tree/blobs-for tree width (array/literal text/T) :directory directory)))
+    (tree (try/result (listing host work width)))
+    (sources (try/result (git-tree/blobs-for tree (array/literal text/T) :directory directory)))
     (_ (try/result (stage host work dir sources)))
     (file (path/join dir "lib.dx"))
     (data (try/result (manifest/read (try/result (read file)) repo :directory dir)
@@ -93,7 +105,7 @@
     (wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))
     (_ (set/remove wit "wit"))
     (selected (if (or (> (array/length extra) 0) (> (set/size wit) 0))
-      (try/result (git-tree/blobs-for tree width extra :wit (variant _ Some wit) :directory directory))
+      (try/result (git-tree/blobs-for tree extra :wit (variant _ Some wit) :directory directory))
       (array/literal git-tree/Blob)))
     (_ (if (> (array/length selected) 0) (try/result (stage host work dir selected)) ()))
     (names (array/map sources (lambda [blob] (get blob path))))
@@ -124,7 +136,7 @@
       ((Ok input) (variant option/T Some input))
       ((Err (Io 44)) (variant _ None))
       (_ (raise "Cannot read dx.lock"))))
-    (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines)))
+    (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines) (variant _ None)))
     (candidate (try/result (fetch-graph/resolve root old locked (lambda [pin] (obtain host pin)))))
     (_ (try/result (validate dir (get candidate bytes) (! locked))))
     (entries (map/entries (get (get candidate document) libraries)))]

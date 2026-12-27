@@ -111,6 +111,11 @@ Different directories at the selected revision can contribute separate libraries
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 Each snapshot contains the provider's `lib.dx`, its dX sources, its declared WIT files, its provider manifests and the private data files imported from exposed namespaces or their local dependencies.
 The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects all `.dx` files, direct `.wit` children of `wit/` and files at `host/<id>/provider.json` before requesting their blobs.
+Consecutive packages from the same fetch job share a parsed listing, including the second pass for data and WIT files.
+The fetcher retains only the most recent listing.
+When paths are ordered by dX text comparison, binary search narrows the selection to the requested directory.
+If Git's byte order differs, the fetcher scans the original rows in order.
+The [registry benchmark](../../bench/builds.md#packages-in-one-git-repository) compares one package with many siblings.
 After reading the provider's manifest, it adds direct `.wit` children of in-package directories selected by the provider's own component targets.
 Package-relative WIT paths stay inside the pinned tree and the lock records their full path so different directories can use the same filename.
 The WIT selection is independent of the dX source directory and includes interfaces even when the consumer imports only dX code.
