@@ -54,6 +54,8 @@ An unsupported protocol can retry from the same snapshot.
 ## Native test discovery and execution
 
 The [record reader](../../../../../compiler/test-record.dx) receives the cache on descriptor 3, the standard library on 4 and one preopen per physical suite directory from 5 onwards.
+Keep [cache keys and proofs](../../../../../compiler/cache-record.dx) independent of file access.
+The compiler and the record reader use the same format.
 For listing only, status 3 returns a complete nonempty range as plain text.
 Wait for every reader before publishing any of those ranges and discard all of them on failure.
 Status 0 returns a NUL-delimited plan starting with the empty selection diagnostic.

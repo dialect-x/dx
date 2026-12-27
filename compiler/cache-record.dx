@@ -1,0 +1,82 @@
+(import std/array)
+(import std/byte-array)
+(import std/equal)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+; Hashes the UTF-8 bytes of a cache key or input report.
+(fn text-digest [(s text/T)] text/T
+  (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
+
+; Hashes the compiled bytes for a build or the standard directory line for a check.
+(fn input-digest [(standard text/T) (module (option/T byte-array/T))] text/T
+  (match module
+    ((Some bytes) (sha256/hex bytes))
+    ((None) (text-digest (text/format standard "\n")))))
+
+; Selects the v4 record for one installation and physical entry.
+(fn slot [(standard text/T) (entry text/T)] text/T
+  (text/format (text-digest (text/format "standalone\u0000" standard "\u0000" entry)) ".bin"))
+
+(fn/private header-end [(data byte-array/T) (i i32/T)] (option/T i32/T)
+  (if (= i (byte-array/length data)) (variant _ None)
+    (if (= (byte-array/get data i) 10) (variant _ Some i) (header-end data (+ i 1)))))
+
+; Reads a complete v4 listing only after verifying its digest, compiler and current input report.
+; The optional module payload participates in the digest even when only names are requested.
+(fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)]
+  (option/T (array/T text/T))
+  (let/* [
+    (digest (try/option (byte-array/slice record 0 32)))
+    (data (try/option (byte-array/slice record 32 (byte-array/length record))))
+    (_ (if (equal/same digest (sha256/digest data)) () (return (variant _ None))))
+    (end (try/option (header-end data 0)))
+    (header (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 end))))))
+    (value (try/option (option/of-result (json/read header))))
+    (_ (if (option/is-some (json/field value "selection"))
+      (return (variant _ None)) ()))
+    (_ (match (json/field value "compiler")
+      ((Some (String hash)) :when (text/= hash compiler) ())
+      (_ (return (variant _ None)))))
+    (_ (match (json/field value "workspace")
+      ((None) :when (text/= workspace "") ())
+      ((Some (String root)) :when (text/= root workspace) ())
+      (_ (return (variant _ None)))))
+    (_ (if (validate (try/option (json/field value "inputs"))) () (return (variant _ None))))
+    (rows (match (json/field value "tests")
+      ((Some (Array items)) items)
+      (_ (return (variant _ None)))))]
+    (option/of-result (array/try-map (array/filter rows (lambda [row]
+      (match row
+        ((Array (:array (String name) :rest)) (text/contains name filter))
+        (_ true))))
+      (lambda [row] (result/T text/T unit/T)
+        (match row
+          ((Array (:array (String name) _ (Number line) (Number column) _ _))
+            (variant _ Ok (text/format label ":" line ":" column " " name)))
+          (_ (variant _ Err ()))))))))
+
+; Finds the first recorded dependency edited since the base, including an absent manifest.
+; A missing match still requires full input validation.
+(fn first-change [(changes (map/T text/T unit/T)) (inputs json/T)] (option/T text/T)
+  (match inputs
+    ((Object rows)
+      (option/map (array/find rows (lambda [row] (map/contains changes (get row key)))) (lambda [row] (get row key))))
+    (_ (variant _ None))))
+
+; Binds a successful library check to the same compiler, entry and directory grants.
+(fn check-proof [(entry text/T) (dir text/T) (standard text/T) (compiler text/T) (report text/T)] text/T
+  (text-digest (text/format entry "\u0000" dir "\u0000" standard "\u0000" compiler "\u0000" report)))
+
+; Binds a validated publication frame and its input report to one compiler, layout and build mode.
+(fn build-proof [(key text/T) (report text/T) (frame byte-array/T)] text/T
+  (text-digest (text/format key "\u0000" report "\u0000" (sha256/hex frame))))
+
+; Binds the import grant, relative entry, selection and compiler to a test module.
+(fn suite-proof [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
+  (text-digest (text/format workspace "\u0000" entry "\u0000" standard "\u0000" compiler "\u0000" filter "\u0000" (sha256/hex module))))

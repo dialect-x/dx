@@ -19,7 +19,7 @@
 (import std/path)
 (import suite)
 (import test-output)
-(import test-record)
+(import cache-record)
 (import symbol)
 (import build)
 (import evaluation)
@@ -289,7 +289,7 @@
       ((ModuleInputs) "dx-module-v1 ")
       ((Tests) "dx-test-v1 ")
       (_ "dx-run-v1 ")))
-    (first (test-record/input-digest (text/format repo "/std") module))
+    (first (cache-record/input-digest (text/format repo "/std") module))
     (_ (match query
       ((:or (BuildInputs) (Mapped)) :when (! (text/= tag "")) (text/append sums (text/format tag "\n")))
       ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
@@ -495,7 +495,7 @@
             (if (text/= (get record slot) "") ()
               (match (cli/read-file-bytes-at 5 (get record slot) 16777216 :follow false)
                 ((Ok bytes)
-                  (match (test-record/display bytes (get record compiler) (get record workspace)
+                  (match (cache-record/display bytes (get record compiler) (get record workspace)
                     (lambda [inputs] (match (json/write inputs) ((Ok saved) (text/= saved report)) (_ false)))
                     (option/value-or (get request test-label) "") test-filter)
                     ((Some lines) (return (variant _ Ok (variant _ Lines lines))))
@@ -891,7 +891,7 @@
             (_ (match (cli/env "DX_BUILD_KEY")
               ((Some key)
                 (let report (try/result (input-report files))
-                  (cli/println (text/format "DXCACHE1 " (test-record/build-proof key report frame) report))))
+                  (cli/println (text/format "DXCACHE1 " (cache-record/build-proof key report frame) report))))
               (_ ())))]
             (return (variant _ Ok frame)))
           ()))
@@ -1408,7 +1408,7 @@
       ((Ok (Lines (:array report)))
         (let/* [
           (file (option/value-or (get entry entry) ""))
-          (proof (test-record/check-proof file root repo compiler report))]
+          (proof (cache-record/check-proof file root repo compiler report))]
           (do
             (if named
               (let key (sha256/hex (encoded (text/format root "\u0000" root "/" file)))
@@ -1877,7 +1877,7 @@
       (batch request (variant _ None) (variant _ TestList) (array/literal text/T)
         :reuse documents :group siblings :test-filter filter :example (variant _ Some code)
         :saved (if (text/= (get record compiler) "") (variant _ None)
-          (variant _ Some (with record {slot (test-record/slot (get record standard) (apply (get record locate) name))})))))))
+          (variant _ Some (with record {slot (cache-record/slot (get record standard) (apply (get record locate) name))})))))))
 
 ; A selected path and a file diagnostic each occupy one position in the execution plan.
 (fn/private plan-item [(tag text/T) (value text/T)] unit/T
@@ -2070,7 +2070,7 @@
         (framed (match reply
           ((Ok (Bytes data)) :when (= (array/length names) 8)
             (variant _ Ok (variant _ WithProof data
-              (test-record/suite-proof (array/get names 5) (option/value-or (get entry entry) "")
+              (cache-record/suite-proof (array/get names 5) (option/value-or (get entry entry) "")
                 (array/get names 6) (array/get names 7) filter data))))
           (_ reply)))]
         (binary-reply entry locate framed :tag "DXTEST1 ")))

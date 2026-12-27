@@ -1,5 +1,6 @@
 AUTHORS.md
 LICENSE
+compiler/cache-record.dx
 compiler/test-import.dx
 compiler/test-output.dx
 compiler/test-record.dx

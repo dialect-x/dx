@@ -1,3 +1,4 @@
+(import cache-record)
 (import test-output)
 (import std/array)
 (import std/comment)
@@ -15,54 +16,6 @@
 (import std/text)
 (import std/utf8)
 (import std/wasm)
-
-(fn/private nul [] text/T
-  (text/from-code-units (array/literal i32/T 0) 0 1))
-
-; Selects the v4 record for one installation and physical entry.
-(fn slot [(standard text/T) (entry text/T)] text/T
-  (let key (text/format "standalone" (nul) standard (nul) entry)
-    (match (utf8/encode key)
-      ((Ok bytes) (text/format (sha256/hex bytes) ".bin"))
-      (_ (trap)))))
-
-(fn/private header-end [(data byte-array/T) (i i32/T)] (option/T i32/T)
-  (if (= i (byte-array/length data)) (variant _ None)
-    (if (= (byte-array/get data i) 10) (variant _ Some i) (header-end data (+ i 1)))))
-
-; Reads a complete v4 listing only after verifying its digest, compiler and current input report.
-; The optional module payload participates in the digest even when only names are requested.
-(fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)]
-  (option/T (array/T text/T))
-  (let/* [
-    (digest (try/option (byte-array/slice record 0 32)))
-    (data (try/option (byte-array/slice record 32 (byte-array/length record))))
-    (_ (if (equal/same digest (sha256/digest data)) () (return (variant _ None))))
-    (end (try/option (header-end data 0)))
-    (header (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 end))))))
-    (value (try/option (option/of-result (json/read header))))
-    (_ (if (option/is-some (json/field value "selection"))
-      (return (variant _ None)) ()))
-    (_ (match (json/field value "compiler")
-      ((Some (String hash)) :when (text/= hash compiler) ())
-      (_ (return (variant _ None)))))
-    (_ (match (json/field value "workspace")
-      ((None) :when (text/= workspace "") ())
-      ((Some (String root)) :when (text/= root workspace) ())
-      (_ (return (variant _ None)))))
-    (_ (if (validate (try/option (json/field value "inputs"))) () (return (variant _ None))))
-    (rows (match (json/field value "tests")
-      ((Some (Array items)) items)
-      (_ (return (variant _ None)))))]
-    (option/of-result (array/try-map (array/filter rows (lambda [row]
-      (match row
-        ((Array (:array (String name) :rest)) (text/contains name filter))
-        (_ true))))
-      (lambda [row] (result/T text/T unit/T)
-        (match row
-          ((Array (:array (String name) _ (Number line) (Number column) _ _))
-            (variant _ Ok (text/format label ":" line ":" column " " name)))
-          (_ (variant _ Err ()))))))))
 
 ; Each memoized read belongs to the directory grant that validated the name.
 (struct/private Root [(prefix text/T) (fd i32/T) (hashes (map/T text/T text/T))
@@ -131,22 +84,14 @@
 (struct/private Request [(select bool/T) (cwd text/T) (std text/T) (compiler text/T) (filter text/T)
   (standard Root) (roots (map/T text/T Root)) (workspace text/T)])
 
-; Finds the first recorded dependency edited since the base, including an absent manifest.
-; A missing match still requires full input validation.
-(fn first-change [(changes (map/T text/T unit/T)) (inputs json/T)] (option/T text/T)
-  (match inputs
-    ((Object rows)
-      (option/map (array/find rows (lambda [row] (map/contains changes (get row key)))) (lambda [row] (get row key))))
-    (_ (variant _ None))))
-
 (struct/private Selection [(changes (map/T text/T unit/T)) (mut cause text/T)])
 
 (fn/private listing [(local Root) (standard Root) (entry text/T) (workspace text/T) (std text/T)
   (compiler text/T) (label text/T) (filter text/T) (selection Selection)] (option/T (array/T text/T))
-  (let data (try/option (option/of-result (cli/read-file-bytes-at 3 (slot std entry) 16777216 :follow false)))
-    (display data compiler workspace (lambda [inputs]
+  (let data (try/option (option/of-result (cli/read-file-bytes-at 3 (cache-record/slot std entry) 16777216 :follow false)))
+    (cache-record/display data compiler workspace (lambda [inputs]
       (let changes (get selection changes)
-        (match (if (= (map/size changes) 0) (variant (option/T text/T) None) (first-change changes inputs))
+        (match (if (= (map/size changes) 0) (variant (option/T text/T) None) (cache-record/first-change changes inputs))
           ((Some file) (do (set selection cause file) false))
           (_ (valid local standard entry workspace inputs))))) label filter)))
 
@@ -184,7 +129,7 @@
           (do
             (if (= (array/length lines) 0) () (do (field "") (field label)))
             (plan request files (+ i 1) out false)))
-        ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line (nul)))))
+        ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line "\u0000"))))
           (do
             (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n"))))
             (plan request files (+ i 1) out complete)))
@@ -231,15 +176,6 @@
 
 (struct/private Suite [(stage text/T) (entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
 
-(fn/private hash [(s text/T)] text/T
-  (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
-
-; Hashes the compiled bytes for a build or the standard directory line for a check.
-(fn input-digest [(standard text/T) (module (option/T byte-array/T))] text/T
-  (match module
-    ((Some bytes) (sha256/hex bytes))
-    ((None) (hash (text/format standard "\n")))))
-
 ; The first line carries the padded source digest and the proof of all ordered inputs.
 ; Publish the verified module atomically and keep the original padded source for diagnostics.
 (fn/private restore [(page Suite) (i i32/T) (single bool/T)] (option/T unit/T)
@@ -249,7 +185,7 @@
     (filter (get page filter))
     ; Single fences share the focused runner’s key and input name.
     (suffix (if single "" (text/format "." i)))
-    (key (hash (text/format entry (nul) (if (text/= filter "") "" "selected") suffix)))
+    (key (cache-record/text-digest (text/format entry "\u0000" (if (text/= filter "") "" "selected") suffix)))
     (source (try/option (bytes 6 (text/format stage (if single "input" (text/format i ".block"))))))
     (module (try/option (verified-module page key source true)))]
     (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
@@ -298,7 +234,7 @@
       (match (import-sum (get suite local) (get suite standard) name)
         ((Some line) (do (text/append sums line) true))
         (_ false)))) () (return (variant _ None))))]
-    (if (text/= proof (hash (text/of-builder sums))) (variant _ Some ()) (variant _ None))))
+    (if (text/= proof (cache-record/text-digest (text/of-builder sums))) (variant _ Some ()) (variant _ None))))
 
 ; Loose suites and padded fences bind the same ordered imports and exact filter to a module.
 (fn/private verified-module [(suite Suite) (key text/T) (source byte-array/T) (fence bool/T)] (option/T byte-array/T)
@@ -312,7 +248,7 @@
 ; A check binds the standard preopen and a run binds the emitted module.
 (fn/private saved-command [(run bool/T) (entry text/T) (dir text/T) (std text/T) (snapshot text/T)] (option/T unit/T)
   (let/* [
-    (key (hash entry))
+    (key (cache-record/text-digest entry))
     (lines (try/option (input-lines key)))
     (name (try/option (path/file-name entry)))
     (_ (if (and (text/= dir (path/parent entry)) (! (text/= name "lib.dx"))) () (return (variant _ None))))
@@ -320,7 +256,7 @@
     (module (if run (saved-module key) (variant _ None)))
     (_ (if (and run (option/is-none module)) (return (variant _ None)) ()))
     (suite (new Suite "" entry snapshot "" (root dir 4) (root std 5)))
-    (_ (try/option (verified-inputs suite lines source (variant RecordKind Command) (input-digest std module))))]
+    (_ (try/option (verified-inputs suite lines source (variant RecordKind Command) (cache-record/input-digest std module))))]
     (do
       (match module ((Some bytes) (cli/write-bytes bytes)) ((None) (cli/println "ok")))
       (variant _ Some ()))))
@@ -347,7 +283,7 @@
     (_ (if (map/contains items "lib.dx")
       (let/* [
         (dir (path/parent entry))
-        (key (hash (text/format entry (nul) selection ":" dir)))
+        (key (cache-record/text-digest (text/format entry "\u0000" selection ":" dir)))
         (data (try/option (bytes 3 (text/format key ".library"))))
         ; Library records bind the digest without the path in the loose compiler checksum line.
         (digest (text/slice (get request compiler) 0 64))]
@@ -355,7 +291,7 @@
           (text/format i) :stage-fd stage))) ()))
     (source (try/option (bytes (get local fd) name)))
     (suite (new Suite "" entry (get request compiler) filter local (get request standard)))
-    (key (hash (text/format entry (nul) selection)))
+    (key (cache-record/text-digest (text/format entry "\u0000" selection)))
     (module (try/option (match (verified-module suite key source false)
       ((None) :when (! (text/= filter "")) (verified-module suite (text/format key ".next") source false))
       ((Some data) (variant _ Some data))
@@ -419,31 +355,23 @@
     (source (if (and examples (text/contains physical "@example"))
       (option/value-or (comment/maybe-example-source physical) physical) physical))]
     (match expected
-      ((String digest) :when (text/= (hash source) digest) (variant _ Some source))
+      ((String digest) :when (text/= (cache-record/text-digest source) digest) (variant _ Some source))
       (_ (variant _ None)))))
 
 (fn/private read-rows [(data text/T)] (option/T (array/T json/T))
   (match (json/read data) ((Ok (Array rows)) (variant _ Some rows)) (_ (variant _ None))))
-
-; Binds a successful library check to the same compiler, entry and directory grants.
-(fn check-proof [(entry text/T) (dir text/T) (standard text/T) (compiler text/T) (report text/T)] text/T
-  (hash (text/format entry (nul) dir (nul) standard (nul) compiler (nul) report)))
 
 (fn/private checked [(entry text/T) (dir text/T) (standard text/T) (compiler text/T)] (option/T text/T)
   (let/* [
     (lines (cli/stdin-lines))
     (proof (try/option (option/of-result (try/option (iter/next lines)))))
     (report (try/option (option/of-result (try/option (iter/next lines)))))
-    (_ (if (and (option/is-none (iter/next lines)) (text/= proof (check-proof entry dir standard compiler report)))
+    (_ (if (and (option/is-none (iter/next lines)) (text/= proof (cache-record/check-proof entry dir standard compiler report)))
       () (return (variant _ None))))
     (value (try/option (option/of-result (json/read report))))]
     (match (json/field value "inputs")
       ((Some (Array rows)) (verified-source entry true rows :examples false))
       (_ (variant _ None)))))
-
-; Binds a validated publication frame and its input report to one compiler, layout and build mode.
-(fn build-proof [(key text/T) (report text/T) (frame byte-array/T)] text/T
-  (hash (text/format key (nul) report (nul) (sha256/hex frame))))
 
 (fn/private report-end [(data byte-array/T) (at i32/T)] (option/T i32/T)
   (if (>= at (byte-array/length data)) (variant _ None)
@@ -457,14 +385,10 @@
     (frame (try/option (byte-array/slice data (+ end 1) (byte-array/length data))))
     (proof (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 64))))))
     (report (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 64 end))))))
-    (_ (if (text/= proof (build-proof key report frame)) () (return (variant _ None))))
+    (_ (if (text/= proof (cache-record/build-proof key report frame)) () (return (variant _ None))))
     (rows (try/option (read-rows report)))
     (_ (try/option (verified-source entry true rows :examples false)))]
     (variant _ Some frame)))
-
-; Binds the import grant, relative entry, selection and compiler to a test module.
-(fn suite-proof [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
-  (hash (text/format workspace (nul) entry (nul) standard (nul) compiler (nul) filter (nul) (sha256/hex module))))
 
 ; Verify the module and all inputs before staging any bytes for the batch host.
 (fn/private stored-suite [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T)
@@ -472,7 +396,7 @@
   (library bool/T :default true)] (option/T unit/T)
   (let/* [
     (module (try/option (byte-array/slice data 64 (byte-array/length data))))
-    (proof (suite-proof workspace entry standard compiler filter module))
+    (proof (cache-record/suite-proof workspace entry standard compiler filter module))
     (stored (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 64))))))
     (_ (if (text/= stored proof) () (return (variant _ None))))
     (sections (try/option (option/of-result (wasm/custom-sections module "dx.inputs"))))
@@ -498,7 +422,7 @@
     (_ (if (text/starts-with file prefix) () (return (variant _ None))))
     (entry (text/slice file (text/code-unit-length prefix) (text/code-unit-length file)))
     (selection (if (text/= (get batch filter) "") "" "selected"))
-    (key (hash (text/format file (nul) selection ":" (get batch workspace))))
+    (key (cache-record/text-digest (text/format file "\u0000" selection ":" (get batch workspace))))
     (data (try/option (bytes 5 (text/format key ".library"))))]
     (stored-suite (get batch workspace) entry (get batch standard) (get batch compiler) (get batch filter)
       data (get batch local) (get batch std) (text/format i))))
@@ -538,7 +462,7 @@
         (selection (new Selection changes ""))
         (explain (text/= mode "--explain-affected"))
         (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
-        (items (text/split source (nul)))
+        (items (text/split source "\u0000"))
         (end (match (array/find-index items (lambda [s] (text/= s "")))
           ((Some n) n) (_ (trap))))]
         (do
@@ -562,7 +486,7 @@
         (do
           (grants roots names 0)
           (restore-suites (new Request false cwd std compiler filter (root std 4) roots "")
-            (+ 5 (array/length names)) (text/split plan (nul)) start step))))
+            (+ 5 (array/length names)) (text/split plan "\u0000") start step))))
     ((:array "--workspace" workspace std entry compiler label filter)
       (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter (new Selection (map/create) ""))
         ((Some lines) :when (> (array/length lines) 0) (array/for-each lines cli/println))
@@ -578,7 +502,7 @@
       (match (cli/read-stdin-text)
         ((Ok plan)
           (restore-libraries (new Libraries cwd workspace standard compiler filter (root workspace 3) (root standard 4) (map/create))
-            (text/split plan (nul)) 0))
+            (text/split plan "\u0000") 0))
         (_ (cli/exit 2))))
     ((:array "--load-build" entry key)
       (match (saved-build entry key)
@@ -604,7 +528,7 @@
       (let/* [
         (roots ((map/create text/T Root)))
         (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
-        (files (text/split source (nul)))
+        (files (text/split source "\u0000"))
         (workspace (match mode
           ((:or "--discover-workspace" "--selected-workspace") :when (> (array/length names) 0) (array/get names 0))
           ((:or "--selected" "--discover") "")

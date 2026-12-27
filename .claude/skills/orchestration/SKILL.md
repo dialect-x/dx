@@ -153,6 +153,8 @@ When reviewing [checker session reuse](../../../tests/commands/checkout-check.sh
 Switch back to the first file and check the saved entry again.
 For [test sessions](../../../tests/commands/test-session.sh), prime a saved record in a separate process before starting a new session on a failing draft.
 Return to the saved suite and compare the reported values and record contents with a fresh run.
+When a large [filtered suite](../../../docs/spec/tests.md) slows down, compare its resolved UTF-16 source size with the [reuse limit](../../../docs/spec/sessions.md).
+Time a second edit to the same literal separately from the first change to the expression.
 After a [session protocol change](../../../tests/commands/checkout-session.sh), pair a new compiler with an old checkout host and an old compiler with the new host.
 Verify that the first reply reflects the draft or explicitly rejects it and the next request sees the saved file.
 For [publication checks](../../../tests/commands/checkout-build.sh), build twice with a draft dependency that has never been saved.

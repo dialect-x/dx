@@ -20,7 +20,7 @@ out=$work/dx-tools
 mkdir -p "$out"/{compiler,lib,std,tools/operation}
 cp -- "$1" "$out/lib/dx.wasm"
 cp -- "$repo"/{dx,install.sh,LICENSE,unicode-license.txt,AUTHORS.md} "$out/"
-cp -- "$repo"/compiler/{test-import,test-output,test-record}.dx "$out/compiler/"
+cp -- "$repo"/compiler/{cache-record,test-import,test-output,test-record}.dx "$out/compiler/"
 standard=()
 for file in "$repo"/std/*.dx; do
   [[ $file == *.test.dx || ! -f $file || -L $file ]] || standard+=("$file")

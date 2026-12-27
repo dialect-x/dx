@@ -60,6 +60,7 @@ The launcher verifies checkout helpers before using either compiler selection.
 The launcher reports an empty selection only after combining listings from all files.
 The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
 It verifies the full record digest, selected compiler and input hashes before filtering names.
+The [record format](../../compiler/cache-record.dx) is shared with the compiler so callers can validate a listing without loading the command’s file readers.
 For one explicit dX file the launcher can print a verified nonempty listing before starting the file walker or scheduling workers.
 Discovery still supplies the diagnostic for an empty selection.
 The launcher splits large requests into contiguous ranges within the job limit and assigns smaller ranges to suites in the checkout's compiler directory.
