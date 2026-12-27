@@ -198,8 +198,9 @@ On Linux amd64 the installed runners combine a directory grant with the monotoni
 Each invocation reads the current values of the granted variables.
 A directory grant changes what the Wasm guest sees at `.`.
 A child process keeps the launcher’s working directory and runs with the host user’s access.
-Network grants or a missing runner select a temporary C runner.
-It links the SDK’s `libwasmtime.so` when present and falls back to `libwasmtime.a`.
+On Linux, network grants or a missing runner select a temporary C runner.
+On Apple Silicon macOS, a directory grant selects a temporary C runner that also supports clock and environment grants.
+The temporary runner links the SDK’s `libwasmtime.dylib` on macOS or `libwasmtime.so` on Linux when available and falls back to `libwasmtime.a`.
 It reads the validated module on a separate descriptor, closes it before execution and leaves stdin available to the script.
 When the SDK supports caching, the host uses Wasmtime’s default compilation cache for guest code.
 The temporary executable takes the linked runtime’s timestamp so separate processes share the same engine cache directory.

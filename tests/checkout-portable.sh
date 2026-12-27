@@ -211,20 +211,17 @@ cp saved-display "$display"
 printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' > clock-user.dx
 if "$dx" run clock-user.dx >| out 2>| error; then exit 1; fi
 [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
-if [[ $OSTYPE == linux* ]]; then
-  # The checkout needs the C SDK for an embedded host even when other commands use only Wasmtime.
-  status=0
-  WASMTIME_C_API=$work/missing-sdk "$dx" run --allow-clock clock-user.dx >| out 2>| error || status=$?
-  [[ $status == 2 && ! -s out && $(<error) == 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' ]] || exit 1
-  if [[ -n ${WASMTIME_C_API-} || -d ${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11 ]]; then
-    "$dx" run --allow-clock clock-user.dx
-  fi
-else
+# The checkout needs the C SDK for an embedded host even when other commands use only Wasmtime.
+clock_flags=(--allow-clock)
+if [[ $OSTYPE == darwin* ]]; then
   "$dx" run --allow-clock clock-user.dx
-  # Supplying the clock must not bypass the embedded runner for directory grants.
-  status=0
-  "$dx" run --allow-clock --read-dir "$PWD" clock-user.dx >| out 2>| error || status=$?
-  [[ $status == 2 && ! -s out && $(<error) == 'The embedded command runner currently supports Linux x86-64.' ]] || exit 1
+  clock_flags+=(--read-dir "$PWD")
+fi
+status=0
+WASMTIME_C_API=$work/missing-sdk "$dx" run "${clock_flags[@]}" clock-user.dx >| out 2>| error || status=$?
+[[ $status == 2 && ! -s out && $(<error) == 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' ]] || exit 1
+if [[ -n ${WASMTIME_C_API-} || -d ${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11 ]]; then
+  "$dx" run "${clock_flags[@]}" clock-user.dx
 fi
 # Preserve the size and timestamp while changing an indirect compiler input.
 source_file=$checkout/compiler/library-input.dx

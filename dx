@@ -3265,8 +3265,8 @@ set_host_flags() {
   needs_clock=0
   if [[ $1 == true ]]; then
     needs_clock=1
-    # macOS scripts can link the clock through Wasmtime without an embedded host.
-    if (( allow_clock )) && [[ $mode != run || $OSTYPE != darwin* ]]; then host_flags+=(-DDX_CLOCK); fi
+    # A macOS script without a directory can link the clock through the Wasmtime CLI.
+    if (( allow_clock )) && [[ $mode != run || $OSTYPE != darwin* || -n $grant_dir ]]; then host_flags+=(-DDX_CLOCK); fi
   fi
   if [[ $2 == true ]]; then host_flags+=(-DDX_PROCESS); fi
   if [[ $3 == true ]]; then host_flags+=("-DDX_TCP_PORT=$tcp_port" "-DDX_LISTEN_PORT=$listen_port"); fi
@@ -3556,16 +3556,13 @@ elif [[ $format == wat ]]; then
   publish_core "$work/command.wat"
 else
   if [[ $format == native || $mode == run ]]; then
-    if [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) &&
-          ( $format == native || -n $grant_dir ) ]]; then
+    if [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ]]; then
       if [[ $process == true || $tcp == true ]]; then
         echo 'Embedded process and TCP imports require Linux x86-64.' >&2
         exit 2
       fi
-      # A directory grant uses the embedded clock even on hosts with a portable clock adapter.
-      if (( needs_clock )); then host_flags=(-DDX_CLOCK); fi
     elif [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
-      echo 'The embedded command runner currently supports Linux x86-64.' >&2
+      echo 'The embedded command runner requires Linux x86-64 or Apple Silicon macOS.' >&2
       exit 2
     fi
     # The pinned C SDK can compile continuation opcodes but aborts on execution.
@@ -3607,7 +3604,8 @@ else
     runtime=$sdk/lib/libwasmtime.a
     optimization=-O2
     if [[ $OSTYPE == darwin* ]]; then
-      link_flags=(-Wl,-dead_strip)
+      # Drop unreferenced runtime code, local symbols and debug information.
+      link_flags=(-Wl,-dead_strip,-x,-S)
       if [[ $mode == run && -f $sdk/lib/libwasmtime.dylib ]]; then
         runtime=$sdk/lib/libwasmtime.dylib
         link_flags=(-Xlinker -rpath -Xlinker "$sdk/lib")

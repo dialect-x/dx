@@ -34,28 +34,26 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   exit(1);
 }
 
-#ifdef _GNU_SOURCE
-#ifdef __APPLE__
+#if defined(__APPLE__)
 #include <unistd.h>
-#endif
 
-static inline const char *cache_variable(const char *name) {
-#ifdef __APPLE__
-  return issetugid() ? NULL : getenv(name);
-#else
-  return secure_getenv(name);
-#endif
+// Wasmtime stores its macOS cache and configuration under the user's Library.
+static inline bool native_cache_enabled(void) {
+  if (issetugid()) return false;
+  const char *home = getenv("HOME");
+  const char *cache = getenv("DX_NATIVE_CACHE");
+  return home && *home == '/' && (!cache || strcmp(cache, "0"));
 }
-
+#elif defined(_GNU_SOURCE)
 // Keep empty environments from falling back to the account database.
 static inline bool cache_location(const char *name) {
-  const char *path = cache_variable(name);
-  if (!path) path = cache_variable("HOME");
+  const char *path = secure_getenv(name);
+  if (!path) path = secure_getenv("HOME");
   return path && *path == '/';
 }
 
 static inline bool native_cache_enabled(void) {
-  const char *cache = cache_variable("DX_NATIVE_CACHE");
+  const char *cache = secure_getenv("DX_NATIVE_CACHE");
   return (!cache || strcmp(cache, "0")) &&
     cache_location("XDG_CACHE_HOME") && cache_location("XDG_CONFIG_HOME");
 }

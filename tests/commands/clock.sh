@@ -100,6 +100,17 @@ if [[ ${1-} != --native ]]; then exit 0; fi
 if "$dx" build clock.dx --format native -o denied 2>err; then exit 1; fi
 grep -Fq 'requires --allow-clock' err
 [[ ! -e denied ]] || exit 1
+"$dx" build --allow-clock clock.dx --format native -o timed-clock
+env -i PATH=/nonexistent ./timed-clock
+"$dx" run --allow-clock --read-dir "$PWD" clock.dx
+# The restricted linker for built Wasm and the process runner are Linux-only.
+if [[ $OSTYPE == darwin* ]]; then
+  status=0
+  "$dx" run --allow-clock --allow-run /bin/echo "$repo/app/time.dx" /bin/echo hello >out 2>err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
+  grep -Fxq 'Embedded process and TCP imports require Linux x86-64.' err
+  exit 0
+fi
 if "$dx" inspect clock.wasm >out; then exit 1; fi
 grep -Fxq "DENY $clock now (no grant)" out
 "$dx" inspect --allow-wasi "$clock" clock.wasm >out

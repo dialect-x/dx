@@ -67,19 +67,29 @@ if [[ ${1-} == --native ]]; then
   "$repo/dx" build 'source dir/script.dx' --format native -o packaged
   check env -i PATH=/nonexistent ./packaged
   # Start with a private cache and no tools on the recipient's path.
-  host=(env -i PATH=/nonexistent XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config")
+  if [[ $OSTYPE == darwin* ]]; then
+    host=(env -i PATH=/nonexistent HOME="$work")
+    relative=HOME=relative
+    config="Library/Application Support/BytecodeAlliance.wasmtime"
+    cache=Library/Caches/BytecodeAlliance.wasmtime
+  else
+    host=(env -i PATH=/nonexistent XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config")
+    relative=XDG_CONFIG_HOME=relative
+    config=config/wasmtime
+    cache=cache/wasmtime
+  fi
   check "${host[@]}" DX_NATIVE_CACHE=0 ./packaged
-  check "${host[@]}" XDG_CONFIG_HOME=relative ./packaged
-  mkdir -p config/wasmtime
-  printf '[cache\n' > config/wasmtime/config.toml
+  check "${host[@]}" "$relative" ./packaged
+  mkdir -p "$config"
+  printf '[cache\n' > "$config/config.toml"
   check "${host[@]}" ./packaged
-  [[ ! -e cache ]] || exit 1
-  rm config/wasmtime/config.toml
+  [[ ! -e $cache && ! -e relative ]] || exit 1
+  rm "$config/config.toml"
   check "${host[@]}" ./packaged
   check "${host[@]}" ./packaged
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   if grep -q '^#define WASMTIME_FEATURE_CACHE' "$sdk/include/wasmtime/conf.h"; then
-    [[ $(find cache/wasmtime/modules -type f ! -name '*.*' -size +0c | wc -l) -eq 1 ]] || exit 1
+    [[ $(find "$cache/modules" -type f ! -name '*.*' -size +0c | wc -l) -eq 1 ]] || exit 1
   fi
 fi
 cat > 'source dir/bad-name.dx' <<'DX'

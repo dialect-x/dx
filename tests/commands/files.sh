@@ -12,12 +12,12 @@ check_pipeline() {
   cat pipeline-input | "$@" > out
   cmp pipeline-input out
   "$@" < /dev/null > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
 }
 check_pipeline "$repo/dx" run "$repo/app/copy.dx"
 status=0
 "$repo/dx" run "$repo/app/copy.dx" first second < pipeline-input > out || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || exit 1
 "$repo/dx" build "$repo/app/copy.dx" -o copy.wasm
 check_pipeline wasmtime run -W gc=y,function-references=y,tail-call=y copy.wasm
 if [[ ${1-} == --native ]]; then
@@ -41,11 +41,11 @@ head -c 4097 pipeline-input > stop-input
 { printf 'a%.0s' {1..4095}; printf '🙂%s' "$arg"; } > unicode-input
 "$repo/dx" build "$repo/app/utf8-length.dx" -o length.wasm
 measure=(wasmtime run -W gc=y,function-references=y,tail-call=y length.wasm)
-[[ $("${measure[@]}" < unicode-input) == 39097 ]]
+[[ $("${measure[@]}" < unicode-input) == 39097 ]] || exit 1
 printf '\360\237' >> unicode-input
 status=0
 "${measure[@]}" < unicode-input > out 2> err || status=$?
-[[ $status == 1 && ! -s out ]]
+[[ $status == 1 && ! -s out ]] || exit 1
 grep -Fxq 'Invalid UTF-8 at byte 74099' err
 cat > write-file.dx <<'DX'
 (import std/cli)
@@ -71,15 +71,15 @@ DX
 "$repo/dx" build overwrite.dx -o overwrite.wasm
 overwrite_existing() { wasmtime run --dir 'write dir::.' overwrite.wasm; }
 if overwrite_existing; then exit 1; fi
-[[ ! -e 'write dir/existing' ]]
+[[ ! -e 'write dir/existing' ]] || exit 1
 printf original > 'write dir/target'
 ln -s target 'write dir/existing'
 if overwrite_existing; then exit 1; fi
-[[ $(<'write dir/target') == original ]]
+[[ $(<'write dir/target') == original ]] || exit 1
 rm 'write dir/existing'
 ln 'write dir/target' 'write dir/existing'
 overwrite_existing
-[[ $(<'write dir/target') == A ]]
+[[ $(<'write dir/target') == A ]] || exit 1
 cat > create-new.dx <<'DX'
 (import std/cli)
 (fn main [] unit/T
@@ -96,7 +96,7 @@ cmp expected-created 'write dir/created'
 printf original > 'write dir/created'
 status=0
 create_new || status=$?
-[[ $status == 20 ]]
+[[ $status == 20 ]] || exit 1
 printf original > expected-created
 cmp expected-created 'write dir/created'
 check_writer() {
@@ -110,7 +110,7 @@ check_writer() {
 wasmtime run --dir 'write dir::.' copy.wasm 'copied' < pipeline-input
 cmp pipeline-input 'write dir/copied'
 wasmtime run --dir 'write dir::.' copy.wasm 'copied' < /dev/null
-[[ ! -s 'write dir/copied' ]]
+[[ ! -s 'write dir/copied' ]] || exit 1
 check_writer wasmtime run --dir 'write dir::.' write-file.wasm
 if [[ ${1-} == --native ]]; then
   # Pass the module independently of binary stdin and script arguments.
@@ -126,14 +126,14 @@ if [[ ${1-} == --native ]]; then
     unlink "test sdk/lib/$library"
   done
   "$repo/dx" run --write-dir 'write dir' write-file.dx from-source 1
-  [[ $(wc -c < 'write dir/from-source') == 1 ]]
+  [[ $(wc -c < 'write dir/from-source') -eq 1 ]] || exit 1
   "$repo/dx" build --write-dir 'write dir' write-file.dx --format native -o writer
   check_writer env -i PATH=/nonexistent ./writer
   printf 'original' > 'write dir/saved'
   if "$repo/dx" run --read-dir 'write dir' write-file.dx saved 2; then exit 1; fi
-  [[ $(cat 'write dir/saved') == original ]]
+  [[ $(cat 'write dir/saved') == original ]] || exit 1
   if ./writer ../outside-write 1; then exit 1; fi
-  [[ ! -e outside-write ]]
+  [[ ! -e outside-write ]] || exit 1
 fi
 if [[ ${1-} == --native ]]; then
   mkdir 'input dir'
@@ -144,10 +144,10 @@ if [[ ${1-} == --native ]]; then
     "$@" 'λ🙂' > out
     cmp pipeline-input out
     "$@" empty > out
-    [[ ! -s out ]]
+    [[ ! -s out ]] || exit 1
     for path in missing ../pipeline-input outside "$work/pipeline-input"; do
       if "$@" "$path" > out; then exit 1; fi
-      [[ ! -s out ]]
+      [[ ! -s out ]] || exit 1
     done
   }
   "$repo/dx" run --read-dir 'input dir' "$repo/app/cat.dx" 'λ🙂' > out
@@ -164,13 +164,13 @@ if [[ ${1-} == --native ]]; then
     (if (= (attempt 3 0 16 1 1 (i64/from-i32 64) (i64/from-i32 0) 0 8) 0) (cli/exit 99) ())))
 DX
   "$repo/dx" run --read-dir 'input dir' create.dx
-  [[ ! -e 'input dir/x' ]]
+  [[ ! -e 'input dir/x' ]] || exit 1
   # A writable scratch preopen accepts the exact same request.
   mkdir writable
   "$repo/dx" build create.dx -o create.wasm
   status=0
   wasmtime run -W gc=y,function-references=y,tail-call=y --dir writable::. create.wasm || status=$?
-  [[ $status == 99 && -f writable/x ]]
+  [[ $status == 99 && -f writable/x ]] || exit 1
 fi
 
 mkdir -p edit/sub
@@ -180,7 +180,7 @@ edit() { wasmtime run --dir edit::. replace.wasm "$@"; }
 refuse_edit() {
   local status=0
   "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   grep -q '^replace: ' err
 }
 printf 'a🙂a\r\na' > original
@@ -197,10 +197,10 @@ printf existing | cmp - edit/sub/δ.dx-stage
 unlink edit/sub/δ.dx-stage
 ln -s δ edit/sub/link
 refuse_edit edit --write sub/link a β
-[[ -L edit/sub/link && ! -e edit/sub/link.dx-stage ]]
+[[ -L edit/sub/link && ! -e edit/sub/link.dx-stage ]] || exit 1
 ln -s δ edit/sub/δ.dx-stage
 refuse_edit edit --write sub/δ a β
-[[ -L edit/sub/δ.dx-stage ]]
+[[ -L edit/sub/δ.dx-stage ]] || exit 1
 unlink edit/sub/δ.dx-stage
 cmp original edit/sub/δ
 printf 'bad\377' > edit/bad
@@ -211,9 +211,9 @@ refuse_edit edit --write ../original a β
 cmp original edit/sub/δ
 ln edit/sub/δ old-inode
 edit --write sub/δ missing x
-[[ edit/sub/δ -ef old-inode ]]
+[[ edit/sub/δ -ef old-inode ]] || exit 1
 edit --write sub/δ a β > out
-[[ ! -s out && ! -e edit/sub/δ.dx-stage ]]
+[[ ! -s out && ! -e edit/sub/δ.dx-stage ]] || exit 1
 cmp expected edit/sub/δ
 cmp original old-inode
 if [[ ${1-} == --native ]]; then
@@ -221,7 +221,7 @@ if [[ ${1-} == --native ]]; then
   cmp original out
   refuse_edit "$repo/dx" run --read-dir edit "$edit_script" --write sub/δ β a
   cmp expected edit/sub/δ
-  [[ ! -e edit/sub/δ.dx-stage ]]
+  [[ ! -e edit/sub/δ.dx-stage ]] || exit 1
   "$repo/dx" run --write-dir edit "$edit_script" --write sub/δ β a
   cmp original edit/sub/δ
 fi
