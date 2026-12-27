@@ -101,6 +101,20 @@ Prefer `process/run` with an exact executable and argument array for ordinary to
 Child processes have host access beyond the script's directory grants.
 See [process grants](../../.claude/skills/dx/references/commands/processes.md#child-processes).
 
+## Relay binary output
+
+Use `cli/write-bytes` for standard output and `cli/write-stderr-bytes` for standard error.
+Both preserve the input bytes, including NUL and invalid UTF-8, and add no newline.
+A write failure exits the command with status 1.
+
+When [capturing a child](#run-a-child-process), keep diagnostics separate from the result.
+For a successful `process/Streams` value named `streams`, use the two byte writers directly.
+
+```dx
+(do (cli/write-bytes (get streams stdout))
+  (cli/write-stderr-bytes (get streams stderr)))
+```
+
 ## Read and update files
 
 On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory.
