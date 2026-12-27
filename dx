@@ -716,10 +716,14 @@ prepare_checkout() {
   if cached_checkout "$@" 2>/dev/null; then return 0; fi
   snapshot=$(work=; bootstrap_session "$1" --private)
 }
-# Reopen the compiler for each pass because /dev/fd shares the file offset on macOS.
-# A checkout may have rebuilt the same bytes in a different temporary directory.
+# A checkout may have rebuilt the same compiler in a different temporary directory.
+# Use a stable name for hashes but check and copy the real file on a cache miss.
 file_proof() {
-  if [[ $OSTYPE == darwin* ]]; then
+  if [[ $OSTYPE == darwin* && $1 == refresh_file ]]; then
+    # Concurrent metadata queries on /dev/fd can fail even for a readable descriptor.
+    shift
+    refresh_file --compiler-label /dev/fd/3 "$@"
+  elif [[ $OSTYPE == darwin* ]]; then
     local compiler=$standalone standalone=/dev/fd/3
     "$@" 3<"$compiler"
   else "$@"
@@ -774,7 +778,8 @@ refresh_file() (
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
   local -a args=("${plain_compiler[@]}")
   local -a sum=(sha256sum)
-  local selected_proof=
+  local selected_proof= compiler_label=
+  if [[ ${1-} == --compiler-label ]]; then compiler_label=$2; shift 2; fi
   if [[ $compiler_choice == explicit ]]; then
     if [[ $mode == check ]] && { linux_tools || apple_tools; }; then selected_proof=1
     elif command_proofs && [[ ( $name == *.dx || $name != *.* ) &&
@@ -852,7 +857,7 @@ refresh_file() (
     if ! cp -- "$selected" "$work/dx.wasm" 2>/dev/null || ! snapshot=$("${sum[@]}" < "$work/dx.wasm"); then
       exit 2
     fi
-    snapshot="${snapshot%% *}  $selected"
+    snapshot="${snapshot%% *}  ${compiler_label:-$selected}"
     if [[ -n $script_reader && -z $first_proof ]]; then
       restore_command 2>/dev/null && exit 0
       if [[ $mode == run ]]; then rm -f -- "$run_module" || exit 2; fi

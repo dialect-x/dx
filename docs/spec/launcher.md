@@ -119,7 +119,8 @@ If it cannot verify the command, the independent [repair entry](../../tools/repa
 On Linux ARM64 with Bash 5, `sha256sum` and `wasm-tools`, the launcher can reuse verified loose-file checks, commands and modules with an explicit compiler.
 On macOS with `sha256sum`, `wasm-tools` and Perl, it can do so with an explicit compiler or a [private checkout build](../../tools/bootstrap.sh).
 A private compiler can move between requests.
-The launcher hashes it through the same descriptor name and reopens the file before each read.
+On macOS the launcher copies the compiler from its real path and records the hash of that copy under a stable descriptor name.
+It opens the current compiler on that descriptor to verify a cache hit.
 The [portable checkout checks](../../tests/checkout-portable.sh) cover edits with restored timestamps, a damaged command and a retained clock import.
 
 On Linux amd64 with wasm-tools and sha256sum, the first loose check, run or core build can bootstrap the checkout compiler with an empty cache.
