@@ -117,9 +117,10 @@ cmp main.wasm explicit.wasm
 [[ $("$dx" check --stdio main.dx <<<check) == '{"ok":true}' ]] || exit 1
 [[ $("$dx" build --stdio main.dx -o session.wasm <<<build) == '{"ok":true}' ]] || exit 1
 cmp main.wasm session.wasm
-if [[ $OSTYPE == darwin* ]] && type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
-  # A private compiler has a new location on every request, even when the bytes match.
+if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
   (
+    # Exercise a moving private compiler on macOS and explicit selections on Linux ARM64.
+    if [[ $OSTYPE == linux* ]]; then export HOSTTYPE=aarch64 DX_COMPILER=$plain; fi
     mkdir 'file proofs'
     cd -P 'file proofs'
     export DX_CACHE_DIR="$work/file cache"

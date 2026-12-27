@@ -716,7 +716,7 @@ file_proof() {
 }
 # These launchers can distinguish an executable command from a build with custom imports.
 command_proofs() {
-  [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]
+  [[ $OSTYPE == darwin* ]] || linux_tools
 }
 # Keep each verified host command separate from plain WASI and from other hosts.
 save_host_command() (
