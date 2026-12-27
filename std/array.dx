@@ -491,6 +491,31 @@
       (let copy (array/repeat (vector/get xs 0) length)
         (do (vector/copy-into xs copy 0) copy)))))
 
+; Transforms a vector's original elements in order into a fresh array.
+; Ignores items appended by the callback.
+(fn (map-vector A B) [(xs (vector/T A)) (transform (-> A B))] (array/T B)
+  (let length (vector/length xs)
+    (if (= length 0) (array/literal B)
+      (let out (array/repeat (transform (vector/get xs 0)) length)
+        (do (vector/map-range-into xs 1 length out 1 transform) out)))))
+
+; The first success seeds each larger array before the range operation fills its remaining slots.
+(fn/private (try-map-vector-rest A B E) [(xs (vector/T A)) (out (array/T B)) (length i32/T)
+  (transform (-> A (result/T B E)))] (result/T (array/T B) E)
+  (let start (array/length out)
+    (if (= start length) (variant _ Ok out)
+      (let/* [
+        (item (try/result (transform (vector/get xs start))))
+        (grown (extend-output out start length item))
+        (next (+ start 1))
+        (_ (try/result (vector/try-map-range-into xs next (array/length grown) grown next transform)))]
+        (try-map-vector-rest xs grown length transform)))))
+
+; Transforms a vector's original elements in order into a fresh array or returns the first error.
+; Ignores items appended by the callback and grows the output only after successful calls.
+(fn (try-map-vector A B E) [(xs (vector/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
+  (try-map-vector-rest xs (array/literal B) (vector/length xs) transform))
+
 ; Collects a finite iterator for indexed access.
 ; Consumes all remaining elements in order.
 (fn (of-iter Item) [(items (iter/T Item))] (array/T Item)

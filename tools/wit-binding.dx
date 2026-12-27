@@ -201,7 +201,7 @@
   (let items ((vector/create NominalType))
     (do
       (collect-asynchronous items value)
-      (array/any (array/of-vector items) (lambda [item]
+      (vector/any items (lambda [item]
         (match (get item kind) ((:or (Stream payload _ _) (Future payload _ _)) (has-payload payload)) (_ false)))))))
 
 ; Names a stream after its element and rejects batches that cannot be copied independently.

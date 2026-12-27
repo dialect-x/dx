@@ -9,7 +9,7 @@
 (fn/private summary [(row json/T) (source text/T) (execute bool/T)] text/T
   (text/join (array/map (program/plan row source execute) (lambda [group]
     (text/format (get group program) " "
-      (text/join (array/map (array/of-vector (get group queries)) program/command) ",")))) "\n"))
+      (text/join (array/map-vector (get group queries) program/command) ",")))) "\n"))
 
 (test "effect inspections distinguish the report, replay and bound revisions"
   (let row (parse (text/format

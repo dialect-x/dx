@@ -63,7 +63,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [Map previews](workloads.md#map-previews) compare bounded and complete snapshots of hash collections.
 - [Bitset previews](workloads.md#bitset-previews) time dense, sparse and truncated snapshots.
 - [Bitset operations](workloads.md#bitset-operations) compare individual member scans with word operations.
-- [Vector visits](workloads.md#vector-visits) compare direct actions with folds, array copies and iterators.
+- [Vector visits](workloads.md#vector-visits) compare direct actions and maps with folds, array copies and iterators.
 - [Array filters](workloads.md#array-filters) compare scalar, indexed, projected and reference results at several match rates.
 - [Checked array reads](workloads.md#checked-array-reads) alternate two hits and two misses in a tail loop.
 - [Wasm imports](workloads.md#wasm-imports) compare expansion and field range lookup with fixed heap limits.

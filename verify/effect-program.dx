@@ -72,7 +72,7 @@
 ; Formats the compiler request for a single source revision.
 (fn request [(group Group)] text/T
   (text/format "inspect-source " (json/quote (get group program)) "\t"
-    (text/join (array/map (array/of-vector (get group queries)) command) "\t")))
+    (text/join (array/map-vector (get group queries) command) "\t")))
 
 ; Checks that the model mode agrees with its execution predictions before compilation.
 (fn executable [(row json/T)] bool/T

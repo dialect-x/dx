@@ -1007,7 +1007,7 @@
       (let/* [
         (owner (try/result (declaring ctx trait token name)))
         (_ (refer-member ctx token owner name))
-        (bound (match (array/find (array/of-vector bounds) (lambda [b]
+        (bound (match (vector/find bounds (lambda [b]
           (and (= slot (get b slot)) (ref/same (get b trait) owner))))
           ((Some b) b)
           (_ (raise (error ctx token "missing declaring trait")))))
@@ -1087,7 +1087,7 @@
       (let out ((vector/create Bound))
         (do (try/result (requirements (context index trait (get trait owner)) 0 (get trait token)
           parts 3 (list/prepend trait (list/empty)) (list/empty) out))
-          (variant _ Ok (array/map (array/of-vector out) (lambda [bound] (get bound trait)))))))
+          (variant _ Ok (array/map-vector out (lambda [bound] (get bound trait)))))))
     (_ (variant _ Ok (array/literal symbol/Definition)))))
 
 (fn/private variable [(ctx Context) (token reader/Form) (name text/T) (bounds (array/T Bound))]
@@ -1148,7 +1148,7 @@
   (let/* [
     (slots ((vector/create Type)))
     (type (try/result (type-form ctx form (variant _ Some (new Holes "_" slots)) (ref/null Contract))))]
-    (variant _ Ok (new Constructor type (array/map (array/of-vector slots) (lambda [slot] (get slot token)))))))
+    (variant _ Ok (new Constructor type (array/map-vector slots (lambda [slot] (get slot token)))))))
 
 ; Only omitted arguments introduce inference slots.
 ; Keep the written hole as the occurrence and the declaration parameter as the binder.

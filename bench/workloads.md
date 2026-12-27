@@ -213,6 +213,12 @@ The early error stops at the eighth of 4,097 items on each of 256 traversals.
 The last error stops at item 32,769.
 Each fallible run checks the rejected value and each batch checks the accumulated sum.
 
+The `-map-copy` and `-map-vector` rows compare mapping a snapshot with mapping the vector directly.
+The complete batches add one to each element and sum the endpoints of each nonempty output.
+The fallible batches stop at the same positions as the visits and sum the inputs through the rejected item.
+The [array heap check](../tests/wasm/arrays/small-heap.dx) maps 524,288 integers and fails a second mapping at index one.
+With collection disabled, 5 MiB fits the vector and the first output but cannot hold another copy of the input.
+
 The [fixed heap checks](../tests/wasm/iterators/vector.dx) visit 196,608 integers with 1 MiB and collection disabled.
 The fallible callback reuses a single success value.
 

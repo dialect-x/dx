@@ -4831,7 +4831,7 @@
         (unit (signature/make (get (get expr type) source) site "unit/T" (variant _ Builtin) (array/literal signature/Type)))
         (subject (new body/Expr site unit (variant _ Unit)))
         (wildcard (new declaration/Pattern site unit (variant _ Wildcard)))
-        (arms (array/map (array/of-vector targets) (lambda [target]
+        (arms (array/map-vector targets (lambda [target]
           (new body/Arm wildcard (variant _ None) target (variant _ Sequence)))))]
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
@@ -5624,7 +5624,7 @@
       (variant (option/T CaseRows) None)))]
     (variant _ Ok (new Rows call result cases
       (match methods
-        ((non-null rows) (array/map (array/of-vector rows) (lambda [row] (method-permission index owner row))))
+        ((non-null rows) (array/map-vector rows (lambda [row] (method-permission index owner row))))
         (_ (array/literal _)))))))
 
 (fn/private result-callback-case [(type signature/Type)] text/T

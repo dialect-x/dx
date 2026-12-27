@@ -64,7 +64,7 @@
       ((Ok s) s)
       ((Err error) (do (cli/eprintln error) (cli/exit 1) (trap)))))
     (section (map/url-section (component (text/format name ".map"))))
-    (urls (text/join (array/map (array/of-vector sources) json/quote) ","))]
+    (urls (text/join (array/map-vector sources json/quote) ","))]
     (do
       (cli/println (text/format "{\"version\":3,\"file\":" (json/quote name)
         ",\"sources\":[" urls "],\"names\":[],\"mappings\":" (json/quote mappings) "}"))
