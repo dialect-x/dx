@@ -323,6 +323,14 @@ It reports the mean fresh process time including shutdown, the first resident re
 The [dX driver](eval.dx) starts the resident evaluator after validating all fresh results and publishes timings only after a successful exit.
 The engine may cache compiler code between processes.
 
+## Text margins
+
+Run `./dx run --allow-clock bench/margin.dx` to time [indentation](../std/text.dx) on small blocks, dense lines, mixed endings and long lines.
+The [driver](margin.dx) compares each result after timing and reports the median of 15 samples after four warmups.
+The small cases process 4,096 blocks per sample.
+The `late` case loses its entire common margin on the last line.
+To measure a version without `text/reindent`, set the body of `both` to `(text/indent (text/dedent s) "> ")`.
+
 ## Stored prefix lookup
 
 Run `./dx run --allow-clock bench/prefix.dx` from the repository root.

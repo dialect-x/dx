@@ -488,6 +488,18 @@
         (copy-replacements source width replacement offsets (+ index 1) (+ end width)
           out (copy-units replacement out (+ dest size)))))))
 
+; Applies equal-width edits at sorted nonoverlapping offsets in one output buffer.
+(fn/private apply-edits [(source text/T) (width i32/T) (replacement text/T) (offsets (vector/T i32/T))] text/T
+  (let/* [
+    (length (text/code-unit-length source))
+    (count (vector/length offsets))
+    (delta (- (text/code-unit-length replacement) width))
+    ; Nonoverlapping edits can remove at most the source length.
+    (_ (if (and (> delta 0) (> count (i32/div-unsigned (- 2147483647 length) delta))) (trap) ()))
+    (size (+ length (* count delta)))]
+    (if (= size 0) ""
+      (copy-replacements source width replacement offsets 0 0 (u16-array/repeat 0 size) 0))))
+
 ; Replaces nonoverlapping literal matches from left to right.
 ; An empty search string leaves the input unchanged.
 ; Traps if the result would exceed 2147483647 UTF-16 code units.
@@ -496,16 +508,10 @@
     (width (text/code-unit-length search))
     (length (text/code-unit-length source))]
     (if (or (= width 0) (> width length)) source
-      (let/* [
-        (offsets ((vector/create i32/T)))
-        (_ (replacement-offsets source search (separator-prefixes search) 0 offsets))
-        (count (vector/length offsets))
-        (delta (- (text/code-unit-length replacement) width))
-        ; Nonoverlapping matches can remove at most the source length.
-        (_ (if (and (> delta 0) (> count (i32/div-unsigned (- 2147483647 length) delta))) (trap) ()))
-        (size (+ length (* count delta)))]
-        (if (= size 0) ""
-          (copy-replacements source width replacement offsets 0 0 (u16-array/repeat 0 size) 0))))))
+      (let offsets ((vector/create i32/T))
+        (do
+          (replacement-offsets source search (separator-prefixes search) 0 offsets)
+          (apply-edits source width replacement offsets))))))
 
 ; Finds the first CR or LF at or after a UTF-16 offset, or the length if neither occurs.
 ; The offset must be between zero and the code unit length, inclusive.
@@ -533,57 +539,58 @@
   (let out ((vector/create text/T))
     (do (collect-lines source 0 out) (array/of-vector out))))
 
-; Return the start of the next nonblank line, keeping separators in the source.
-(fn/private nonblank [(s text/T) (start i32/T) (at i32/T)] i32/T
-  (if (>= at (text/code-unit-length s)) (text/code-unit-length s)
+; Skip the rest of a nonblank line and its first terminator.
+; Without a final terminator the next offset is one past the length.
+(fn/private after-line [(s text/T) (content i32/T)] i32/T
+  (+ (line-end s (+ content 1)) 1))
+
+; Scan each candidate line once before committing it to the shared margin.
+; A whitespace-only line discards its tentative width at the next line break.
+(fn/private margins [(s text/T) (prefix text/T) (first i32/T) (width i32/T)
+  (line i32/T) (i i32/T) (shared i32/T) (offsets (vector/T i32/T))] text/T
+  (let at (+ line i)
+    ; Compare unsigned because the last offset can be one past the largest signed length.
+    (if (i32/greater-equal-unsigned at (text/code-unit-length s)) (apply-edits s width prefix offsets)
+      (let unit (text/code-unit-at s at)
+        (match unit
+          ((:or 10 13) (margins s prefix first width (+ at 1) 0 width offsets))
+          ((:or 32 9)
+            (let next (if (and (< i shared) (!= unit (text/code-unit-at s (+ first i)))) i shared)
+              (margins s prefix first width line (+ i 1) next offsets)))
+          (_
+            (let next (if (< i shared) i shared)
+              (if (and (= next 0) (= (text/code-unit-length prefix) 0)) s
+                (do
+                  (vector/push offsets line)
+                  (margins s prefix first next (after-line s at) 0 next offsets))))))))))
+
+; Start recording edits only at the first nonblank line.
+(fn/private change-margin [(s text/T) (prefix text/T) (strip bool/T) (line i32/T) (at i32/T)] text/T
+  (if (= at (text/code-unit-length s)) s
     (match (text/code-unit-at s at)
-      ((:or 32 9) (nonblank s start (+ at 1)))
-      ((:or 10 13) (nonblank s (+ at 1) (+ at 1)))
-      (_ start))))
-
-(fn/private following [(s text/T) (start i32/T)] i32/T
-  (let end (line-end s start)
-    (if (= end (text/code-unit-length s)) end
-      (nonblank s (+ end 1) (+ end 1)))))
-
-; Both lines contain a character after their margin.
-(fn/private shared-margin [(s text/T) (first i32/T) (start i32/T) (limit i32/T) (i i32/T)] i32/T
-  (if (= i limit) i
-    (match (text/code-unit-at s (+ first i))
-      ((:or 32 9) :when (= (text/code-unit-at s (+ first i)) (text/code-unit-at s (+ start i)))
-        (shared-margin s first start limit (+ i 1)))
-      (_ i))))
-
-(fn/private margin [(s text/T) (first i32/T) (start i32/T) (width i32/T)] i32/T
-  (if (or (= width 0) (= start (text/code-unit-length s))) width
-    (let next (shared-margin s first start width 0)
-      (if (= next 0) 0 (margin s first (following s start) next)))))
-
-(fn/private rewrite-margin [(s text/T) (start i32/T) (remove i32/T) (prefix text/T) (out Builder)] text/T
-  (if (= start (text/code-unit-length s)) (of-builder out)
-    (let next (following s start)
-      (do
-        (append out prefix)
-        (append out (slice-code-units s (+ start remove) next))
-        (rewrite-margin s next remove prefix out)))))
-
-(fn/private change-margin [(s text/T) (first i32/T) (remove i32/T) (prefix text/T)] text/T
-  (if (or (= first (text/code-unit-length s)) (and (= remove 0) (text/= prefix ""))) s
-    (let out (builder)
-      (do
-        (append out (slice-code-units s 0 first))
-        (rewrite-margin s first remove prefix out)))))
+      ((:or 32 9) (change-margin s prefix strip line (+ at 1)))
+      ((:or 10 13) (change-margin s prefix strip (+ at 1) (+ at 1)))
+      (_
+        (let width (if strip (- at line) 0)
+          (if (and (= width 0) (= (text/code-unit-length prefix) 0)) s
+            (margins s prefix line width (after-line s at) 0 width (vector/single line))))))))
 
 ; Adds a literal prefix to every nonblank line while preserving CR, LF and CRLF.
 ; Empty lines and lines containing only spaces and tabs stay unchanged.
+; Traps if the result would exceed 2147483647 UTF-16 code units.
 (fn indent [(source text/T) (prefix text/T)] text/T
-  (change-margin source (nonblank source 0 0) 0 prefix))
+  (if (= (text/code-unit-length prefix) 0) source (change-margin source prefix false 0 0)))
+
+; Replaces the common leading spaces and tabs on nonblank lines with a literal prefix.
+; Preserves blank lines and line endings without expanding tabs.
+; Traps if the result would exceed 2147483647 UTF-16 code units.
+(fn reindent [(source text/T) (prefix text/T)] text/T
+  (change-margin source prefix true 0 0))
 
 ; Removes the longest exact prefix of spaces and tabs shared by all nonblank lines.
 ; Preserves blank lines and line endings without expanding tabs.
 (fn dedent [(source text/T)] text/T
-  (let first (nonblank source 0 0)
-    (change-margin source first (margin source first first (- (text/code-unit-length source) first)) "")))
+  (reindent source ""))
 
 (struct/private (LineCursor E) [(chunks (iter/T (result/T text/T E))) (mut chunk text/T)
   (mut at i32/T) (mut after-cr bool/T) (mut prefix Builder) (mut done bool/T)])

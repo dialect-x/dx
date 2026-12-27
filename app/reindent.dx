@@ -7,6 +7,6 @@
   (let prefix (cli/parse-as "reindent" "Strip the shared margin of a block on stdin."
     (command/option-or "prefix" "" "p" "TEXT" "Prefix each nonblank line after removing the margin."))
     (match (cli/read-stdin-text)
-      ((Ok source) (cli/print (text/indent (text/dedent source) prefix)))
+      ((Ok source) (cli/print (text/reindent source prefix)))
       ((Err error)
         (do (cli/eprintln (text/format "reindent: " (cli/format-stdin-error error))) (cli/exit 1))))))
