@@ -24,6 +24,8 @@
     (fail (lambda [(n i32/T)] bool/T (trap)))]
     (and (! (list/any xs fail))
       (list/all xs fail)
+      (! (iter/any (iter/range 0 0) fail))
+      (iter/all (iter/range 0 0) fail)
       (match (list/find-index xs fail) ((None) true) (_ false))
       (match (iter/find-index (iter/range 0 0) fail) ((None) true) (_ false)))))
 
@@ -35,6 +37,16 @@
       (! (list/any xs (lambda [n] (< n 0))))
       (match (list/find-index xs (lambda [n] (= n 3))) ((Some 0) true) (_ false))
       (match (list/find-index xs (lambda [n] (= n 5))) ((None) true) (_ false)))))
+
+(test "iterator predicates consume the decisive item and leave the next one"
+  (let/* [
+    (values (array/literal _ 3 7 9))
+    (some (iter/of-array values))
+    (every (iter/of-array values))]
+    (and (iter/any some middle)
+      (match (iter/next some) ((Some 9) true) (_ false))
+      (! (iter/all every (lambda [n] (! (middle n)))))
+      (match (iter/next every) ((Some 9) true) (_ false)))))
 
 (test "cursor searches count from each starting point and exhaust a miss"
   (let stream (iter/range 10 20)
@@ -48,5 +60,9 @@
   (let/* [
     (last (lambda [(n i32/T)] (= n 99999)))
     (items (list/of-iter (iter/range 0 100000)))]
-    (and (match (list/find-index items last) ((Some 99999) true) (_ false))
+    (and (list/any items last)
+      (list/all items (lambda [n] (< n 100000)))
+      (! (iter/any (iter/range 0 100000) (lambda [n] (< n 0))))
+      (! (iter/all (iter/range 0 100000) (lambda [n] (! (last n)))))
+      (match (list/find-index items last) ((Some 99999) true) (_ false))
       (match (iter/find-index (iter/range 0 100000) last) ((Some 99999) true) (_ false)))))

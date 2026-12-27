@@ -1,7 +1,30 @@
 (import std/array)
 (import std/iter)
 (import std/option)
+(import std/result)
 (import std/text)
+
+(test "iterator actions stop on the failing item and resume in order without growing the stack"
+  (let/* [
+    (items (iter/range 0 100000))
+    (seen (array/literal _ 0))
+    (record (lambda [(n i32/T)]
+      (if (= n (array/get seen 0)) (array/set seen 0 (+ n 1)) (trap))))
+    (failure (array/literal _ 42))]
+    (and
+      (match (iter/try-for-each items (lambda [n]
+        (do
+          (record n)
+          (if (= n 49999) (variant result/T Err failure) (variant result/T Ok ())))))
+        ((Err e) (ref/same failure e))
+        (_ false))
+      (= (array/get seen 0) 50000)
+      (do
+        (iter/for-each items record)
+        (= (array/get seen 0) 100000))
+      (match (iter/try-for-each items (lambda [_] (result/T unit/T i32/T) (trap)))
+        ((Ok _) true)
+        (_ false)))))
 
 (test "zip-longest preserves optional items separately from missing positions"
   (let/* [

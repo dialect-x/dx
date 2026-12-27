@@ -60,6 +60,16 @@
             (if (>= i 0) (array/set times i ns) ())))))
       (cli/println (text/format name " " (median-ms times))))))
 
+(fn/private repeat [(run (-> i32/T)) (n i32/T) (total i32/T)] i32/T
+  (if (= n 0) total
+    (repeat run (- n 1) (+ total (run)))))
+
+; Sums one integer score per call and checks the batch against a constant per-call score.
+(fn measure-sum [(name text/T) (rounds i32/T) (expected i32/T) (run (-> i32/T))] unit/T
+  (if (< rounds 0) (trap)
+    (measure name (lambda [] (repeat run rounds 0))
+      (lambda [sum] (= sum (* rounds expected))))))
+
 ; Measures text production and verifies the expected UTF-16 units after each sample.
 (fn measure-text [(name text/T) (expected text/T) (run (-> text/T))] unit/T
   (measure name run (lambda [actual] (text/= actual expected))))

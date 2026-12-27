@@ -194,11 +194,15 @@
 
 ; Checks for a matching item and stops at the first match.
 (fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
-  (match (find items test) ((Some _) true) ((None) false)))
+  (match items
+    ((Empty) false)
+    ((Link value rest) (or (test value) (any rest test)))))
 
 ; Checks every item until the first failure and returns true for an empty list.
 (fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
-  (! (any items (lambda [item] (! (test item))))))
+  (match items
+    ((Empty) true)
+    ((Link value rest) (and (test value) (all rest test)))))
 
 (fn/private (find-index-from Item) [(items (T Item)) (test (-> Item bool/T)) (i i32/T)] (option/T i32/T)
   (match items

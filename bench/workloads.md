@@ -223,6 +223,42 @@ The dense, spread, sparse and distant cases use strides of 1, 16, 256 and 4,096 
 A timed batch contains 2, 16, 128 and 128 operations respectively.
 The [sample helper](sample.dx) reports the median of 15 batches in milliseconds after four warmups.
 
+## List and iterator predicates
+
+Run `./dx run --allow-clock bench/predicate.dx` for the [predicate benchmark](predicate.dx).
+Each case repeats a search enough times to visit up to 65,536 elements.
+Lists are built before timing and every iterator search starts with a fresh range.
+The benchmark checks whether each search found its target.
+The `find` case also checks the returned value.
+
+| Case | Elements | Calls per sample | Target |
+| --- | ---: | ---: | --- |
+| `empty` | 0 | 32,768 | Absent |
+| `first` | 12 | 32,768 | First |
+| `small` | 8 | 8,192 | Last |
+| `miss` | 32 | 2,048 | Absent |
+| `long` | 65,536 | 1 | Last |
+| `through` | 65,536 | 1 | Absent |
+
+## Iterator and array visits
+
+Run `./dx run --allow-clock bench/iterator-visit.dx` for the [visit benchmark](iterator-visit.dx).
+The driver prepares arrays of consecutive integers and their results before timing.
+Each call starts a new iterator or visits the original array.
+The fallible action runs on both an array iterator (`-try`) and a range (`-range`), with `-array` visiting the array directly.
+The driver checks the sum of the visited values plus one per successful step and checks each expected error position.
+The result fold returns the error position instead of a sum on failure.
+
+| Case | Elements | Calls per sample | First error |
+| --- | ---: | ---: | --- |
+| `empty`, `one` | 0 or 1 | 16,384 | None |
+| `first` | 8 | 16,384 | First |
+| `short` | 8 | 4,096 | None |
+| `half` | 4,096 | 16 | After 2,048 successes |
+| `last`, `long` | 32,768 | 1 | Last or none |
+
+Run `tests/run-wasm.sh iterators` to check that [folding shared results](../tests/wasm/iterators/fold-result.dx) fits in 1 MiB without collection.
+
 ## Vector visits
 
 Run `./dx run --allow-clock bench/vector-visit.dx` to time [vector callbacks](../std/vector.dx) with and without errors.

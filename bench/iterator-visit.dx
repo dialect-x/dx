@@ -1,0 +1,56 @@
+(import sample)
+(import std/array)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+(struct/private Count [(mut seen i32/T)])
+
+(fn/private visit [(total Count) (item i32/T)] unit/T
+  (set total seen (+ (get total seen) (+ item 1))))
+
+(fn/private (check T) [(status (result/T T i32/T)) (count Count) (stop i32/T)] i32/T
+  (match status
+    ((Ok _) :when (= stop -1) (get count seen))
+    ((Err pos) :when (= pos stop) (get count seen))
+    (_ (trap))))
+
+(fn/private compare [(name text/T) (n i32/T) (rounds i32/T) (stop i32/T)] unit/T
+  (let/* [
+    (values (array/init n (lambda [i] i)))
+    (items (array/map values (lambda [(i i32/T)] (result/T i32/T i32/T)
+      (if (= i stop) (raise i) (variant _ Ok i)))))
+    (through (if (< stop 0) n stop))
+    (sum (i32/>>> (* through (+ through 1)) 1))
+    (read (lambda [(count Count) (i i32/T)] (result/T unit/T i32/T)
+      (if (= stop i) (raise i) (variant _ Ok (visit count i)))))]
+    (do
+      (if (= stop -1)
+        (sample/measure-sum (text/format name "-visit") rounds sum (lambda []
+          (let count (new Count 0)
+            (do (iter/for-each (iter/of-array values) (lambda [i] (visit count i))) (get count seen))))) ())
+      (sample/measure-sum (text/format name "-try") rounds sum (lambda []
+        (let count (new Count 0)
+          (check (iter/try-for-each (iter/of-array values) (lambda [i] (read count i))) count stop))))
+      (sample/measure-sum (text/format name "-range") rounds sum (lambda []
+        (let count (new Count 0)
+          (check (iter/try-for-each (iter/range 0 n) (lambda [i] (read count i))) count stop))))
+      (sample/measure-sum (text/format name "-array") rounds sum (lambda []
+        (let count (new Count 0)
+          (check (array/try-for-each values (lambda [i] (read count i))) count stop))))
+      (sample/measure-sum (text/format name "-fold") rounds (if (< stop 0) sum stop) (lambda []
+        (match (iter/fold-results (iter/of-array items) 0 (lambda [total i] (+ total (+ i 1))))
+          ((Ok total) :when (< stop 0) total)
+          ((Err pos) :when (= pos stop) pos)
+          (_ (trap))))))))
+
+; Visits short and long streams and checks the first error.
+(fn main [] unit/T
+  (do
+    (compare "empty" 0 16384 -1)
+    (compare "one" 1 16384 -1)
+    (compare "first" 8 16384 0)
+    (compare "short" 8 4096 -1)
+    (compare "half" 4096 16 2048)
+    (compare "last" 32768 1 32767)
+    (compare "long" 32768 1 -1)))

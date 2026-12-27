@@ -265,8 +265,8 @@
       (body (match mode ((Count) (text/format "(list/length " query ")")) (_ (text/format "(if " query " 1 0)"))))
       (code (text/format (header) (factory values) "(fn root [(limit i32/T)] i32/T :effects [] " body ")"))
       (runs (array/map (array/literal _ 0 4 9) (lambda [limit] (predicate-run mode values limit))))
-      (step (match mode ((Count) "list/filter-into") (_ "list/find")))
-      (prefix (match mode ((All) (array/literal text/T name "list/any")) (_ (array/literal _ name))))
+      (step (match mode ((Count) "list/filter-into") (_ name)))
+      (prefix (match mode ((Count) (array/literal _ name)) (_ (array/literal text/T))))
       (input (match mode ((Any) 9) (_ 0)))]
       (sample code (route (first-read values) step prefix) runs :input (variant _ Selection input))))))
 
