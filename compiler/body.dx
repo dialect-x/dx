@@ -5661,6 +5661,17 @@
         (let binding (new Binding (array/get tokens 0) value)
           (new Expr form type (variant Op Let (array/literal Binding binding) closure)))))))
 
+(fn/private annotation-shape [(token reader/Form)] bool/T
+  (match (get token value)
+    ((:or (Symbol _) (Group 40 (:array {value (Symbol _)} :rest))) true)
+    (_ false)))
+
+(fn/private parameter-shape [(param reader/Form)] bool/T
+  (match (get param value)
+    ((Symbol _) true)
+    ((Group 40 (:array {value (Symbol _)} written)) (annotation-shape written))
+    (_ false)))
+
 (fn/private ordinary-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
@@ -5673,6 +5684,12 @@
         (match name
           ((:or "+" "-" "*") (binary-expression scope form items name name "i32/T"))
           ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
+          ("fn" :when (match items
+            ((:array _ {value (Group 91 params)} _) (array/all params parameter-shape))
+            ((:array _ {value (Group 91 params)} result _)
+              (and (annotation-shape result) (array/all params parameter-shape)))
+            (_ false))
+            (raise (error scope token "unbound name 'fn'. For an anonymous function use (lambda [x] body)")))
           (_ (raise (unbound-local scope token name (variant _ Call)))))))))
 
 ; Retain the original call token for diagnostics while lowering both spellings to one operation.
@@ -6430,6 +6447,8 @@
         (binding-value scope site 0 form binder init stack)))
     ((Group 40 (:array {value (Symbol "let")} (:as {value (Group 91 _)} input) _))
       (raise (error scope input "let expects a binding, a value and a body. For a binding list use (let/* [(name value)] body)")))
+    ((Group 40 (:array {value (Symbol "let")} (:as {value (Group 40 (:array {value (Symbol _)} _))} input) _))
+      (raise (error scope input "let expects a binding, a value and a body. For one binding use (let name value body)")))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
       (do (try/result (validate-bindings scope items 1))
         (bindings scope (new BindingSite form items (vector/create) body expected guide recipient) 1 stack)))
