@@ -68,6 +68,36 @@ exercise
 mv compiler/test-output.dx reporter.dx
 exercise --compiler "$compiler"
 
+# An inherited descriptor must not force a rebuild of the same session reader.
+if [[ $OSTYPE == linux* ]]; then
+  key=$(printf '%s' "$work/tools/session-line.dx" | sha256sum)
+  record=$DX_CACHE_DIR/dx-run-v1/${key%% *}.inputs
+  ln "$record" reader.inputs
+  exercise --compiler "$compiler" 10</dev/null
+  [[ reader.inputs -ef $record ]] || { echo 'Rebuilt the same session reader' >&2; exit 1; }
+
+  # Let another compiler publish its reader between this build and its verification.
+  cp "$compiler" other.wasm
+  printf '\000\002\001v' >>other.wasm
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'move=%q record=%q root=%q\n' "$(type -P mv)" "$record" "$work"
+    cat <<'EOF'
+set -eu
+"$move" "$@"
+if [[ ${!#} == "$record" ]]; then
+  rm "$root/bin/mv"
+  cd "$root"
+  printf 'check\n' | ./dx check --compiler lib/dx.wasm --workspace . --stdio consumer/use.test.dx >reopened
+fi
+EOF
+  } >bin/mv
+  chmod +x bin/mv
+  exercise --compiler "$work/other.wasm"
+  printf '{"ok":true}\n' | cmp - reopened
+  cmp reader.inputs "$record"
+fi
+
 # A checkout host left over from an older protocol must not consume the first request.
 if "$verified"; then
   printf '%s\n' '#!/bin/sh' 'touch old-host-called' 'exit 97' >lib/test-host

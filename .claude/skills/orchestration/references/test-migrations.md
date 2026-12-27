@@ -33,6 +33,7 @@ For [batched recovery](../../../../tests/wasm/cli-recovery-input/run.sh), queue 
 Time each affected group alone on both compiler interfaces because a second helper build can outweigh the saved process launches.
 Also run the groups together to exercise [shared helper builds](../../../../tests/wasm/group.sh).
 Send shell tracing to a separate descriptor with `BASH_XTRACEFD` so tracing leaves captured diagnostics unchanged.
+When tracing [scalar evaluation](../../../../tools/scalar-exchange.sh), send that descriptor through a pipe to a separate writer because the evaluator limits the size of files it can write.
 When [sourced scripts](../../../../tests/wasm/cli-recovery-pipeline/run.sh) share a work directory, give each case a distinct output prefix and run the whole group with exclusive writes enabled.
 For generated fixtures, compare each source revision byte for byte even when the expected diagnostic still matches.
 For [source maps](../../../../tests/fixtures/source-map/check.dx), compare the generated offset and the original position independently.

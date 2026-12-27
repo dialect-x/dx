@@ -36,6 +36,8 @@ The Linux launcher with Bash 5 and procfs uses a coprocess and compares each dir
 Both launchers keep the selected compiler image for the lifetime of the session.
 A source checkout with only the compiler seed in `lib/` can also run `dx check --stdio FILE` and `dx build --stdio FILE` this way.
 The launcher builds the line reader on demand and selects the worker heap when the first request arrives.
+On Linux, [checker and test sessions](../../tests/commands/checkout-session.sh) can share that reader even when they open the same compiler on different file descriptors.
+If another compiler replaces a helper before verification, the launcher rebuilds and verifies it in a private directory.
 Run `tests/commands.sh checkout-check` for [dependency diagnostics, positions and overlays](../../tests/commands/checkout-check.sh).
 The session restarts the worker when the manifest appears or disappears or a granted directory changes identity.
 The [dX line reader](../../tools/session-line.dx) separates requests on LF, CRLF or CR and escapes backslashes and NUL bytes for the shell.

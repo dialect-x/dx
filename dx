@@ -1431,7 +1431,21 @@ prepare_compiler_tool() {
   type -P sha256sum >/dev/null || return 1
   local standalone=$1 entry=$repo/${3:-compiler}/$2.dx mode=run local_seed=
   run_module=$work/$2.wasm
-  cached_entry || { refresh_file "$2" && cached_inputs; }
+  # The proof includes the compiler path, but check and test can inherit different descriptor numbers.
+  if [[ $standalone == /proc/self/fd/* ]]; then
+    standalone=/proc/self/fd/3
+    verify_compiler_tool "$2" 3<"$1"
+  else verify_compiler_tool "$2"
+  fi
+}
+# A different compiler can replace the shared proof before we read it back.
+# In that case rebuild and verify once in the caller's private directory.
+verify_compiler_tool() {
+  cached_entry && return 0
+  refresh_file "$1" || return 1
+  cached_inputs && return 0
+  local DX_CACHE_DIR=$work
+  refresh_file "$1" && cached_inputs
 }
 if [[ $mode == test && -n $local_seed && $OSTYPE == darwin* ]]; then
   run_checkout_command "$@"
