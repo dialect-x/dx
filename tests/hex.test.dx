@@ -13,6 +13,18 @@
       (text/= (hex/encode (byte-array/literal)) "")
       (match (hex/decode "") ((Ok bytes) (= (byte-array/length bytes) 0)) (_ false)))))
 
+(test "hexadecimal results own their digits independently of subsequent input changes"
+  (let/* [
+    (data (byte-array/literal 1 35 69 103 137 171 205 239))
+    (lower (hex/encode data))
+    (upper (hex/encode data :uppercase true))]
+    (do
+      (byte-array/set data 0 255)
+      (and
+        (text/= lower "0123456789abcdef")
+        (text/= upper "0123456789ABCDEF")
+        (text/= (hex/encode data) "ff23456789abcdef")))))
+
 (fn/private digit-agrees [(code i32/T)] bool/T
   (let expected (if (> code 127) -1
     (let ch (text/from-code-units (array/literal i32/T code) 0 1)

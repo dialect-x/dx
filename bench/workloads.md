@@ -76,6 +76,13 @@ The [sample helper](sample.dx) reports median milliseconds per batch over 15 run
 
 Use `tests/run-wasm.sh csv` to compare output with Python's CSV writer and [encode 131,072 embedded quotes](../tests/wasm/csv/writer.dx) on a fixed 4 MiB heap.
 
+## Hexadecimal writing
+
+Run `./dx run --allow-clock bench/hex-write.dx` to compare both alphabets of the [hexadecimal encoder](../std/hex.dx).
+The [driver](hex-write.dx) encodes 4,096 buffers of up to 32 bytes, 512 buffers of 256 bytes and one 128 KiB buffer.
+Each sample checks every digit against a repeated pattern after timing.
+Use `tests/run-wasm.sh bytes` to [encode 256 KiB](../tests/wasm/bytes/field.dx) on a fixed 4 MiB heap.
+
 ## UTF-8 decoding
 
 Run `./dx run --allow-clock bench/utf8-read.dx` to compare [UTF-8 readers](../std/utf8.dx).

@@ -1,0 +1,29 @@
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/hex)
+(import std/text)
+
+(fn/private batch [(n i32/T) (count i32/T) (upper bool/T)] unit/T
+  (let/* [
+    (digit (if upper "09AF" "09af"))
+    (want (text/repeat digit n))
+    (data (byte-array/of-array (array/init (* 2 n) (lambda [i] (if (= (i32/& i 1) 0) 9 175)))))
+    (inputs (array/repeat data count))
+    (name (text/format (if upper "upper-" "lower-") (* 2 n)))]
+    (sample/measure name
+      (lambda [] (array/map inputs (lambda [bytes] (hex/encode bytes :uppercase upper))))
+      (lambda [results]
+        (and (= (array/length results) count)
+          (array/all results (lambda [s] (text/= s want))))))))
+
+; Checks both hexadecimal alphabets at several byte counts.
+(fn main [] unit/T
+  (array/for-each (array/literal bool/T false true) (lambda [upper]
+    (do
+      (batch 0 4096 upper)
+      (batch 1 4096 upper)
+      (batch 8 4096 upper)
+      (batch 16 4096 upper)
+      (batch 128 512 upper)
+      (batch 65536 1 upper)))))
