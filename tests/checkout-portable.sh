@@ -117,8 +117,12 @@ cmp main.wasm explicit.wasm
 [[ $("$dx" check --stdio main.dx <<<check) == '{"ok":true}' ]] || exit 1
 [[ $("$dx" build --stdio main.dx -o session.wasm <<<build) == '{"ok":true}' ]] || exit 1
 cmp main.wasm session.wasm
-# Only the x86-64 runtime can exercise both stack switching settings.
 if [[ $OSTYPE == linux* ]]; then
+  # Check a cold explicit selection on ARM64 and verify its inputs without restarting Wasmtime.
+  HOSTTYPE=aarch64 DX_CACHE_DIR="$work/selected" "$dx" check --compiler "$plain" main.dx
+  HOSTTYPE=aarch64 DX_CACHE_DIR="$work/selected" PATH="$work/blocked:$PATH" "$dx" check --compiler "$plain" main.dx
+
+  # Only the x86-64 runtime can exercise both stack switching settings.
   export DX_ENGINE DX_FEATURES=$work/features
   DX_ENGINE=$(type -P wasmtime)
   cat > "$work/bin/wasmtime" <<'SH'
