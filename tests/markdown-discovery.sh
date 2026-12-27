@@ -38,7 +38,7 @@ for mode in run list; do
   if [[ $mode == list ]]; then args+=(--list); fi
   status=0
   "$dx" test "${args[@]}" empty >| out 2>| err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || exit 1
   printf 'No tests found\n' | cmp - err
 done
 
