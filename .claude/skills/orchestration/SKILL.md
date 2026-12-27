@@ -73,8 +73,8 @@ Time long names as well as short ones to catch extra passes over the output.
 If a [benchmark](../../../bench/workloads.md#lexical-paths) changes sharply after other cases allocate large results, run it first and in isolation before attributing the change to the code.
 For allocation timings, match the initial heap used by `dx run` when compiling and running a precompiled Wasmtime module.
 Compare bare Wasmtime separately because a different heap can reverse a timing result.
-For [reader allocation checks](../../../bench/workloads.md#wasm-exports-and-sections), run each fixture in a fresh instance with collection disabled.
-Use the same fixture and compiler for both library revisions and confirm the previous reader fails at the chosen heap limit.
+For [reader allocation checks](../../../bench/workloads.md#wasm-exports-and-sections) and [checks for intermediate copies](../../../tests/wasm/arrays/small-heap.dx), run each case in a fresh instance with collection disabled.
+Use the same fixture and compiler for both library revisions and confirm that the extra allocation fails at the chosen limit and succeeds when the heap grows.
 For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../tests/wasm/arrays/small-heap.dx).
 Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
 When [timing traversal methods](../../../bench/workloads.md#vector-visits), match the number of callbacks for each loop.

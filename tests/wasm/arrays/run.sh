@@ -3,8 +3,15 @@ build_checker row.dx projection-check.dx
 cp tests/wasm/arrays/{small-heap,sort,visit,projection-*,link-*}.dx "$work/"
 compile_fixture small-heap.dx std/*.dx >"$work/small-heap.wasm"
 wasm-tools print "$work/small-heap.wasm" >"$work/small-heap.wat"
+# The fixed heap fits the vector and its output but not a second copy of the input.
+binary_module small-heap >"$work/small-heap.wast" || exit 1
 {
-  binary_module small-heap
+  cat "$work/small-heap.wast" || exit 1
+  echo '(assert_return (invoke "map-vector") (i32.const 42))'
+} >"$work/map-vector.wast" || exit 1
+wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
+  -O gc-heap-initial-size=5242880,gc-heap-reservation=5242880,gc-heap-may-move=n "$work/map-vector.wast"
+{
   echo '(assert_return (invoke "generate" (i32.const 0)) (i32.const 0))'
   echo '(assert_return (invoke "generate" (i32.const 1)) (i32.const 1))'
   echo '(assert_return (invoke "generate" (i32.const 2147483647)) (i32.const 42))'
@@ -12,7 +19,7 @@ wasm-tools print "$work/small-heap.wasm" >"$work/small-heap.wat"
   echo '(assert_return (invoke "convert") (i32.const 42))'
   echo '(assert_return (invoke "sparse") (i32.const 42))'
   echo '(assert_return (invoke "sort") (i32.const 42))'
-} >"$work/small-heap.wast"
+} >>"$work/small-heap.wast"
 # Five MiB fits the input but leaves too little space for the full mapped output.
 # The same limit rules out a full scratch copy during sorting.
 wasmtime wast -W gc=y,function-references=y,tail-call=y \

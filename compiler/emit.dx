@@ -5314,10 +5314,10 @@
       (array/literal binary/External (new binary/External (array/get names 0) (variant _ TestTable indices) table))))]
     (variant _ Ok (binary/module (if (< table 0) names (array/literal _)) functions (get plan heap) (array/of-vector (get plan globals))
       layouts command (if (< table 0) indices (array/literal _)) startup published (memory/with-passive (get plan memories) data)
-      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment)))
+      (array/map-vector (get plan elements) (lambda [slot] (get slot segment)))
       (if (< table 0) elements (test-table plan table indices elements))
       (get (get (get checked-graph entry) body) name) mapping
       (match mapping
         ((None) (variant _ None))
-        ((Some _) (variant _ Some (array/map (array/of-vector (get plan queue)) (lambda [work] (debug-name entry work))))))
+        ((Some _) (variant _ Some (array/map-vector (get plan queue) (lambda [work] (debug-name entry work))))))
       order (array/of-vector labels)))))

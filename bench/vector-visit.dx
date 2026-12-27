@@ -25,10 +25,18 @@
 (fn/private record [(total Sum) (item i32/T)] unit/T
   (set total value (+ (get total value) item)))
 
+(fn/private increment [(n i32/T)] i32/T (+ n 1))
+
+(fn/private record-ends [(total Sum) (out (array/T i32/T))] unit/T
+  (let n (array/length out)
+    (if (= n 0) ()
+      (record total (+ (array/get out 0) (array/get out (- n 1)))))))
+
 (fn/private check [(name text/T) (size i32/T) (rounds i32/T)] unit/T
   (let/* [
     (items ((vector/create i32/T)))
-    (expected (* rounds (i32/>> (* size (+ size 1)) 1)))]
+    (expected (* rounds (i32/>> (* size (+ size 1)) 1)))
+    (ends (if (= size 0) 0 (* rounds (+ size 3))))]
     (do
       (fill items size)
       (measure (text/format name "-fold") rounds expected (lambda [sum]
@@ -38,14 +46,18 @@
       (measure (text/format name "-iter") rounds expected (lambda [sum]
         (iter/for-each (iter/of-vector items) (lambda [item] (record sum item)))))
       (measure (text/format name "-direct") rounds expected (lambda [sum]
-        (vector/for-each items (lambda [item] (record sum item))))))))
+        (vector/for-each items (lambda [item] (record sum item)))))
+      (measure (text/format name "-map-copy") rounds ends (lambda [sum]
+        (record-ends sum (array/map (array/of-vector items) increment))))
+      (measure (text/format name "-map-vector") rounds ends (lambda [sum]
+        (record-ends sum (array/map-vector items increment)))))))
 
-(fn/private until [(sum Sum) (n i32/T) (stop i32/T) (ok (result/T unit/T i32/T))] (result/T unit/T i32/T)
+(fn/private (until Item) [(sum Sum) (n i32/T) (stop i32/T) (ok (result/T Item i32/T))] (result/T Item i32/T)
   (do
     (record sum n)
     (if (= n stop) (raise n) ok)))
 
-(fn/private reject [(outcome (result/T unit/T i32/T)) (expected i32/T)] unit/T
+(fn/private (reject Item) [(outcome (result/T Item i32/T)) (expected i32/T)] unit/T
   (match outcome
     ((Err n) :when (= n expected) ())
     (_ (trap))))
@@ -55,7 +67,8 @@
     (items ((vector/create i32/T)))
     (last (+ (- size count) 1))
     (expected (* rounds (i32/>> (* count (+ size last)) 1)))
-    (ok (variant (result/T unit/T i32/T) Ok ()))]
+    (ok (variant (result/T unit/T i32/T) Ok ()))
+    (mapped (variant (result/T i32/T i32/T) Ok 1))]
     (do
       (fill items size)
       (measure (text/format name "-fold") rounds expected (lambda [sum]
@@ -65,7 +78,11 @@
       (measure (text/format name "-iter") rounds expected (lambda [sum]
         (reject (iter/try-for-each (iter/of-vector items) (lambda [n] (until sum n last ok))) last)))
       (measure (text/format name "-direct") rounds expected (lambda [sum]
-        (reject (vector/try-for-each items (lambda [n] (until sum n last ok))) last))))))
+        (reject (vector/try-for-each items (lambda [n] (until sum n last ok))) last)))
+      (measure (text/format name "-map-copy") rounds expected (lambda [sum]
+        (reject (array/try-map (array/of-vector items) (lambda [n] (until sum n last mapped))) last)))
+      (measure (text/format name "-map-vector") rounds expected (lambda [sum]
+        (reject (array/try-map-vector items (lambda [n] (until sum n last mapped))) last))))))
 
 ; Compares ways to visit a vector without changing its elements.
 (fn main [] unit/T

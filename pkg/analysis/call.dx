@@ -222,10 +222,10 @@
       (lambda [row] (declaration files targets row)))))
     (ids ((set/create i32/T)))
     (spans ((set/create snapshot/Range)))
-    (sites (try/result (array/try-map (array/of-vector (get rows calls))
+    (sites (try/result (array/try-map-vector (get rows calls)
       (lambda [row] (site entry targets ids spans row)))))]
     (variant _ Ok (new T file (array/sorted-by
-      (array/map (array/of-vector (get rows files)) (lambda [source] (get source file)))
+      (array/map-vector (get rows files) (lambda [source] (get source file)))
       (lambda [item] (get item id))) sites locals))))
 
 (struct/private Link [(read binding/Read) (local binding/Local)])

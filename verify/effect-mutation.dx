@@ -44,7 +44,7 @@
           (do
             (if (map/contains names key) () (vector/push keys key))
             (map/push names key (get item name))))))
-      (array/map (array/of-vector keys) (lambda [key]
+      (array/map-vector keys (lambda [key]
         (match (map/get names key) ((Some values) (array/of-vector values)) (_ (trap))))))))
 
 (fn/private plan [(names (array/T text/T))] unit/T

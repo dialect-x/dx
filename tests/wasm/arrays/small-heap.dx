@@ -1,6 +1,7 @@
 (import std/array)
 (import std/option)
 (import std/result)
+(import std/vector)
 
 (fn/private stop [(index i32/T)] (result/T i64/T i32/T)
   (if (= index 0) (variant _ Ok (i64/from-i32 7))
@@ -25,6 +26,21 @@
             ((Err code) code)
             (_ (trap))))
         (_ (trap))))))
+
+(fn/private fill [(xs (vector/T i32/T)) (n i32/T)] unit/T
+  (let i (vector/length xs)
+    (if (= i n) ()
+      (do (vector/push xs i) (fill xs n)))))
+
+; Leaves room for the input and output but no intermediate snapshot of the vector.
+(fn map-vector [] i32/T
+  (let/* [
+    (xs (vector/with-capacity 524288 0))
+    (_ (fill xs 524288))
+    (out (array/map-vector xs (lambda [n] (+ n 1))))]
+    (match (array/try-map-vector xs stop)
+      ((Err code) :when (= (array/get out 524287) 524288) code)
+      (_ (trap)))))
 
 ; Checks that a match at the start does not reserve a slot for every later input.
 (fn sparse [] i32/T

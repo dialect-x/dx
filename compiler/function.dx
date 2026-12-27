@@ -1197,7 +1197,7 @@
     (holes (if infer (variant option/T Some (new signature/Holes "_" (vector/create))) (variant _ None)))
     (type (try/result (checked-alias ctx written holes (variant _ Some inputs))))
     (variables (match holes
-      ((Some open) (array/map (array/of-vector (get open slots)) (lambda [slot] (get slot token))))
+      ((Some open) (array/map-vector (get open slots) (lambda [slot] (get slot token))))
       (_ (array/literal reader/Form))))]
     (variant _ Ok (new signature/Constructor type variables))))
 

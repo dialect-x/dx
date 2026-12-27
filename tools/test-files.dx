@@ -63,7 +63,7 @@
     (do
       (markdown/for-each-code-block source "dx" (lambda [_ block] (vector/push blocks block)) :containing "test")
       (if listing
-        (cli/print (text/format "[" (text/join (array/map (array/of-vector blocks)
+        (cli/print (text/format "[" (text/join (array/map-vector blocks
           (lambda [block] (json/quote (padded source block)))) ",") "]"))
         (extract dir source (array/of-vector blocks) 0)))))
 

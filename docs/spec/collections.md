@@ -36,14 +36,20 @@ A missing key starts with [`vector/single`](../../std/vector.dx) and subsequent 
 The compiler uses it to assemble Wasm sections, callback bodies and declaration lists.
 The [vector tests](../../tests/vector.test.dx) cover self-appends across growth and preserve the length seen by existing cursors.
 `vector/append-range` copies an array range into a vector and checks the bounds before changing it.
+`vector/map-range-into` and `vector/try-map-range-into` transform a half-open vector range into an existing array in order.
+Both trap before the first call if either range is invalid.
+On a callback error the fallible operation preserves the successful writes and leaves the remaining slots untouched.
 The [Wasm encoder](../../compiler/binary.dx) copies runs of finished bytes between function references, source markers, delayed loads and hints.
 The [encoder tests](../../compiler/binary.test.dx) check exact bytes and source offsets at the boundaries.
 
 [Array maps](../../std/array.dx) apply the callback directly in ascending index order.
+`array/map-vector` and `array/try-map-vector` visit the elements present at entry in insertion order and produce a fresh array without copying the input.
+Both ignore items appended by the callback.
+The [Wasm emitter](../../compiler/emit.dx) uses the first operation for debug names and the [reader](../../std/reader.dx) uses the second to stop at the first failed parse.
 The [source map reader](../../tools/source-map.dx) uses `array/map-indexed` to number requests before sorting by byte offset.
 [Frame tests](../../tools/source-map.test.dx) cover duplicate offsets, invalid requests and unmapped gaps.
 [`array/try-map-indexed`](../../.claude/skills/dx/references/standard-library/results.md#collecting-results) supplies each index before its element so [JSON decoders](../../std/json.dx) and [JSON-RPC clients](../../std/jsonrpc.dx) can identify the first invalid input.
-The outputs of `array/try-init`, `array/try-map` and `array/try-map-indexed` grow as calls succeed.
+The outputs of `array/try-init`, `array/try-map`, `array/try-map-indexed` and `array/try-map-vector` grow as calls succeed.
 Each operation checks the callback result before reserving more slots and caps capacity at the requested length.
 The [small heap check](../../tests/wasm/arrays/small-heap.dx) exercises a failure at index one when the full output cannot fit.
 The [traversal tests](../../tests/array-traversal.test.dx) cover later writes, empty inputs and failures across growth boundaries.

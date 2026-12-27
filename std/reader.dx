@@ -887,7 +887,7 @@
     (sparse (and (> limit 0) (! (array/any heads (lambda [word] (text/= word "with"))))
       (try/result (validate source (source-start source) (array/repeat 0 32) 0 (ref/nullable closed) (ref/null Atoms)))))
     (roots (if sparse
-      (try/result (array/try-map (array/of-vector ranges) (lambda [(range Range)] (result/T Form Error)
+      (try/result (array/try-map-vector ranges (lambda [(range Range)] (result/T Form Error)
         (let doc (try/result (read-range source range (variant _ Roots)))
           (variant _ Ok (array/get (get doc roots) 0))))))
       (try/result (read-roots source))))]

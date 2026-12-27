@@ -381,7 +381,7 @@
             (array/sort-with ordered (node-order))
             (array/fold ordered (binary/next-index heap)
               (lambda [index entry] (reserve-member state members index (get entry node))))
-            (binary/group heap (array/map (array/of-vector members) (lambda [node] (member state node))))))))))))
+            (binary/group heap (array/map-vector members (lambda [node] (member state node))))))))))))
 
 (struct/private Frame [(node Node) (path (list/T signature/Specialization))
   (projected bool/T) (mut pending (list/T signature/Type))])

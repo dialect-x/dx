@@ -26,6 +26,32 @@
         (= (v/get xs 0) -1)
         (= (v/get xs 2) 4660)))))
 
+(test "mapping a vector range checks offsets in both directions and ignores appends"
+  (let/* [
+    (xs (v/of-iter (cursor/range 0 4)))
+    (out (array/repeat -1 7))
+    (_ (v/map-range-into xs 1 4 out 0 (lambda [n]
+      (do (v/push xs (+ n 10)) (+ n 20)))))
+    (_ (v/map-range-into xs 0 2 out 5 (lambda [n] n)))
+    (_ (v/map-range-into xs 7 7 out 7 (lambda [_] i32/T (trap))))]
+    (and
+      (match out ((:array 21 22 23 -1 -1 0 1) true) (_ false))
+      (match (array/of-vector xs) ((:array 0 1 2 3 11 12 13) true) (_ false)))))
+
+(test "a failed vector range writes only the successful prefix and returns the original error"
+  (let/* [
+    (xs (v/of-iter (cursor/range 0 5)))
+    (out (array/repeat -1 6))
+    (failure (array/literal _ 42))
+    (reply (v/try-map-range-into xs 1 5 out 2 (lambda [n] (result/T i32/T (array/T i32/T))
+      (do
+        (v/push xs (+ n 10))
+        (if (= n 3) (raise failure) (variant _ Ok (* n 2)))))))]
+    (and
+      (match reply ((Err why) (ref/same why failure)) (_ false))
+      (match out ((:array -1 -1 2 4 -1 -1) true) (_ false))
+      (match (array/of-vector xs) ((:array 0 1 2 3 4 11 12 13) true) (_ false)))))
+
 (struct/private (Row A) [(xs (v/T A))] :derive [equal/Eq order/Ord])
 
 (test "derived comparison uses vector contents and shorter prefixes sort first"

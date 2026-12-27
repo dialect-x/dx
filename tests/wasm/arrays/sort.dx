@@ -3,6 +3,7 @@
 (import std/byte-array)
 (import std/vector)
 (import std/option)
+(import std/result)
 (import std/list :as l)
 
 (struct/private Cell [(mut value i32/T)])
@@ -49,6 +50,19 @@
     (do
       (vector/append-range items (array/literal i32/T -1 256 263 0) 0 length)
       (vector/pack-into items out start))))
+
+(fn/private source-vector [] (vector/T i32/T)
+  (let xs (vector/with-capacity 8 0)
+    (do (vector/append-range xs (array/literal i32/T 1 2 3) 0 3) xs)))
+
+; Distinguishes an invalid range from a callback invoked before checking both bounds.
+(fn map-range [(start i32/T) (end i32/T) (at i32/T)] unit/T
+  (vector/map-range-into (source-vector) start end (array/repeat 0 3) at (lambda [n] (i32/div n 0))))
+
+; Exercises the same checks with a fallible transformation.
+(fn try-map-range [(start i32/T) (end i32/T) (at i32/T)] (result/T unit/T i32/T)
+  (vector/try-map-range-into (source-vector) start end (array/repeat 0 3) at
+    (lambda [n] (result/T i32/T i32/T) (variant _ Ok (i32/div n 0)))))
 
 ; Compares optional access on three storage types.
 (fn lookup [(i i32/T)] i32/T

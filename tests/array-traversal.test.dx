@@ -42,6 +42,69 @@
       (do (array/set out 1 none)
         (ref/same row (ref/require-non-null (vector/get items 1)))))))
 
+(test "empty vector maps allocate independent arrays without calling the transform"
+  (let/* [
+    (xs (vector/with-capacity 4 7))
+    (out (array/map-vector xs (lambda [_] i32/T (trap))))]
+    (and
+      (= (array/length out) 0)
+      (match (array/try-map-vector xs (lambda [_] (r/T i32/T text/T) (trap)))
+        ((Ok other) (and (= (array/length other) 0) (! (ref/same out other))))
+        (_ false)))))
+
+(test "vector maps visit the original elements once in order across growth"
+  (let/* [
+    (xs (vector/of-iter (iter/range 1 4)))
+    (out (array/map-vector xs (lambda [n]
+      (do
+        (if (> n 3) (trap) ())
+        (vector/push xs (+ n 10))
+        (text/of-i32 n)))))]
+    (and
+      (match out ((:array "1" "2" "3") true) (_ false))
+      (match (array/of-vector xs) ((:array 1 2 3 11 12 13) true) (_ false)))))
+
+(test "fallible vector maps preserve nulls and share references in independent slots"
+  (let/* [
+    (row (array/literal _ 42))
+    (none (ref/null (array/T i32/T)))
+    (xs (vector/single none))
+    (_ (vector/push xs (ref/nullable row)))
+    (out (array/try-map-vector xs (lambda [item] (r/T (Nullable (array/T i32/T)) text/T)
+      (do
+        (if (> (vector/length xs) 3) (trap) ())
+        (vector/push xs none)
+        (variant _ Ok item)))))]
+    (match out
+      ((Ok (:as (:array null (non-null value)) slots))
+        (and
+          (ref/same value row)
+          (= (vector/length xs) 4)
+          (do
+            (array/set slots 1 none)
+            (ref/same row (ref/require-non-null (vector/get xs 1))))))
+      (_ false))))
+
+(test "fallible vector maps preserve the first error at output growth boundaries"
+  (let/* [
+    (xs (vector/of-iter (iter/range 0 4097)))
+    (failure (array/literal _ 42))]
+    (array/all (array/literal _ 0 1 15 16 17 63 64 65 255 256 257 1023 1024 1025 4096 4097) (lambda [stop]
+      (let/* [
+        (calls (array/literal _ 0))
+        (out (array/try-map-vector xs (lambda [n] (r/T i32/T (array/T i32/T))
+          (do
+            (if (!= (array/get calls 0) n) (trap) ())
+            (array/set calls 0 (+ n 1))
+            (if (= n stop) (raise failure) (variant _ Ok (+ n 1)))))))]
+        (match out
+          ((Err why) (and (< stop 4097) (ref/same why failure) (= (array/get calls 0) (+ stop 1))))
+          ((Ok values)
+            (and
+              (= stop 4097)
+              (= (array/get calls 0) stop)
+              (= (array/fold values 0 (lambda [i n] (if (= (+ i 1) n) n (trap)))) stop)))))))))
+
 (test "array collection keeps the remaining cursor bounds while its source vector grows"
   (let/* [
     (items (vector/of-iter (iter/range 1 4)))

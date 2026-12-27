@@ -32,12 +32,38 @@ Import `std/array` to collect a snapshot.
 `array/of-vector` copies the occupied slots into a fresh fixed-length array.
 The snapshot shares its elements with the vector and can be edited independently.
 
+Use `(array/map-vector xs transform)` to transform the original elements in order into a fresh array without taking a snapshot first.
+Use `(array/try-map-vector xs transform)` when the callback can return an error.
+It stops at the first error and grows the output only as calls succeed.
+Both operations ignore additions made during the traversal.
+
+```dx
+(import std/array)
+(import std/text)
+(import std/vector)
+
+(test "map the original vector elements"
+  (let xs (vector/single 6)
+    (do
+      (vector/push xs 7)
+      (match (array/map-vector xs text/of-i32)
+        ((:array "6" "7") true)
+        (_ false)))))
+```
+
 Use `(vector/copy-into xs out start)` to copy the appended items into an existing array.
 Use `(vector/pack-into xs bytes start)` to write the low eight bits of each `i32/T` into a byte array.
 For example, packing `-1` and `256` writes bytes `255` and `0`.
 Both operations trap before writing if the full range does not fit.
 An empty vector can start at the end of the destination.
 The [Wasm writer](../../../../../compiler/binary.dx) packs each finished function this way.
+
+Use `(vector/map-range-into xs start end out at transform)` to fill an existing array from a range of the vector.
+The source runs from `start` up to but excluding `end` and the first result goes to slot `at`.
+Both ranges are checked before the first call.
+An empty range may start at the end of either collection.
+Use `vector/try-map-range-into` for a callback that returns a result.
+The first error stops the mapping and leaves the slots already written in place.
 
 Use `(vector/for-each xs visit)` for actions and `(vector/fold xs initial step)` to accumulate a result.
 Both visit the elements present at entry in insertion order.

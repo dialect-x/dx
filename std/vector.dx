@@ -103,6 +103,41 @@
 (fn (copy-into Item) [(xs (T Item)) (out (array/T Item)) (start i32/T)] unit/T
   (array/copy out start (get xs items) 0 (get xs size)))
 
+(fn/private range-offset [(size i32/T) (start i32/T) (end i32/T) (length i32/T) (at i32/T)] i32/T
+  (if (or (< start 0) (< end start) (> end size) (< at 0) (> at (- length (- end start))))
+    (trap)
+    (- at start)))
+
+(fn/private (map-items A B) [(items (array/T A)) (out (array/T B)) (index i32/T) (end i32/T)
+  (offset i32/T) (transform (-> A B))] unit/T
+  (if (= index end) ()
+    (do
+      (array/set out (+ index offset) (transform (array/get items index)))
+      (map-items items out (+ index 1) end offset transform))))
+
+; Transforms the elements from `start` up to but excluding `end` into `out` beginning at `at`.
+; Checks both ranges before the first call and ignores later appends.
+(fn (map-range-into A B) [(xs (T A)) (start i32/T) (end i32/T) (out (array/T B)) (at i32/T)
+  (transform (-> A B))] unit/T
+  (let offset (range-offset (get xs size) start end (array/length out) at)
+    (map-items (get xs items) out start end offset transform)))
+
+(fn/private (try-map-items A B E) [(items (array/T A)) (out (array/T B)) (index i32/T) (end i32/T)
+  (offset i32/T) (transform (-> A (result/T B E)))] (result/T unit/T E)
+  (if (= index end) (variant _ Ok ())
+    (let item (try/result (transform (array/get items index)))
+      (do
+        (array/set out (+ index offset) item)
+        (try-map-items items out (+ index 1) end offset transform)))))
+
+; Transforms the elements from `start` up to but excluding `end` into `out` beginning at `at`.
+; Stops at the first error and ignores items appended by the callback.
+; Checks both ranges before the first call and keeps any successful writes on failure.
+(fn (try-map-range-into A B E) [(xs (T A)) (start i32/T) (end i32/T) (out (array/T B)) (at i32/T)
+  (transform (-> A (result/T B E)))] (result/T unit/T E)
+  (let offset (range-offset (get xs size) start end (array/length out) at)
+    (try-map-items (get xs items) out start end offset transform)))
+
 (fn/private pack-items [(data (array/T i32/T)) (size i32/T) (out byte-array/T) (start i32/T) (i i32/T)] unit/T
   (if (= i size) ()
     (do (byte-array/set out (+ start i) (array/get data i))
