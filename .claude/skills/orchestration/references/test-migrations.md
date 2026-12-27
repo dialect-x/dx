@@ -23,6 +23,8 @@ For command test migrations, capture each invocation’s arguments, input bytes,
 Compare the number and order of invocations as well as their contents.
 For parallel workers, write each invocation to a separate file because long argument lists can interleave in a shared append log.
 Compare the argument lists with duplicates preserved and check ordering where the caller observes it.
+When a [Wasm reader](../../../../tests/focused.mjs) moves between the parent and a worker, compare calls with [the runner fixture](../../../../tests/command-runner.mjs) or V8 coverage.
+With two workers the interface reader runs callback recovery inline and prints no separate timing for it.
 For [batched recovery](../../../../tests/wasm/cli-recovery-input/run.sh), queue a failure before an individual request and check that the later file never appears.
 Time each affected group alone on both compiler interfaces because a second helper build can outweigh the saved process launches.
 Also run the groups together to exercise [shared helper builds](../../../../tests/wasm/group.sh).

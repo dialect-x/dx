@@ -62,7 +62,9 @@ It checks the [method models](../../verify/helper-rows.md) in the full inventory
 The downloaded compiler exercises [file inputs for wasm-tools](../../tests/fixture.mjs) and [fixed heap limits for JSON](../../tests/wasm/json/run.sh) on the same Mac.
 The same runner uses the [checksum-verified SDK](../../.github/wasmtime-c-api.sh) to check [Apple Silicon executables and directory grants](../guide/scripts.md#native-build-tools).
 The file checks exercise both the shared library and the static archive under a path containing a space.
-It accepts only `main` with `unreleased` in [tools/version.txt](../../tools/version.txt).
+The [label](../../tests/commands/component-string.sh), [viewport](../../tests/component-host.mjs) and [extension](../../tests/extension.mjs) checks link their C hosts against the same SDK.
+The extension rejects malformed UTF-8 on both input and output.
+The rehearsal accepts only `main` with `unreleased` in [tools/version.txt](../../tools/version.txt).
 Only a pushed release tag can run the publication job.
 
 Rehearse on the release runners with a numbered candidate such as `v0.6.0-rc.1`.
