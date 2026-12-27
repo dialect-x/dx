@@ -85,7 +85,8 @@ Wasmtime 48 rejects higher codes before the test can observe a signal exit such 
 Include any required host adapter in the clean checkout and run the example against the rebuilt module.
 See `supervise` for a timer-driven host check.
 
-Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
+Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` for the full Linux x86-64 run.
+On Linux ARM64 and Apple Silicon macOS, run `tests/commands.sh --native clock process-host` with the [Wasmtime C SDK](../../../../../docs/guide/scripts.md#native-build-tools).
 Run `tests/commands.sh --native checkout-commands` for one-shot commands with an unusable cache and Node blocked.
 Change a diagnostic in the isolated compiler to distinguish a successful rebuild from accidentally running the seed.
 

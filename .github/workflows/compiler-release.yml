@@ -65,7 +65,7 @@ jobs:
         run: |
           tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings \
             files environment dependency-graph packaging run-map clock \
-            component-string component-host extension
+            component-string component-host extension process-host
       - name: Compare installed test workers on Linux ARM64
         if: github.event_name == 'workflow_dispatch'
         run: bench/portable-tests.sh release

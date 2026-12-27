@@ -29,7 +29,7 @@ Use `--jobs 1` for a serial command run or `--list` to see the available groups.
 
 On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
 On Linux ARM64 and Apple Silicon, run `tests/commands.sh --native --compiler FILE.wasm clock process-host` with the [native build tools](../guide/scripts.md#native-build-tools).
-The manual Apple Silicon rehearsal includes both groups.
+The Linux ARM64 job and the manual Apple Silicon rehearsal run both groups after installing the SDK.
 Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
 
 Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and command suites with a clean rebuild.
@@ -63,7 +63,7 @@ Only the native [Ubuntu ARM64 runner](https://docs.github.com/en/actions/referen
 The job checks the runner architecture, runs the [portable checkout](../../tests/checkout-portable.sh) without Node and compares one-shot and resident builds.
 The Linux ARM64 job and the manual macOS rehearsal exercise the same six portable checkout groups.
 They cover stdin, saved suites, library workspaces, batches, [cached Markdown examples](../../tests/commands/checkout-markdown.sh) and edits in a live session.
-The Linux ARM64 job also reproduces the package, upgrades from the pinned seed and checks native executables, directory grants and C hosts with the ARM64 Wasmtime SDK.
+The Linux ARM64 job also reproduces the package, upgrades from the pinned seed and checks native executables, directory grants and [child processes](../../tests/process-host.sh) with the ARM64 Wasmtime SDK.
 Manual rehearsals and numbered candidates run this job.
 The final tag repeats the Linux amd64 and Apple Silicon publication checks.
 
