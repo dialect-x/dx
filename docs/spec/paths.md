@@ -8,6 +8,11 @@ Use `path/join` when the original spelling of dot components matters.
 Use `path/maybe-relative` for one target or `path/relative-from` to prepare a base directory once.
 Dependency reports reuse that base for every manifest, source directory, command and component world.
 
+The [normalizer](../../std/path.dx) scans the child from right to left, then continues through the base for a relative child.
+It counts pending parents and saves ranges for surviving names so it can allocate the result once.
+A prepared base owns a snapshot of the normalized names.
+The [path law](../../verify/paths.md) checks the spelling against a forward scan and the [benchmark](../../bench/workloads.md#lexical-paths) covers short and deep paths.
+
 ## Command examples
 
 The [file summary command](../../app/file-summary.dx) walks a granted directory and reports regular files by extension as CSV.

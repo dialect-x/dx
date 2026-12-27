@@ -30,6 +30,16 @@ The benchmark prepares the keys once and sums the values during lookups.
 Each workload has ten warmup rounds and nine measured rounds.
 Compare results on the same machine under similar load.
 
+## Lexical paths
+
+Run `./dx run --allow-clock bench/lexical-path.dx` to measure [path operations](../docs/spec/paths.md).
+The [driver](lexical-path.dx) times batches of 4,096 short paths or 128 paths with long names, many separators or deep nesting.
+It varies the final name and prepares each expected result before timing.
+The long name cases run first because earlier allocations can change their timings.
+The relative path cases compare one call per target with reusing a prepared base.
+Each line reports median batch milliseconds over 15 samples after four warmups.
+Every sample checks each path after the clock stops.
+
 ## Literal replacement
 
 Run `./dx run --allow-clock bench/replace.dx` to time [literal replacement](../std/text.dx) on 131,072 UTF-16 code units.

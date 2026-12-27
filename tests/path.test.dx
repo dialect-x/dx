@@ -38,43 +38,38 @@
       (wanted (if (= unit 47) "a" (ref/cast text/T (units/literal 97 unit))))]
       (text/= (path/parent input) wanted)))))
 
-; Read components from right to left, counting how many earlier names must disappear.
-; Unmatched parents survive only at the start of a relative path.
-(fn/private expected [(reversed (list/T text/T)) (absolute bool/T) (parents i32/T) (suffix text/T)] text/T
-  (match reversed
-    ((Empty)
-      (if absolute (text/format "/" suffix)
-        (if (> parents 0)
-          (expected reversed false (- parents 1) (prefix ".." suffix))
-          (if (text/= suffix "") "." suffix))))
-    ((Link "." rest) (expected rest absolute parents suffix))
-    ((Link ".." rest) (expected rest absolute (+ parents 1) suffix))
-    ((Link name rest)
-      (if (> parents 0)
-        (expected rest absolute (- parents 1) suffix)
-        (expected rest absolute 0 (prefix name suffix))))))
+; Builds the expected component stack from left to right, without splitting the generated spelling.
+(fn/private extend [(stack (list/T text/T)) (name text/T) (absolute bool/T)] (list/T text/T)
+  (match name
+    ("." stack)
+    (".." (match stack
+      ((Link top rest) :when (! (text/= top "..")) rest)
+      (_ (if absolute stack (list/prepend name stack)))))
+    (_ (list/prepend name stack))))
 
-(fn/private prefix [(name text/T) (suffix text/T)] text/T
-  (if (text/= suffix "") name (text/format name "/" suffix)))
+(fn/private expected [(stack (list/T text/T)) (absolute bool/T)] text/T
+  (let joined (text/join (array/of-list (list/reverse stack)) "/")
+    (if absolute (text/format "/" joined)
+      (if (text/= joined "") "." joined))))
 
 (fn/private normalizes [(input text/T) (wanted text/T)] bool/T
   (let result (path/normalize input)
     (and (text/= result wanted) (text/= (path/normalize result) result))))
 
 ; Generate the raw spelling separately from the components supplied to the model.
-(fn/private cases [(names (array/T text/T)) (reversed (list/T text/T)) (absolute bool/T)
+(fn/private cases [(names (array/T text/T)) (stack (list/T text/T)) (absolute bool/T)
   (plain text/T) (repeated text/T) (depth i32/T)] bool/T
-  (let wanted (expected reversed absolute 0 "")
+  (let wanted (expected stack absolute)
     (and
       (normalizes plain wanted)
       (normalizes repeated wanted)
       (or (= depth 0)
         (array/all names (lambda [name]
-          (let next (list/prepend name reversed)
+          (let next (extend stack name absolute)
             (and
-              (text/= (path/resolve repeated name) (expected next absolute 0 ""))
+              (text/= (path/resolve repeated name) (expected next absolute))
               (cases names next absolute
-                (text/format plain (match reversed ((Empty) "") (_ "/")) name)
+                (text/format plain (if (or (text/= plain "") (text/= plain "/")) "" "/") name)
                 (text/format repeated name "///")
                 (- depth 1))))))))))
 
@@ -82,7 +77,7 @@
   (cases (array/literal _ "." ".." "a" "δ🙂" "x\\y") (list/empty) absolute
     (if absolute "/" "") (if absolute "//" "") 5))
 
-(test "relative normalization agrees with right-to-left cancellation and is idempotent"
+(test "relative normalization agrees with left-to-right cancellation and is idempotent"
   (check-paths false))
 
 (test "absolute normalization agrees with root-clamped cancellation and is idempotent"
@@ -103,6 +98,31 @@
     (text/= (path/resolve "/a//b/.." "") "/a")
     (text/= (path/resolve "" "") ".")
     (text/= (path/join "src/lib" "../main.dx") "src/lib/../main.dx")))
+
+(test "a prepared base keeps the original names when the source buffer changes"
+  (let/* [
+    (data (units/literal 97 47 98))
+    (base (ref/cast text/T data))
+    (from (path/relative-from base))]
+    (do
+      (units/set data 0 122)
+      (and (text/= base "z/b")
+        (text/= (option/value-or (from "a/c") "") "../c")
+        (text/= (option/value-or (from base) "") "../../z/b")))))
+
+(test "joining empty operands and normalizing single names preserve their sharing rules"
+  (let/* [
+    (name (ref/cast text/T (units/literal 46 46)))
+    (absolute (ref/cast text/T (units/literal 47 97)))
+    (result (path/normalize name))]
+    (and
+      (ref/same name (path/join "" name))
+      (ref/same name (path/join name ""))
+      (ref/same absolute (path/join name absolute))
+      (! (ref/same name result))
+      (! (ref/same result ".."))
+      (ref/same ".." (option/value-or (path/maybe-relative "a/b" "a") ""))
+      (! (ref/same ".." (option/value-or (path/maybe-relative "." "..") ""))))))
 
 (fn/private relative [(base text/T) (target text/T) (wanted text/T)] bool/T
   (match (path/maybe-relative base target)

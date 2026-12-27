@@ -1,0 +1,47 @@
+(import sample)
+(import std/array)
+(import std/equal)
+(import std/option)
+(import std/path)
+(import std/text)
+
+; Varies the leaf name and builds the inputs and expected results outside the timed region.
+(fn/private batch [(name text/T) (count i32/T) (prefix text/T) (want text/T)
+  (run (-> text/T text/T))] unit/T
+  (let/* [
+    (leaf (array/init count (lambda [i] (text/format i ".dx"))))
+    (inputs (array/map leaf (lambda [s] (text/format prefix s))))
+    (expected (array/map leaf (lambda [s] (text/format want s))))]
+    (sample/measure name
+      (lambda [] (array/map inputs run))
+      (lambda [actual] (equal/same actual expected)))))
+
+; Measures normalized, resolved and relative paths in batches of short and deep inputs.
+(fn main [] unit/T
+  (let/* [
+    (base "/workspace/lib/pkg")
+    (relative (path/relative-from base))
+    (deep (text/repeat "lib/δ🙂/" 64))
+    (name (text/repeat "abδ🙂" 512))
+    (up (text/repeat "../" 256))]
+    (do
+      (batch "join-long" 128 name (text/format base "/" name) (lambda [s] (path/join base s)))
+      (batch "long" 128 name name path/normalize)
+      (batch "bare" 4096 "" "" path/normalize)
+      (batch "plain" 4096 "src/parser/" "src/parser/" path/normalize)
+      (batch "absolute" 4096 "/workspace/lib/pkg/" "/workspace/lib/pkg/" path/normalize)
+      (batch "parents" 4096 "../src/./lib/../..//../" "../../" path/normalize)
+      (batch "join" 4096 "src/" "/workspace/lib/pkg/src/" (lambda [s] (path/join base s)))
+      (batch "join-slash" 4096 "./" "/workspace/lib/./" (lambda [s] (path/join "/workspace/lib/" s)))
+      (batch "resolve" 4096 "src/" "/workspace/lib/pkg/src/" (lambda [s] (path/resolve base s)))
+      (batch "sibling" 4096 "../tests/" "/workspace/lib/tests/" (lambda [s] (path/resolve base s)))
+      (batch "replace" 4096 "/a/../../lib/" "/lib/" (lambda [s] (path/resolve base s)))
+      (batch "relative" 4096 "/workspace/lib/src/" "../src/"
+        (lambda [s] (option/value-or (path/maybe-relative base s) "")))
+      (batch "prepared" 4096 "/workspace/lib/src/" "../src/"
+        (lambda [s] (option/value-or (relative s) "")))
+      (batch "descendant" 4096 "/workspace/lib/pkg/" "" (lambda [s] (option/value-or (relative s) "")))
+      (batch "unresolved" 128 up up path/normalize)
+      (batch "deep" 128 deep deep path/normalize)
+      (batch "cancel" 128 (text/repeat "lib/δ🙂/../../" 64) "" path/normalize)
+      (batch "slashes" 128 (text/repeat "/.//" 256) "/" path/normalize))))
