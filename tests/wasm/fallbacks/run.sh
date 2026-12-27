@@ -6,13 +6,7 @@ while read -r name action expected; do
   if [[ $action == read ]]; then export_provider "$name" read; fi
   fallback_cases+=("$name")
 done <"$work/fallback.plan"
-if [[ $kind == --adapter ]]; then
-  for name in "${fallback_cases[@]}"; do
-    compile_provider "$name" std/{pair,option,result,equal,hash,order,bool}.dx
-  done
-else
-  compile_batch "${fallback_cases[@]}"
-fi
+compile_batch "${fallback_cases[@]}"
 for name in option result; do cmp "$work/fallback-$name.wasm" "$work/fallback-direct.wasm"; done
 build_driver "$suite/fallback-trace" module
 {

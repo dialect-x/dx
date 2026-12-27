@@ -9,12 +9,7 @@ if [[ $group != "$suite" ]]; then
   for entry in used copy fill; do printf '(export "%s" %s)\n' "$entry" "$entry"; done >>"$work/bulk.dx"
 fi
 compile_provider bulk payload.dx
-if [[ $kind == --adapter ]]; then
-  compile_provider live
-  compile_provider pruned
-else
-  compile_batch live pruned
-fi
+compile_batch live pruned
 if [[ $group != "$suite" ]]; then
   cmp "$work/live.wasm" "$work/pruned.wasm"
   build_driver data-lifetimes/inspect

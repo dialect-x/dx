@@ -21,12 +21,7 @@ compile_provider guarded "${pair_inputs[@]}"
 compile_provider constructor "${pair_inputs[@]}"
 compile_provider lookup std/*.dx
 compile_provider lookup-loop std/*.dx
-if [[ $kind == --adapter ]]; then
-  for name in "${branches[@]}" "${constant[@]}" decisions; do compile_provider "$name" "${pair_inputs[@]}"; done
-  for name in empty folded matched logical; do compile_provider "$name"; done
-else
-  compile_batch "${branches[@]}" "${constant[@]}" decisions empty folded matched logical
-fi
+compile_batch "${branches[@]}" "${constant[@]}" decisions empty folded matched logical
 for name in false-first true-first; do cmp "$work/direct.wasm" "$work/$name.wasm"; done
 # Only command builds fold constant guards and eliminate unused imports.
 if [[ $group != "$suite" ]]; then

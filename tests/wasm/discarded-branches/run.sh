@@ -12,11 +12,7 @@ export_provider updates run
 export_provider ordered execute
 mixed=(mixed sequence bindings operand branch)
 programs=("${mixed[@]}" direct empty pure gated division updates ordered)
-if [[ $kind == --adapter ]]; then
-  for name in "${programs[@]}"; do compile_provider "$name"; done
-else
-  compile_batch "${programs[@]}"
-fi
+compile_batch "${programs[@]}"
 if [[ $group != "$suite" ]]; then
   for name in "${mixed[@]}"; do cmp "$work/direct.wasm" "$work/$name.wasm"; done
   cmp "$work/empty.wasm" "$work/pure.wasm"

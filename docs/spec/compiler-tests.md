@@ -78,6 +78,12 @@ A missing entry point, duplicate group or empty selection fails before any group
 The [group runner](../../tests/wasm/group.sh) builds the [adapter driver](../../tests/wasm/adapter.dx) with `lib/dx.wasm`.
 The [release workflow](../../.github/workflows/compiler-release.yml) keeps both outputs from one bootstrap for this check.
 
+Use `compile_batch` in the [group runner](../../tests/wasm/group.sh) for independent sources that use the same standard library.
+Pass entry names without extensions, as in [the closure fixtures](../../tests/wasm/closures/run.sh).
+The adapter receives all standard modules in one request and the command compiler writes a stream of framed modules.
+Compare each generated Wasm file with its isolated build before switching a group.
+Keep a separate `compile_provider` call when checking a fresh command against a resident one.
+
 Run `tests/run-wasm.sh --exports` to check the command builds of shared fixtures without Node.
 Use `--exports --list` to print the registered command names or `--exports --compiler FILE.wasm --jobs N` to reuse a build with a worker limit.
 The optional third column on a `module` row names its command check.

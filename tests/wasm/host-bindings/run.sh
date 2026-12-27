@@ -5,11 +5,7 @@ cases=({table,import}-{full,discard,suffix})
 if [[ $group == "$suite" ]]; then
   for name in "${cases[@]}"; do echo '(module/exports explicit)' >>"$work/$name.dx"; done
 fi
-if [[ $kind == --adapter ]]; then
-  for name in "${cases[@]}"; do compile_provider "$name" std/{pair,equal,hash,order,bool}.dx; done
-else
-  compile_batch "${cases[@]}"
-fi
+compile_batch "${cases[@]}"
 build_driver host-bindings/check module
 {
   binary_module trace '$trace'
