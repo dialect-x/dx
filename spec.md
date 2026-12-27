@@ -24,9 +24,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.13.0](https://github.com/dialect-x/dx/releases/tag/v0.13.0).
-The public compiler rebuilds itself byte for byte at `0be77d37`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52007672202) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.14.0](https://github.com/dialect-x/dx/releases/tag/v0.14.0).
+The public compiler rebuilds itself byte for byte at `5e402c1d`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52029486916) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -177,13 +177,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.14.0](docs/spec/milestones.md#v0140-release-milestone), develop the same project from a fresh checkout and an installed archive with Node blocked.
-The [portable archive](docs/guide/installation.md#test-the-unpacked-archive) contains the compiler, library and packaged tools without JavaScript.
-[Tests and evaluation](docs/guide/compiler.md#test-and-evaluate-in-a-checkout) use the selected compiler and build missing helpers outside the seed directory.
-The [portable test runner](docs/spec/tests.md#check-a-monotonic-clock) handles WASI clocks, scheduler yields and checks for directory handles.
-An installed launcher can [repeat a script, check or test](docs/guide/installation.md#repeat-commands-after-an-edit) after verifying the imported files.
-Build a Wasm or WAT command with [a custom host function](docs/guide/installation.md#supply-a-host-function-at-run-time) and link it in Wasmtime.
-Compare the whole workflow with its checkout counterpart and the previous release on Linux amd64 and Apple Silicon macOS.
+For [v0.15.0](docs/spec/milestones.md#v0150-release-milestone), check which host functions a client can call through [generic methods](docs/spec/methods.md).
+Start with type inference and explicit type arguments on instance calls, static calls and method references.
+Compare the compiler's choices with editor queries for inherited methods, aliases and conflicting arguments.
+Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
 

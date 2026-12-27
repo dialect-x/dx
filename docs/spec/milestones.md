@@ -28,8 +28,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.11.0 | [Release checks without Node](https://github.com/dialect-x/dx/milestone/12) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.11.0) |
 | v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.12.0) |
 | v0.13.0 | [Managed installations and upgrades](https://github.com/dialect-x/dx/milestone/14) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.13.0) |
-| v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [Next release](#v0140-release-milestone) |
-| v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [In development](#v0150-release-milestone) |
+| v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.14.0) |
+| v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Next release](#v0150-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -180,6 +180,10 @@ Reproduce a teammate's [managed toolchain](../guide/installation.md#install-a-sp
 - Verify the public downloads, release links and adjacent binary replies from an installed build session on both platforms.
 
 ## v0.14.0 release milestone
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52027063657) and [release](https://github.com/dialect-x/dx/actions/runs/52029486916) passed the Linux and Apple Silicon checks at `5e402c1d`.
+The [public downloads](https://github.com/dialect-x/dx/releases/tag/v0.14.0) matched the local package and the public compiler reproduced both compiler interfaces and the complete archive.
+Try the [release examples](../../releases/v0.14.0.md) with Node blocked.
 
 Develop the same project in a [fresh checkout](../guide/compiler.md#bootstrap-the-standalone-compiler) and an [installed archive](../guide/installation.md#working-without-node) with Node blocked on Linux amd64 and Apple Silicon macOS.
 

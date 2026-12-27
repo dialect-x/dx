@@ -101,7 +101,10 @@ See the [language reference](spec.md) and the [release roadmap](docs/spec/milest
 ## Quick start
 
 To run dX outside the repository, use the [quick install](#quick-install).
-To work from a fresh checkout, use Bash, Node.js 26 and Wasmtime 48 on Linux or Apple Silicon macOS.
+For a fresh checkout, install Wasmtime 48, [wasm-tools](https://github.com/bytecodealliance/wasm-tools) and curl.
+Use Bash 5 on Linux amd64 or the system Bash on Apple Silicon macOS.
+The quick start works without Node.
+The [full integration suite](docs/guide/compiler.md) also uses Node.js 26.
 On Apple Silicon, use the [aarch64 macOS build of Wasmtime 48.0.11](https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-aarch64-macos.tar.xz) and put the extracted `wasmtime` executable on your `PATH`.
 This build cannot execute Wasm stack switching.
 Native packaging and the embedded runner for restricted Wasm commands and host grants require Linux x86-64.
@@ -114,11 +117,11 @@ tools/seed.sh
 ```
 
 The first command uses Bash, curl, link and either sha256sum or shasum without Node.
-It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.13.0) and checks its SHA-256 digest against the value recorded in this checkout.
+It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.14.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
-On Linux amd64, [run `tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout to build and verify both compilers without Node.
-See [standalone setup](docs/guide/compiler.md#bootstrap-the-standalone-compiler) for offline builds.
+To build and verify both compiler interfaces without Node, start with [`tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout.
+The same command accepts a local seed for offline builds.
 
 The [hello script](app/hello.dx) prints its first argument.
 Try [building a command](docs/guide/scripts.md), [writing tests](#writing-tests) or [exploring the compiler](docs/guide/compiler.md).
