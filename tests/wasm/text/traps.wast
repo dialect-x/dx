@@ -1,3 +1,7 @@
+(assert_return (invoke "probe-distance" (i32.const 0)) (i32.const 0))
+(assert_trap (invoke "probe-distance" (i32.const 1)) "unreachable")
+(assert_trap (invoke "probe-distance" (i32.const 2)) "unreachable")
+
 (assert_return (invoke "probe-replace" (i32.const 2)) (i32.const 131072))
 (assert_trap (invoke "probe-replace" (i32.const 32768)) "unreachable")
 (assert_trap (invoke "probe-replace" (i32.const 65537)) "unreachable")

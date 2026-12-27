@@ -9,6 +9,7 @@
 (import std/result)
 ; The compiler exposes the format intrinsic through the text namespace even inside this module.
 (import std/text)
+(import std/utf16)
 (import std/vector)
 
 ; Assembles text from many small fragments.
@@ -102,33 +103,128 @@
   (let delta (- (text/code-unit-length right) (text/code-unit-length left))
     (and (>= delta -2) (<= delta 2)
       (if (< delta 0) (one-edit right left (- 0 delta)) (one-edit left right delta)))))
-; Each update replaces the distance above the cell and carries that old value diagonally.
-(fn/private distance-row [(row (array/T i32/T)) (symbols (array/T i32/T))
-  (symbol i32/T) (i i32/T) (left i32/T) (diagonal i32/T)] unit/T
-  (if (= i (array/length symbols)) ()
-    (let/* [
-      (above (array/get row i))
-      (gap (if (< above left) above left))
-      (cost (if (= symbol (array/get symbols i)) diagonal
-        (+ 1 (if (< diagonal gap) diagonal gap))))]
+; Leave a partial pair in the differing span when the low surrogates differ.
+(fn/private distance-start [(a text/T) (b text/T)] i32/T
+  (let at (mismatch b 0 a 0)
+    (if (< at 0) (text/code-unit-length a)
+      (if (and (> at 0) (= (i32/& (text/code-unit-at a (- at 1)) 64512) 55296))
+        (- at 1) at))))
+
+; Include the matching low surrogate again if the preceding high surrogates differ.
+(fn/private distance-end [(a text/T) (b text/T) (start i32/T) (end i32/T) (delta i32/T)] i32/T
+  (if (= start end) end
+    (let unit (text/code-unit-at a (- end 1))
+      (if (= unit (text/code-unit-at b (+ (- end 1) delta)))
+        (distance-end a b start (- end 1) delta)
+        (if (= (i32/& unit 64512) 55296) (+ end 1) end)))))
+
+; The entire input has already passed UTF-16 validation.
+(fn/private distance-value [(s text/T) (at i32/T)] i32/T
+  (let unit (text/code-unit-at s at)
+    (if (= (i32/& unit 64512) 55296)
+      (match (scalar-at s at)
+        ((Some value) value)
+        ((None) (trap)))
+      unit)))
+
+; Each column contributes a bit to the mask for its low four bits.
+; Eight more masks complete the ASCII matches.
+; For larger scalars intersect up to six octal digit masks and a stop mask to distinguish shorter values.
+(fn/private mark-digits [(masks (array/T i64/T)) (base i32/T) (value i32/T) (bit i64/T)] unit/T
+  (let index (if (= value 0) base (+ (+ base 1) (i32/& value 7)))
+    (do
+      (array/set masks index (i64/| (array/get masks index) bit))
+      (if (= value 0) () (mark-digits masks (+ base 9) (i32/>>> value 3) bit)))))
+
+(fn/private matching-columns [(masks (array/T i64/T)) (base i32/T) (value i32/T) (bits i64/T)] i64/T
+  (if (= value 0) (i64/& bits (array/get masks base))
+    (let next (i64/& bits (array/get masks (+ (+ base 1) (i32/& value 7))))
+      (if (i64/= next (i64/from-i32 0)) next (matching-columns masks (+ base 9) (i32/>>> value 3) next)))))
+
+; Each slot packs a 21-bit scalar below the signed difference at the previous block's right edge.
+; The initial difference is +1 down the column for the empty prefix.
+(fn/private distance-input [(s text/T) (at i32/T) (end i32/T) (row (array/T i32/T)) (n i32/T)] i32/T
+  (if (= at end) n
+    (let value (distance-value s at)
       (do
-        (array/set row i cost)
-        (distance-row row symbols symbol (+ i 1) cost above)))))
+        (array/set row n (i32/| value (i32/<< 1 21)))
+        (distance-input s (+ at (if (< value 65536) 1 2)) end row (+ n 1))))))
+
+; Myers's bit-vector recurrence updates up to 64 columns for one scalar at a time.
+; Up and down encode adjacent differences along the row.
+; Plus and minus give the changes from the preceding row.
+(fn/private distance-row [(row (array/T i32/T)) (n i32/T) (masks (array/T i64/T)) (last i64/T)
+  (i i32/T) (up i64/T) (down i64/T) (score i32/T)] i32/T
+  (if (= i n) score
+    (let/* [
+      (one (i64/from-i32 1))
+      (all (i64/from-i32 -1))
+      (entry (array/get row i))
+      (value (i32/& entry 2097151))
+      (delta (i32/>> entry 21))
+      (low (array/get masks (i32/& value 15)))
+      (high (i32/>>> value 4))
+      (hits (if (< high 8) (i64/& low (array/get masks (+ 16 high)))
+        (matching-columns masks 24 high low)))
+      (vertical (i64/| hits down))
+      (negative (i64/from-i32 (i32/>>> delta 31)))
+      (equal (i64/| hits negative))
+      (horizontal (i64/| equal (i64/^ up (i64/+ up (i64/& equal up)))))
+      (plus (i64/| down (i64/^ all (i64/| horizontal up))))
+      (minus (i64/& horizontal up))
+      ; The last column supplies the signed input for the next block.
+      (out (- (if (i64/= (i64/& plus last) (i64/from-i32 0)) 0 1)
+        (if (i64/= (i64/& minus last) (i64/from-i32 0)) 0 1)))
+      (next-plus (i64/| (i64/<< plus one) (i64/from-i32 (if (> delta 0) 1 0))))
+      (next-minus (i64/| (i64/<< minus one) negative))]
+      (do
+        (array/set row i (i32/| value (i32/<< out 21)))
+        (distance-row row n masks last (+ i 1)
+          (i64/| next-minus (i64/^ all (i64/| vertical next-plus)))
+          (i64/& next-plus vertical) (+ score out))))))
+
+; Reuse one table while streaming the longer input in blocks.
+(fn/private distance-blocks [(s text/T) (at i32/T) (end i32/T) (row (array/T i32/T))
+  (n i32/T) (masks (array/T i64/T)) (count i32/T)] i32/T
+  (let/* [
+    (value (distance-value s at))
+    (next (+ at (if (< value 65536) 1 2)))
+    (bit (i64/<< (i64/from-i32 1) (i64/from-i32 (i32/& count 63))))
+    (low (i32/& value 15))
+    (high (i32/>>> value 4))
+    (_ (array/set masks low (i64/| (array/get masks low) bit)))
+    (_ (if (< high 8)
+      (array/set masks (+ 16 high) (i64/| (array/get masks (+ 16 high)) bit))
+      (mark-digits masks 24 high bit)))
+    (length (+ count 1))
+    (_ (if (or (= next end) (= (i32/& length 63) 0))
+      (let score (distance-row row n masks bit 0 (i64/from-i32 -1) (i64/from-i32 0) length)
+        (if (= next end) (return score) (array/fill masks 0 (i64/from-i32 0) (array/length masks)))) ()))]
+    (distance-blocks s next end row n masks length)))
+
+(fn/private count-span [(s text/T) (at i32/T) (end i32/T) (n i32/T)] i32/T
+  (if (= at end) n (count-span s (next-symbol s at) end (+ n 1))))
+
+(fn/private distance [(a text/T) (b text/T)] i32/T
+  (let/* [
+    (_ (if (and (utf16/is-well-formed a) (utf16/is-well-formed b)) () (trap)))
+    (delta (- (text/code-unit-length b) (text/code-unit-length a)))
+    (start (distance-start a b))
+    (end (distance-end a b start (text/code-unit-length a) delta))]
+    ; With equal unit lengths a lone differing scalar cannot match anything on the other side.
+    (if (or (= start end) (and (= delta 0) (= (next-symbol a start) end)))
+      (count-span b start (+ end delta) 0)
+      ; The 24 common masks and six groups of nine masks need one final stop slot.
+      (let row (array/new-default i32/T (- end start))
+        (distance-blocks b start (+ end delta) row
+          (distance-input a start end row 0) (array/new-default i64/T 79) 0)))))
 
 ; Counts the minimum number of Unicode scalar insertions, deletions and substitutions.
 ; An adjacent transposition costs two edits.
+; Equal inputs return zero and other inputs must be well-formed UTF-16.
 (fn levenshtein [(a text/T) (b text/T)] i32/T
   (if (text/= a b) 0
-    (if (> (text/code-unit-length a) (text/code-unit-length b)) (levenshtein b a)
-      (let/* [
-        (symbols (array/of-iter (iter/of-text a)))
-        (n (array/length symbols))
-        (row (array/init n (lambda [i] (+ i 1))))
-        (length (iter/fold (iter/of-text b) 0
-          (lambda [count symbol]
-            (do (distance-row row symbols symbol 0 (+ count 1) count)
-              (+ count 1)))))]
-        (if (= n 0) length (array/get row (- n 1)))))))
+    (if (> (text/code-unit-length a) (text/code-unit-length b)) (distance b a) (distance a b))))
 
 ; Constructs text from Unicode scalar values.
 ; Encodes the scalars in order or reports the index of the first invalid value.

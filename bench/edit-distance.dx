@@ -1,0 +1,47 @@
+(import sample)
+(import std/array)
+(import std/text)
+
+; Checks each result outside the measured region.
+(fn/private batch [(name text/T) (n i32/T) (a text/T) (b text/T) (expected i32/T)] unit/T
+  (let inputs (array/repeat a n)
+    (sample/measure name
+      (lambda [] (array/map inputs (lambda [x] (text/levenshtein x b))))
+      (lambda [results]
+        (and (= (array/length results) n) (array/all results (lambda [d] (= d expected))))))))
+
+; Measures scalar edit distance on near matches and on unrelated strings.
+(fn main [] unit/T
+  (let/* [
+    (shared (text/repeat "lib/δ🙂/" 32))
+    (longer (text/format shared "x"))
+    (left (text/repeat "abc" 64))
+    (right (text/repeat "xyz" 64))
+    (pairs (text/repeat "🙂" 128))]
+    (do
+      (batch "identical" 4096 "std/parse.dx" "std/parse.dx" 0)
+      (batch "empty" 4096 "" "lib/δ🙂/" 7)
+      (batch "single" 4096 "x" "y" 1)
+      (batch "kitten" 2048 "kitten" "sitting" 3)
+      (batch "insert" 2048 "std/text.dx" "std/context.dx" 3)
+      (batch "swap" 2048 "arguments" "argumetns" 2)
+      (batch "unequal" 1024 "abc" "0123456789abcdef" 13)
+      (batch "unrelated" 1024 "abcdefghijklmnop" "qrstuvwxyz012345" 16)
+      (batch "mixed" 2048 "café🙂" "kaρe😀" 4)
+      (batch "high" 2048 "a🙂b" "a🙃b" 1)
+      (batch "low" 2048 "a🍋b" "a𐍋b" 1)
+      (batch "rotate" 512 (text/repeat "abcd" 8) (text/repeat "bcda" 8) 2)
+      (batch "boundary" 128 (text/repeat "x" 64) (text/repeat "y" 65) 65)
+      (batch "rotated" 1 (text/repeat "abcdefg" 147) (text/repeat "bcdefga" 147) 2)
+      (batch "similar" 1 (text/repeat "let (n i32/T) " 74) (text/repeat "set (i u32/T) " 74) 222)
+      (batch "scripts" 1 (text/repeat "🙂青🍋δd🫎🙃🚏" 64) (text/repeat "𐍋🌎🍊🐕a🙂青" 74) 444)
+      (batch "equal-copies" 16 (text/repeat "a🙂🫎b" 8192) (text/repeat "a🙂🫎b" 8192) 0)
+      (batch "insert-long" 8 shared (text/format shared pairs) 128)
+      (batch "disjoint" 32 (text/repeat "abc" 23) (text/repeat "xyz" 23) 69)
+      (batch "columns" 1024 "abz" (text/repeat "x" 64) 64)
+      (batch "prefix" 8 shared longer 1)
+      (batch "suffix" 8 (text/format "ok" shared) (text/format "1" shared) 2)
+      (batch "middle" 2 (text/format shared "🙂" shared) (text/format shared "😃" shared) 1)
+      (batch "dense" 8 left right 192)
+      (batch "uneven" 512 "xyz" left 192)
+      (batch "astral" 16 pairs (text/repeat "🙃" 128) 128))))

@@ -10,7 +10,10 @@ It scans in linear time with constant auxiliary space.
 
 Use `text/levenshtein` for the minimum number of scalar insertions, deletions and substitutions.
 For example, `(text/levenshtein "a🍋b" "ab🍋")` returns 2 because swapping two scalars requires two edits.
-The algorithm stores one row of distances and the scalars of the input with fewer UTF-16 units.
+Equal text returns zero.
+For distinct inputs, malformed UTF-16 traps even in a shared prefix or suffix.
+The algorithm skips common ends at scalar boundaries and updates up to 64 columns at once.
+It stores one row for the shorter remaining span in UTF-16 units, plus a fixed table of masks.
 Its worst-case running time grows with the product of the input lengths.
 
 Import `std/text` for `text/Builder`.
