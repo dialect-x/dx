@@ -1347,6 +1347,13 @@
     (reports "(fn f [] i32/T (let/* [(:x missing) (y)] 0))"
       "expected a name, (name type) or a destructuring pattern in let/*")))
 
+(test "a binding list passed to let suggests sequential bindings"
+  (let index (index-of "(fn f [] i32/T (let/* [(x 1) (y (+ x 1))] y))")
+    (and
+      (reports "(fn f [] i32/T (let [(x 1) (y (+ x 1))] y))"
+        "input.dx:1:21: let expects a binding, a value and a body. For a binding list use (let/* [(name value)] body)" true)
+      (result/is-ok (body/check index (signature index "f"))))))
+
 (test "a typed discard still checks its initializer"
   (let index (index-of "(fn f [] bool/T (let (_ i32/T) true false))")
     (match (body/check index (signature index "f"))
