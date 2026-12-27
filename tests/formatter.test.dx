@@ -11,6 +11,56 @@
         (_ false)))
     (_ false)))
 
+(fn/private separates [(source text/T) (expected text/T)] bool/T
+  (match (formatter/try-format-forms source)
+    ((Ok formatted) :when (text/= expected formatted)
+      (match (formatter/try-format-forms formatted)
+        ((Ok again) (ref/same formatted again))
+        (_ false)))
+    (_ false)))
+
+(test "separate packed tests only when requested"
+  (let/* [
+    (header "(import std/array)\n")
+    (one "(test \"one\" (= (array/length (array/literal i32/T 1 2 3)) 3))")
+    (two "(test \"two\" (match (array/literal i32/T 1 2 3 4 5 6 7 8) ((:array 1 2 3 4 5 6 7 8) true) (_ false)))")
+    (three "(test \"three\" (= (array/length (array/literal i32/T 5 6 7)) 3))")
+    (source (text/format header one " " two " " three "\n"))]
+    (and
+      (formats source source)
+      (separates source (text/format header one "\n" two "\n" three "\n")))))
+
+(test "separate adjacent roots without splitting nested forms or changing punctuation"
+  (and
+    (separates "(a)(b (c)(d)) \t [x y]{}" "(a)\n(b (c)(d))\n[x y]\n{}")
+    (separates "one\ttwo\"🙂) (\"(z)" "one\ntwo\n\"🙂) (\"\n(z)")
+    (separates "(a), (b)\n\n(c)" "(a), (b)\n\n(c)")
+    (separates "" "")))
+
+(test "separate roots with the first newline and preserve comments and blank lines"
+  (let source "#!/usr/bin/env dx\r\n; (a) (b)\r\n(f \") (\") ; 🙂\r\n\r\n(g)\r\n"
+    (and
+      (separates source source)
+      (separates (text/format source "(a)(b) ; (c)") (text/format source "(a)\r\n(b) ; (c)"))
+      (separates "(a) (b)\r(c)" "(a)\r(b)\r(c)"))))
+
+(test "separate roots before indenting the next form"
+  (and
+    (separates "(a\n(b))(c\nd)" "(a\n  (b))\n(c\n  d)")
+    (separates "(let/* [(a 1)] a)(let/* [(b 2)] b)" "(let/* [\n  (a 1)]\n  a)\n(let/* [\n  (b 2)]\n  b)")))
+
+(test "separate roots without shifting delimiter and quote errors"
+  (and
+    (match (formatter/try-format-forms "(🙂)(b]")
+      ((Err {offset 6 message "expected ')', found ']'"}) true)
+      (_ false))
+    (match (formatter/try-format-forms "(🙂)(b")
+      ((Err {offset 4 message "unclosed '('"}) true)
+      (_ false))
+    (match (formatter/try-format-forms "(a)    \"bad")
+      ((Err {offset 7 message "unterminated string"}) true)
+      (_ false))))
+
 (test "indentation follows opening lines and aligns runs of closing delimiters"
   (and
     (formats "  (a [b\n\t(c {\nx\n})\n])\n" "(a [b\n  (c {\n    x\n  })\n])\n")
@@ -70,6 +120,17 @@
         ((Ok again) (text/= fixed again))
         (_ false)))
     (_ false)))
+
+(test "file formatting, repair and Markdown keep adjacent roots together"
+  (let/* [
+    (source "(a)(b)\t(c)\n")
+    (page (text/format "~~~dx\n" source "~~~\n"))]
+    (and
+      (repairs source source)
+      (match (formatter/try-format-file "packed.dx" source)
+        ((Ok formatted) (text/= source formatted))
+        (_ false))
+      (ref/same page (formatter/format-examples page)))))
 
 (fn/private refuses [(source text/T) (expected text/T)] bool/T
   (match (formatter/try-repair source)

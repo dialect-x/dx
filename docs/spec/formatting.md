@@ -84,4 +84,8 @@ It reports a failure if a repair needs to be published there.
 The [launcher regression](../../tests/local-compiler.mjs) repairs the compiler entry itself using the installed seed.
 
 [Source formatting](../../.claude/skills/dx/references/commands/check.md) now uses dX for source files and documentation fragments.
+The optional [`formatter/try-format-forms`](../../.claude/skills/dx/references/standard-library/source.md#source-formatting) separates top-level forms that touch or have only spaces or tabs between them.
+It inserts the first line ending found in the source or LF when the source has none.
+It uses the original offsets for diagnostics and starts the next form at column one.
+`dx fmt`, Markdown formatting and delimiter repair keep their existing treatment of adjacent forms.
 The [formatter tests](../../tests/formatter.test.dx) check original offsets, shebangs, mixed line endings, nested bindings, modifier ordering and idempotence.

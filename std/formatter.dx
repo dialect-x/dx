@@ -19,7 +19,8 @@
   (mut role Role) (mut children i32/T)])
 (struct/private State [(source text/T) (out text/Builder) (mut from i32/T)
   (mut frames (Nullable Frame)) (mut margin i32/T) (mut first i32/T) (newline text/T) (strict bool/T)
-  (head Role) (ordinary Role) (repair bool/T) (mut last-code i32/T) (edits (Nullable (vector/T Insertion)))])
+  (head Role) (ordinary Role) (repair bool/T) (separate bool/T)
+  (mut last-code i32/T) (edits (Nullable (vector/T Insertion)))])
 
 (fn/private char [(c i32/T)] text/T
   (text/from-code-units (array/literal i32/T c) 0 1))
@@ -150,10 +151,21 @@
       (_ ()))
     ()))
 
+; Replace only the horizontal gap after the previous root and keep scanning the original offsets.
+(fn/private separate-root [(state State) (at i32/T)] unit/T
+  (let previous (get state last-code)
+    (if (and (> previous 0) (= (skip-indent (get state source) previous) at))
+      (do
+        (replace state previous at (get state newline))
+        (set state first at)
+        (set state margin 0))
+      ())))
+
 ; Share the two common immutable roles across tokens in a scan.
 ; Track direct children so nested forms cannot split an enclosing binding.
 (fn/private child [(state State) (at i32/T) (end i32/T) (c i32/T)] Role
   (do
+    (if (and (get state separate) (ref/is-null (get state frames))) (separate-root state at) ())
     (set state last-code end)
     (let role (if (= c 40) (get state head) (get state ordinary))
       (match (get state frames)
@@ -239,9 +251,9 @@
       (scan state s end))))
 
 (fn/private run [(source text/T) (strict bool/T) (repair bool/T)
-  (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
+  (edits (Nullable (vector/T Insertion))) (separate bool/T :default false)] (result/T text/T Error)
   (let state (new State source (text/builder) 0 (ref/null Frame) 0 0 (first-newline source 0) strict
-    (variant _ Head) (variant _ Ordinary) repair 0 edits)
+    (variant _ Head) (variant _ Ordinary) repair separate 0 edits)
     (scan state source (if (text/starts-with source "#!") (text/line-end source 2) (try/result (line state 0))))))
 
 ; Formats dX source with two-space continuation lines and one binding per line.
@@ -249,6 +261,12 @@
 ; @param strict Set to false for documentation fragments with incomplete forms.
 (fn try-format [(source text/T) (strict bool/T :default true)] (result/T text/T Error)
   (run source strict false (ref/null (vector/T Insertion))))
+
+; Formats dX source and separates adjacent top-level forms with the first line ending or LF.
+; Replaces only empty gaps and runs of spaces or tabs between forms.
+; Reports delimiter errors at their original UTF-16 offsets.
+(fn try-format-forms [(source text/T)] (result/T text/T Error)
+  (run source true false (ref/null (vector/T Insertion)) :separate true))
 
 (fn/private repair [(source text/T) (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
   (match (reader/try-validate source)

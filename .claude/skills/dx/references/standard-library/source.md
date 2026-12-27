@@ -98,6 +98,11 @@ It aligns continuations with the opening line, puts sequential bindings and thei
 It keeps shebangs, comments, strings and existing line endings.
 Inserted lines use the first line ending in the source or LF when the source has none.
 
+Use `formatter/try-format-forms` after inserting several declarations on one line.
+It starts each adjacent top-level form on a new line when the gap is empty or contains only spaces and tabs.
+It keeps commas, comments and existing line breaks between forms.
+The default formatter and `dx fmt` leave adjacent forms together.
+
 Use `formatter/format-examples` on [Markdown](markdown.md) to format the bodies of closed `dx` and `lisp` fences.
 It accepts incomplete fragments and returns the original string when the formatting is unchanged.
 Use `formatter/try-format-file label source` to select Markdown examples for a case-insensitive `.md` suffix and strict dX formatting for all other labels.
@@ -130,11 +135,16 @@ Review the [repair rules](../commands/patch.md#repairing-missing-closers) before
   (match (formatter/try-format "(let/* [(x 1)] x)")
     ((Ok source) (text/= source "(let/* [\n  (x 1)]\n  x)"))
     (_ false)))
+
+(test "separate declarations and keep nested calls together"
+  (match (formatter/try-format-forms "(import std/text)(fn size [] i32/T (text/code-unit-length \"dx\"))")
+    ((Ok source) (text/= source "(import std/text)\n(fn size [] i32/T (text/code-unit-length \"dx\"))"))
+    (_ false)))
 ```
 
 An error carries a zero-based UTF-16 `offset` and a `message`.
 Use `reader/diagnostic` with the original source to display a file name, line and Unicode scalar column.
-Pass `:strict false` for partial documentation examples that can contain unmatched delimiters.
+Pass `:strict false` to `formatter/try-format` for partial documentation examples that can contain unmatched delimiters.
 Formatting checks delimiter balance and quote termination but leaves escape validation and typing to the compiler.
 
 ## Source positions
