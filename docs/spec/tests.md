@@ -205,6 +205,9 @@ See [time a repeat and an edit](launcher.md#time-a-repeat-and-an-edit) for the c
 On Apple Silicon macOS with the system Bash, a source checkout with only the compiler seed can [run tests without Node](../guide/compiler.md#test-and-evaluate-in-a-checkout).
 The launcher keeps a private copy of the [checkout compiler](../guide/compiler.md#select-a-checkout-compiler) for the request or session.
 It prepares the test wrapper and reporter together using that compiler or the one you supply with `--compiler`.
+The launcher lists and compiles `.test.dx` files in the checkout’s `compiler` directory with the [bootstrap heap](../../bench/heap.md#compiler-heap-sizing).
+A focused test uses the same compiler heap for its wrapper and reporter.
+The [portable checkout checks](../../tests/checkout-portable.sh) compare both phases with an identically named file in an unrelated `compiler` directory.
 On macOS with `sha256sum` and `wasm-tools`, the launcher can reuse a verified copy of each helper, including the directory walker.
 It compares the selected compiler, the helper module and the sources the compiler read, even when a file keeps its size and timestamp.
 If verification is unavailable, the launcher builds a private copy for the request.

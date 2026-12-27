@@ -242,7 +242,12 @@ case " $* " in
     if [[ -n ${DX_REPORTER_BUILDS-} ]]; then echo build >> "$DX_REPORTER_BUILDS"; fi ;;
 esac
 if [[ -n ${DX_SUITE_TRACE-} ]]; then
+  if [[ " $* " == *' --entry saved.test.dx '* && " $* " != *" -O gc-heap-initial-size=$DX_SUITE_HEAP "* ]]; then
+    echo "Unexpected heap in $*" >> "$DX_SUITE_TRACE"
+  fi
   case " $* " in
+    *' --entry test-wrapper.dx build'*|*' --entry test-output.dx build'*)
+      echo "$*" >> "$DX_SUITE_TRACE.helpers" ;;
     *' --entry saved.test.dx '*'test-list '*) echo list >> "$DX_SUITE_TRACE" ;;
     *' --entry saved.test.dx '*'--test-block '*) echo compile >> "$DX_SUITE_TRACE" ;;
     *' --invoke run case.wat '*) echo run >> "$DX_SUITE_TRACE" ;;
@@ -334,9 +339,10 @@ checkout_tests() {
 }
 # Exercise bulk listing verification from a physical directory after the linked project checks.
 check_saved_suite() (
-  mkdir "$work/saved"
-  cd -P "$work/saved"
-  export DX_SUITE_TRACE=$work/suite-trace
+  # An unrelated compiler directory keeps the ordinary test heap.
+  mkdir -p "$work/saved/compiler"
+  cd -P "$work/saved/compiler"
+  export DX_SUITE_TRACE=$work/suite-trace DX_SUITE_HEAP=134217728
   printf '%s\n' '(test "one" true)' > saved.test.dx
   local result=$'ok saved.test.dx · one\n1 passed, 0 failed, 0 file errors'
   expect "$result" "$dx" test --jobs 1 saved.test.dx
@@ -354,6 +360,21 @@ check_saved_suite() (
   expect "${result/one/two}" "$dx" test --compiler "$plain" --jobs 1 saved.test.dx
   printf 'list\ncompile\nrun\nrun\n' | cmp - "$DX_SUITE_TRACE"
 )
+# Check both test paths even when the checkout cannot cache suites.
+check_compiler_suite() (
+  local result=$'ok saved.test.dx · one\n1 passed, 0 failed, 0 file errors'
+  cd -P "$checkout/compiler"
+  export DX_SUITE_TRACE=$work/compiler-trace DX_SUITE_HEAP=536870912
+  printf '%s\n' '(test "one" true)' > saved.test.dx
+  expect "$result" "$dx" test --compiler "$plain" --jobs 1 saved.test.dx
+  printf 'list\ncompile\nrun\n' | cmp - "$DX_SUITE_TRACE"
+  # Start with no helpers and verify that both use the same heap as the focused suite.
+  export DX_CACHE_DIR=$work/focused-cache DX_SUITE_TRACE=$work/focused-trace
+  expect "$result" "$dx" test --compiler "$plain" saved.test.dx
+  printf 'compile\nrun\n' | cmp - "$DX_SUITE_TRACE"
+  [[ $(grep -Fc " -O gc-heap-initial-size=$DX_SUITE_HEAP " "$DX_SUITE_TRACE.helpers") == 2 ]] || exit 1
+  rm saved.test.dx
+)
 checkout_tests
 checkout_tests --compiler "$plain"
 if [[ $OSTYPE == darwin* ]]; then
@@ -370,6 +391,7 @@ if [[ $OSTYPE == darwin* ]]; then
     cp -p saved-reporter "$reporter"
   fi
   if type -P sha256sum >/dev/null; then check_saved_suite; fi
+  check_compiler_suite
   rm "$work/bin/wasmtime"
 fi
 check_nested_library "$dx"
