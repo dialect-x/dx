@@ -166,13 +166,27 @@ cat >resident.c <<'C'
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
+static void touch(size_t size) {
+  volatile char *pages = malloc(size);
+  if (!pages) _exit(1);
+  for (size_t i = 0; i < size; i += 4096) pages[i] = 1;
+}
 int main(int argc, char **argv) {
   if (argc != 2) return 1;
-  size_t size = (!strcmp(argv[1], "large") ? 48 : 4) * 1024 * 1024;
-  volatile char *pages = malloc(size);
-  if (!pages) return 1;
-  for (size_t i = 0; i < size; i += 4096) pages[i] = 1;
+  if (!strcmp(argv[1], "nested")) {
+    // Keep a small parent alive while its larger descendant reports its own peak.
+    touch(8 * 1024 * 1024);
+    pid_t pid = fork();
+    if (pid < 0) return 1;
+    if (pid) {
+      int status;
+      if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status)) return 1;
+      return WEXITSTATUS(status);
+    }
+  }
+  touch((!strcmp(argv[1], "small") ? 4 : 48) * 1024 * 1024);
   char input[3];
   if (read(0, input, 3) != 3 || write(2, input, 3) != 3) return 1;
   struct rusage usage;
@@ -270,6 +284,15 @@ printf 'first\n雪\n' | cmp - echo.out
 "$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/cat --allow-run /missing \
   "$fixture" --format native -o live
 timeout 12 ./live checks <&-
+for mode in capture measure; do
+  timeout 8 ./live "$mode" >sibling.pid 2>diagnostics
+  [[ ! -s diagnostics ]]
+  for file in sibling.pid capture.pid; do
+    read -r pid <"$file"
+    [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+    rm "$file"
+  done
+done
 pid=$(./live early)
 [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
 if ./live trap >pid 2>failure; then exit 1; fi

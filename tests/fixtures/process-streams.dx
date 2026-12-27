@@ -60,10 +60,12 @@
     ((:array "peaks" program)
       (let/* [
         (large (sample program "large"))
-        (small (sample program "small"))]
+        (small (sample program "small"))
+        (nested (sample program "nested"))]
         (do
           (expect (i64/>= large (i64/from-i32 41943040)))
           (expect (i64/> (i64/- large small) (i64/from-i32 25165824)))
+          (expect (i64/>= nested (i64/from-i32 41943040)))
           (cli/println "independent peaks"))))
     (_ (cli/parse-as "process-streams" "Check separate child output streams."
       (command/combine4

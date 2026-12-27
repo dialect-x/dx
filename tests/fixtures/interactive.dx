@@ -156,15 +156,32 @@
             ((Err (OutputLimit)) true) (_ false)))
           (process/with-child "/bin/sh" args 1572864 5000 pressure))))))
 
+; Reaps the capture independently while the interactive child's watchdog expires.
+(fn/private capture-during-timeout [(child process/Child) (measured bool/T)] Check
+  (let/* [
+    (args (array/literal _ "-c" "echo $$ > capture.pid; printf x; printf y >&2; exec /usr/bin/sleep 0.45"))
+    (output (if measured
+      (get (try/result (process/measure-streams "/bin/sh" args (byte-array/literal) 1 1)) streams)
+      (try/result (process/capture-streams "/bin/sh" args (byte-array/literal) 1 1))))]
+    (do
+      (expect (match output
+        ({status (Exited 0) :stdout :stderr}
+          (and (= (byte-array/get stdout 0) 120) (= (byte-array/get stderr 0) 121)))
+        (_ false)))
+      (expect (match (process/read child 0) ((Err (TimeLimit)) true) (_ false)))
+      (variant _ Ok ()))))
+
 (fn/private lifetime [(mode text/T)] Check
   (process/with-child "/bin/sh" (array/literal text/T "-c" "echo $$; exec /usr/bin/sleep 30")
-    32 (if (text/= mode "watch") 300 10000)
+    32 (if (or (text/= mode "watch") (text/= mode "capture") (text/= mode "measure")) 300 10000)
     (lambda [child]
       (do
         (match (try/result (process/read child 1000))
           ((Stdout bytes) (cli/write-bytes bytes))
           (_ (trap)))
         (match mode
+          ("capture" (capture-during-timeout child false))
+          ("measure" (capture-during-timeout child true))
           ("watch"
             (cat (lambda [sibling]
               (do

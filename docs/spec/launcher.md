@@ -422,6 +422,7 @@ On error the guest ignores the entire response buffer, including any partial out
 
 The [Linux adapter](../../tools/process-host.h) takes two monotonic readings and converts the individual child's `wait4` peak from KiB to bytes.
 The [native checks](../../tests/process-host.sh) compare a large child with a smaller one in the same command.
+They also check a larger descendant against its own peak and let an interactive child expire while each capture runs.
 The [Wasm checks](../../tests/wasm/process/check.dx) cover unavailable peaks, 64-bit values, a page boundary and host failures including `TimeLimit`.
 
 ### Interactive process protocol
