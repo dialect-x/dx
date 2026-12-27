@@ -4242,6 +4242,7 @@
               ((Some at) (symbol/refer index file site (get origin source) at))
               (_ ()))
             (signature/report ctx site (trait/reference-type file site inputs output))
+            (signature/report ctx argument receiver)
             (set bound methods (list/prepend item (get bound methods)))
             (variant _ Ok ()))))
       (_ (raise (signature/error ctx reference "expected (method/ref Trait method TypeParameter)"))))))

@@ -5776,8 +5776,8 @@
               ((Some type) type)
               (_ (raise (unresolved scope (variant _ Sibling) first "cannot infer method receiver type")))))
           ((None) (try/result (signature/annotation (get scope context) first)))))
-        (_ (if hole
-          (if (signature/exits receiver) (raise (error scope first "cannot infer method receiver type"))
+        (_ (if typed
+          (if (and hole (signature/exits receiver)) (raise (error scope first "cannot infer method receiver type"))
             (signature/report (get scope context) first receiver)) ()))
         (start (if applied (if take-first (+ call-start 1) call-start) 4))
         (offset (if (and typed (! take-first)) 0 1))

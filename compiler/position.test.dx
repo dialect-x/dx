@@ -48,6 +48,8 @@
       (at code 5 28 "(-> A bool/T bool/T)" false)
       (at code 5 32 "sample.dx:3:13")
       (at code 5 32 "bool/T" false)
+      (at code 5 41 "sample.dx:4:15")
+      (at code 5 41 "A" false)
       (at code 7 17 "sample.dx:1:15")
       (at code 7 17 "(-> A i32/T i32/T)" false)
       (at code 7 21 "i32/T" false))))
@@ -63,7 +65,21 @@
       (at code 4 70 "(-> i32/T i32/T)" false)
       (at code 4 70 "sample.dx:1:15")
       (at code 4 75 "sample.dx:3:13")
-      (at code 4 75 "i32/T" false))))
+      (at code 4 75 "i32/T" false)
+      (at code 4 82 "sample.dx:4:14")
+      (at code 4 82 "A" false)
+      (at code 5 28 "sample.dx:4:14")
+      (at code 5 28 "A" false))))
+
+(test "a method receiver alias keeps its definition and reports the implementation type"
+  (let code (text/format
+    "(trait Pick ((one T) [T] T :static))\n"
+    "(fn (same T) [(x T)] T x)\n"
+    "(impl Pick bool/T (one same))\n"
+    "(type/alias Flag bool/T)\n"
+    "(fn use [] i32/T (method/static Pick (one i32/T) Flag 42))")
+    (and (at code 5 50 "sample.dx:4:13")
+      (at code 5 50 "bool/T" false))))
 
 (test "a method effect resolves its source positions and substitutes each caller's receiver"
   (let code (text/format

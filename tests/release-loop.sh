@@ -206,6 +206,9 @@ check_order_example() (
   dx check order.dx
   expect '(-> i32/T (-> (result/T i32/T text/T)))' dx type order.dx 35 25
   expect "$PWD/order.dx:5:5" dx definition order.dx 35 25
+  expect A dx type order.dx 35 47
+  expect "$PWD/order.dx:33:13" dx definition order.dx 34 60
+  printf '%s\n' 'type 34 60' 'type 35 47' | expect $'{"ok":true,"type":"A"}\n{"ok":true,"type":"A"}' dx check --stdio order.dx
   expect $'ok order.dx · preview needs no store\n1 passed, 0 failed, 0 file errors' dx test order.dx
   expect '(effects
   (method/ref "Order" "prepare" "A" (types "i32/T" "text/T") (path "order")))' dx effects order.dx order

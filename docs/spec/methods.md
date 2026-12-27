@@ -19,6 +19,7 @@ Require one or more arguments and check their count against the method's own bin
 Resolve them in the caller's scope and keep them fixed when checking value arguments, bounds and the expected result.
 Receiver inference remains independent.
 The [method query checks](../../compiler/position.test.dx) follow an inherited name to the declaring trait and an alias in a type argument to the caller's definition.
+On a receiver type in a static call, method reference or [effect grant](row-polymorphism.md#static-method-effects), a type query shows the resolved type and a definition query follows the written name.
 
 The self-hosted compiler supports [packed methods returning their own type](../../.claude/skills/dx/references/types/views.md#returning-a-packed-receiver) directly as `Self` or inside `(option/T Self)` or `(result/T Self E)`.
 The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.
