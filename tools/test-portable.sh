@@ -144,14 +144,14 @@ portable_rows() (
 # The worker retains locations and consumes only the ordered rows for this revision.
 test_worker_reply() {
   local query=$1 line size count=0 snapshot= seen= table=$work/table
-  printf '%s\n' "$query" >&"$send" || return 1
+  send_worker builtin printf '%s\n' "$query" || return 1
   while IFS= read -r line <&"$receive"; do
     case $line in
       '{"status":'*)
         same_session || return 1
         printf '%s\n' "$line"
         return 0 ;;
-      'DXSCALAR2 '*) scalar_reply "$line" <&"$receive" >&"$send" || return 1 ;;
+      'DXSCALAR2 '*) send_worker scalar_reply "$line" <&"$receive" || return 1 ;;
       *) break ;;
     esac
   done
@@ -166,7 +166,7 @@ test_worker_reply() {
   # Zero reuses the last prepared module, never its results.
   [[ -n $table_plan ]] && same_session || return 1
   portable_rows "$table" "$table_plan" >| "$work/rows" || return 1
-  cat "$work/rows" >&"$send" && IFS= read -r line <&"$receive" &&
+  send_worker cat "$work/rows" && IFS= read -r line <&"$receive" &&
     [[ $line == '{"status":'* ]] && same_session || return 1
   printf '%s\n' "$line"
 }

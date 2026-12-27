@@ -73,11 +73,11 @@ build_reply() {
   local line names size path end snapshot= seen= count=0 query=build
   local -a inputs=()
   if (( ${#module_flags[@]} )); then query=module; fi
-  printf '%s\n' "$query" >&"$send" || return 1
+  send_worker builtin printf '%s\n' "$query" || return 1
   while IFS= read -r line <&"$receive"; do
     case $line in
       '{"ok":false,'*) printf '%s\n' "$line"; return 0 ;;
-      'DXSCALAR2 '*) scalar_reply "$line" <&"$receive" >&"$send" || return 1 ;;
+      'DXSCALAR2 '*) send_worker scalar_reply "$line" <&"$receive" || return 1 ;;
       *) break ;;
     esac
   done

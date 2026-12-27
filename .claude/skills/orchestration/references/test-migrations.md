@@ -118,6 +118,8 @@ When checking child failures, distinguish signal termination from an ordinary ex
 The [mapped run fixture](../../../../tests/commands/run-map.sh) exercises both pipes and legitimate high exit codes.
 For editing commands, compare file bytes after each preview, rejection and write.
 For closed pipes, make the reader exit before the writer starts and check status and stderr with a [shared fixture](../../../../tests/commands/edit-fixture.sh).
+For a [resident worker](../../../../tests/portable-check.sh), close its input before the first reply and check the next failure and recovery on the same public stream.
+Bash 3.2 can replay a failed write on stdout even when stderr is redirected.
 When rejection must preserve stdin, let the command and a subsequent byte comparison inherit the same open file descriptor.
 Check that consuming a byte before the comparison makes the test fail.
 

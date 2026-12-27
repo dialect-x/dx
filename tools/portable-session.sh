@@ -89,6 +89,14 @@ open_session() {
   same_session
 }
 
+# Keep failed worker writes out of the public reply stream.
+send_worker() {
+  if "$@" 2>/dev/null >&"$send"; then return 0; fi
+  # Bash 3.2 can flush the failed printf again on the next nonempty write.
+  builtin printf '\n' >/dev/null
+  return 1
+}
+
 session_loop() {
   local LC_ALL=C directory=${entry%/*} manifest=${entry%/*}/lib.dx
   local worker= project= standard= grant= library= request reply send receive
@@ -108,7 +116,7 @@ session_loop() {
         close_session
         printf '%s\n' '{"ok":false,"diagnostic":"Build worker failed"}'
       fi
-    elif builtin printf '%b\n' "$request" 2>/dev/null >&"$send" &&
+    elif send_worker builtin printf '%b\n' "$request" &&
          IFS= read -r reply <&"$receive" && [[ $reply == '{"ok":'* ]]; then
       builtin printf '%s\n' "$reply"
     else
