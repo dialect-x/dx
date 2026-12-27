@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--workspace DIR] [--find-library] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --stdio FILE.dx]`.
+Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
 The same checkout can list suites with `./dx test --list DIR` and run loose suites with `./dx test --filter TEXT FILE.test.dx DIR`.
 Directory listings and batch runs build the walker on demand and reuse it while its inputs match.
@@ -70,6 +70,9 @@ Repeat `./dx test` with a fresh absolute `DX_CACHE_DIR` and Node blocked to exer
 It runs loose files and library suites without Node, including tests that use WASI Preview 1.
 Use `dx test --workspace . app/value.test.dx` when the suite imports sibling libraries.
 Use [`--find-library`](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry) to resolve nested suites through their nearest enclosing library, including named buffers and batches spanning multiple packages.
+Use [`--as-module`](../../../../../docs/spec/commands.md#checking-a-file-as-a-library-module) for tests inside the library module itself.
+For example, `dx test --workspace . --as-module app/src/menu/items.dx` runs tests with the same qualified names that callers import.
+Name the `.dx` files explicitly or use a named dX buffer or test session.
 Use `dx test --workspace . --list --filter value app/value.test.dx` to inspect matching names and positions without running the tests.
 With the native walker installed, `dx test --workspace . --list app/ provider/value.test.dx` combines a directory and a saved suite.
 Focused tests can use compile-time expressions, including calls to imported dX functions.
@@ -245,7 +248,7 @@ Give the direct or transitive import's project path first and its complete repla
 Use the same [import root as the checker](check.md).
 For a loose suite, use paths relative to its directory.
 For a library, use the workspace if given or the suite's directory by default.
-With `--find-library`, use the workspace or the working directory.
+With `--find-library` or `--as-module`, use the workspace or the working directory.
 
 After creating the [quantity discount project](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it), try two implementations of the price rule.
 

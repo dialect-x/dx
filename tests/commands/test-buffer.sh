@@ -147,6 +147,40 @@ printf '%s\n' "$suite:6:5: FAIL draft price (returned false)" '  (= (cost/total)
   '  expected: 43' '    actual: 42' | cmp - err
 cmp annotated "$suite"
 
+# A library module keeps its own namespace for saved tests, a draft and a replacement import.
+items=shop/src/items.dx
+cat >"$items" <<'DX'
+(import price)
+(fn select [] i32/T 1)
+(fn/private amount [] i32/T (+ 1 (price/base)))
+(test "total" (= (amount) 42))
+DX
+named=(--workspace . --as-module)
+run 0 '' "${named[@]}" --list "$items"
+printf '%s:4:15 total\n' "$items" | cmp - out
+run 0 '' "${named[@]}" "$items"
+printf 'ok %s · total\n1 passed, 0 failed, 0 file errors\n' "$items" | cmp - out
+
+# An ordinary entry cannot reuse the module’s listing or compiled suite.
+for option in --list --; do
+  run 1 '' --workspace . --find-library "$option" "$items"
+  grep -Fq "'select' is reserved" err
+done
+draft=$(sed 's/"total"/"draft"/;s/(amount) 42/(amount) 43/' "$items")
+run 0 "$draft" "${named[@]}" --list --stdin-file "$items"
+printf '%s:4:15 draft\n' "$items" | cmp - out
+run 1 "$draft" "${named[@]}" --stdin-file "$items"
+grep -Fxq "$items:4:15: FAIL draft (returned false)" err
+run 1 '(fn base [] i32/T 42)' "${named[@]}" --stdin-import "$module" "$items"
+grep -Fxq '    actual: 43' err
+run 0 '' "${named[@]}" "$items"
+grep -Fxq "ok $items · total" out
+run 1 '' "${named[@]}" "$suite"
+grep -Fq 'expected a local .dx module under shop/src' err
+run 2 '' --as-module --find-library "$items"
+run 2 '' --as-module --stdin-file note.md
+run 2 '' --as-module shop
+
 # The example reader must leave malformed source for the compiler's byte diagnostic.
 printf '; @example\n\377' >|"$suite"
 run 1 '(fn base [] i32/T 41)' "${changed[@]}" --list

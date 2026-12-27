@@ -15,6 +15,7 @@ Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) w
 Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check its caller or `--test SUITE.dx` to run the caller’s tests before writing.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
+Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 Both commands include marked `@example` tests in the dX source.

@@ -56,13 +56,13 @@ test_request() {
     if [[ $test_compiler != /* ]]; then test_compiler=$PWD/${test_compiler#./}; fi
     shift 2
   fi
-  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= find_library=0
+  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   test_roots=() test_grants=() test_selection=() stdin_page=0
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
-      --find-library) (( ! find_library )) || test_usage; enable_library_search ;;
+      --find-library|--as-module) (( ! find_library )) || test_usage; enable_library_search "$1" ;;
       --markdown) test_selection=(--markdown) ;;
       --stdio) (( ! resident )) || test_usage; resident=1 ;;
       --filter) (( $# >= 2 )) || test_usage; filter=$2; shift ;;
@@ -94,6 +94,15 @@ test_request() {
     shift
   done
   if (( find_library )) && [[ $unsaved == stdin ]]; then test_usage; fi
+  if [[ $library_option == --as-module ]]; then
+    # A module must have a source path inside its library.
+    (( ! ${#test_selection[@]} )) || test_usage
+    if [[ -z $unsaved ]]; then
+      (( ${#test_roots[@]} )) || test_usage
+      for path in "${test_roots[@]}"; do [[ $path == *.dx && ! -d $path ]] || test_usage; done
+    elif [[ $unsaved != block && $unsaved != import ]]; then test_usage
+    fi
+  fi
   if [[ $unsaved == import ]] && (( ${#test_selection[@]} )); then test_usage; fi
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
@@ -633,8 +642,8 @@ if (( portable_checkout )); then
   if apple_tools && type -P sha256sum >/dev/null; then checkout_identity=$repo/compiler/lookup.dx; fi
 fi
 if (( find_library )); then
-  test_table_dir+=-find-library
-  test_list_dir+=-find-library
+  test_table_dir+=-${library_option#--}
+  test_list_dir+=-${library_option#--}
 fi
 portable_reader=
 test_record=$repo/lib/test-record.wasm
@@ -986,7 +995,7 @@ page_test() (
   if (( ! portable_checkout )) && [[ -f $repo/tools/bootstrap.sh ]] &&
       ! { [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null; }; then
     (( find_library )) || exit 2
-    portable_checkout=1 portable_tests=1 test_table_dir=portable/dx-test-v1-find-library
+    portable_checkout=1 portable_tests=1 test_table_dir=portable/dx-test-v1-${library_option#--}
     source "$repo/tools/test-portable.sh"
   fi
   if [[ -n $local_seed ]]; then

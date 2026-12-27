@@ -2009,13 +2009,17 @@
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     (_ :when (and (get entry as-module)
-      (or (option/is-none (get entry entry)) (get entry block) (option/is-some (get entry library-root))
+      (or (option/is-none (get entry entry)) (option/is-some (get entry library-root))
         (! (match query
+          ((:or (Tests) (TestList)) true)
+          (_ :when (get entry block) false)
           ((:or (Check) (CheckSource) (CheckInputs) (Inspection)
             (TypeAt) (DefinitionAt) (References) (Rename) (Bindings) (Calls) (CallsWithBindings) (Effects)) true)
-          ((Session) (match names ((:or (:array "check") (:array (:or "check" "inspect") _ _)) true) (_ false)))
+          ((Session) (match names
+            ((:or (:array "check") (:array (:or "check" "inspect") _ _) (:array "tests" _ _ _ _)) true)
+            (_ false)))
           (_ false)))))
-      (do (cli/eprintln "--as-module requires a named library source check or inspection") (cli/exit 1)))
+      (do (cli/eprintln "--as-module requires a named library source check, inspection or test") (cli/exit 1)))
     ((Build) :when (and (get entry separate) (get entry library) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names ((:array "--command" _ _) true) (_ false)))

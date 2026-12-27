@@ -401,7 +401,7 @@ check_module_queries() {
   capture 0 "${raw[@]}" rename 2 26 y
   expect_stdout '"(import view)\n(fn select [] i32/T (let y (view/width) (select y 0 true)))"'
   capture 1 "${raw[@]}" build
-  expect_text "$stderr" '--as-module requires a named library source check or inspection'
+  expect_text "$stderr" '--as-module requires a named library source check, inspection or test'
 }
 
 check_named_module() (

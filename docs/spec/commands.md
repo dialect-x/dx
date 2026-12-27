@@ -109,6 +109,8 @@ dx select --check --workspace . --as-module --source '(replace (atom 42) 43 :exp
 ```
 
 The file stays the entry for private declarations, test bodies and diagnostic locations.
+Use `dx test --workspace . --as-module app/src/menu/items.dx` to run tests defined in that module.
+A [test session](tests.md#resident-test-execution) with `--as-module` keeps that namespace for both the saved suite and draft imports.
 The session uses the same module context for `check`, `check-source`, `check-import`, rename previews and structural patches.
 A single inspection or `dx select --check` uses that context when given `--as-module`.
 Use `--stdin-file FILE.dx` in place of the filename to supply the entry on stdin while resolving its imports from disk.

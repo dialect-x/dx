@@ -4,6 +4,7 @@
 (import build)
 (import emit)
 (import evaluation)
+(import library)
 (import pipeline)
 (import position)
 (import program)
@@ -190,6 +191,32 @@
       (= (byte-array/length (get pool bytes)) 0)
       (equal/same (build padding "A" "" true) (build padding "A" "" false))
       (= (byte-array/length (get pool bytes)) 0))))
+
+(test "module tests retain their library name and ignore tests in the imported source"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("lib.dx" (variant _ Ok "(library \"shop\" (source \"src\"))"))
+        ("src/view.dx" (variant _ Ok "(fn width [] i32/T 42) (test \"size\" false)"))
+        (_ (raise file)))))
+    (graph (match (library/resolve "." load) ((Ok context) context) (_ (trap))))
+    (path "src/menu/items.dx")
+    (name (match (library/module-name graph path) ((Ok owner) owner) (_ (trap))))
+    (draft (text/format "(import view)\n(fn select [] i32/T 0)\n"
+      "(fn/private amount [] i32/T (view/width))\n(test \"size\" (= (amount) 42))"))
+    (input (match (source/load-entry path load true (variant _ Some draft)
+      (variant _ Some (library/resolver graph)) :entry-name name :workspace-entry true)
+      ((Ok value) value)
+      (_ (trap))))
+    (prepared (match (pipeline/prepare input "tests" "") ((Ok value) value) (_ (trap))))
+    (program (get prepared graph))
+    (index (get prepared index))]
+    (and
+      (text/= (get input entry) "shop/menu/items")
+      (match (suite/list program index)
+        ((Ok (:array {label "size"})) true)
+        (_ false))
+      (result/is-ok (suite/build program index :table true)))))
 
 (test "empty and single-test runner modules use the same source ranges as listings"
   (let agrees (lambda [(code text/T)]

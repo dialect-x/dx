@@ -153,7 +153,14 @@ Run `tests/commands.sh test-buffer` to check [named buffers, library imports and
 With an explicit compiler, the [listing checks](../../tests/commands/saved-listing.sh) compare the saved record's contents, identity and modification time before and after a buffer edit.
 On macOS without `sha256sum`, the checkout reads these suites directly and leaves the listing cache empty.
 Run `tests/commands.sh test-stdin` to check [anonymous suite input](../../tests/commands/test-stdin.sh), listing positions, seed replay and invalid argument combinations.
+Use [`dx test --as-module`](commands.md#checking-a-file-as-a-library-module) to list or run tests under the module’s library import name.
+Name the `.dx` files explicitly so each module has a path relative to the library’s source directory.
+The module can use private functions in its tests.
+Tests in imported modules stay out of the selection.
+Saved listings and compiled tests use separate caches for `--as-module` and `--find-library`.
+
 A named suite can replace the source of an existing test in memory.
+Pass `--as-module --stdin-file FILE.dx` to run a draft module’s tests or `--as-module --stdin-import DEP.dx FILE.dx` to try a dependency change with the module’s own tests.
 The portable and native Wasmtime hosts include marked `@example` tests when listing or running dX source from `-` or `--stdin-file FILE.dx`.
 A loose entry resolves imports beside the entry.
 A library reads the manifest beside the entry and can import siblings under an explicit workspace.

@@ -76,6 +76,16 @@ cmp - out <<'REPLIES'
 REPLIES
 printf '%s' '(fn two [] i32/T 2)' | cmp - .input/provider/math.dx
 
+# A library module can test a draft dependency and then return to the saved one.
+printf '%s\n' '(import n/math)' '(fn select [] i32/T 0)' '(test "two" (= (math/two) 2))' >.input/app/items.dx
+printf '%s\n' list 'test-import "provider/math.dx" "(fn two [] i32/T 4)"' test |
+  "$repo/dx" test --workspace .input --as-module --stdio .input/app/items.dx >module-replies
+cmp - module-replies <<'REPLIES'
+{"status":0,"stdout":".input/app/items.dx:3:13 two\n","stderr":""}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":".input/app/items.dx:3:13: FAIL two (returned false)\n  (= (math/two) 2)\n  expected: 2\n    actual: 4\n"}
+{"status":0,"stdout":"ok .input/app/items.dx · two\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+REPLIES
+
 # An unknown request must not execute the saved tests.
 printf 'future-mode\nlist\n' | wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
   --dir ".input::." --dir "$repo/std::std" "$compiler" --std-preopen --entry app/probe.test.dx \
