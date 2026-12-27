@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/duration)
 (import std/iter)
 (import std/process)
 (import std/result)
@@ -11,7 +12,7 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (type/alias Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(import/table calls "dx_process_v1" "calls" funcref 3)
+(import/table calls "dx_process_v1" "calls" funcref 4)
 ; Contains the arguments, binary input and captured output.
 (import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
@@ -34,6 +35,8 @@
 (import/fn streams "provider" "streams" [i32/T i32/T i32/T] Streams)
 ; Reads the status of a separate-stream capture.
 (import/fn streams-state "provider" "streams-state" [Streams] i32/T)
+; Requests a measured capture from the provider.
+(import/fn measured "provider" "measured" [i32/T i32/T i32/T] (result/T process/Measurement process/Error))
 
 ; Specifies one expected call and its simulated result.
 (struct Request [(args byte-array/T) (limit i32/T) (length i32/T) (response i32/T) (reported i32/T)
@@ -52,6 +55,7 @@
       ((:array {module "dx_process_v1" name "run" descriptor (Function _)}
         {module "dx_process_v1" name "capture" descriptor (Function _)}
         {module "dx_process_v1" name "capture-streams" descriptor (Function _)}
+        {module "dx_process_v1" name "measure-streams" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
 
@@ -121,8 +125,21 @@
       (frame (+ 4 stdout-limit) stderr-limit (get r stderr-reported) (byte-array/literal 193 0))
       (get r response))))
 
+(fn/private exchange-measured [(size i32/T) (limit i32/T) (length i32/T) (err i32/T)] i32/T
+  (let/* [
+    (code (exchange-streams size limit length err))
+    (at (+ (+ 8 limit) err))]
+    (do
+      (expect "measurement trailer" (>= (* 65536 (memory/size buffer)) (+ at 16)))
+      (memory/store-i64 buffer at (if (= code 2) (i64/from-i32 -1) (i64/literal "9876543210")))
+      (memory/store-i64 buffer (+ at 8) (match code
+        (0 (i64/from-i32 -1))
+        (1 (i64/from-i32 -2))
+        (_ (i64/literal "5368709120"))))
+      code)))
+
 ; Installs all callbacks before the first provider call.
-(elements calls 0 [spawn exchange exchange-streams])
+(elements calls 0 [spawn exchange exchange-streams exchange-measured])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn/private ascii [(s text/T)] byte-array/T
@@ -221,6 +238,40 @@
         (expect "captured stderr bytes" (same-bytes (get captured stderr) stderr))))
     (_ (expect "capture succeeded" false))))
 
+(fn/private measurements [] unit/T
+  (let/* [
+    (args (byte-array/literal 47 98 105 110 47 120 0 0 206 187 0))
+    ; The stream frames fit the first page but the unaligned counters cross its end.
+    (_ (prepare args 65525 8 :response 37 :stderr-limit 2))
+    (first (measured 8 65525 2))]
+    (do
+      (prepare args 3 0 :stderr-limit 2)
+      (expect "unavailable peak" (match (measured 0 3 2)
+        ((Ok {peak-resident-bytes (None)}) true)
+        (_ false)))
+      (expect "independent streams and full-width counters" (match first
+        ((Ok {streams {status (Exited 37) :stdout :stderr} :elapsed peak-resident-bytes (Some peak)})
+          (and (same-bytes stdout (byte-array/literal 0 255 10))
+            (same-bytes stderr (byte-array/literal 193 0))
+            (i64/= (duration/nanoseconds elapsed) (i64/literal "9876543210"))
+            (i64/= peak (i64/literal "5368709120"))))
+        (_ false)))
+      (prepare args 3 0 :response 1 :stderr-limit 2)
+      (expect "invalid peak" (match (measured 0 3 2) ((Err (InvalidArgument)) true) (_ false)))
+      (prepare args 3 0 :response 2 :stderr-limit 2)
+      (expect "negative duration" (match (measured 0 3 2) ((Err (InvalidArgument)) true) (_ false)))
+      (prepare args 3 0 :response -5 :stderr-limit 2)
+      (expect "ordinary timeout" (match (streams 0 3 2) ((Err (TimeLimit)) true) (_ false)))
+      (prepare args 3 0 :response -5 :stderr-limit 2)
+      (expect "measured timeout" (match (measured 0 3 2) ((Err (TimeLimit)) true) (_ false)))
+      (prepare args 3 0 :response 271 :stderr-limit 2)
+      (expect "measured signal" (match (measured 0 3 2) ((Ok {streams {status (Signaled 15)}}) true) (_ false)))
+      (prepare args 3 0 :reported 4 :stderr-limit 2)
+      (expect "measured output limit" (match (measured 0 3 2) ((Err (OutputLimit)) true) (_ false)))
+      (expect "invalid measured bounds" (match (measured 0 2147483639 1)
+        ((Err (InvalidArgument)) true)
+        (_ false))))))
+
 (fn/private separate-output [] unit/T
   (let/* [
     (args (byte-array/literal 47 98 105 110 47 120 0 0 206 187 0))
@@ -255,6 +306,7 @@
 (fn main [] unit/T
   (do
     (imports)
+    (measurements)
     (validate)
     (arguments)
     (status -1 -1)

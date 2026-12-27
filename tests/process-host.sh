@@ -66,6 +66,7 @@ cat >bounds.dx <<'DX'
 (import std/cli)
 (import/fn feed "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
 (import/fn streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
+(import/fn measure "dx_process_v1" "measure-streams" [i32/T i32/T i32/T i32/T] i32/T)
 (memory arguments 1)
 (export "dx_process_memory" (memory arguments))
 (fn main [] unit/T
@@ -77,7 +78,10 @@ cat >bounds.dx <<'DX'
       (= (streams 2 0 0 -1) -2) (= (streams 2 -1 0 0) -2)
       (= (streams 2 0 -1 0) -2) (= (streams 2 0 65535 0) -2)
       (= (streams 2 65528 0 1) -2) (= (streams 2 1 0 65528) -2)
-      (= (streams 2 2147483639 0 1) -2))
+      (= (streams 2 2147483639 0 1) -2)
+      (= (measure 2 65512 0 1) -2) (= (measure 2 1 0 65512) -2)
+      (= (measure 2 0 0 -1) -2) (= (measure 2 0 -1 0) -2)
+      (= (measure 2 2147483639 0 1) -2))
       () (cli/exit 1))))
 DX
 "$repo/dx" run --allow-run /bin/sh bounds.dx
@@ -148,7 +152,7 @@ printf inherited | ./capture -- /bin/sh -c cat >out
 [[ $(<out) == inherited ]]
 # Capture independent binary streams without forwarding diagnostics to the parent.
 fixture=$repo/tests/fixtures/process-streams.dx
-"$repo/dx" build --allow-run /bin/sh "$fixture" --format native -o streams
+"$repo/dx" build --allow-run /bin/sh --allow-run "$work/resident" "$fixture" --format native -o streams
 printf 'data\n' | "$repo/dx" run --allow-run /bin/sh "$fixture" 5 8 -- /bin/sh -c \
   'cat; echo warning >&2; exit 3' >out 2>err
 printf 'exit 3 5 8\ndata\nwarning\n' | cmp - out
@@ -156,6 +160,49 @@ printf 'exit 3 5 8\ndata\nwarning\n' | cmp - out
 [[ $("$repo/dx" run "$fixture" 0 0 -- /bin/sh -c 'exit 3' </dev/null) == denied ]]
 [[ $(./streams 0 0 -- /bin/echo </dev/null) == denied ]]
 [[ $(./streams 0 0 -- /bin/sh -c cat </dev/null) == 'exit 0 0 0' ]]
+# Touch a page at a time and report the kernel's peak in KiB on stdout.
+cat >resident.c <<'C'
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  if (argc != 2) return 1;
+  size_t size = (!strcmp(argv[1], "large") ? 48 : 4) * 1024 * 1024;
+  volatile char *pages = malloc(size);
+  if (!pages) return 1;
+  for (size_t i = 0; i < size; i += 4096) pages[i] = 1;
+  char input[3];
+  if (read(0, input, 3) != 3 || write(2, input, 3) != 3) return 1;
+  struct rusage usage;
+  if (usleep(20000) || getrusage(RUSAGE_SELF, &usage)) return 1;
+  int64_t kib = usage.ru_maxrss;
+  return write(1, &kib, sizeof kib) == sizeof kib ? 37 : 1;
+}
+C
+"${CC:-cc}" -O2 resident.c -o resident
+"$repo/dx" run --allow-run /usr/bin/printf "$fixture" printf >out 2>err
+printf '7/0\n' | cmp - out
+[[ ! -s err && $("$repo/dx" run "$fixture" printf) == denied ]]
+[[ $(./streams printf) == denied ]]
+timeout 10 ./streams peaks "$work/resident" >out 2>err
+printf 'independent peaks\n' | cmp - out
+[[ ! -s err ]]
+# Both adapters must reap the overflowing child without publishing either partial stream.
+for channel in 1 2; do
+  for variant in streams measure; do
+    cmd="echo \$\$ > $variant.pid; printf x; printf y >&2; printf z >&$channel; while :; do :; done"
+    if [[ $variant == streams ]]; then
+      timeout 10 ./streams 1 1 -- /bin/sh -c "$cmd" </dev/null >out 2>err
+    else
+      timeout 10 ./streams overflow "$cmd" >out 2>err
+    fi
+    printf 'overflow\n' | cmp - out
+    read -r pid <"$variant.pid"
+    [[ ! -s err && $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+  done
+done
 [[ $(./streams 0 0 -- /bin/sh -c 'kill -TERM $$' </dev/null) == 'signal 15 0 0' ]]
 [[ $(./streams 3 0 -- /bin/sh -c 'printf %s "$1"' child 'a b' </dev/null) == $'exit 0 3 0\na b' ]]
 printf '\000\377\n' | ./streams 3 3 -- /bin/sh -c 'printf "\377\0Z" >&2; cat' >out 2>err

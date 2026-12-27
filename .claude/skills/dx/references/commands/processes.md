@@ -98,7 +98,7 @@ When building with `--format native`, the allowed paths are embedded in the bina
 
 The first implementation uses the Linux x86-64 embedded host with the Wasmtime C SDK and glibc's `posix_spawn_file_actions_addclosefrom_np`.
 Even a denied call needs that host.
-Standalone modules using `std/process` retain all three `dx_process_v1` imports and export `dx_process_memory`.
+Standalone modules using `std/process` retain all five `dx_process_v1` imports and export `dx_process_memory`.
 Runnable commands keep only the functions they call.
 Ordinary WASI Preview 1 runtimes need an additional adapter for these imports.
 Portable builds reject embedded grants.
@@ -163,6 +163,46 @@ The `capture-streams(size, stdout-limit, length, stderr-limit)` import uses the 
 The first length and payload start at byte zero.
 The stderr length starts at byte `4 + stdout-limit`, even when stdout is empty.
 Each length is an unsigned little-endian four-byte count followed by that stream’s bytes.
+
+## Measuring one invocation
+
+Use `process/measure-streams` with the same five arguments, inclusive limits and executable grant as `process/capture-streams`.
+The result is `(result/T process/Measurement process/Error)`.
+Its `streams` field contains the ordinary `process/Streams` value.
+Read `elapsed` with [`duration/microseconds`](../../../../../std/duration.dx) or `duration/nanoseconds`.
+The monotonic interval starts immediately before launch and ends after the host drains both pipes and reaps the child.
+The measurement needs no separate clock grant.
+
+Save this example as `sizes.dx` and run `dx run --allow-run /usr/bin/printf sizes.dx` on Linux amd64.
+Only `fixture` goes to stdout.
+The elapsed time goes to stderr.
+
+```dx
+(import std/cli)
+(import std/duration)
+(import std/process)
+(import std/text)
+
+; Preserves the child's stdout while reporting the duration separately.
+(fn main [] unit/T
+  (match (process/measure-streams "/usr/bin/printf" (array/literal _ "fixture") (byte-array/literal) 7 0)
+    ((Ok {streams {status (Exited 0) :stdout} :elapsed})
+      (do
+        (cli/write-bytes stdout)
+        (cli/eprintln (text/format (duration/microseconds elapsed) " us"))))
+    (_ (cli/exit 1))))
+```
+
+`peak-resident-bytes` is `(Some bytes)` with a signed 64-bit count or `(None)` if the host lacks a peak reading.
+Linux [`wait4`](https://man7.org/linux/man-pages/man2/wait4.2.html) returns usage for the child just reaped.
+Its [maximum resident set size](https://man7.org/linux/man-pages/man2/getrusage.2.html) can come from a descendant the child waited for.
+It is the largest individual peak in that invocation.
+Concurrent processes are never added together and earlier invocations do not contribute.
+
+Both capture functions discard the streams on failure.
+Neither sets a deadline.
+Use [`with-child`](#interactive-children) when the child needs a lifetime limit.
+See the [host protocol](../../../../../docs/spec/launcher.md#measured-process-capture) for the counter layout.
 
 ## Interactive children
 

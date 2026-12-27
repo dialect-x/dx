@@ -1,3 +1,5 @@
+(import std/duration)
+(import std/option)
 (import std/result)
 (import std/utf8)
 
@@ -10,6 +12,9 @@
 
 ; Captures stdout and stderr with separate inclusive byte limits.
 (import/fn exchange-streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
+
+; Requests the elapsed nanoseconds and peak resident bytes after the two output frames.
+(import/fn exchange-measured "dx_process_v1" "measure-streams" [i32/T i32/T i32/T i32/T] i32/T)
 
 ; Dispatches an operation on a scoped child through the process buffer.
 (import/fn child-operation "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)
@@ -43,6 +48,10 @@
 
 ; Keeps independent binary snapshots of both streams and the child termination status.
 (struct Streams [(status Status) (stdout byte-array/T) (stderr byte-array/T)])
+
+; Pairs captured streams with the elapsed duration and the optional peak resident size in bytes.
+; Linux reports the largest individual peak among the child and descendants it waited for.
+(struct Measurement [(streams Streams) (elapsed duration/T) (peak-resident-bytes (option/T i64/T))])
 
 (fn/private reserve [(size i32/T)] (result/T unit/T Error)
   (let extra (- (+ 1 (i32/>>> (- size 1) 16)) (memory/size arguments))
@@ -157,22 +166,24 @@
     (_ (write-input size input 0))]
     (output (exchange size limit n) limit)))
 
-; Supplies exact stdin bytes and captures stdout and stderr separately.
-; Both limits are inclusive and nonnegative and their sum must fit 2147483639 bytes.
-; Exceeding either limit returns OutputLimit without partial output.
-(fn capture-streams [(program text/T) (args (array/T text/T)) (input byte-array/T)
-  (stdout-limit i32/T) (stderr-limit i32/T)] (result/T Streams Error)
+(fn/private stream-request [(program text/T) (args (array/T text/T)) (input byte-array/T)
+  (stdout-limit i32/T) (stderr-limit i32/T) (extra i32/T)] (result/T i32/T Error)
   (let/* [
     (size (try/result (direct program args)))
     (n (byte-array/length input))
     (_ (if (> n (- 2147483647 size)) (raise (variant Error TooLarge)) ()))
     (_ (if (or (< stdout-limit 0) (< stderr-limit 0) (> stdout-limit (- 2147483639 stderr-limit)))
       (raise (variant Error InvalidArgument)) ()))
-    (second (+ 4 stdout-limit))
-    (_ (try/result (reserve (+ (+ 4 second) stderr-limit))))
+    ; Reserve uses unsigned byte counts so the measurement trailer can cross the signed boundary.
+    (_ (try/result (reserve (+ (+ (+ 8 stdout-limit) stderr-limit) extra))))
     (_ (try/result (reserve (+ size n))))
-    (_ (write-input size input 0))
-    (state (try/result (status (exchange-streams size stdout-limit n stderr-limit))))
+    (_ (write-input size input 0))]
+    (variant _ Ok size)))
+
+(fn/private stream-output [(code i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] (result/T Streams Error)
+  (let/* [
+    (state (try/result (status code)))
+    (second (+ 4 stdout-limit))
     (out (memory/load-i32 arguments 0))
     (err (memory/load-i32 arguments second))]
     (if (or (i32/greater-unsigned out stdout-limit) (i32/greater-unsigned err stderr-limit))
@@ -180,6 +191,32 @@
       (variant result/T Ok (new Streams state
         (read-output 4 (byte-array/repeat 0 out) 0)
         (read-output (+ second 4) (byte-array/repeat 0 err) 0))))))
+
+; Supplies exact stdin bytes and captures stdout and stderr separately.
+; Both limits are inclusive and nonnegative and their sum must fit 2147483639 bytes.
+; Exceeding either limit returns OutputLimit without partial output.
+(fn capture-streams [(program text/T) (args (array/T text/T)) (input byte-array/T)
+  (stdout-limit i32/T) (stderr-limit i32/T)] (result/T Streams Error)
+  (let size (try/result (stream-request program args input stdout-limit stderr-limit 0))
+    (stream-output (exchange-streams size stdout-limit (byte-array/length input) stderr-limit)
+      stdout-limit stderr-limit)))
+
+; Measures one invocation with the same grants and inclusive limits as `capture-streams`.
+; Elapsed time covers launch, pipe draining and reaping on a monotonic clock.
+; The peak is absent when the host cannot supply it.
+(fn measure-streams [(program text/T) (args (array/T text/T)) (input byte-array/T)
+  (stdout-limit i32/T) (stderr-limit i32/T)] (result/T Measurement Error)
+  (let/* [
+    (size (try/result (stream-request program args input stdout-limit stderr-limit 16)))
+    (code (exchange-measured size stdout-limit (byte-array/length input) stderr-limit))
+    (streams (try/result (stream-output code stdout-limit stderr-limit)))
+    (at (+ (+ 8 stdout-limit) stderr-limit))
+    (elapsed (memory/load-i64 arguments at))
+    (peak (memory/load-i64 arguments (+ at 8)))]
+    (if (or (i64/< elapsed (i64/from-i32 0)) (i64/< peak (i64/from-i32 -1)))
+      (raise (variant Error InvalidArgument))
+      (variant _ Ok (new Measurement streams (duration/of-nanoseconds elapsed)
+        (if (i64/= peak (i64/from-i32 -1)) (variant _ None) (variant _ Some peak)))))))
 
 ; Collects a program’s standard output.
 ; Runs an absolute path and reports OutputLimit if stdout exceeds the byte budget.

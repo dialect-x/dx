@@ -4,9 +4,11 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <time.h>
 #include <unistd.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <sys/mman.h>
 #ifndef DX_INSTALLED_HOST
 #include "run-paths.h"
@@ -72,7 +74,7 @@ static int stage_input(int fd, const char *bytes, size_t size) {
 }
 
 static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char *input, size_t length,
-                      const struct process_grants *grants) {
+                      const struct process_grants *grants, char *metrics) {
   int error = 0, source = -1;
   if (input) {
     source = memfd_create("dx-stdin", MFD_CLOEXEC | MFD_ALLOW_SEALING);
@@ -83,6 +85,7 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
   if (!error && limit >= 0 && pipe2(output, O_CLOEXEC) < 0) error = errno;
   if (!error && err_limit >= 0 && pipe2(diagnostic, O_CLOEXEC) < 0) error = errno;
   pid_t child;
+  struct timespec start;
   posix_spawn_file_actions_t actions;
   if (!error) {
     error = posix_spawn_file_actions_init(&actions);
@@ -103,6 +106,7 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
       if (!error && err_limit >= 0)
         error = posix_spawn_file_actions_adddup2(&actions, diagnostic[1], STDERR_FILENO);
       if (!error) error = posix_spawn_file_actions_addclosefrom_np(&actions, 3);
+      if (!error && metrics && clock_gettime(CLOCK_MONOTONIC, &start) < 0) error = errno;
       if (!error) error = posix_spawn(&child, argv[0], &actions, NULL, argv, grants->env);
       posix_spawn_file_actions_destroy(&actions);
     }
@@ -123,10 +127,23 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
     if (failure) kill(child, SIGKILL);
   }
   int status;
-  while (waitpid(child, &status, 0) < 0) {
+  struct rusage usage;
+  while ((metrics ? wait4(child, &status, 0, &usage) : waitpid(child, &status, 0)) < 0) {
     if (errno != EINTR) return -256 - errno;
   }
   if (failure) return failure;
+  if (metrics) {
+    struct timespec end;
+    if (clock_gettime(CLOCK_MONOTONIC, &end) < 0) return -256 - errno;
+    uint64_t elapsed = (uint64_t)(end.tv_sec - start.tv_sec) * UINT64_C(1000000000)
+                     + (end.tv_nsec - start.tv_nsec);
+    // Linux includes the largest individual peak of descendants this child waited for.
+    int64_t peak = usage.ru_maxrss >= 0 && usage.ru_maxrss <= INT64_MAX / 1024
+                 ? (int64_t)usage.ru_maxrss * 1024 : -1;
+    // Arbitrary byte limits can leave both counters unaligned.
+    memcpy(metrics, &elapsed, 8);
+    memcpy(metrics + 8, &peak, 8);
+  }
   if (WIFEXITED(status)) return WEXITSTATUS(status);
   if (WIFSIGNALED(status)) return 256 + WTERMSIG(status);
   return -256 - ECHILD;
@@ -167,31 +184,45 @@ static int32_t process_args(char *buffer, uint32_t size, char **argv,
 #include "child-host.h"
 
 static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit,
-                           int32_t length, int32_t err_limit, const struct process_grants *grants) {
+                           int32_t length, int32_t err_limit, const struct process_grants *grants,
+                           bool measured) {
   if (!grants->paths[0]) return -1;
   if (size > 1048576 || length > INT32_MAX - (int32_t)size) return -3;
   if (!size || limit < -1 || limit > INT32_MAX - 4) return -2;
   size_t capacity = limit < 0 ? 0 : (size_t)limit + 4;
   if (err_limit >= 0) capacity += (size_t)err_limit + 4;
   if (capacity > INT32_MAX) return -2;
+  size_t frames = capacity;
+  if (measured) capacity += 16;
   size_t request = size + (size_t)(length < 0 ? 0 : length);
   char *buffer = process_buffer(caller, capacity > request ? capacity : request);
   char *argv[4097];
   int32_t failure = process_args(buffer, size, argv, grants);
   if (failure) return failure;
-  return launch(argv, limit, err_limit, length < 0 ? NULL : buffer + size, length < 0 ? 0 : length, grants);
+  return launch(argv, limit, err_limit, length < 0 ? NULL : buffer + size, length < 0 ? 0 : length,
+                grants, measured ? buffer + frames : NULL);
 }
 
-static wasm_trap_t *process_callback(void *data, wasmtime_caller_t *caller,
-    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+static wasm_trap_t *process_request(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, bool measured) {
   results[0].kind = WASMTIME_I32;
   int32_t limit = args[1].of.i32, length = nargs >= 3 ? args[2].of.i32 : -1;
   int32_t err_limit = nargs == 4 ? args[3].of.i32 : -1;
   if ((nargs >= 3 && (length < 0 || limit < 0)) || (nargs == 4 && err_limit < 0))
     results[0].of.i32 = -2;
   else
-    results[0].of.i32 = run_process(caller, (uint32_t)args[0].of.i32, limit, length, err_limit, data);
+    results[0].of.i32 = run_process(caller, (uint32_t)args[0].of.i32, limit, length, err_limit, data, measured);
   return NULL;
+}
+
+static wasm_trap_t *process_callback(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  return process_request(data, caller, args, nargs, results, false);
+}
+
+static wasm_trap_t *measure_callback(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  return process_request(data, caller, args, nargs, results, true);
 }
 
 static void link_process(wasmtime_linker_t *linker, struct process_grants *grants) {
@@ -214,6 +245,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
   type = wasm_functype_new(&inputs, &outputs);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-streams", 15,
     type, process_callback, grants, NULL), NULL);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "measure-streams", 15,
+    type, measure_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "child", 5,
     type, child_callback, grants, NULL), NULL);
   wasm_functype_delete(type);

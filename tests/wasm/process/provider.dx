@@ -21,6 +21,10 @@
 (fn streams [(n i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] Streams
   (process/capture-streams "/bin/x" (array/literal text/T "" "λ") (payload n) stdout-limit stderr-limit))
 
+; Measures the same invocation for comparison with an ordinary capture.
+(fn measured [(n i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] (result/T process/Measurement process/Error)
+  (process/measure-streams "/bin/x" (array/literal text/T "" "λ") (payload n) stdout-limit stderr-limit))
+
 (fn/private status [(r (result/T process/Status process/Error))] i32/T
   (match r
     ((Ok (Exited code)) code)

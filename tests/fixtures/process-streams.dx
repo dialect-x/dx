@@ -1,5 +1,7 @@
+(import std/byte-array)
 (import std/cli)
 (import std/command)
+(import std/duration)
 (import std/process)
 (import std/text)
 
@@ -22,12 +24,51 @@
       ((Err (InvalidArgument)) (cli/println "invalid"))
       (_ (trap)))))
 
-; Reports the child status and byte counts followed by stdout and stderr in order.
+(fn/private expect [(ok bool/T)] unit/T
+  (if ok () (trap)))
+
+; Compares the host result with the child's own Linux reading in KiB.
+(fn/private sample [(program text/T) (size text/T)] i64/T
+  (match (process/measure-streams program (array/literal _ size) (byte-array/literal 0 255 10) 8 3)
+    ((Ok {streams {status (Exited 37) :stdout :stderr} :elapsed peak-resident-bytes (Some peak)})
+      (let/* [
+        (kib (match (byte-array/read-i64-le stdout 0) ((Some n) n) (_ (trap))))
+        (bytes (i64/* kib (i64/from-i32 1024)))]
+        (do
+          (expect (and (= (byte-array/length stdout) 8) (= (byte-array/length stderr) 3)
+            (= (byte-array/get stderr 0) 0) (= (byte-array/get stderr 1) 255) (= (byte-array/get stderr 2) 10)))
+          (expect (i64/>= (duration/microseconds elapsed) (i64/from-i32 10000)))
+          (expect (and (i64/>= peak bytes) (i64/< peak (i64/+ bytes (i64/from-i32 4194304)))
+            (i64/= (i64/& peak (i64/from-i32 1023)) (i64/from-i32 0))))
+          peak)))
+    (_ (trap))))
+
+; Checks a measured capture or prints the status and both byte streams of an ordinary capture.
 (fn main [] unit/T
-  (cli/parse-as "process-streams" "Check separate child output streams."
-    (command/combine4
-      (command/required-integer "stdout")
-      (command/required-integer "stderr")
-      (command/required "program")
-      (command/rest "args")
-      run)))
+  (match (cli/args)
+    ((:array "printf")
+      (match (process/measure-streams "/usr/bin/printf" (array/literal _ "fixture") (byte-array/literal) 7 0)
+        ((Ok {streams {status (Exited 0) :stdout :stderr}})
+          (cli/println (text/format (byte-array/length stdout) "/" (byte-array/length stderr))))
+        ((Err (Denied)) (cli/println "denied"))
+        (_ (trap))))
+    ((:array "overflow" script)
+      (match (process/measure-streams "/bin/sh" (array/literal _ "-c" script)
+        (byte-array/literal) 1 1)
+        ((Err (OutputLimit)) (cli/println "overflow"))
+        (_ (trap))))
+    ((:array "peaks" program)
+      (let/* [
+        (large (sample program "large"))
+        (small (sample program "small"))]
+        (do
+          (expect (i64/>= large (i64/from-i32 41943040)))
+          (expect (i64/> (i64/- large small) (i64/from-i32 25165824)))
+          (cli/println "independent peaks"))))
+    (_ (cli/parse-as "process-streams" "Check separate child output streams."
+      (command/combine4
+        (command/required-integer "stdout")
+        (command/required-integer "stderr")
+        (command/required "program")
+        (command/rest "args")
+        run)))))

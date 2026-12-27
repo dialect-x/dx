@@ -405,9 +405,26 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams` and `dx_process_v1.child`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.measure-streams` and `dx_process_v1.child`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
+
+### Measured process capture
+
+The [measured call](../../.claude/skills/dx/references/commands/processes.md#measuring-one-invocation) uses the same four i32 operands, status codes and stream frames as `capture-streams`.
+Reserve 16 additional bytes after the two frames at offset `8 + stdout-limit + stderr-limit`.
+The offset uses the requested limits even when both streams are empty.
+On success the host writes two little-endian signed i64 values there, elapsed nanoseconds followed by peak resident bytes.
+These values may be unaligned.
+Write −1 for an unavailable peak.
+Other negative peaks and negative durations produce `InvalidArgument`.
+On error the guest ignores the entire response buffer, including any partial output and counters.
+
+The [Linux adapter](../../tools/process-host.h) takes two monotonic readings and converts the individual child's `wait4` peak from KiB to bytes.
+The [native checks](../../tests/process-host.sh) compare a large child with a smaller one in the same command.
+The [Wasm checks](../../tests/wasm/process/check.dx) cover unavailable peaks, 64-bit values, a page boundary and host failures including `TimeLimit`.
+
+### Interactive process protocol
 
 The [interactive host](../../tools/child-host.h) uses a full-duplex socket for input and separate pipes for output on Linux with pidfd and close_range support.
 The [child API](../../.claude/skills/dx/references/commands/processes.md#interactive-children) calls `child(op, id, a, b)` with four i32 arguments and an i32 result.
@@ -429,6 +446,9 @@ Run `tests/run-wasm.sh process` to check [argument packing, binary stdin and cap
 The [test host](../../tests/wasm/process/host.dx) forwards calls through a table so the checker can inspect the provider’s memory after linking.
 The `clock-process-host` runner also links the monotonic clock after the launcher checks `--allow-clock`.
 The [process host](../../tools/process-host.h) supplies explicit binary input through a sealed anonymous file on descriptor zero after checking the executable grant.
+
+### Installed script grants
+
 Each installed script runner reads its grants from descriptor 5 and closes it before starting the guest.
 Directory runners first read the preopen path and import selection as two NUL-terminated strings.
 The import selection is `wasi`, `clock-host`, `process-host`, `clock-process-host` or `tcp-host`.
