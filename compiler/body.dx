@@ -6428,6 +6428,8 @@
     ((Group 40 (:array {value (Symbol "let")} binder init body))
       (let site (new BindingSite form (array/literal reader/Form) (vector/create) body expected guide recipient)
         (binding-value scope site 0 form binder init stack)))
+    ((Group 40 (:array {value (Symbol "let")} (:as {value (Group 91 _)} input) _))
+      (raise (error scope input "let expects a binding, a value and a body. For a binding list use (let/* [(name value)] body)")))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
       (do (try/result (validate-bindings scope items 1))
         (bindings scope (new BindingSite form items (vector/create) body expected guide recipient) 1 stack)))
