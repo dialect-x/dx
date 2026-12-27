@@ -204,6 +204,8 @@ It retains verified builds in the command cache and runs private copies without 
 Run `tests/commands.sh checkout-stdin` for [cold builds, warm reuse and reporter edits](../../tests/commands/checkout-stdin.sh).
 
 A checkout without the native test host can also list or run a single loose test file with optional filtering.
+On Linux amd64 and ARM64 with Bash 5, `dx test --list FILE.dx` can be the first command in a checkout with only the seed and no Node installation.
+The same command recognizes a [library manifest](dependencies.md) beside the test file.
 Listing checks the entire file even when a filter excludes the test with a type error.
 The portable runner shares compiler and helper builds with other checkout commands.
 It stores the test tables in `portable/dx-test-v1` under the cache root because a native table can refer to literals held by the host.

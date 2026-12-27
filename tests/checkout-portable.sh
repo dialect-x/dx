@@ -184,6 +184,16 @@ grep -Fq '(export "answer"' recovered.dx
 grep -Fxq '(fn answer [] i32/T 43)' answer.dx
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
 printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
+if [[ $OSTYPE == linux* ]]; then
+  # A warm checkout can hide a Node fallback on the first listing or target lookup.
+  expect 'greet.test.dx:1:13 yes' env HOSTTYPE=aarch64 DX_CACHE_DIR="$work/first listing" \
+    "$dx" test --list greet.test.dx
+  printf '%s\n' '(library "first" (target answer (command "main.dx")))' > lib.dx
+  expect 'greet.test.dx:1:13 yes' env DX_CACHE_DIR="$work/first library listing" \
+    "$dx" test --list greet.test.dx
+  expect 42 env HOSTTYPE=aarch64 DX_CACHE_DIR="$work/first target" "$dx" run --target answer
+  rm lib.dx
+fi
 # On amd64, exercise ARM64 launcher selection before any of its helper caches are warm.
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   (
