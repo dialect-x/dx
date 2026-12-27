@@ -40,6 +40,17 @@ The lines case replaces CRLF with LF every 128 units.
 
 Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
 
+## JSON writing
+
+Run `./dx run bench/json-write.dx` to measure [compact JSON serialization](../docs/spec/json.md).
+The [driver](json-write.dx) builds the input trees and expected text before timing.
+Each sample writes a short object 4,096 times or one large document once.
+The wide arrays reuse a single value and the wide object repeats the same member 16,384 times.
+The nested case opens 8,192 arrays around one null.
+The [sample helper](sample.dx) checks the complete output after timing and reports median milliseconds over 15 samples after four warmups.
+
+Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/writer.dx) on a fixed 3 MiB heap with garbage collection disabled.
+
 ## CSV writing
 
 Run `./dx run --allow-clock bench/csv-write.dx` to measure [CSV serialization](../std/csv.dx).

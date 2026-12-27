@@ -80,6 +80,29 @@
       (vector/push xs 3)
       (and (renders xs "[1,2,3]") (renders (array/literal bool/T) "[]")))))
 
+(test "the JSON writer resumes both containers after repeated and empty children"
+  (let/* [
+    (empty (variant j/T Object (array/literal j/Member)))
+    (child (variant j/T Array (array/literal j/T empty (j/of 1))))
+    (parent (variant j/T Object (array/literal j/Member
+      (new j/Member "x" child)
+      (new j/Member "x" child)
+      (new j/Member "y" (variant j/T Array (array/literal j/T))))))]
+    (renders (array/literal j/T child parent (j/of false))
+      "[[{},1],{\"x\":[{},1],\"x\":[{},1],\"y\":[]},false]")))
+
+(test "the JSON writer detects a cycle through a later object member and array element"
+  (let/* [
+    (items (array/literal j/T (j/of 1) (j/of 2)))
+    (root (variant j/T Object (array/literal j/Member
+      (new j/Member "first" (j/of true))
+      (new j/Member "more" (variant j/T Array items)))))]
+    (do
+      (array/set items 1 root)
+      (match (j/write root)
+        ((Err (Cycle)) true)
+        (_ false)))))
+
 (test "the writer still rejects invalid JSON numbers"
   (match (j/write (array/literal j/T (variant j/T Number "01")))
     ((Err (InvalidNumber 1)) true)

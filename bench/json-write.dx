@@ -1,0 +1,40 @@
+(import sample)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private emit [(value json/T) (rounds i32/T)] text/T
+  (match (json/write value)
+    ((Ok output) (if (= rounds 1) output (emit value (- rounds 1))))
+    ((Err _) (trap))))
+
+(fn/private measure [(name text/T) (value json/T) (expected text/T) (rounds i32/T)] unit/T
+  (sample/measure-text name expected (lambda [] (emit value rounds))))
+
+(fn/private array-case [(name text/T) (value json/T) (token text/T) (count i32/T) (rounds i32/T)] unit/T
+  (measure name (variant json/T Array (array/repeat value count))
+    (text/format "[" (text/join (array/repeat token count) ",") "]") rounds))
+
+(fn/private nested [(value json/T) (levels i32/T)] json/T
+  (if (= levels 0) value
+    (nested (variant json/T Array (array/literal json/T value)) (- levels 1))))
+
+; Times compact JSON serialization of prebuilt values at different widths and depths.
+(fn main [] unit/T
+  (let/* [
+    (nothing (variant json/T Null))
+    (pair (variant json/T Array (array/literal json/T (json/of true) nothing)))
+    (field (new json/Member "key" nothing))
+    (row (variant json/T Object (array/literal json/Member field (new json/Member "items" pair))))
+    (wide (variant json/T Object (array/repeat field 16384)))]
+    (do
+      (measure "short" row "{\"key\":null,\"items\":[true,null]}" 4096)
+      (array-case "nulls" nothing "null" 65536 1)
+      (array-case "numbers" (json/of 42) "42" 32768 1)
+      (array-case "strings" (json/of "a\nb") "\"a\\nb\"" 32768 1)
+      (measure "members" wide (text/format "{" (text/join (array/repeat "\"key\":null" 16384) ",") "}") 1)
+      (array-case "pairs" pair "[true,null]" 16384 1)
+      (array-case "empty" (variant json/T Array (array/literal json/T)) "[]" 32768 1)
+      (array-case "rows" row "{\"key\":null,\"items\":[true,null]}" 8192 1)
+      (measure "nested" (nested nothing 8192)
+        (text/format (text/repeat "[" 8192) "null" (text/repeat "]" 8192)) 1))))

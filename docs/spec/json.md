@@ -6,6 +6,9 @@ Run `tests/run-wasm.sh json` to check the [compiled provider](../../tests/wasm/j
 The [string checks](../../tests/wasm/json/string.dx) compare UTF-16 code units directly so an unpaired surrogate stays distinguishable from a replacement character.
 
 The [compact JSON writer](../../std/json.dx) batches adjacent punctuation, string runs and escapes.
+Each open container saves the next position in its parent so that siblings share one traversal frame.
+The [writer benchmark](../../bench/workloads.md#json-writing) compares wide, nested and shared values.
+The [heap check](../../tests/wasm/json/writer.dx) writes 65,536 nulls in 3 MiB with collection disabled.
 [Encoding tests](../../tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.
 
 [JSON string operations](../../std/json.dx) scan ordinary UTF-16 runs together and size quoted strings before allocating the output.
