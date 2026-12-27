@@ -70,6 +70,10 @@ Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.s
 ## Selector edits
 
 Run `./dx run --allow-clock bench/selector-edit.dx` to time [selector patches](../std/selector.dx).
+Append one or more case names to run them in the order given.
+For example, `./dx run --allow-clock bench/selector-edit.dx duplicate` measures just the repeated capture and its size limit.
+Run a case in a fresh process as well as in the full sequence because earlier allocations can change its timing.
+An unknown name stops the command before it prints any timings.
 The [driver](selector-edit.dx) parses the query and document before timing.
 It checks the complete source and edit count after each successful call.
 Each `-limit` case reduces the exact output allowance by one UTF-16 unit and requires a size error.

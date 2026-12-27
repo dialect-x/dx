@@ -74,6 +74,8 @@ Exercise each caller because a suffix and an opening delimiter can reject candid
 For a [prepared path](../../../tests/path.test.dx), change the backing buffer after preparing the base and check the next result against the original names.
 Time long names as well as short ones to catch extra passes over the output.
 If a [benchmark](../../../bench/workloads.md#lexical-paths) changes sharply after other cases allocate large results, run it first and in isolation before attributing the change to the code.
+For [selector edits](../../../bench/workloads.md#selector-edits), compare `duplicate` and `pair` separately with their results after the large replacements.
+Report both orders if they disagree.
 For allocation timings, match the initial heap used by `dx run` when compiling and running a precompiled Wasmtime module.
 Compare bare Wasmtime separately because a different heap can reverse a timing result.
 For [reader allocation checks](../../../bench/workloads.md#wasm-exports-and-sections) and [checks for intermediate copies](../../../tests/wasm/arrays/small-heap.dx), run each case in a fresh instance with collection disabled.
