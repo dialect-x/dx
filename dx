@@ -1210,6 +1210,13 @@ physical_directory() {
   root=${root%/}
   [[ $root != *::* ]]
 }
+# Resolve the parent of a named entry without following or requiring its final component.
+physical_source() {
+  local root
+  lexical_source "$1"
+  physical_directory "${resolved%/*}/" || return 1
+  resolved=${root%/}/${resolved##*/}
+}
 # Give piped source only the requested workspace or an empty directory.
 stdin_workspace() {
   local requested=$1 tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
@@ -2776,22 +2783,20 @@ prepare_stdin() {
   if [[ -n $buffer_label ]]; then
     local label entry compiler=$standalone dir heap resolved
     local -a source=()
-    lexical_source "$buffer_label"
-    label=$resolved
     if [[ -n $buffer_import ]]; then
-      physical_directory "${resolved%/*}/" || { echo "Cannot resolve entry: $buffer_label" >&2; exit 1; }
-      label=${root%/}/${resolved##*/}
+      physical_source "$buffer_label" || { echo "Cannot resolve entry: $buffer_label" >&2; exit 1; }
+    else
+      lexical_source "$buffer_label"
     fi
+    label=$resolved
     stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
       echo "Cannot resolve input buffer: $label" >&2
       exit 1
     }
     if [[ -n $buffer_import ]]; then
       [[ -f $label && ! -L $label && -r $label ]] || { echo "Cannot read entry: $buffer_label" >&2; exit 1; }
-      lexical_source "$buffer_import"
-      stream_arguments "$resolved" && physical_directory "${resolved%/*}/" ||
+      physical_source "$buffer_import" && stream_arguments "$resolved" ||
         { echo "Cannot resolve import: $buffer_import" >&2; exit 1; }
-      resolved=${root%/}/${resolved##*/}
       [[ $resolved == "${dir%/}/"* ]] || { echo "Expected --stdin-import inside the import root: $dir" >&2; exit 1; }
       [[ $resolved != "$label" ]] || { echo 'Use --stdin-file to replace the entry itself.' >&2; exit 2; }
       buffer_import=${resolved#"${dir%/}/"}

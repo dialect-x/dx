@@ -92,6 +92,12 @@ Both options require a named source and stop at the workspace boundary.
 The checker validates even an unchanged match against current dependencies.
 A miss skips the checker and a failed check leaves the file untouched without printing a listing.
 
+With `--against ENTRY`, a successful module check is followed by an [import check](commands.md#checking-a-change-to-an-imported-module) using the same compiler and staged text.
+The saved entry must reach the changed `.dx` module through an editable import.
+Both checks use the same workspace boundary.
+When the module uses `--find-library` or `--as-module`, the entry uses `--find-library`.
+A rejected import check suppresses the match rows and revised source and leaves the original file in place.
+
 Use `dx select QUERY --stdin-file FILE` to give one source stream a name.
 File filters and match rows use that name and source offsets refer to the supplied text.
 Read-only [data views](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files) use the suffix of the supplied filename.

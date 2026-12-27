@@ -32,6 +32,15 @@
             (_ false))))
       (_ false))))
 
+(test "an additional program check keeps both path arguments with the host"
+  (let args (array/literal _ "--check" "--against" "test case.dx" "--workspace" "code" "--as-module" "(remove (atom x))")
+    (match (command args)
+      ((Ok (:as {first 7 workspace 4 against 2 library "--as-module" check true} plan))
+        (match (selector-command/try-target plan "stream" "-")
+          ((Err "--against requires a named .dx source") true)
+          (_ false)))
+      (_ false))))
+
 (test "a single named buffer can supply a read or a checked preview"
   (let parse (lambda [(args (array/T text/T))]
     (selector-command/try-command (array/length args) (lambda [i] (array/get args i)) :input-options true))
@@ -68,6 +77,9 @@
       (usage (array/literal _ "--check" "(") 2)
       (usage (array/literal _ "--workspace" "app" "(") 1)
       (usage (array/literal _ "--as-module" "(") 1)
+      (usage (array/literal _ "--against" "caller.dx" "(") 1)
+      (usage (array/literal _ "--check" "--against" "-" "(") 1)
+      (usage (array/literal _ "--check" "--against" "a.dx" "--against" "b.dx" "(") 1)
       (usage (array/literal _ "--find-library" "--write" "(") 1)
       (usage (array/literal _ "--check" "--as-module" "--find-library" "(") 1)
       (usage (array/literal _ "--as-module" "--check" "--as-module" "(") 1)

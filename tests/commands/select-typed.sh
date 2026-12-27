@@ -159,3 +159,34 @@ reject_buffer --check "$change" --stdin-file -
 reject_buffer --check "$change" --stdin-file
 reject_buffer --check "$change" --stdin-file "$saved" "$file"
 reject_buffer --check '(atom 20)' --stdin-file "$saved"
+reject_buffer --check --against absent.dx "$change" --stdin-file "$saved"
+reject_buffer --check --workspace shop/src --against shop/tests/use.dx "$change" --stdin-file "$saved"
+grep -Fq 'Expected an entry inside the granted workspace' err
+reject_buffer --check --against - "$change" --stdin-file "$saved"
+reject_buffer --check --against "$saved" --against "$file" "$change" --stdin-file "$saved"
+
+# A self-consistent module change can still invalidate a direct or transitive caller.
+caller='shop/tests/order total.dx'
+printf '%s\n' '(import menu/items)' '(fn total [] i32/T (+ 1 (items/select)))' >"$caller"
+file=$saved
+original=$(<before)$'\n'
+breaking='(replace (form fn select) (fn select [] bool/T true) :expect 1)'
+checked 0 $'(import view)\n(fn select [] bool/T true)\n' "$original" --as-module --source "$breaking"
+for option in --write --json --source; do
+  checked 2 '' "$original" --workspace shop --as-module --against "$caller" "$option" "$breaking"
+  grep -Fq "$work/$caller:2:" err
+  grep -Fq "argument 2 of '+' expects i32/T, got bool/T" err
+done
+checked 2 '' "$original" --against shop/tests/use.dx --as-module --write '(replace (atom 1) 9)'
+grep -Fq 'not an editable import' err
+invoke 0 "$revised" buffer select --check --as-module --against "$caller" --source "$change" --stdin-file "$saved"
+invoke 2 '' buffer select --check --against "$caller" --as-module --source "$breaking" --stdin-file "$saved"
+grep -Fq "$work/$caller:2:" err
+cmp before "$saved"
+file=shop/src/view.dx
+original=$'(fn width [] i32/T 42)\n'
+checked 2 '' "$original" --as-module --against "$caller" --write '(replace (form fn width) (fn width [] bool/T true))'
+grep -Fq "$work/$saved:2:" err
+replace_fixture edited "$original" 42 43
+checked 0 "$file:1:20: 42 => 43"$'\n' "$edited" --against "$caller" --workspace shop --as-module --write '(replace (atom 42) 43)'
+"$repo/dx" check --compiler "$compiler" --find-library "$caller"

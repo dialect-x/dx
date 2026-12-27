@@ -138,6 +138,14 @@ A [locked Git dependency](../../.claude/skills/dx/references/commands/dependenci
 Use [`--stdin-file`](../../.claude/skills/dx/references/commands/scripts.md#named-source-buffers) to supply a revision of the entry itself.
 Neither command saves changes to the project.
 
+For [structural edits](../../.claude/skills/dx/references/commands/select.md), `--against ENTRY` checks both the edited module and the saved program before showing or applying the patch.
+The check covers one program's import graph and does not execute tests.
+
+```sh
+dx select --check --as-module --against shop/tests/order.test.dx --write \
+  '(replace (atom 42) 43 :expect 1)' shop/src/price.dx
+```
+
 ## Namespace checks on exports
 
 Checks and builds validate explicit exports in each declaring namespace.

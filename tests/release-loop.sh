@@ -41,7 +41,12 @@ DX
   expect '(-> i32/T)' "$1" type --as-module lib/src/answer.dx 2 5
   expect '(effects)' "$1" effects --as-module lib/src/answer.dx select
   expect $'(fn value [] i32/T 42)\n(fn select [] i32/T (select 42 1 true))' \
-    "$1" select --check --as-module --source '(replace (atom 0) 1 :expect 1)' lib/src/answer.dx
+    "$1" select --check --as-module --against lib/tests/value.test.dx --source '(replace (atom 0) 1 :expect 1)' lib/src/answer.dx
+  expect_status 2 "$1" select --check --as-module --against lib/tests/value.test.dx --write \
+    '(replace (form fn value) (fn value [] bool/T false) :expect 1)' lib/src/answer.dx > stopped.out 2> stopped.err
+  [[ ! -s stopped.out ]] || exit 1
+  grep -Fq "$(pwd -P)/lib/tests/value.test.dx:2:" stopped.err
+  grep -Fxq '(fn value [] i32/T 42)' lib/src/answer.dx
   "$1" select --check --workspace . --find-library --write '(replace (atom 42) (+ 40 2) :expect 1)' lib/tests/value.test.dx > edit
   grep -Fxq '(test "nested" (= (answer/value) (+ 40 2)))' lib/tests/value.test.dx
   expect '(fn select [] i32/T (select 9 0 true))' \
