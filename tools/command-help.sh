@@ -357,10 +357,12 @@ Use --provider-dependency NAME and --provider-target NAME TARGET to use a publis
 Use --target NAME --build-provider TRIPLE PROFILE ID to run a declared provider builder and publish its output.
 Use --target NAME --publish-provider TRIPLE PROFILE ID FILE to publish a completed provider stage.
 Use --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to publish a completed stage for a Git dependency.
-Wasm and WAT go to stdout unless -o FILE is given.\
- Native output needs -o FILE.
-Use --workspace DIR for local imports.\
- Source maps require a source file."
+Building FILE.dx writes FILE.wasm, FILE.wat or FILE.bin beside the source by default.
+For Wasm and WAT, - and --stdin-file write to stdout by default.
+Use -o FILE to choose a path or -o - to send a one-shot core Wasm or WAT build to stdout.
+Build sessions, source maps, components and native builds require file output.
+Use --workspace DIR for local imports.
+Source maps require a source file."
 describe check 'Check types and diagnostics.' "$source_note" \
 'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
 Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.

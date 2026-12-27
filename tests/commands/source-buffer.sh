@@ -40,8 +40,13 @@ invoke 2 "$module" "${build[@]}" -o "alias/${file##*/}"
 [[ ! -e $file ]] || exit 1
 # Compare saved and unsaved builds, then use a different saved revision.
 printf '%s' "$module" >"$file"
-"$repo/dx" build --workspace . --module "$file" -o saved.wasm
+invoke 0 '' build --workspace . --module "$file"
+[[ ! -s out ]] || exit 1
+mv "${file%.dx}.wasm" saved.wasm
 cmp saved.wasm first.wasm
+invoke 0 '' build --workspace . --module "$file" -o -
+cmp out saved.wasm
+[[ ! -e ${file%.dx}.wasm ]] || exit 1
 # Check the program through an edited dependency across a library boundary.
 against=(check --workspace . --stdin-import numbers/math.dx "$file")
 invoke 0 '(fn answer [] i32/T 99)' "${against[@]}"

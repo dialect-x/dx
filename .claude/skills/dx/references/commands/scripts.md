@@ -92,7 +92,8 @@ The general runner shares unmapped builds and runs in `_build/dx-standalone-v2/`
 The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
 It compiles again if a record is missing, damaged or stale.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
-Use `-o -` for a one-shot command or module build that writes Wasm or WAT to stdout.
+A build of `FILE.dx` writes `FILE.wasm`, `FILE.wat` or `FILE.bin` beside the source by default.
+Use `-o FILE` to choose a path or `-o -` for a one-shot command or module build that writes Wasm or WAT to stdout.
 Build sessions, source maps, components and native builds require file output.
 Use `-o ./-` for a literal file named `-`.
 
