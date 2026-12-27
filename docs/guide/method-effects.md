@@ -127,6 +127,19 @@ dx effects order.dx commit
 | `begin-order` | The call to `shop.reserve` inside `purchase`. |
 | `commit` | Both `shop.reserve` and the delayed call to `shop.record`. |
 
+Preview what happens if the callback reserves the order again instead of recording it.
+Pipe the [structural edit](../../.claude/skills/dx/references/commands/select.md) straight to the effect checker.
+
+```sh
+dx select --source '(replace (form record) (reserve) :expect 1)' order.dx |
+  dx effects --stdin-file order.dx commit
+dx effects order.dx commit
+```
+
+The first report lists only `shop.reserve` and gives the shorter path through the callback.
+The second still lists both imports because the file on disk is unchanged.
+The report gives one path per import, so use the [execution check](#compare-the-report-with-execution) to count calls.
+
 Change `i32/T` to `bool/T` in the grant on line 34 alone.
 The checker shows the written permission `(prepare bool/T text/T)` and the actual call `(prepare i32/T text/T)` in the same diagnostic.
 Remove the grant and run `dx effects order.dx order commit`.

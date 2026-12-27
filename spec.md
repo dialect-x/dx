@@ -11,7 +11,8 @@ The [milestone rehearsals](docs/spec/self-checks.md#release-checks) run on nativ
 Run `tools/seed.sh` to install just the seed when `lib/dx.wasm` is absent.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
-Use [`dx check --as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) to check a library source or an unsaved revision under its import name.
+Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) with `dx check` or a [source inspection](.claude/skills/dx/references/commands/types.md) to resolve a library source under its import name.
+Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
@@ -190,7 +191,7 @@ The [v0.15.0 milestone](docs/spec/milestones.md#v0150-release-milestone) covers 
 The compiler now infers method arguments or accepts explicit types on calls and references.
 The [order example](docs/guide/method-effects.md) separates the work of preparing a callback from the host calls made when invoking it.
 [Reference queries](docs/guide/method-effects.md#inspect-a-call-and-its-permissions) connect the method declaration with implementations, effect grants and calls in the file.
-Effect reports distinguish unresolved calls at different specializations.
+Use `dx effects --stdin-file order.dx commit` to review the host calls of a proposed edit before saving it.
 The [running project check](docs/guide/method-effects.md#check-an-edit-without-restarting) follows changes to an imported implementation through the checker, the builder and the executed host calls.
 The [development build at `2777a20a`](https://github.com/dialect-x/dx/actions/runs/52084975792) passed installation and upgrade checks on Linux amd64, Linux ARM64 and Apple Silicon macOS using the v0.14.0 seed.
 Next, review the [whole milestone](docs/spec/milestones.md#v0150-release-milestone) against [v0.14.0](releases/v0.14.0.md) and prepare the upgrade notes and runnable example together.

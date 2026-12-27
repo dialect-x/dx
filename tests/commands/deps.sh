@@ -356,6 +356,54 @@ deps 1 "${compiler[@]}"
 expect_text "$stderr" 'stale dx.lock'
 invoke 1 check "${granted[@]}" main.dx
 expect_text "$stderr" 'stale dx.lock'
+check_module_queries() {
+  local file=$1 draft=app/src/menu/draft.dx
+  local -a context=("${compiler[@]}" --workspace . --as-module)
+  invoke 0 type "${context[@]}" --with-definition "$file" --select '(atom view/width)'
+  expect_stdout "[{\"start\":42,\"end\":52,\"type\":\"(-> i32/T)\",\"definition\":\"$PWD/app/src/view.dx:2:5\"}]"
+  invoke 0 definition "${context[@]}" "$file" 2 30
+  expect_stdout "$PWD/app/src/view.dx:2:5"
+  invoke 0 effects "${context[@]}" "$file" select
+  expect_stdout '(effects)'
+  invoke 0 references "${context[@]}" "$file" 2 26
+  expect_stdout "[{\"start\":39,\"end\":40,\"definition\":\"$PWD/$file:2:26\"},{\"start\":62,\"end\":63,\"definition\":\"$PWD/$file:2:26\"}]"
+  invoke 0 rename "${context[@]}" --edits "$file" 2 26 y
+  expect_stdout '{"spans":[[39,40],[62,63]],"replacement":"y"}'
+  invoke 0 bindings "${context[@]}" "$file"
+  expect_text "$stdout" "(file \"$file\""
+  expect_text "$stdout" '(bind 0 "x" 39 40) (read 0 62 63)'
+  invoke 0 calls "${context[@]}" --bindings "$file"
+  expect_text "$stdout" '(file 1 "app/src/view.dx"'
+  expect_text "$stdout" '(call 0 41 53 (direct 0))'
+  expect_text "$stdout" '(bindings 1'
+
+  # Keep imports and the revision's positions even before the file exists.
+  "$repo/dx" definition "${context[@]}" --stdin-file "$draft" 2 26 <"$file" >"$stdout"
+  expect_stdout "$PWD/$draft:2:26"
+  "$repo/dx" rename "${context[@]}" --stdin-file "$draft" 2 26 y <"$file" >"$stdout"
+  printf '%s' $'(import view)\n(fn select [] i32/T (let y (view/width) (select y 0 true)))' | cmp - "$stdout"
+  [[ ! -e $draft ]]
+  invoke 1 type "${compiler[@]}" --workspace app/src --as-module "$file" 2 5
+  expect_text "$stderr" '--as-module requires a module in a library'
+  invoke 1 type "${compiler[@]}" --workspace app/tests --as-module "$file" 2 5
+  expect_text "$stderr" 'Expected an entry inside the granted workspace'
+  invoke 1 type "${compiler[@]}" --find-library "$file" 2 5
+  expect_text "$stderr" "'select' is reserved"
+  invoke 2 type "${context[@]}" - 2 5
+  invoke 2 bindings "${context[@]}" --find-library "$file"
+  invoke 2 calls "${context[@]}" --as-module "$file"
+
+  # Direct queries and the launcher share the same named entry.
+  local -a raw=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y
+    --dir "$PWD::." --dir "$repo/std::std" "$seed" --std-preopen --entry "$file" --as-module)
+  capture 0 "${raw[@]}" definition-at 2 30
+  expect_stdout 'app/src/view.dx:2:5'
+  capture 0 "${raw[@]}" rename 2 26 y
+  expect_stdout '"(import view)\n(fn select [] i32/T (let y (view/width) (select y 0 true)))"'
+  capture 1 "${raw[@]}" build
+  expect_text "$stderr" '--as-module requires a named library source check or inspection'
+}
+
 check_named_module() (
   local file=app/src/menu/items.dx
   local -a named=("$repo/dx" check "${compiler[@]}" --workspace . --as-module)
@@ -367,6 +415,7 @@ check_named_module() (
   # The same saved file must keep its entry diagnostics after a warm module check.
   capture 0 "${named[@]}" "$file"
   capture 0 "${named[@]}" "$file"
+  check_module_queries "$file"
   invoke 1 check "${compiler[@]}" --workspace . --find-library "$file"
   expect_text "$stderr" "$file:2:5: $reserved"
   capture 1 "${named[@]}" app/tests/other.dx
@@ -442,6 +491,10 @@ check_library_context() (
   expect_text "$stderr" 'measure/size.dx: not found'
   invoke 1 test "${compiler[@]}" --workspace . "$test"
   expect_text "$stderr" 'view.dx: not found'
+  invoke 0 definition "${context[@]}" "$test" --select '(atom view/width)'
+  expect_text "$stdout" "$PWD/app/src/view.dx:2:5"
+  invoke 0 rename "${compiler[@]}" --workspace loose --find-library --edits loose/std/answer.dx 2 26 y
+  expect_text "$stdout" '"replacement":"y"'
   invoke 0 check "${context[@]}" app/src/view.dx
   cmp /dev/null "$stdout"
   cmp /dev/null "$stderr"

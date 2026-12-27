@@ -251,6 +251,10 @@ fi
 
 source_note="Use - to read dX from stdin.\
  Use --workspace DIR for local imports."
+inspection_note="$source_note
+Use --stdin-file FILE.dx to inspect an unsaved revision with the imports and diagnostic path of FILE.dx.
+Use --find-library to resolve imports through the closest library inside the workspace.
+Use --as-module to inspect a named source under its import name in that library."
 type_note='Use --sexp with --select to query written names, spans, types and function results.'
 if [[ $1 == inspection ]]; then
   inspection_forms "$2"
@@ -262,7 +266,7 @@ if [[ $1 == inspection ]]; then
       'Use --deny-warnings to exit with status 3 for warnings unless a file failed to check.'
     return
   fi
-  printf '%s\n' "$source_note"
+  printf '%s\n' "$inspection_note"
   case $2 in
     bindings|calls)
       facts='local bindings and reads'
@@ -427,12 +431,12 @@ Use --source to print the complete revised file or pass - to read source from st
 Use --check to type-check the patch before printing it or applying it with --write.'
 describe fix 'Preview or apply delimiter repairs.' \
 'Use --edits to list missing closers at their original lines and columns.'
-describe type 'Inspect the type at a source location.' "$source_note" \
+describe type 'Inspect the type at a source location.' "$inspection_note" \
 "Use --with-definition to get type and definition together for each offset or selected atom.
 $type_note"
-describe definition 'Locate a declaration.' "$source_note"
-describe references 'Find uses of a binding.' "$source_note"
-describe rename 'Rename a binding and its references.' "$source_note"
+describe definition 'Locate a declaration.' "$inspection_note"
+describe references 'Find uses of a binding.' "$inspection_note"
+describe rename 'Rename a binding and its references.' "$inspection_note"
 describe lint 'Check unread names or annotated data flow without running the file.' 'The default rule is unused-local.
 Use --rule unit or --rule encoding to check annotated calls, or --rule flow to run both.
 Use --rule all to check unread names and both flow rules in one pass.
@@ -443,9 +447,9 @@ Directories include visible .dx files recursively and skip links, _build and nod
 A failed check exits with status 1 even when --deny-warnings would otherwise return 3.
 Use --sexp for a versioned report with the source revision.
 With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'
-describe bindings 'List bindings in a source file.' "$source_note"
-describe calls 'Inspect calls in a source file.' "$source_note"
-describe effects 'Explain host access for one or more functions.' "$source_note"
+describe bindings 'List bindings in a source file.' "$inspection_note"
+describe calls 'Inspect calls in a source file.' "$inspection_note"
+describe effects 'Explain host access for one or more functions.' "$inspection_note"
 describe inspect 'Inspect a Wasm command and its requested permissions.'
 describe size 'List Wasm section sizes.'
 describe locate 'Map Wasm offsets to source positions.'

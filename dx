@@ -40,10 +40,10 @@ linux_tools() {
   [[ $HOSTTYPE == x86_64 ]] && return 0
   (( BASH_VERSINFO >= 5 )) && { linux_arm64 || [[ ! -f $repo/tools/bootstrap.sh ]]; }
 }
-# Both check and test search up to the same workspace boundary.
+# Checks, tests and inspections search up to the same workspace boundary.
 enable_library_search() {
   library_option=${1:---find-library}
-  linux_tools || apple_tools || { echo "$library_option requires a supported Linux or macOS launcher." >&2; exit 2; }
+  linux_tools || [[ $OSTYPE == darwin* ]] || { echo "$library_option requires a supported Linux or macOS launcher." >&2; exit 2; }
   find_library=1
   workspace=${workspace:-.}
 }
@@ -88,21 +88,22 @@ rename_output() {
 }
 # Keep help and invalid requests on the same inspection syntax.
 inspection_forms() {
-  local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
+  local head="dx $1 [--compiler FILE.wasm] [--workspace DIR]" entry='(FILE | --stdin-file FILE.dx | -)'
+  if [[ $1 != lint ]]; then head+=' [--find-library | --as-module]'; fi
   case $1 in
-    calls) forms=("$head [--bindings] (FILE | -)") ;;
+    calls) forms=("$head [--bindings] $entry") ;;
     lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] PATH...") ;;
-    bindings) forms=("$head (FILE | -)") ;;
-    effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
+    bindings) forms=("$head $entry") ;;
+    effects) forms=("$head $entry {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
-      forms=("$head (FILE | -) {LINE COLUMN | --offset N | --offsets N ... | --select QUERY}")
+      forms=("$head $entry {LINE COLUMN | --offset N | --offsets N ... | --select QUERY}")
       if [[ $1 == type ]]; then
-        forms+=("$head --with-definition (FILE | -) {--offsets N ... | --select QUERY}"
-                "$head --sexp [--with-definition] (FILE | -) --select QUERY")
+        forms+=("$head --with-definition $entry {--offsets N ... | --select QUERY}"
+                "$head --sexp [--with-definition] $entry --select QUERY")
       fi ;;
     references|rename)
       if [[ $1 == rename ]]; then head+=" [--edits]"; fi
-      forms=("$head (FILE | -) {LINE COLUMN | --offset N | --select QUERY}")
+      forms=("$head $entry {LINE COLUMN | --offset N | --select QUERY}")
       if [[ $1 == rename ]]; then forms[0]+=' NAME'; fi ;;
   esac
 }
@@ -1237,7 +1238,7 @@ relative_query() {
 }
 # Inspections, checked edits and unsaved suites use the same import roots.
 # Return 3 when a resolved entry lies outside the granted workspace.
-# An unsaved suite can name a file that does not exist yet.
+# An unsaved source can name a file that does not exist yet.
 inspection_file() {
   case $label in
     /*) entry=$label ;;
@@ -1326,12 +1327,12 @@ inspection_layout() {
     return 1
   fi
   # Leave linked or missing entries to dX so the size probe never follows an ungranted link.
-  if [[ -L $label || ! -e $label ]]; then leaf=--skip-size; fi
+  if [[ $unsaved == 1 || -L $label || ! -e $label ]]; then leaf=--skip-size; fi
   inspection_file "$granted" "$leaf" --inspect
 }
 inspect_source() {
   local label=$2 entry dir compiler=$1 status heap root work= resolved problem=
-  local -a source=() parts=()
+  local -a source=() parts=() inspect=(inspect --)
   shift
   cd -P -- .
   lexical_source "$compiler"
@@ -1351,7 +1352,10 @@ inspect_source() {
     echo "$problem" >&2
     exit 1
   fi
-  if [[ $label == - ]]; then label='<stdin>'; else exec </dev/null; fi
+  if [[ $label == - ]]; then label='<stdin>'
+  elif (( unsaved )); then inspect+=(--buffer)
+  else exec </dev/null
+  fi
   # Stream successful replies directly and keep diagnostic bytes intact.
   # The only unterminated field after the final NUL is the compiler status.
   {
@@ -1359,7 +1363,7 @@ inspect_source() {
   } 3>&1 < <(
     status=0
     "${plain_compiler[@]}" \
-      --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} inspect -- \
+      --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "${inspect[@]}" \
       "$dir" "$repo" "$label" "${query[@]}" "${@:2}" 2>&1 >&3 3>&- || status=$?
     printf '\0%d' "$status"
   )
@@ -1558,7 +1562,7 @@ if [[ $mode == lint ]]; then
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # Locate the source once for both routes and leave the query to the dX request validator.
-  selected= workspace= invalid= variant=0
+  selected= workspace= invalid= variant=0 find_library=0 unsaved=0
   query=("$mode")
   if [[ ${1-} == --compiler ]]; then
     [[ -n ${2-} ]] || inspection_usage 0
@@ -1570,6 +1574,10 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     workspace=$2
     [[ -n $workspace ]] || invalid=1
     shift 2
+  fi
+  if [[ ${1-} == --find-library || ${1-} == --as-module ]]; then
+    enable_library_search "$1"
+    shift
   fi
   if [[ $mode == rename && ${1-} == --edits ]]; then
     query=(rename-edits)
@@ -1590,7 +1598,14 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     source "$repo/tools/command-help.sh" inspection "$mode"
     exit 0
   fi
+  if [[ ${1-} == --stdin-file ]]; then
+    [[ ${2-} == *.dx && $2 != -* ]] || inspection_usage "$variant"
+    unsaved=1
+    shift
+  fi
   [[ -z $invalid && -n ${1-} ]] || inspection_usage "$variant"
+  case $1 in --find-library|--as-module|--stdin-file) inspection_usage "$variant" ;; esac
+  if (( find_library )) && [[ $1 == - ]]; then inspection_usage "$variant"; fi
   if [[ $mode == type && ( ${2-} == --sexp || ${2-} == --with-definition ) ]]; then inspection_usage "$variant"; fi
   inspect_source "${local_seed:-$selected}" "$@"
 fi

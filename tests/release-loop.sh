@@ -29,6 +29,12 @@ check_nested_library() (
   printf '%s\n' '(import answer)' '(test "nested" (= (answer/value) 42))' > lib/tests/value.test.dx
   "$1" check --find-library lib/tests/value.test.dx
   expect_status 0 "$1" check --as-module lib/src/answer.dx
+  expect '(-> i32/T)' "$1" type --as-module lib/src/answer.dx 2 5
+  expect '(effects)' "$1" effects --as-module lib/src/answer.dx select
+  expect '(-> bool/T)' "$1" type --as-module --stdin-file lib/src/answer.dx 1 5 <<'DX'
+(fn select [] bool/T true)
+DX
+  expect "$(pwd -P)/lib/src/answer.dx:1:5" "$1" definition --find-library lib/tests/value.test.dx 2 20
   printf '%s\n' check 'check-source "(fn select [] i32/T 1)"' | "$1" check --as-module --stdio lib/src/answer.dx > replies
   printf '%s\n' '{"ok":true}' '{"ok":true}' | cmp - replies
   expect_status 2 "$1" check --find-library > missing.out 2> missing.err
@@ -250,6 +256,9 @@ check_order_example() (
   expect '(effects)' dx effects order.dx preview
   expect '(effects
   (import/fn "shop" "reserve" (path "begin-order" "order" "purchase" "reserve")))' dx effects order.dx begin-order
+  dx select --source '(replace (form record) (reserve) :expect 1)' order.dx |
+    expect '(effects
+  (import/fn "shop" "reserve" (path "commit" "reserve")))' dx effects --stdin-file order.dx commit
   expect '(effects
   (import/fn "shop" "record" (path "commit" "record"))
   (import/fn "shop" "reserve" (path "commit" "order" "purchase" "reserve")))' dx effects order.dx commit

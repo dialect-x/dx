@@ -66,7 +66,8 @@ The command exits after writing candidates and skips the handler.
 
 ## Finding the library for a nested entry
 
-On macOS and Linux, pass `--find-library` to `dx check` or `dx test` to choose the closest enclosing library for each entry.
+On macOS and Linux, use `--find-library` to choose the closest enclosing library for each entry.
+The option works with `check`, `test` and the [inspection commands](../../.claude/skills/dx/references/commands/types.md) `type`, `definition`, `references`, `rename`, `effects`, `bindings` and `calls`.
 Put `--workspace DIR` first to grant a different search boundary.
 Without an explicit workspace, this option uses the working directory as the grant.
 
@@ -101,10 +102,16 @@ It can define `(fn select [] i32/T (select 42 0 true))` because the public name 
 dx check --workspace . --as-module app/src/menu/items.dx
 dx check --workspace . --as-module --stdin-file app/src/menu/items.dx < updated-items.dx
 dx check --workspace . --as-module --stdio app/src/menu/items.dx
+dx type --workspace . --as-module app/src/menu/items.dx 1 5
+dx effects --workspace . --as-module --stdin-file app/src/menu/items.dx select < updated-items.dx
 ```
 
 The file stays the entry for private declarations, test bodies and diagnostic locations.
 The session uses the same module context for `check`, `check-source`, rename previews and structural patches.
+A single inspection uses that context when given `--as-module`.
+Use `--stdin-file FILE.dx` in place of the filename to supply the entry on stdin while resolving its imports from disk.
+The parent directory must exist and the command leaves the named file untouched.
+Positions, references and edit spans refer to the supplied revision.
 An internal module need not appear in `expose`.
 The file must belong to the library's source directory and its import path cannot start with `std` or a dependency alias.
 Use `--find-library` for an ordinary entry such as a test suite or command that only needs the library's import resolution.

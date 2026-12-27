@@ -80,6 +80,7 @@ An importing file sees them through its import alias.
 Use [`dx check --workspace . --as-module app/src/items.dx`](../../../../../docs/spec/commands.md#checking-a-file-as-a-library-module) when an imported member such as `items/select` needs its qualified name.
 Place `--as-module` before `--stdio` or `--stdin-file` to check an unsaved edit in the same namespace.
 For a command or test entry, `--find-library` resolves the same dependencies and keeps ordinary entry names.
+Use either option with [a single inspection](types.md) to query a saved file or a named buffer without starting a session.
 
 An unbound local can include a spelling suggestion.
 For example, `(let count 3 coutn)` reports `unbound name 'coutn'. Did you mean 'count'?` at the misspelled token.

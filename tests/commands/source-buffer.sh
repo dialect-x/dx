@@ -44,6 +44,28 @@ printf '%s' "$module" >"$file"
 cmp saved.wasm first.wasm
 echo '(fn value [] i32/T 7)' >|"$file"
 ln "$file" original
+# All queries must resolve the same unsaved revision while the saved file keeps its original links.
+query=(--workspace . --stdin-file "$file")
+draft='(import n/math)
+(fn select-draft [(x i32/T)] i32/T (+ x (math/answer)))'
+invoke 2 $'\377' type "${query[@]}" 0 5
+grep -q '^Usage: dx type ' err
+invoke 0 "$draft" type "${query[@]}" 2 5
+grep -Fxq '(-> i32/T i32/T)' out
+invoke 0 "$draft" definition "${query[@]}" --select '(atom math/answer)'
+grep -Fq "$PWD/numbers/math.dx:1:5" out
+invoke 0 "$draft" references "${query[@]}" --select '(inside (form +) (atom x))'
+grep -Fq "$PWD/$file:2:20" out
+invoke 0 "$draft" rename "${query[@]}" 2 20 next
+printf '%s' '(import n/math)
+(fn select-draft [(next i32/T)] i32/T (+ next (math/answer)))' | cmp - out
+invoke 0 "$draft" calls --workspace . --bindings --stdin-file "$file"
+grep -Fq '(bind 0 "x"' out
+grep -Fq 'numbers/math.dx' out
+invoke 0 "$draft" bindings "${query[@]}"
+grep -Fq '(bind 0 "x"' out
+invoke 0 "$draft" effects "${query[@]}" select-draft
+grep -Fxq '(effects)' out
 "$repo/dx" build --workspace . --module "$file" -o disk.wasm
 invoke 0 "$module" "${build[@]}"
 cmp out first.wasm
@@ -79,9 +101,12 @@ reject_source() {
 }
 reject_source check
 reject_source build --module
+reject_source bindings
 invoke 1 '(fn bad [] i32/T false)' "${check[@]}"
 grep -Fq "$PWD/$file:1:18: function result expects i32/T" err
 cp err diagnostic
+invoke 1 '(fn bad [] i32/T false)' type --workspace . --stdin-file "$file" 1 5
+cmp err diagnostic
 invoke 1 '(fn bad [] i32/T false)' "${build[@]}" -o first.wasm
 cmp err diagnostic
 cmp first.wasm saved.wasm
@@ -89,6 +114,8 @@ echo '(fn answer [] i32/T true)' >|numbers/math.dx
 invoke 1 "$module" "${check[@]}"
 grep -Fq "$PWD/numbers/math.dx:1:21: function result expects i32/T" err
 cp err imported
+invoke 1 "$module" calls --workspace . --bindings --stdin-file "$file"
+cmp imported err
 invoke 1 "$module" "${build[@]}"
 cmp imported err
 invoke 2 "$module" "${build[@]}" -o original

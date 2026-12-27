@@ -7,6 +7,17 @@ Lines and columns start at one.
 Columns count Unicode scalars.
 Place the cursor inside an identifier.
 
+For a [nested library](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry), use `--find-library` to resolve imports from a test or command and `--as-module` to query the source under its import name.
+Both options work with `type`, `definition`, `references`, `rename`, `effects`, `bindings` and `calls`.
+Place the option after `--workspace DIR` and before output options such as `--with-definition` or `--edits`.
+The working directory is the default search boundary.
+
+Use `--stdin-file FILE.dx` in place of the filename to inspect an unsaved revision with its usual imports.
+For example, `dx type --as-module --with-definition --stdin-file app/src/items.dx --select '(atom price)' < draft.dx` reports types and definitions for the draft.
+The parent directory must exist but `items.dx` can be new.
+Use the resulting spans only with that revision.
+See [how to inspect an effect change before saving](../../../../../docs/guide/method-effects.md#inspect-a-call-and-its-permissions).
+
 For semantic queries on the current file, prefer `./dx type FILE --select QUERY` or `./dx definition FILE --select QUERY`.
 The self-hosted compiler matches atoms and checks their meanings against the same snapshot.
 Use an atom query such as `(atom files)` or constrain it with `(inside (form fn/private run) (atom files))`.
