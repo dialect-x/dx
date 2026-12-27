@@ -19,7 +19,7 @@
 (fn file-name [(path text/T)] (option/T text/T)
   (let end (trim-slashes path (text/code-unit-length path))
     (if (= end 0) (variant option/T None)
-      (variant option/T Some (text/slice path (component-start path end) end)))))
+      (variant option/T Some (text/slice-code-units path (component-start path end) end)))))
 
 (fn/private last-dot [(path text/T) (at i32/T)] i32/T
   (if (<= at 0) -1
@@ -35,7 +35,7 @@
     (end (trim-slashes path (text/code-unit-length path)))
     (dot (last-dot path (- end 1)))]
     (if (or (< dot 0) (= (+ dot 1) end)) (variant _ None)
-      (variant _ Some (text/slice path (+ dot 1) end)))))
+      (variant _ Some (text/slice-code-units path (+ dot 1) end)))))
 
 ; Finds the directory containing a path.
 ; @returns the root for a top-level absolute path and a dot for a bare name.
@@ -44,7 +44,7 @@
     (end (trim-slashes path (text/code-unit-length path)))
     (start (component-start path end))
     (prefix (trim-slashes path start))]
-    (if (> prefix 0) (text/slice path 0 prefix)
+    (if (> prefix 0) (text/slice-code-units path 0 prefix)
       (if (text/starts-with path "/") "/" "."))))
 
 ; Appends a component to a directory.
