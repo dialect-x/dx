@@ -65,6 +65,8 @@
         (result/of-option n "expected a signed decimal i64/T literal")))
     ((Number token _) :when (text/starts-with token "0x")
       (raise "expected a quoted hexadecimal i64/T literal"))
+    ((Number token _) :when (option/is-some (text/parse-i64 token))
+      (raise "expected a quoted decimal i64/T literal"))
     (_ (raise "expected a signed decimal i64/T literal"))))
 
 ; Preserves exact integers and floating-point bit patterns across literal uses.
