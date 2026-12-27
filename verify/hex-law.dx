@@ -68,7 +68,7 @@
 ; Check all parameters because a tail call may discard unused operands.
 (fn/private accepts [(role Role) (signature wasm/FunctionType)] bool/T
   (match signature
-    ({parameters (Link (Numeric (I32)) (Empty)) results (Link (Numeric (I32)) (Empty))}
+    ({parameters (Link (Numeric (I32)) (Link (Numeric (I32)) (Empty))) results (Link (Numeric (I32)) (Empty))}
       (match role ((Digit) true) (_ false)))
     ({parameters (Link (Reference {nullable false heap (TypeIndex 0)}) (Link (Numeric (I32)) rest))
       results (Link (Reference {nullable false heap (TypeIndex 4)}) (Empty))}
@@ -95,14 +95,15 @@
         ") (bvsub c " (word bias) ") " no ")")))
     (_ (variant _ None))))
 
-(fn/private digit [(m fixture/Module) (index i32/T)] (option/T text/T)
+; The last arm must return the fallback supplied at the scan call site.
+(fn/private digit [(m fixture/Module) (index i32/T) (fallback i32/T)] (option/T text/T)
   (match (try/option (body m index (variant _ Digit)))
     ((:array
       (LocalGet 0) (I32Const a) (I32Sub) (I32Const x) (I32LeU) (If _ (Empty) first (None))
       (LocalGet 0) (I32Const b) (I32Sub) (I32Const y) (I32LeU) (If _ (Empty) second (None))
       (LocalGet 0) (I32Const c) (I32Sub) (I32Const z) (I32LeU) (If _ (Empty) third (None))
-      (I32Const other) (End))
-      (arm a x first (try/option (arm b y second (try/option (arm c z third (word other)))))))
+      (LocalGet 1) (End))
+      (arm a x first (try/option (arm b y second (try/option (arm c z third (word fallback)))))))
     (_ (variant _ None))))
 
 (fn/private malformed [(code Code)] bool/T
@@ -137,11 +138,11 @@
 
 (fn/private read-unit [(m fixture/Module) (code Code)] (option/T text/T)
   (match (array/of-list code)
-    ((:array (LocalGet 0) (LocalGet 1) (ArrayGetU 0) (Call _ target)
+    ((:array (LocalGet 0) (LocalGet 1) (ArrayGetU 0) (I32Const fallback) (Call _ target)
       (LocalTee 4) (I32Const 0) (I32LtS)
       (If _ (Value (Reference {nullable false heap (TypeIndex 4)})) invalid (Some valid)))
       :when (malformed invalid)
-      (step valid (try/option (digit m target))))
+      (step valid (try/option (digit m target fallback))))
     (_ (variant _ None))))
 
 (fn/private scan [(m fixture/Module) (index i32/T)] (option/T text/T)

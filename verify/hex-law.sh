@@ -44,6 +44,8 @@ reject mutable-tag 's/(field i32)/(field (mut i32))/g'
 reject signed-offset 's/i32.lt_u/i32.lt_s/'
 reject changed-tag 's/struct.new_default 1$/i32.const 1 struct.new 1/'
 reject signed-read 's/array.get_u/array.get_s/'
+reject variable-fallback 's/i32.const -1$/local.get 1/'
+reject ignored-fallback '/^  (func .* (param i32 i32) (result i32)$/,/^  )$/s/local.get 1$/local.get 0/'
 reject early-exit 's/i32.eq$/i32.ne/'
 reject clobber-index 's/local.set 3$/local.set 1/'
 reject forget-overflow 's/local.get 3$/i32.const 0/'
@@ -107,6 +109,7 @@ witness() {
 }
 
 witness colon 's/i32.const 9$/i32.const 10/' "" 58 1/0 0/10
+witness fallback 's/i32.const -1$/i32.const 0/' "" 47 1/0 0/0
 witness uppercase 's/i32.const 55$/i32.const 56/' "" 65 0/10 0/9
 witness lowercase 's/i32.const 97$/i32.const 98/' "" 97 0/10 1/0
 witness shift 's/i32.const 4$/i32.const 5/' 1 48 0/16 0/32

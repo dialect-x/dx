@@ -15,7 +15,8 @@ The [driver](hex-law.sh) compiles and validates the client before passing the bi
 The checker follows the exported function into the decoder, the scan loop and the digit classifier.
 It checks parameter types, packed input, result layouts, error tags, control flow, array access and local updates.
 Only the end of the input may report overflow.
-The checker extracts the three range tests, digit offsets, fallback and shift counts from the instructions.
+The checker extracts the three range tests, digit offsets and shift counts from the instructions.
+It reads the constant fallback passed by the scan and checks that the classifier returns its second argument on a miss.
 The query uses the low six bits of each shift count as Wasm does.
 
 Take a stable array of length `n` between zero and 2,147,483,647 inclusive.
@@ -43,7 +44,8 @@ An invalid digit takes the immediate error branch regardless of the flag.
 
 The driver rejects changes to the input representation, result tags, bounds, reads and loop state.
 Changing a left shift from 4 to 68 must preserve the query.
-Five further mutations change the accepted alphabet, a digit value, the shift or the overflow threshold.
+Six further mutations change the accepted alphabet, the fallback, a digit value, the shift or the overflow threshold.
+Changing the fallback from `-1` to `0` makes the decoder accept a slash as zero.
 The driver uses a concrete prefix and final code unit for each counterexample, constrains the solver to that state and executes the same input in the original and altered modules.
 The returned tag separates the full range of successful words from both errors.
 
