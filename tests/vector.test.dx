@@ -4,6 +4,7 @@
 (import std/equal)
 (import std/order)
 (import std/option)
+(import std/result)
 
 (test "packing a vector writes the low byte of each item and leaves surrounding bytes alone"
   (let/* [
@@ -145,6 +146,53 @@
           (and (! (equal/same a b)) (= (global/get visits) 10)))))))
 
 (struct/private Cell [(mut value i32/T)])
+
+(test "a vector visitor sees only the original slots through both spare capacity and growth"
+  (let/* [
+    (a (new Cell 1))
+    (b (new Cell 2))
+    (xs (v/with-capacity 3 (new Cell 99)))
+    (trace (new Cell 0))]
+    (do
+      (v/for-each xs (lambda [_] (trap)))
+      (v/push xs a)
+      (v/push xs b)
+      (v/for-each xs (lambda [item]
+        (let value (get item value)
+          (do
+            (if (> value 2) (trap) ())
+            (set trace value (+ (* 10 (get trace value)) value))
+            (set item value (+ value 2))
+            (v/push xs item)))))
+      (and
+        (= (get trace value) 12)
+        (= (v/length xs) 4)
+        (ref/same (v/get xs 2) a)
+        (ref/same (v/get xs 3) b)
+        (do
+          (v/for-each xs (lambda [item] (set trace value (+ (* 10 (get trace value)) (get item value)))))
+          (= (get trace value) 123434))))))
+
+(test "fallible vector visits skip later slots and preserve the first error"
+  (let/* [
+    (xs (v/with-capacity 2 0))
+    (failure (new Cell 0))
+    (_ (match (v/try-for-each xs (lambda [_] (result/T unit/T Cell) (trap)))
+      ((Ok _) ()) (_ (trap))))
+    (_ (v/push xs 1))
+    (_ (v/push xs 2))
+    (grown (v/try-for-each xs (lambda [n] (result/T unit/T Cell)
+      (if (> n 2) (raise failure)
+        (do (v/push xs (+ n 2)) (variant _ Ok ()))))))]
+    (and
+      (match grown ((Ok _) true) (_ false))
+      (= (v/length xs) 4)
+      (match (v/try-for-each xs (lambda [n] (result/T unit/T Cell)
+        (do
+          (set failure value (+ (* 10 (get failure value)) n))
+          (if (= n 2) (raise failure) (variant _ Ok ())))))
+        ((Err error) (and (ref/same failure error) (= (get failure value) 12)))
+        (_ false)))))
 
 (test "append copies only occupied slots across growth and into spare capacity"
   (let/* [

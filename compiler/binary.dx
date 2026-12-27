@@ -689,7 +689,7 @@
       (let data ((vector/create i32/T))
         (do (label data "metadata.code.compilation_priority")
           (unsigned data (vector/length entries))
-          (vector/fold entries () (lambda [_ entry]
+          (vector/for-each entries (lambda [entry]
             (let/* [
               ([ordinal values] entry)
               (payload ((vector/create i32/T)))]
@@ -713,7 +713,7 @@
               (do
                 (unsigned data index)
                 (unsigned data (vector/length entries))
-                (vector/fold entries () (lambda [_ hint]
+                (vector/for-each entries (lambda [hint]
                   (do (unsigned data (get hint offset))
                     (match (get hint value)
                       ((Byte n) (do (vector/push data 1) (vector/push data n)))
@@ -836,7 +836,7 @@
   (let data ((vector/create i32/T))
     (do
       (unsigned data (- (vector/length tables) first))
-      (vector/fold tables () (lambda [_ item]
+      (vector/for-each tables (lambda [item]
         (match (get item origin)
           ((Host _ _) ())
           ((Local init)
@@ -879,7 +879,7 @@
           (do (unsigned data 3)
             (vector/push data 0)
             (unsigned data (vector/length declared))
-            (vector/fold declared () (lambda [_ i] (unsigned data i)))) ())
+            (vector/for-each declared (lambda [i] (unsigned data i)))) ())
         ; Two imported tables can alias the same host table, so preserve segment order across targets.
         (array/for-each active (lambda [segment]
           (do (unsigned data 6)
@@ -1549,7 +1549,7 @@
             (let item (array/get items i)
               (unsigned functions (type-index indices entries
                 (function-type (get item parameters) (get item results)))))))))
-      (vector/fold snapshots () (lambda [_ item]
+      (vector/for-each snapshots (lambda [item]
         (external-signature heap functions (type-index indices entries (reader-type item)))))
       (iter/for-each (iter/range count helper) (lambda [_]
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
@@ -1575,7 +1575,7 @@
       (if (> (vector/length (get heap tags)) 0)
         (let data ((vector/create i32/T))
           (do (unsigned data (vector/length (get heap tags)))
-            (vector/fold (get heap tags) () (lambda [_ index]
+            (vector/for-each (get heap tags) (lambda [index]
               (do (vector/push data 0) (unsigned data index))))
             (section out 13 data))) ())
       (if (> (array/length slots) imported) (globals out slots text-index hosts imported) ())
@@ -1586,7 +1586,7 @@
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (publish (array/get names i) 0 (if (and command (= i last)) (+ base wrapper) (apply slot i)))))
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
-        (vector/fold (get (array/get memories i) names) () (lambda [_ name]
+        (vector/for-each (get (array/get memories i) names) (lambda [name]
           (publish name 2 i)))))
       (array/for-each externals (lambda [item]
         (publish (get item label) (match (get item kind) ((:or (Table) (TestTable _)) 1) ((Global) 3) ((Tag) 4)) (get item slot))))
@@ -1609,7 +1609,7 @@
         (private-references declared (+ base first-reader) (if command last (+ last 1)) slot) passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
-      (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item hosts hints)))
+      (vector/for-each snapshots (lambda [item] (snapshot-reader code item hosts hints)))
       (if initialize
         (initializer code literals text-index startup hosts (array/length data) (if shared (+ base helper) -1))
         ())

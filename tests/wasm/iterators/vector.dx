@@ -1,5 +1,6 @@
 (import std/iter)
 (import std/list)
+(import std/result)
 (import std/vector)
 
 ; Creates an empty vector.
@@ -52,3 +53,31 @@
       (fill items 0 n)
       (list/fold (list/of-vector items) 0 (lambda [next value]
         (if (= next value) (+ next 1) (trap)))))))
+
+(struct/private Progress [(mut seen i32/T)])
+
+(fn/private record [(progress Progress) (item i32/T)] unit/T
+  (if (= (get progress seen) item) (set progress seen (+ item 1)) (trap)))
+
+; Visits consecutive values without copying the vector.
+(fn visit [(n i32/T)] i32/T
+  (let/* [
+    (items (vector/with-capacity n 0))
+    (progress (new Progress 0))]
+    (do
+      (fill items 0 n)
+      (vector/for-each items (lambda [value] (record progress value)))
+      (get progress seen))))
+
+; Reuses one successful callback result throughout a fallible traversal.
+(fn try-visit [(n i32/T)] i32/T
+  (let/* [
+    (items (vector/with-capacity n 0))
+    (progress (new Progress 0))
+    (ok (variant (result/T unit/T i32/T) Ok ()))]
+    (do
+      (fill items 0 n)
+      (match (vector/try-for-each items (lambda [value]
+        (do (record progress value) ok)))
+        ((Ok _) (get progress seen))
+        (_ (trap))))))

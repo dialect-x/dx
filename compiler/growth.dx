@@ -78,7 +78,7 @@
     (groups (if (> (vector/length wrapped) 1)
       (variant option/T Some (digraph/strongly-connected-components graph))
       (variant option/T None)))]
-    (vector/try-fold wrapped () (lambda [_ edge]
+    (vector/try-for-each wrapped (lambda [edge]
       (let/* [
         (target (get edge to))
         (site (get target site))

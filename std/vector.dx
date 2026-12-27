@@ -160,6 +160,26 @@
 (fn (find-map A B) [(xs (T A)) (transform (-> A (option/T B)))] (option/T B)
   (find-map-range (get xs items) 0 (length xs) transform))
 
+(fn/private (visit-range Item) [(items (array/T Item)) (i i32/T) (end i32/T) (visit (-> Item unit/T))] unit/T
+  (if (= i end) ()
+    (do (visit (array/get items i)) (visit-range items (+ i 1) end visit))))
+
+; Visits the original elements in order and ignores items appended by the callback.
+(fn (for-each Item) [(xs (T Item)) (visit (-> Item unit/T))] unit/T
+  (visit-range (get xs items) 0 (get xs size) visit))
+
+(fn/private (try-visit-range Item E)
+  [(items (array/T Item)) (i i32/T) (end i32/T) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
+  (if (= i end) (variant _ Ok ())
+    (do
+      (try/result (visit (array/get items i)))
+      (try-visit-range items (+ i 1) end visit))))
+
+; Visits the original elements in order and stops at the first error.
+; Ignores items appended by the callback.
+(fn (try-for-each Item E) [(xs (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
+  (try-visit-range (get xs items) 0 (get xs size) visit))
+
 (fn/private (fold-range Item Acc) [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item Acc))] Acc
   (if (= i end) acc
     (fold-range items (+ i 1) end (step acc (array/get items i)) step)))

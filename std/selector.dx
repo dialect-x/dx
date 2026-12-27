@@ -1323,7 +1323,7 @@
                 (variant _ Ok (- left width)))))))))))]
     (let out (text/builder)
       (do
-        (vector/fold parts () (lambda [_ part] (append-fragment out source part spans start siblings)))
+        (vector/for-each parts (lambda [part] (append-fragment out source part spans start siblings)))
         (text/append out after)
         (variant _ Ok (text/of-builder out))))))
 

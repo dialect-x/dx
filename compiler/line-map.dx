@@ -45,7 +45,7 @@
     (indices ((map/create text/T i32/T)))
     (rows (get table rows))
     (_ (write (vector/length rows)))
-    (_ (vector/fold rows () (lambda [_ row]
+    (_ (vector/for-each rows (lambda [row]
       (do
         (write (get row ordinal))
         (write (get row offset))

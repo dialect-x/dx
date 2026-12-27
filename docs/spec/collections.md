@@ -90,7 +90,9 @@ Immutable arrays implement both `fold/Foldable` and `fold/TryFold`.
 
 `vector/append` extends the first vector in place with the original elements of the second.
 Appending a vector to itself duplicates its original contents once and preserves element identity.
-[Vector searches](../../tests/vector.test.dx) visit the original elements in order and ignore later appends.
+[Vector visits and searches](../../tests/vector.test.dx) traverse the original elements in order and ignore later appends.
+`vector/for-each` runs an action on each element and `vector/try-for-each` stops at the first error.
+Both keep the original backing array during traversal, so the callback can append even when the vector must grow.
 `vector/any`, `vector/all` and `vector/find` stop as soon as the result is known.
 `array/find-index` and `vector/find-index` return the zero-based position of the first match or `None`.
 The compiler uses these operations to locate declaration parameters, detect duplicate bounds and check for overlapping implementations.

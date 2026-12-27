@@ -90,7 +90,7 @@
     (do
       (collect files args 2 3 markdown)
       (field (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
-      (array/for-each (array/of-vector (get files order)) (lambda [key]
+      (vector/for-each (get files order) (lambda [key]
         (match (map/get (get files labels) key)
           ((Some name) (field name))
           (_ (trap))))))))
