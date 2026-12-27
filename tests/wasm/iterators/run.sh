@@ -8,43 +8,25 @@ compile_fixture selection-model.dx std/*.dx >"$work/selection-model.wasm"
 "${engine[@]}" --preload "host=$work/host.wasm" --preload "provider=$work/provider.wasm" \
   --preload "queue-model=$work/queue-model.wasm" --preload "selection-model=$work/selection-model.wasm" "$work/check.wasm"
 compile_fixture vector.dx std/*.dx >"$work/vector.wasm"
-{ binary_module vector; cat tests/wasm/iterators/vector.wast; } >"$work/vector.wast"
-wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/vector.wast"
+binary_module vector >"$work/vector.wast" || exit 1
+cat "$work/vector.wast" tests/wasm/iterators/vector.wast >"$work/vector-check.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/vector-check.wast"
 
 # The vector and list fit together but an intermediate array would exceed the fixed heap.
-{
-  binary_module vector
-  echo '(assert_return (invoke "snapshot" (i32.const 131073)) (i32.const 131073))'
-} >"$work/snapshot.wast"
-wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
-  -O gc-heap-initial-size=3932160,gc-heap-reservation=3932160,gc-heap-may-move=n "$work/snapshot.wast"
+check_heap_i32 vector snapshot 3932160 131073 131073
 
 # The occupied slots fit once and a second array would exhaust the fixed heap.
-for action in visit try-visit; do
-  {
-    binary_module vector
-    echo "(assert_return (invoke \"$action\" (i32.const 196608)) (i32.const 196608))"
-  } >"$work/$action.wast"
-  wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
-    -O gc-heap-initial-size=1048576,gc-heap-reservation=1048576,gc-heap-may-move=n "$work/$action.wast"
-done
+check_heap_i32 vector visit 1048576 196608 196608
+check_heap_i32 vector try-visit 1048576 196608 196608
 
 # The bitset and dense snapshot fit without allocating an option for every member.
 compile_fixture bitset.dx std/*.dx >"$work/bitset.wasm"
-{
-  binary_module bitset
-  echo '(assert_return (invoke "dense" (i32.const 131072)) (i32.const 131071))'
-} >"$work/bitset.wast"
-wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
-  -O gc-heap-initial-size=1048576,gc-heap-reservation=1048576,gc-heap-may-move=n "$work/bitset.wast"
+binary_module bitset >"$work/bitset.wast" || exit 1
+check_heap_i32 bitset dense 1048576 131071 131072
 
 # Give each preview a separate 2 MiB heap without collection.
 compile_fixture map.dx std/*.dx >"$work/map.wasm"
+binary_module map >"$work/map.wast" || exit 1
 for scenario in dense sparse last-bucket; do
-  {
-    binary_module map
-    echo "(assert_return (invoke \"$scenario\") (i32.const 1))"
-  } >"$work/map-$scenario.wast"
-  wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
-    -O gc-heap-initial-size=2097152,gc-heap-reservation=2097152,gc-heap-may-move=n "$work/map-$scenario.wast"
+  check_heap_i32 map "$scenario" 2097152 1
 done

@@ -16,5 +16,4 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/field.wast"
   binary_module field
   echo '(assert_return (invoke "dense-hex") (i32.const 524288))'
 } >"$work/hex.wast"
-wasmtime wast -W gc=y,function-references=y,tail-call=y \
-  -O gc-heap-initial-size=4194304,gc-heap-reservation=4194304,gc-heap-may-move=n "$work/hex.wast"
+run_fixed_heap hex 4194304

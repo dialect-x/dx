@@ -5,12 +5,7 @@ compile_fixture small-heap.dx std/*.dx >"$work/small-heap.wasm"
 wasm-tools print "$work/small-heap.wasm" >"$work/small-heap.wat"
 # The fixed heap fits the vector and its output but not a second copy of the input.
 binary_module small-heap >"$work/small-heap.wast" || exit 1
-{
-  cat "$work/small-heap.wast" || exit 1
-  echo '(assert_return (invoke "map-vector") (i32.const 42))'
-} >"$work/map-vector.wast" || exit 1
-wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
-  -O gc-heap-initial-size=5242880,gc-heap-reservation=5242880,gc-heap-may-move=n "$work/map-vector.wast"
+check_heap_i32 small-heap map-vector 5242880 42
 {
   echo '(assert_return (invoke "generate" (i32.const 0)) (i32.const 0))'
   echo '(assert_return (invoke "generate" (i32.const 1)) (i32.const 1))'
@@ -22,8 +17,7 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
 } >>"$work/small-heap.wast"
 # Five MiB fits the input but leaves too little space for the full mapped output.
 # The same limit rules out a full scratch copy during sorting.
-wasmtime wast -W gc=y,function-references=y,tail-call=y \
-  -O gc-heap-initial-size=5242880,gc-heap-reservation=5242880,gc-heap-may-move=n "$work/small-heap.wast"
+run_fixed_heap small-heap 5242880
 
 compile_fixture sort.dx row.dx std/*.dx >"$work/sort.wasm"
 compile_fixture visit.dx std/*.dx >"$work/visit.wasm"
