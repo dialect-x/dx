@@ -46,6 +46,7 @@ The next plain `dx upgrade` follows the latest release.
 
 Use `dx --version` to identify the installed toolchain and `tools/bootstrap.sh --check-package dx-tools` to [reproduce an extracted release](docs/guide/compiler.md#reproduce-a-downloaded-toolchain).
 On Apple Silicon, rerun the [quick installer](README.md#quick-install) once to upgrade from an earlier release without Node.
+Apple Silicon macOS can run [timed scripts](.claude/skills/dx/references/commands/grants.md#monotonic-clock) such as `./dx run --allow-clock bench/prefix.dx` through Wasmtime.
 
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
@@ -246,8 +247,8 @@ The compiler checks the generated module for host imports before execution.
 Explicit standard imports grant only the compiler access to the bundled standard directory.
 Other one-shot previews without deadlines pass the checked module and its display description directly to the general runtime.
 Loose scripts and library entry files that use only WASI Preview 1 and the monotonic clock can run without Node using `--allow-clock`.
-The native installation includes a clock-only runner that needs no C compiler or SDK at run time.
-The launcher verifies separate records for ordinary and mapped clock commands and checks the grant on each run.
+The native Linux amd64 installation includes a clock-only runner that needs no C compiler or SDK at run time.
+The Linux launcher verifies separate records for ordinary and mapped clock commands and checks the grant on each run.
 Loose files and local or workspace library commands can use `dx build --source-map` with the default compiler to produce both the module and its sidecar without Node.
 A WASI command in any of these layouts can also use `dx run --source-map` without Node and resolves positions only after a trap.
 For loose files, mapped builds and runs share verified commands and source positions across output destinations.

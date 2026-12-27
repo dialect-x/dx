@@ -1713,14 +1713,14 @@ check_effect_example() (
   check_effect_clock "${1-}"
 )
 
-# Identify the clock import before selecting a runtime and check the grant on the native host.
+# Check a retained clock import before selecting a runtime and use the grant on supported hosts.
 check_effect_clock() (
   local result=${1:-portable}
   cd "$work/effect example"
   if dx run --workspace . demo/delay.dx > "denied.$result" 2> "missing.$result"; then exit 1; fi
-  [[ ! -s denied.$result ]]
+  [[ ! -s denied.$result ]] || exit 1
   grep -Fxq 'Monotonic clock access requires --allow-clock' "missing.$result"
-  if [[ $result != --native ]]; then exit 0; fi
+  if [[ $OSTYPE != darwin* && $result != --native ]]; then exit 0; fi
   dx run --workspace . --allow-clock demo/delay.dx > deadlines
   awk 'NR == 1 && $0 == "1000000" { delay = 1 }
        NR == 2 && /^[0-9]+$/ && $0 >= 1000000 { clock = 1 }

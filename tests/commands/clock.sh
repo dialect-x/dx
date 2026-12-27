@@ -71,7 +71,6 @@ if "$dx" run sample.dx 2>err; then exit 1; fi
 grep -Fq 'requires --allow-clock' err
 if "$dx" build --allow-clock sample.dx -o invalid.wasm 2>err; then exit 1; fi
 grep -Fq 'Configure grants' err
-if [[ ${1-} != --native ]]; then exit 0; fi
 
 cat > clock.dx <<'DX'
 (import std/clock)
@@ -80,13 +79,27 @@ cat > clock.dx <<'DX'
   (let elapsed (clock/since (clock/now))
     (if (i64/< (duration/nanoseconds elapsed) (i64/from-i32 0)) (trap) ())))
 DX
-"$dx" run --allow-clock clock.dx
-if "$dx" run clock.dx 2>err; then exit 1; fi
-grep -Fq 'requires --allow-clock' err
+"$dx" build clock.dx -o clock.wasm
+wasmtime run --preload "$clock=$repo/tools/monotonic-clock.wat" clock.wasm
+if [[ $OSTYPE == darwin* || ${1-} == --native ]]; then
+  "$dx" run --allow-clock clock.dx
+  if "$dx" run clock.dx 2>err; then exit 1; fi
+  grep -Fq 'requires --allow-clock' err
+  "$dx" run --source-map --allow-clock clock.dx
+  cat > fail.dx <<'DX'
+(import std/clock)
+(fn main [] unit/T
+  (do (clock/now) (trap)))
+DX
+  if "$dx" run --source-map --allow-clock fail.dx 2>err; then exit 1; fi
+  grep -Fq 'fail.dx:3:19' err
+  if "$dx" run --source-map clock.dx 2>err; then exit 1; fi
+  grep -Fq 'requires --allow-clock' err
+fi
+if [[ ${1-} != --native ]]; then exit 0; fi
 if "$dx" build clock.dx --format native -o denied 2>err; then exit 1; fi
 grep -Fq 'requires --allow-clock' err
-[[ ! -e denied ]]
-"$dx" build clock.dx -o clock.wasm
+[[ ! -e denied ]] || exit 1
 if "$dx" inspect clock.wasm >out; then exit 1; fi
 grep -Fxq "DENY $clock now (no grant)" out
 "$dx" inspect --allow-wasi "$clock" clock.wasm >out

@@ -78,6 +78,7 @@ For a cancellation before the first step, [check runner availability](../../benc
 The [macOS job](../../.github/workflows/compiler-release.yml) runs `tests/checkout-portable.sh --test --jobs 3` as a separate step.
 It blocks Node, npm and npx for discovery, compilation and execution of the full checkout suite.
 Compare the duration of this step with time spent waiting for a runner.
+The [clock checks](../../tests/commands/clock.sh) run a timed command with and without its grant and verify the source location of a trap after a clock read.
 The [streaming checks](../../tests/stdio-session.sh) read replies while the input pipe is open and reject trailing output.
 The [runner check](../../tests/script-runner.sh) requires a malformed script to fail even when its cleanup succeeds.
 Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Bash.

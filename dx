@@ -3256,13 +3256,8 @@ mapped_run() {
   } <"$work/mapping" && [[ $(wc -c <"$work/command.wasm") -eq $size ]] &&
     validate_core "$work/command.wasm" || return 1
   if [[ -n $trace_base ]]; then save_trace "$trace_base" 2>/dev/null || :; fi
-  if [[ -z $grant_dir && $trace_mode == trace ]]; then
-    prepare_stream_tool trace || return 1
-    trace_reader=$run_module
-  fi
   trace_directory=$directory
 }
-trace_reader=$work/trace.wasm
 trace_directory=
 mapped_root=
 set_host_flags() {
@@ -3270,7 +3265,8 @@ set_host_flags() {
   needs_clock=0
   if [[ $1 == true ]]; then
     needs_clock=1
-    if (( allow_clock )); then host_flags+=(-DDX_CLOCK); fi
+    # macOS scripts can link the clock through Wasmtime without an embedded host.
+    if (( allow_clock )) && [[ $mode != run || $OSTYPE != darwin* ]]; then host_flags+=(-DDX_CLOCK); fi
   fi
   if [[ $2 == true ]]; then host_flags+=(-DDX_PROCESS); fi
   if [[ $3 == true ]]; then host_flags+=("-DDX_TCP_PORT=$tcp_port" "-DDX_LISTEN_PORT=$listen_port"); fi
@@ -3531,7 +3527,16 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   runtime_features
   # Start plain scripts with an 8 MiB GC heap to avoid repeated growth while processing input.
   runtime=(wasmtime run -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
+  if (( needs_clock )); then
+    runtime+=(--preload "wasi:clocks/monotonic-clock@0.2.0=$repo/tools/monotonic-clock.wat")
+  fi
   if (( ${#map_flags[@]} )); then
+    # The fallback compiler may have staged the reader alongside the command.
+    trace_reader=$work/trace.wasm
+    if [[ ! -f $trace_reader ]]; then
+      prepare_stream_tool trace || { echo 'Cannot prepare the source map trace reader.' >&2; exit 1; }
+      trace_reader=$run_module
+    fi
     # Keep guest stdout on fd 4 and route the reader’s byte stream back to guest stderr.
     # Only decimal frame offsets go to the private file, with no directory grants for the reader.
     {
