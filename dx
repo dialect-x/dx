@@ -2,6 +2,11 @@
 set -eu
 # Resolve relative paths from the caller's directory without CDPATH output or redirection.
 unset CDPATH
+# Homebrew Bash can enter macOS preferences when a forked worker restores an unset locale.
+# Give the shell a default without changing the environment of any command it starts.
+if [[ $OSTYPE == darwin* && $BASH_VERSINFO -ge 4 && -z ${LANG+x} && -z ${LC_ALL-} ]]; then
+  declare +x LANG=en_US.UTF-8
+fi
 script_reader=
 # The command grammar and path comparisons stay case-sensitive even when Bash inherits nocasematch.
 shopt -u nocasematch
