@@ -71,6 +71,8 @@ Run [checkout helpers](../../../tests/checkout-portable.sh) with Node blocked an
 Point `TMPDIR` at an empty directory and check that `rmdir` succeeds after the command because a helper can replace the compiler's cleanup trap.
 For new launcher dependencies, run [the direct build checks](../../../tests/launcher.mjs) with `--compiler FILE.wasm --builds`.
 They exercise the installed launcher on a private path that must include each required utility.
+When changing Wasmtime features, check both the [shell launcher](../../../dx) and the [Node fallback](../../../tools/standalone.mjs) on each affected architecture.
+On ARM64, compare one-shot and resident continuation builds before checking that Wasmtime 48 reports disabled stack switching at run time.
 For [component reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
 Check both `deps --json --wit` and `deps --json --target NAME` because only the target also requires the component input reader.
 Repeat the target query in the [checkout check](../../../tests/checkout-portable.sh) with Node blocked and `DX_COMPILER` unset because the command runner exports a compiler.

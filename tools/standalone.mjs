@@ -365,7 +365,7 @@ export function validateWithWasmtime(path, bytes) {
   try {
     execFileSync('wasmtime', ['compile', '-O', 'opt-level=0',
       '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y',
-      ...(process.platform === 'darwin' && process.arch === 'arm64' ? [] : ['-W', 'stack-switching=y']),
+      ...(process.arch === 'arm64' ? [] : ['-W', 'stack-switching=y']),
       '-o', path + '.cwasm', path], {stdio: 'pipe'})
   } catch (error) {
     // Keep validating modules with proposals that the installed engine cannot execute.
