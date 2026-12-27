@@ -222,7 +222,6 @@ if [[ -n $changed ]]; then
         if "$preview"; then list_groups; exit 0; fi
         rm -rf -- "$work"
         full_suite ;;
-      spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) continue ;;
     esac
     matched=false
     while read -r scope name kind script flag; do
@@ -231,8 +230,11 @@ if [[ -n $changed ]]; then
         matched=true
       fi
     done < "$repo/tests/command-groups.txt"
+    listed=false
     while read -r input consumers; do
-      [[ $input == "$path" && -f $repo/$input && -n $consumers ]] || continue
+      [[ $input == "$path" ]] || continue
+      listed=true
+      [[ -f $repo/$input && -n $consumers ]] || continue
       read -r -a groups <<< "$consumers"
       for group in "${groups[@]}"; do
         if ! select_script "$group" && ! select_entry "$input" "$group"; then
@@ -243,6 +245,9 @@ if [[ -n $changed ]]; then
       matched=true
     done < "$repo/tests/command-inputs.txt"
     if ! "$matched"; then
+      case $path in
+        spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
+      esac
       printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
       if "$preview"; then list_groups; exit 0; fi
       rm -rf -- "$work"

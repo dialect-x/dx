@@ -42,7 +42,10 @@ The full `descriptors` group also checks linking, execution and diagnostics with
 Run `tests/commands.sh script-runner` to check that each listed application includes all shell groups that use its literal path.
 Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.
-The command runner includes staged, unstaged and untracked paths and skips the project overview, specification, agent instructions and Markdown under docs and skills.
+The command runner includes staged, unstaged and untracked paths.
+It skips the project overview, specification, agent instructions and Markdown under docs and skills unless the input list names the file.
+For example, editing the [generic method guide](../guide/method-effects.md) selects `packed-view` because that group runs the guide's example.
+Deleting a listed guide selects the full suite, just like deleting any other listed input.
 Adding a script group selects `script-runner` and the new group.
 Use a unique name and a regular file directly under `tests/commands/`, as in `all motion script tests/commands/motion.sh`.
 The optional flag can be `--compiler`, `--native` or `--check`.

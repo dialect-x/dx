@@ -311,6 +311,9 @@ check_change_discovery() (
   cd 'sample suite'
   git init -q
   printf '%s\n' 'one.dx first' 'both.dx second first' 'missing.dx absent' > tests/command-inputs.txt
+  mkdir -p docs/guide
+  : >docs/guide/example.md
+  echo 'docs/guide/example.md second first' >>tests/command-inputs.txt
   mkdir tests/fixtures
   : >tests/fixtures/existing.dx
   : >tests/fixtures/shared.dx
@@ -332,12 +335,20 @@ check_change_discovery() (
   git add -f .
   git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
   : > spec.md
+  : > docs/guide/notes.md
   bash "$runner" --list > ../portable
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports after | cmp - ../portable
   bash "$runner" --native --list > ../native
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]] || exit 1
+  # A guide can supply a fixture even when adjacent prose needs no command checks.
+  echo edited >>docs/guide/example.md
+  bash "$runner" --list --changed | cmp - <(printf 'second\nfirst\n')
+  rm docs/guide/example.md
+  bash "$runner" --list --changed 2> ../missing-guide | cmp - ../portable
+  grep -Fq 'docs/guide/example.md' ../missing-guide
+  git restore docs/guide/example.md
   # A mixed selection reaches the existing runner with the original options and no base revision.
   echo edited >>tests/after.mjs
   echo edited >>tests/first.sh
