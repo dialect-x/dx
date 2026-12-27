@@ -54,6 +54,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; the
     check_archive_example "$bundle/lib/dx.wasm"
     check_custom_build "$bundle/lib/dx.wasm"
     check_portable_example
+    check_nested_library dx
     check_evaluation "$bundle/lib/dx.wasm"
     check_git_fetch "$bundle/lib/dx.wasm"
     check_component_target "$bundle/lib/dx.wasm"

@@ -66,7 +66,7 @@ The command exits after writing candidates and skips the handler.
 
 ## Finding the library for a nested entry
 
-On Linux amd64, pass `--find-library` to `dx check` or `dx test` to choose the closest enclosing library for each entry.
+On macOS and Linux, pass `--find-library` to `dx check` or `dx test` to choose the closest enclosing library for each entry.
 Put `--workspace DIR` first to grant a different search boundary.
 Without an explicit workspace, this option uses the working directory as the grant.
 

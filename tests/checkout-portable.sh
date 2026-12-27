@@ -210,6 +210,7 @@ checkout_tests() {
 }
 checkout_tests
 checkout_tests --compiler "$plain"
+check_nested_library "$dx"
 checkout_evaluation() {
   [[ $("$dx" eval "$@" --type '(+ 40 2)') == i32/T ]] || exit 1
   [[ $("$dx" eval "$@" --timeout 500 '(array/literal _ true false)') == '[true false] : (array/T bool/T)' ]] || exit 1

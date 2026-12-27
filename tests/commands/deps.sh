@@ -16,6 +16,7 @@ workspace=$(mktemp -d "${TMPDIR:-/tmp}/dx deps XXXXXX")
 trap 'rm -rf -- "$workspace"' EXIT
 checks=$(mktemp -d "${TMPDIR:-/tmp}/dx deps checks XXXXXX")
 trap 'rm -rf -- "$workspace" "$checks"' EXIT
+workspace=$(cd -P -- "$workspace" && pwd)
 app=$workspace/app
 stdout=$checks/stdout
 stderr=$checks/stderr
@@ -355,7 +356,7 @@ deps 1 "${compiler[@]}"
 expect_text "$stderr" 'stale dx.lock'
 invoke 1 check "${granted[@]}" main.dx
 expect_text "$stderr" 'stale dx.lock'
-(
+check_library_context() (
   cd "$workspace"
   export DX_CACHE_DIR=$checks/library-context
   mkdir -p nested/{app/{src,tests},second/{src,tests},units,loose/std}
@@ -450,7 +451,7 @@ with subprocess.Popen([sys.argv[1], 'check', '--compiler', sys.argv[2], '--works
     worker.stdin.close()
     assert worker.wait() == 0 and worker.stderr.read() == ''
 PY_SESSION
-  (
+  check_nested_target() (
     cd app
     write nested/app/src/lib.dx '(library "closer" (target same (command "entry.dx")))'
     write nested/app/src/entry.dx $'(import measure/size)\n(import std/cli)\n(import std/text)\n(fn main [] unit/T (cli/println (text/format (size/width))))'
@@ -469,18 +470,20 @@ PY_SESSION
     invoke 2 build "${selected[@]}" -o dx.lock
     expect_text "$stderr" 'Invalid output path: dx.lock'
     test ! -e dx.lock
-    (
+    check_closer_target() (
       cd src
       invoke 1 check "${compiler[@]}" --workspace ../.. --target same
       expect_text "$stderr" 'app/src/entry.dx:1:1:'
       expect_text "$stderr" 'measure/size.dx: not found'
     )
+    check_closer_target
     ln -s src alias
     put nested/app '(library "app" (target nested (command "alias/entry.dx")))'
     invoke 1 check "${selected[@]}"
     expect_text "$stderr" 'expected a regular command entry inside the package'
     put nested/app '(library "app" (source "src") (depend measure (path "../units")) (expose view))'
   )
+  check_nested_target
   printf '%s\n' list test | "$repo/dx" test "${context[@]}" --stdio "$test" >"$stdout" 2>"$stderr"
   expect_text "$stdout" '"stdout":"app/tests/width 令.test.dx:2:15 width\n"'
   expect_text "$stdout" '"stdout":"ok app/tests/width 令.test.dx · width\n1 passed, 0 failed, 0 file errors\n"'
@@ -501,4 +504,5 @@ PY_SESSION
   invoke 0 test "${context[@]}" "$test"
   expect_text "$stdout" 'ok app/tests/width 令.test.dx · width'
 )
+check_library_context
 printf 'Standalone local library reports, imports and diagnostics matched\n'

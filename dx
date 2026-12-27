@@ -35,6 +35,12 @@ linux_tools() {
   [[ $HOSTTYPE == x86_64 ]] && return 0
   (( BASH_VERSINFO >= 5 )) && { linux_arm64 || [[ ! -f $repo/tools/bootstrap.sh ]]; }
 }
+# Both check and test search up to the same workspace boundary.
+enable_library_search() {
+  linux_tools || apple_tools || { echo '--find-library requires a supported Linux or macOS launcher.' >&2; exit 2; }
+  find_library=1
+  workspace=${workspace:-.}
+}
 # The checkout cache needs GNU checksums for the compiler and every source input.
 can_cache_tool() {
   [[ $OSTYPE == linux* ]] && type -P sha256sum >/dev/null
@@ -2241,9 +2247,7 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
 fi
 find_library=0
 if [[ $mode == check && ${1-} == --find-library ]]; then
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo '--find-library requires the native Linux amd64 launcher.' >&2; exit 2; }
-  find_library=1
-  workspace=${workspace:-.}
+  enable_library_search
   shift
 fi
 module_flags=()
