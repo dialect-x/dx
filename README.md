@@ -102,7 +102,7 @@ See the [language reference](spec.md) and the [release roadmap](docs/spec/milest
 
 To run dX outside the repository, use the [quick install](#quick-install).
 For a fresh checkout, install Wasmtime 48, [wasm-tools](https://github.com/bytecodealliance/wasm-tools) and curl.
-Use Bash 5 on Linux amd64 or the system Bash on Apple Silicon macOS.
+Use Bash 5 on Linux amd64 or ARM64 and the system Bash on Apple Silicon macOS.
 The quick start works without Node.
 The [full integration suite](docs/guide/compiler.md) also uses Node.js 26.
 On Apple Silicon, use the [aarch64 macOS build of Wasmtime 48.0.11](https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-aarch64-macos.tar.xz) and put the extracted `wasmtime` executable on your `PATH`.

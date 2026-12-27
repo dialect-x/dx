@@ -6,7 +6,8 @@ dX is a statically typed language that compiles S-expressions to WasmGC.
 The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone command and an [in-memory compiler](docs/guide/embedding.md).
 The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
 
-On a [fresh checkout](docs/guide/compiler.md#bootstrap-the-standalone-compiler) on Linux amd64 or Apple Silicon macOS, run `tools/bootstrap.sh` to build and verify both compilers without Node.
+On a [fresh checkout](docs/guide/compiler.md#bootstrap-the-standalone-compiler) on Linux amd64, Linux ARM64 or Apple Silicon macOS, run `tools/bootstrap.sh` to build and verify both compilers without Node.
+The [ARM64 Linux checks](bench/tests.md#full-test-discovery) use QEMU and the macOS checks run on Apple Silicon.
 Run `tools/seed.sh` to install just the seed when `lib/dx.wasm` is absent.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
@@ -178,9 +179,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.15.0](docs/spec/milestones.md#v0150-release-milestone), check which host functions a client can call through [generic methods](docs/spec/methods.md).
-Start with type inference and explicit type arguments on instance calls, static calls and method references.
-Compare the compiler's choices with editor queries for inherited methods, aliases and conflicting arguments.
+The [v0.15.0 milestone](docs/spec/milestones.md#v0150-release-milestone) covers [generic methods](docs/spec/methods.md) and their host effects.
+The compiler now infers method arguments or accepts explicit types on calls and references.
+The [order example](docs/guide/method-effects.md) separates the work of preparing a callback from the host calls made when invoking it.
+Type queries identify the selected receiver and effect reports distinguish unresolved calls at different specializations.
+Next, check that editing an imported implementation updates both query results and the executed host calls in a running project.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
