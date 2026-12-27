@@ -81,7 +81,11 @@ grep -Fxq 'Cannot list directory: .' summary.err
 if [[ ${1-} == --native ]]; then
   (
     # Two fresh hosts should reuse one module while granting different roots.
-    export XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
+    export WASMTIME_C_API=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+    export HOME=$work XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
+    if [[ $OSTYPE == darwin* ]]; then cache=$HOME/Library/Caches/BytecodeAlliance.wasmtime
+    else cache=$XDG_CACHE_HOME/wasmtime
+    fi
     # Keep the CLI's compiler cache separate from the embedded engine's guest cache.
     if [[ -n ${DX_COMPILER-} ]]; then
       real_wasmtime=$(command -v wasmtime)
@@ -89,7 +93,7 @@ if [[ ${1-} == --native ]]; then
       mkdir compiler-bin
       cat >compiler-bin/wasmtime <<'SH'
 #!/bin/sh
-export XDG_CACHE_HOME="$XDG_CACHE_HOME/compiler"
+export HOME="$HOME/compiler" XDG_CACHE_HOME="$XDG_CACHE_HOME/compiler"
 exec "$real_wasmtime" "$@"
 SH
       chmod +x compiler-bin/wasmtime
@@ -120,15 +124,8 @@ SH
     [[ ! -e assembled && -f validated ]] || exit 1
     # The pinned SDK uses a directory per engine build.
     # Stats are updated asynchronously, so check the module files themselves.
-    sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
-    if grep -q '^#define WASMTIME_FEATURE_CACHE' "$sdk/include/wasmtime/conf.h"; then
-      shopt -s nullglob
-      modules=("$XDG_CACHE_HOME"/wasmtime/modules/*/*)
-      count=0
-      for file in "${modules[@]}"; do
-        if [[ $file != *.stats ]]; then ((count += 1)); fi
-      done
-      [[ $count == 1 ]] || exit 1
+    if grep -q '^#define WASMTIME_FEATURE_CACHE' "$WASMTIME_C_API/include/wasmtime/conf.h"; then
+      [[ $(find "$cache/modules" -type f ! -name '*.*' -size +0c | wc -l) -eq 1 ]] || exit 1
     fi
   )
   "$repo/dx" build --read-dir 'grant dir' "$source_file" --format native -o list

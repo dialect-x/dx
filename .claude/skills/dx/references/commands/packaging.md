@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Use `./dx build FILE -o app.wasm` for portable WasmGC, or `--format wat` for WAT.
-On Apple Silicon macOS and Linux x86-64, `--format native` embeds the module and a static Wasmtime runtime in an executable.
+On Apple Silicon macOS, Linux x86-64 and Linux ARM64, `--format native` embeds the module and a static Wasmtime runtime in an executable.
 The installed Linux amd64 hosts can package a file, a library command or piped source without Node.
 Pass `-o FILE` for stdin and supply the grants to each build.
 See the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
