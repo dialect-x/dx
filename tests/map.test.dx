@@ -216,6 +216,24 @@
           (and (= (array/get keys i) (get entry first))
             (= (array/get values i) (get entry second)))))))))
 
+(test "a singleton followed by a collision chain can fill more slots than the remaining buckets"
+  (let/* [
+    (table ((map/create i32/T i32/T)))
+    (_ (map/put table 62 -1))
+    (_ (iter/for-each (iter/range 0 64) (lambda [i] (map/put table (+ 63 (* i 128)) i))))
+    (entries (map/entries-unsorted table))
+    (keys (map/preview-keys table 16))
+    (values (map/preview-values table 16))]
+    (and
+      (= (array/length keys) 16)
+      (= (array/length values) 16)
+      (= (array/get keys 0) 62)
+      (= (array/get values 0) -1)
+      (iter/all (iter/range 1 16) (lambda [i]
+        (let entry (array/get entries i)
+          (and (= (array/get keys i) (get entry first))
+            (= (array/get values i) (get entry second)))))))))
+
 (struct/private Watched [(mut sealed bool/T)])
 
 (fn/private probe-hash [(key Watched)] i32/T (if (get key sealed) (trap) 0))

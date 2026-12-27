@@ -28,9 +28,9 @@ compile_fixture bitset.dx std/*.dx >"$work/bitset.wasm"
 wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
   -O gc-heap-initial-size=1048576,gc-heap-reservation=1048576,gc-heap-may-move=n "$work/bitset.wast"
 
-# Give dense and sparse requests separate 2 MiB heaps without collection.
+# Give each preview a separate 2 MiB heap without collection.
 compile_fixture map.dx std/*.dx >"$work/map.wasm"
-for scenario in dense sparse; do
+for scenario in dense sparse last-bucket; do
   {
     binary_module map
     echo "(assert_return (invoke \"$scenario\") (i32.const 1))"

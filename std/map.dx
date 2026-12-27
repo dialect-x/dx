@@ -274,8 +274,14 @@
         (let/* [
           (first (ref/require-non-null (array/get buckets bucket)))
           (count (if (< limit (size table)) limit (size table)))
-          ; A partial scan can end with many entries outside the visited buckets.
-          (capacity (if (and (< end (array/length buckets)) (> count 64)) 64 count))
+          ; Only a complete bucket scan guarantees enough entries to fill the result.
+          ; Start with one slot per remaining bucket up to 64 unless a chain is already visible.
+          ; Later collisions can grow the array to the requested count.
+          (capacity (if (= end (array/length buckets)) count
+            (let/* [
+              (remaining (- end bucket))
+              (slots (if (and (< remaining 64) (ref/is-null (get first next))) remaining 64))]
+              (if (< count slots) count slots))))
           (out (array/repeat (project first) capacity))]
           (fill-preview buckets (+ bucket 1) end (get first next) out 1 count project))))))
 

@@ -160,6 +160,8 @@ The trie contains 64 routes with a common prefix.
 The [sample helper](sample.dx) times 15 batches after four warmups and checks the last snapshot of each batch.
 
 Use `tests/run-wasm.sh iterators` to run the [dense and sparse requests](../tests/wasm/iterators/map.dx) on separate 2 MiB heaps with collection disabled.
+The two sparse cases leave one reachable member in the first or last bucket of the scan.
+The first catches allocations based on total membership and the last catches allocation of an entire window after the scan has skipped most of it.
 
 ## Bitset previews
 
