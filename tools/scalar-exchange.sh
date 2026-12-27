@@ -35,7 +35,9 @@ evaluate_scalar() {
   # Transport errors carry no payload, including a truncated output stream.
   if [[ $result == ok || $result == fail ]]; then
     bytes=$(od -An -v -tx1 "$file") || return 2
-    bytes=${bytes//[[:space:]]/}
+    # Join the hex pairs from od without repeatedly rescanning a long reply on Bash 3.2.
+    local IFS=$' \t\n'
+    printf -v bytes '%s' $bytes
   fi
   printf 'DXRESULT2 %s %s %s %s\n' "$id" "$snapshot" "$result" "${bytes:--}"
 }
