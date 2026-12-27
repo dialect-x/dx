@@ -18,11 +18,10 @@ capture_stream_file() {
 }
 # Bound each captured file and the whole stream without granting their directories.
 read_stream_inputs() {
-  local limit=$1 maximum=$2 roles=$3 path size sizes total=0 i=0 LC_ALL=C
+  local limit=$1 maximum=$2 roles=$3 path size total=0 i=0 LC_ALL=C
   shift 3
   local -a lengths
-  [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
-    builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || return 1
+  [[ $OSTYPE == linux* ]] && source_lengths "$@" || return 1
   for i in "${!lengths[@]}"; do
     [[ ${roles:i:1} != d ]] || continue
     size=${lengths[i]}
@@ -203,7 +202,7 @@ format_inputs() {
 }
 # Reuse the verified formatter across groups without granting any source directories.
 stream_checks() {
-  local path sizes size status i=0 count=0 total=0 result=0
+  local path size status i=0 count=0 total=0 result=0
   local maximum=524288
   local -a lengths=() files=() sources=() options=()
   if (( $# > 16 )) && native_build_host; then
@@ -212,17 +211,10 @@ stream_checks() {
     if [[ $status != 4 ]]; then exit "$status"; fi
   fi
   # A missing host or a frame over the byte limit can still use bounded groups.
-  if [[ $OSTYPE == linux* && $# -ge 4 ]]; then
-    sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
-      builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || lengths=()
-  elif [[ $OSTYPE == darwin* && $# -ge 4 ]]; then
+  if (( $# >= 4 )); then
     # Bash 3.2 reads large sources more slowly than a separate formatter process.
-    maximum=8192
-    # Apple's Bash lacks mapfile and BSD stat uses a different size format.
-    if sizes=$(stat -f %z -- "$@" 2>/dev/null); then
-      while IFS= read -r size; do lengths+=("$size"); done <<< "$sizes"
-      (( ${#lengths[@]} == $# )) || lengths=()
-    fi
+    if [[ $OSTYPE == darwin* ]]; then maximum=8192; fi
+    source_lengths "$@" || lengths=()
   fi
   while (( $# )); do
     path=$1

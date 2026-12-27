@@ -1437,15 +1437,16 @@ test_batch_memory() {
 }
 # Grant one physical source directory and a private output directory for small siblings.
 prepare_siblings() {
-  local label=${items[$1]:1} dir entry compiler=$session_image heap
+  local label=${items[$1]:1} dir entry compiler=$session_image heap=$minimum_heap
   local -a source=() labels=()
   inspection_file "" --defer-heap && (( ${#source[@]} == 2 )) && [[ ${source[1]} != std/* ]] || return 1
   local k
   for k in "$@"; do labels+=("${items[k]:1}"); done
   mkdir -- "$shared" || return 1
-  "${wasm_runner[@]}" -O gc-heap-initial-size="$minimum_heap" --dir "$dir::." --dir "$repo/std::std" \
+  if (( ! heap )); then large_inspection "$entry" --saved-test || heap=134217728; fi
+  "${wasm_runner[@]}" -O gc-heap-initial-size="$heap" --dir "$dir::." --dir "$repo/std::std" \
     --dir "$shared::stage" "$session_image" --std-preopen "${source[@]}" tests -- --table \
-    --siblings "$dir" "$repo" "$digest  $test_compiler" "${labels[@]}" </dev/null
+    --siblings "$dir" "$repo" "$digest  ${checkout_identity:-$test_compiler}" "${labels[@]}" </dev/null
 }
 # Each worker publishes its slots independently and leaves errors in plan order.
 prepare_group() (
@@ -1505,24 +1506,31 @@ run_plan() {
     limit=$(( execution_limit < 24 ? execution_limit : 24 ))
   fi
   # Match discovery on broad misses without changing the heap for a single edited suite.
-  if (( ${#missing[@]} > 16 && limit > 1 )) && test_batch_memory; then minimum_heap=536870912; fi
-  local i=0 first label dir
-  local -a sizes=() paths=()
+  local i=0 first label dir siblings=0
+  if (( ${#missing[@]} > 16 )); then
+    if [[ -n $checkout_identity ]]; then
+      siblings=$(( (${#missing[@]} + limit - 1) / limit ))
+      (( siblings <= 12 )) || siblings=12
+    elif (( limit > 1 )) && test_batch_memory; then
+      minimum_heap=536870912
+      if ! fifo_sessions; then siblings=4; fi
+    fi
+  fi
+  local -a lengths=() paths=()
   # A failed bulk reader can still leave individually reusable modules.
-  if (( minimum_heap )) && ! fifo_sessions &&
+  if (( siblings > 1 )) &&
       [[ -z $filter && -z $discovery_workspace && -n $digest && $stage != *::* ]] &&
       { (( restored )) || [[ ! -d $test_tables ]]; }; then
     for k in "${missing[@]}"; do paths+=("${items[k]:1}"); done
-    mapfile -t sizes < <(stat -c %s -- "${paths[@]}" 2>/dev/null)
-    if (( ${#sizes[@]} != ${#missing[@]} )); then sizes=(); fi
+    source_lengths "${paths[@]}" || lengths=()
   fi
   while (( i < ${#missing[@]} )); do
     first=$i
     (( ++i ))
-    if (( ${sizes[first]:-65536} < 65536 )); then
+    if (( ${lengths[first]:-65536} < 65536 )); then
       label=${paths[first]}
       dir=${label%/*}
-      while (( i < ${#missing[@]} && i-first < 4 && sizes[i] < 65536 )); do
+      while (( i < ${#missing[@]} && i-first < siblings && lengths[i] < 65536 )); do
         [[ ${paths[i]%/*} == "$dir" || ( $label != */* && ${paths[i]} != */* ) ]] || break
         (( ++i ))
       done
@@ -1602,7 +1610,7 @@ list_discovered() (
     fi
   fi
   local index group_heap=134217728 shared_heap=0 position=0
-  local -a pending=() bytes=()
+  local -a pending=() lengths=()
   for (( index=1; index<${#files[@]}; index++ )); do
     if [[ -z ${files[index]} ]]; then (( ++index )); else pending+=("${files[index]}"); fi
   done
@@ -1623,8 +1631,7 @@ list_discovered() (
     shared_heap=1
     "${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap" "$session_image" --help </dev/null >/dev/null 2>&1 || :
     # Sizes guide scheduling only, so discard incomplete results after an edit or argument overflow.
-    mapfile -t bytes < <(stat -c %s -- "${pending[@]}" 2>/dev/null)
-    if (( ${#bytes[@]} != ${#pending[@]} )); then bytes=(); fi
+    source_lengths "${pending[@]}" || lengths=()
   fi
   size=$(( (${#files[@]}-2+limit)/limit ))
   (( size > 16 )) && size=16
@@ -1649,11 +1656,11 @@ list_discovered() (
     i=$((i+1))
     # Keep large suites independent even when the installed compiler lives outside the project.
     position=$((position+1))
-    if [[ ! $dir -ef $repo/compiler ]] && (( ${bytes[position-1]:-0} < 65536 )); then
+    if [[ ! $dir -ef $repo/compiler ]] && (( ${lengths[position-1]:-0} < 65536 )); then
       while (( i < ${#files[@]} && ${#group[@]} < size )); do
         file=${files[i]}
         [[ -n $file && ( ${file%/*} == "$dir" || ( $file != */* && $dir == . ) ) && ! -L $file ]] || break
-        (( ${bytes[position]:-0} < 65536 )) || break
+        (( ${lengths[position]:-0} < 65536 )) || break
         group+=("$file")
         position=$((position+1))
         i=$((i+1))

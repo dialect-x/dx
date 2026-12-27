@@ -250,6 +250,8 @@ if [[ -n ${DX_SUITE_TRACE-} ]]; then
       echo "$*" >> "$DX_SUITE_TRACE.helpers" ;;
     *' --entry saved.test.dx '*'test-list '*) echo list >> "$DX_SUITE_TRACE" ;;
     *' --entry saved.test.dx '*'--test-block '*) echo compile >> "$DX_SUITE_TRACE" ;;
+    *' --siblings '*) echo group >> "$DX_SUITE_TRACE" ;;
+    *' --table --proof '*) echo single >> "$DX_SUITE_TRACE" ;;
     *' --invoke run case.wat '*) echo run >> "$DX_SUITE_TRACE" ;;
   esac
 fi
@@ -360,6 +362,33 @@ check_saved_suite() (
   expect "${result/one/two}" "$dx" test --compiler "$plain" --jobs 1 saved.test.dx
   printf 'list\ncompile\nrun\nrun\n' | cmp - "$DX_SUITE_TRACE"
 )
+# A batch must keep a separate record for each source across checkout compiler copies.
+check_sibling_suites() (
+  local dir n result=$'ok left/big.test.dx · large\n'
+  mkdir "$work/small suites"
+  cd -P "$work/small suites"
+  mkdir left right
+  export DX_SUITE_TRACE=$work/sibling-trace
+  # Keep the first file exactly at the 64 KiB boundary.
+  printf '%65515s\n(test "large" true)\n' '' > left/big.test.dx
+  for dir in left right; do
+    for n in {1..9}; do
+      printf '(test "%s %s" true)\n' "$dir" "$n" > "$dir/item-$n.test.dx"
+      result+="ok $dir/item-$n.test.dx · $dir $n"$'\n'
+    done
+  done
+  result+='19 passed, 0 failed, 0 file errors'
+  expect "$result" "$dx" test --jobs 2 left right
+  expect "$result" "$dx" test --compiler "$plain" --jobs 2 left right
+  cp -p right/item-3.test.dx original
+  printf '%s\n' '(test "other 3" true)' >| right/item-3.test.dx
+  touch -r original right/item-3.test.dx
+  expect "${result/right 3/other 3}" "$dx" test --jobs 2 left right
+  [[ $(grep -cx run "$DX_SUITE_TRACE") == 57 ]] || exit 1
+  # The large suite and the edit each need one independent compilation.
+  printf 'group\ngroup\nsingle\nsingle\n' > expected
+  grep -vx run "$DX_SUITE_TRACE" | LC_ALL=C sort | cmp - expected
+)
 # Check both test paths even when the checkout cannot cache suites.
 check_compiler_suite() (
   local result=$'ok saved.test.dx · one\n1 passed, 0 failed, 0 file errors'
@@ -390,7 +419,10 @@ if [[ $OSTYPE == darwin* ]]; then
     printf 'build\nbuild\n' | cmp - "$work/reporter-builds"
     cp -p saved-reporter "$reporter"
   fi
-  if type -P sha256sum >/dev/null; then check_saved_suite; fi
+  if type -P sha256sum >/dev/null; then
+    check_saved_suite
+    check_sibling_suites
+  fi
   check_compiler_suite
   rm "$work/bin/wasmtime"
 fi
