@@ -181,7 +181,10 @@ See [time a repeat and an edit](launcher.md#time-a-repeat-and-an-edit) for the c
 
 On Apple Silicon macOS with the system Bash, a source checkout with only the compiler seed can [run tests without Node](../guide/compiler.md#test-and-evaluate-in-a-checkout).
 The launcher keeps a private copy of the [checkout compiler](../guide/compiler.md#select-a-checkout-compiler) for the request or session.
-It builds the walker, wrapper and reporter as needed with that compiler or the one you supply with `--compiler`.
+It prepares the test wrapper and reporter together using that compiler or the one you supply with `--compiler`.
+On macOS with `sha256sum` and `wasm-tools`, the launcher can reuse a verified copy of each helper, including the directory walker.
+It compares the selected compiler, the helper module and the sources the compiler read, even when a file keeps its size and timestamp.
+If verification is unavailable, the launcher builds a private copy for the request.
 Run `tests/commands.sh checkout-portable` for [discovery, listings, editor buffers, Markdown and sessions](../../tests/checkout-portable.sh) with both selections.
 The check blocks Node and verifies that a broken compiler edit stops automatic selection while the explicit command still works.
 

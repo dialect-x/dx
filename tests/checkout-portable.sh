@@ -12,7 +12,7 @@ mkdir "$scratch/physical"
 ln -s physical "$scratch/linked"
 work=$scratch/linked
 mkdir "$work"/{bin,blocked,scratch}
-unset DX_COMPILER
+unset DX_COMPILER DX_REPORTER_BUILDS
 export TMPDIR=$work/scratch DX_CACHE_DIR="$work/shared cache" PATH="$work/bin:$PATH"
 export DX_UNEXPECTED=$work/unexpected
 for file in bin/node bin/npm bin/npx blocked/wasmtime; do
@@ -212,7 +212,7 @@ checkout_tests() {
 checkout_tests
 checkout_tests --compiler "$plain"
 if [[ $OSTYPE == darwin* ]]; then
-  if type -P sha256sum >/dev/null; then
+  if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
     # Both selections use the same compiler bytes in different private files.
     printf 'build\n' | cmp - "$work/reporter-builds"
     reporter=$checkout/compiler/test-output.dx

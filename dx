@@ -929,15 +929,14 @@ refresh_file() (
 # Keep the helper private even when the checkout can verify a previous build.
 private_checkout_tool() {
   run_module=$work/$2.wasm
-  if [[ $OSTYPE == darwin* && -f $repo/tools/bootstrap.sh && ! -L $repo/$3 ]] &&
+  # Expression displays import the evaluated function and cannot produce a run record.
+  if [[ $OSTYPE == darwin* && $2 != eval-* && -f $repo/tools/bootstrap.sh && ! -L $repo/$3 ]] &&
       commands_available sha256sum wasm-tools; then
     # Name the compiler consistently across private directories.
     # Reopen it for every read because /dev/fd shares the file offset on macOS.
     local standalone=/dev/fd/3 entry=$repo/$3/$2.dx mode=run local_seed= compiler_choice=default
-    if cached_inputs 3<"$1" 2>/dev/null ||
-       { refresh_file 3<"$1" </dev/null 2>/dev/null && cached_inputs 3<"$1" 2>/dev/null; }; then
-      return 0
-    fi
+    cached_inputs 3<"$1" 2>/dev/null && return 0
+    refresh_file 3<"$1" </dev/null 2>/dev/null && return 0
   fi
   "${plain_compiler[@]}" --dir "$repo/$3::." --dir "$repo/std::std" "$1" \
     --std-preopen --entry "$2.dx" build </dev/null >"$run_module"
