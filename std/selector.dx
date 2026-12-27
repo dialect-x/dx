@@ -1270,8 +1270,6 @@
   (let form (get edit form)
     (new EditSite (get edit rule) (new Span (get form start) (get form end)))))
 
-(struct/private Cursor [(before i32/T) (after i32/T) (index i32/T)])
-
 ; Keep references until the entire replacement fits the UTF-16 budget.
 (struct/private Fragment [(before text/T) (first reader/Form) (last reader/Form)])
 
@@ -1283,22 +1281,54 @@
       (_ first)))]
     (variant _ Some (new Fragment (get part before) first last))))
 
-(fn/private append-fragment [(out text/Builder) (source text/T) (part Fragment) (spans (vector/T Span))
-  (start i32/T) (siblings bool/T)] unit/T
+; Copies a checked range and returns the next free offset in the output.
+(fn/private write-range [(out u16-array/T) (at i32/T) (source text/T) (start i32/T) (end i32/T)] i32/T
+  (match (- end start)
+    (0 at)
+    (1 (do (u16-array/set out at (text/code-unit-at source start)) (+ at 1)))
+    ((:as _ width)
+      (do
+        (u16-array/copy out at (ref/cast u16-array/T source) start width)
+        (+ at width)))))
+
+(fn/private write-text [(out u16-array/T) (at i32/T) (source text/T)] i32/T
+  (write-range out at source 0 (text/code-unit-length source)))
+
+(fn/private write-fragment [(out u16-array/T) (source text/T) (part Fragment) (spans (vector/T Span))
+  (start i32/T) (siblings bool/T) (offset i32/T)] i32/T
   (let/* [
     ({:before :first :last} part)
-    (_ (text/append out before))
-    (at (+ start (text/builder-length out)))
-    (_ (text/append out (text/slice-code-units source (get first start) (get last end))))
-    (end (+ start (text/builder-length out)))]
-    ; A bare placeholder in a single-form rewrite already has the span of the complete edit.
-    (if (and (= at start) (! siblings)) ()
-      (if (= (get first start) (get last start))
-        (vector/push spans (new Span at end))
-        ; The text between siblings stays intact, so only the two outer boundaries can merge.
-        (do
-          (vector/push spans (new Span at (+ at (- (get first end) (get first start)))))
-          (vector/push spans (new Span (- end (- (get last end) (get last start))) end)))))))
+    (dest (write-text out offset before))
+    (finish (write-range out dest source (get first start) (get last end)))
+    (at (+ start dest))
+    (end (+ start finish))]
+    (do
+      ; A bare placeholder in a single-form rewrite already has the span of the complete edit.
+      (if (and (= at start) (! siblings)) ()
+        (if (= (get first start) (get last start))
+          (vector/push spans (new Span at end))
+          ; The text between siblings stays intact, so only the two outer boundaries can merge.
+          (do
+            (vector/push spans (new Span at (+ at (- (get first end) (get first start)))))
+            (vector/push spans (new Span (- end (- (get last end) (get last start))) end)))))
+      finish)))
+
+(fn/private collect-parts [(doc Document) (form reader/Form) (captures (array/T Capture))
+  (parts (vector/T Fragment)) (room i32/T)] (result/T i32/T text/T)
+  (let index (vector/length parts)
+    (if (= index (array/length captures)) (variant _ Ok room)
+      (match (fragment doc form (array/get captures index))
+        ((None) (raise (text/format (get doc label) ": missing child in rewrite at " (get form start))))
+        ((Some {:first :last}) :when (> (get first start) (get last start))
+          (raise (text/format (get doc label) ": reversed child range in rewrite at " (get form start))))
+        ((Some part)
+          (let/* [
+            (left (- room (text/code-unit-length (get part before))))
+            (width (- (get (get part last) end) (get (get part first) start)))]
+            (if (> width left) (raise "Replacement result too large")
+              (do
+                (vector/push parts part)
+                (collect-parts doc form captures parts (- left width))))))))))
 
 (fn/private expand [(doc Document) (form reader/Form) (value Template)
   (spans (vector/T Span)) (start i32/T) (room i32/T)] (result/T text/T text/T)
@@ -1308,68 +1338,71 @@
     (budget (- room (text/code-unit-length after)))
     (_ (if (< budget 0) (raise "Replacement result too large") ()))
     (parts ((vector/create Fragment)))
-    (_ (try/result (array/try-fold captures budget (lambda [remaining capture]
-      (match (fragment doc form capture)
-        ((None) (raise (text/format (get doc label) ": missing child in rewrite at " (get form start))))
-        ((Some {:first :last}) :when (> (get first start) (get last start))
-          (raise (text/format (get doc label) ": reversed child range in rewrite at " (get form start))))
-        ((Some part)
-          (let/* [
-            (left (- remaining (text/code-unit-length (get part before))))
-            (width (- (get (get part last) end) (get (get part first) start)))]
-            (if (> width left) (raise "Replacement result too large")
-              (do
-                (vector/push parts part)
-                (variant _ Ok (- left width)))))))))))]
-    (let out (text/builder)
-      (do
-        (vector/for-each parts (lambda [part] (append-fragment out source part spans start siblings)))
-        (text/append out after)
-        (variant _ Ok (text/of-builder out))))))
+    (unused (try/result (collect-parts doc form captures parts budget)))
+    (out (u16-array/repeat 0 (- room unused)))
+    (offset (vector/fold parts 0 (lambda [at part]
+      (write-fragment out source part spans start siblings at))))]
+    (do
+      (write-text out offset after)
+      (variant _ Ok (ref/cast text/T out)))))
 
+; Copies gaps and fully expanded replacements once the entire patch fits.
+(fn/private copy-edits [(source text/T) (edits (array/T Edit)) (out u16-array/T)
+  (index i32/T) (before i32/T) (after i32/T)] text/T
+  (if (= index (array/length edits))
+    (do
+      (write-range out after source before (text/code-unit-length source))
+      (ref/cast text/T out))
+    (let/* [
+      ({:form :replacement} (array/get edits index))
+      (at (write-range out after source before (get form start)))
+      (end (write-text out at replacement))]
+      (copy-edits source edits out (+ index 1) (get form end) end))))
+
+; Checks each range before allocating the output and saves expanded replacements on their edits.
 (fn/private splice [(doc Document) (edits (array/T Edit)) (spans (vector/T Span)) (limit i32/T)
-  (rules (array/T Rule))]
+  (rules (array/T Rule)) (index i32/T) (before i32/T) (after i32/T)]
   (result/T text/T EditError)
-  (let/* [
-    (source (get doc source))
-    (pieces ((vector/create text/T)))
-    (cursor (try/result (array/try-fold edits (new Cursor 0 0 0) (lambda [pos edit]
-      (let/* [
-        (form (get edit form))
-        (gap (- (get form start) (get pos before)))
-        (_ (if (< gap 0)
-          (raise (variant _ Overlap (site (array/get edits (- (get pos index) 1))) (site edit)))
-          ()))
-        (_ (if (> gap (- limit (get pos after))) (raise (diagnostic "Replacement result too large")) ()))
-        (start (+ (get pos after) gap))
-        (room (- limit start))
-        ; Siblings share the original gap but there is no single form around them.
-        ; Check both outer edges and every captured fragment inside them.
-        (siblings (and (> (array/length rules) 0)
-          (match (get (array/get rules (get edit rule)) replacement)
-            ((Rewrite {siblings true}) true)
-            (_ false))))
-        (_ (if siblings (vector/push spans (new Span start start)) ()))
-        (value (if (= (array/length rules) 0) (get edit replacement)
-          (match (get (array/get rules (get edit rule)) replacement)
-            ((Rewrite template)
-              (let rendered (try/result (expand doc form template spans start room) :map-error diagnostic)
-                (do (array/set edits (get pos index) (with edit {replacement rendered})) rendered)))
-            (_ (get edit replacement)))))
-        (width (text/code-unit-length value))
-        (_ (if (> width room) (raise (diagnostic "Replacement result too large")) ()))
-        (end (+ start width))]
-        (do
-          (vector/push pieces (text/slice-code-units source (get pos before) (get form start)))
-          (vector/push pieces value)
-          (vector/push spans (new Span (if siblings end start) end))
-          (variant _ Ok (new Cursor (get form end) end (+ (get pos index) 1)))))))))
-    (end (text/code-unit-length source))]
-    (if (> (- end (get cursor before)) (- limit (get cursor after)))
-      (raise (diagnostic "Replacement result too large"))
+  (if (= index (array/length edits))
+    (let/* [
+      (source (get doc source))
+      (tail (- (text/code-unit-length source) before))]
+      (if (> tail (- limit after))
+        (raise (diagnostic "Replacement result too large"))
+        (let size (+ after tail)
+          (variant _ Ok (if (= size 0) ""
+            (copy-edits source edits (u16-array/repeat 0 size) 0 0 0))))))
+    (let/* [
+      (edit (array/get edits index))
+      (form (get edit form))
+      (gap (- (get form start) before))
+      (_ (if (< gap 0)
+        (raise (variant _ Overlap (site (array/get edits (- index 1))) (site edit)))
+        ()))
+      (_ (if (> gap (- limit after)) (raise (diagnostic "Replacement result too large")) ()))
+      (start (+ after gap))
+      (room (- limit start))
+      ; Siblings share the original gap but there is no single form around them.
+      ; Check both outer edges and every captured fragment inside them.
+      (siblings (and (> (array/length rules) 0)
+        (match (get (array/get rules (get edit rule)) replacement)
+          ((Rewrite {siblings true}) true)
+          (_ false))))
+      (_ (if siblings (vector/push spans (new Span start start)) ()))
+      (value (if (= (array/length rules) 0) (get edit replacement)
+        (match (get (array/get rules (get edit rule)) replacement)
+          ((Rewrite template)
+            (let rendered (if (= (array/length (get template captures)) 0)
+              (get template after)
+              (try/result (expand doc form template spans start room) :map-error diagnostic))
+              (do (array/set edits index (with edit {replacement rendered})) rendered)))
+          (_ (get edit replacement)))))
+      (width (text/code-unit-length value))
+      (_ (if (> width room) (raise (diagnostic "Replacement result too large")) ()))
+      (end (+ start width))]
       (do
-        (vector/push pieces (text/slice-code-units source (get cursor before) end))
-        (variant _ Ok (text/join (array/of-vector pieces) ""))))))
+        (vector/push spans (new Span (if siblings end start) end))
+        (splice doc edits spans limit rules (+ index 1) (get form end) end)))))
 
 ; Removals and sibling boundaries must not join two atoms or expose a new script header.
 (fn/private separate [(source text/T) (at i32/T)] bool/T
@@ -1377,9 +1410,9 @@
     (<= (reader/atom-end source (- at 1)) at)))
 
 ; Both lists have nondecreasing end offsets even when several adjacent forms disappear.
-(fn/private intact [(source text/T) (written (array/T reader/Form)) (spans (array/T Span)) (i i32/T) (j i32/T)] bool/T
-  (if (= j (array/length spans)) true
-    (let span (array/get spans j)
+(fn/private intact [(source text/T) (written (array/T reader/Form)) (spans (vector/T Span)) (i i32/T) (j i32/T)] bool/T
+  (if (= j (vector/length spans)) true
+    (let span (vector/get spans j)
       (if (= (get span start) (get span end))
         (and (separate source (get span start)) (intact source written spans i (+ j 1)))
         (if (= i (array/length written)) false
@@ -1396,9 +1429,9 @@
         (variant _ Ok (get doc source)))
       (let/* [
         (spans ((vector/create Span)))
-        (updated (try/result (splice doc edits spans limit rules)))
+        (updated (try/result (splice doc edits spans limit rules 0 0 0)))
         (parsed (try/result (parse (get doc label) updated) :map-error diagnostic))]
-        (if (intact updated (get parsed written) (array/of-vector spans) 0 0)
+        (if (intact updated (get parsed written) spans 0 0)
           (variant _ Ok updated)
           (raise (diagnostic "Replacement would merge with adjacent syntax")))))))
 
@@ -1446,7 +1479,7 @@
 
 ; Replaces every match with one written form and checks the resulting syntax.
 ; Ignores trivia around the replacement and preserves all input outside matched ranges.
-; @param limit Maximum UTF-16 length of the edited document, checked before joining pieces.
+; @param limit Maximum UTF-16 length checked before allocating the edited document.
 ; @returns The validated patch or a diagnostic for invalid, overlapping or oversized edits.
 (fn try-replace [(query T) (doc Document) (replacement text/T) (limit i32/T :default 2147483647)]
   (result/T Patch text/T)

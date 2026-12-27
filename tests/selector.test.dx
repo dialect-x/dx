@@ -1248,6 +1248,39 @@
       (match (patch edit "(f x)" :limit 0)
         ((Err "Replacement result too large") true) (_ false)))))
 
+(test "mixed edits preserve long UTF-16 gaps, repeated captures and the trailing comment"
+  (let/* [
+    (gap (text/format " ; " (text/repeat "🙂-" 256) "\r\n"))
+    (input (text/format "alpha" gap "(f x" gap "y)" gap "beta" gap "drop" gap))
+    (expanded (text/format "[x" gap "y x]"))
+    (expected (text/format "🍎" gap expanded gap "(before) beta" gap gap))
+    (limit (text/code-unit-length expected))
+    (clauses (text/format "(replace (atom alpha) 🍎) (remove (atom drop)) "
+      "(rewrite (form f) [(:use 1 .. -1) (:use 1)]) (splice (atom beta) [(before) (:use)])"))]
+    (and
+      (match (patch clauses input :limit limit)
+        ((Ok {source actual edits (:array {rule 0 replacement "🍎"} {rule 2 replacement middle}
+          {rule 3 replacement "(before) beta"} {rule 1 replacement ""})})
+          (and (text/= actual expected) (text/= middle expanded)))
+        (_ false))
+      (match (patch clauses input :limit (- limit 1))
+        ((Err "Replacement result too large") true)
+        (_ false)))))
+
+(test "a missed patch shares the input and a constant splice shares its replacement"
+  (let source (text/repeat "x " 2)
+    (and
+      (match (patch "(remove (atom y))" source)
+        ((Ok {source unchanged edits (:array)}) (ref/same source unchanged))
+        (_ false))
+      (match (patch "(splice (atom x) [a b])" source)
+        ((Ok {source "a b a b " edits (:array {replacement first} {replacement second})})
+          (and (text/= first "a b") (ref/same first second)))
+        (_ false))
+      (match (patch "(remove (atom x))" "x" :limit 0)
+        ((Ok {source empty}) (ref/same empty ""))
+        (_ false)))))
+
 (test "patch syntax compiles enclosing and token selectors against original spans"
   (let expr "(patch (replace (enclosing (form g) (atom x)) ; before\n [x  y]) (replace (atom z) x))"
     (match (selector/try-parse-patch expr)
