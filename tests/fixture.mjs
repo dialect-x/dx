@@ -1,9 +1,34 @@
 import {execFileSync} from 'node:child_process'
-import {closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {closeSync, fstatSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {compileStandalone, sourceLayout, standard} from '../tools/standalone.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
+
+/** Gives wasm-tools a complete input even if a synchronous stdin pipe stalls on macOS. */
+export function wasmTools(args, input) {
+  if (process.platform !== 'darwin') return execFileSync('wasm-tools', args, {input})
+  using work = mkdtempDisposableSync(join(tmpdir(), 'dx-wasm-tools-'))
+  const file = join(work.path, 'input')
+  writeFileSync(file, input, {flag: 'wx'})
+  return execFileSync('wasm-tools', [...args, file], {stdio: ['ignore', 'pipe', 'pipe']})
+}
+
+/** Assembles fixture text without validating the resulting module. */
+export function assemble(wat) {
+  return wasmTools(['parse'], wat)
+}
+
+/** Checks a fixture with the requested Wasm proposals enabled. */
+export function validateWasm(bytes, features) {
+  wasmTools(features ? ['validate', '--features', features] : ['validate'], bytes)
+}
+
+/** Prints a binary fixture as WAT. */
+export function printWat(bytes, ...flags) {
+  return wasmTools(['print', ...flags], bytes).toString('utf8')
+}
 
 /** Packs raw UTF-16 units for host tests that supply malformed text. */
 export function foreignText() {

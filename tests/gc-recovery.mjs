@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
+import {assemble, validateWasm} from './fixture.mjs'
 import {readFileSync} from 'node:fs'
-
-function assemble(wat) {
-  return execFileSync('wasm-tools', ['parse'], {input: wat})
-}
 
 function checkExternBoundary(compile, recover, recoverAll) {
   const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
@@ -63,7 +59,7 @@ function checkInheritedArguments(compile, recoverAll) {
 }
 
 function loadInherited(bytes) {
-  execFileSync('wasm-tools', ['validate'], {input: bytes})
+  validateWasm(bytes)
   return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
 }
 
