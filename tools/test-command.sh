@@ -246,10 +246,18 @@ prepare_test_helpers() {
     # The input proof hashes filenames, so omit the owning PID from the inherited descriptor path.
     image=/proc/self/fd/${image##*/}
   fi
-  prepare_compiler_tool "$image" test-wrapper </dev/null || return 1
+  # Build the two independent helpers together and report the wrapper failure first.
+  local reporter failed=0
+  prepare_compiler_tool "$image" test-output </dev/null 2>"$work/reporter-error" &
+  reporter=$!
+  prepare_compiler_tool "$image" test-wrapper </dev/null || failed=1
+  if ! wait "$reporter"; then
+    if (( ! failed )); then cat "$work/reporter-error" >&2; fi
+    return 1
+  fi
+  (( ! failed )) || return 1
   portable_wrapper=$run_module
-  prepare_compiler_tool "$image" test-output </dev/null || return 1
-  portable_output=$run_module
+  portable_output=$work/test-output.wasm
   portable_image=$image
 }
 

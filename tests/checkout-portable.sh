@@ -12,7 +12,7 @@ mkdir "$scratch/physical"
 ln -s physical "$scratch/linked"
 work=$scratch/linked
 mkdir "$work"/{bin,blocked,scratch}
-unset DX_COMPILER
+unset DX_COMPILER DX_REPORTER_BUILDS
 export TMPDIR=$work/scratch DX_CACHE_DIR="$work/shared cache" PATH="$work/bin:$PATH"
 export DX_UNEXPECTED=$work/unexpected
 for file in bin/node bin/npm bin/npx blocked/wasmtime; do
@@ -161,6 +161,8 @@ case " $* " in
   *' --entry lookup.dx build'*|*' --entry compiler/lookup.dx build'*)
     echo 'Unexpected compiler rebuild' >> "$DX_UNEXPECTED"
     exit 91 ;;
+  *' --entry test-output.dx build'*)
+    if [[ -n ${DX_REPORTER_BUILDS-} ]]; then echo build >> "$DX_REPORTER_BUILDS"; fi ;;
 esac
 exec "$DX_ENGINE" "$@"
 SH
@@ -173,7 +175,6 @@ fi
 grep -Fq '(export "answer"' recovered.dx
 "$dx" select --check --write '(replace (atom 42) 43)' answer.dx > edit
 grep -Fxq '(fn answer [] i32/T 43)' answer.dx
-if [[ $OSTYPE == darwin* ]]; then rm "$work/bin/wasmtime"; fi
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
 printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
 # On amd64, exercise ARM64 launcher selection before any of its helper caches are warm.
@@ -192,7 +193,7 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
 fi
 checkout_tests() {
   local summary='1 passed, 0 failed, 0 file errors'
-  "$dx" test "$@" greet.test.dx >| observed
+  DX_REPORTER_BUILDS=$work/reporter-builds "$dx" test "$@" greet.test.dx >| observed
   printf '%s\n' 'ok greet.test.dx · yes' "$summary" >| expected
   cmp expected observed
   "$dx" test "$@" >| observed
@@ -210,6 +211,21 @@ checkout_tests() {
 }
 checkout_tests
 checkout_tests --compiler "$plain"
+if [[ $OSTYPE == darwin* ]]; then
+  if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
+    # Both selections use the same compiler bytes in different private files.
+    printf 'build\n' | cmp - "$work/reporter-builds"
+    reporter=$checkout/compiler/test-output.dx
+    cp -p "$reporter" saved-reporter
+    sed 's/" passed, "/" PASSED, "/' saved-reporter >| "$reporter"
+    touch -r saved-reporter "$reporter"
+    DX_REPORTER_BUILDS=$work/reporter-builds expect $'ok greet.test.dx · yes\n1 PASSED, 0 failed, 0 file errors' \
+      "$dx" test --compiler "$plain" greet.test.dx
+    printf 'build\nbuild\n' | cmp - "$work/reporter-builds"
+    cp -p saved-reporter "$reporter"
+  fi
+  rm "$work/bin/wasmtime"
+fi
 check_nested_library "$dx"
 checkout_evaluation() {
   [[ $("$dx" eval "$@" --type '(+ 40 2)') == i32/T ]] || exit 1

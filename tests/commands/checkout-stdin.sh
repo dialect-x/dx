@@ -27,7 +27,9 @@ check() {
 reporter=compiler/test-output.dx
 touch -d @1 "$reporter"
 check passed
-printf 'wrapper\noutput\n' | cmp - builds
+# The two helpers may start in either order and each must build once.
+LC_ALL=C sort builds > sorted-builds
+printf 'output\nwrapper\n' | cmp - sorted-builds
 : >builds
 check passed
 [[ ! -s builds ]]
