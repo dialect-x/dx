@@ -460,6 +460,11 @@ A resident test session watches the physical entry and uses [the comment parser]
 The expanded entry preserves the coordinates of both documentation examples and ordinary tests.
 Other compiler sessions keep the unexpanded source.
 
+The [encoder](../../compiler/binary.dx) appends a fixed, nullable function table after the suite’s own tables.
+It uses the implicit null initializer and an active segment of function indices in test order.
+For a suite with no other tables, Wasmtime can defer creating function references until the host selects a slot in a fresh instance.
+The [resident test benchmark](../../bench/tests.md#resident-test-tables) checks that each test starts with fresh global state and measures repeated requests at different suite sizes.
+
 Send [`results`](../../.claude/skills/dx/references/commands/tests.md#test-sessions) to run the saved suite with the current filter, seed and case count.
 The [reporter](../../compiler/test-output.dx) adds `outcome` and `results` to the usual `status`, `stdout` and `stderr`.
 The suite outcome is `passed` when every selected test passed and `failed` when any test failed.

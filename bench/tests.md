@@ -171,6 +171,31 @@ The child processes use a private home directory and private dX and Wasmtime cac
 This keeps an earlier run of the same edit from precompiling the measured compiler.
 The unchanged and test-edit phases reuse the engine code from their compiler-edit phase.
 
+### Resident test tables
+
+On Linux amd64 with the [Wasmtime C SDK](../docs/guide/scripts.md#native-build-tools), compare [test sessions](../docs/spec/tests.md#resident-test-execution) with different numbers of cheap tests.
+
+```sh
+tools/build-host.sh
+tools/test-host.sh --refresh
+bench/test-session.sh 128
+bench/test-session.sh 512
+bench/test-session.sh 2048
+bench/test-session.sh 2048 results
+```
+
+The [driver](test-session.dx) generates 1 to 4,096 tests in a temporary suite.
+Each test increments the same mutable global and passes only if it sees one.
+Reusing an instance for two tests would fail the second test.
+The default `test` request checks the complete output, exit status and empty error stream.
+Use `results` to include each label, source position and outcome in the comparison.
+
+The JSON field `first_ms` includes starting the session, compiling the suite and reading the first reply.
+The `warm` field gives the next fifteen round trips in milliseconds and their median.
+The driver verifies each reply outside the timed interval and writes a report only after all sixteen match.
+Alternate [compiler revisions](README.md#compare-two-revisions) with the same host and request.
+Compare with real suites as well because checking a program or running an expensive test can dominate the cost of instantiation.
+
 ## Full runtime suite
 
 Run `tests/run-wasm.sh` for the command, filesystem, runtime and ABI checks.

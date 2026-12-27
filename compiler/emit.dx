@@ -5066,25 +5066,6 @@
 ; Selects named functions, native evaluation, a test suite, a module interface, a component core or a WASI command wrapper.
 (enum Mode (Selected) (Evaluation Pool) (Suite bool/T (option/T Pool)) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
 
-; Use a final table so the test host can materialize a single callable per fresh instance.
-; All user tables have their indices by this point.
-(fn/private test-table [(plan Plan) (slot i32/T) (indices (array/T binary/FunctionSlot))
-  (active (array/T binary/Elements))] (array/T binary/Elements)
-  (let/* [
-    (type (variant binary/Value Nullable -16))
-    (size (i64/from-i32 (array/length indices)))
-    (entries (array/map indices (lambda [item]
-      (let code ((vector/create i32/T))
-        (do (vector/push code 210)
-          (match item ((Local i) (binary/function-index code i)) (_ (trap)))
-          (array/of-vector code))))))
-    (segment (new binary/Elements slot type (array/literal i32/T 65 0) entries))
-    (count (array/length active))]
-    (do
-      (binary/add-table (get plan heap) type false size (variant _ Some size)
-        (variant _ Local (array/literal i32/T 208 112)))
-      (array/init (+ count 1) (lambda [i] (if (= i count) segment (array/get active i)))))))
-
 ; Recheck only bodies containing compile forms with the answers for this snapshot.
 ; Reusing the immutable editor tree here would let a previous build change a later check.
 (fn/private substitute [(index symbol/T) (item body/Function)] (result/T body/Function signature/Error)
@@ -5315,7 +5296,7 @@
     (variant _ Ok (binary/module (if (< table 0) names (array/literal _)) functions (get plan heap) (array/of-vector (get plan globals))
       layouts command (if (< table 0) indices (array/literal _)) startup published (memory/with-passive (get plan memories) data)
       (array/map-vector (get plan elements) (lambda [slot] (get slot segment)))
-      (if (< table 0) elements (test-table plan table indices elements))
+      elements
       (get (get (get checked-graph entry) body) name) mapping
       (match mapping
         ((None) (variant _ None))

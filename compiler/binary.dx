@@ -832,10 +832,11 @@
   (do (value out (get item type))
     (limits out (get item wide) (get item minimum) (get item maximum) 0)))
 
-(fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (hosts (array/T i32/T)) (first i32/T)] unit/T
+(fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (hosts (array/T i32/T))
+  (first i32/T) (tests i32/T)] unit/T
   (let data ((vector/create i32/T))
     (do
-      (unsigned data (- (vector/length tables) first))
+      (unsigned data (+ (- (vector/length tables) first) (if (> tests 0) 1 0)))
       (vector/for-each tables (lambda [item]
         (match (get item origin)
           ((Host _ _) ())
@@ -845,6 +846,12 @@
               (table-type data item)
               (instructions data init hosts)
               (vector/push data 11))))))
+      ; The final test table has a fixed size and the implicit null initializer.
+      (if (> tests 0)
+        (do (vector/push data 112)
+          (vector/push data 1)
+          (unsigned data tests)
+          (unsigned data tests)) ())
       (section out 4 data))))
 
 (fn/private element-values [(data (vector/T i32/T)) (hosts (array/T i32/T)) (type Value) (entries (array/T (array/T i32/T)))] unit/T
@@ -853,22 +860,38 @@
     (array/for-each entries (lambda [code]
       (do (instructions data code hosts) (vector/push data 11))))))
 
-; An export already declares its function for ref.func, including an imported alias.
+; Exports and test table entries already declare their functions for ref.func.
 ; A command exports a wrapper in place of its last target, so that target stays private.
 (fn/private private-references [(declared (vector/T i32/T)) (size i32/T) (count i32/T)
-  (slot (-> i32/T i32/T))] (vector/T i32/T)
-  (if (or (= count 0) (= (vector/length declared) 0)) declared
-    (let exported (array/repeat false size)
+  (slot (-> i32/T i32/T)) (hosts (array/T i32/T)) (tests (array/T FunctionSlot))] (vector/T i32/T)
+  (if (or (= (vector/length declared) 0) (and (= count 0) (= (array/length tests) 0))) declared
+    (let covered (array/repeat false size)
       (do
-        (iter/for-each (iter/range 0 count) (lambda [i] (array/set exported (slot i) true)))
+        (iter/for-each (iter/range 0 count) (lambda [i] (array/set covered (slot i) true)))
+        (array/for-each tests (lambda [item] (array/set covered (absolute-slot hosts item) true)))
         (vector/fold declared ((vector/create i32/T)) (lambda [out index]
-          (do (if (array/get exported index) () (vector/push out index)) out)))))))
+          (do (if (array/get covered index) () (vector/push out index)) out)))))))
+
+; With a default table initializer, a function index segment lets Wasmtime materialize just the requested test.
+(fn/private test-elements [(data (vector/T i32/T)) (hosts (array/T i32/T)) (table i32/T)
+  (tests (array/T FunctionSlot))] unit/T
+  (do
+    (if (= table 0) (vector/push data 0)
+      (do (vector/push data 2) (unsigned data table)))
+    ; Every test table starts at offset zero and stores untyped function references.
+    (vector/push data 65)
+    (vector/push data 0)
+    (vector/push data 11)
+    (if (= table 0) () (vector/push data 0))
+    (unsigned data (array/length tests))
+    (array/for-each tests (lambda [item] (unsigned data (absolute-slot hosts item))))))
 
 (fn/private element-section [(out (vector/T i32/T)) (active (array/T Elements)) (hosts (array/T i32/T))
-  (declared (vector/T i32/T)) (passive (array/T Passive))] unit/T
+  (declared (vector/T i32/T)) (passive (array/T Passive)) (table i32/T) (tests (array/T FunctionSlot))] unit/T
   (let/* [
     (data ((vector/create i32/T)))
-    (count (+ (+ (array/length passive) (array/length active)) (if (> (vector/length declared) 0) 1 0)))]
+    (ordinary (+ (+ (array/length passive) (array/length active)) (if (> (vector/length declared) 0) 1 0)))
+    (count (+ ordinary (if (> (array/length tests) 0) 1 0)))]
     (if (= count 0) ()
       (do (unsigned data count)
         ; Put reachable passive segments first so later discoveries cannot shift their indices.
@@ -887,6 +910,7 @@
             (instructions data (get segment offset) hosts)
             (vector/push data 11)
             (element-values data hosts (get segment type) (get segment entries)))))
+        (if (> (array/length tests) 0) (test-elements data hosts table tests) ())
         (section out 9 data)))))
 
 ; Keep only the finished bytes while encoding later bodies.
@@ -1163,7 +1187,7 @@
     (do (unsigned payload index) (section out id payload))))
 
 ; Selects a Wasm index space for a command export.
-; A test table contains only the listed functions and cannot be named by user code.
+; A sole TestTable export adds a fixed table after all user tables and populates it in test order.
 (enum ExternalKind (Table) (TestTable (array/T FunctionSlot)) (Global) (Tag))
 
 ; Associates a host label with a slot in the selected index space.
@@ -1482,6 +1506,11 @@
     (imports ((vector/create i32/T)))
     (base (vector/length (get heap imports)))
     (hosts (array/repeat -1 base))
+    (table-count (vector/length (get heap tables)))
+    (tests (match externals
+      ((:array {kind (TestTable slots) slot i})
+        (if (and (= i table-count) (> (array/length slots) 0)) slots (trap)))
+      (_ (array/literal FunctionSlot))))
     (table-imports (vector/fold (get heap tables) 0 (lambda [n item]
       (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
     (imported (array/count-if slots (lambda [slot]
@@ -1536,7 +1565,7 @@
       (write-imports imports heap hosts order declared slots memories imported table-imports memory-imports indices entries)
       ; Reserve the exported wrapper alongside imports and callbacks before grouping direct calls.
       (if (and command (= last 0) (>= first-reader 128) (= (vector/length snapshots) 0)
-        (= (array/length externals) 0) (= (vector/length (get heap tables)) 0))
+        (= (array/length externals) 0) (= table-count 0))
         (do (type-index indices entries (array/literal i32/T 96 0 0))
           (set types first-direct (vector/length entries))) ())
       (unsigned functions total)
@@ -1570,7 +1599,8 @@
         (set types numbers (ref/nullable (marker-numbers entries))) ())
       (if (> import-count 0) (section out 2 imports) ())
       (section out 3 functions)
-      (if (> (vector/length (get heap tables)) table-imports) (table-section out (get heap tables) hosts table-imports) ())
+      (if (or (> table-count table-imports) (> (array/length tests) 0))
+        (table-section out (get heap tables) hosts table-imports (array/length tests)) ())
       (if (> (array/length memories) memory-imports) (memory-section out memories memory-imports) ())
       (if (> (vector/length (get heap tags)) 0)
         (let data ((vector/create i32/T))
@@ -1606,7 +1636,8 @@
           ((Native target) (index-section out 8 (absolute-slot hosts target)))
           (_ ())))
       (element-section out active hosts
-        (private-references declared (+ base first-reader) (if command last (+ last 1)) slot) passive)
+        (private-references declared (+ base first-reader) (if command last (+ last 1)) slot hosts tests)
+        passive table-count tests)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
       (vector/for-each snapshots (lambda [item] (snapshot-reader code item hosts hints)))

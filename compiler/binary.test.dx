@@ -714,6 +714,38 @@
     (and (= (apply width (variant _ Table)) 128)
       (= (apply width (variant _ Tag)) 128))))
 
+(test "a generated test table uses the default initializer and ordered indices after imports"
+  (array/all (array/literal i32/T 0 1) (lambda [table]
+    (let/* [
+      (heap (binary/heap))
+      (type (variant binary/Value Nullable -16))
+      (params (array/literal binary/Value))
+      (result (array/literal binary/Value (variant _ I32)))
+      (_ (binary/import-function heap "host" "first" params result))
+      (simple (binary/structural-type heap params result))
+      (_ (binary/declare-function heap 0 simple))
+      (_ (binary/declare-function heap 1 (binary/structural-type heap result result)))
+      (_ (binary/declare-function heap 2 simple))
+      (_ (if (= table 0) ()
+        (binary/add-table heap type false (i64/from-i32 1) (variant _ None) (variant _ Host "host" "other"))))
+      (items (array/literal _ (scalar 0 0 (array/literal _ 65 1)) (scalar 1 0 (array/literal _ 32 0))
+        (scalar 0 0 (array/literal _ 65 0))))
+      (order (array/literal binary/FunctionSlot (variant _ Local 1) (variant _ Local 0)))
+      (name (new binary/External "dx.test:property" (variant _ TestTable order) table))
+      (bytes (binary/module (array/literal _) items heap :externals (array/literal _ name)))]
+      (and
+        (match (wasm/defined-tables bytes)
+          ((Ok (Link {type {nullable true heap (Func)} initializer (None)
+            limits {address (Address32) shared false minimum low maximum (Some high)}} (Empty)))
+            (and (i64/= low (i64/from-i32 2)) (i64/= high low)))
+          (_ false))
+        (match (wasm/element-segments bytes)
+          ((Ok (Link {mode (Declarative) items (Functions (Link 3 (Empty)))}
+            (Link {mode (Active index (Link (I32Const 0) (Link (End) (Empty))))
+              items (Functions (Link 2 (Link 1 (Empty))))} (Empty))))
+            (= index table))
+          (_ false)))))))
+
 (test "only generated tables of isolated scalar test signatures permit local markers"
   (let/* [
     (width (lambda [(linked bool/T) (ordinary bool/T)]
@@ -726,7 +758,8 @@
         (_ (binary/group heap (if linked (array/literal _ callback callback) (array/literal _ callback))))
         (_ (binary/declare-function heap 0 index))
         (type (variant binary/Value Nullable -16))
-        (_ (binary/add-table heap type false (i64/from-i32 1) (variant _ None) (variant _ Local (array/literal _ 208 112))))
+        (_ (if ordinary
+          (binary/add-table heap type false (i64/from-i32 1) (variant _ None) (variant _ Local (array/literal _ 208 112))) ()))
         (kind (if ordinary (variant binary/ExternalKind Table) (variant _ TestTable (array/literal _ (variant _ Local 0)))))
         (name (new binary/External "dx.test:sample" kind 0))
         (item (binary/single-result empty (variant _ I32) empty (array/literal _ 65 1)))]

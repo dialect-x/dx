@@ -1,0 +1,11 @@
+(import test-session :as driver)
+(import std/text)
+
+(test "the session benchmark checks both streams and quotes the complete suite path"
+  (text/= (driver/expected "a\"b" 1 false)
+    "{\"status\":0,\"stdout\":\"ok a\\\"b · case 1\\n1 passed, 0 failed, 0 file errors\\n\",\"stderr\":\"\"}"))
+
+(test "the session benchmark accounts for a longer label in the next expression position"
+  (text/ends-with (driver/expected "probe" 10 true)
+    (text/format "{\"label\":\"case 9\",\"line\":11,\"column\":16,\"outcome\":\"pass\"},"
+      "{\"label\":\"case 10\",\"line\":12,\"column\":17,\"outcome\":\"pass\"}]}")))

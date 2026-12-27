@@ -1,0 +1,67 @@
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(reason text/T)] unit/T
+  (do (cli/eprintln reason) (cli/exit 1)))
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/with-create-new name (lambda [writer] (cli/write-chunk writer bytes)))
+        ((Ok _) ())
+        (_ (fail (text/format "Cannot create " name)))))
+    (_ (fail "Cannot encode test benchmark"))))
+
+; A shared instance would fail its second test.
+(fn/private suite [(count i32/T)] text/T
+  (text/format "(global (mut visits) i32/T 0)\n"
+    "(fn/private fresh [] bool/T (do (global/set visits (+ (global/get visits) 1)) (= (global/get visits) 1)))\n"
+    (text/join (array/init count (lambda [i] (text/format "(test \"case " (+ i 1) "\" (fresh))\n"))) "")))
+
+; Predicts every test line and optional result from the generated suite size.
+(fn expected [(file text/T) (count i32/T) (details bool/T)] text/T
+  (let/* [
+    (output (text/format (text/join (array/init count (lambda [i]
+      (text/format "ok " file " · case " (+ i 1) "\n"))) "")
+      count " passed, 0 failed, 0 file errors\n"))
+    (extra (if details
+      (let rows (array/init count (lambda [i]
+        (let label (text/format "case " (+ i 1))
+          (text/format "{\"label\":" (json/quote label) ",\"line\":" (+ i 3)
+            ",\"column\":" (+ 10 (text/code-unit-length label)) ",\"outcome\":\"pass\"}"))))
+        (text/format ",\"outcome\":\"passed\",\"results\":[" (text/join rows ",") "]")) ""))]
+    (text/format "{\"status\":0,\"stdout\":" (json/quote output) ",\"stderr\":\"\"" extra "}")))
+
+(fn/private measure [(file text/T) (count i32/T) (request text/T)] unit/T
+  (let/* [
+    (_ (save "cases.test.dx" (suite count)))
+    (answer (expected file count (text/= request "results")))
+    (lines (cli/stdin-lines))
+    (run (lambda [(start bool/T)] i64/T
+      (let/* [
+        (before (sample/now))
+        (_ (if start (cli/println "start") ()))
+        (_ (cli/println request))
+        (line (iter/next lines))
+        (elapsed (i64/- (sample/now) before))]
+        (match line
+          ((Some (Ok reply)) :when (text/= reply answer) elapsed)
+          (_ (do (fail "Missing or incorrect test reply") (trap)))))))
+    (first (run true))
+    (times (array/init 15 (lambda [_] (run false))))]
+    (save "report" (text/format "{\"tests\":" count ",\"request\":" (json/quote request)
+      ",\"first_ms\":" (sample/milliseconds first) "," (sample/timing "warm" times) "}\n"))))
+
+; Measures a full startup and fifteen verified round trips through the same test worker.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array file size request) :when (or (text/= request "test") (text/= request "results"))
+      (match (text/parse-i32 size)
+        ((Some n) :when (and (> n 0) (<= n 4096)) (measure file n request))
+        (_ (fail "Expected a test count in 1..4096"))))
+    (_ (fail "Expected a suite path, a test count and test or results"))))
