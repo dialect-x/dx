@@ -190,6 +190,8 @@ For a [binary session](../../../tests/portable-check.sh), send adjacent payloads
 Include the failing command or missing reply in a timeout diagnostic so the next run can isolate the stalled exchange.
 For launcher path changes, repeat [the standard library checks](../../../tests/build-session.mjs) in both the checkout and the installed package.
 Compare a link to the library itself with a direct library under a linked installation home.
+For [checked edits](../../../tests/commands/select-typed.sh), compare two sibling directories whose names differ only by a trailing newline.
+Verify the exact edit row and both files because shell command substitution strips trailing newlines.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
 If a synchronous [fixture tool](../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.

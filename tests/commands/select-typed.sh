@@ -73,6 +73,26 @@ checked 0 "$expected" "$edited" --source "$inline"
 removed="$file:1:1: (import dep) => <removed>"$'\n'"$file:2:22: (dep/enabled) => true"$'\n'
 checked 0 "$removed" "$expected" --write "$inline"
 
+# Keep the last newline of the directory in both the edit and the caller grants.
+check_directory_name() (
+  local folder=$'orders\n' file suite caller change
+  mkdir orders "$folder"
+  printf '%s\n' '(fn price [] i32/T 9)' >orders/price.dx
+  file=$folder/price.dx
+  caller=$folder/quote.dx
+  suite=$folder/quote.test.dx
+  printf '%s\n' '(library "orders" (expose price))' >"$folder/lib.dx"
+  printf '%s\n' '(fn price [] i32/T 41)' >"$file"
+  printf '%s\n' '(import price)' '(fn total [] i32/T (price/price))' >"$caller"
+  printf '%s\n' '(import quote)' '(test "price" (= (quote/total) 42))' >"$suite"
+  change='(replace (atom 41) 42 :expect 1)'
+  checked 0 "$file:1:20: 41 => 42"$'\n' $'(fn price [] i32/T 42)\n' --workspace "$folder" --as-module \
+    --against "$caller" --test "$suite" --write "$change"
+  [[ ! -s err ]]
+  printf '(fn price [] i32/T 9)\n' | cmp - orders/price.dx
+)
+check_directory_name
+
 # Check an imported module under its qualified name and an ordinary entry under its own name.
 mkdir -p shop/src/menu shop/tests
 printf '%s\n' '(library "shop" (source "src") (expose menu/items))' >shop/lib.dx

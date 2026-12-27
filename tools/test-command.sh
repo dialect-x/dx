@@ -1053,7 +1053,7 @@ suite_grant() {
     for other in ${roots[@]+"${roots[@]}"}; do [[ $other != "$dir" ]] || return 0; done
   fi
   if [[ ${2-} == --proof ]]; then proof_directory "$dir" || return 1; fi
-  [[ $(cd -P -- "$dir" && pwd -P) == "$dir" ]] || return 1
+  physical_paths_match "$dir" || return 1
   roots+=("$dir")
   grants+=(--dir "$dir::suite${#roots[@]}")
 }

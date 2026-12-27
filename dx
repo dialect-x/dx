@@ -124,7 +124,7 @@ esac
 case $repo in
   .) repo=$PWD ;;
   /*) ;;
-  *) repo=$(cd -- "${repo:-/}" && pwd) ;;
+  *) repo=$(cd -- "${repo:-/}" && printf '%s/' "$PWD"); repo=${repo%/} ;;
 esac
 require_compiler_override() {
   if [[ $DX_COMPILER != /* || ! -f $DX_COMPILER || ! -r $DX_COMPILER ]]; then
@@ -383,6 +383,13 @@ verify_inputs() {
   } | "${proof_sum[@]}") || return 1
   [[ ${actual%% *} == "$proof" ]]
 }
+# Compare inside one subshell because command substitution drops trailing newlines.
+physical_paths_match() (
+  local path
+  for path; do
+    cd -P -- "$path" && [[ $PWD == "$path" ]] || return 1
+  done
+)
 # The standard namespace requires the exact installation path even with nocasematch.
 proof_directory() {
   # Linked host tools can resolve the standard preopen in another installation.
@@ -481,8 +488,7 @@ cached_inputs() {
   done
   if [[ $mode == check || -n $nested ]]; then
     # Check physical paths only after rejecting missing or newer inputs.
-    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&
-      cd -P -- "$repo" && [[ $PWD == "$repo" ]]) || return 1
+    physical_paths_match "$dir" "$repo" || return 1
   fi
   if [[ $mode == check ]]; then
     verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
@@ -841,7 +847,7 @@ refresh_file() (
     first_proof=1
   fi
   [[ ( -n $first_proof || -f $base.inputs ) && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
-    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
+    physical_paths_match "$dir" "$repo" &&
     commands_available wasmtime mktemp cp mv rm && stream_arguments "$entry" "$repo" "$standalone" || exit 2
   if [[ $mode != check ]]; then
     [[ -n $script_reader ]] || type -P wasm-tools >/dev/null || exit 2
@@ -1264,7 +1270,7 @@ stdin_workspace() {
 # Start at a physical working directory so the compiler and host agree on the caller.
 relative_query() {
   local path=${1#./} base=$PWD
-  [ "$base" = "$(pwd -P)" ] && stream_arguments "$base" "$path" || return 1
+  (cd -P -- . && [[ $PWD == "$base" ]]) && stream_arguments "$base" "$path" || return 1
   while [[ $path == ../* ]]; do
     base=${base%/*}
     path=${path#../}
@@ -1285,8 +1291,8 @@ inspection_file() {
   [[ ( ${2-} == --test-block || ( ${2-} == --skip-size && -d $dir && -x $dir ) ||
        ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
      ( ! $dir -ef $repo/compiler || $OSTYPE == linux* || $OSTYPE == darwin* || ${3-} == --inspect ) &&
-     ( -n ${DX_TARGET_LIBRARY-} || ! -L $dir/lib.dx || ( ${3-} == --inspect && -f $dir/lib.dx ) ) &&
-     $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
+     ( -n ${DX_TARGET_LIBRARY-} || ! -L $dir/lib.dx || ( ${3-} == --inspect && -f $dir/lib.dx ) ) ]] &&
+    physical_paths_match "$dir" "$repo" || return 1
   # Validate containment for every file, but grant the wider root only to a library.
   local root=${DX_TARGET_LIBRARY:-$dir} relative owner
   if [[ -n ${1-} ]]; then
