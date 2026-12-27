@@ -6409,6 +6409,18 @@
       (text/= (report-effects code "root")
         "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"proxy\" \"sample\" \"read\")))"))))
 
+(test "unresolved generic method calls distinguish receivers and type arguments on the same path"
+  (let code (text/format
+    "(trait Read ((echo T) [T] T :static)) (trait Child :extends Read) "
+    "(type/alias Count i32/T) "
+    "(fn (mixed (A Child) (B Read)) [] i32/T "
+    "  (do (method/static Read echo A 43) (method/static Child (echo bool/T) A true) "
+    "    (method/static Read echo B 44) (method/static Child (echo Count) A 42)))")
+    (text/= (report-effects code "mixed") (text/format
+      "(effects\n  (unresolved \"trait method (echo bool/T) on A in Read\" (path \"mixed\"))"
+      "\n  (unresolved \"trait method (echo i32/T) on A in Read\" (path \"mixed\"))"
+      "\n  (unresolved \"trait method (echo i32/T) on B in Read\" (path \"mixed\")))"))))
+
 (test "a method effect report keeps a shortest path per specialization until the receiver is known"
   (let code (text/format
     "(trait Trace ((mark T) [] i32/T :static)) (trait Logged :extends Trace) "
@@ -6422,9 +6434,9 @@
     "(fn root [] i32/T ((sample i32/T)))")
     (and
       (text/= (report-effects code "use")
-        "(effects\n  (unresolved \"trait method mark\" (path \"use\")))")
+        "(effects\n  (unresolved \"trait method (mark T) on X in Trace\" (path \"use\")))")
       (text/= (report-effects code "unbound")
-        "(effects\n  (unresolved \"trait method mark\" (path \"unbound\")))")
+        "(effects\n  (unresolved \"trait method (mark i32/T) on X in Trace\" (path \"unbound\")))")
       (text/= (report-effects code "sample") (text/format
         "(effects\n  (method/ref \"Trace\" \"mark\" \"A\" (types \"bool/T\") (path \"sample\" \"use\"))"
         "\n  (method/ref \"Trace\" \"mark\" \"A\" (types \"i32/T\") (path \"sample\")))"))

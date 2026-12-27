@@ -226,7 +226,7 @@ check_order_example() (
   sed '34d' order.dx > open.dx
   expect '(reports
   (report "order" (effects
-    (unresolved "trait method prepare" (path "order"))))
+    (unresolved "trait method (prepare i32/T text/T) on A in Order" (path "order"))))
   (report "commit" (effects
     (import/fn "shop" "record" (path "commit" "record"))
     (import/fn "shop" "reserve" (path "commit" "order" "purchase" "reserve")))))' dx effects open.dx order commit

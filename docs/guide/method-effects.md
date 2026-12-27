@@ -119,7 +119,7 @@ dx effects order.dx commit
 Change `i32/T` to `bool/T` in the grant on line 34 alone.
 The checker shows the written permission `(prepare bool/T text/T)` and the actual call `(prepare i32/T text/T)` in the same diagnostic.
 Remove the grant and run `dx effects order.dx order commit`.
-The report for `order` leaves `prepare` unresolved because its receiver is still open.
+The report for `order` gives the reason `trait method (prepare i32/T text/T) on A in Order` because its receiver is still open.
 The report for `commit` still finds both imports because it selects `Store`.
 Restore the original line before continuing.
 

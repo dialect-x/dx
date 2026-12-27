@@ -22,6 +22,8 @@ For a generic method, a `(types "i32/T" "text/T")` group before the path lists t
 Each distinct argument list has its own shortest path, even when two calls have the same receiver.
 The receiver name follows the current binder through generic calls.
 Without a written method dependency, a call on an unknown receiver stays `unresolved` even if all method types are known.
+For an unresolved generic method on a type parameter, the reason identifies the specialization, receiver and declaring trait.
+Calls with different type arguments or receivers remain distinct even on the same path.
 A concrete report follows the chosen implementation and retains a shortest path to each host import.
 
 A resident report can reuse standard function bodies from the [validated revision](revisions.md).

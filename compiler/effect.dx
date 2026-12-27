@@ -3553,23 +3553,27 @@
     (let ctx (signature/context index decl (get decl owner))
       (array/all inputs (lambda [input] (function/row-data ctx input))))))
 
+; Distinguishes unresolved specializations that share a call path.
+(fn/private method-reason [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
+  (name text/T) (receiver signature/Type) (extra (array/T signature/Type))] text/T
+  (match (get receiver head)
+    ((Variable token _)
+      (let detail (lambda [(owner text/T)]
+        (text/format "trait method " (method-head index owner (new MethodRow decl name token extra))
+          " on " (signature/render-type receiver) " in " (symbol/display-name index owner decl)))
+        (match (get search mode)
+          ((Collect report) :when (> (array/length extra) 0) (detail (get report owner)))
+          ((Enforce {methods (Link _ _)} _ _)
+            (match (path (get work origin) (list/empty))
+              ((Link root _) (detail (get root owner)))
+              (_ (trap))))
+          (_ (text/format "trait method " name)))))
+    (_ (text/format "trait method " name))))
+
 (fn/private method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
   (name text/T) (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
   (extra (array/T signature/Type)) (args Callbacks) (indices Indices :default (variant _ Empty))] unit/T
-  (let unresolved (lambda []
-    (unknown search work
-      (match (get search mode)
-        ((Enforce {methods (Link _ _)} _ _)
-          (match (get receiver head)
-            ((Variable token _)
-              (match (path (get work origin) (list/empty))
-                ((Link root _)
-                  (let owner (get root owner)
-                    (text/format "trait method " (method-head index owner (new MethodRow decl name token extra))
-                      " on " (signature/render-type receiver) " in " (symbol/display-name index owner decl))))
-                (_ (trap))))
-            (_ (text/format "trait method " name))))
-        (_ (text/format "trait method " name)))))
+  (let unresolved (lambda [] (unknown search work (method-reason index search work decl name receiver extra)))
     (if (instance/closed receiver)
       (match (trait/resolve-method index decl name receiver inputs output extra body/resolve)
         ((Ok (Direct target types)) (follow search work target types args :indices indices))
