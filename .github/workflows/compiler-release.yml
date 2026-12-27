@@ -46,6 +46,20 @@ jobs:
           export PATH="/bin:$PATH"
           tests/commands.sh --jobs 3 --timings script-runner clock component-boolean line-count \
             csv-json formats http libraries paste search select-directory compile-session
+      - name: Exercise portable fixtures and generic method effects under Apple's Bash
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -o pipefail
+          export PATH="/bin:$PATH"
+          tests/commands.sh --jobs 3 --timings run-map packed-view select-output select-typed \
+            search-reuse codec format-errors list-law directory git-graph
+          /bin/bash verify/effect.sh --list > "$RUNNER_TEMP/effect-models"
+          for model in methodSpecializations methodFactories; do
+            grep -E "^$model [1-9][0-9]* rows$" "$RUNNER_TEMP/effect-models"
+          done
+          /bin/bash verify/effect.sh --jobs 3 --model methodSpecializations --model methodFactories |
+            tee "$RUNNER_TEMP/effect-results"
+          grep -E '^Verified [1-9][0-9]* programs across 2 models with [1-9][0-9]* executions' "$RUNNER_TEMP/effect-results"
       - name: Check the compiler CLI and both launcher selections
         run: |
           export PATH="/bin:$PATH"
