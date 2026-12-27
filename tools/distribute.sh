@@ -41,6 +41,7 @@ cp -- "${sources[@]}" "$out/tools/"
 
 # Pass the source directory and standard library separately, as for a loose-file build.
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
+if [[ $OSTYPE == darwin* ]]; then run+=(-C native-unwind-info=n); fi
 compile_entry() {
   local directory=$1 entry=$2
   shift 2

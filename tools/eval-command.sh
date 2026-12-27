@@ -451,7 +451,7 @@ expression_query() {
     standard=(--std)
   fi
   type -P wasmtime >/dev/null || return 0
-  local -a eval_engine=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432)
+  local -a eval_engine=("${compiler_runner[@]}" -O gc-heap-initial-size=33554432)
   local -a verify=(--check-eval)
   if [[ -z $terminal && $compiler_choice == explicit && ( -n $lines || $1 == --stdio || $1 == --stream ) ]]; then
     [[ -n $portable || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] || return 0

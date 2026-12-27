@@ -847,9 +847,9 @@ list_suites() {
   local -a source=()
   inspection_file "${discovery_workspace:-}" --saved-test || return 2
   if [[ -n ${page_heap-} && ! $dir -ef $repo/compiler ]]; then
-    plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$page_heap")
+    plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$page_heap")
   elif (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
-    plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap")
+    plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$group_heap")
   fi
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${listing_grant[@]+"${listing_grant[@]}"} "$session_image" --std-preopen \
     "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
@@ -983,7 +983,7 @@ page_listing_heap() {
       fi
     done
   fi
-  plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$page_heap")
+  plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$page_heap")
 }
 # Keep the private checkout compiler outside the writable block directory.
 page_test() (
@@ -1444,7 +1444,7 @@ prepare_siblings() {
   for k in "$@"; do labels+=("${items[k]:1}"); done
   mkdir -- "$shared" || return 1
   if (( ! heap )); then large_inspection "$entry" --saved-test || heap=134217728; fi
-  "${wasm_runner[@]}" -O gc-heap-initial-size="$heap" --dir "$dir::." --dir "$repo/std::std" \
+  "${compiler_runner[@]}" -O gc-heap-initial-size="$heap" --dir "$dir::." --dir "$repo/std::std" \
     --dir "$shared::stage" "$session_image" --std-preopen "${source[@]}" tests -- --table \
     --siblings "$dir" "$repo" "$digest  ${checkout_identity:-$test_compiler}" "${labels[@]}" </dev/null
 }
@@ -1629,7 +1629,7 @@ list_discovered() (
   if (( ${#pending[@]} > 16 && limit > 1 )) && ! fifo_sessions; then
     # Warm one engine cache entry for both single suites and batches.
     shared_heap=1
-    "${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap" "$session_image" --help </dev/null >/dev/null 2>&1 || :
+    "${compiler_runner[@]}" -O gc-heap-initial-size="$group_heap" "$session_image" --help </dev/null >/dev/null 2>&1 || :
     # Sizes guide scheduling only, so discard incomplete results after an edit or argument overflow.
     source_lengths "${pending[@]}" || lengths=()
   fi

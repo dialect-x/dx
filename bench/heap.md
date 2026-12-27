@@ -102,6 +102,34 @@ Repeat with the sizes reversed to check sensitivity to host load and engine cach
 )
 ```
 
+## Compiler startup on macOS
+
+On macOS the shell launcher, bootstrap and distribution scripts pass `-C native-unwind-info=n` to Wasmtime for compiler work.
+On the M1, `sample` showed time in `__deregister_frame` after the compiler returned.
+A guest-only profile ends before this work.
+
+The [Wasmtime option](https://docs.wasmtime.dev/api/wasmtime/struct.Config.html#method.native_unwind_info) affects the native tables a system profiler can use while walking through Wasm.
+Wasmtime still reports Wasm frames.
+To collect a native profile through the compiler's Wasm frames, invoke the compiler directly with Wasmtime's default setting.
+The launcher leaves the guest settings for `dx run` and test execution unchanged.
+
+On an Apple M1 running macOS 27.3 with Wasmtime 48.0.11, two checkouts used the same explicit compiler and the same source directory.
+Each had a separate warm Wasmtime cache.
+The table shows medians over 18 pairs with alternating order and a fresh dX cache for each command.
+
+| Command | Default | Without native unwind tables | Time saved |
+| --- | ---: | ---: | ---: |
+| Check a small command | 155 ms | 104 ms | 33% |
+| Build the command | 191 ms | 140 ms | 27% |
+| Query a function's type | 112 ms | 60 ms | 46% |
+| Build a graph of 256 modules | 190 ms | 138 ms | 27% |
+| Run a one-case test file | 711 ms | 504 ms | 29% |
+
+Checks, script launches and tests that reused verified dX results changed by at most 0.5%.
+In eight more alternating pairs a first check with empty Wasmtime and dX caches took 1.90 s and 1.84 s respectively.
+The next check with a fresh dX cache took 138 ms and 86 ms.
+A verified repeat took about 21 ms with either setting.
+
 ## Script heap sizing
 
 Plain source scripts launched with `dx run` start with an 8 MiB Wasmtime GC heap.

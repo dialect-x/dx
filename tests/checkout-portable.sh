@@ -243,8 +243,12 @@ case " $* " in
     if [[ -n ${DX_REPORTER_BUILDS-} ]]; then echo build >> "$DX_REPORTER_BUILDS"; fi ;;
 esac
 if [[ -n ${DX_SUITE_TRACE-} ]]; then
-  if [[ " $* " == *' --entry saved.test.dx '* && " $* " != *" -O gc-heap-initial-size=$DX_SUITE_HEAP "* ]]; then
-    echo "Unexpected heap in $*" >> "$DX_SUITE_TRACE"
+  if [[ " $* " == *' --entry saved.test.dx '* && ( " $* " != *" -O gc-heap-initial-size=$DX_SUITE_HEAP "* ||
+      " $* " != *' -C native-unwind-info=n '* ) ]]; then
+    echo "Unexpected compiler options in $*" >> "$DX_SUITE_TRACE"
+  fi
+  if [[ " $* " == *' --invoke run case.wat '* && " $* " == *' native-unwind-info=n '* ]]; then
+    echo "Unexpected compiler option during test execution in $*" >> "$DX_SUITE_TRACE"
   fi
   case " $* " in
     *' --entry test-wrapper.dx build'*|*' --entry test-output.dx build'*)

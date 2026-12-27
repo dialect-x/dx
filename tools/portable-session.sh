@@ -55,7 +55,7 @@ session_heap() {
   elif (( value >= 1048576 && (size >= 32768 || ${#request} >= 32768) )); then heap=268435456
   elif (( value >= 33554432 )); then heap=134217728
   fi
-  plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
+  plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$heap")
 }
 
 open_session() {
