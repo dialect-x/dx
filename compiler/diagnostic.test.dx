@@ -734,6 +734,18 @@
     (rejects "(fn f [] i64/T (i64/literal \"9223372036854775808\"))"
       29 "expected a signed decimal i64/T literal")))
 
+(test "i64 decimal diagnostics distinguish missing quotes from invalid numbers"
+  (let prefix "(fn f [] i64/T (i64/literal "
+    (and
+      (marked prefix "|3000000000))" "expected a quoted decimal i64/T literal")
+      (marked prefix "|-42))" "expected a quoted decimal i64/T literal")
+      (marked prefix "|-9223372036854775808))" "expected a quoted decimal i64/T literal")
+      (marked prefix "|9223372036854775807))" "expected a quoted decimal i64/T literal")
+      (marked prefix "|9223372036854775808))" "expected a signed decimal i64/T literal")
+      (marked prefix "|-9223372036854775809))" "expected a signed decimal i64/T literal")
+      (marked prefix "|1.5))" "expected a signed decimal i64/T literal")
+      (marked prefix "|1e3))" "expected a signed decimal i64/T literal"))))
+
 (test "hexadecimal integer diagnostics distinguish token width, string arguments and destination type"
   (and
     (marked "(fn f [] i32/T " "|0x100000000)" "hexadecimal literal exceeds 32 bits")

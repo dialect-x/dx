@@ -5099,7 +5099,7 @@ function checkSignatures() {
     ['(fn f [] i32/T (text/code-unit-length))', /expects 1 argument, got 0/],
     ['(fn f [] i64/T (i64/literal "9223372036854775808"))', /signed decimal/],
     ['(fn f [] i64/T (i64/literal "+-2"))', /signed decimal/],
-    ['(fn f [] i64/T (i64/literal 1))', /signed decimal/],
+    ['(fn f [] i64/T (i64/literal 1))', /quoted decimal/],
     ['(struct S [(mut x i32/T)]) (fn f [(s S)] unit/T (set s x false))', /field 'x' expects i32\/T, got bool\/T/],
     ['(fn f [] unit/T (set 1 x 1))', /expected a record, got i32\/T/],
     [integer('((:range 2 1) 1) (_ 0)'), /lower bound exceeds upper bound/],
