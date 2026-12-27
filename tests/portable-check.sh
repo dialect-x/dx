@@ -174,6 +174,22 @@ engine=$(type -P wasmtime)
   cat <<'SH'
 case " $* " in
   *" session inspect "*|*" session publish "*|*" session -- tests "*)
+    if [[ -f slow-close ]]; then
+      IFS= read -r request || exit 1
+      printf '%s\n' '{"ok":true}'
+      # A worker may finish cleanup after closing stdout or stall with either pipe state.
+      case $(<slow-close) in
+        clean)
+          if IFS= read -r request; then exit 1; fi
+          exec 1>&-
+          sleep 0.05
+          rm slow-close
+          exit 0 ;;
+        early) exec 1>&- ;;
+      esac
+      # Bound the negative control even when testing a launcher with no retirement deadline.
+      exec perl -e 'sleep 6; unlink "slow-close"; exit 1'
+    fi
     if [[ -f stop-worker ]]; then
       # Close the request pipe before acknowledging the first request.
       IFS= read -r request || exit 1
@@ -243,6 +259,22 @@ check_restart() {
 stopping='{"ok":false,"diagnostic":"stopping"}'
 check_restart check "$stopping" '{"ok":false,"diagnostic":"Check worker failed"}' "$ok" \
   check --stdio project/main.dx
+if [[ $OSTYPE == darwin* ]]; then
+  for shutdown in clean open early; do
+    echo "$shutdown" > slow-close
+    start_session check --stdio project/main.dx
+    printf 'check\n' >&3
+    exec 3>&-
+    reply "$ok"
+    finish_session
+    if [[ $shutdown == clean ]]; then
+      [[ ! -e slow-close ]] || { echo 'Worker did not finish cleanup' >&2; exit 1; }
+    else
+      [[ -f slow-close ]] || { echo "Worker was not retired after the last reply ($shutdown)" >&2; exit 1; }
+      rm slow-close
+    fi
+  done
+fi
 check_restart build "$stopping" '{"ok":false,"diagnostic":"Build worker failed"}' "$ok" \
   build --module --stdio project/main.dx -o resumed.wasm
 cmp saved.wasm resumed.wasm
