@@ -863,8 +863,9 @@ refresh_file() (
       if [[ $mode == run ]]; then rm -f -- "$run_module" || exit 2; fi
     fi
   fi
+  # Build the small manifest helpers with the same engine as the project command.
   # A byte-identical checkout command can reuse the bootstrap engine on the high-memory tier.
-  if large_inspection "$entry" 2>/dev/null ||
+  if { [[ ${1-} != target-entry && ${1-} != dependency-report ]] && large_inspection "$entry" 2>/dev/null; } ||
      { [[ ( -n $command_hash && $command_hash == "${snapshot%% *}" ) ||
           ${1-} == preview ]] &&
        large_inspection "$repo/compiler/lookup.dx" 2>/dev/null && [[ $heap == 1610612736 ]]; }; then
@@ -1397,7 +1398,7 @@ prepare_compiler_tool() {
   type -P sha256sum >/dev/null || return 1
   local standalone=$1 entry=$repo/${3:-compiler}/$2.dx mode=run local_seed=
   run_module=$work/$2.wasm
-  cached_entry || { refresh_file && cached_inputs; }
+  cached_entry || { refresh_file "$2" && cached_inputs; }
 }
 if [[ $mode == test && -n $local_seed && $OSTYPE == darwin* ]]; then
   run_checkout_command "$@"
@@ -1707,7 +1708,7 @@ resolve_target() {
   local -a fields target_entry=()
   target_name=$2
   if [[ $compiler_choice != default || ( $mode != run && $mode != build && $mode != check ) ||
-        $OSTYPE != linux* || $HOSTTYPE != x86_64 || ! -f lib.dx || -L lib.dx ]] ||
+        ! -f lib.dx || -L lib.dx ]] || ! linux_tools ||
      ! plan=$(command_entry "$1" "$2" 2>/dev/null) || [[ $plan != *.dx || $plan == *$'\n'* ]]; then
     directory=$(pwd -P)
     grant=$(cd -P -- "${4-${workspace:-.}}" && pwd -P)
@@ -2072,7 +2073,7 @@ dependencies() {
       stream_work || exit 1
       compiler=$work/dx.wasm
       private_query_compiler "$compiler" 1
-    elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    elif linux_tools; then
       compiler=$(manifest_compiler)
     elif [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
       checkout_for_query
@@ -2249,7 +2250,7 @@ dependencies() {
     exit
   fi
   local run_module
-  if [[ $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] &&
+  if [[ $compiler_choice == default ]] && linux_tools &&
      prepare_manifest_tool "$compiler" dependency-report 2>/dev/null; then
     "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query"
     exit
@@ -2450,7 +2451,7 @@ if [[ ${1-} == --target ]]; then
     fi
   fi
   # Try the combined command check before requesting a plan for the general runner.
-  if [[ $mode == check && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+  if linux_tools && [[ $mode == check && $compiler_choice == default &&
         -z $workspace && $PWD != *::* && $repo != *::* && ! -L $repo/std && -f lib.dx && ! -L lib.dx ]] &&
      (cd -P -- . && [[ $PWD == "$OLDPWD" ]]) && stream_arguments "$repo" "$PWD" "$2"; then
     if check_command_target "$2"; then exit 0
